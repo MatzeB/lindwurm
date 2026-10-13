@@ -57,20 +57,20 @@ def _contents(operation: Operation) -> Value:
 
 def _straight(middle: str = "") -> MIFunction:
     return _parse(f"""func @f scheduled registers_assigned {{
-      ^entry(%s:state, %x:$RDI):
-        %f:state = FrameSetup %s:state
-        %s1:state = MOV64mr slot | %f:state, %x:GR64
+      ^entry(%s:state, %x:x.rdi):
+        %f:state = g.frame_setup %s:state
+        %s1:state = x.MOV64mr slot | %f:state, %x:GR64
         {middle}
-        %s2:state, %a:GR64[$RAX] = MOV64rm slot | %f:state
-        RET64
+        %s2:state, %a:GR64[x.rax] = x.MOV64rm slot | %f:state
+        x.RET64
         > ^exit %s2, %a
-        ^exit(%s3:state, %ret:$RAX):
+        ^exit(%s3:state, %ret:x.rax):
       frame {{ slot: size=8, align=8, does_not_escape=true, model=direct }}
     }}""")
 
 
 def test_full_store_defines_contents_without_reading_old_version() -> None:
-    function = _straight("%dead:state = MOV64mr slot | %f:state, %x:GR64")
+    function = _straight("%dead:state = x.MOV64mr slot | %f:state, %x:GR64")
     original = [tuple(op.operands) for op in function.entry().operations]
     x86_reconstruct_stack_contents(function)
     _verify(function)
@@ -94,7 +94,7 @@ def test_full_store_defines_contents_without_reading_old_version() -> None:
 
 def test_partial_store_reads_old_contents() -> None:
     function = _straight(
-        "%partial:state = MOV32mr slot+4 | %f:state, %x:GR64:sub_32bit"
+        "%partial:state = x.MOV32mr slot+4 | %f:state, %x:GR64:sub_32bit"
     )
     x86_reconstruct_stack_contents(function)
     _verify(function)
@@ -108,11 +108,11 @@ def test_folded_reload_uses_the_reaching_store() -> None:
     source = (
         _text(function)
         .replace(
-            "%s2:state, %a:GR64[$RAX] = MOV64rm slot | %f:state",
-            "%s2:state, %a:GR64[$RDI], %flags:$EFLAGS = "
-            "ADD64rm slot | %f:state, %x:GR64",
+            "%s2:state, %a:GR64[x.rax] = x.MOV64rm slot | %f:state",
+            "%s2:state, %a:GR64[x.rdi], %flags:x.eflags = "
+            "x.ADD64rm slot | %f:state, %x:GR64",
         )
-        .replace("%ret:$RAX", "%ret:$RDI")
+        .replace("%ret:x.rax", "%ret:x.rdi")
     )
     function = _parse(source)
     x86_reconstruct_stack_contents(function)
@@ -123,25 +123,25 @@ def test_folded_reload_uses_the_reaching_store() -> None:
 
 def test_branch_stores_merge_through_a_contents_argument() -> None:
     function = _parse("""func @diamond scheduled registers_assigned {
-      ^entry(%s:state, %x:$RDI):
-        %f:state = FrameSetup %s:state
-        %flags:$EFLAGS = CMP64ri32 0 | %x:GR64
-        JCC_1 $CC.EQUAL | %flags:$EFLAGS
+      ^entry(%s:state, %x:x.rdi):
+        %f:state = g.frame_setup %s:state
+        %flags:x.eflags = x.CMP64ri32 0 | %x:GR64
+        x.JCC_1 $x.cc.equal | %flags:x.eflags
         > ^left %s
         > ^right %s
       ^left(%l:state):
-        %ls:state = MOV64mr slot | %f:state, %x:GR64
-        JMP_1
+        %ls:state = x.MOV64mr slot | %f:state, %x:GR64
+        x.JMP_1
         > ^join %ls
       ^right(%r:state):
-        %rs:state = MOV64mr slot | %f:state, %x:GR64
-        JMP_1
+        %rs:state = x.MOV64mr slot | %f:state, %x:GR64
+        x.JMP_1
         > ^join %rs
       ^join(%j:state):
-        %out:state, %v:GR64[$RAX] = MOV64rm slot | %f:state
-        RET64
+        %out:state, %v:GR64[x.rax] = x.MOV64rm slot | %f:state
+        x.RET64
         > ^exit %out, %v
-        ^exit(%e:state, %result:$RAX):
+        ^exit(%e:state, %result:x.rax):
       frame { slot: size=8, align=8, does_not_escape=true, model=direct }
     }""")
     x86_reconstruct_stack_contents(function)
@@ -160,15 +160,15 @@ def test_loop_contents_refer_to_entry_and_backedge_definitions(
     initialized: bool,
 ) -> None:
     function = _parse("""func @loop scheduled registers_assigned {
-      ^entry(%s:state, %x:$RDI):
-        %f:state = FrameSetup %s:state
-        %init:state = MOV64mr slot | %f:state, %x:GR64
-        JMP_1
+      ^entry(%s:state, %x:x.rdi):
+        %f:state = g.frame_setup %s:state
+        %init:state = x.MOV64mr slot | %f:state, %x:GR64
+        x.JMP_1
         > ^loop %init
       ^loop(%l:state):
-        %read:state, %v:GR64[$RAX] = MOV64rm slot | %f:state
-        %write:state = MOV64mr slot | %f:state, %x:GR64
-        JMP_1
+        %read:state, %v:GR64[x.rax] = x.MOV64rm slot | %f:state
+        %write:state = x.MOV64mr slot | %f:state, %x:GR64
+        x.JMP_1
         > ^loop %write
         ^exit():
       frame { slot: size=8, align=8, does_not_escape=true, model=direct }
@@ -203,7 +203,7 @@ def test_opaque_objects_are_not_promoted_by_nonescape_alone() -> None:
 
 
 def test_address_materialization_rejects_direct_access_promise() -> None:
-    function = _straight("%address:GR64[$RCX] = LEA64r slot | %f:state")
+    function = _straight("%address:GR64[x.rcx] = x.LEA64r slot | %f:state")
     with pytest.raises(ValueError, match="Unsupported access"):
         x86_reconstruct_stack_contents(function)
 
@@ -297,7 +297,7 @@ def test_verifier_rejects_contents_from_a_different_slot() -> None:
 
 
 def test_multiple_reads_share_contents_and_define_no_new_version() -> None:
-    function = _straight("%read:state, %unused:GR64[$RCX] = MOV64rm slot | %f:state")
+    function = _straight("%read:state, %unused:GR64[x.rcx] = x.MOV64rm slot | %f:state")
     x86_reconstruct_stack_contents(function)
     _, store, first, second, _ = function.entry().operations
     assert first.operands[-1].value is second.operands[-1].value is _contents(store)

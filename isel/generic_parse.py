@@ -12,6 +12,7 @@ from typing import Any
 
 from ir.ir import OperationName, Type
 from ir.names import format_name
+from ir.print import format_operation_name
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.generic_ops import (
@@ -177,7 +178,9 @@ def parse_value_type(parse: Parser) -> Type | None:
     if parse.maybe(LBRACKET):
         seen: set[str] = set()
         while True:
-            if parse.token is DOLLAR:
+            if parse.token is DOLLAR or (
+                isinstance(parse.token, Name) and parse.token.text.startswith("x.")
+            ):
                 key = "register"
                 constraint = parse.context.parse_constraint(parse, True)
                 if not isinstance(constraint, FixedRegisterResult):
@@ -278,7 +281,9 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
     if name in (ops.I_IntConstant, ops.I_FloatConstant):
         key = "value" if name is ops.I_IntConstant else "bits"
         if set(values) != {key} or type(values[key]) is not int:
-            raise parse.fail(f"{name.name} needs an integer '{key}' attribute")
+            raise parse.fail(
+                f"{format_operation_name(name)} needs an integer '{key}' attribute"
+            )
         if name is ops.I_FloatConstant and values[key] < 0:
             raise parse.fail("negative floating-point encoding")
         return (
@@ -289,7 +294,7 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
     if name in (ops.I_Constant, ops.I_Global, ops.I_ThreadLocal, ops.I_InlineAsm):
         key = "global" if name in (ops.I_Global, ops.I_ThreadLocal) else "constant"
         if key not in values or not isinstance(values[key], str):
-            raise parse.fail(f"{name.name} needs a '{key}' payload")
+            raise parse.fail(f"{format_operation_name(name)} needs a '{key}' payload")
         try:
             payload = _fragments(parse).constant(values.pop(key))
             if name in (ops.I_Global, ops.I_ThreadLocal):

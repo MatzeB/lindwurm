@@ -112,16 +112,16 @@ def test_return_before_predecessor_in_storage_does_not_shuffle_saved_values() ->
             parse_mir_fragment(
                 StringIO("""
 func @preserve scheduled {
-  ^entry(%saved:$RBX):
-    JMP_1
+  ^entry(%saved:x.rbx):
+    x.JMP_1
     > ^body
   ^return():
-    RET64
+    x.RET64
     > ^exit %saved
   ^body():
-    JMP_1
+    x.JMP_1
     > ^return
-  ^exit(%out:$RBX):
+  ^exit(%out:x.rbx):
 }
 """)
             )

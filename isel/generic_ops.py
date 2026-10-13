@@ -8,6 +8,7 @@ SSA operands and control flow belong to MIR.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -27,9 +28,56 @@ from mir.mioperation import MIOperationProperties, RegisterValueType
 
 from .abi_extensions import ABIExtension
 
+_GENERIC_NAME_OVERRIDES = {
+    "FloatConstant": "fconst",
+    "IntConstant": "iconst",
+    "UndefValue": "undef",
+    "PoisonValue": "poison",
+    "ICmp": "icmp",
+    "FCmp": "fcmp",
+    "VAArg": "va_arg",
+    "UIToFP": "uitofp",
+    "SIToFP": "sitofp",
+    "FPToUI": "fptoui",
+    "FPToSI": "fptosi",
+    "FPTrunc": "fptrunc",
+    "FPExt": "fpext",
+    "PtrAdd": "ptr_add",
+    "AShr": "ashr",
+    "LShr": "lshr",
+    "UDiv": "udiv",
+    "SDiv": "sdiv",
+    "URem": "urem",
+    "SRem": "srem",
+    "FAdd": "fadd",
+    "FSub": "fsub",
+    "FMul": "fmul",
+    "FDiv": "fdiv",
+    "FRem": "frem",
+    "FNeg": "fneg",
+    "SExt": "sext",
+    "ZExt": "zext",
+    "IntToPtr": "inttoptr",
+    "PtrToInt": "ptrtoint",
+    "PtrToAddr": "ptrtoaddr",
+    "BSwap": "bswap",
+    "BitCast": "bitcast",
+    "GetElementPtr": "gep",
+    "AtomicCmpXchg": "atomic_cmp_xchg",
+    "AtomicRMW": "atomic_rmw",
+}
+
+
+def _spelling(operation: str) -> str:
+    return _GENERIC_NAME_OVERRIDES.get(
+        operation, re.sub(r"(?<!^)(?=[A-Z])", "_", operation).lower()
+    )
+
 
 def _name(operation: str, *, terminator: bool = False) -> OperationName:
-    name = OperationName(f"I_{operation}")
+    name = OperationName(
+        f"I_{operation}", namespace="generic", text_name=_spelling(operation)
+    )
     if terminator:
         name.traits.add(TERMINATOR)
     return name
@@ -146,6 +194,18 @@ I_Global = _name("Global")
 I_ThreadLocal = _name("ThreadLocal")
 I_InlineAsm = _name("InlineAsm")
 I_MetadataAsValue = _name("MetadataAsValue")
+
+
+def generic_operation_spelling(operation: OperationName) -> str:
+    """The stable textual spelling of an operation in the generic dialect."""
+    return operation.text_name or _spelling(operation.name.removeprefix("I_"))
+
+
+GENERIC_OPERATION_NAMES = {
+    generic_operation_spelling(value): value
+    for value in vars().values()
+    if isinstance(value, OperationName) and value.namespace == "generic"
+}
 
 
 @dataclass(slots=True, frozen=True)

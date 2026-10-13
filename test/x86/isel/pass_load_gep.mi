@@ -1,6 +1,8 @@
 // RUN: --run-pass=x86.isel.x86_select_instructions
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
 func @load_gep {
   context {
     version: 1,
@@ -22,12 +24,12 @@ func @load_gep {
       calls: {},
     },
   }
-  ^entry(%0:state, %base:i64<ptr>[$RDI], %index:i64<i64>[$RSI]):
-    %1:i64<i64> = I_IntConstant [value=4]
-    %2:i64<i64> = I_Mul [inbounds=false, memory_bits=none, nusw=false, nuw=false, operation_bits=64, pred=none, source_element_type=type("i32")] %index, %1
-    %address:i64<ptr> = I_PtrAdd [inbounds=false, memory_bits=none, nusw=false, nuw=false, operation_bits=none, pred=none, source_element_type=type("i32")] %base, %2
-    %value:i32<i32>, %3:state = I_Load [align=4, elementwise=false, memory_bits=32, operation_bits=none, pred=none, sync_scope=none] %address, %0
-    I_Return
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64<i64>[x.rsi]):
+    %1:i64<i64> = g.iconst [value=4]
+    %2:i64<i64> = g.mul [inbounds=false, memory_bits=null, nusw=false, nuw=false, operation_bits=64, pred=null, source_element_type=type("i32")] %index, %1
+    %address:i64<ptr> = g.ptr_add [inbounds=false, memory_bits=null, nusw=false, nuw=false, operation_bits=null, pred=null, source_element_type=type("i32")] %base, %2
+    %value:i32<i32>, %3:state = g.load [align=4, elementwise=false, memory_bits=32, operation_bits=null, pred=null, sync_scope=null] %address, %0
+    g.return
     > ^exit %3, %value
-  ^exit(%4:state, %5:i32<i32>[$RAX]):
+  ^exit(%4:state, %5:i32<i32>[x.rax]):
 }

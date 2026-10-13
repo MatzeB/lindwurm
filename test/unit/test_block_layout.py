@@ -291,10 +291,10 @@ def test_nested_loop_entered_only_by_jump_is_still_aligned() -> None:
 def test_alignment_survives_printing_and_parsing() -> None:
     text = """func @aligned scheduled registers_assigned blocks_layouted {
   ^entry(%s:state):
-    JMP_1
+    x.JMP_1
     > ^loop %s
   ^loop(%s1:state) align=16:
-    JMP_1
+    x.JMP_1
     > ^loop %s1
   ^exit(%end:state):
 }
@@ -395,19 +395,19 @@ def test_ring_of_empty_blocks_stays() -> None:
 def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> None:
     function = parse_mir_fragment(
         StringIO("""func @forward scheduled registers_assigned {
-  ^entry(%s:state, %a:$RAX, %b:$RBX):
-    JMP_1
+  ^entry(%s:state, %a:x.rax, %b:x.rbx):
+    x.JMP_1
     > ^first %s, %b, %a
-  ^first(%s1:state, %unused:$RBX, %value:$RAX):
-    JMP_1
+  ^first(%s1:state, %unused:x.rbx, %value:x.rax):
+    x.JMP_1
     > ^second %s1, %value
-  ^second(%s2:state, %value2:$RAX):
-    JMP_1
+  ^second(%s2:state, %value2:x.rax):
+    x.JMP_1
     > ^done %s2, %value2
-  ^done(%s3:state, %result:$RAX):
-    RET64
+  ^done(%s3:state, %result:x.rax):
+    x.RET64
     > ^exit %s3, %result
-  ^exit(%end:state, %returned:$RAX):
+  ^exit(%end:state, %returned:x.rax):
 }
 """)
     )[0]
@@ -446,16 +446,16 @@ def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> Non
 def test_forwarding_keeps_arguments_used_beyond_the_outgoing_edge() -> None:
     function = parse_mir_fragment(
         StringIO("""func @live scheduled registers_assigned {
-  ^entry(%s:state, %a:$RAX):
-    JMP_1
+  ^entry(%s:state, %a:x.rax):
+    x.JMP_1
     > ^bridge %s, %a
-  ^bridge(%s1:state, %value:$RAX):
-    JMP_1
+  ^bridge(%s1:state, %value:x.rax):
+    x.JMP_1
     > ^done %s1
   ^done(%s2:state):
-    RET64
+    x.RET64
     > ^exit %s2, %value
-  ^exit(%end:state, %result:$RAX):
+  ^exit(%end:state, %result:x.rax):
 }
 """)
     )[0]

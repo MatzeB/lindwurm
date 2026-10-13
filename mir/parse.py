@@ -106,7 +106,12 @@ class ParseContext:
     parse_properties: Callable[[Parser, OperationName], Any] = _no_properties
     finish_operation: Callable[[Parser, Operation], None] = _no_finish
     lookup_register: Callable[[str], Register | None] = _no_register
-    symbol_namespaces: Mapping[str, type[Enum]] = field(default_factory=dict)
+    symbol_namespaces: Mapping[tuple[str, str], type[Enum]] = field(
+        default_factory=dict
+    )
+    dialect_operations: Mapping[str, Mapping[str, OperationName]] = field(
+        default_factory=dict
+    )
 
 
 @dataclass(slots=True)
@@ -126,6 +131,7 @@ class Parser:
     stack_objects: dict[str, StackObject] = field(init=False, default_factory=dict)
     jump_tables: dict[int, MIJumpTable] = field(init=False, default_factory=dict)
     dialect_state: dict[str, Any] = field(init=False, default_factory=dict, repr=False)
+    dialect_imports: dict[str, str] = field(init=False, default_factory=dict)
     deferred: list[Callable[[], None]] = field(init=False, default_factory=list)
 
     value_numbered: bool = field(init=False, default=False)
@@ -143,16 +149,76 @@ class Parser:
         """Resolve a dotted named constant, separately from physical registers."""
         self.expect(DOLLAR)
         symbol = self.expect_name("a symbolic constant (namespace.name)")
-        prefix, dot, name = symbol.partition(".")
-        if not dot:
-            raise self.fail(f"expected a symbolic constant namespace in '${symbol}'")
-        enum = self.context.symbol_namespaces.get(prefix)
+        parts = symbol.split(".")
+        if len(parts) != 3:
+            legacy_kinds = {
+                "P": ("g", "predicate"),
+                "CC": ("x", "cc"),
+                "AtomicOrdering": ("g", "ordering"),
+                "TailCall": ("g", "tail_call"),
+                "LandingPad": ("g", "landing_pad"),
+                "Linkage": ("g", "linkage"),
+                "Visibility": ("g", "visibility"),
+                "DLLStorage": ("g", "dll_storage"),
+                "UnnamedAddr": ("g", "unnamed_addr"),
+                "TLS": ("g", "tls"),
+            }
+            legacy, _, member = symbol.partition(".")
+            if legacy in legacy_kinds:
+                alias, kind = legacy_kinds[legacy]
+                raise self.fail(
+                    f"old symbolic constant '${symbol}'; use "
+                    f"'${alias}.{kind}.{member.lower()}'"
+                )
+            raise self.fail(
+                f"expected a dialect, kind and name in symbolic constant '${symbol}'"
+            )
+        dialect, kind, name = parts
+        imported = self.dialect_imports.get(dialect)
+        if imported is None:
+            raise self.fail(
+                f"dialect alias '{dialect}' is not imported; "
+                f"add '{dialect} = import ...'"
+            )
+        enum = self.context.symbol_namespaces.get((imported, kind))
         if enum is None:
-            raise self.fail(f"unknown symbolic constant namespace '{prefix}'")
-        value = enum.__members__.get(name)
+            raise self.fail(f"unknown symbolic constant namespace '${dialect}.{kind}'")
+        if name != name.lower():
+            raise self.fail(
+                "symbolic constant names are lowercase: "
+                f"use '${dialect}.{kind}.{name.lower()}'"
+            )
+        value = enum.__members__.get(name.upper())
         if value is None:
             raise self.fail(f"unknown symbolic constant '${symbol}'")
         return value
+
+    def parse_register(
+        self, *, sigil: bool = True, type_position: bool = False
+    ) -> Register:
+        if sigil:
+            self.expect(DOLLAR)
+        spelling = self.expect_name("an x86 register ('x.rdi')")
+        alias, dot, register_name = spelling.partition(".")
+        if not dot or self.dialect_imports.get(alias) != "x86":
+            if spelling.isupper():
+                hint = (
+                    f"x.{spelling.lower()}"
+                    if type_position or not sigil
+                    else f"$x.{spelling.lower()}"
+                )
+                old_spelling = f"${spelling}" if sigil else spelling
+                raise self.fail(f"old register '{old_spelling}'; use '{hint}'")
+            hint = "'$x.rdi' as an operand" if sigil else "'x.rdi' as a type"
+            raise self.fail(f"registers require an imported x86 dialect, e.g. {hint}")
+        if register_name != register_name.lower():
+            raise self.fail(
+                f"register names are lowercase: use '${alias}.{register_name.lower()}'"
+            )
+        register = self.context.lookup_register(register_name)
+        if register is None:
+            raise self.fail(f"unknown x86 register '${alias}.{register_name}'")
+        return register
 
     def fail(self, message: str) -> ParseError:
         return ParseError(f"line {self.scanner.token_line}: {message}")
@@ -256,12 +322,54 @@ class Parser:
         self.advance()
         self.skip_newlines()
         target = self._parse_target()
+        self._parse_imports()
         while self.token is not EOS:
             function = self._parse_function()
             function.target = target
             result.append(function)
             self.skip_newlines()
         return result
+
+    def _parse_imports(self) -> None:
+        """Read file-scoped aliases after target declarations."""
+        dialects = self.context.dialect_operations
+        while isinstance(self.token, Name) and self.token.text != "func":
+            alias = self.expect_name("a dialect alias")
+            self.expect(EQUAL)
+            if not self.maybe_name("import"):
+                raise self.fail("expected 'import' after dialect alias and '='")
+            dialect = self.expect_name("a known dialect ('generic' or 'x86')")
+            if dialect not in dialects:
+                raise self.fail(f"unknown dialect '{dialect}'")
+            if alias in self.dialect_imports:
+                raise self.fail(f"duplicate dialect alias '{alias}'")
+            self.dialect_imports[alias] = dialect
+            self.end_of_line()
+            self.skip_newlines()
+
+    def resolve_operation_name(self, spelling: str) -> OperationName | None:
+        alias, separator, name = spelling.partition(".")
+        if not separator:
+            legacy = self.context.lookup_operation_name(spelling)
+            if legacy is not None and legacy.namespace is not None:
+                alias = "g" if legacy.namespace == "generic" else "x"
+                text_name = legacy.text_name or legacy.name
+                raise self.fail(
+                    f"old operation spelling '{spelling}'; use '{alias}.{text_name}'"
+                )
+            raise self.fail(
+                f"operation '{spelling}' must use an imported dialect alias, "
+                "for example 'g.iconst'"
+            )
+        dialect = self.dialect_imports.get(alias)
+        if dialect is None:
+            raise self.fail(
+                f"dialect alias '{alias}' is not imported; add '{alias} = import ...'"
+            )
+        operation = self.context.dialect_operations[dialect].get(name)
+        if operation is None:
+            raise self.fail(f"unknown {dialect} operation '{alias}.{name}'")
+        return operation
 
     def _parse_target(self) -> MIRTarget:
         values: dict[str, str] = {}
@@ -413,12 +521,7 @@ class Parser:
                             raise self.fail(f"unknown stack model '{model}'") from error
                         continue
                     if kind == "pushed":
-                        self.expect(DOLLAR)
-                        register_name = self.expect_name("a register")
-                        register = self.context.lookup_register(register_name)
-                        if register is None:
-                            raise self.fail(f"unknown register '{register_name}'")
-                        stack_object.pushed = register
+                        stack_object.pushed = self.parse_register()
                         continue
                     offset = self.expect_number("a stack offset")
                     if kind == "incoming":
@@ -544,9 +647,8 @@ class Parser:
         if self.token is COLON:
             raise self.fail("result names require '%'; bare value names are obsolete")
 
-        name = self.context.lookup_operation_name(opcode)
-        if name is None:
-            raise self.fail(f"unknown operation '{opcode}'")
+        name = self.resolve_operation_name(opcode)
+        assert name is not None
 
         properties = self.context.parse_properties(self, name)
         operation = Operation(name=name, block=block, properties=properties)

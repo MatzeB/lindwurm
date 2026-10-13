@@ -17,17 +17,20 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.visibility import Visibility
+from x86.operands import CCODE, Segment
 
 SYMBOL_NAMESPACES = {
-    "P": Predicate,
-    "AtomicOrdering": AtomicOrdering,
-    "TailCall": TailCallKind,
-    "LandingPad": LandingPadClause,
-    "Linkage": Linkage,
-    "Visibility": Visibility,
-    "DLLStorage": DLLStorageClass,
-    "UnnamedAddr": UnnamedAddr,
-    "TLS": ThreadLocalMode,
+    ("generic", "predicate"): Predicate,
+    ("generic", "ordering"): AtomicOrdering,
+    ("generic", "tail_call"): TailCallKind,
+    ("generic", "landing_pad"): LandingPadClause,
+    ("generic", "linkage"): Linkage,
+    ("generic", "visibility"): Visibility,
+    ("generic", "dll_storage"): DLLStorageClass,
+    ("generic", "unnamed_addr"): UnnamedAddr,
+    ("generic", "tls"): ThreadLocalMode,
+    ("x86", "cc"): CCODE,
+    ("x86", "segment"): Segment,
 }
 
 SYMBOL_PREFIXES = {enum: prefix for prefix, enum in SYMBOL_NAMESPACES.items()}

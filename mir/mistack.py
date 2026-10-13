@@ -67,6 +67,8 @@ FRAME_SETUP = mioperation_name(
     "",
     MIOperationProperties,
     (UNSCHEDULED, KEEP),
+    namespace="generic",
+    text_name="frame_setup",
     OP_state=ReadState(None, 0),
     RES_state=WriteState(None, 0),
 )

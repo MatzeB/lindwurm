@@ -52,8 +52,8 @@ from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.mifunction import MIFunction
 from mir.parse import ParseError
+from mir.print import function_dialects, print_target
 from mir.print import print_function as print_mir_function
-from mir.print import print_target
 from mir.print import setup_dunder_str as mir_setup_dunder_str
 from mir.target import MIRTarget
 from mir.verify import MIVerifyContext, check_function
@@ -713,6 +713,10 @@ def write_mir(state: StageContext, function: MIFunction) -> None:
     out = print_context(ctx.asm_out)
     if ctx.output_target is None:
         print_target(out, target)
+        used = function_dialects(function)
+        for dialect, alias in (("generic", "g"), ("x86", "x")):
+            if dialect in used:
+                out.write(f"{alias} = import {dialect}\n")
         ctx.output_target = target
     elif target != ctx.output_target:
         raise ValueError("MIR output functions must share a target")

@@ -1,13 +1,15 @@
 target triple = "x86_64-apple-darwin"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
 func @call_extend {
-  ^entry(%0:state, %1:$RDI, %2:$RSP, %3:$RBX, %4:$RBP, %5:$R12, %6:$R13, %7:$R14, %8:$R15):
-    %9:state = AnyState
-    %10:state = FrameSetup %0:state
-    %11:GR64:sub_32bit, %12:$EFLAGS = ADD32rr %15:GR64:sub_32bit, %1:GR64:sub_32bit
-    %13:GR64:sub_32bit = MOVSX32rr8 %11:GR64:sub_8bit
-    %14:state, %15:$RAX = CALL64pcrel32 @callee@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %1:$RDI, %10:state
-    RET64
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.any_state
+    %10:state = g.frame_setup %0:state
+    %11:GR64:sub_32bit, %12:x.eflags = x.ADD32rr %15:GR64:sub_32bit, %1:GR64:sub_32bit
+    %13:GR64:sub_32bit = x.MOVSX32rr8 %11:GR64:sub_8bit
+    %14:state, %15:x.rax = x.CALL64pcrel32 @callee@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | %0:state, %1:x.rdi, %10:state
+    x.RET64
     > ^exit %14, %13, %2, %3, %4, %5, %6, %7, %8
-  ^exit(%16:state, %17:$RAX, %18:$RSP, %19:$RBX, %20:$RBP, %21:$R12, %22:$R13, %23:$R14, %24:$R15):
+  ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 }

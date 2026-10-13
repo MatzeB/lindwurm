@@ -19,22 +19,24 @@ from x86 import emit
 from x86.cost import X86CostModel
 
 
-@pytest.mark.parametrize("instruction", ["JRCXZ %count:$RCX", "LOOP"])
+@pytest.mark.parametrize("instruction", ["x.JRCXZ %count:x.rcx", "x.LOOP"])
 @pytest.mark.parametrize("next_target", ["taken", "not_taken", "same"])
 def test_fixed_branch_retains_its_instruction_and_label(
     instruction: str, next_target: str
 ) -> None:
     not_taken_body = (
-        "JMP_1\n    > ^taken %s2" if next_target == "same" else "RET64\n    > ^exit %s2"
+        "x.JMP_1\n    > ^taken %s2"
+        if next_target == "same"
+        else "x.RET64\n    > ^exit %s2"
     )
     function = parse_mir_fragment(
         StringIO(f"""func @example scheduled registers_assigned {{
-  ^entry(%s:state, %count:$RCX):
+  ^entry(%s:state, %count:x.rcx):
     {instruction}
     > ^taken %s
     > ^not_taken %s
   ^taken(%s1:state):
-    RET64
+    x.RET64
     > ^exit %s1
   ^not_taken(%s2:state):
     {not_taken_body}
@@ -70,7 +72,7 @@ def test_fixed_branch_retains_its_instruction_and_label(
     ]
     assert estimated.static == len(emitted_instructions) * model.instruction
     assert estimated.weighted == (9.0 if next_target == "taken" else 6.0)
-    mnemonic = instruction.split()[0].lower()
+    mnemonic = instruction.split()[0].split(".")[-1].lower()
     label = f".LBB0_{order.index(taken)}"
     assert f"\t{mnemonic}\t{label}\n" in assembly
     assert f"{label}:\n" in assembly

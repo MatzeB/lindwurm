@@ -702,6 +702,7 @@ class {data_type}(MIOperationProperties):
         out.write(f"    asmstring={as_str(asmstring)},\n")
         out.write(f"    properties_type={data_type},\n")
         out.write(f"    traits={as_tuple(traits)},\n")
+        out.write('    namespace="x86",\n')
         if control_flow != "NONE":
             out.write(f"    control_flow=ControlFlowShape.{control_flow},\n")
         for name, opinit in opinfo.operands_results:

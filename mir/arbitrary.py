@@ -44,7 +44,14 @@ class ArbitraryProperties(MIOperationProperties):
     register_class: RegisterClass | None = None
 
 
-ARBITRARY = mioperation_name("ARBITRARY", "", ArbitraryProperties, (KEEP, UNSCHEDULED))
+ARBITRARY = mioperation_name(
+    "ARBITRARY",
+    "",
+    ArbitraryProperties,
+    (KEEP, UNSCHEDULED),
+    namespace="generic",
+    text_name="arbitrary",
+)
 
 
 def is_arbitrary(value: Value | None) -> bool:

@@ -66,7 +66,7 @@ def _address_str(
     result = _constant_address_str(address, function) if address is not None else ""
     segment = address_properties.segment
     if segment is not None:
-        result = f"${segment.value}:{result or '0'}"
+        result = f"$x.segment.{segment.name.lower()}:{result or '0'}"
 
     base = address_properties.base
     index = address_properties.index
@@ -107,7 +107,7 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
             return _constant_address_str(value, function)
         case "CCODE":
             assert isinstance(value, CCODE)
-            return f"$CC.{value.name}"
+            return f"$x.cc.{value.name.lower()}"
         case "RegisterClass | None":
             # ARBITRARY of the state type has no register class.
             if value is None:

@@ -127,5 +127,14 @@ def test_roundtrip(path: Path) -> None:
     printed = "".join(
         line for line in dump.splitlines(True) if not line.startswith("//")
     )
+    lines = printed.splitlines(keepends=True)
+    first_function = next(
+        index for index, line in enumerate(lines) if line.startswith("func ")
+    )
+    lines[first_function:first_function] = [
+        "g = import generic\n",
+        "x = import x86\n",
+    ]
+    printed = "".join(lines)
     assert printed, f"{path} produced no MIR"
     assert _reprint(printed) == printed

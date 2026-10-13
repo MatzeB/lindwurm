@@ -17,6 +17,7 @@ from typing import TextIO
 from ir.ir import Block, Operation, Type, Value, value_block
 from ir.names import format_name
 from ir.print import PrintContext, print_block, print_operation
+from target.registers import Register
 
 from .data import format_data
 from .jump_table import jump_tables
@@ -41,6 +42,45 @@ from .mistate import StateType
 from .scan import quote_name, quote_string
 from .stack_model import StackContentsType, StackModel
 from .target import MIRTarget
+
+
+def format_register(register: Register) -> str:
+    """Canonical spelling for an x86 physical register."""
+    return f"$x.{register.name.lower()}"
+
+
+def format_register_type(register: Register) -> str:
+    """Canonical spelling for a physical register used as a type constraint."""
+    return f"x.{register.name.lower()}"
+
+
+def function_dialects(function: MIFunction) -> set[str]:
+    used = {
+        operation.name.namespace
+        for block in function.blocks
+        for operation in block.operations
+        if operation.name.namespace in ("generic", "x86")
+    }
+    for block in function.blocks:
+        values = [*block.arguments]
+        for operation in block.operations:
+            values.extend(operation.results)
+            if any(
+                isinstance(constraint, FixedRegisterOperand)
+                for constraint in operand_constraints(operation)
+            ):
+                used.add("x86")
+        for value in values:
+            value_type = value.type
+            if isinstance(value_type, FixedRegisterResult) or (
+                isinstance(value_type, RegisterClassResult)
+                and value_type._register is not None
+            ):
+                used.add("x86")
+            constraint = getattr(value_type, "register_constraint", None)
+            if constraint is not None:
+                used.add("x86")
+    return used
 
 
 @dataclass(slots=True)
@@ -80,7 +120,7 @@ def print_subregister_index(
 
 def print_operand_constraint(out: PrintContext, type: Type | None) -> None:
     if isinstance(type, FixedRegisterOperand):
-        out.write(f":${type.expected_register.name}")
+        out.write(f":{format_register_type(type.expected_register)}")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassOperand):
         out.write(f":{type.register_class.name}")
@@ -105,14 +145,14 @@ def print_type(out: PrintContext, type: Type) -> None:
     the register it was given.
     """
     if isinstance(type, FixedRegisterResult):
-        out.write(f":${type.register.name}")
+        out.write(f":{format_register_type(type.register)}")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassResult):
         register = type._register
         if register is None:
             out.write(f":{type.register_class.name}")
         else:
-            out.write(f":{type.register_class.name}[${register.name}]")
+            out.write(f":{type.register_class.name}[{format_register_type(register)}]")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, StateType):
         out.write(":state")
@@ -175,7 +215,7 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
         if stack_object.offset is not None:
             out.write(f", offset={stack_object.offset}")
         if stack_object.pushed is not None:
-            out.write(f", pushed=${stack_object.pushed.name}")
+            out.write(f", pushed={format_register(stack_object.pushed)}")
         out.write("\n")
     if frame_size != 0:
         out.write(f"    size={frame_size}\n")
@@ -192,6 +232,10 @@ def print_file(
 ) -> None:
     """A complete MIR file; print_function() alone is a diagnostic fragment."""
     print_target(out, target)
+    used = set().union(*(function_dialects(function) for function in functions))
+    for dialect, alias in (("generic", "g"), ("x86", "x")):
+        if dialect in used:
+            out.write(f"{alias} = import {dialect}\n")
     for function in functions:
         if function.target is not None and function.target != target:
             raise ValueError("MIR functions must share the file's target declarations")

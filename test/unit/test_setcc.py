@@ -43,13 +43,13 @@ def _print(function: MIFunction) -> str:
 @pytest.mark.parametrize("occupied", [False, True])
 def test_cross_block_result_keeps_its_register_or_falls_back(occupied: bool) -> None:
     function = _parse(f"""func @boolean scheduled registers_assigned {{
-      ^entry(%s:state, %x:${"RAX" if occupied else "RDI"}):
-        %f:$EFLAGS = TEST64rr %x:GR64, %x:GR64
-        %b:GR64[$RAX]:sub_8bit = SETCCr $CC.NOT_EQUAL | %f:$EFLAGS
-        %v:GR64[$RAX]:sub_32bit = MOVZX32rr8 %b:GR64:sub_8bit
-        RET64
+      ^entry(%s:state, %x:x.{"rax" if occupied else "rdi"}):
+        %f:x.eflags = x.TEST64rr %x:GR64, %x:GR64
+        %b:GR64[x.rax]:sub_8bit = x.SETCCr $x.cc.not_equal | %f:x.eflags
+        %v:GR64[x.rax]:sub_32bit = x.MOVZX32rr8 %b:GR64:sub_8bit
+        x.RET64
         > ^exit %s, %v
-        ^exit(%s1:state, %result:$RAX):
+        ^exit(%s1:state, %result:x.rax):
     }}""")
     x86_late_combine(function)
     _verify(function)
@@ -66,14 +66,14 @@ def test_cross_block_result_keeps_its_register_or_falls_back(occupied: bool) -> 
 
 def test_local_result_can_use_a_free_register() -> None:
     function = _parse("""func @boolean scheduled registers_assigned {
-      ^entry(%s:state, %x:$RAX):
-        %f:$EFLAGS = TEST64rr %x:GR64, %x:GR64
-        %b:GR64[$RAX]:sub_8bit = SETCCr $CC.NOT_EQUAL | %f:$EFLAGS
-        %v:GR64[$RAX]:sub_32bit = MOVZX32rr8 %b:GR64:sub_8bit
-        %r:GR64[$RDX]:sub_32bit = MOV32rr %v:GR64:sub_32bit
-        RET64
+      ^entry(%s:state, %x:x.rax):
+        %f:x.eflags = x.TEST64rr %x:GR64, %x:GR64
+        %b:GR64[x.rax]:sub_8bit = x.SETCCr $x.cc.not_equal | %f:x.eflags
+        %v:GR64[x.rax]:sub_32bit = x.MOVZX32rr8 %b:GR64:sub_8bit
+        %r:GR64[x.rdx]:sub_32bit = x.MOV32rr %v:GR64:sub_32bit
+        x.RET64
         > ^exit %s, %r
-        ^exit(%s1:state, %result:$RDX):
+        ^exit(%s1:state, %result:x.rdx):
     }""")
     x86_late_combine(function)
     _verify(function)
@@ -84,14 +84,14 @@ def test_local_result_can_use_a_free_register() -> None:
 
 def test_renaming_does_not_turn_an_identity_copy_into_a_real_move() -> None:
     function = _parse("""func @boolean scheduled registers_assigned {
-      ^entry(%s:state, %x:$RAX):
-        %f:$EFLAGS = TEST64rr %x:GR64, %x:GR64
-        %b:GR64[$RAX]:sub_8bit = SETCCr $CC.NOT_EQUAL | %f:$EFLAGS
-        %v:GR64[$RAX]:sub_32bit = MOVZX32rr8 %b:GR64:sub_8bit
-        %r:GR64[$RAX] = MOV64rr %v:GR64
-        RET64
+      ^entry(%s:state, %x:x.rax):
+        %f:x.eflags = x.TEST64rr %x:GR64, %x:GR64
+        %b:GR64[x.rax]:sub_8bit = x.SETCCr $x.cc.not_equal | %f:x.eflags
+        %v:GR64[x.rax]:sub_32bit = x.MOVZX32rr8 %b:GR64:sub_8bit
+        %r:GR64[x.rax] = x.MOV64rr %v:GR64
+        x.RET64
         > ^exit %s, %r
-        ^exit(%s1:state, %result:$RAX):
+        ^exit(%s1:state, %result:x.rax):
     }""")
     x86_late_combine(function)
     _verify(function)
@@ -103,14 +103,14 @@ def test_renaming_does_not_turn_an_identity_copy_into_a_real_move() -> None:
 
 def test_flags_reading_definition_cannot_have_a_zero_inserted() -> None:
     function = _parse("""func @carry scheduled registers_assigned {
-      ^entry(%s:state, %x:$RDI, %y:$RSI):
-        %f:$EFLAGS = CMP64rr %x:GR64, %y:GR64
-        %sum:GR64[$RDI], %f2:$EFLAGS = ADC64rr %f:$EFLAGS, %x:GR64, %y:GR64
-        %b:GR64[$RAX]:sub_8bit = SETCCr $CC.BELOW | %f2:$EFLAGS
-        %v:GR64[$RAX]:sub_32bit = MOVZX32rr8 %b:GR64:sub_8bit
-        RET64
+      ^entry(%s:state, %x:x.rdi, %y:x.rsi):
+        %f:x.eflags = x.CMP64rr %x:GR64, %y:GR64
+        %sum:GR64[x.rdi], %f2:x.eflags = x.ADC64rr %f:x.eflags, %x:GR64, %y:GR64
+        %b:GR64[x.rax]:sub_8bit = x.SETCCr $x.cc.below | %f2:x.eflags
+        %v:GR64[x.rax]:sub_32bit = x.MOVZX32rr8 %b:GR64:sub_8bit
+        x.RET64
         > ^exit %s, %v, %sum
-        ^exit(%s1:state, %result:$RAX, %sum1:$RDI):
+        ^exit(%s1:state, %result:x.rax, %sum1:x.rdi):
     }""")
     before = _print(function)
     x86_late_combine(function)
@@ -121,18 +121,18 @@ def test_flags_reading_definition_cannot_have_a_zero_inserted() -> None:
 def test_live_spare_registers_are_not_clobbered() -> None:
     # Every allowed scratch register carries a value through the whole region.
     registers = ("RCX", "RDX", "RBX", "RSI", "RDI", *(f"R{i}" for i in range(8, 16)))
-    arguments = ", ".join(f"%a{i}:${r}" for i, r in enumerate(registers))
+    arguments = ", ".join(f"%a{i}:x.{r.lower()}" for i, r in enumerate(registers))
     uses = ", ".join(f"%a{i}" for i in range(len(registers)))
-    outputs = ", ".join(f"%z{i}:${r}" for i, r in enumerate(registers))
+    outputs = ", ".join(f"%z{i}:x.{r.lower()}" for i, r in enumerate(registers))
     function = _parse(f"""func @pressure scheduled registers_assigned {{
-      ^entry(%s:state, %x:$RAX, {arguments}):
-        %f:$EFLAGS = TEST64rr %x:GR64, %x:GR64
-        %b:GR64[$RAX]:sub_8bit = SETCCr $CC.NOT_EQUAL | %f:$EFLAGS
-        %v:GR64[$RAX]:sub_32bit = MOVZX32rr8 %b:GR64:sub_8bit
-        %r:GR64[$RAX]:sub_32bit = MOV32rr %v:GR64:sub_32bit
-        RET64
+      ^entry(%s:state, %x:x.rax, {arguments}):
+        %f:x.eflags = x.TEST64rr %x:GR64, %x:GR64
+        %b:GR64[x.rax]:sub_8bit = x.SETCCr $x.cc.not_equal | %f:x.eflags
+        %v:GR64[x.rax]:sub_32bit = x.MOVZX32rr8 %b:GR64:sub_8bit
+        %r:GR64[x.rax]:sub_32bit = x.MOV32rr %v:GR64:sub_32bit
+        x.RET64
         > ^exit %s, %r, {uses}
-        ^exit(%s1:state, %result:$RAX, {outputs}):
+        ^exit(%s1:state, %result:x.rax, {outputs}):
     }}""")
     before = _print(function)
     x86_late_combine(function)

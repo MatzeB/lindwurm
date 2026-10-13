@@ -1,5 +1,10 @@
 # Single-pass MIR tests
 
+The complete `.mi` grammar and the generated old-to-new generic operation
+table live in [MIR syntax](mir_syntax.md). Files import the generic and x86
+dialects with `g = import generic` and `x = import x86`; `null` is the only
+spelling for a missing attribute value.
+
 `cg_test.py` is the driver for LLVM compilation and MIR pass tests. Its stage
 list is shared by both entry points; each executed MIR pass uses the usual
 verification and printing hooks. `--list-passes` lists canonical qualified
@@ -121,45 +126,22 @@ applies to `// RUN:` driver headers and pass debug headings. The address
 operand references `#0`, `#1`, and so on are not comments. A `//` inside a
 quoted string is ordinary string data; old `#` comments are parse errors.
 
-Named constants use `$namespace.NAME`. A namespace table resolves them before
-any register lookup; unknown namespaces or members are parse errors. Physical
-registers use `$RDI`, `$EFLAGS`, and so on, without a dot. Integer and floating-point
-predicates share `$P`: `$P.SLT`, `$P.ULT`, `$P.OLT`, `$P.ORD`, and the enum's
-`$P.FCMP_TRUE`/`$P.FCMP_FALSE` spellings. Unsigned comparisons common to integer
-and floating-point predicates keep the same name. x86 conditions use `$CC`,
-including `$CC.SIGN` and `$CC.FLOAT_BELOW`.
-
-The other closed enum sets use these namespaces:
-
-| Namespace | Examples |
-|---|---|
-| `AtomicOrdering` | `$AtomicOrdering.ACQUIRE`, `$AtomicOrdering.SEQ_CST` |
-| `TailCall` | `$TailCall.NONE`, `$TailCall.MUSTTAIL` |
-| `LandingPad` | `$LandingPad.CATCH`, `$LandingPad.FILTER` |
-| `Linkage` | `$Linkage.INTERNAL`, `$Linkage.EXTERNAL` |
-| `Visibility` | `$Visibility.HIDDEN` |
-| `DLLStorage` | `$DLLStorage.DLLIMPORT` |
-| `UnnamedAddr` | `$UnnamedAddr.LOCAL` |
-| `TLS` | `$TLS.LOCAL_EXEC` |
-
-Other ad hoc spellings remain unchanged in this iteration:
-
-| Current form | Possible namespace and tradeoff |
-|---|---|
-| `flags=("nsw", "nuw")` | `$Flag.NSW`, `$Flag.NUW`; a set of bits needs list conversion, unlike one enum value. |
-| `operation="add"` on atomic RMW, intrinsic `kind` strings | `$AtomicRMW.ADD` and `$IntrinsicKind.*` are possible; these string fields need typed conversion before adopting the enum path. |
-| `sync_scope=bytes("...")` | `$SyncScope.SYSTEM` for standard scopes, but arbitrary user-defined byte strings still need literals. |
-| `pred=none`, `memory_bits=none`, `true`/`false` | `$Value.NONE`, `$Bool.TRUE`/`FALSE` are possible; these are shared null/boolean literals, not domain enums. |
-| `$fs:`/`$gs:` in addresses | `$Segment.FS`/`GS` are possible; the lowercase spelling follows the assembly register name. |
-| `@symbol@PLT`, `@symbol@TPOFF` | `$Reloc.PLT`/`TPOFF` would require a new address grammar. |
-| Function properties such as `scheduled` | `$Function.SCHEDULED` is possible; these currently act as header keywords. |
-| ABI `signext=32`/`zeroext=32` and context enum strings | `$ABIExtension.SIGN`/`ZERO`, `$FramePointer.ALL`, `$ObjectFormat.ELF`, and `$Feature.*` could fit a future typed context syntax; they currently belong to separate annotation/data grammars. |
+Dialect imports are file-scoped and precede functions: `g = import generic` and
+`x = import x86`. Operation names are always qualified, such as `g.icmp`,
+`g.return`, or `x.CMOV32rr`; only imported dialects are printed. Symbolic
+constants use `$g.<kind>.<name>` or `$x.<kind>.<name>`, with lowercase names:
+`$g.predicate.slt`, `$g.ordering.acquire`, `$x.cc.sign`. Physical register
+constraints in types omit `$` (`x.rdi`, `x.eflags`, `GR64[x.rax]`), while
+register operands and symbolic constants keep it (`$x.rdi`, `$x.cc.equal`).
+The kind component disambiguates enum sets whose members collide. Bare `none`
+is rejected with a hint; use `null` for a missing value. See
+[the syntax reference](mir_syntax.md) for the complete enum and operation maps.
 
 Register classes and subregister indices describe operand constraints. A fixed
-register is `:$RDI`; a class is `:GR64`, optionally followed by `[$RAX]` for an
-assigned register. The latter retains the original class when parsed. A
-subregister follows another colon: `%5:GR64:sub_32bit` or `%5:$RDI:sub_32bit`.
-LLVM type and constant payload strings likewise retain LLVM syntax.
+register is `:x.rdi`; a class is `:GR64`, optionally followed by `[x.rax]` for
+an assigned register. A subregister follows another colon:
+`%5:GR64:sub_32bit` or `%5:x.rdi:sub_32bit`. LLVM type and constant payload
+strings retain LLVM syntax.
 
 Global symbols use LLVM naming: `func @abs {`, `@callee@PLT`, and
 `@"name with spaces"`. MIR and LLVM printers share `format_name`; quoted symbols
@@ -209,9 +191,7 @@ The printer assigns numbers before walking uses, so forward references do not
 affect numbering. Captures record SSA references in context strings with the
 same `%` spelling. A pass can change numbering when it changes definition order.
 
-`$` serves both physical registers and named constants. The mandatory dotted
-namespace makes `$P.SLT` distinct from `$RDI`, so a separate sigil adds syntax
-without resolving an ambiguity. This keeps `%` exclusively for SSA references
-(and LLVM type payloads), and avoids another escaping rule in test commands.
-Old bare SSA names, percent-prefixed registers/constants, and `@sub_32bit`
-annotations are rejected with format-specific diagnostics.
+The `%` sigil is reserved for SSA values, `$` introduces register operands and
+symbolic constants, and `@` names globals. Register constraints in type positions
+use the x86 dialect directly without `$`. Old spellings produce a diagnostic
+with the canonical replacement.

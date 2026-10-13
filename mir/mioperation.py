@@ -17,6 +17,7 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import remove_operands
+from ir.print import format_operation_name
 from target.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 
 from .mistate import StateType
@@ -172,6 +173,8 @@ def mioperation_name(
     traits: tuple[Trait, ...],
     *,
     control_flow: ControlFlowShape = ControlFlowShape.NONE,
+    namespace: str | None = None,
+    text_name: str | None = None,
     **kwargs: MIOperandSpec,
 ) -> MIOperationName:
     if properties_type is None:
@@ -187,6 +190,8 @@ def mioperation_name(
         properties_type=properties_type,
         operands_results=operands_results,
         control_flow=control_flow,
+        namespace=namespace,
+        text_name=text_name,
     )
     opname.traits.add(MI_OPERATION)
     opname.traits.update(traits)
@@ -284,8 +289,8 @@ def remap_mi_operands(operation: MIOperation, mapping: Sequence[int | None]) -> 
             index = getattr(spec, "operand_index", None)
             if index is not None and index < len(mapping):
                 assert mapping[index] == index, (
-                    f"{name.name}: operand {index} is fixed by the operation "
-                    f"definition and cannot be moved or removed"
+                    f"{format_operation_name(name)}: operand {index} is fixed by the "
+                    "operation definition and cannot be moved or removed"
                 )
             if spec.name is None:
                 continue

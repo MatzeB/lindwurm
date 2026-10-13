@@ -17,6 +17,7 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
+from ir.print import format_operation_name
 from isel import generic_ops
 from isel import matchers as g
 from isel.branch_conditions import logical_parts
@@ -5125,7 +5126,9 @@ def _isel_value(ctx: X86ISel, value: Value) -> Value | Forward | None:
     operation = g.operation(value)
     rule = VALUE_RULES.get(operation.name)
     if rule is None:
-        raise NotImplementedError(f"No x86 value rewrite for {operation.name.name}")
+        raise NotImplementedError(
+            f"No x86 value rewrite for {format_operation_name(operation.name)}"
+        )
     outer = ctx.ymm
     ctx.ymm = _isel_vectors.is_ymm_operation(operation)
     try:
@@ -5133,7 +5136,9 @@ def _isel_value(ctx: X86ISel, value: Value) -> Value | Forward | None:
     finally:
         ctx.ymm = outer
     if result is None:
-        raise NotImplementedError(f"Unsupported x86 rewrite for {operation.name.name}")
+        raise NotImplementedError(
+            f"Unsupported x86 rewrite for {format_operation_name(operation.name)}"
+        )
     return result
 
 

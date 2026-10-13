@@ -403,21 +403,23 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions --function=store_le_element --function=address_ie -o - ${TESTDIR}/thread_local.ll
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+  g = import generic
+  x = import x86
   func @store_le_element {
-    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
-      %10:state = AnyState
-      %11:state = MOV64mr $fs:@le_array@TPOFF(,#2,8) | %0:state, %2:GR64, %1:GR64
-      RET64
+    ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+      %10:state = g.any_state
+      %11:state = x.MOV64mr $x.segment.fs:@le_array@TPOFF(,#2,8) | %0:state, %2:GR64, %1:GR64
+      x.RET64
       > ^exit %11, %3, %4, %5, %6, %7, %8, %9
-    ^exit(%12:state, %13:$RSP, %14:$RBX, %15:$RBP, %16:$R12, %17:$R13, %18:$R14, %19:$R15):
+    ^exit(%12:state, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
   }
   func @address_ie {
-    ^entry(%0:state, %1:$RSP, %2:$RBX, %3:$RBP, %4:$R12, %5:$R13, %6:$R14, %7:$R15):
-      %8:state = AnyState
-      %9:state, %10:GR64, %11:$EFLAGS = ADD64rm @ie_definition@GOTTPOFF | %12:state, %14:GR64
-      %12:state = ARBITRARY state
-      %13:state, %14:GR64 = MOV64rm $fs:0 | %12:state
-      RET64
+    ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+      %8:state = g.any_state
+      %9:state, %10:GR64, %11:x.eflags = x.ADD64rm @ie_definition@GOTTPOFF | %12:state, %14:GR64
+      %12:state = g.arbitrary state
+      %13:state, %14:GR64 = x.MOV64rm $x.segment.fs:0 | %12:state
+      x.RET64
       > ^exit %0, %10, %1, %2, %3, %4, %5, %6, %7
-    ^exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15):
+    ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
   }

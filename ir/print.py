@@ -9,6 +9,7 @@ from ir.ir import (
     INVALID_VALUE,
     Block,
     Operation,
+    OperationName,
     Type,
     Value,
 )
@@ -124,7 +125,7 @@ def print_operation(out: PrintContext, operation: Operation) -> None:
         print_results(out, operation)
         out.write(" = ")
 
-    out.write(operation.name.name)
+    out.write(format_operation_name(operation.name))
 
     # Before the operands: an attribute is part of what the operation *is*,
     # the way an immediate reads as part of the mnemonic in assembly.
@@ -135,6 +136,17 @@ def print_operation(out: PrintContext, operation: Operation) -> None:
         print_operands(out, operation)
 
     out.write("\n")
+
+
+def format_operation_name(name: OperationName) -> str:
+    """Return the canonical text spelling of an operation name."""
+    namespace = name.namespace
+    mnemonic = name.text_name or name.name
+    if namespace == "generic":
+        return f"g.{mnemonic}"
+    if namespace == "x86":
+        return f"x.{mnemonic}"
+    return mnemonic
 
 
 def print_block(out: PrintContext, block: Block) -> None:

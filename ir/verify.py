@@ -19,6 +19,7 @@ from ir.ir import (
     Value,
     ValueProducer,
 )
+from ir.print import format_operation_name
 
 
 def describe_block(block: Block) -> str:
@@ -56,7 +57,7 @@ class VerifyContext:
 
 def describe_operation(operation: ValueProducer) -> str:
     """Short opcode description; the surrounding context supplies its location."""
-    return operation.name.name
+    return format_operation_name(operation.name)
 
 
 @contextmanager
@@ -77,7 +78,9 @@ def context_block(ctx: VerifyContext, block: Block) -> AbstractContextManager[No
 def context_operation(
     ctx: VerifyContext, operation: Operation
 ) -> AbstractContextManager[None]:
-    return context_func(ctx, lambda: f"Operation {operation.name.name}")
+    return context_func(
+        ctx, lambda: f"Operation {format_operation_name(operation.name)}"
+    )
 
 
 def context_op_operand(

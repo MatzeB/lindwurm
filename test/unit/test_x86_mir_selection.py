@@ -160,7 +160,7 @@ def test_unsupported_operation_has_an_opcode_diagnostic() -> None:
           ret double %r
         }
     """)
-    with pytest.raises(NotImplementedError, match="I_FRem"):
+    with pytest.raises(NotImplementedError, match=r"g.frem"):
         x86_select_instructions(function, x86_policy(source))
 
 

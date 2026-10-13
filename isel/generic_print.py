@@ -38,6 +38,7 @@ from llvm_ir.instructions import (
 from llvm_print.print import print_context as llvm_context
 from llvm_print.print import print_type as llvm_print_type
 from llvm_print.print import print_type_and_value
+from mir.print import format_register_type
 from mir.print import print_context as mir_print_context
 from mir.print import print_type as mir_print_type
 from mir.scan import (
@@ -70,7 +71,9 @@ def _format_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, Enum):
-        return f"${SYMBOL_PREFIXES[type(value)]}.{value.name}"
+        dialect, kind = SYMBOL_PREFIXES[type(value)]
+        alias = "g" if dialect == "generic" else "x"
+        return f"${alias}.{kind}.{value.name.lower()}"
     if isinstance(value, int):
         return str(value)
     if isinstance(value, str):
@@ -180,7 +183,7 @@ def print_type(out: PrintContext, value_type: Type) -> None:
     if isinstance(value_type, (LLVMValueType, LegalizedScalarType)):
         details = []
         if (constraint := value_type.register_constraint) is not None:
-            register = f"${constraint.register.name}"
+            register = format_register_type(constraint.register)
             if constraint.subregister_index is not None:
                 register += f":{constraint.subregister_index.name}"
             details.append(register)

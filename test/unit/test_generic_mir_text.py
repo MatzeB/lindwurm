@@ -117,7 +117,7 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert isinstance(x.type, LLVMValueType)
     assert isinstance(y.type, LegalizedScalarType)
     (constrained,) = parse_mir_fragment(
-        StringIO("func @f {\n^entry(%x:i32<i32>[$RAX:sub_32bit]):\n}\n")
+        StringIO("func @f {\n^entry(%x:i32<i32>[x.rax:sub_32bit]):\n}\n")
     )
     constrained = _roundtrip(constrained)
     typ = constrained.entry().arguments[0].type
@@ -180,17 +180,17 @@ def test_symbol_properties_and_type_identity() -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "%x:i0 = I_UndefValue",
-        "%x:i8<i32> = I_UndefValue",
+        "%x:i0 = g.undef",
+        "%x:i8<i32> = g.undef",
         "%x:i32[zeroext=8] = I_UndefValue",
-        "%x:i32 = I_IntConstant [value=1, value=2]",
-        "%x:i32 = I_IntConstant [value=true]",
-        "%x:double = I_FloatConstant [bits=-1]",
-        '%x:i32 = I_Constant [constant="i32 7 garbage"]',
-        "%x:i32 = I_Add [flags=(badflag)]",
+        "%x:i32 = g.iconst [value=1, value=2]",
+        "%x:i32 = g.iconst [value=true]",
+        "%x:double = g.fconst [bits=-1]",
+        '%x:i32 = g.constant [constant="i32 7 garbage"]',
+        "%x:i32 = g.add [flags=(badflag)]",
         "%x:i32 = NotAnOpcode",
-        "%x:GR64 = MOV64rr %missing",
-        "%x:i32 = I_Add %a:i32, %b:i32",
+        "%x:GR64 = x.MOV64rr %missing",
+        "%x:i32 = g.add %a:i32, %b:i32",
     ],
 )
 def test_malformed_generic_mir_is_rejected(line: str) -> None:

@@ -3,20 +3,20 @@ examples retain SUB for sub_flags_shared, whose flags the comparison reuses.
 
   $ PATH=${TESTDIR}/../../..:$PATH
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o lea.mi ${TESTDIR}/lea.ll
-  $ grep -E '^func @| = (LEA|SUB|ADD)' lea.mi
+  $ grep -E '^func @| = x\.(LEA|SUB|ADD)' lea.mi
   func @add_rr {
-      %11:GR64:sub_32bit = LEA64_32r (#0,#1) | %1:GR64, %2:GR64
+      %11:GR64:sub_32bit = x.LEA64_32r (#0,#1) | %1:GR64, %2:GR64
   func @add_imm {
-      %10:GR64:sub_32bit = LEA64_32r 7(#0) | %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r 7(#0) | %1:GR64
   func @sub_imm {
-      %10:GR64:sub_32bit = LEA64_32r -7(#0) | %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r -7(#0) | %1:GR64
   func @add_self {
-      %10:GR64:sub_32bit = LEA64_32r (#0,#1) | %1:GR64, %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r (#0,#1) | %1:GR64, %1:GR64
   func @add_keeps_input {
-      %11:GR64:sub_32bit, %12:$EFLAGS = SUB32rr %13:GR64:sub_32bit, %1:GR64:sub_32bit
-      %15:GR64:sub_32bit = LEA64_32r (#0,#1) | %1:GR64, %2:GR64
+      %11:GR64:sub_32bit, %12:x.eflags = x.SUB32rr %13:GR64:sub_32bit, %1:GR64:sub_32bit
+      %15:GR64:sub_32bit = x.LEA64_32r (#0,#1) | %1:GR64, %2:GR64
   func @sub_flags_shared {
-      %10:GR64:sub_32bit, %11:$EFLAGS = SUB32ri 7 | %1:GR64:sub_32bit
+      %10:GR64:sub_32bit, %11:x.eflags = x.SUB32ri 7 | %1:GR64:sub_32bit
 
 64-bit arithmetic also uses LEA. Displacements are signed 32-bit values;
 a larger i64 add constant needs a register. Subtracting INT32_MIN stays SUB
@@ -26,46 +26,46 @@ a SUB with a different comparison, and a comparison in another block must
 not prevent LEA selection. Matching local comparisons retain SUB.
 
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o cases.mi ${TESTDIR}/isel_lea.ll
-  $ grep -E '^func @| = (LEA|SUB|ADD|MOV32ri)' cases.mi
+  $ grep -E '^func @| = x\.(LEA|SUB|ADD|MOV32ri)' cases.mi
   func @add64_rr {
-      %11:GR64 = LEA64r (#0,#1) | %1:GR64, %2:GR64
+      %11:GR64 = x.LEA64r (#0,#1) | %1:GR64, %2:GR64
   func @add64_imm {
-      %10:GR64 = LEA64r 7(#0) | %1:GR64
+      %10:GR64 = x.LEA64r 7(#0) | %1:GR64
   func @sub64_imm {
-      %10:GR64 = LEA64r -7(#0) | %1:GR64
+      %10:GR64 = x.LEA64r -7(#0) | %1:GR64
   func @add32_unsigned_imm {
-      %10:GR64:sub_32bit = LEA64_32r -1(#0) | %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r -1(#0) | %1:GR64
   func @add64_signed_imm {
-      %10:GR64 = LEA64r -1(#0) | %1:GR64
+      %10:GR64 = x.LEA64r -1(#0) | %1:GR64
   func @add32_min {
-      %10:GR64:sub_32bit = LEA64_32r -2147483648(#0) | %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r -2147483648(#0) | %1:GR64
   func @add64_min {
-      %10:GR64 = LEA64r -2147483648(#0) | %1:GR64
+      %10:GR64 = x.LEA64r -2147483648(#0) | %1:GR64
   func @add64_large {
-      %10:GR64 = LEA64r (#0,#1) | %1:GR64, %11:GR64
-      %11:GR64:sub_32bit = MOV32ri 2147483648
+      %10:GR64 = x.LEA64r (#0,#1) | %1:GR64, %11:GR64
+      %11:GR64:sub_32bit = x.MOV32ri 2147483648
   func @sub32_min {
-      %10:GR64:sub_32bit = LEA64_32r -2147483648(#0) | %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r -2147483648(#0) | %1:GR64
   func @sub64_min {
-      %10:GR64, %11:$EFLAGS = SUB64ri32 -2147483648 | %1:GR64
+      %10:GR64, %11:x.eflags = x.SUB64ri32 -2147483648 | %1:GR64
   func @add32_load {
-      %11:state, %12:GR64:sub_32bit, %13:$EFLAGS = ADD32rm (#2) | %0:state, %1:GR64:sub_32bit, %2:GR64
+      %11:state, %12:GR64:sub_32bit, %13:x.eflags = x.ADD32rm (#2) | %0:state, %1:GR64:sub_32bit, %2:GR64
   func @add64_load {
-      %11:state, %12:GR64, %13:$EFLAGS = ADD64rm (#2) | %0:state, %1:GR64, %2:GR64
+      %11:state, %12:GR64, %13:x.eflags = x.ADD64rm (#2) | %0:state, %1:GR64, %2:GR64
   func @sub32_load {
-      %11:state, %12:GR64:sub_32bit, %13:$EFLAGS = SUB32rm (#2) | %0:state, %1:GR64:sub_32bit, %2:GR64
+      %11:state, %12:GR64:sub_32bit, %13:x.eflags = x.SUB32rm (#2) | %0:state, %1:GR64:sub_32bit, %2:GR64
   func @sub64_load {
-      %11:state, %12:GR64, %13:$EFLAGS = SUB64rm (#2) | %0:state, %1:GR64, %2:GR64
+      %11:state, %12:GR64, %13:x.eflags = x.SUB64rm (#2) | %0:state, %1:GR64, %2:GR64
   func @add_with_comparison {
-      %10:GR64:sub_32bit = LEA64_32r 7(#0) | %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r 7(#0) | %1:GR64
   func @sub_with_unrelated_comparison {
-      %10:GR64:sub_32bit = LEA64_32r -7(#0) | %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r -7(#0) | %1:GR64
   func @sub_with_distant_comparison {
-      %10:GR64:sub_32bit = LEA64_32r -7(#0) | %1:GR64
+      %10:GR64:sub_32bit = x.LEA64_32r -7(#0) | %1:GR64
   func @sub_compare_first {
-      %10:GR64:sub_32bit, %11:$EFLAGS = SUB32ri 7 | %1:GR64:sub_32bit
+      %10:GR64:sub_32bit, %11:x.eflags = x.SUB32ri 7 | %1:GR64:sub_32bit
   func @sub64_flags_shared {
-      %10:GR64, %11:$EFLAGS = SUB64ri32 7 | %1:GR64
+      %10:GR64, %11:x.eflags = x.SUB64ri32 7 | %1:GR64
 
 Placement's CSE pairs the comparison's `cmp` with the arithmetic SUB, so that
 the branch uses the SUB's flags (`x86/cse.py`). This works for either LLVM
@@ -75,49 +75,49 @@ widths.
   $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mi ${TESTDIR}/lea.ll
   $ sed -n '/^func @sub_flags_shared/,$p' shared.mi
   func @sub_flags_shared {
-    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
-      %10:GR64:sub_32bit, %11:$EFLAGS = SUB32ri 7 | %1:GR64:sub_32bit
-      %12:state = AnyState
-      JCC_1 $CC.EQUAL | %11:$EFLAGS
+    ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+      %10:GR64:sub_32bit, %11:x.eflags = x.SUB32ri 7 | %1:GR64:sub_32bit
+      %12:state = g.any_state
+      x.JCC_1 $x.cc.equal | %11:x.eflags
       > ^yes %0
       > ^no %0
     ^yes(%13:state):
-      RET64
+      x.RET64
       > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
     ^no(%14:state):
-      RET64
+      x.RET64
       > ^exit %14, %2, %3, %4, %5, %6, %7, %8, %9
-    ^exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15):
+    ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
   }
   $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared64.mi ${TESTDIR}/isel_lea.ll
   $ sed -n '/^func @sub_compare_first/,$p' shared64.mi
   func @sub_compare_first {
-    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
-      %10:GR64:sub_32bit, %11:$EFLAGS = SUB32ri 7 | %1:GR64:sub_32bit
-      %12:state = AnyState
-      JCC_1 $CC.BELOW | %11:$EFLAGS
+    ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+      %10:GR64:sub_32bit, %11:x.eflags = x.SUB32ri 7 | %1:GR64:sub_32bit
+      %12:state = g.any_state
+      x.JCC_1 $x.cc.below | %11:x.eflags
       > ^yes %0
       > ^no %0
     ^yes(%13:state):
-      RET64
+      x.RET64
       > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
     ^no(%14:state):
-      RET64
+      x.RET64
       > ^exit %14, %2, %3, %4, %5, %6, %7, %8, %9
-    ^exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15):
+    ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
   }
   func @sub64_flags_shared {
-    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
-      %10:GR64, %11:$EFLAGS = SUB64ri32 7 | %1:GR64
-      %12:state = AnyState
-      JCC_1 $CC.LESS | %11:$EFLAGS
+    ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+      %10:GR64, %11:x.eflags = x.SUB64ri32 7 | %1:GR64
+      %12:state = g.any_state
+      x.JCC_1 $x.cc.less | %11:x.eflags
       > ^yes %0
       > ^no %0
     ^yes(%13:state):
-      RET64
+      x.RET64
       > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
     ^no(%14:state):
-      RET64
+      x.RET64
       > ^exit %14, %2, %3, %4, %5, %6, %7, %8, %9
-    ^exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15):
+    ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
   }

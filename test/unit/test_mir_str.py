@@ -87,7 +87,7 @@ def test_block_and_value_names_share_storage_with_separate_namespaces() -> None:
 def test_block_and_value_with_same_name_roundtrip() -> None:
     source = """func @f {
   ^entry(%entry:state):
-    RET64
+    x.RET64
     > ^exit %entry
   ^exit(%exit:state):
 }
@@ -153,8 +153,8 @@ def test_detached_objects_print_without_a_function() -> None:
 def test_unset_operation_and_edge_operands_roundtrip() -> None:
     source = """func @f {
   ^entry:
-    %v:GR64 = MOV64rr $INVALID_VALUE
-    RET64
+    %v:GR64 = x.MOV64rr $INVALID_VALUE
+    x.RET64
     > ^exit $INVALID_VALUE
   ^exit(%result:GR64):
 }
@@ -187,7 +187,7 @@ def test_old_edge_syntax_is_rejected(edge: str) -> None:
         parse_mir_fragment(
             StringIO(f"""func @f {{
   ^entry(%s:state):
-    RET64
+    x.RET64
     {edge}
   ^exit(%out:state):
 }}
@@ -198,7 +198,7 @@ def test_old_edge_syntax_is_rejected(edge: str) -> None:
 def test_quoted_empty_edge_roundtrip() -> None:
     source = """func @f {
   ^entry:
-    RET64
+    x.RET64
     > ^"exit block"
   ^"exit block":
 }
@@ -228,7 +228,7 @@ func @f {
     policy: {}
   }
   ^entry:
-    RET64
+    x.RET64
 }
 """
     (function,) = parse_mir_fragment(StringIO(source))

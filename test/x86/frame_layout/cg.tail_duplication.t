@@ -170,42 +170,44 @@ predecessor, which passes its own values to the exit.
   $ cg_test.py --function varint --stop-after=x86.passes.x86_duplicate_return_blocks ${TESTDIR}/tail_duplication.ll
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+  g = import generic
+  x = import x86
   func @varint {
-    ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
-      %10:$EFLAGS = TEST8rr %13:GR64:sub_8bit, %13:GR64:sub_8bit
-      %11:state = AnyState
-      %12:state, %13:GR64:sub_32bit = MOVZX32rm8 (#1) | %0:state, %1:GR64
-      %14:GR64:sub_32bit = MOV32ri 1
-      %15:GR64:sub_32bit = MOV32ri 2
-      %16:GR64:sub_32bit = MOV32ri 3
-      JCC_1 $CC.NOT_SIGN | %10:$EFLAGS
+    ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+      %10:x.eflags = x.TEST8rr %13:GR64:sub_8bit, %13:GR64:sub_8bit
+      %11:state = g.any_state
+      %12:state, %13:GR64:sub_32bit = x.MOVZX32rm8 (#1) | %0:state, %1:GR64
+      %14:GR64:sub_32bit = x.MOV32ri 1
+      %15:GR64:sub_32bit = x.MOV32ri 2
+      %16:GR64:sub_32bit = x.MOV32ri 3
+      x.JCC_1 $x.cc.not_sign | %10:x.eflags
       > ^one %12
       > ^more %12
     ^one(%17:state):
-      %18:state = MOV64mr (#2) | %17:state, %13:GR64, %2:GR64
-      RET64
+      %18:state = x.MOV64mr (#2) | %17:state, %13:GR64, %2:GR64
+      x.RET64
       > ^exit %18, %14, %3, %4, %5, %6, %7, %8, %9
     ^two(%19:state):
-      %20:GR64:sub_32bit, %21:$EFLAGS = OR32rr %39:GR64:sub_32bit, %38:GR64:sub_32bit
-      %22:state = MOV64mr (#2) | %19:state, %20:GR64, %2:GR64
-      RET64
+      %20:GR64:sub_32bit, %21:x.eflags = x.OR32rr %39:GR64:sub_32bit, %38:GR64:sub_32bit
+      %22:state = x.MOV64mr (#2) | %19:state, %20:GR64, %2:GR64
+      x.RET64
       > ^exit %22, %15, %3, %4, %5, %6, %7, %8, %9
     ^three(%23:state):
-      %24:GR64:sub_32bit, %25:$EFLAGS = OR32rr %26:GR64:sub_32bit, %29:GR64:sub_32bit
-      %26:GR64:sub_32bit, %27:$EFLAGS = SHL32ri 7 | %30:GR64:sub_32bit
-      %28:state, %29:GR64:sub_32bit = MOVZX32rm8 2(#1) | %23:state, %1:GR64
-      %30:GR64:sub_32bit, %31:$EFLAGS = OR32rr %32:GR64:sub_32bit, %39:GR64:sub_32bit
-      %32:GR64:sub_32bit, %33:$EFLAGS = AND32ri 127 | %38:GR64:sub_32bit
-      %34:state = MOV64mr (#2) | %28:state, %24:GR64, %2:GR64
-      RET64
+      %24:GR64:sub_32bit, %25:x.eflags = x.OR32rr %26:GR64:sub_32bit, %29:GR64:sub_32bit
+      %26:GR64:sub_32bit, %27:x.eflags = x.SHL32ri 7 | %30:GR64:sub_32bit
+      %28:state, %29:GR64:sub_32bit = x.MOVZX32rm8 2(#1) | %23:state, %1:GR64
+      %30:GR64:sub_32bit, %31:x.eflags = x.OR32rr %32:GR64:sub_32bit, %39:GR64:sub_32bit
+      %32:GR64:sub_32bit, %33:x.eflags = x.AND32ri 127 | %38:GR64:sub_32bit
+      %34:state = x.MOV64mr (#2) | %28:state, %24:GR64, %2:GR64
+      x.RET64
       > ^exit %34, %16, %3, %4, %5, %6, %7, %8, %9
     ^more(%35:state):
-      %36:$EFLAGS = TEST8rr %38:GR64:sub_8bit, %38:GR64:sub_8bit
-      %37:state, %38:GR64:sub_32bit = MOVZX32rm8 1(#1) | %35:state, %1:GR64
-      %39:GR64:sub_32bit, %40:$EFLAGS = SHL32ri 7 | %41:GR64:sub_32bit
-      %41:GR64:sub_32bit, %42:$EFLAGS = AND32ri 127 | %13:GR64:sub_32bit
-      JCC_1 $CC.NOT_SIGN | %36:$EFLAGS
+      %36:x.eflags = x.TEST8rr %38:GR64:sub_8bit, %38:GR64:sub_8bit
+      %37:state, %38:GR64:sub_32bit = x.MOVZX32rm8 1(#1) | %35:state, %1:GR64
+      %39:GR64:sub_32bit, %40:x.eflags = x.SHL32ri 7 | %41:GR64:sub_32bit
+      %41:GR64:sub_32bit, %42:x.eflags = x.AND32ri 127 | %13:GR64:sub_32bit
+      x.JCC_1 $x.cc.not_sign | %36:x.eflags
       > ^two %37
       > ^three %37
-    ^exit(%43:state, %44:$RAX, %45:$RSP, %46:$RBX, %47:$RBP, %48:$R12, %49:$R13, %50:$R14, %51:$R15):
+    ^exit(%43:state, %44:x.rax, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
   }

@@ -46,7 +46,7 @@ def test_transfer_stop_after_prints_verified_mir() -> None:
     )
     cg_function(ctx, _function(), 0)
     assert "func @f {" in output.getvalue()
-    assert "I_Add" in output.getvalue()
+    assert "g.add" in output.getvalue()
     assert "scheduled" not in output.getvalue()
 
 
@@ -67,7 +67,7 @@ def test_rewrite_stop_after_prints_expanded_gep() -> None:
         pass_context=PassRunContext(stop_after=pass_name(rewrite_generic_mir)),
     )
     cg_function(ctx, module.functions[0], 0)
-    assert "I_PtrAdd" in output.getvalue()
+    assert "g.ptr_add" in output.getvalue()
     assert "I_GetElementPtr" not in output.getvalue()
 
 

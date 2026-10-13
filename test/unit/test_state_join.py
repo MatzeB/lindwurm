@@ -131,29 +131,29 @@ def test_large_shared_join_graph_is_flattened_without_recursion() -> None:
 @pytest.mark.parametrize(
     ("replacement", "error"),
     [
-        ("%joined:state = StateJoin", "at least one state input"),
+        ("%joined:state = g.state_join", "at least one state input"),
         (
-            "%joined:state = StateJoin %p:GR64, %right:state",
+            "%joined:state = g.state_join %p:GR64, %right:state",
             "state operand constraints",
         ),
-        ("%joined:state = StateJoin %p:state, %right:state", "Expected state"),
-        ("StateJoin %left:state, %right:state", "exactly one state result"),
+        ("%joined:state = g.state_join %p:state, %right:state", "Expected state"),
+        ("g.state_join %left:state, %right:state", "exactly one state result"),
         (
-            "%joined:state, %extra:state = StateJoin %left:state, %right:state",
+            "%joined:state, %extra:state = g.state_join %left:state, %right:state",
             "exactly one state result",
         ),
         (
-            "%joined:GR64 = StateJoin %left:state, %right:state",
+            "%joined:GR64 = g.state_join %left:state, %right:state",
             "exactly one state result",
         ),
     ],
 )
 def test_verifier_rejects_malformed_joins(replacement: str, error: str) -> None:
     text = MIR.replace(
-        "%joined:state = StateJoin %left:state, %right:state", replacement
+        "%joined:state = g.state_join %left:state, %right:state", replacement
     )
     # A result-less operation cannot be referenced by the following store.
-    if replacement.startswith("StateJoin"):
+    if replacement.startswith("g.state_join"):
         text = text.replace("| %joined:state,", "| %left:state,")
     assert any(error in message for message in _errors(_parse(text)))
 
@@ -215,14 +215,14 @@ def test_join_pipeline_and_execution(
         run(function)
         _check(function)
     printed = _print(function)
-    assert "StateJoin" in printed
+    assert "g.state_join" in printed
     reparsed = _parse(printed)
     _check(reparsed)
     assert _print(reparsed) == printed
     out = StringIO()
     x86_emit_function(out, "joined", function)
     assembly = out.getvalue()
-    assert "StateJoin" not in assembly
+    assert "g.state_join" not in assembly
     assert "\n\t\n" not in assembly
 
     cc = shutil.which("cc")
@@ -271,8 +271,8 @@ def test_instruction_distances_ignore_joins() -> None:
     # live-through values instead of removing them as this block's definitions.
     function = _parse(
         MIR.replace(
-            "    %joined:state = StateJoin",
-            "    JMP_1\n    > ^body\n  ^body:\n    %joined:state = StateJoin",
+            "    %joined:state = g.state_join",
+            "    x.JMP_1\n    > ^body\n  ^body:\n    %joined:state = g.state_join",
         )
     )
     _check(function)

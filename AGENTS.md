@@ -45,6 +45,7 @@ shaped the way they are, and what is left:
 | `doc/switch_lowering.md` | Switch lowering plans, LLVM research, and remaining backend integration |
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_tests.md` | Standalone MIR captures, unified pass driver, literal output tests and updates |
+| `doc/mir_syntax.md` | Complete MIR text grammar, dialect imports, and operation spellings |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
 | `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and interference-based coloring |
 | `doc/x86_stack_coloring.md` | Spill access modeling, frame offset sharing, callee-save exclusions, and coloring switches |
@@ -176,14 +177,15 @@ Entry points, all usable directly on `.ll` files:
 ## Tests
 
 SSA values use `%name` (unnamed definitions are `%0`, `%1`, ...), physical
-registers use `$RDI`, and named constants use dotted namespaces such as `$P.SLT`.
+register operands use `$x.rdi`, register constraints in types use `x.rdi`, and
+named constants use dialect and kind namespaces such as `$g.predicate.slt`.
 Subregister constraints use `:GR64:sub_32bit`.
 
 Standalone MIR files use `func @name` and require file-level `target triple`
 and `target datalayout` declarations, and use the `.mi` extension. `.mir` is
 reserved for LLVM MIR and `cg_test.py` rejects it with a rename hint. See
 `doc/mir_tests.md` for captures, structured context data, and literal output
-updates.
+updates; `doc/mir_syntax.md` is the reference for the full text grammar.
 
 MIR blocks start with `^label(...):` and continue until the next label or the
 function's closing brace; operations are indented two spaces under the label.

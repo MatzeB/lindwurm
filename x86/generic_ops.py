@@ -14,20 +14,28 @@ from __future__ import annotations
 
 from ir.ir import OperationName
 
-I_FloatNeg = OperationName("I_X86FloatNeg")
-I_FloatAbs = OperationName("I_X86FloatAbs")
-I_FPToUI64 = OperationName("I_X86FPToUI64")
+I_FloatNeg = OperationName("I_X86FloatNeg", namespace="x86", text_name="float_neg")
+I_FloatAbs = OperationName("I_X86FloatAbs", namespace="x86", text_name="float_abs")
+I_FPToUI64 = OperationName("I_X86FPToUI64", namespace="x86", text_name="fptoui64")
 
 # The thread pointer, read from %fs:0; `segment` says that addressing may
 # use the %fs segment instead.
-I_ThreadPointer = OperationName("I_X86ThreadPointer")
+I_ThreadPointer = OperationName(
+    "I_X86ThreadPointer", namespace="x86", text_name="thread_pointer"
+)
 # A variable's offset (i64): from the thread pointer as an immediate (local
 # exec) or loaded from the GOT (initial exec), or from its module's block
 # (local dynamic).
-I_TLSOffset = OperationName("I_X86TLSOffset")
+I_TLSOffset = OperationName("I_X86TLSOffset", namespace="x86", text_name="tls_offset")
 # __tls_get_addr for the variable (general dynamic) or for the base of the
 # module's block (local dynamic).
-I_TLSAddress = OperationName("I_X86TLSAddress")
-I_TLSModuleBase = OperationName("I_X86TLSModuleBase")
+I_TLSAddress = OperationName(
+    "I_X86TLSAddress", namespace="x86", text_name="tls_address"
+)
+I_TLSModuleBase = OperationName(
+    "I_X86TLSModuleBase", namespace="x86", text_name="tls_module_base"
+)
 # Darwin: a call through the variable's descriptor.
-I_TLVAddress = OperationName("I_X86TLVAddress")
+I_TLVAddress = OperationName(
+    "I_X86TLVAddress", namespace="x86", text_name="tlv_address"
+)

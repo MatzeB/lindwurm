@@ -30,4 +30,16 @@ def parse_mir_fragment(stream: TextIO) -> list[MIFunction]:
         out = StringIO()
         print_target(print_context(out), effective_target())
         text = out.getvalue() + text
+    if " = import " not in text:
+        lines = text.splitlines(keepends=True)
+        function_index = next(
+            index
+            for index, line in enumerate(lines)
+            if line.lstrip().startswith("func ")
+        )
+        lines[function_index:function_index] = [
+            "g = import generic\n",
+            "x = import x86\n",
+        ]
+        text = "".join(lines)
     return parse_mir(StringIO(text))

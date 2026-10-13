@@ -16,6 +16,8 @@ class Trait:
 @dataclass(slots=True, frozen=True)
 class OperationName:
     name: str
+    namespace: str | None = field(default=None, kw_only=True)
+    text_name: str | None = field(default=None, kw_only=True)
     traits: set[Trait] = field(init=False, default_factory=set)
 
     def has_trait(self, trait: Trait) -> bool:

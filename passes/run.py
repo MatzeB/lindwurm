@@ -19,6 +19,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Concatenate, Literal, TextIO
 
+from mir.mifunction import MIFunction
+
 type PreservedKind = Literal["All", "CFG"]
 
 
@@ -45,6 +47,7 @@ def pass_name(function: Callable[..., object]) -> str:
 @dataclass(slots=True)
 class PassRunContext:
     print_out: TextIO = field(default_factory=_default_out)
+    mir_imports_printed: bool = False
     # Current invocation index; advances on return, stop, or failure.
     pass_index: int = 0
     stop_before: str | None = None
@@ -68,6 +71,10 @@ class PassRunContext:
 def _print_value(
     ctx: PassRunContext, index: int, when: str, pass_name: str, value: object
 ) -> None:
+    if isinstance(value, MIFunction) and not ctx.mir_imports_printed:
+        # A pass dump spans stages that may introduce the other dialect later.
+        ctx.print_out.write("g = import generic\nx = import x86\n")
+        ctx.mir_imports_printed = True
     ctx.print_out.write(f"// {index} {when} {pass_name}\n")
     text = str(value)
     ctx.print_out.write(text)

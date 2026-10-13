@@ -15,6 +15,7 @@ from ir.ir import (
     Operation,
     Value,
 )
+from ir.print import format_operation_name
 from llvm_ir.globals import GlobalValue, is_local_linkage
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
@@ -464,7 +465,9 @@ def _ccode_op(operation: MIOperation, spec: CCodeOperand) -> str:
     value = getattr(operation.properties, operand_name)
     assert isinstance(value, CCODE)
     # Only a branch can test the parity flag besides (_emit_conditional()).
-    assert not ccode_needs_parity(value), f"{operation.name.name} on {value.name}"
+    assert not ccode_needs_parity(value), (
+        f"{format_operation_name(operation.name)} on {value.name}"
+    )
     asmname = CCODE_ASMNAME.get(ccode_hardware(value))
     assert asmname is not None
     return asmname

@@ -27,7 +27,7 @@ def test_named_values_use_llvm_quoting(name: str) -> None:
     value = "%" + format_name(name)
     source = f"""func @f {{
   ^entry({value}:i32):
-    %result:i32 = I_Freeze {value}
+    %result:i32 = g.freeze {value}
 }}
 """
     assert _print(source) == source
@@ -37,8 +37,8 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     (function,) = parse_mir_fragment(
         StringIO("""func @f {
   ^entry(%state:state, %x:i32):
-    %first:i32 = I_Add %later, %x
-    %later:i32 = I_IntConstant [value=7]
+    %first:i32 = g.add %later, %x
+    %later:i32 = g.iconst [value=7]
 }
 """)
     )
@@ -51,8 +51,8 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     print_function(print_context(output), function)
     text = output.getvalue()
     assert "^entry(%0:state, %x:i32):" in text
-    assert "%1:i32 = I_Add %2, %x" in text
-    assert "%2:i32 = I_IntConstant" in text
+    assert "%1:i32 = g.add %2, %x" in text
+    assert "%2:i32 = g.iconst" in text
     assert _print(text) == text
 
 
@@ -60,10 +60,10 @@ def test_numbering_follows_definitions_even_with_forward_uses() -> None:
     "line, message",
     [
         ("v:GR64 = MOV64ri 1", "result names require '%'"),
-        ("%v:GR64 = MOV64rr input:GR64", "expected SSA value '%name'"),
-        ("%v:%RDI = MOV64ri 1", "physical registers use '$'"),
-        ("%v:GR64@sub_32bit = MOV32ri 1", "subregister annotations use :"),
-        ("%v:i1 = I_ICmp [pred=%P.EQ]", "named constants use '$namespace.name'"),
+        ("%v:GR64 = x.MOV64rr input:GR64", "expected SSA value '%name'"),
+        ("%v:%RDI = x.MOV64ri 1", "physical registers use '$'"),
+        ("%v:GR64@sub_32bit = x.MOV32ri 1", "subregister annotations use :"),
+        ("%v:i1 = g.icmp [pred=%P.EQ]", "named constants use '$namespace.name'"),
     ],
 )
 def test_old_spellings_have_clear_errors(line: str, message: str) -> None:
@@ -74,8 +74,8 @@ def test_old_spellings_have_clear_errors(line: str, message: str) -> None:
 
 def test_assigned_register_retains_its_class() -> None:
     source = """func @f {
-  ^entry(%x:$RDI):
-    %value:GR64_NOSP[$RAX]:sub_32bit = MOV32rr %x:GR64:sub_32bit
+  ^entry(%x:x.rdi):
+    %value:GR64_NOSP[x.rax]:sub_32bit = x.MOV32rr %x:GR64:sub_32bit
 }
 """
     assert _print(source) == source
@@ -84,7 +84,7 @@ def test_assigned_register_retains_its_class() -> None:
 def test_quoted_numeric_name_is_distinct_from_numbered_value() -> None:
     source = """func @f {
   ^entry(%"0":i32, %0:i32):
-    %result:i32 = I_Add %"0", %0
+    %result:i32 = g.add %"0", %0
 }
 """
     assert _print(source) == source

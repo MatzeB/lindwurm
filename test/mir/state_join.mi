@@ -2,14 +2,16 @@
 // the store, independently of the register results used by the subtraction.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
 func @joined {
-  ^entry(%s:state, %p:$RDI, %q:$RSI, %rsp:$RSP, %bx:$RBX, %bp:$RBP, %r12:$R12, %r13:$R13, %r14:$R14, %r15:$R15):
-    %left:state, %a:GR64 = MOV64rm (#1) | %s:state, %p:GR64
-    %right:state, %b:GR64 = MOV64rm (#1) | %s:state, %q:GR64
-    %joined:state = StateJoin %left:state, %right:state
-    %stored:state = MOV64mr (#2) | %joined:state, %a:GR64, %q:GR64
-    %difference:GR64, %flags:$EFLAGS = SUB64rr %a:GR64, %b:GR64
-    RET64
+  ^entry(%s:state, %p:x.rdi, %q:x.rsi, %rsp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %left:state, %a:GR64 = x.MOV64rm (#1) | %s:state, %p:GR64
+    %right:state, %b:GR64 = x.MOV64rm (#1) | %s:state, %q:GR64
+    %joined:state = g.state_join %left:state, %right:state
+    %stored:state = x.MOV64mr (#2) | %joined:state, %a:GR64, %q:GR64
+    %difference:GR64, %flags:x.eflags = x.SUB64rr %a:GR64, %b:GR64
+    x.RET64
     > ^exit %stored, %difference, %rsp, %bx, %bp, %r12, %r13, %r14, %r15
-  ^exit(%out:state, %result:$RAX, %rsp.out:$RSP, %bx.out:$RBX, %bp.out:$RBP, %r12.out:$R12, %r13.out:$R13, %r14.out:$R14, %r15.out:$R15):
+  ^exit(%out:state, %result:x.rax, %rsp.out:x.rsp, %bx.out:x.rbx, %bp.out:x.rbp, %r12.out:x.r12, %r13.out:x.r13, %r14.out:x.r14, %r15.out:x.r15):
 }

@@ -4,6 +4,7 @@ from dataclasses import Field, fields
 from typing import Any, TextIO
 
 from ir.ir import Operation, OperationName, Type
+from ir.print import format_operation_name
 from isel import generic_parse
 from isel.generic_symbols import SYMBOL_NAMESPACES
 from mir.arbitrary import ARBITRARY
@@ -32,6 +33,7 @@ from mir.scan import (
     PIPE,
     RBRACKET,
     RPAREN,
+    Name,
     Number,
     OperandIndex,
 )
@@ -83,7 +85,7 @@ def _operation_names() -> dict[str, OperationName]:
 
 def _registers_by_name() -> dict[str, Register]:
     return {
-        value.name: value
+        value.name.lower(): value
         for value in vars(registers).values()
         if isinstance(value, Register)
     }
@@ -98,12 +100,24 @@ def _register_classes_by_name() -> dict[str, RegisterClass]:
 
 
 _OPERATIONS = _operation_names()
+_DIALECT_OPERATIONS = {
+    dialect: {
+        operation.text_name or operation.name: operation
+        for operation in _OPERATIONS.values()
+        if operation.namespace == dialect
+    }
+    for dialect in ("generic", "x86")
+}
 _REGISTERS = _registers_by_name()
 _REGISTER_CLASSES = _register_classes_by_name()
 
 
 def lookup_operation_name(name: str) -> OperationName | None:
     return _OPERATIONS.get(name)
+
+
+def lookup_register(name: str) -> Register | None:
+    return _REGISTERS.get(name)
 
 
 def _parse_subregister_index(parse: Parser) -> X86SubReg | None:
@@ -129,11 +143,13 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
 
     if parse.token is PERCENT:
         raise parse.fail("physical registers use '$', not '%'")
-    if parse.maybe(DOLLAR):
-        name = parse.expect_name("a register")
-        register = _REGISTERS.get(name)
-        if register is None:
-            raise parse.fail(f"unknown register '{name}'")
+    if parse.token is DOLLAR:
+        register = parse.parse_register(type_position=True)
+        raise parse.fail(
+            f"register type constraints omit '$'; use 'x.{register.name.lower()}'"
+        )
+    if isinstance(parse.token, Name) and parse.token.text.startswith("x."):
+        register = parse.parse_register(sigil=False)
         subregister_index = _parse_subregister_index(parse)
         if for_result:
             return FixedRegisterResult(register, subregister_index)
@@ -142,16 +158,21 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
     name = parse.expect_name("a register class")
     register_class = _REGISTER_CLASSES.get(name)
     if register_class is None:
-        raise parse.fail(f"unknown register class '{name}'; registers require '$'")
+        raise parse.fail(
+            f"unknown register class '{name}'; physical register types use 'x.rdi'"
+        )
     register = None
     if parse.maybe(LBRACKET):
         if not for_result:
             raise parse.fail("only results may have an assigned register")
-        parse.expect(DOLLAR)
-        register_name = parse.expect_name("an assigned register")
-        register = _REGISTERS.get(register_name)
+        if parse.token is DOLLAR:
+            register = parse.parse_register(type_position=True)
+            raise parse.fail(
+                f"register type constraints omit '$'; use 'x.{register.name.lower()}'"
+            )
+        register = parse.parse_register(sigil=False)
         if register is None or register not in register_class.members:
-            raise parse.fail(f"register '{register_name}' is not in class '{name}'")
+            raise parse.fail(f"register '{register}' is not in class '{name}'")
         parse.expect(RBRACKET)
 
     subregister_index = _parse_subregister_index(parse)
@@ -215,14 +236,13 @@ def _resolve_stack_reference(
 
 def _parse_address(parse: Parser) -> AddressProperties:
     """`12345(#1,#2,4)` -- the constant part, then base, index and scale,
-    with a segment in front: `$fs:@x@TPOFF`."""
+    with a segment in front: `$x.segment.fs:@x@TPOFF`."""
     segment = None
-    if parse.maybe(DOLLAR):
-        name = parse.expect_name("a segment register")
-        try:
-            segment = Segment(name)
-        except ValueError:
-            raise parse.fail(f"unknown segment '{name}'") from None
+    if parse.token is DOLLAR:
+        value = parse.parse_symbol()
+        if not isinstance(value, Segment):
+            raise parse.fail("expected an x86 segment constant such as '$x.segment.fs'")
+        segment = value
         parse.expect(COLON)
     address = None
     if parse.token is not LPAREN:
@@ -278,7 +298,7 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
         case "CCODE":
             code = parse.parse_symbol()
             if not isinstance(code, CCODE):
-                raise parse.fail("expected a $CC condition code")
+                raise parse.fail("expected an x86 condition code such as '$x.cc.sign'")
             return code
         case _:
             raise parse.fail(f"no parser for property type '{field.type}'")
@@ -337,7 +357,9 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
         if not isinstance(spec, WriteRegister) or spec.tied_to is None:
             continue
         if spec.result_index >= len(results) or spec.tied_to >= len(constraints):
-            raise parse.fail(f"{name.name}: too few operands for its tied result")
+            raise parse.fail(
+                f"{format_operation_name(name)}: too few operands for its tied result"
+            )
         result_constraint = results[spec.result_index].type
         operand_constraint = constraints[spec.tied_to]
         if (
@@ -351,7 +373,9 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
         if not isinstance(operand_constraint, RegisterClassOperand) or not isinstance(
             result_constraint, RegisterClassResult
         ):
-            raise parse.fail(f"{name.name}: a tied operand needs a register class")
+            raise parse.fail(
+                f"{format_operation_name(name)}: a tied operand needs a register class"
+            )
         operand_constraint.tied_to = spec.result_index
         result_constraint.tied_to = spec.tied_to
 
@@ -362,8 +386,9 @@ def parse_context() -> ParseContext:
         parse_constraint=parse_constraint,
         parse_properties=parse_properties,
         finish_operation=finish_operation,
-        lookup_register=_REGISTERS.get,
-        symbol_namespaces={**SYMBOL_NAMESPACES, "CC": CCODE},
+        lookup_register=lookup_register,
+        symbol_namespaces=SYMBOL_NAMESPACES,
+        dialect_operations=_DIALECT_OPERATIONS,
     )
 
 

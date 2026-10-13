@@ -62,6 +62,8 @@ def _opcode(
         assembly,
         ScratchProperties,
         (),
+        namespace="x86",
+        text_name=name,
         control_flow=ControlFlowShape.NONE,
         **specs,
     )

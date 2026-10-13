@@ -43,6 +43,8 @@ I_SETCC32r = mioperation_name(
     "set${cond}\t$dst",
     SETCCrProperties,
     (),
+    namespace="x86",
+    text_name="SETCC32r",
     OP_zero=ReadRegister(None, 0, CLS_GR32),
     OP_EFLAGS=ReadRegister(None, 1, R_EFLAGS),
     OP_cond=CCodeOperand("cond"),

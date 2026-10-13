@@ -187,8 +187,9 @@ arithmetic, and symbolic addresses. See [SURVEY.md](SURVEY.md) for the broader
 four functions, supplies the omitted format string, and executes several tree
 depths, exercising recursive calls, allocation, printing, and tail calls.
 
-MIR output uses `func @name`, `%name` SSA values, `$RDI` physical registers,
-`$CC.EQUAL` condition codes, and `:sub_32bit` subregister annotations. Unnamed
-values, including state, receive numbers in definition order. The file begins
-with the effective target triple and data layout; see [MIR tests](../doc/mir_tests.md)
-for the block labels, comment syntax, complete-file syntax and update workflow.
+MIR output uses `func @name`, `%name` SSA values, `$x.rdi` register operands,
+`x.eflags` register constraints, `$x.cc.equal` condition codes, and
+`:sub_32bit` subregister annotations. Unnamed values, including state, receive
+numbers in definition order. The file begins with the effective target triple and data layout; see
+[MIR syntax](../doc/mir_syntax.md) and [MIR tests](../doc/mir_tests.md) for the
+complete grammar and output update workflow.
