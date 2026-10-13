@@ -1135,8 +1135,9 @@ removed, redirecting its result's SSA uses to the input. This includes
 preservation copies that stayed in their input register under pressure.
 Narrower copies remain: a 32-bit self-move can clear the register's upper bits.
 
-`x86_late_combine()` (`x86/late_combine.py`) runs after register allocation and
-before frame layout. Coalesced 32/64-bit LEAs become ADD/SUB for a displacement,
+`x86_late_combine()` (`x86/late_combine.py`) runs after register allocation,
+frame layout and prologue/epilogue lowering, so that it sees the frame's own
+instructions too. Coalesced 32/64-bit LEAs become ADD/SUB for a displacement,
 ADD for two unscaled registers, or ADD of a register to itself for a doubled
 index. Introducing a flags result requires dead EFLAGS. Source and destination
 must already share a register, so no copies or rescheduling are needed.
@@ -1224,7 +1225,7 @@ attributes by `x86_policy()`. What depends on the selected code is not known
 then: whether the function keeps a frame pointer is UNDECIDED until the end of
 instruction selection, which decides it (`decide_frame_pointer()`) and stores
 the decided copy of the policy as `MIFunction.policy`. Scheduling, register
-allocation, late combining, frame layout and prologue/epilogue lowering take
+allocation, frame layout, prologue/epilogue lowering and late combining take
 that one (`function_policy()`) unless given another; asking an undecided
 policy about the frame pointer asserts. MIR does not spell the attributes, so
 parsing MIR decides as for a function without any (`frame-pointer=none`);

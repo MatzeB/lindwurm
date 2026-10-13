@@ -1,6 +1,6 @@
 """Combine allocated x86 instructions with bounded local zero-move hoisting.
 
-Run after register allocation and before frame layout. Coalesced 32/64-bit
+Run after register allocation and prologue/epilogue lowering. Coalesced 32/64-bit
 LEAs become ADD/SUB, or INC/DEC when policy permits, a scaled index alone
 becomes SHL, and `movl $0` becomes
 MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom

@@ -599,9 +599,9 @@ def pipeline_stages() -> tuple[Stage, ...]:
             _stage_x86_reconstruct_stack_contents,
         ),
         Stage(pass_name(hoist_edge_moves), _stage_hoist_edge_moves),
-        Stage(pass_name(x86_late_combine), _stage_x86_late_combine),
         Stage(pass_name(x86_layout_frame), _stage_x86_layout_frame),
         Stage(pass_name(x86_prologue_epilogue), _stage_x86_prologue_epilogue),
+        Stage(pass_name(x86_late_combine), _stage_x86_late_combine),
         Stage(
             pass_name(x86_duplicate_return_blocks),
             _stage_x86_duplicate_return_blocks_late,
