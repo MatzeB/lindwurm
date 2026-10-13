@@ -1,5 +1,5 @@
 # RUN: --run-pass=x86.isel.x86_select_instructions
-mi_function abs {
+func @abs {
   context {
     version="1"
     source="declare i32 @abs(i32)"

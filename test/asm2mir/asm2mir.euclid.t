@@ -1,7 +1,7 @@
 Import the captured llc output for euclid.ll into verified SSA MIR.
 
   $ PYTHONPATH=${TESTDIR}/../.. python -m asm2mir ${TESTDIR}/asm2mir.euclid.s
-  mi_function gcd scheduled registers_assigned {
+  func @gcd scheduled registers_assigned {
     bb0(state:state, rdi:%RDI, rsi:%RSI, rsp:%RSP, rbx:%RBX, rbp:%RBP, r12:%R12, r13:%R13, r14:%R14, r15:%R15) {
       eax:RAX@sub_32bit = MOV32rr rdi:GR64@sub_32bit
       flags:%EFLAGS = TEST32rr rsi:GR64@sub_32bit, rsi:GR64@sub_32bit

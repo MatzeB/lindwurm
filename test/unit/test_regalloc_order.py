@@ -111,7 +111,7 @@ def test_return_before_predecessor_in_storage_does_not_shuffle_saved_values() ->
         iter(
             parse_mir(
                 StringIO("""
-mi_function preserve scheduled {
+func @preserve scheduled {
   entry(saved:%RBX) {
     JMP_1
   > body

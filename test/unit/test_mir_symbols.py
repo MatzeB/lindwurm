@@ -9,6 +9,7 @@ import pytest
 
 from isel.generic_ops import GenericAttributes
 from isel.generic_symbols import SYMBOL_NAMESPACES
+from llvm_print.print import format_name
 from mir.parse import ParseError
 from mir.print import print_function
 from x86.operands import CCODE
@@ -17,7 +18,7 @@ from x86.print import print_context
 
 
 def _generic(symbol: str) -> str:
-    return f"""mi_function f {{
+    return f"""func @f {{
   entry(x:i32) {{
     result:i32 = I_Freeze [symbol={symbol}] x
   }}
@@ -26,7 +27,7 @@ def _generic(symbol: str) -> str:
 
 
 def _machine(symbol: str) -> str:
-    return f"""mi_function f {{
+    return f"""func @f {{
   entry(flags:%EFLAGS) {{
     result:GR64@sub_8bit = SETCCr {symbol} | flags:%EFLAGS
   }}
@@ -79,3 +80,30 @@ def test_condition_code_requires_its_namespace() -> None:
         parse_mir(StringIO(_machine("%P.EQ")))
     with pytest.raises(ParseError, match="expected '%'"):
         parse_mir(StringIO(_machine("EQUAL")))
+
+
+@pytest.mark.parametrize(
+    "name", ["simple", "with spaces", "-foo$bar", 'a"b', "c\\d", "é", "", "12", "foo-4"]
+)
+@pytest.mark.parametrize("offset", [-4, 0, 17])
+def test_global_symbols_use_llvm_quoting(name: str, offset: int) -> None:
+    symbol = "@" + format_name(name)
+    address = symbol + (f" {offset:+d}" if offset else "")
+    source = f"""func {symbol} {{
+  entry {{
+    value:GR64 = MOV64ri {address}
+  }}
+}}
+"""
+    (function,) = parse_mir(StringIO(source))
+    assert function.name == name
+    out = StringIO()
+    print_function(print_context(out), function)
+    assert out.getvalue() == source
+
+
+def test_bare_global_symbol_is_rejected() -> None:
+    with pytest.raises(ParseError, match="globals require @"):
+        parse_mir(
+            StringIO("func @f {\n entry {\n value:GR64 = MOV64ri global\n }\n}\n")
+        )

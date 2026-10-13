@@ -56,7 +56,7 @@ def _contents(operation: Operation) -> Value:
 
 
 def _straight(middle: str = "") -> MIFunction:
-    return _parse(f"""mi_function f scheduled registers_assigned {{
+    return _parse(f"""func @f scheduled registers_assigned {{
       entry(s:state, x:%RDI) {{
         f:state = FrameSetup s:state
         s1:state = MOV64mr slot | f:state, x:GR64
@@ -120,7 +120,7 @@ def test_folded_reload_uses_the_reaching_store() -> None:
 
 
 def test_branch_stores_merge_through_a_contents_argument() -> None:
-    function = _parse("""mi_function diamond scheduled registers_assigned {
+    function = _parse("""func @diamond scheduled registers_assigned {
       entry(s:state, x:%RDI) {
         f:state = FrameSetup s:state
         flags:%EFLAGS = CMP64ri32 0 | x:GR64
@@ -161,7 +161,7 @@ def test_branch_stores_merge_through_a_contents_argument() -> None:
 def test_loop_contents_refer_to_entry_and_backedge_definitions(
     initialized: bool,
 ) -> None:
-    function = _parse("""mi_function loop scheduled registers_assigned {
+    function = _parse("""func @loop scheduled registers_assigned {
       entry(s:state, x:%RDI) {
         f:state = FrameSetup s:state
         init:state = MOV64mr slot | f:state, x:GR64

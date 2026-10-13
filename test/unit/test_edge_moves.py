@@ -201,7 +201,7 @@ def test_hoist_and_argument_removal_refresh_transfers(
 
     monkeypatch.setattr(edge_moves, "_live_in_units", checked_solve)
     function = parse_mir(
-        StringIO("""mi_function moves scheduled registers_assigned {
+        StringIO("""func @moves scheduled registers_assigned {
   entry(s:state, a:%RDI, b:%RSI) {
     flags:%EFLAGS = TEST32rr a:GR64@sub_32bit, a:GR64@sub_32bit
     JCC_1 %CC.EQUAL | flags:%EFLAGS

@@ -4,9 +4,9 @@ RAX output. Reparse and verify allocated MIR without any allocator state.
 
   $ PATH=${TESTDIR}/../..:$PATH
   $ cat > tail.mir <<'MIR'
-  > mi_function tail registers_assigned {
+  > func @tail registers_assigned {
   >   entry(s:state, count:%AL) {
-  >     out:state, result:%RAX = TAILJMPd64 target@PLT | s:state, count:%AL
+  >     out:state, result:%RAX = TAILJMPd64 @target@PLT | s:state, count:%AL
   >     > exit out, result
   >   }
   >   exit(exit_state:state, exit_result:%RAX) {

@@ -7,12 +7,12 @@ from ir.ir import Operation
 from ir.print import PrintContext
 from isel.generic_print import print_attributes as print_generic_attributes
 from isel.generic_print import print_type as print_generic_type
+from llvm_print.print import format_name
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
 from mir.mioperation import is_mi_operation
 from mir.mistack import StackObject
 from mir.print import print_context as mir_print_context
-from mir.scan import quote_name
 from target.registers import RegisterClass
 
 from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
@@ -38,7 +38,7 @@ def _constant_address_str(address: ConstantAddress, function: MIFunction | None)
         tables = [table for _, table in jump_tables(function)] if function else []
         result = f"jt({tables.index(symbol)})" if symbol in tables else "jt(?)"
     elif isinstance(symbol, str):
-        result = quote_name(symbol)
+        result = "@" + format_name(symbol)
     else:
         result = ""
 
@@ -49,7 +49,7 @@ def _constant_address_str(address: ConstantAddress, function: MIFunction | None)
     if not result:
         result = f"{offset:d}"
     elif offset != 0:
-        result += f"{offset:+d}"
+        result += f" {offset:+d}"
     return result
 
 

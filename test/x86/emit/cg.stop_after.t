@@ -19,13 +19,13 @@ Without -o, the selected MIR goes to stdout. No later pass dumps appear even
 with verbose mode enabled.
 
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions -v ${TESTDIR}/../address/lea.ll > stopped.mir 2> passes.txt
-  $ grep '^mi_function' stopped.mir
-  mi_function add_rr {
-  mi_function add_imm {
-  mi_function sub_imm {
-  mi_function add_self {
-  mi_function add_keeps_input {
-  mi_function sub_flags_shared {
+  $ grep '^func @' stopped.mir
+  func @add_rr {
+  func @add_imm {
+  func @sub_imm {
+  func @add_self {
+  func @add_keeps_input {
+  func @sub_flags_shared {
   $ grep '^# [0-9]* After' passes.txt
   # 0 After x86.strength_reduction.x86_strength_reduce
   # 1 After isel.llvm2mir.llvm2mir

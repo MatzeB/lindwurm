@@ -23,7 +23,7 @@ from x86.print import print_context
 )
 def test_escape_fact_roundtrip(attribute: str, expected: bool) -> None:
     source = (
-        "mi_function f {\n  entry {\n  }\n  frame {\n"
+        "func @f {\n  entry {\n  }\n  frame {\n"
         f"    stack.0: size=8, align=8{attribute}\n  }}\n}}\n"
     )
     (function,) = parse_mir(StringIO(source))
@@ -39,7 +39,7 @@ def test_invalid_escape_fact_is_rejected() -> None:
     with pytest.raises(ParseError, match=r"true.*false"):
         parse_mir(
             StringIO(
-                "mi_function f {\n  frame {\n"
+                "func @f {\n  frame {\n"
                 "    stack.0: size=8, align=8, does_not_escape=perhaps\n  }\n}\n"
             )
         )

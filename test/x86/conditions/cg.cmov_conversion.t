@@ -42,7 +42,7 @@ their comparisons are not far enough ahead of their values.
 A converted group's results are block arguments of the block behind the
 branch, the CMOVs gone:
 
-  $ cg_test.py --stop-after=x86.cmov_conversion.x86_convert_cmovs -o - ${TESTDIR}/cmov_conversion.ll | sed -n '/^mi_function sift_pair/,/^}/p' | grep -E 'cmov|CMOV|JCC'
+  $ cg_test.py --stop-after=x86.cmov_conversion.x86_convert_cmovs -o - ${TESTDIR}/cmov_conversion.ll | sed -n '/^func @sift_pair/,/^}/p' | grep -E 'cmov|CMOV|JCC'
       JCC_1 %CC.LESS | v.10:%EFLAGS
       JCC_1 %CC.LESS | v.30:%EFLAGS
       > loop.cmov.true

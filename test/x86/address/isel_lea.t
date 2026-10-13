@@ -3,19 +3,19 @@ examples retain SUB for sub_flags_shared, whose flags the comparison reuses.
 
   $ PATH=${TESTDIR}/../../..:$PATH
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o lea.mir ${TESTDIR}/lea.ll
-  $ grep -E '^mi_function| = (LEA|SUB|ADD)' lea.mir
-  mi_function add_rr {
+  $ grep -E '^func @| = (LEA|SUB|ADD)' lea.mir
+  func @add_rr {
       v.10:GR64@sub_32bit = LEA64_32r (#0,#1) | v.0:GR64, v.1:GR64
-  mi_function add_imm {
+  func @add_imm {
       v.9:GR64@sub_32bit = LEA64_32r 7(#0) | v.0:GR64
-  mi_function sub_imm {
+  func @sub_imm {
       v.9:GR64@sub_32bit = LEA64_32r -7(#0) | v.0:GR64
-  mi_function add_self {
+  func @add_self {
       v.9:GR64@sub_32bit = LEA64_32r (#0,#1) | v.0:GR64, v.0:GR64
-  mi_function add_keeps_input {
+  func @add_keeps_input {
       v.10:GR64@sub_32bit, v.11:%EFLAGS = SUB32rr v.12:GR64@sub_32bit, v.0:GR64@sub_32bit
       v.14:GR64@sub_32bit = LEA64_32r (#0,#1) | v.0:GR64, v.1:GR64
-  mi_function sub_flags_shared {
+  func @sub_flags_shared {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
 
 64-bit arithmetic also uses LEA. Displacements are signed 32-bit values;
@@ -26,45 +26,45 @@ a SUB with a different comparison, and a comparison in another block must
 not prevent LEA selection. Matching local comparisons retain SUB.
 
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o cases.mir ${TESTDIR}/isel_lea.ll
-  $ grep -E '^mi_function| = (LEA|SUB|ADD|MOV32ri)' cases.mir
-  mi_function add64_rr {
+  $ grep -E '^func @| = (LEA|SUB|ADD|MOV32ri)' cases.mir
+  func @add64_rr {
       v.10:GR64 = LEA64r (#0,#1) | v.0:GR64, v.1:GR64
-  mi_function add64_imm {
+  func @add64_imm {
       v.9:GR64 = LEA64r 7(#0) | v.0:GR64
-  mi_function sub64_imm {
+  func @sub64_imm {
       v.9:GR64 = LEA64r -7(#0) | v.0:GR64
-  mi_function add32_unsigned_imm {
+  func @add32_unsigned_imm {
       v.9:GR64@sub_32bit = LEA64_32r -1(#0) | v.0:GR64
-  mi_function add64_signed_imm {
+  func @add64_signed_imm {
       v.9:GR64 = LEA64r -1(#0) | v.0:GR64
-  mi_function add32_min {
+  func @add32_min {
       v.9:GR64@sub_32bit = LEA64_32r -2147483648(#0) | v.0:GR64
-  mi_function add64_min {
+  func @add64_min {
       v.9:GR64 = LEA64r -2147483648(#0) | v.0:GR64
-  mi_function add64_large {
+  func @add64_large {
       v.9:GR64 = LEA64r (#0,#1) | v.0:GR64, v.10:GR64
       v.10:GR64@sub_32bit = MOV32ri 2147483648
-  mi_function sub32_min {
+  func @sub32_min {
       v.9:GR64@sub_32bit = LEA64_32r -2147483648(#0) | v.0:GR64
-  mi_function sub64_min {
+  func @sub64_min {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 -2147483648 | v.0:GR64
-  mi_function add32_load {
+  func @add32_load {
       v.10:state, v.11:GR64@sub_32bit, v.12:%EFLAGS = ADD32rm (#2) | v:state, v.0:GR64@sub_32bit, v.1:GR64
-  mi_function add64_load {
+  func @add64_load {
       v.10:state, v.11:GR64, v.12:%EFLAGS = ADD64rm (#2) | v:state, v.0:GR64, v.1:GR64
-  mi_function sub32_load {
+  func @sub32_load {
       v.10:state, v.11:GR64@sub_32bit, v.12:%EFLAGS = SUB32rm (#2) | v:state, v.0:GR64@sub_32bit, v.1:GR64
-  mi_function sub64_load {
+  func @sub64_load {
       v.10:state, v.11:GR64, v.12:%EFLAGS = SUB64rm (#2) | v:state, v.0:GR64, v.1:GR64
-  mi_function add_with_comparison {
+  func @add_with_comparison {
       v.9:GR64@sub_32bit = LEA64_32r 7(#0) | v.0:GR64
-  mi_function sub_with_unrelated_comparison {
+  func @sub_with_unrelated_comparison {
       v.9:GR64@sub_32bit = LEA64_32r -7(#0) | v.0:GR64
-  mi_function sub_with_distant_comparison {
+  func @sub_with_distant_comparison {
       v.9:GR64@sub_32bit = LEA64_32r -7(#0) | v.0:GR64
-  mi_function sub_compare_first {
+  func @sub_compare_first {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
-  mi_function sub64_flags_shared {
+  func @sub64_flags_shared {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 7 | v.0:GR64
 
 Placement's CSE pairs the comparison's `cmp` with the arithmetic SUB, so that
@@ -73,8 +73,8 @@ instruction order, and for equality, unsigned and signed comparisons at both
 widths.
 
   $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mir ${TESTDIR}/lea.ll
-  $ sed -n '/^mi_function sub_flags_shared/,$p' shared.mir
-  mi_function sub_flags_shared {
+  $ sed -n '/^func @sub_flags_shared/,$p' shared.mir
+  func @sub_flags_shared {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
       v.11:state = AnyState
@@ -94,8 +94,8 @@ widths.
     }
   }
   $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared64.mir ${TESTDIR}/isel_lea.ll
-  $ sed -n '/^mi_function sub_compare_first/,$p' shared64.mir
-  mi_function sub_compare_first {
+  $ sed -n '/^func @sub_compare_first/,$p' shared64.mir
+  func @sub_compare_first {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64@sub_32bit, v.10:%EFLAGS = SUB32ri 7 | v.0:GR64@sub_32bit
       v.11:state = AnyState
@@ -114,7 +114,7 @@ widths.
     exit(v.14:state, v.15:%RAX, v.16:%RSP, v.17:%RBX, v.18:%RBP, v.19:%R12, v.20:%R13, v.21:%R14, v.22:%R15) {
     }
   }
-  mi_function sub64_flags_shared {
+  func @sub64_flags_shared {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:GR64, v.10:%EFLAGS = SUB64ri32 7 | v.0:GR64
       v.11:state = AnyState

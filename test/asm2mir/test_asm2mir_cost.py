@@ -68,12 +68,12 @@ def test_cli_cost_output_channels(
     main()
     captured = capsys.readouterr()
     if flag == "--cost-only":
-        assert "mi_function" not in captured.out
+        assert "func @" not in captured.out
         assert captured.err == ""
         report = captured.out
     else:
-        assert "mi_function first" in captured.out
-        assert "mi_function second" in captured.out
+        assert "func @first" in captured.out
+        assert "func @second" in captured.out
         assert "Imported function cost" not in captured.out
         report = captured.err
     if flag:

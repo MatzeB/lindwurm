@@ -39,6 +39,7 @@ from .mioperation import (
 from .mistack import StackObject
 from .mistate import StateType
 from .scan import (
+    AT,
     COLON,
     COMMA,
     DOLLAR,
@@ -254,9 +255,11 @@ class Parser:
         return function
 
     def _parse_function(self) -> MIFunction:
-        if not self.maybe_name("mi_function"):
-            raise self.fail(f"expected 'mi_function', got '{self.token.text}'")
+        if not self.maybe_name("func"):
+            raise self.fail(f"expected 'func', got '{self.token.text}'")
         function = self._begin_function()
+        self.expect(AT)
+        function.name = self.expect_name("a function symbol")
 
         keywords = {
             keyword: property for property, keyword in FUNCTION_PROPERTY_KEYWORDS
@@ -266,10 +269,8 @@ class Parser:
             property = keywords.get(text) if type(self.token) is Name else None
             if property is not None:
                 function.add_property(property)
-            elif function.name:
-                raise self.fail(f"unknown function keyword '{text}'")
             else:
-                function.name = text
+                raise self.fail(f"unknown function keyword '{text}'")
             self.advance()
 
         self.expect(LBRACE)

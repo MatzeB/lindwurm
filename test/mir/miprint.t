@@ -1,14 +1,14 @@
   $ PATH=${TESTDIR}/../..:$PATH
 
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions ${TESTDIR}/miprint.ll
-  mi_function miprint {
+  func @miprint {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState
       v.10:state = FrameSetup v:state
       v.11:%EFLAGS = CMP32rr v.12:GR64@sub_32bit, v.13:GR64@sub_32bit
       v.14:GR64@sub_32bit = CMOV32rr %CC.LESS | v.11:%EFLAGS, v.13:GR64@sub_32bit, v.12:GR64@sub_32bit
       v.12:GR64@sub_32bit = LEA64_32r 7(#0) | v.15:GR64
-      v.16:state, v.13:%RAX = CALL64pcrel32 bar@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v.17:state, v.18:%RDI, v.10:state
+      v.16:state, v.13:%RAX = CALL64pcrel32 @bar@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3 | v.17:state, v.18:%RDI, v.10:state
       v.17:state, v.15:GR64@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64
       v.18:GR64@sub_32bit = MOV32ri 42
       RET64
@@ -22,7 +22,7 @@ Generic MIR preserves types, operation attributes and block exits as well.
 
   $ cg_test.py --stop-after=isel.llvm2mir.llvm2mir ${TESTDIR}/miprint.ll > generic.mir
   $ cat generic.mir
-  mi_function miprint {
+  func @miprint {
     entry(state:state, base:ptr, i:i64) {
       v:i64 = I_Constant [constant="i64 42"]
       bar:ptr = I_Global [global="ptr @bar"]

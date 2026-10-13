@@ -16,11 +16,11 @@ CLOBBERS = (
 )
 
 MIR = f"""
-mi_function f {{
+func @f {{
   entry(v:state, v.0:%RDI, v.1:%RSP, v.2:%RBX, v.3:%RBP, v.4:%R12, v.5:%R13, v.6:%R14, v.7:%R15) {{
     v.9:state = FrameSetup v:state
     v.10:GR64 = ARBITRARY GR64
-    v.12:state, v.13:%RAX = CALL64pcrel32_INVOKE may_throw@PLT, {CLOBBERS} | v:state, v.0:%RDI, v.9:state
+    v.12:state, v.13:%RAX = CALL64pcrel32_INVOKE @may_throw@PLT, {CLOBBERS} | v:state, v.0:%RDI, v.9:state
   > done v.12, v.13
   > lpad.pad v.12, v.10, v.10
   }}
@@ -29,7 +29,7 @@ mi_function f {{
   > exit v.14, v.15, v.1, v.2, v.3, v.4, v.5, v.6, v.7
   }}
   lpad(v.16:state, v.17:GR64, v.18:GR64) {{
-    v.19:state = CALL64pcrel32 _Unwind_Resume@PLT, {CLOBBERS} | v.16:state, v.17:%RDI, v.9:state
+    v.19:state = CALL64pcrel32 @_Unwind_Resume@PLT, {CLOBBERS} | v.16:state, v.17:%RDI, v.9:state
     v.20:state = TRAP v.19:state
   }}
   lpad.pad(v.21:state, v.22:%RAX, v.23:%RDX) landing_pad {{

@@ -24,7 +24,7 @@ def test_fold_self_test_preserves_flags_and_value_flow(
     bits: int, subregister: str, index: int
 ) -> None:
     (function,) = parse_mir(
-        StringIO(f"""mi_function f scheduled registers_assigned {{
+        StringIO(f"""func @f scheduled registers_assigned {{
       entry(s:state, x:%RDI) {{
         f:state = FrameSetup s:state
         flags:%EFLAGS = TEST{bits}rr x:GR64{subregister}, x:GR64{subregister}
@@ -57,7 +57,7 @@ def test_fold_self_test_preserves_flags_and_value_flow(
 
 def test_distinct_test_operands_are_not_a_self_test() -> None:
     (function,) = parse_mir(
-        StringIO("""mi_function f scheduled {
+        StringIO("""func @f scheduled {
       entry(s:state, x:%RDI, y:%RSI) {
         flags:%EFLAGS = TEST8rr x:GR64@sub_8bit, y:GR64@sub_8bit
         RET64
@@ -76,9 +76,9 @@ def test_distinct_test_operands_are_not_a_self_test() -> None:
 def test_allocator_folds_both_reads_only_when_the_byte_dies(live_out: bool) -> None:
     clobbers = sum(r.register_units for r in CLS_GR64 if r is not R_RSP)
     (function,) = parse_mir(
-        StringIO(f"""mi_function f scheduled {{
+        StringIO(f"""func @f scheduled {{
       entry(s:state, x:%RDI) {{
-        sc:state = CALL64pcrel32 clobber@PLT, {clobbers:#x} | s:state
+        sc:state = CALL64pcrel32 @clobber@PLT, {clobbers:#x} | s:state
         flags:%EFLAGS = TEST8rr x:GR64@sub_8bit, x:GR64@sub_8bit
         result:GR64@sub_8bit = SETCCr %CC.EQUAL | flags:%EFLAGS
         RET64

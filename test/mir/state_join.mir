@@ -1,6 +1,6 @@
 # Read both pointers before overwriting q. The join orders both loads before
 # the store, independently of the register results used by the subtraction.
-mi_function joined {
+func @joined {
   entry(s:state, p:%RDI, q:%RSI, rsp:%RSP, bx:%RBX, bp:%RBP, r12:%R12, r13:%R13, r14:%R14, r15:%R15) {
     left:state, a:GR64 = MOV64rm (#1) | s:state, p:GR64
     right:state, b:GR64 = MOV64rm (#1) | s:state, q:GR64

@@ -54,7 +54,7 @@ def _parse(source: str) -> MIFunction:
 
 
 def _straight(body: str = _SEQUENTIAL, frame: str = _FRAME) -> MIFunction:
-    return _parse(f"""mi_function f scheduled registers_assigned {{
+    return _parse(f"""func @f scheduled registers_assigned {{
       entry(s:state, x:%RDI, y:%RSI, rsp:%RSP, z:%XMM0) {{
         f:state = FrameSetup s:state
         {body}
@@ -231,7 +231,7 @@ def test_coloring_checks_every_member_of_a_color() -> None:
 
 
 def test_mutually_exclusive_branches_share_storage() -> None:
-    function = _parse(f"""mi_function f scheduled registers_assigned {{
+    function = _parse(f"""func @f scheduled registers_assigned {{
       entry(s:state, x:%RDI) {{
         f:state = FrameSetup s:state
         flags:%EFLAGS = TEST64rr x:GR64, x:GR64
@@ -264,7 +264,7 @@ def test_mutually_exclusive_branches_share_storage() -> None:
 
 
 def test_loop_carried_contents_interfere_with_body_write() -> None:
-    function = _parse(f"""mi_function f scheduled registers_assigned {{
+    function = _parse(f"""func @f scheduled registers_assigned {{
       entry(s:state, x:%RDI) {{
         f:state = FrameSetup s:state
         sa:state = MOV64mr a | f:state, x:GR64
@@ -360,7 +360,7 @@ def test_codegen_cli_coloring_switch(tmp_path: Path) -> None:
 
 def test_pushed_callee_save_slot_is_not_shared() -> None:
     function = _parse(
-        f"""mi_function f scheduled registers_assigned {{
+        f"""func @f scheduled registers_assigned {{
       entry(s:state, x:%RBX, y:%RSI, rsp:%RSP) {{
         f:state = FrameSetup s:state
         {_SEQUENTIAL}
@@ -380,7 +380,7 @@ def test_pushed_callee_save_slot_is_not_shared() -> None:
 
 
 def test_merge_contents_remain_live_on_predecessor_edges() -> None:
-    function = _parse(f"""mi_function f scheduled registers_assigned {{
+    function = _parse(f"""func @f scheduled registers_assigned {{
       entry(s:state, x:%RDI) {{
         f:state = FrameSetup s:state
         flags:%EFLAGS = TEST64rr x:GR64, x:GR64

@@ -110,14 +110,12 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert g.attr(call, "forwards_variadic_arguments") is False
     assert g.attr(call, "argument_attributes")[0][0].name == "signext"
     # No width suffix was previously printed when the two widths matched.
-    plain = parse_mir(StringIO("mi_function f {\nentry(x:i32, y:i32<i32>) {\n}\n}\n"))[
-        0
-    ]
+    plain = parse_mir(StringIO("func @f {\nentry(x:i32, y:i32<i32>) {\n}\n}\n"))[0]
     x, y = plain.entry().arguments
     assert isinstance(x.type, LLVMValueType)
     assert isinstance(y.type, LegalizedScalarType)
     (constrained,) = parse_mir(
-        StringIO("mi_function f {\nentry(x:i32<i32>[%RAX@sub_32bit]) {\n}\n}\n")
+        StringIO("func @f {\nentry(x:i32<i32>[%RAX@sub_32bit]) {\n}\n}\n")
     )
     constrained = _roundtrip(constrained)
     typ = constrained.entry().arguments[0].type
@@ -164,7 +162,7 @@ def test_symbol_properties_and_type_identity() -> None:
     assert symbol.name == "odd global" and symbol.dso_local
     assert symbol.has_local_linkage()
     text = (
-        "mi_function f {\n"
+        "func @f {\n"
         'entry(x:llvm("%T"), y:llvm("%T"), p:i64<ptr addrspace(3)>) {\n}\n}\n'
     )
     first, second = parse_mir(StringIO(text + text))
@@ -195,4 +193,4 @@ def test_symbol_properties_and_type_identity() -> None:
 )
 def test_malformed_generic_mir_is_rejected(line: str) -> None:
     with pytest.raises(ParseError):
-        parse_mir(StringIO("mi_function f {\nentry {\n" + line + "\n}\n}\n"))
+        parse_mir(StringIO("func @f {\nentry {\n" + line + "\n}\n}\n"))

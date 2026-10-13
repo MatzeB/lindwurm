@@ -34,7 +34,7 @@ from x86.gen.instructions import I_JCC_1, I_JMP_1, I_JMP64r, I_MOVSX64rm32
 from x86.parse import parse_mir
 from x86.print import print_context
 
-MIR = """mi_function slots scheduled registers_assigned {
+MIR = """func @slots scheduled registers_assigned {
   entry(s:state, target:%RAX) {
     JMP64r target:GR64
   > a s

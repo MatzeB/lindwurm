@@ -16,6 +16,7 @@ from typing import TextIO
 
 from ir.ir import Block, Operation, Type, Value, value_block
 from ir.print import PrintContext, print_block, print_operation
+from llvm_print.print import format_name
 
 from .jump_table import jump_tables
 from .mifunction import (
@@ -174,11 +175,7 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
 
 
 def print_function(out: PrintContext, function: MIFunction) -> None:
-    out.write("mi_function")
-    if function.name:
-        name = function.name
-        reserved = {keyword for _, keyword in FUNCTION_PROPERTY_KEYWORDS}
-        out.write(" " + (quote_string(name) if name in reserved else quote_name(name)))
+    out.write(f"func @{format_name(function.name)}")
     for property, keyword in FUNCTION_PROPERTY_KEYWORDS:
         if function.has_property(property):
             out.write(f" {keyword}")

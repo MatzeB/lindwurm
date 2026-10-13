@@ -12,7 +12,7 @@ from x86.regalloc import UNSPILLABLE_REGISTERS
 # `then` and `else` are siblings: neither dominates the other, and only `entry`
 # dominates `join`.
 DIAMOND = """\
-mi_function f {
+func @f {
   entry(v:state, v.0:%RDI, v.1:%RSI) {
     v.2:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit
     JCC_1 %CC.EQUAL | v.2:%EFLAGS

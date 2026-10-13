@@ -289,7 +289,7 @@ def test_nested_loop_entered_only_by_jump_is_still_aligned() -> None:
 
 
 def test_alignment_survives_printing_and_parsing() -> None:
-    text = """mi_function aligned scheduled registers_assigned blocks_layouted {
+    text = """func @aligned scheduled registers_assigned blocks_layouted {
   entry(s:state) {
     JMP_1
     > loop s
@@ -397,7 +397,7 @@ def test_ring_of_empty_blocks_stays() -> None:
 
 def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> None:
     function = parse_mir(
-        StringIO("""mi_function forward scheduled registers_assigned {
+        StringIO("""func @forward scheduled registers_assigned {
   entry(s:state, a:%RAX, b:%RBX) {
     JMP_1
   > first s, b, a
@@ -453,7 +453,7 @@ def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> Non
 
 def test_forwarding_keeps_arguments_used_beyond_the_outgoing_edge() -> None:
     function = parse_mir(
-        StringIO("""mi_function live scheduled registers_assigned {
+        StringIO("""func @live scheduled registers_assigned {
   entry(s:state, a:%RAX) {
     JMP_1
   > bridge s, a

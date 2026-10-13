@@ -33,7 +33,7 @@ suffix in that header. Captures therefore run exactly one pass by default.
 with `--stop-after=NAME` to end that range early. Without a RUN header or CLI
 selection, MIR defaults to parse/verify/print. Boundaries and occurrence numbers
 are never function context fields. A file extension of `.mir` or a leading
-`mi_function` after comments identifies MIR input. `--function` selects functions
+`func` after comments identifies MIR input. `--function` selects functions
 in either format. MIR execution prints MIR, including when the stage range runs to its end.
 
 Ordinary stop/print dumps stay compact and omit standalone context.
@@ -64,7 +64,7 @@ line containing driver options:
 
 ```text
 # RUN: --run-pass=x86.isel.x86_select_instructions
-mi_function abs {
+func @abs {
   ...
 }
 ```
@@ -142,3 +142,13 @@ Other ad hoc spellings remain unchanged in this iteration:
 Register classes and subregister indices describe operand constraints, not
 constant values; their existing syntax remains appropriate. LLVM type and
 constant payload strings likewise retain LLVM syntax.
+
+
+Global symbols use LLVM naming: `func @abs {`, `@callee@PLT`, and
+`@"name with spaces"`. MIR and LLVM printers share `format_name`; quoted symbols
+use LLVM hexadecimal byte escapes. An address displacement is separated by a
+space (`@table@RIPREL +16` or `@foo -4`), so a hyphen in a symbol is unambiguous.
+Generic typed LLVM literals and constant-pool definitions already use `@name`.
+Stack slots and `jt(N)` are function-local IDs, not global symbols, and retain
+their local syntax. SSA values, block labels, relocations and register constraints
+also retain their own namespaces.

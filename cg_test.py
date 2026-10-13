@@ -1148,7 +1148,7 @@ def _main() -> None:
         ),
         "",
     )
-    if Path(llvm_ir).suffix == ".mir" or first_line.startswith("mi_function"):
+    if Path(llvm_ir).suffix == ".mir" or first_line.startswith("func "):
         try:
             mir_functions = parse_mir(StringIO(text))
         except ParseError as error:

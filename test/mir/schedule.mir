@@ -1,7 +1,7 @@
 # A load whose state operand comes from the block, an add tied to its own
 # result, and a spare AnyState the scheduler is free to sink. Written by hand
 # rather than dumped, so it doubles as documentation of the format.
-mi_function example {
+func @example {
   entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
     v.9:state = AnyState
     v.10:state, v.11:GR64@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64

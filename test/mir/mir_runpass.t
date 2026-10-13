@@ -5,7 +5,7 @@ A hand-written MIR file, run through passes on its own.
 Read and check it, without running anything:
 
   $ cg_test.py ${TESTDIR}/schedule.mir
-  mi_function example {
+  func @example {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState
       v.10:state, v.11:GR64@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64
@@ -21,7 +21,7 @@ Scheduling sinks the AnyState past the load that has a real state to hang off,
 and allocation then honours the tie between ADD32ri's operand and its result:
 
   $ cg_test.py --run-pass=schedule,regalloc ${TESTDIR}/schedule.mir
-  mi_function example scheduled registers_assigned {
+  func @example scheduled registers_assigned {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState
       v.10:state, v.11:RAX@sub_32bit = MOV32rm (#1,#2,4) | v:state, v.0:GR64, v.1:GR64

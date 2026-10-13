@@ -185,7 +185,7 @@ def _parse(body: str, state: str = "s", result: str = "zero") -> MIFunction:
     return parse_mir(
         StringIO(
             f"""
-    mi_function repaired {{
+    func @repaired {{
       entry(s:state, p:%RDI, q:%RSI, {saves}) {{
         zero:g = MOV32ri 0
         {body}
@@ -251,7 +251,7 @@ def test_copy_preserves_live_arithmetic_result_and_earlier_flag_users() -> None:
 def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None:
     function = parse_mir(
         StringIO("""
-    mi_function remote {
+    func @remote {
       entry(s:state, p:%RDI) {
         sm:state, f:%EFLAGS = CMP32mi (#1), 0 | s:state, p:GR64
         JMP_1
@@ -325,7 +325,7 @@ def test_recompute_and_unfold_hooks_repair_local_arithmetic_flags(
     state = "sm" if memory else "s"
     clobbers = R_EFLAGS.register_units
     call = (
-        f"sc:state, c:%RAX = CALL64pcrel32 other@PLT, {clobbers:#x}"
+        f"sc:state, c:%RAX = CALL64pcrel32 @other@PLT, {clobbers:#x}"
         f" | {state}:state, sum:%RDI"
     )
     function = _parse(
@@ -373,7 +373,7 @@ def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:
 def test_remote_restoration_rejects_unavailable_operands() -> None:
     function = parse_mir(
         StringIO("""
-    mi_function invalid {
+    func @invalid {
       entry(s:state, p:%RDI) {
         test:%EFLAGS = TEST64rr p:GR64, p:GR64
         JCC_1 %CC.EQUAL | test:%EFLAGS
@@ -426,7 +426,7 @@ def test_call_repair_executes_with_original_memory_value(
     function = _parse(
         f"""
         sm:state, f:%EFLAGS = {instruction}
-        sc:state, c:%RAX = CALL64pcrel32 change@PLT, {clobbers:#x} | sm:state, p:%RDI
+        sc:state, c:%RAX = CALL64pcrel32 @change@PLT, {clobbers:#x} | sm:state, p:%RDI
         r:g = CMOV32rr %CC.{condition} | f:%EFLAGS, zero:g, c:g
     """,
         "sc",
@@ -522,7 +522,7 @@ def test_remote_narrow_memory_update_keeps_effects_in_predecessor(
 ) -> None:
     function = parse_mir(
         StringIO(f"""
-    mi_function remote {{
+    func @remote {{
       entry(s:state, p:%RDI) {{
         sm:state, f:%EFLAGS = {stem}{bits}mi (#1), 255 | s:state, p:GR64
         JMP_1

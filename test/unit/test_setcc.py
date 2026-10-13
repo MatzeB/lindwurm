@@ -42,7 +42,7 @@ def _print(function: MIFunction) -> str:
 
 @pytest.mark.parametrize("occupied", [False, True])
 def test_cross_block_result_keeps_its_register_or_falls_back(occupied: bool) -> None:
-    function = _parse(f"""mi_function boolean scheduled registers_assigned {{
+    function = _parse(f"""func @boolean scheduled registers_assigned {{
       entry(s:state, x:%{"RAX" if occupied else "RDI"}) {{
         f:%EFLAGS = TEST64rr x:GR64, x:GR64
         b:RAX@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
@@ -66,7 +66,7 @@ def test_cross_block_result_keeps_its_register_or_falls_back(occupied: bool) -> 
 
 
 def test_local_result_can_use_a_free_register() -> None:
-    function = _parse("""mi_function boolean scheduled registers_assigned {
+    function = _parse("""func @boolean scheduled registers_assigned {
       entry(s:state, x:%RAX) {
         f:%EFLAGS = TEST64rr x:GR64, x:GR64
         b:RAX@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
@@ -85,7 +85,7 @@ def test_local_result_can_use_a_free_register() -> None:
 
 
 def test_renaming_does_not_turn_an_identity_copy_into_a_real_move() -> None:
-    function = _parse("""mi_function boolean scheduled registers_assigned {
+    function = _parse("""func @boolean scheduled registers_assigned {
       entry(s:state, x:%RAX) {
         f:%EFLAGS = TEST64rr x:GR64, x:GR64
         b:RAX@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS
@@ -105,7 +105,7 @@ def test_renaming_does_not_turn_an_identity_copy_into_a_real_move() -> None:
 
 
 def test_flags_reading_definition_cannot_have_a_zero_inserted() -> None:
-    function = _parse("""mi_function carry scheduled registers_assigned {
+    function = _parse("""func @carry scheduled registers_assigned {
       entry(s:state, x:%RDI, y:%RSI) {
         f:%EFLAGS = CMP64rr x:GR64, y:GR64
         sum:RDI, f2:%EFLAGS = ADC64rr f:%EFLAGS, x:GR64, y:GR64
@@ -128,7 +128,7 @@ def test_live_spare_registers_are_not_clobbered() -> None:
     arguments = ", ".join(f"a{i}:%{r}" for i, r in enumerate(registers))
     uses = ", ".join(f"a{i}" for i in range(len(registers)))
     outputs = ", ".join(f"z{i}:%{r}" for i, r in enumerate(registers))
-    function = _parse(f"""mi_function pressure scheduled registers_assigned {{
+    function = _parse(f"""func @pressure scheduled registers_assigned {{
       entry(s:state, x:%RAX, {arguments}) {{
         f:%EFLAGS = TEST64rr x:GR64, x:GR64
         b:RAX@sub_8bit = SETCCr %CC.NOT_EQUAL | f:%EFLAGS

@@ -401,20 +401,20 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
   x86.passes.x86_place_operations: verified
   x86.regalloc.x86_allocate_registers: verified
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions --function=store_le_element --function=address_ie -o - ${TESTDIR}/thread_local.ll
-  mi_function store_le_element {
+  func @store_le_element {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState
-      v.10:state = MOV64mr %fs:le_array@TPOFF(,#2,8) | v:state, v.1:GR64, v.0:GR64
+      v.10:state = MOV64mr %fs:@le_array@TPOFF(,#2,8) | v:state, v.1:GR64, v.0:GR64
       RET64
       > exit v.10, v.2, v.3, v.4, v.5, v.6, v.7, v.8
     }
     exit(v.11:state, v.12:%RSP, v.13:%RBX, v.14:%RBP, v.15:%R12, v.16:%R13, v.17:%R14, v.18:%R15) {
     }
   }
-  mi_function address_ie {
+  func @address_ie {
     entry(v:state, v.0:%RSP, v.1:%RBX, v.2:%RBP, v.3:%R12, v.4:%R13, v.5:%R14, v.6:%R15) {
       v.7:state = AnyState
-      v.8:state, v.9:GR64, v.10:%EFLAGS = ADD64rm ie_definition@GOTTPOFF | v.11:state, v.12:GR64
+      v.8:state, v.9:GR64, v.10:%EFLAGS = ADD64rm @ie_definition@GOTTPOFF | v.11:state, v.12:GR64
       v.11:state = ARBITRARY state
       v.13:state, v.12:GR64 = MOV64rm %fs:0 | v.11:state
       RET64

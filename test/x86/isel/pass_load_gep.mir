@@ -1,5 +1,5 @@
 # RUN: --run-pass=x86.isel.x86_select_instructions
-mi_function load_gep {
+func @load_gep {
   context {
     version="1"
     source="declare i32 @load_gep(ptr, i64) \"target-cpu\"=\"core2\""

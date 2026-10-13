@@ -168,7 +168,7 @@ The duplicated MIR, before allocation: the store and the return in each
 predecessor, which passes its own values to the exit.
 
   $ cg_test.py --function varint --stop-after=x86.passes.x86_duplicate_return_blocks ${TESTDIR}/tail_duplication.ll
-  mi_function varint {
+  func @varint {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:%EFLAGS = TEST8rr v.10:GR64@sub_8bit, v.10:GR64@sub_8bit
       v.11:state = AnyState

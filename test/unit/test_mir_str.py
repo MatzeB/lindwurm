@@ -55,7 +55,7 @@ def test_generic_mir_strings_and_reprs() -> None:
     assert str(operation) == expected_operation
     assert str(entry) == expected_block
     assert str(function) == (
-        "mi_function f {\n" + expected_block + "  exit(returned:state) {\n  }\n}\n"
+        "func @f {\n" + expected_block + "  exit(returned:state) {\n  }\n}\n"
     )
     assert str(operation) == expected_operation
     assert str(argument) == "input"
@@ -86,7 +86,7 @@ def test_block_and_value_names_share_storage_with_separate_namespaces() -> None:
 
 
 def test_block_and_value_with_same_name_roundtrip() -> None:
-    source = """mi_function f {
+    source = """func @f {
   entry(entry:state) {
     RET64
     > exit entry
@@ -150,11 +150,11 @@ def test_detached_objects_print_without_a_function() -> None:
     operation.add_operand(INVALID_VALUE)
     assert str(operation) == '"$disconnected$":state = step $INVALID_VALUE'
     assert str(Block()) == '  "$disconnected$" {\n  }\n'
-    assert str(MIFunction(container=None)) == "mi_function {\n}\n"
+    assert str(MIFunction(container=None)) == 'func @"" {\n}\n'
 
 
 def test_unset_operation_and_edge_operands_roundtrip() -> None:
-    source = """mi_function f {
+    source = """func @f {
   entry {
     v:GR64 = MOV64rr $INVALID_VALUE
     RET64
@@ -190,7 +190,7 @@ def test_explicit_block_exits_reparse() -> None:
 def test_old_edge_syntax_is_rejected(edge: str) -> None:
     with pytest.raises(ParseError):
         parse_mir(
-            StringIO(f"""mi_function f {{
+            StringIO(f"""func @f {{
   entry(s:state) {{
     RET64
     {edge}
@@ -203,7 +203,7 @@ def test_old_edge_syntax_is_rejected(edge: str) -> None:
 
 
 def test_quoted_empty_edge_roundtrip() -> None:
-    source = """mi_function f {
+    source = """func @f {
   entry {
     RET64
     > "exit block"

@@ -174,6 +174,16 @@ class Scanner:
         c = self._c
         if c == "":
             return EOS
+        if self.token is AT:
+            if c == '"':
+                return self._scan_symbol_string()
+            if c in IDENTIFIER_START | {"$", "-"}:
+                chars = c
+                self._next()
+                while self._c in IDENTIFIER_REST | {"$", "-"}:
+                    chars += self._c
+                    self._next()
+                return Name(chars)
         if c in IDENTIFIER_START:
             return Name(self._scan_identifier())
         if c == '"':
@@ -216,6 +226,28 @@ class Scanner:
             self._next()
         self._next()
         return QuotedName(chars)
+
+    def _scan_symbol_string(self) -> Token:
+        """LLVM symbol strings use hexadecimal byte escapes, including UTF-8."""
+        self._next()
+        data = bytearray()
+        while (c := self._c) != '"':
+            if c in ("", "\n"):
+                return self._error("unterminated symbol name")
+            if c == "\\":
+                self._next()
+                first = self._c
+                if first not in HEX_DIGITS:
+                    return self._error("expected two hex digits in symbol escape")
+                self._next()
+                if self._c not in HEX_DIGITS:
+                    return self._error("expected two hex digits in symbol escape")
+                data.append(int(first + self._c, 16))
+            else:
+                data.extend(c.encode("utf-8", errors="surrogateescape"))
+            self._next()
+        self._next()
+        return QuotedName(data.decode("utf-8", errors="surrogateescape"))
 
     def _scan_operand_index(self) -> Token:
         number = self._scan_number(negative=False)

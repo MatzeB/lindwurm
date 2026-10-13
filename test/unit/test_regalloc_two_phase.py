@@ -218,7 +218,7 @@ def test_closed_cycle_without_an_exit() -> None:
         iter(
             parse_mir(
                 StringIO("""
-mi_function forever scheduled {
+func @forever scheduled {
   entry(a:%RDI, b:%RSI) {
     JMP_1
   > loop a, b
@@ -245,7 +245,7 @@ def test_dead_phi_cleanup_cascades_without_constraining_abi_arguments() -> None:
         iter(
             parse_mir(
                 StringIO("""
-mi_function dead_phis scheduled {
+func @dead_phis scheduled {
   entry(a:%RDI, b:%RSI) {
     JMP_1
   > middle a, b

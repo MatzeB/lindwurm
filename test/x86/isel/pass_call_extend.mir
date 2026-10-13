@@ -1,5 +1,5 @@
 # RUN: --run-pass=x86.isel.x86_select_instructions
-mi_function call_extend {
+func @call_extend {
   context {
     version="1"
     source="declare signext i8 @call_extend(i8 signext) \"frame-pointer\"=\"all\""

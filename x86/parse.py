@@ -178,13 +178,14 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
 
 
 def _parse_constant_address(parse: Parser) -> ConstantAddress:
-    """`bar@PLT`, `arr@RIPREL+28`, a slot name, or a bare offset."""
+    """`@bar@PLT`, `@arr@RIPREL +28`, a slot name, or a bare offset."""
     if isinstance(parse.token, Number):
         return ConstantAddress(offset=parse.expect_number("an address"))
 
+    global_symbol = parse.maybe(AT)
     symbol = parse.expect_name("a symbol or slot name")
     table = None
-    if symbol == "jt" and parse.maybe(LPAREN):
+    if not global_symbol and symbol == "jt" and parse.maybe(LPAREN):
         table = parse.expect_number("a jump-table ID")
         parse.expect(RPAREN)
     relocation = RelocationType.ABSOLUTE
@@ -208,11 +209,8 @@ def _parse_constant_address(parse: Parser) -> ConstantAddress:
             address.symbol_or_stackaddress = parse.jump_tables[table]
 
         parse.defer(resolve_table)
-    if table is None and relocation is RelocationType.ABSOLUTE:
-        # A slot prints as a bare name, because the name already says it is
-        # one -- so does a symbol that needs no relocation. Which it was is
-        # only decided by whether the frame section declares it, and that
-        # comes after the blocks.
+    if table is None and not global_symbol:
+        # Bare names refer exclusively to frame slots, resolved after the body.
         parse.defer(lambda: _resolve_stack_reference(parse, address, symbol))
     return address
 
@@ -222,7 +220,7 @@ def _resolve_stack_reference(
 ) -> None:
     stack_object = parse.stack_object_named(name)
     if stack_object is None:
-        return
+        raise parse.fail(f"unknown stack slot '{name}'; globals require @")
     address.symbol_or_stackaddress = stack_object
     address.relocation = RelocationType.STACK_ADDRESS
 

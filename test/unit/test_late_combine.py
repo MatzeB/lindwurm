@@ -49,7 +49,7 @@ def _simple(bits: int, amount: int, opcode: str = "LEA") -> MIFunction:
     else:
         name = f"{opcode}{bits}{'ri' if bits == 32 else 'ri32'}"
         operation = f"y:RDI{suffix}, f:%EFLAGS = {name} {amount} | x:GR64{suffix}"
-    return _parse(f"""mi_function compute scheduled registers_assigned {{
+    return _parse(f"""func @compute scheduled registers_assigned {{
       entry(s:state, x:%RDI) {{
         {operation}
         r:RAX = MOV64rr y:GR64
@@ -106,7 +106,7 @@ def test_ineligible_lea(case: str) -> None:
 def test_flags_live_across_lea(cross_block: bool) -> None:
     split = "JMP_1\n > next s\n }\n next(s2:state) {" if cross_block else ""
     state = "s2" if cross_block else "s"
-    function = _parse(f"""mi_function live scheduled registers_assigned {{
+    function = _parse(f"""func @live scheduled registers_assigned {{
       entry(s:state, x:%RAX) {{
         f:%EFLAGS = CMP64ri32 5 | x:GR64
         y:RAX = LEA64r 1(#0) | x:GR64
@@ -124,7 +124,7 @@ def test_flags_live_across_lea(cross_block: bool) -> None:
 
 
 def test_flags_live_around_closed_loop() -> None:
-    function = _parse("""mi_function loop scheduled registers_assigned {
+    function = _parse("""func @loop scheduled registers_assigned {
       entry(s:state, x:%RAX) {
         f:%EFLAGS = CMP64ri32 5 | x:GR64
         JMP_1
@@ -147,7 +147,7 @@ def test_flags_live_around_closed_loop() -> None:
 @pytest.mark.parametrize("condition", [condition.name for condition in CCODE])
 @pytest.mark.parametrize("enabled", [True, False])
 def test_used_add_flags_are_preserved(condition: str, enabled: bool) -> None:
-    function = _parse(f"""mi_function carry scheduled registers_assigned {{
+    function = _parse(f"""func @carry scheduled registers_assigned {{
       entry(s:state, x:%RAX) {{
         y:RAX, f:%EFLAGS = ADD64ri32 1 | x:GR64
         z:RCX@sub_8bit = SETCCr %CC.{condition} | f:%EFLAGS
@@ -164,7 +164,7 @@ def test_used_add_flags_are_preserved(condition: str, enabled: bool) -> None:
 
 
 def test_lahf_blocks_incdec() -> None:
-    function = _parse("""mi_function flags scheduled registers_assigned {
+    function = _parse("""func @flags scheduled registers_assigned {
       entry(s:state, x:%RDI) {
         y:RDI, f:%EFLAGS = ADD64ri32 -1 | x:GR64
         h:%AH = LAHF f:%EFLAGS
@@ -205,7 +205,7 @@ def test_lea_immediate_without_incdec(bits: int, amount: int) -> None:
 def test_lea_register_add(bits: int, destination: str) -> None:
     suffix = "@sub_32bit" if bits == 32 else ""
     name = "LEA64_32r" if bits == 32 else "LEA64r"
-    function = _parse(f"""mi_function sum scheduled registers_assigned {{
+    function = _parse(f"""func @sum scheduled registers_assigned {{
       entry(s:state, x:%RAX, y:%RCX) {{
         z:{destination}{suffix} = {name} 0(#0, #1, 1) | x:GR64, y:GR64
         RET64
@@ -242,7 +242,7 @@ def test_unsigned_immediate_bits(opcode: str) -> None:
 
 
 def test_lazy_liveness_continues_through_flag_definition() -> None:
-    function = _parse("""mi_function walk scheduled registers_assigned {
+    function = _parse("""func @walk scheduled registers_assigned {
       entry(s:state, x:%RAX) {
         a:RAX = LEA64r 1(#0) | x:GR64
         f:%EFLAGS = CMP64ri32 5 | a:GR64
@@ -296,7 +296,7 @@ def _zero_then_test(between_compare_and_use: bool) -> MIFunction:
     compare = "f:%EFLAGS = CMP64ri32 5 | x:GR64"
     zero = "z:RCX@sub_32bit = MOV32ri 0"
     first, second = (compare, zero) if between_compare_and_use else (zero, compare)
-    return _parse(f"""mi_function zero scheduled registers_assigned {{
+    return _parse(f"""func @zero scheduled registers_assigned {{
       entry(s:state, x:%RAX) {{
         {first}
         {second}
@@ -337,7 +337,7 @@ def test_zero_move_hoists_before_flags_definition() -> None:
 
 
 def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
-    function = _parse("""mi_function precise scheduled registers_assigned {
+    function = _parse("""func @precise scheduled registers_assigned {
       entry(s:state, x:%RAX) {
         f:%EFLAGS = CMP64ri32 5 | x:GR64
         z:RCX@sub_32bit = MOV32ri 0
@@ -371,7 +371,7 @@ def test_cross_block_flags_do_not_disable_unrelated_zeroing() -> None:
     ],
 )
 def test_zero_cannot_hoist_across_destination_access(intervening: str) -> None:
-    function = _parse(f"""mi_function live scheduled registers_assigned {{
+    function = _parse(f"""func @live scheduled registers_assigned {{
       entry(s:state, x:%RCX, y:%RAX) {{
         {intervening}
         z:RCX@sub_32bit = MOV32ri 0
@@ -387,7 +387,7 @@ def test_zero_cannot_hoist_across_destination_access(intervening: str) -> None:
 
 
 def test_zero_keeps_flags_defined_in_predecessor() -> None:
-    function = _parse("""mi_function incoming scheduled registers_assigned {
+    function = _parse("""func @incoming scheduled registers_assigned {
       entry(s:state, x:%RAX) {
         f:%EFLAGS = CMP64ri32 5 | x:GR64
         JMP_1
@@ -409,7 +409,7 @@ def test_zero_keeps_flags_defined_in_predecessor() -> None:
 @pytest.mark.parametrize("bits", [32, 64])
 def test_identity_copy_removal_preserves_narrow_zero_extension(bits: int) -> None:
     suffix = "@sub_32bit" if bits == 32 else ""
-    function = _parse(f"""mi_function identity scheduled registers_assigned {{
+    function = _parse(f"""func @identity scheduled registers_assigned {{
       entry(s:state, x:%RAX) {{
         y:RAX{suffix} = MOV{bits}rr x:GR64{suffix}
         RET64

@@ -45,7 +45,7 @@ def test_transfer_stop_after_prints_verified_mir() -> None:
         output, {}, pass_context=PassRunContext(stop_after=pass_name(llvm2mir))
     )
     cg_function(ctx, _function(), 0)
-    assert output.getvalue().startswith("mi_function f {")
+    assert output.getvalue().startswith("func @f {")
     assert "I_Add" in output.getvalue()
     assert "scheduled" not in output.getvalue()
 
@@ -149,7 +149,7 @@ def test_cli_emits_assembly_for_each_function(tmp_path: Path) -> None:
     )
     assert ".globl\tf" in result.stdout
     assert ".globl\tg" in result.stdout
-    assert "mi_function" not in result.stdout
+    assert "func @" not in result.stdout
     assert "retq" in result.stdout
 
 

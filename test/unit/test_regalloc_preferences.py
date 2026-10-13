@@ -98,7 +98,7 @@ def test_phi_affinities_favor_the_hot_fixed_use() -> None:
 
 def test_tied_read_commutes_to_dying_operand() -> None:
     function = _parse("""
-mi_function commute scheduled {
+func @commute scheduled {
  entry(a:%RDI, b:%RSI) {
   sum:GR64@sub_32bit, flags:%EFLAGS = ADD32rr a:GR64@sub_32bit, b:GR64@sub_32bit
   RET64
@@ -117,7 +117,7 @@ mi_function commute scheduled {
 
 def test_non_tied_compare_does_not_probe_condition_code_commutation() -> None:
     function = _parse("""
-mi_function compare scheduled {
+func @compare scheduled {
  entry(a:%RDI, b:%RSI) {
   flags:%EFLAGS = CMP32rr a:GR64@sub_32bit, b:GR64@sub_32bit
   RET64
@@ -140,7 +140,7 @@ def test_deferred_transfer_retargets_only_an_available_producer_destination(
     blocker: str,
 ) -> None:
     function = _parse("""
-mi_function retarget scheduled {
+func @retarget scheduled {
  entry(a:%RDI, busy:%RBX) {
   RET64
  > exit a, busy
@@ -178,7 +178,7 @@ mi_function retarget scheduled {
 
 def test_long_cycle_uses_swaps_when_all_registers_are_occupied() -> None:
     function = _parse("""
-mi_function cycle scheduled {
+func @cycle scheduled {
  entry(a:%RAX, b:%RBX, c:%RCX) {
   RET64
  > exit a, b, c
