@@ -55,10 +55,12 @@ from .scan import (
     RPAREN,
     Name,
     Number,
+    QuotedName,
     Scanner,
     Token,
 )
 from .stack_model import StackContentsType, StackModel
+from .target import MIRTarget
 
 
 class ParseError(Exception):
@@ -238,10 +240,35 @@ class Parser:
         result: list[MIFunction] = []
         self.advance()
         self.skip_newlines()
+        target = self._parse_target()
         while self.token is not EOS:
-            result.append(self._parse_function())
+            function = self._parse_function()
+            function.target = target
+            result.append(function)
             self.skip_newlines()
         return result
+
+    def _parse_target(self) -> MIRTarget:
+        values: dict[str, str] = {}
+        while self.maybe_name("target"):
+            key = self.expect_name("triple or datalayout")
+            if key not in ("triple", "datalayout"):
+                raise self.fail(f"unknown target declaration '{key}'")
+            if key in values:
+                raise self.fail(f"duplicate target {key} declaration")
+            self.expect(EQUAL)
+            if not isinstance(self.token, QuotedName):
+                raise self.fail(f"target {key} must be a quoted string")
+            value = self.expect_name(f"target {key}")
+            if not value.strip():
+                raise self.fail(f"target {key} must be non-empty")
+            values[key] = value
+            self.end_of_line()
+            self.skip_newlines()
+        for key in ("triple", "datalayout"):
+            if key not in values:
+                raise self.fail(f"missing required target {key} declaration")
+        return MIRTarget(values["triple"], values["datalayout"])
 
     def _begin_function(self) -> MIFunction:
         function = MIFunction(container=None)

@@ -208,8 +208,6 @@ def capture_context(
     metadata: dict[str, DataValue] = {
         "version": 1,
         "source": _declaration(source),
-        "data_layout": source.parent.data_layout.decode(),
-        "target_triple": source.parent.target_triple.decode(),
         "policy": _policy_data(policy, source),
     }
     if source.parent.struct_types:
@@ -269,8 +267,9 @@ def restore_context(function: MIFunction) -> None:
         )
         if module is None:
             raise ValueError("invalid source declarations")
-        module.data_layout = data_string(metadata, "data_layout").encode()
-        module.target_triple = data_string(metadata, "target_triple").encode()
+        assert function.target is not None
+        module.data_layout = function.target.data_layout.encode()
+        module.target_triple = function.target.triple.encode()
         source = module.functions[0]
         function.source_signature = source
         function.policy = _read_policy(metadata["policy"], source)

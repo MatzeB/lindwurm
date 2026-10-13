@@ -25,13 +25,13 @@ from mir.jump_table import (
     set_block_jump_table,
 )
 from mir.mioperation import new_mi_operation
-from mir.print import print_function
+from mir.print import print_file
 from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
 from scheduler.block_layout import layout_blocks
+from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
 from x86.gen.instructions import I_JCC_1, I_JMP_1, I_JMP64r, I_MOVSX64rm32
-from x86.parse import parse_mir
 from x86.print import print_context
 
 MIR = """func @slots scheduled registers_assigned {
@@ -62,7 +62,7 @@ MIR = """func @slots scheduled registers_assigned {
 
 
 def test_table_slots_follow_splitting_and_forwarding() -> None:
-    function = parse_mir(StringIO(MIR))[0]
+    function = parse_mir_fragment(StringIO(MIR))[0]
     dispatch = function.entry()
     table = block_jump_table(dispatch)
     assert table is not None
@@ -88,7 +88,7 @@ def test_table_slots_follow_splitting_and_forwarding() -> None:
 
 
 def test_table_remapping_is_explicit_and_cannot_discard_targets() -> None:
-    function = parse_mir(StringIO(MIR))[0]
+    function = parse_mir_fragment(StringIO(MIR))[0]
     block = function.entry()
     table = block_jump_table(block)
     assert table is not None
@@ -102,7 +102,7 @@ def test_table_remapping_is_explicit_and_cannot_discard_targets() -> None:
 
 @pytest.mark.parametrize("entries", ["", ", 2", ", -1", ", 0"])
 def test_invalid_table_entries_are_rejected(entries: str) -> None:
-    function = parse_mir(StringIO(MIR.replace(", 0, 1, 0", entries)))[0]
+    function = parse_mir_fragment(StringIO(MIR.replace(", 0, 1, 0", entries)))[0]
     check = MIVerifyContext()
     check_function(check, function)
     assert any("Jump table" in str(error) for error in check.errors)
@@ -248,12 +248,13 @@ def test_unchecked_table_on_defined_inputs(library: ctypes.CDLL) -> None:
 def test_jump_table_mir_roundtrip(stop: str) -> None:
     text = _compile(_source("roundtrip", 8, -12), stop=stop)
     assert "jump_tables {" in text and "jt(0)@RIPREL" in text
-    function = parse_mir(StringIO(text))[0]
+    function = parse_mir_fragment(StringIO(text))[0]
     check = MIVerifyContext()
     check_function(check, function)
     assert not check.errors, check.errors
     out = StringIO()
-    print_function(print_context(out), function)
+    assert function.target is not None
+    print_file(print_context(out), [function], function.target)
     assert out.getvalue() == text
 
 
@@ -301,7 +302,7 @@ ADDRESS_MIR = MIR.replace(
 
 
 def test_table_identity_users_and_detachment() -> None:
-    function = parse_mir(StringIO(ADDRESS_MIR))[0]
+    function = parse_mir_fragment(StringIO(ADDRESS_MIR))[0]
     dispatch = function.entry()
     table = block_jump_table(dispatch)
     assert table is not None
@@ -320,7 +321,7 @@ def test_table_identity_users_and_detachment() -> None:
 
 
 def test_duplicate_table_ownership_is_rejected() -> None:
-    function = parse_mir(StringIO(MIR))[0]
+    function = parse_mir_fragment(StringIO(MIR))[0]
     set_block_jump_table(function.blocks[1], block_jump_table(function.entry()))
     check = MIVerifyContext()
     check_function(check, function)
@@ -332,7 +333,7 @@ def test_table_subclass_survives_cfg_remapping() -> None:
     class EncodedTable(MIJumpTable):
         entry_bytes: int = 4
 
-    function = parse_mir(StringIO(MIR))[0]
+    function = parse_mir_fragment(StringIO(MIR))[0]
     table = EncodedTable((0, 1, 0))
     set_block_jump_table(function.entry(), table)
     remap_jump_table_edges(function.entry(), [1, 0])
@@ -347,7 +348,7 @@ def test_removing_unreachable_owner_removes_table_from_enumeration() -> None:
         "  start(ss:state) {\n    JMP_1\n  > common ss\n  }\n"
         "  entry(s:state, target:%RAX) {",
     )
-    function = parse_mir(StringIO(source))[0]
+    function = parse_mir_fragment(StringIO(source))[0]
     assert len(list(jump_tables(function))) == 1
     layout_blocks(function)
     assert not list(jump_tables(function))
@@ -358,7 +359,7 @@ def test_removing_unreachable_owner_removes_table_from_enumeration() -> None:
 
 def test_table_read_stays_behind_guard() -> None:
     text = _compile(_source("guarded", 8, -12), stop="x86.passes.x86_place_operations")
-    function = parse_mir(StringIO(text))[0]
+    function = parse_mir_fragment(StringIO(text))[0]
     tables = list(jump_tables(function))
     assert len(tables) == 1
     dispatch, _ = tables[0]

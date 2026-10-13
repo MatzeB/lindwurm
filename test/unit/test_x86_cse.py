@@ -7,15 +7,15 @@ from io import StringIO
 from ir_opt.cse import cse_function
 from mir.mifunction import MIFunction
 from scheduler.schedule import schedule_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.cse import X86CSE
 from x86.flags import recompute_flags
 from x86.gen.instructions import I_CMP32rr, I_SUB32rr
-from x86.parse import parse_mir
 from x86.regalloc import UNSPILLABLE_REGISTERS
 
 
 def _function(body: str) -> MIFunction:
-    return parse_mir(StringIO(body))[0]
+    return parse_mir_fragment(StringIO(body))[0]
 
 
 def _opcodes(function: MIFunction) -> list[str]:

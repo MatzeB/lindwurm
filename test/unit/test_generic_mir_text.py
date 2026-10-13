@@ -22,10 +22,10 @@ from mir.mifunction import MIFunction, get_value_name
 from mir.parse import ParseError
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.gen.registers import R_RDI, X86SubReg
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
-from x86.parse import parse_mir
 from x86.print import print_context
 
 
@@ -37,7 +37,7 @@ def _text(function: MIFunction) -> str:
 
 def _roundtrip(function: MIFunction) -> MIFunction:
     text = _text(function)
-    (parsed,) = parse_mir(StringIO(text))
+    (parsed,) = parse_mir_fragment(StringIO(text))
     assert _text(parsed) == text
     ctx = MIVerifyContext()
     check_function(ctx, parsed)
@@ -110,11 +110,13 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert g.attr(call, "forwards_variadic_arguments") is False
     assert g.attr(call, "argument_attributes")[0][0].name == "signext"
     # No width suffix was previously printed when the two widths matched.
-    plain = parse_mir(StringIO("func @f {\nentry(x:i32, y:i32<i32>) {\n}\n}\n"))[0]
+    plain = parse_mir_fragment(
+        StringIO("func @f {\nentry(x:i32, y:i32<i32>) {\n}\n}\n")
+    )[0]
     x, y = plain.entry().arguments
     assert isinstance(x.type, LLVMValueType)
     assert isinstance(y.type, LegalizedScalarType)
-    (constrained,) = parse_mir(
+    (constrained,) = parse_mir_fragment(
         StringIO("func @f {\nentry(x:i32<i32>[%RAX@sub_32bit]) {\n}\n}\n")
     )
     constrained = _roundtrip(constrained)
@@ -165,7 +167,7 @@ def test_symbol_properties_and_type_identity() -> None:
         "func @f {\n"
         'entry(x:llvm("%T"), y:llvm("%T"), p:i64<ptr addrspace(3)>) {\n}\n}\n'
     )
-    first, second = parse_mir(StringIO(text + text))
+    first, second = parse_mir_fragment(StringIO(text + text))
     a, b, p = first.entry().arguments
     assert isinstance(a.type, LLVMValueType) and isinstance(b.type, LLVMValueType)
     assert a.type.llvm_type is b.type.llvm_type
@@ -193,4 +195,4 @@ def test_symbol_properties_and_type_identity() -> None:
 )
 def test_malformed_generic_mir_is_rejected(line: str) -> None:
     with pytest.raises(ParseError):
-        parse_mir(StringIO("func @f {\nentry {\n" + line + "\n}\n}\n"))
+        parse_mir_fragment(StringIO("func @f {\nentry {\n" + line + "\n}\n}\n"))

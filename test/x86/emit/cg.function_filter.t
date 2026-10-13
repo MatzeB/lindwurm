@@ -37,5 +37,5 @@ Missing names and declarations fail before opening the output file.
 
 Pass stop points apply only to the selected definition.
 
-  $ cg_test.py --function second --stop-after=isel.llvm2mir.llvm2mir ${TESTDIR}/function_filter.ll 2>/dev/null | head -1
+  $ cg_test.py --function second --stop-after=isel.llvm2mir.llvm2mir ${TESTDIR}/function_filter.ll 2>/dev/null | grep '^func @'
   func @second {

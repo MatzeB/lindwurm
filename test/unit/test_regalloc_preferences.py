@@ -20,14 +20,14 @@ from regalloc.preference import live_points, match, preferred_instruction_assign
 from regalloc.regalloc import RegAllocContext
 from regalloc.transfers import Move, TransferQueue, parallel_moves
 from target.mutate import CommutationInfo
+from test.mir.fixtures import parse_mir_fragment
 from x86.gen.instructions import I_ADD32rr, I_MOV64rr, I_XCHG64rr
 from x86.gen.registers import CLS_GR64, R_RAX, R_RBX, R_RCX, R_RSI, R_RSP
-from x86.parse import parse_mir
 from x86.regalloc import RESERVED, x86_allocate_registers
 
 
 def _parse(source: str) -> MIFunction:
-    return next(iter(parse_mir(StringIO(source))))
+    return next(iter(parse_mir_fragment(StringIO(source))))
 
 
 def _context(function: MIFunction) -> RegAllocContext:

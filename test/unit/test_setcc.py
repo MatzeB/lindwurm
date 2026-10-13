@@ -17,13 +17,13 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.late_combine import x86_late_combine
-from x86.parse import parse_mir
 from x86.print import print_context
 
 
 def _parse(source: str) -> MIFunction:
-    function = parse_mir(StringIO(source))[0]
+    function = parse_mir_fragment(StringIO(source))[0]
     _verify(function)
     return function
 

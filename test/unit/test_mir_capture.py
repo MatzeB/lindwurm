@@ -19,7 +19,7 @@ from cg_test import (
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.parse import ParseError
-from mir.print import print_function
+from mir.print import print_file
 from passes.run import PassRunContext
 from x86.parse import parse_mir
 from x86.policy import function_policy
@@ -93,7 +93,8 @@ def test_capture_roundtrip_and_resume(source: str, boundary: str) -> None:
     function = parse_mir(StringIO(text))[0]
     assert "start_before" not in function.capture_metadata
     output = StringIO()
-    print_function(print_context(output), function)
+    assert function.target is not None
+    print_file(print_context(output), [function], function.target)
     assert output.getvalue() == text.split("\n", 1)[1]
     expected = _dump(source, ISEL, capture=False, before=False)
     output = StringIO()
@@ -118,7 +119,8 @@ def test_selected_capture_preserves_policy() -> None:
     function = parse_mir(StringIO(text))[0]
     assert function_policy(function).has_frame_pointer
     output = StringIO()
-    print_function(print_context(output), function)
+    assert function.target is not None
+    print_file(print_context(output), [function], function.target)
     assert output.getvalue() == text.split("\n", 1)[1]
 
 

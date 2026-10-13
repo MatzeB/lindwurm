@@ -9,7 +9,7 @@ from io import StringIO
 import pytest
 
 from mir.verify import MIVerifyContext, check_function
-from x86.parse import parse_mir
+from test.mir.fixtures import parse_mir_fragment
 
 CLOBBERS = (
     "0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3"
@@ -43,7 +43,7 @@ func @f {{
 
 
 def _errors(text: str) -> list[str]:
-    (function,) = parse_mir(StringIO(text))
+    (function,) = parse_mir_fragment(StringIO(text))
     ctx = MIVerifyContext()
     check_function(ctx, function)
     return ctx.errors

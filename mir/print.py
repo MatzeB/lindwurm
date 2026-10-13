@@ -8,7 +8,7 @@ Value names live on the function, so separate contexts agree on their names.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum
 from io import StringIO
@@ -39,6 +39,7 @@ from .mioperation import (
 from .mistate import StateType
 from .scan import quote_name, quote_string
 from .stack_model import StackContentsType, StackModel
+from .target import MIRTarget
 
 
 @dataclass(slots=True)
@@ -173,6 +174,22 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
     if frame_size != 0:
         out.write(f"    size={frame_size}\n")
     out.write("  }\n")
+
+
+def print_target(out: PrintContext, target: MIRTarget) -> None:
+    out.write(f"target triple = {quote_string(target.triple)}\n")
+    out.write(f"target datalayout = {quote_string(target.data_layout)}\n")
+
+
+def print_file(
+    out: PrintContext, functions: Sequence[MIFunction], target: MIRTarget
+) -> None:
+    """A complete MIR file; print_function() alone is a diagnostic fragment."""
+    print_target(out, target)
+    for function in functions:
+        if function.target is not None and function.target != target:
+            raise ValueError("MIR functions must share the file's target declarations")
+        print_function(out, function)
 
 
 def print_function(out: PrintContext, function: MIFunction) -> None:

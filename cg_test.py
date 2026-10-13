@@ -52,7 +52,10 @@ from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.mifunction import MIFunction
 from mir.parse import ParseError
+from mir.print import print_function as print_mir_function
+from mir.print import print_target
 from mir.print import setup_dunder_str as mir_setup_dunder_str
+from mir.target import MIRTarget
 from mir.verify import MIVerifyContext, check_function
 from passes.run import (
     PassPipelineStopped,
@@ -102,6 +105,7 @@ from x86.register_pressure import x86_register_pressure
 from x86.setcc import widen_setcc
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
+from x86.target_info import effective_target
 from x86.vzeroupper import x86_insert_vzeroupper
 
 
@@ -142,6 +146,7 @@ class CGContext:
     # Check that allocation preserved value flow (regalloc/check.py).
     capture: bool = False
     capture_header: str | None = field(default=None, init=False)
+    output_target: MIRTarget | None = field(default=None, init=False)
     run_passes: tuple[str, ...] | None = None
     start_before: str | None = None
     start_after: str | None = None
@@ -657,7 +662,10 @@ def cg_function(
         return
 
     if ctx.run_passes is not None:
-        ctx.asm_out.write(str(state.value))
+        if isinstance(state.value, MIFunction):
+            write_mir(state, state.value)
+        else:
+            ctx.asm_out.write(str(state.value))
         return
     function = state.mir()
     policy = state.policy
@@ -696,6 +704,21 @@ def cg_function(
         )
 
 
+def write_mir(state: StageContext, function: MIFunction) -> None:
+    ctx = state.codegen
+    target = function.target or effective_target(
+        state.source.parent.target_triple, state.source.parent.data_layout
+    )
+    function.target = target
+    out = print_context(ctx.asm_out)
+    if ctx.output_target is None:
+        print_target(out, target)
+        ctx.output_target = target
+    elif target != ctx.output_target:
+        raise ValueError("MIR output functions must share a target")
+    print_mir_function(out, function)
+
+
 def write_stopped(
     state: StageContext, value: object, stages: tuple[Stage, ...], index: int
 ) -> None:
@@ -725,8 +748,14 @@ def write_stopped(
         elif ctx.capture_header != header:
             raise ValueError("captured functions require the same RUN options")
         policy = value.policy if isinstance(value.policy, X86Policy) else state.policy
+        value.target = value.target or effective_target(
+            state.source.parent.target_triple, state.source.parent.data_layout
+        )
         capture_context(value, state.source, policy)
-    ctx.asm_out.write(str(value))
+    if isinstance(value, MIFunction):
+        write_mir(state, value)
+    else:
+        ctx.asm_out.write(str(value))
 
 
 def stage_specifiers(stages: tuple[Stage, ...]) -> tuple[str, ...]:
@@ -768,7 +797,12 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
             linkage=Linkage.EXTERNAL,
             value_type=FunctionType(typ_void, (), False),
         )
-        Module("mir").add_global(source)
+        assert function.target is not None
+        Module(
+            "mir",
+            data_layout=function.target.data_layout.encode(),
+            target_triple=function.target.triple.encode(),
+        ).add_global(source)
     # Parsed context belongs to this boundary only. Keep it for a pure reprint;
     # running passes must not print stale ABI references or stale definedness.
     stages = selected_stages(ctx, mir=True)
@@ -788,7 +822,7 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
     except PassPipelineStopped as stopped:
         write_stopped(state, stopped.value, stages, _index)
         return
-    ctx.asm_out.write(str(state.mir()))
+    write_mir(state, state.mir())
 
 
 def _pass_name_argument(value: str) -> str:
@@ -1148,7 +1182,14 @@ def _main() -> None:
         ),
         "",
     )
-    if Path(llvm_ir).suffix == ".mir" or first_line.startswith("func "):
+    if (
+        Path(llvm_ir).suffix == ".mir"
+        or first_line.startswith("func ")
+        or (
+            Path(llvm_ir).suffix != ".ll"
+            and any(line.lstrip().startswith("func @") for line in text.splitlines())
+        )
+    ):
         try:
             mir_functions = parse_mir(StringIO(text))
         except ParseError as error:

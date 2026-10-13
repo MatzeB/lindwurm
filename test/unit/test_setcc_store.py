@@ -16,25 +16,22 @@ from cg_test import CGContext, cg_function
 from ir.ir import Operation
 from llvm_parse.parser import parse
 from passes.run import PassRunContext
-from x86.parse import parse_mir
+from test.mir.fixtures import parse_mir_fragment
 
 
 def _compile(source: str, stop_after: str | None = None) -> str:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
+    context = CGContext(
+        output,
+        {},
+        pass_context=PassRunContext(stop_after=stop_after),
+        check_regalloc=True,
+    )
     for number, function in enumerate(module.functions):
         if function:
-            cg_function(
-                CGContext(
-                    output,
-                    {},
-                    pass_context=PassRunContext(stop_after=stop_after),
-                    check_regalloc=True,
-                ),
-                function,
-                number,
-            )
+            cg_function(context, function, number)
     return output.getvalue()
 
 
@@ -65,7 +62,7 @@ def test_store_width_and_sign(bits: int, signed: bool, modifier: str) -> None:
 def test_shared_byte_and_wide_uses() -> None:
     source = (Path(__file__).parents[1] / "x86/memory/setcc_store.ll").read_text()
     mir = _compile(source, "x86.combine.x86_combine")
-    functions = {f.name: f for f in parse_mir(StringIO(mir))}
+    functions = {f.name: f for f in parse_mir_fragment(StringIO(mir))}
     names = [op.name.name for op in functions["two_stores"].entry().operations]
     assert names.count("SETCCr") == 1
     assert names.count("MOV8mr") == 2
@@ -94,7 +91,7 @@ def test_store_state_and_flag_clobber(effect: str) -> None:
     source = _effect_source(effect)
     mir = _compile(source, "x86.combine.x86_combine")
     assert "SETCCm" in mir
-    (function,) = parse_mir(StringIO(mir))
+    (function,) = parse_mir_fragment(StringIO(mir))
     operations = function.entry().operations
     store = next(op for op in operations if op.name.name == "SETCCm")
     incoming = store.operands[0].value

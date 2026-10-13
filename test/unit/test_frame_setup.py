@@ -20,6 +20,7 @@ from mir.traits import UNSCHEDULED
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.combine import x86_combine
 from x86.cost import X86CostModel
 from x86.cse import X86CSE
@@ -28,7 +29,6 @@ from x86.frame import stack_addresses, x86_layout_frame
 from x86.gen.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
 from x86.isel.lowering import lower_to_x86
 from x86.mutate import make_jump, reload, spill
-from x86.parse import parse_mir
 from x86.policy import x86_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
@@ -111,7 +111,7 @@ def test_parsed_setup_is_reused() -> None:
     )
     output = StringIO()
     print_function(print_context(output), function)
-    (parsed,) = parse_mir(StringIO(output.getvalue()))
+    (parsed,) = parse_mir_fragment(StringIO(output.getvalue()))
     setup = next(op for op in parsed.entry().operations if op.name is FRAME_SETUP)
     assert frame_setup(parsed) is setup.results[0]
     assert frame_setup(parsed) is setup.results[0]

@@ -39,7 +39,7 @@ in either format. MIR execution prints MIR, including when the stage range runs 
 Ordinary stop/print dumps stay compact and omit standalone context.
 Use `--capture` when the dump will be executed independently: the optional
 `context` section carries the original signature as an LLVM declaration,
-referenced callee declarations and attributes, data layout and triple, target
+referenced callee declarations and attributes, target
 policy overrides, identified type definitions, definedness facts, and owned
 constant-pool data. Unused source symbols contribute only reserved names,
 so pool naming makes the same collision decisions. It contains
@@ -64,6 +64,8 @@ line containing driver options:
 
 ```text
 # RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 func @abs {
   ...
 }
@@ -176,3 +178,12 @@ commas and diagnoses malformed or duplicate keys with line numbers. LLVM
 signatures, declarations, types and constant-pool definitions remain string
 values in their original LLVM syntax. `policy`, `abi`, `defined_values` and
 `reserved_symbols` are actual objects or arrays, not quoted encodings.
+
+Every complete MIR file begins with nonempty `target triple` and `target
+datalayout` declarations (after any comments). The pair applies to every
+function, avoiding duplicated target information in multi-function captures.
+Missing, empty, or duplicate declarations are parse errors. Capture records the
+effective target: the x86 defaults shown above when LLVM input omits them, or
+the explicit LLVM values otherwise. The driver and asm2mir print complete files;
+`print_function` and debug hooks print function fragments, while `print_file`
+prints the declarations once for a sequence of functions.

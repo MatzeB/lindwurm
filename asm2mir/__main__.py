@@ -4,9 +4,10 @@ import argparse
 import sys
 from contextlib import ExitStack
 
-from mir.print import print_function
+from mir.print import print_file
 from x86.gen.registers import R_RAX
 from x86.print import print_context
+from x86.target_info import effective_target
 
 from . import parse_assembly
 from .cost import print_function_cost
@@ -56,9 +57,9 @@ def main() -> None:
                 else stack.enter_context(open(args.assembly, encoding="utf-8"))
             )
             functions = parse_assembly(stream, return_registers=registers)
+        if not args.cost_only:
+            print_file(print_context(sys.stdout), functions, effective_target())
         for function in functions:
-            if not args.cost_only:
-                print_function(print_context(sys.stdout), function)
             if args.cost or args.cost_only:
                 print_function_cost(
                     function, sys.stdout if args.cost_only else sys.stderr

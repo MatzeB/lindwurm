@@ -14,9 +14,9 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
-from mir.print import print_function
+from mir.print import print_file
 from passes.run import PassRunContext
-from x86.parse import parse_mir
+from test.mir.fixtures import parse_mir_fragment
 from x86.print import print_context
 
 
@@ -83,9 +83,10 @@ def test_instruction_selection(
 
     # The FMA's tied destination and scalar register classes survive MIR IO.
     mir = _compile(source, "x86.isel.x86_select_instructions")
-    (function,) = list(parse_mir(StringIO(mir)))
+    (function,) = list(parse_mir_fragment(StringIO(mir)))
     output = StringIO()
-    print_function(print_context(output), function)
+    assert function.target is not None
+    print_file(print_context(output), [function], function.target)
     assert output.getvalue() == mir
 
 
@@ -204,7 +205,7 @@ def test_hoist_fmuladd_to_load(
         _hoisted_source(typ, suffix, slot, case=case),
         "x86.isel.x86_select_instructions",
     )
-    (function,) = list(parse_mir(StringIO(mir)))
+    (function,) = list(parse_mir_fragment(StringIO(mir)))
     operations = function.entry().operations
     if case == "plain":
         opcode = f"VFMADD{213 if slot == 2 else 132}{form}m"

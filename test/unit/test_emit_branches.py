@@ -14,9 +14,9 @@ from ir.ir import predecessor_blocks, successor_blocks
 from mir.mifunction import BLOCKS_LAYOUTED
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
+from test.mir.fixtures import parse_mir_fragment
 from x86 import emit
 from x86.cost import X86CostModel
-from x86.parse import parse_mir
 
 
 @pytest.mark.parametrize("instruction", ["JRCXZ count:%RCX", "LOOP"])
@@ -27,7 +27,7 @@ def test_fixed_branch_retains_its_instruction_and_label(
     not_taken_body = (
         "JMP_1\n    > taken s2" if next_target == "same" else "RET64\n    > exit s2"
     )
-    function = parse_mir(
+    function = parse_mir_fragment(
         StringIO(f"""func @example scheduled registers_assigned {{
   entry(s:state, count:%RCX) {{
     {instruction}

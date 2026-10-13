@@ -15,6 +15,7 @@ from ir.ir import (
 
 from .data import DataValue
 from .mistate import ANY_STATE_OP, type_state
+from .target import MIRTarget
 
 if TYPE_CHECKING:
     from .jump_table import MIJumpTable
@@ -129,6 +130,7 @@ def set_block_alignment(block: Block, alignment: int) -> None:
 @dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
     name: str = field(init=False, default="")
+    target: MIRTarget | None = field(init=False, default=None)
     names: set[str] = field(init=False, default_factory=set)
     # Block labels and SSA names occupy separate namespaces in MIR text, but
     # their spellings are stored together in value_names.

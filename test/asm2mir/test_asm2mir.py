@@ -26,11 +26,11 @@ from mir.mistate import type_state
 from mir.print import print_function
 from scheduler.block_layout import layout_blocks
 from target.registers import Register
+from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
 from x86.gen.instructions import I_JCC_1, I_RET64, I_MOV32rr
 from x86.gen.registers import R_RAX, R_RDI, R_RDX, R_RSI, X86SubReg
 from x86.operands import CCODE, ConstantAddress, RelocationType
-from x86.parse import parse_mir
 from x86.print import print_context
 
 TEST_DIR = Path(__file__).parent
@@ -220,7 +220,7 @@ def test_symbolic_immediate_roundtrip(instruction: str) -> None:
     assert value.symbol_or_stackaddress == "object"
     out = StringIO()
     print_function(print_context(out), function)
-    reparsed = parse_mir(StringIO(out.getvalue()))[0]
+    reparsed = parse_mir_fragment(StringIO(out.getvalue()))[0]
     assembly = StringIO()
     layout_blocks(reparsed)
     x86_emit_function(
@@ -298,7 +298,7 @@ def test_cfg_and_mir_roundtrip(body: str) -> None:
     function = _parse(body)
     out = StringIO()
     print_function(print_context(out), function)
-    parsed = parse_mir(StringIO(out.getvalue()))
+    parsed = parse_mir_fragment(StringIO(out.getvalue()))
     again = StringIO()
     print_function(print_context(again), parsed[0])
     assert again.getvalue() == out.getvalue()

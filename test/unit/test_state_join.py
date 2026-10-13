@@ -34,6 +34,7 @@ from regalloc.nextuse import compute_next_uses
 from scheduler.block_layout import layout_blocks
 from scheduler.false_dependencies import distance_to_last_write
 from scheduler.pressure import _problem
+from test.mir.fixtures import parse_mir_fragment
 from x86.cost import X86CostModel
 from x86.emit import x86_emit_function
 from x86.false_dependencies import x86_break_false_dependencies
@@ -41,7 +42,6 @@ from x86.frame import x86_layout_frame
 from x86.gen.instructions import I_MOV64mr, I_MOV64rm, I_SUB64rr
 from x86.gen.registers import CLS_GR64, R_EFLAGS, R_RAX
 from x86.late_combine import x86_late_combine
-from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule
 from x86.policy import DEFAULT_POLICY, decide_frame_pointer
 from x86.print import print_context
@@ -55,7 +55,7 @@ MIR = (Path(__file__).parents[1] / "mir/state_join.mir").read_text()
 
 
 def _parse(text: str = MIR) -> MIFunction:
-    (function,) = parse_mir(StringIO(text))
+    (function,) = parse_mir_fragment(StringIO(text))
     return function
 
 

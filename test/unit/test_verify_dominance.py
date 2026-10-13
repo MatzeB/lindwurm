@@ -6,7 +6,7 @@ from ir_opt.placement import place_operations
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function
-from x86.parse import parse_mir
+from test.mir.fixtures import parse_mir_fragment
 from x86.regalloc import UNSPILLABLE_REGISTERS
 
 # `then` and `else` are siblings: neither dominates the other, and only `entry`
@@ -40,7 +40,7 @@ func @f {
 
 
 def _parse(text: str) -> MIFunction:
-    return parse_mir(StringIO(text))[0]
+    return parse_mir_fragment(StringIO(text))[0]
 
 
 def _errors(function: MIFunction) -> list[str]:

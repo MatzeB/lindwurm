@@ -12,10 +12,9 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
-from mir.parse import parse_file
 from mir.print import print_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.isel.lowering import lower_to_x86
-from x86.parse import parse_context
 from x86.policy import x86_policy
 from x86.print import print_context
 
@@ -288,7 +287,7 @@ def test_varargs_mir_roundtrip() -> None:
             lower_to_x86(function, x86_policy(function)),
         )
         text = output.getvalue()
-        parsed = parse_file(parse_context(), StringIO(text))
+        parsed = parse_mir_fragment(StringIO(text))
         reprinted = StringIO()
         print_function(print_context(reprinted), parsed[0])
         assert reprinted.getvalue() == text

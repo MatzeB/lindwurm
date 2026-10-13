@@ -4,6 +4,8 @@ RAX output. Reparse and verify allocated MIR without any allocator state.
 
   $ PATH=${TESTDIR}/../..:$PATH
   $ cat > tail.mir <<'MIR'
+  > target triple = "x86_64-unknown-linux-gnu"
+  > target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   > func @tail registers_assigned {
   >   entry(s:state, count:%AL) {
   >     out:state, result:%RAX = TAILJMPd64 @target@PLT | s:state, count:%AL

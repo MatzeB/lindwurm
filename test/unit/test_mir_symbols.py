@@ -12,8 +12,8 @@ from isel.generic_symbols import SYMBOL_NAMESPACES
 from llvm_print.print import format_name
 from mir.parse import ParseError
 from mir.print import print_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.operands import CCODE
-from x86.parse import parse_mir
 from x86.print import print_context
 
 
@@ -41,7 +41,7 @@ def _machine(symbol: str) -> str:
 )
 def test_generic_named_constants(prefix: str, value: Enum) -> None:
     source = _generic(f"%{prefix}.{value.name}")
-    (function,) = parse_mir(StringIO(source))
+    (function,) = parse_mir_fragment(StringIO(source))
     properties = function.entry().operations[0].properties
     assert isinstance(properties, GenericAttributes)
     assert properties.attributes["symbol"] is value
@@ -53,7 +53,7 @@ def test_generic_named_constants(prefix: str, value: Enum) -> None:
 @pytest.mark.parametrize("condition", list(CCODE))
 def test_condition_codes_and_registers(condition: CCODE) -> None:
     source = _machine(f"%CC.{condition.name}")
-    (function,) = parse_mir(StringIO(source))
+    (function,) = parse_mir_fragment(StringIO(source))
     out = StringIO()
     print_function(print_context(out), function)
     assert out.getvalue() == source
@@ -72,14 +72,14 @@ def test_condition_codes_and_registers(condition: CCODE) -> None:
 )
 def test_bad_symbol_diagnostics(symbol: str, message: str) -> None:
     with pytest.raises(ParseError, match=message):
-        parse_mir(StringIO(_generic(symbol)))
+        parse_mir_fragment(StringIO(_generic(symbol)))
 
 
 def test_condition_code_requires_its_namespace() -> None:
     with pytest.raises(ParseError, match="expected a %CC condition code"):
-        parse_mir(StringIO(_machine("%P.EQ")))
+        parse_mir_fragment(StringIO(_machine("%P.EQ")))
     with pytest.raises(ParseError, match="expected '%'"):
-        parse_mir(StringIO(_machine("EQUAL")))
+        parse_mir_fragment(StringIO(_machine("EQUAL")))
 
 
 @pytest.mark.parametrize(
@@ -95,7 +95,7 @@ def test_global_symbols_use_llvm_quoting(name: str, offset: int) -> None:
   }}
 }}
 """
-    (function,) = parse_mir(StringIO(source))
+    (function,) = parse_mir_fragment(StringIO(source))
     assert function.name == name
     out = StringIO()
     print_function(print_context(out), function)
@@ -104,6 +104,6 @@ def test_global_symbols_use_llvm_quoting(name: str, offset: int) -> None:
 
 def test_bare_global_symbol_is_rejected() -> None:
     with pytest.raises(ParseError, match="globals require @"):
-        parse_mir(
+        parse_mir_fragment(
             StringIO("func @f {\n entry {\n value:GR64 = MOV64ri global\n }\n}\n")
         )

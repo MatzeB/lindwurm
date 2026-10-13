@@ -1,6 +1,8 @@
 Import the captured llc output for euclid.ll into verified SSA MIR.
 
   $ PYTHONPATH=${TESTDIR}/../.. python -m asm2mir ${TESTDIR}/asm2mir.euclid.s
+  target triple = "x86_64-unknown-linux-gnu"
+  target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   func @gcd scheduled registers_assigned {
     bb0(state:state, rdi:%RDI, rsi:%RSI, rsp:%RSP, rbx:%RBX, rbp:%RBP, r12:%R12, r13:%R13, r14:%R14, r15:%R15) {
       eax:RAX@sub_32bit = MOV32rr rdi:GR64@sub_32bit

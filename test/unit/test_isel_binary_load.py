@@ -15,8 +15,8 @@ from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext
+from test.mir.fixtures import parse_mir_fragment
 from x86.operands import AddressProperties
-from x86.parse import parse_mir
 
 SHAPES = [
     ("float", "2.5", "SS"),
@@ -84,7 +84,9 @@ def _source(
 
 def _select(source: str) -> MIFunction:
     (function,) = list(
-        parse_mir(StringIO(_compile(source, "x86.isel.x86_select_instructions")))
+        parse_mir_fragment(
+            StringIO(_compile(source, "x86.isel.x86_select_instructions"))
+        )
     )
     return function
 

@@ -17,7 +17,7 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.print import print_function
 from passes.run import PassRunContext
-from x86.parse import parse_mir
+from test.mir.fixtures import parse_mir_fragment
 from x86.print import print_context
 
 PREDICATES = (
@@ -584,7 +584,7 @@ def test_float_mir_roundtrip() -> None:
             if not line.startswith("#")
         )
         printed = StringIO()
-        for parsed in parse_mir(StringIO(text)):
+        for parsed in parse_mir_fragment(StringIO(text)):
             print_function(print_context(printed), parsed)
         assert printed.getvalue() == text
 

@@ -18,8 +18,8 @@ from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
 from regalloc.preference import Choices, Key, Preferences, match
+from test.mir.fixtures import parse_mir_fragment
 from x86.gen.registers import R_RAX, R_RBX, R_RCX, R_XMM0
-from x86.parse import parse_mir
 from x86.regalloc import x86_allocate_registers
 
 
@@ -216,7 +216,7 @@ def test_demoted_back_edge_reloads_are_stored_immediately(tmp_path: Path) -> Non
 def test_closed_cycle_without_an_exit() -> None:
     function = next(
         iter(
-            parse_mir(
+            parse_mir_fragment(
                 StringIO("""
 func @forever scheduled {
   entry(a:%RDI, b:%RSI) {
@@ -243,7 +243,7 @@ func @forever scheduled {
 def test_dead_phi_cleanup_cascades_without_constraining_abi_arguments() -> None:
     function = next(
         iter(
-            parse_mir(
+            parse_mir_fragment(
                 StringIO("""
 func @dead_phis scheduled {
   entry(a:%RDI, b:%RSI) {
@@ -294,7 +294,7 @@ def test_final_ssa_survives_roundtrip_without_allocator_state(
             ),
         )
         cg_function(ctx, function, 0)
-        parsed = list(parse_mir(StringIO(output.getvalue())))
+        parsed = list(parse_mir_fragment(StringIO(output.getvalue())))
         assert len(parsed) == 1
         verify = MIVerifyContext()
         check_function(verify, parsed[0])
@@ -314,7 +314,7 @@ def test_invoke_is_rejected_before_mutation() -> None:
     )
     cg_function(ctx, function, 0)
     before = output.getvalue()
-    allocated = next(iter(parse_mir(StringIO(before))))
+    allocated = next(iter(parse_mir_fragment(StringIO(before))))
     original = str(allocated)
     with pytest.raises(NotImplementedError, match="invoke/unwind"):
         x86_allocate_registers(allocated, allocator="two-phase")

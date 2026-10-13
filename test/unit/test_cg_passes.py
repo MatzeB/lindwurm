@@ -45,7 +45,7 @@ def test_transfer_stop_after_prints_verified_mir() -> None:
         output, {}, pass_context=PassRunContext(stop_after=pass_name(llvm2mir))
     )
     cg_function(ctx, _function(), 0)
-    assert output.getvalue().startswith("func @f {")
+    assert "func @f {" in output.getvalue()
     assert "I_Add" in output.getvalue()
     assert "scheduled" not in output.getvalue()
 

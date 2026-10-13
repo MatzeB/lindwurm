@@ -401,6 +401,8 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
   x86.passes.x86_place_operations: verified
   x86.regalloc.x86_allocate_registers: verified
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions --function=store_le_element --function=address_ie -o - ${TESTDIR}/thread_local.ll
+  target triple = "x86_64-unknown-linux-gnu"
+  target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   func @store_le_element {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:state = AnyState

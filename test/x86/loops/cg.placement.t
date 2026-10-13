@@ -5,6 +5,8 @@ loops. What orders against the state stays where it is.
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py --early-tail-duplication 0 --stop-after=x86.passes.x86_place_operations ${TESTDIR}/placement.ll
+  target triple = "x86_64-unknown-linux-gnu"
+  target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   func @sink {
     entry(v:state, v.0:%RDI, v.1:%RSI, v.2:%RSP, v.3:%RBX, v.4:%RBP, v.5:%R12, v.6:%R13, v.7:%R14, v.8:%R15) {
       v.9:%EFLAGS = TEST32rr v.1:GR64@sub_32bit, v.1:GR64@sub_32bit

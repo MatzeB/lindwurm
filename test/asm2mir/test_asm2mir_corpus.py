@@ -13,8 +13,8 @@ import pytest
 from asm2mir import parse_assembly
 from mir.print import print_function
 from scheduler.block_layout import layout_blocks
+from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
-from x86.parse import parse_mir
 from x86.print import print_context
 
 TEST_DIR = Path(__file__).parents[1]
@@ -71,7 +71,7 @@ def _import_and_emit(llc: str, filename: str, function_number: int = 0) -> str:
     dump = StringIO()
     for function in functions:
         print_function(print_context(dump), function)
-    parsed = parse_mir(StringIO(dump.getvalue()))
+    parsed = parse_mir_fragment(StringIO(dump.getvalue()))
     again = StringIO()
     output = StringIO()
     for index, function in enumerate(parsed, function_number):

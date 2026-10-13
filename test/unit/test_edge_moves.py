@@ -23,8 +23,8 @@ from mir.registers import assigned_register, step_backward
 from mir.verify import MIVerifyContext, check_function
 from scheduler import edge_moves
 from target.registers import Register, RegisterUnits
+from test.mir.fixtures import parse_mir_fragment
 from x86.gen.registers import R_EAX, R_RAX, R_RBX, R_RCX, R_RDX, R_XMM0, R_XMM1
-from x86.parse import parse_mir
 
 
 @dataclass(slots=True)
@@ -200,7 +200,7 @@ def test_hoist_and_argument_removal_refresh_transfers(
         return actual
 
     monkeypatch.setattr(edge_moves, "_live_in_units", checked_solve)
-    function = parse_mir(
+    function = parse_mir_fragment(
         StringIO("""func @moves scheduled registers_assigned {
   entry(s:state, a:%RDI, b:%RSI) {
     flags:%EFLAGS = TEST32rr a:GR64@sub_32bit, a:GR64@sub_32bit

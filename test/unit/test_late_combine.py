@@ -14,17 +14,17 @@ from mir.mioperation import RegisterClassResult
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
+from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
 from x86.gen.registers import R_RCX
 from x86.late_combine import x86_late_combine
 from x86.operands import CCODE, ConstantAddress
-from x86.parse import parse_mir
 from x86.policy import X86Policy
 from x86.print import print_context
 
 
 def _parse(source: str) -> MIFunction:
-    function = parse_mir(StringIO(source))[0]
+    function = parse_mir_fragment(StringIO(source))[0]
     _verify(function)
     return function
 
@@ -315,7 +315,7 @@ def test_zero_move_becomes_xor_where_flags_are_dead() -> None:
     text = _print(function)
     assert "MOV32r0" in text and "MOV32ri" not in text
     # The MIR roundtrips, and emission writes the zeroing idiom.
-    (reparsed,) = parse_mir(StringIO(text))
+    (reparsed,) = parse_mir_fragment(StringIO(text))
     _verify(reparsed)
     layout_blocks(function)
     out = StringIO()

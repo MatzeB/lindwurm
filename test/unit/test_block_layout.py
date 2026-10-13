@@ -20,7 +20,7 @@ from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import forwarding_blocks, layout_blocks
-from x86.parse import parse_mir
+from test.mir.fixtures import parse_mir_fragment
 from x86.print import print_context
 
 WORK = mioperation_name("WORK", "", MIOperationProperties, ())
@@ -302,13 +302,13 @@ def test_alignment_survives_printing_and_parsing() -> None:
   }
 }
 """
-    function = parse_mir(StringIO(text))[0]
+    function = parse_mir_fragment(StringIO(text))[0]
     assert _aligned(function) == {"loop": 16}
     output = StringIO()
     print_function(print_context(output), function)
     assert output.getvalue() == text
     with pytest.raises(Exception, match="not a power of 2"):
-        parse_mir(StringIO(text.replace("align=16", "align=12")))
+        parse_mir_fragment(StringIO(text.replace("align=16", "align=12")))
 
 
 def test_fixed_conditional_keeps_its_not_taken_edge_as_fallthrough() -> None:
@@ -396,7 +396,7 @@ def test_ring_of_empty_blocks_stays() -> None:
 
 
 def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> None:
-    function = parse_mir(
+    function = parse_mir_fragment(
         StringIO("""func @forward scheduled registers_assigned {
   entry(s:state, a:%RAX, b:%RBX) {
     JMP_1
@@ -442,7 +442,7 @@ def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> Non
     output = StringIO()
     print_function(print_context(output), function)
     assert "blocks_layouted" in output.getvalue()
-    parsed = parse_mir(StringIO(output.getvalue()))[0]
+    parsed = parse_mir_fragment(StringIO(output.getvalue()))[0]
     assert parsed.has_property(BLOCKS_LAYOUTED)
     check_function(ctx, parsed)
     assert not ctx.errors
@@ -452,7 +452,7 @@ def test_forwarding_composes_arguments_and_preserves_verified_roundtrip() -> Non
 
 
 def test_forwarding_keeps_arguments_used_beyond_the_outgoing_edge() -> None:
-    function = parse_mir(
+    function = parse_mir_fragment(
         StringIO("""func @live scheduled registers_assigned {
   entry(s:state, a:%RAX) {
     JMP_1

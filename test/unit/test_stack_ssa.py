@@ -17,10 +17,10 @@ from mir.stack_model import StackContentsType, StackModel
 from mir.verify import MIVerifyContext, check_function
 from regalloc.liveness_query import SSALivenessQuery
 from regalloc.stack_ssa import remove_stack_contents
+from test.mir.fixtures import parse_mir_fragment
 from x86.frame import x86_layout_frame
 from x86.gen.instructions import I_POP64r, I_PUSH64r
 from x86.isel.lowering import lower_to_x86
-from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy
 from x86.print import print_context
@@ -42,7 +42,7 @@ def _text(function: MIFunction) -> str:
 
 
 def _parse(source: str) -> MIFunction:
-    (function,) = parse_mir(StringIO(source))
+    (function,) = parse_mir_fragment(StringIO(source))
     _verify(function)
     return function
 

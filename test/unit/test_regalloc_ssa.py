@@ -32,13 +32,13 @@ from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from scheduler.schedule import schedule_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.combine import x86_combine
 from x86.cse import X86CSE
 from x86.gen.instructions import I_MOV32ri, I_MOV64rm, I_MOVUPSrm
 from x86.gen.registers import R_XMM0
 from x86.isel.lowering import lower_to_x86
 from x86.mutate import make_jump
-from x86.parse import parse_mir
 from x86.policy import x86_policy
 from x86.print import print_context
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
@@ -102,7 +102,7 @@ def test_edge_reload_and_original_value_merge_through_a_block_argument() -> None
     # function must still carry everything needed to verify its allocation.
     out = StringIO()
     print_function(print_context(out), function)
-    parsed = list(parse_mir(StringIO(out.getvalue())))
+    parsed = list(parse_mir_fragment(StringIO(out.getvalue())))
     assert len(parsed) == 1
     assert not _errors(parsed[0])
 
@@ -161,7 +161,7 @@ def test_loop_restores_have_serializable_ssa() -> None:
     assert all(loops.node2loop[op.block].depth == 0 for op in restores)
     out = StringIO()
     print_function(print_context(out), function)
-    parsed = list(parse_mir(StringIO(out.getvalue())))
+    parsed = list(parse_mir_fragment(StringIO(out.getvalue())))
     assert not _errors(parsed[0])
 
 
@@ -233,7 +233,7 @@ def test_call_loop_keeps_constants_and_restores_saved_registers_only_outside() -
 
     out = StringIO()
     print_function(print_context(out), function)
-    parsed = list(parse_mir(StringIO(out.getvalue())))
+    parsed = list(parse_mir_fragment(StringIO(out.getvalue())))
     assert not _errors(parsed[0])
 
 
@@ -250,7 +250,7 @@ def test_reloaded_and_original_values_join_independently_of_original_phi(
     assert not _errors(allocated)
     text = StringIO()
     print_function(print_context(text), allocated)
-    assert not _errors(next(iter(parse_mir(StringIO(text.getvalue())))))
+    assert not _errors(next(iter(parse_mir_fragment(StringIO(text.getvalue())))))
     module = parse(StringIO(source))
     assert module is not None
     out = StringIO()

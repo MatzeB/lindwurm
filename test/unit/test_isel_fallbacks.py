@@ -18,10 +18,10 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
 from x86.gen.features import X86Feature
 from x86.isel.lowering import lower_to_x86
-from x86.parse import parse_mir
 from x86.policy import BASELINE_FEATURES, X86Policy
 from x86.print import print_context
 
@@ -398,7 +398,7 @@ def test_extended_precision_mir_roundtrip() -> None:
     original = seen[-1]
     text = StringIO()
     print_function(print_context(text), original)
-    (parsed,) = parse_mir(StringIO(text.getvalue()))
+    (parsed,) = parse_mir_fragment(StringIO(text.getvalue()))
     verifier = MIVerifyContext()
     check_function(verifier, parsed)
     assert not verifier.errors

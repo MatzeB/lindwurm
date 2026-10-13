@@ -13,9 +13,9 @@ from mir.mifunction import MIFunction, get_value_name, set_value_name
 from mir.mistate import type_state
 from mir.parse import ParseError
 from mir.print import print_function, setup_dunder_str
+from test.mir.fixtures import parse_mir_fragment
 from x86.gen.instructions import I_MOV32ri
 from x86.isel.lowering import lower_to_x86
-from x86.parse import parse_mir
 from x86.policy import x86_policy
 from x86.print import print_context
 
@@ -95,11 +95,11 @@ def test_block_and_value_with_same_name_roundtrip() -> None:
   }
 }
 """
-    function = parse_mir(StringIO(source))[0]
+    function = parse_mir_fragment(StringIO(source))[0]
     printed = StringIO()
     print_function(print_context(printed), function)
     assert printed.getvalue() == source
-    reparsed = parse_mir(StringIO(printed.getvalue()))[0]
+    reparsed = parse_mir_fragment(StringIO(printed.getvalue()))[0]
     for block in reparsed:
         assert get_value_name(block) == get_value_name(block.arguments[0])
 
@@ -164,7 +164,7 @@ def test_unset_operation_and_edge_operands_roundtrip() -> None:
   }
 }
 """
-    function = parse_mir(StringIO(source))[0]
+    function = parse_mir_fragment(StringIO(source))[0]
     assert function.entry().operations[0].operands[0].value is INVALID_VALUE
     assert function.entry().outs[0].operands[0].value is INVALID_VALUE
     printed = StringIO()
@@ -176,11 +176,11 @@ def test_unset_operation_and_edge_operands_roundtrip() -> None:
 def test_explicit_block_exits_reparse() -> None:
     path = Path(__file__).parents[1] / "mir/schedule.mir"
     with path.open() as stream:
-        (function,) = parse_mir(stream)
+        (function,) = parse_mir_fragment(stream)
     printed = StringIO()
     print_function(print_context(printed), function)
     assert "\n    > exit " in printed.getvalue()
-    (reparsed,) = parse_mir(StringIO(printed.getvalue()))
+    (reparsed,) = parse_mir_fragment(StringIO(printed.getvalue()))
     again = StringIO()
     print_function(print_context(again), reparsed)
     assert again.getvalue() == printed.getvalue()
@@ -189,7 +189,7 @@ def test_explicit_block_exits_reparse() -> None:
 @pytest.mark.parametrize("edge", ["> exit: s", "exit: s", "exit s"])
 def test_old_edge_syntax_is_rejected(edge: str) -> None:
     with pytest.raises(ParseError):
-        parse_mir(
+        parse_mir_fragment(
             StringIO(f"""func @f {{
   entry(s:state) {{
     RET64
@@ -212,7 +212,7 @@ def test_quoted_empty_edge_roundtrip() -> None:
   }
 }
 """
-    (function,) = parse_mir(StringIO(source))
+    (function,) = parse_mir_fragment(StringIO(source))
     out = StringIO()
     print_function(print_context(out), function)
     assert out.getvalue() == source

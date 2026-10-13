@@ -76,11 +76,7 @@ from .emit import (
     symbol_directives,
     x86_symbol_names,
 )
-
-# The layout LLVM assumes for x86-64 SysV when a module names none.
-DEFAULT_DATA_LAYOUT = (
-    b"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
-)
+from .target_info import DEFAULT_DATA_LAYOUT as DEFAULT_DATA_LAYOUT
 
 _ASCII_ESCAPES = {
     ord("\\"): "\\\\",

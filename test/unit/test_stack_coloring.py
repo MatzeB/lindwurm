@@ -19,10 +19,10 @@ from mir.stack_model import StackModel
 from mir.verify import MIVerifyContext, check_function
 from regalloc.stack_coloring import color_stack_objects
 from scheduler.block_layout import layout_blocks
+from test.mir.fixtures import parse_mir_fragment
 from x86.emit import x86_emit_function
 from x86.frame import x86_layout_frame
 from x86.gen.registers import R_RAX
-from x86.parse import parse_mir
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.stack_ssa import x86_reconstruct_stack_contents
@@ -46,7 +46,7 @@ def _verify(function: MIFunction) -> None:
 
 
 def _parse(source: str) -> MIFunction:
-    (function,) = parse_mir(StringIO(source))
+    (function,) = parse_mir_fragment(StringIO(source))
     _verify(function)
     x86_reconstruct_stack_contents(function)
     _verify(function)
@@ -74,7 +74,7 @@ def _slots(function: MIFunction) -> tuple[StackObject, StackObject]:
 def _roundtrip(function: MIFunction) -> None:
     text = StringIO()
     print_function(print_context(text), function)
-    (parsed,) = parse_mir(StringIO(text.getvalue()))
+    (parsed,) = parse_mir_fragment(StringIO(text.getvalue()))
     _verify(parsed)
     again = StringIO()
     print_function(print_context(again), parsed)
@@ -350,7 +350,7 @@ def test_codegen_cli_coloring_switch(tmp_path: Path) -> None:
             capture_output=True,
         )
         with output.open(encoding="utf-8") as fp:
-            (function,) = parse_mir(fp)
+            (function,) = parse_mir_fragment(fp)
         assert any(
             slot.model is StackModel.CONTENTS_SSA for slot in function.stack_objects
         )

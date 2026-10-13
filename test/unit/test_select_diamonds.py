@@ -24,8 +24,8 @@ from mir.mifunction import MIFunction, get_value_name, has_no_edge_hoist
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
+from test.mir.fixtures import parse_mir_fragment
 from x86.isel.lower_selects import lower_x86_selects
-from x86.parse import parse_mir
 from x86.policy import X86Policy, x86_policy
 from x86.print import print_context as mir_print_context
 
@@ -119,7 +119,7 @@ def test_loop_repair_freeze_and_roundtrip() -> None:
     assert has_no_edge_hoist(arm)
     text = _print(function)
     assert not _lower(function)
-    reparsed = parse_mir(StringIO(text))[0]
+    reparsed = parse_mir_fragment(StringIO(text))[0]
     assert not _lower(reparsed)
     assert _print(reparsed) == text
 
@@ -292,7 +292,7 @@ def test_pipeline_keeps_update_conditional_and_mir_marker_roundtrips(
         assert any("ADDSS" in op.name.name for op in protected[0].operations)
         text = StringIO()
         print_function(mir_print_context(text), value)
-        reparsed = parse_mir(StringIO(text.getvalue()))[0]
+        reparsed = parse_mir_fragment(StringIO(text.getvalue()))[0]
         assert sum(has_no_edge_hoist(b) for b in reparsed.blocks) == 1
         checked = True
 

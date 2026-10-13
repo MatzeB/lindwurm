@@ -25,6 +25,7 @@ from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from scheduler.block_layout import layout_blocks
+from test.mir.fixtures import parse_mir_fragment
 from x86.callee_saves import PUSH_ORDER, callee_saves
 from x86.cost import estimate_layout_cost
 from x86.emit import x86_emit_function
@@ -39,7 +40,6 @@ from x86.gen.instructions import (
 )
 from x86.gen.registers import R_EFLAGS, R_R15, R_RSP
 from x86.isel.lowering import lower_to_x86
-from x86.parse import parse_mir
 from x86.passes import x86_place_operations, x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy
 from x86.print import print_context
@@ -155,7 +155,7 @@ def test_lowering_exposes_adjustments_and_preserves_roundtrip(
     layout_blocks(function)
     text = StringIO()
     print_function(print_context(text), function)
-    (parsed,) = parse_mir(StringIO(text.getvalue()))
+    (parsed,) = parse_mir_fragment(StringIO(text.getvalue()))
     _verify(parsed)
     assert parsed.has_property(FRAME_LAYOUTED)
     assert parsed.has_property(FRAME_LOWERED)
@@ -217,7 +217,7 @@ def test_layout_offsets_roundtrip_before_lowering() -> None:
     text = StringIO()
     print_function(print_context(text), function)
     assert "offset=" in text.getvalue()
-    (parsed,) = parse_mir(StringIO(text.getvalue()))
+    (parsed,) = parse_mir_fragment(StringIO(text.getvalue()))
     _verify(parsed)
     x86_prologue_epilogue(parsed)
     _verify(parsed)
@@ -348,7 +348,7 @@ def test_pushed_slots_roundtrip_through_mir() -> None:
     text = StringIO()
     print_function(print_context(text), function)
     assert "pushed=R15" in text.getvalue()
-    (parsed,) = parse_mir(StringIO(text.getvalue()))
+    (parsed,) = parse_mir_fragment(StringIO(text.getvalue()))
     _verify(parsed)
     assert [slot.pushed for slot in _pushed_slots(parsed)] == [
         slot.pushed for slot in _pushed_slots(function)

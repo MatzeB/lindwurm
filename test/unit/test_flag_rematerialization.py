@@ -23,6 +23,7 @@ from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
+from test.mir.fixtures import parse_mir_fragment
 from x86.cconv import decide_calling_conv
 from x86.emit import x86_emit_function
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
@@ -40,7 +41,6 @@ from x86.operands import (
     add_state_op,
     add_state_res,
 )
-from x86.parse import parse_mir
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
@@ -182,7 +182,7 @@ def _parse(body: str, state: str = "s", result: str = "zero") -> MIFunction:
     restored = (
         "sp1:%RSP, bx1:%RBX, bp1:%RBP, r121:%R12, r131:%R13, r141:%R14, r151:%R15"
     )
-    return parse_mir(
+    return parse_mir_fragment(
         StringIO(
             f"""
     func @repaired {{
@@ -249,7 +249,7 @@ def test_copy_preserves_live_arithmetic_result_and_earlier_flag_users() -> None:
 
 
 def test_remote_memory_flags_share_a_copy_and_keep_load_in_predecessor() -> None:
-    function = parse_mir(
+    function = parse_mir_fragment(
         StringIO("""
     func @remote {
       entry(s:state, p:%RDI) {
@@ -371,7 +371,7 @@ def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:
 
 
 def test_remote_restoration_rejects_unavailable_operands() -> None:
-    function = parse_mir(
+    function = parse_mir_fragment(
         StringIO("""
     func @invalid {
       entry(s:state, p:%RDI) {
@@ -520,7 +520,7 @@ def test_narrow_rmw_unfold_preserves_width_state_and_address(
 def test_remote_narrow_memory_update_keeps_effects_in_predecessor(
     bits: int, stem: str
 ) -> None:
-    function = parse_mir(
+    function = parse_mir_fragment(
         StringIO(f"""
     func @remote {{
       entry(s:state, p:%RDI) {{

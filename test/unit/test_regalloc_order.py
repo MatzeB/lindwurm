@@ -10,8 +10,8 @@ from ir.ir import Block
 from mir.mifunction import MIFunction, set_value_name
 from mir.verify import MIVerifyContext, check_function
 from regalloc.order import preference_block_order
+from test.mir.fixtures import parse_mir_fragment
 from x86.gen.instructions import I_MOV64rr
-from x86.parse import parse_mir
 from x86.regalloc import x86_allocate_registers
 
 
@@ -109,7 +109,7 @@ def test_closed_and_irreducible_cycles_use_predicted_frequencies() -> None:
 def test_return_before_predecessor_in_storage_does_not_shuffle_saved_values() -> None:
     function = next(
         iter(
-            parse_mir(
+            parse_mir_fragment(
                 StringIO("""
 func @preserve scheduled {
   entry(saved:%RBX) {
