@@ -1,12 +1,26 @@
 # RUN: --run-pass=x86.isel.x86_select_instructions
 func @abs {
   context {
-    version="1"
-    source="declare i32 @abs(i32)"
-    data_layout=""
-    target_triple=""
-    policy="{}"
-    abi="{\"calls\":{},\"entry_extensions\":[null],\"entry_materialized\":true,\"function\":{\"arguments\":[\"RDI\"],\"callee_saves\":[\"RSP\",\"RBX\",\"RBP\",\"R12\",\"R13\",\"R14\",\"R15\"],\"clobbers\":0,\"locations\":[\"RDI\"],\"returns\":[\"RAX\"]},\"materialized\":true,\"return_extension\":null,\"returns_materialized\":true}"
+    version: 1,
+    source: "declare i32 @abs(i32)",
+    data_layout: "",
+    target_triple: "",
+    policy: {},
+    abi: {
+      function: {
+        arguments: ["RDI"],
+        returns: ["RAX"],
+        callee_saves: ["RSP", "RBX", "RBP", "R12", "R13", "R14", "R15"],
+        clobbers: 0,
+        locations: ["RDI"],
+      },
+      entry_extensions: [null],
+      return_extension: null,
+      materialized: true,
+      entry_materialized: true,
+      returns_materialized: true,
+      calls: {},
+    },
   }
   entry(state:state, x:i32<i32>[%RDI]) {
     v:i32<i32> = I_IntConstant [value=0]

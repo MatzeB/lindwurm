@@ -39,6 +39,11 @@ class Number(Token):
 
 
 @dataclass(slots=True, frozen=True, repr=False)
+class FloatNumber(Token):
+    value: float = 0.0
+
+
+@dataclass(slots=True, frozen=True, repr=False)
 class OperandIndex(Token):
     """`#3` -- a reference to an operand of the operation being parsed."""
 
@@ -273,6 +278,29 @@ class Scanner:
             while (c := self._c) in DIGITS:
                 chars += c
                 self._next()
+            if self._c in (".", "e", "E"):
+                if self._c == ".":
+                    chars += self._c
+                    self._next()
+                    if self._c not in DIGITS:
+                        return self._error("expected digits after decimal point")
+                    while self._c in DIGITS:
+                        chars += self._c
+                        self._next()
+                if self._c in ("e", "E"):
+                    chars += self._c
+                    self._next()
+                    if self._c in ("+", "-"):
+                        chars += self._c
+                        self._next()
+                    if self._c not in DIGITS:
+                        return self._error("expected digits in exponent")
+                    while self._c in DIGITS:
+                        chars += self._c
+                        self._next()
+                if negative:
+                    chars = "-" + chars
+                return FloatNumber(chars, float(chars))
             value = int(chars)
 
         if negative:

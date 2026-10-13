@@ -30,6 +30,7 @@ from llvm_ir.instructions import (
     OperandBundle,
 )
 from llvm_parse.fragments import Fragments
+from mir.data import data_string
 from mir.mioperation import FixedRegisterResult
 from mir.parse import Parser
 from mir.scan import (
@@ -75,7 +76,7 @@ def _fragments(parse: Parser) -> Fragments:
     context = parse.dialect_state.get("llvm_fragments")
     if context is None:
         context = Fragments()
-        definitions = parse.function.capture_metadata.get("types")
+        definitions = data_string(parse.function.capture_metadata, "types")
         if definitions is not None:
             try:
                 context.definitions(definitions)

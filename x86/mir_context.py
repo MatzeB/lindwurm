@@ -1,6 +1,6 @@
 """Self-contained x86 MIR captures: signatures, policy, and ABI boundaries.
 
-The optional MIR context contains strings, with JSON for small structured facts.
+The optional MIR context contains typed objects, arrays and scalar values.
 Source records are LLVM declarations only, never an LLVM function body. ABI
 locations are explicit because legalization may already have extended call
 operands. This is a testing format, not a stable cross-version interchange ABI.
@@ -8,7 +8,6 @@ operands. This is a testing format, not a stable cross-version interchange ABI.
 
 from __future__ import annotations
 
-import json
 from dataclasses import fields, replace
 from enum import Enum
 from io import StringIO
@@ -33,6 +32,7 @@ from llvm_print.print import (
     print_struct_body,
     print_struct_type_name,
 )
+from mir.data import DataValue, data_string
 from mir.mifunction import MIFunction, get_value_name
 from mir.parse import ParseError
 from target.registers import Register
@@ -48,8 +48,17 @@ _REGISTERS = {
 }
 
 
-def _json(value: object) -> str:
-    return json.dumps(value, separators=(",", ":"), sort_keys=True)
+def _object(value: DataValue) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError("expected a context object")
+    return value
+
+
+def _list(data: dict[str, DataValue], key: str) -> list[str]:
+    value = data.get(key, [])
+    if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
+        raise ValueError(f"context '{key}' must be a string array")
+    return [v for v in value if isinstance(v, str)]
 
 
 def _signature(source: Function) -> Function:
@@ -97,8 +106,10 @@ def _policy_data(policy: X86Policy, source: Function) -> dict[str, Any]:
     return result
 
 
-def _read_policy(text: str, source: Function) -> X86Policy:
-    data = json.loads(text)
+def _read_policy(value: DataValue, source: Function) -> X86Policy:
+    if not isinstance(value, dict):
+        raise ValueError("context policy must be an object")
+    data: dict[str, Any] = dict(value)
     if "features" in data:
         features = X86Feature(0)
         for name in data["features"]:
@@ -194,12 +205,12 @@ def capture_context(
                 target = g.payload(operation.results[0])
                 if isinstance(target, Function) and target.name != source.name:
                     declarations[target.name] = _declaration(target)
-    metadata = {
-        "version": "1",
+    metadata: dict[str, DataValue] = {
+        "version": 1,
         "source": _declaration(source),
         "data_layout": source.parent.data_layout.decode(),
         "target_triple": source.parent.target_triple.decode(),
-        "policy": _json(_policy_data(policy, source)),
+        "policy": _policy_data(policy, source),
     }
     if source.parent.struct_types:
         out = StringIO()
@@ -219,11 +230,11 @@ def capture_context(
     if reserved:
         # Pool naming consults the module namespace, including unused globals.
         # Only their names are needed, not initializers or other function bodies.
-        metadata["reserved_symbols"] = _json(sorted(reserved))
+        metadata["reserved_symbols"] = list[DataValue](sorted(reserved))
     if isinstance(function.abi_plan, ABIPlan):
-        metadata["abi"] = _json(_abi_data(function.abi_plan))
+        metadata["abi"] = _abi_data(function.abi_plan)
     if function.defined_values:
-        metadata["defined_values"] = _json(
+        metadata["defined_values"] = list[DataValue](
             sorted(get_value_name(v) for v in function.defined_values)
         )
     if function.constant_pool:
@@ -239,7 +250,7 @@ def capture_context(
 def restore_context(function: MIFunction) -> None:
     """Restore target facts after the parser has resolved SSA references."""
     metadata = function.capture_metadata
-    if metadata.get("version") != "1":
+    if metadata.get("version") != 1:
         raise ParseError("unsupported MIR context version")
     if {"start_before", "start_occurrence"} & metadata.keys():
         raise ParseError("pass boundaries belong in RUN options, not MIR context")
@@ -248,18 +259,18 @@ def restore_context(function: MIFunction) -> None:
             StringIO(
                 "\n".join(
                     (
-                        metadata.get("types", ""),
-                        metadata["source"],
-                        metadata.get("declarations", ""),
-                        metadata.get("constant_pool", ""),
+                        data_string(metadata, "types"),
+                        data_string(metadata, "source"),
+                        data_string(metadata, "declarations"),
+                        data_string(metadata, "constant_pool"),
                     )
                 )
             )
         )
         if module is None:
             raise ValueError("invalid source declarations")
-        module.data_layout = metadata["data_layout"].encode()
-        module.target_triple = metadata["target_triple"].encode()
+        module.data_layout = data_string(metadata, "data_layout").encode()
+        module.target_triple = data_string(metadata, "target_triple").encode()
         source = module.functions[0]
         function.source_signature = source
         function.policy = _read_policy(metadata["policy"], source)
@@ -272,7 +283,7 @@ def restore_context(function: MIFunction) -> None:
             for v in (*block.arguments, *(v for op in block for v in op.results))
         }
         function.defined_values = {
-            values[name] for name in json.loads(metadata.get("defined_values", "[]"))
+            values[name] for name in _list(metadata, "defined_values")
         }
         for block in function:
             for operation in block:
@@ -291,7 +302,7 @@ def restore_context(function: MIFunction) -> None:
         for constant in function.constant_pool:
             assert isinstance(constant, GlobalVariable)
             module.symbols.pop(constant.name, None)
-        for name in json.loads(metadata.get("reserved_symbols", "[]")):
+        for name in _list(metadata, "reserved_symbols"):
             module.symbols.setdefault(
                 name,
                 GlobalValue(
@@ -302,7 +313,7 @@ def restore_context(function: MIFunction) -> None:
             )
         if "abi" not in metadata:
             return
-        data = json.loads(metadata["abi"])
+        data = _object(metadata["abi"])
         plan = ABIPlan(
             _read_convention(data["function"]),
             source,

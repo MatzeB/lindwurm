@@ -137,7 +137,7 @@ Other ad hoc spellings remain unchanged in this iteration:
 | `%fs:`/`%gs:` in addresses | `%Segment.FS`/`GS` are possible; the current syntax deliberately matches assembly register prefixes. |
 | `symbol@PLT`, `symbol@TPOFF` | `%Reloc.PLT`/`TPOFF` would require a new address grammar. |
 | Function properties such as `scheduled` | `%Function.SCHEDULED` is possible; these currently act as header keywords. |
-| ABI `signext=32`/`zeroext=32` and context JSON enum strings | `%ABIExtension.SIGN`/`ZERO`, `%FramePointer.ALL`, `%ObjectFormat.ELF`, and `%Feature.*` could fit a future structured context syntax; they currently belong to separate annotation/JSON grammars. |
+| ABI `signext=32`/`zeroext=32` and context enum strings | `%ABIExtension.SIGN`/`ZERO`, `%FramePointer.ALL`, `%ObjectFormat.ELF`, and `%Feature.*` could fit a future typed context syntax; they currently belong to separate annotation/data grammars. |
 
 Register classes and subregister indices describe operand constraints, not
 constant values; their existing syntax remains appropriate. LLVM type and
@@ -152,3 +152,27 @@ Generic typed LLVM literals and constant-pool definitions already use `@name`.
 Stack slots and `jt(N)` are function-local IDs, not global symbols, and retain
 their local syntax. SSA values, block labels, relocations and register constraints
 also retain their own namespaces.
+
+
+Context values use one nested data syntax rather than escaped JSON blobs:
+
+```text
+  context {
+    version: 1,
+    policy: {},
+    abi: {
+      materialized: true,
+      entry_extensions: [null],
+    },
+  }
+```
+
+Objects preserve key order and print one key per line with trailing commas.
+Identifier keys are unquoted; other keys and all string values are quoted.
+Arrays stay inline when short, otherwise each item gets its own line. Values
+are objects, arrays, strings, integers, booleans and `null`; finite decimal
+numbers also represent policy thresholds. The parser accepts optional trailing
+commas and diagnoses malformed or duplicate keys with line numbers. LLVM
+signatures, declarations, types and constant-pool definitions remain string
+values in their original LLVM syntax. `policy`, `abi`, `defined_values` and
+`reserved_symbols` are actual objects or arrays, not quoted encodings.

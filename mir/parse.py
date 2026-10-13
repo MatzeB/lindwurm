@@ -18,6 +18,7 @@ from ir.ir import (
 )
 from target.registers import Register
 
+from .data import parse_data
 from .jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
@@ -277,19 +278,12 @@ class Parser:
         self.skip_newlines()
         while self.token is not RBRACE:
             if self.maybe_name("context"):
-                self.expect(LBRACE)
-                self.skip_newlines()
-                while self.token is not RBRACE:
-                    key = self.expect_name("a context key")
-                    if key in function.capture_metadata:
-                        raise self.fail(f"duplicate context key '{key}'")
-                    self.expect(EQUAL)
-                    function.capture_metadata[key] = self.expect_name(
-                        "a context string"
-                    )
-                    self.end_of_line()
-                    self.skip_newlines()
-                self.expect(RBRACE)
+                data = parse_data(self)
+                if not isinstance(data, dict):
+                    raise self.fail("function context must be an object")
+                if function.capture_metadata:
+                    raise self.fail("duplicate function context")
+                function.capture_metadata = data
             elif self.maybe_name("frame"):
                 self._parse_frame()
             elif self.maybe_name("jump_tables"):

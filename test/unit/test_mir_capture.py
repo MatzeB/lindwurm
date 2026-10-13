@@ -170,7 +170,7 @@ def test_capture_preserves_policy_derived_from_module_flags() -> None:
 @pytest.mark.parametrize("key", ["start_before", "start_occurrence"])
 def test_boundary_fields_are_rejected(key: str) -> None:
     text = _dump(SOURCES[0], ISEL, capture=True, before=True)
-    text = text.replace("  context {", f'  context {{\n    {key}="obsolete"')
+    text = text.replace("  context {", f'  context {{\n    {key}: "obsolete",')
     with pytest.raises(ParseError, match="pass boundaries belong in RUN options"):
         parse_mir(StringIO(text))
 

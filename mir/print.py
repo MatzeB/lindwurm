@@ -18,6 +18,7 @@ from ir.ir import Block, Operation, Type, Value, value_block
 from ir.print import PrintContext, print_block, print_operation
 from llvm_print.print import format_name
 
+from .data import format_data
 from .jump_table import jump_tables
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
@@ -181,10 +182,7 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
             out.write(f" {keyword}")
     out.write(" {\n")
     if function.capture_metadata:
-        out.write("  context {\n")
-        for key, value in function.capture_metadata.items():
-            out.write(f"    {key}={quote_string(value)}\n")
-        out.write("  }\n")
+        out.write("  context " + format_data(function.capture_metadata, 2) + "\n")
     for block in function:
         print_block(out, block)
     print_frame(out, function)
