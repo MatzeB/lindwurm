@@ -12,7 +12,7 @@ func @load_gep {
   }
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi]):
     %1:i64 = g.iconst [4]
-    %2:i64 = g.mul [operation_bits=64, source_element_type=type("i32")] %index, %1
+    %2:i64 = g.mul [source_element_type=type("i32")] %index, %1
     %address:i64<ptr> = g.ptr_add [source_element_type=type("i32")] %base, %2
     %value:i32, %3:state = g.load [align=4, memory_bits=32] %address, %0
     g.return

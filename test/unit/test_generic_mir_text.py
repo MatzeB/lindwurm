@@ -241,6 +241,31 @@ def test_fconst_reads_decimals_and_encodings(spelling: str) -> None:
     assert "g.fconst [0x1.8p+0]" in _text(function)
 
 
+def test_operation_width_prints_only_where_the_types_do_not_imply_it() -> None:
+    text = (
+        "func @f {\n"
+        "  ^entry(%a:i32<i8>, %b:i32<i8>, %c:i32, %d:i32):\n"
+        "    %wide:i32<i8> = g.add [bits=32] %a, %b\n"
+        "    %narrow:i32<i8> = g.add %a, %b\n"
+        "    %same:i32 = g.add [bits=32] %c, %d\n"
+        "    %lt:i32<i1> = g.icmp [bits=8, pred=$g.slt] %a, %b\n"
+        "}\n"
+    )
+    (function,) = parse_mir_fragment(StringIO(text))
+    wide, narrow, same, lt = function.entry().operations
+    assert g.attr(wide, "operation_bits") == 32
+    assert g.attr(narrow, "operation_bits") is None
+    assert g.attr(same, "operation_bits") == 32
+    assert g.attr(lt, "operation_bits") == 8
+    printed = _text(function)
+    assert "%wide:i32<i8> = g.add [bits=32] %a, %b" in printed
+    assert "%narrow:i32<i8> = g.add %a, %b" in printed
+    # The same width as the result's, and a comparison in its operands'
+    # width, are what a missing width means.
+    assert "%same:i32 = g.add %c, %d" in printed
+    assert "%lt:i32<i1> = g.icmp [pred=$g.slt] %a, %b" in printed
+
+
 @pytest.mark.parametrize(
     ("line", "message"),
     [
@@ -250,6 +275,8 @@ def test_fconst_reads_decimals_and_encodings(spelling: str) -> None:
         ("%x:llvm<i32> = g.iconst [value=1]", "takes its value alone"),
         ("%x:llvm<i32> = g.iconst [true]", "takes its value alone"),
         ("%x:llvm<double> = g.fconst [-1]", "an encoding in hexadecimal"),
+        ("%x:i32 = g.add [operation_bits=32]", "written 'bits=32'"),
+        ("%x:i32 = g.add [bits=0]", "positive width"),
         ("%x:llvm<float> = g.fconst [0x100000000]", "encoding too wide"),
         ("%x:llvm<float> = g.fconst [0x1p+200]", "overflowed"),
         ("%x:llvm<i32> = g.fconst [0x1p+0]", "floating-point 'llvm<...>' result"),

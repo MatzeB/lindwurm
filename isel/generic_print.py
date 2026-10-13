@@ -12,7 +12,7 @@ from enum import Enum
 from io import StringIO
 from typing import Any, TextIO
 
-from ir.ir import Operation, Type
+from ir.ir import Operation, Type, Value
 from ir.print import PrintContext
 from isel import generic_ops as ops
 from isel.generic_ops import (
@@ -95,6 +95,28 @@ def _format_value(value: Any) -> str:
     raise ValueError(f"unsupported generic MIR attribute: {type(value).__name__}")
 
 
+def _logical_bits(value: Value) -> int | None:
+    """An integer's own width, or a pointer carrier's."""
+    typ = value.type
+    if isinstance(typ, LegalizedScalarType):
+        source = typ.source_type
+        return source.bits if isinstance(source, lt.IntegerType) else typ.carrier_bits
+    if isinstance(typ, LLVMValueType) and isinstance(typ.llvm_type, lt.IntegerType):
+        return typ.llvm_type.bits
+    return None
+
+
+def implied_operation_bits(operation: Operation) -> int | None:
+    """The width an operation computes in when `operation_bits` is missing:
+    instruction selection takes the logical width of the result, and a
+    comparison works in that of its operands."""
+    if operation.name is ops.I_ICmp:
+        values = [operand.value for operand in operation.operands]
+    else:
+        values = list(operation.results)
+    return _logical_bits(values[0]) if values else None
+
+
 def _attributes(operation: Operation) -> dict[str, Any]:
     source = operation.properties
     overrides: dict[str, Any] = {}
@@ -126,6 +148,11 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     result.update(overrides)
     # Metadata still refers to the LLVM module rather than MIR value names.
     result.pop("metadata", None)
+    # The width only says something where the types do not; it prints as
+    # `bits`, and parsing reads that back into `operation_bits`.
+    bits = result.pop("operation_bits", None)
+    if bits != implied_operation_bits(operation):
+        result["bits"] = bits
     # A missing attribute reads as None, which also stands for false.
     return {
         key: value

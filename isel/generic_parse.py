@@ -448,6 +448,13 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
             return LLVMSource(payload)
         except ValueError as error:
             raise parse.fail(str(error)) from error
+    if "operation_bits" in values:
+        raise parse.fail("the width an operation computes in is written 'bits=32'")
+    if "bits" in values:
+        bits = values.pop("bits")
+        if type(bits) is not int or bits <= 0:
+            raise parse.fail("'bits' is a positive width")
+        values["operation_bits"] = bits
     if "flags" in values:
         flags = values["flags"]
         if not isinstance(flags, tuple):

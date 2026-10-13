@@ -177,6 +177,11 @@ operands, in both dialects. Generic attributes are `name=value` pairs in sorted
 order, as in `g.load [align=4, memory_bits=32] %address, %0`. An attribute that
 is `null` or `false` is left out, because a missing attribute reads as
 `null`, which also stands for false; the parser still accepts it written out.
+`bits` is the width an operation computes in, which scalar legalization
+sets. It prints only where the types do not imply it: a missing width means
+the logical width of the result, or for `g.icmp` that of its operands, so
+`%s:i32<i8> = g.add [bits=32] %a, %b` is an `i8` addition promoted to 32 bits
+and `%s:i32<i8> = g.add %a, %b` one done in 8.
 Constants and globals put their payload first and without a key:
 `g.iconst [-7]`, `g.fconst [0x1.8p+0]`, and `g.global [@name]`, with the pointer type spelled out only
 when it is not `ptr` (`g.global [ptr addrspace(1) @name]`) and any symbol
