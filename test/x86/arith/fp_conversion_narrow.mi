@@ -1,0 +1,118 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Conversions between floating point and integers narrower than 32 bits go
+// through a 32-bit register, as in LLVM: every narrow value, unsigned too, is
+// an i32, extended first on the way in; an i1 extends with AND or a shift pair.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Conversions between floating point and integers narrower than 32 bits go
+// through a 32-bit register, as in LLVM: every narrow value, unsigned too,
+// is an i32, extended first on the way in.
+func @fptosi_i8 {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %r:i32<i8> = g.fptosi %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i8>[x.rax]):
+}
+// ```output
+// func @fptosi_i8 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.CVTTSD2SIrr %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @fptoui_i16 {
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %r:i32<i16> = g.fptoui %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32<i16>[x.rax]):
+}
+// ```output
+// func @fptoui_i16 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.CVTTSS2SIrr %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @sitofp_i8 {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %r:llvm<double> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @sitofp_i8 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOVSX32rr8 %1:x.gr64<sub_8bit>
+//     %11:x.vr128 = x.CVTSI2SDrr %10:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @uitofp_i16 {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %r:llvm<float> = g.uitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @uitofp_i16 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOVZX32rr16 %1:x.gr64<sub_16bit>
+//     %11:x.vr128 = x.CVTSI2SSrr %10:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @uitofp_i1 {
+  ^entry(%0:state, %x:i32<i1>[x.rdi]):
+    %r:llvm<double> = g.uitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @uitofp_i1 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [1] %1:x.gr64<sub_32bit>
+//     %12:x.vr128 = x.CVTSI2SDrr %10:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @sitofp_i1 {
+  ^entry(%0:state, %x:i32<i1>[x.rdi]):
+    %r:llvm<double> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @sitofp_i1 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SHL32ri [31] %1:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SAR32ri [31] %10:x.gr64<sub_32bit>
+//     %14:x.vr128 = x.CVTSI2SDrr %12:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```

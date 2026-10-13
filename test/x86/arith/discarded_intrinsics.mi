@@ -1,0 +1,46 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Intrinsics that leave no code, optimizer facts and markers, select to
+// nothing; the compare that only feeds llvm.assume is not computed either.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @facts {
+  context {
+    declarations: "declare void @llvm.var.annotation.p0.p0(ptr, ptr, ptr, i32, ptr)\ndeclare void @llvm.sideeffect()\ndeclare void @llvm.experimental.noalias.scope.decl(metadata)\ndeclare void @llvm.assume(i1)",
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %n:i32[x.rsi]):
+    %1:i64<ptr> = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %.str:i64<ptr> = g.global [@.str, linkage=$g.linkage.private, dso_local=true]
+    %llvm.var.annotation.p0.p0:i64<ptr> = g.global [@llvm.var.annotation.p0.p0]
+    %llvm.sideeffect:i64<ptr> = g.global [@llvm.sideeffect]
+    %3:llvm<metadata> = g.metadata_as_value
+    %llvm.experimental.noalias.scope.decl:i64<ptr> = g.global [@llvm.experimental.noalias.scope.decl]
+    %4:i64 = g.iconst [8]
+    %5:i32<i1> = g.iconst [1]
+    %llvm.assume:i64<ptr> = g.global [@llvm.assume]
+    %6:i32 = g.iconst [0]
+    %positive:i32<i1> = g.icmp [pred=$g.sgt] %n, %6
+    g.call [function_type=llvm<"void (i1)">] %llvm.assume, %positive
+    %7:state = g.call [bundles=(OperandBundle(tag=bytes("616c69676e"), start=2, end=4), OperandBundle(tag=bytes("6e6f6e6e756c6c"), start=4, end=5)), function_type=llvm<"void (i1)">, num_arguments=1] %llvm.assume, %5, %p, %4, %p, %0
+    %8:state = g.call [function_type=llvm<"void (metadata)">] %llvm.experimental.noalias.scope.decl, %3, %7
+    %9:state = g.call [function_type=llvm<"void ()">] %llvm.sideeffect, %8
+    %10:state = g.call [function_type=llvm<"void (ptr, ptr, ptr, i32, ptr)">] %llvm.var.annotation.p0.p0, %p, %.str, %.str, %2, %1, %9
+    %v:i32, %11:state = g.load %p, %10
+    %r:i32 = g.add %v, %n
+    g.return
+    > ^exit %11, %r
+  ^exit(%12:state, %13:i32[x.rax]):
+}
+// ```output
+// func @facts {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state = g.arbitrary [state]
+//     %12:state, %13:x.gr64<sub_32bit>, %14:x.eflags = x.ADD32rm [(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     x.RET64
+//     > ^exit %12, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```

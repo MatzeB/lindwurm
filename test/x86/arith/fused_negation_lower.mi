@@ -1,0 +1,235 @@
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
+// With FMA, negations move out into multiply-add factors (isel/negation.py),
+// where FNMADD can absorb them; without FMA the negation stays.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+// With FMA, negations move out into multiply-add factors (isel/negation.py),
+// which vfnmadd absorbs: n-body's force loop scales by the negated mass.
+// -x * y + z is vfnmadd, and so is the negation inside a product.
+func @negated_factor {
+  context {
+    source: "declare double @negated_factor(double, double, double, double) \"target-features\"=\"+avx,+fma\"",
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFMA",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
+  }
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %w:llvm<double>):
+    %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+    %n:llvm<double> = g.fneg %x
+    %p:llvm<double> = g.fmul %w, %n
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %p, %y, %z, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// func @negated_factor {
+//   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %w:llvm<double>):
+//     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+//     %1:llvm<double> = x.float_neg %p, %3
+//     %p:llvm<double> = g.fmul %w, %x
+//     %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %1, %y, %z, %0
+//     %3:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     g.return
+//     > ^exit %2, %r
+//   ^exit(%4:state, %5:llvm<double>):
+// }
+// ```
+// The splat of a negation becomes the negation of the splat, and the product
+// with it a negated product: both vfnmadd, the scalar use too.
+func @negated_splat {
+  context {
+    source: "declare void @negated_splat(ptr, ptr, double, double, ptr) \"target-features\"=\"+avx,+fma\"",
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFMA",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare double @llvm.fmuladd.f64(double, double, double)\ndeclare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+  }
+  ^entry(%0:state, %v:llvm<ptr>, %d:llvm<ptr>, %m:llvm<double>, %s:llvm<double>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 16"]
+    %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+    %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %3:llvm<<2 x double>> = g.poison
+    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<<2 x double>> = g.poison
+    %x:llvm<<2 x double>>, %6:state = g.load [align=8] %v, %0
+    %dt:llvm<<2 x double>>, %7:state = g.load [align=8] %d, %0
+    %n:llvm<double> = g.fneg %m
+    %i:llvm<<2 x double>> = g.insert_element %5, %n, %4
+    %splat:llvm<<2 x double>> = g.shuffle_vector %i, %3, %2
+    %p:llvm<<2 x double>> = g.fmul %x, %splat
+    %r:llvm<<2 x double>>, %8:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %p, %dt, %x, %12
+    %9:state = g.store [align=8] %r, %out, %8
+    %q:llvm<double> = g.fmul %s, %n
+    %t:llvm<double>, %10:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %q, %s, %m, %9
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %11:state = g.store [align=8] %t, %slot, %10
+    %12:state = g.state_join %6:state, %7:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @negated_splat {
+//   ^entry(%0:state, %v:llvm<ptr>, %d:llvm<ptr>, %m:llvm<double>, %s:llvm<double>, %out:llvm<ptr>):
+//     %1:llvm<i64> = g.constant [constant="i64 16"]
+//     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+//     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
+//     %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+//     %3:llvm<<2 x double>> = g.poison
+//     %4:llvm<i64> = g.constant [constant="i64 0"]
+//     %5:llvm<<2 x double>> = g.poison
+//     %x:llvm<<2 x double>>, %6:state = g.load [align=8] %v, %0
+//     %dt:llvm<<2 x double>>, %7:state = g.load [align=8] %d, %0
+//     %i:llvm<<2 x double>> = g.insert_element %5, %m, %4
+//     %splat:llvm<<2 x double>> = g.shuffle_vector %i, %3, %2
+//     %8:llvm<<2 x double>> = g.fneg %p
+//     %p:llvm<<2 x double>> = g.fmul %x, %splat
+//     %r:llvm<<2 x double>>, %9:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %8, %dt, %x, %14
+//     %10:state = g.store [align=8] %r, %out, %9
+//     %11:llvm<double> = x.float_neg %q, %15
+//     %q:llvm<double> = g.fmul %s, %m
+//     %t:llvm<double>, %12:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %11, %s, %m, %10
+//     %slot:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+//     %13:state = g.store [align=8] %t, %slot, %12
+//     %14:state = g.state_join %6:state, %7:state
+//     %15:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     g.return
+//     > ^exit %13
+//   ^exit(%16:state):
+// }
+// ```
+// A negation that also goes elsewhere stays for that use; the product still
+// takes its own, which vfnmadd absorbs.
+func @other_use {
+  context {
+    source: "declare double @other_use(double, double, double, ptr) \"target-features\"=\"+avx,+fma\"",
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFMA",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
+  }
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %out:llvm<ptr>):
+    %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+    %n:llvm<double> = g.fneg %x
+    %1:state = g.store [align=8] %n, %out, %0
+    %p:llvm<double> = g.fmul %n, %y
+    %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %p, %y, %z, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// func @other_use {
+//   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %out:llvm<ptr>):
+//     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+//     %1:llvm<double> = x.float_neg %x, %5
+//     %2:state = g.store [align=8] %1, %out, %0
+//     %3:llvm<double> = x.float_neg %p, %6
+//     %p:llvm<double> = g.fmul %x, %y
+//     %r:llvm<double>, %4:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %3, %y, %z, %2
+//     %5:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     %6:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     g.return
+//     > ^exit %4, %r
+//   ^exit(%7:state, %8:llvm<double>):
+// }
+// ```
+// Without FMA nothing absorbs it: the negation stays a sign flip.
+func @no_fma {
+  context {
+    source: "declare double @no_fma(double, double, double)",
+    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
+  }
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>):
+    %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+    %n:llvm<double> = g.fneg %x
+    %p:llvm<double> = g.fmul %n, %y
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %p, %y, %z, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// func @no_fma {
+//   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>):
+//     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+//     %1:llvm<double> = x.float_neg %x, %4
+//     %p:llvm<double> = g.fmul %1, %y
+//     %2:llvm<double> = g.fmul %p, %y
+//     %3:llvm<double> = g.fadd %2, %z
+//     %4:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     g.return
+//     > ^exit %0, %3
+//   ^exit(%5:state, %6:llvm<double>):
+// }
+// ```

@@ -61,8 +61,8 @@ unspecified upper bits of a physical register. Unrestricted unsigned i32
 still widens to signed i64; unrestricted unsigned i64 keeps the rounded-half
 conversion sequence.
 
-`test/x86/arith/fp_conversion_nneg.ll` checks both FP precisions, the largest signed
-inputs, unrestricted unsigned maxima, zero-extension, and a masked source.
+`test/x86/arith/fp_conversion_nneg.mi` covers both FP precisions,
+unrestricted unsigned inputs, zero-extension, and a masked source.
 
 ## Values and registers
 
@@ -600,6 +600,7 @@ model, x32, and the address spaces 256 and 257 that make any pointer
   bound still goes into the choice of the high-half magic number, which may
   then need no pre-shift or increment.
   Vector divisions by constants run this scalar expansion per lane.
+  `test/x86/arith/division_by_constant.mi` shows the sequences, and
   `test/x86/arith/cg.division_by_constant.t` checks every form against llc's build.
 - **Shifts** take an immediate count modulo the width, or a variable count.
   Under BMI2, variable shifts use `shlx`/`shrx`/`sarx`: separate destination,

@@ -1,0 +1,250 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Division and remainder by constants (_divide_by_constant() in x86/isel,
+// isel/magic_division.py), one function per kind of sequence; the numeric
+// oracle over all divisors is cg.division_by_constant.t.
+//
+// An even divisor whose magic number would need one bit more shifts the
+// dividend right by its trailing zero bits first, as llc does: 10^9 = 2^9 *
+// 1953125 needs neither the saturating increment nor the fix-up then. The odd 7
+// still multiplies the incremented dividend, which saturates at 64 bits. An
+// exact division multiplies by the inverse of the divisor's odd part, after a
+// shift for its factors of two. A signed quotient's sign bit is read before the
+// last arithmetic shift, so the two run side by side. A signed division by a
+// power of two above 2 biases a negative dividend with a CMOV, as llc does; the
+// remainder masks the biased dividend.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @udiv32_14 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [14]
+    %2:state = g.arbitrary [state]
+    %r:i32 = g.udiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @udiv32_14 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SHR32ri [1] %1:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.MOV32ri [2454267027]
+//     %13:x.gr64, %14:x.eflags = x.IMUL64rr %10:x.gr64, %12:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.SHR64ri [34] %13:x.gr64
+//     %17:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %15, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @srem32_8 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [8]
+    %2:state = g.arbitrary [state]
+    %r:i32 = g.srem %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @srem32_8 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %1:x.gr64
+//     %11:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %11:x.eflags, %1:x.gr64<sub_32bit>, %10:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.AND32ri [4294967288] %12:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.SUB32rr %1:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+//     %17:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %15, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @sdivx32_m12 {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [-12]
+    %2:state = g.arbitrary [state]
+    %r:i32 = g.sdiv [flags=("exact")] %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @sdivx32_m12 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SAR32ri [2] %1:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.IMUL32rri [1431655765] %10:x.gr64<sub_32bit>
+//     %14:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @udiv64_7 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.udiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @udiv64_7 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64, %11:x.eflags = x.ADD64ri32 [1] %1:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.SBB64ri32 [0] %11:x.eflags, %10:x.gr64
+//     %14:x.rax, %15:x.rdx, %16:x.eflags = x.MUL64r %12:x.rax, %17:x.gr64
+//     %17:x.gr64 = x.MOV64ri [10540996613548315209]
+//     %18:x.gr64, %19:x.eflags = x.SHR64ri [2] %15:x.gr64
+//     %20:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %18, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+// }
+// ```
+func @urem64_1000000000 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [1000000000]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.urem %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @urem64_1000000000 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64, %11:x.eflags = x.SHR64ri [9] %1:x.gr64
+//     %12:x.rax, %13:x.rdx, %14:x.eflags = x.MUL64r %10:x.rax, %15:x.gr64
+//     %15:x.gr64 = x.MOV64ri [19342813113834067]
+//     %16:x.gr64, %17:x.eflags = x.SHR64ri [11] %13:x.gr64
+//     %18:x.gr64, %19:x.eflags = x.IMUL64rri32 [1000000000] %16:x.gr64
+//     %20:x.gr64, %21:x.eflags = x.SUB64rr %1:x.gr64, %18:x.gr64
+//     %22:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %20, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+// }
+// ```
+func @sdiv64_7 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [7]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.sdiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @sdiv64_7 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.rax, %11:x.rdx, %12:x.eflags = x.IMUL64r %1:x.rax, %13:x.gr64
+//     %13:x.gr64 = x.MOV64ri [5270498306774157605]
+//     %14:x.gr64, %15:x.eflags = x.SHR64ri [63] %11:x.gr64
+//     %16:x.gr64, %17:x.eflags = x.SAR64ri [1] %11:x.gr64
+//     %18:x.gr64, %19:x.eflags = x.ADD64rr %16:x.gr64, %14:x.gr64
+//     %20:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %18, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+// }
+// ```
+func @sdiv64_m8 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [-8]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.sdiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @sdiv64_m8 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64 = x.LEA64r [7(#0)] %1:x.gr64
+//     %11:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     %12:x.gr64 = x.CMOV64rr [$x.sign] %11:x.eflags, %1:x.gr64, %10:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.SAR64ri [3] %12:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.NEG64r %13:x.gr64
+//     %17:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %15, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @udivx64_24 {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [24]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.udiv [flags=("exact")] %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @udivx64_24 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64, %11:x.eflags = x.SHR64ri [3] %1:x.gr64
+//     %12:x.gr64 = x.MOV64ri [12297829382473034411]
+//     %13:x.gr64, %14:x.eflags = x.IMUL64rr %10:x.gr64, %12:x.gr64
+//     %15:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @udiv64_bmi2_1000000000 {
+  context {
+    policy: {
+      features: [
+        "FeatureBMI2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [1000000000]
+    %2:state = g.arbitrary [state]
+    %r:i64 = g.udiv %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @udiv64_bmi2_1000000000 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64, %11:x.eflags = x.SHR64ri [9] %1:x.gr64
+//     %12:x.gr64 = x.MULX64Hrr %10:x.rdx, %13:x.gr64
+//     %13:x.gr64 = x.MOV64ri [19342813113834067]
+//     %14:x.gr64, %15:x.eflags = x.SHR64ri [11] %12:x.gr64
+//     %16:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+// }
+// ```

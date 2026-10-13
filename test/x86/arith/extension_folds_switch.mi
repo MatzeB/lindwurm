@@ -1,0 +1,171 @@
+// RUN: --run-pass=x86.isel.lower_switch.lower_x86_switches
+// Switches of up to three clusters compare one after another, as equalities and
+// a range check, on a selector extended as their tests need
+// (isel/lower_switch.py): tag zero-extends its word; around_zero needs the sign
+// extension for a run from negative to non-negative values.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+// Two clusters are compared one after another, as equalities and a range
+// check: the selector zero-extends, as the load does by itself.
+func @tag {
+  context {
+    source: "declare void @tag(ptr)",
+    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
+  }
+  ^entry(%0:state, %p:llvm<ptr>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i16> = g.constant [constant="i16 1"]
+    %2:llvm<i16> = g.constant [constant="i16 4"]
+    %3:llvm<i16> = g.constant [constant="i16 3"]
+    %t:llvm<i16>, %4:state = g.load %p, %0
+    g.switch %t, %3, %2, %1
+    > ^d %4
+    > ^x %4
+    > ^x %4
+    > ^y %4
+  ^x(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %a, %5
+    g.return
+    > ^exit %6
+  ^y(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %b, %7
+    g.return
+    > ^exit %8
+  ^d(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %c, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// func @tag {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %c:llvm<ptr> = g.global [@c]
+//     %b:llvm<ptr> = g.global [@b]
+//     %a:llvm<ptr> = g.global [@a]
+//     %1:llvm<i16> = g.constant [constant="i16 1"]
+//     %2:llvm<i16> = g.constant [constant="i16 4"]
+//     %3:llvm<i16> = g.constant [constant="i16 3"]
+//     %t:llvm<i16>, %4:state = g.load %p, %0
+//     %5:llvm<i32> = g.zext %t
+//     %6:llvm<i32> = g.constant [constant="i32 3"]
+//     %7:llvm<i32> = g.sub %5, %6
+//     %8:llvm<i32> = g.constant [constant="i32 1"]
+//     %9:llvm<i1> = g.icmp [pred=$g.ule] %7, %8
+//     g.br %9
+//     > ^switch5 %4
+//     > ^switch6 %4
+//   ^x(%10:state):
+//     %11:state = g.call [function_type=llvm<"void ()">] %a, %10
+//     g.return
+//     > ^exit %11
+//   ^y(%12:state):
+//     %13:state = g.call [function_type=llvm<"void ()">] %b, %12
+//     g.return
+//     > ^exit %13
+//   ^d(%14:state):
+//     %15:state = g.call [function_type=llvm<"void ()">] %c, %14
+//     g.return
+//     > ^exit %15
+//   ^switch5(%16:state):
+//     g.br
+//     > ^x %16
+//   ^switch6(%17:state):
+//     %18:llvm<i32> = g.constant [constant="i32 1"]
+//     %19:llvm<i1> = g.icmp [pred=$g.eq] %5, %18
+//     g.br %19
+//     > ^switch7 %17
+//     > ^switch8 %17
+//   ^switch7(%20:state):
+//     g.br
+//     > ^y %20
+//   ^switch8(%21:state):
+//     g.br
+//     > ^d %21
+//   ^exit(%22:state):
+// }
+// ```
+// A run from negative to non-negative values needs the sign extension.
+func @around_zero {
+  context {
+    source: "declare void @around_zero(ptr)",
+    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
+  }
+  ^entry(%0:state, %p:llvm<ptr>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i8> = g.constant [constant="i8 9"]
+    %2:llvm<i8> = g.constant [constant="i8 0"]
+    %3:llvm<i8> = g.constant [constant="i8 -1"]
+    %t:llvm<i8>, %4:state = g.load %p, %0
+    g.switch %t, %3, %2, %1
+    > ^d %4
+    > ^x %4
+    > ^x %4
+    > ^y %4
+  ^x(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %a, %5
+    g.return
+    > ^exit %6
+  ^y(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %b, %7
+    g.return
+    > ^exit %8
+  ^d(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %c, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// func @around_zero {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %c:llvm<ptr> = g.global [@c]
+//     %b:llvm<ptr> = g.global [@b]
+//     %a:llvm<ptr> = g.global [@a]
+//     %1:llvm<i8> = g.constant [constant="i8 9"]
+//     %2:llvm<i8> = g.constant [constant="i8 0"]
+//     %3:llvm<i8> = g.constant [constant="i8 -1"]
+//     %t:llvm<i8>, %4:state = g.load %p, %0
+//     %5:llvm<i32> = g.sext %t
+//     %6:llvm<i32> = g.constant [constant="i32 -1"]
+//     %7:llvm<i32> = g.sub %5, %6
+//     %8:llvm<i32> = g.constant [constant="i32 1"]
+//     %9:llvm<i1> = g.icmp [pred=$g.ule] %7, %8
+//     g.br %9
+//     > ^switch5 %4
+//     > ^switch6 %4
+//   ^x(%10:state):
+//     %11:state = g.call [function_type=llvm<"void ()">] %a, %10
+//     g.return
+//     > ^exit %11
+//   ^y(%12:state):
+//     %13:state = g.call [function_type=llvm<"void ()">] %b, %12
+//     g.return
+//     > ^exit %13
+//   ^d(%14:state):
+//     %15:state = g.call [function_type=llvm<"void ()">] %c, %14
+//     g.return
+//     > ^exit %15
+//   ^switch5(%16:state):
+//     g.br
+//     > ^x %16
+//   ^switch6(%17:state):
+//     %18:llvm<i32> = g.constant [constant="i32 9"]
+//     %19:llvm<i1> = g.icmp [pred=$g.eq] %5, %18
+//     g.br %19
+//     > ^switch7 %17
+//     > ^switch8 %17
+//   ^switch7(%20:state):
+//     g.br
+//     > ^y %20
+//   ^switch8(%21:state):
+//     g.br
+//     > ^d %21
+//   ^exit(%22:state):
+// }
+// ```

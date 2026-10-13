@@ -1,0 +1,56 @@
+// RUN: --run-pass=x86.isel.abi_phases.materialize_x86_abi
+// A signext i8 return is not extended outside Darwin: byte_at returns its byte
+// in an i32 carrier without an extension, and the caller of widened extends the
+// result itself.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+// Values of which only the low bits are read, and narrow results.
+// Returned as a signext i8, which the x86-64 ABI does not extend outside
+// Darwin (LLVM's getTypeForExtReturn): the load may zero-extend.
+func @byte_at {
+  context {
+    source: "declare signext i8 @byte_at(ptr, i64)",
+  }
+  ^entry(%0:state, %p:i64<ptr>, %i:i64):
+    %a:i64<ptr> = g.ptr_add %p, %i
+    %v:i32<i8>, %1:state = g.load %a, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:i32<i8>):
+}
+// ```output
+// func @byte_at {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %i:i64[x.rsi]):
+//     %a:i64<ptr> = g.ptr_add %p, %i
+//     %v:i32<i8>, %1:state = g.load %a, %0
+//     g.return
+//     > ^exit %1, %v
+//   ^exit(%2:state, %3:i32<i8>[x.rax]):
+// }
+// ```
+// The caller extends a signext i8 result itself.
+func @widened {
+  context {
+    source: "declare i32 @widened(ptr, i64)",
+    declarations: "declare signext i8 @byte_at(ptr, i64)",
+  }
+  ^entry(%0:state, %p:i64<ptr>, %i:i64):
+    %byte_at:i64<ptr> = g.global [@byte_at]
+    %v:i32<i8>, %1:state = g.call [function_type=llvm<"i8 (ptr, i64)">, return_attributes=(Attribute(name="signext", argument=null, is_string=false))] %byte_at, %p, %i, %0
+    %w:i32 = g.sext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:i32):
+}
+// ```output
+// func @widened {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi], %i:i64[x.rsi]):
+//     %byte_at:i64<ptr> = g.global [@byte_at]
+//     %v:i32<i8>[x.rax], %1:state = g.call [function_type=llvm<"i8 (ptr, i64)">, return_attributes=(Attribute(name="signext", argument=null, is_string=false))] %byte_at, %p:x.rdi, %i:x.rsi, %0
+//     %w:i32 = g.sext %v
+//     g.return
+//     > ^exit %1, %w
+//   ^exit(%2:state, %3:i32[x.rax]):
+// }
+// ```

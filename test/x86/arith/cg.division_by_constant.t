@@ -5,117 +5,12 @@ corrections that representative instruction sequences alone would miss.
 All assembly assertions run on every host; only the silent numeric comparison
 keeps the x86-64 Linux/cc/BMI2 guard.
 
-Division and remainder by constants (`_divide_by_constant()` in x86/isel,
-`isel/magic_division.py`). An even divisor whose magic number would need one
-bit more shifts the dividend right by its trailing zero bits first, as llc
-does: 10^9 = 2^9 * 1953125 needs neither the saturating increment nor the
-fix-up then.
+The instruction sequences of representative divisors are
+division_by_constant.mi; this runs every function against llc's results.
 
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o division.s ${TESTDIR}/division_by_constant.ll
-  $ show() { sed -n "/^$1:/,/^\\.Lfunc_end/p" division.s; }
-  $ show udiv64_bmi2_1000000000
-  udiv64_bmi2_1000000000:
-  \tmovq\t%rdi, %rdx (esc)
-  \tshrq\t$9, %rdx (esc)
-  \tmovabsq\t$19342813113834067, %rax (esc)
-  \tmulxq\t%rax, %rax, %rax (esc)
-  \tshrq\t$11, %rax (esc)
-  \tretq (esc)
-  .Lfunc_end728:
-  $ show urem64_1000000000
-  urem64_1000000000:
-  \tmovq\t%rdi, %rax (esc)
-  \tshrq\t$9, %rax (esc)
-  \tmovabsq\t$19342813113834067, %rcx (esc)
-  \tmulq\t%rcx (esc)
-  \tshrq\t$11, %rdx (esc)
-  \timulq\t$1000000000, %rdx, %rdx (esc)
-  \tmovq\t%rdi, %rax (esc)
-  \tsubq\t%rdx, %rax (esc)
-  \tretq (esc)
-  .Lfunc_end556:
-  $ show udiv32_14
-  udiv32_14:
-  \tmovq\t%rdi, %rax (esc)
-  \tshrl\t$1, %eax (esc)
-  \tmovl\t$2454267027, %ecx (esc)
-  \timulq\t%rcx, %rax (esc)
-  \tshrq\t$34, %rax (esc)
-  \tretq (esc)
-  .Lfunc_end325:
-
-The odd 7 still multiplies the incremented dividend, which saturates at 64
-bits:
-
-  $ show udiv64_7
-  udiv64_7:
-  \tmovq\t%rdi, %rax (esc)
-  \taddq\t$1, %rax (esc)
-  \tsbbq\t$0, %rax (esc)
-  \tmovabsq\t$10540996613548315209, %rcx (esc)
-  \tmulq\t%rcx (esc)
-  \tmovq\t%rdx, %rax (esc)
-  \tshrq\t$2, %rax (esc)
-  \tretq (esc)
-  .Lfunc_end513:
-
-An exact division multiplies by the inverse of the divisor's odd part, after
-a shift for its factors of two:
-
-  $ show udivx64_24
-  udivx64_24:
-  \tmovq\t%rdi, %rax (esc)
-  \tshrq\t$3, %rax (esc)
-  \tmovabsq\t$12297829382473034411, %rcx (esc)
-  \timulq\t%rcx, %rax (esc)
-  \tretq (esc)
-  .Lfunc_end656:
-  $ show sdivx32_m12
-  sdivx32_m12:
-  \tsarl\t$2, %edi (esc)
-  \timull\t$1431655765, %edi, %eax (esc)
-  \tretq (esc)
-  .Lfunc_end498:
-
-A signed quotient's sign bit is read before the last arithmetic shift, so the
-two run side by side:
-
-  $ show sdiv64_7
-  sdiv64_7:
-  \tmovq\t%rdi, %rax (esc)
-  \tmovabsq\t$5270498306774157605, %rcx (esc)
-  \timulq\t%rcx (esc)
-  \tmovq\t%rdx, %rax (esc)
-  \tshrq\t$63, %rax (esc)
-  \tsarq\t$1, %rdx (esc)
-  \taddq\t%rdx, %rax (esc)
-  \tretq (esc)
-  .Lfunc_end573:
-
-A signed division by a power of two above 2 biases a negative dividend with a
-`cmov`, as llc does; the remainder masks the biased dividend:
-
-  $ show sdiv64_m8
-  sdiv64_m8:
-  \ttestq\t%rdi, %rdi (esc)
-  \tleaq\t7(%rdi), %rax (esc)
-  \tcmovnsq\t%rdi, %rax (esc)
-  \tsarq\t$3, %rax (esc)
-  \tnegq\t%rax (esc)
-  \tretq (esc)
-  .Lfunc_end594:
-  $ show srem32_8
-  srem32_8:
-  \ttestl\t%edi, %edi (esc)
-  \tleal\t7(%rdi), %eax (esc)
-  \tcmovnsl\t%edi, %eax (esc)
-  \tandl\t$4294967288, %eax (esc)
-  \tsubl\t%eax, %edi (esc)
-  \tmovq\t%rdi, %rax (esc)
-  \tretq (esc)
-  .Lfunc_end413:
 
 Reference numeric fingerprints from the existing llc oracle:
 

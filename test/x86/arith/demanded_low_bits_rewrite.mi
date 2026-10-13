@@ -1,0 +1,62 @@
+// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// Products read only as bytes multiply by the constant's 8-bit value
+// (isel/demanded_bits.py): times 255 is minus the factor, times 254 a shift
+// and a subtraction, before instruction selection sees a multiply.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+// Multiplications whose products are read as bytes.
+func @times_255 {
+  context {
+    source: "declare i8 @times_255(i32, i32)",
+  }
+  ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 255"]
+    %m:llvm<i32> = g.mul [flags=("nuw")] %q, %1
+    %s:llvm<i32> = g.sub %x, %m
+    %t:llvm<i8> = g.trunc %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// func @times_255 {
+//   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 255"]
+//     %2:llvm<i32> = g.constant [constant="i32 -1"]
+//     %3:llvm<i32> = g.constant [constant="i32 0"]
+//     %s:llvm<i32> = g.add %x, %q
+//     %t:llvm<i8> = g.trunc %s
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%4:state, %5:llvm<i8>):
+// }
+// ```
+func @times_254 {
+  context {
+    source: "declare i8 @times_254(i32, i32)",
+  }
+  ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 254"]
+    %m:llvm<i32> = g.mul %q, %1
+    %s:llvm<i32> = g.add %x, %m
+    %t:llvm<i8> = g.trunc %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// func @times_254 {
+//   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 254"]
+//     %2:llvm<i32> = g.constant [constant="i32 -2"]
+//     %3:llvm<i32> = g.constant [constant="i32 1"]
+//     %4:llvm<i32> = g.shl %q, %3
+//     %5:llvm<i32> = g.constant [constant="i32 0"]
+//     %s:llvm<i32> = g.sub %x, %4
+//     %t:llvm<i8> = g.trunc %s
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%6:state, %7:llvm<i8>):
+// }
+// ```

@@ -1,0 +1,122 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// An unsigned division by a constant whose dividend is known to be small
+// multiplies by a shorter magic number (isel/mir_bounds.py,
+// isel/magic_division.py): one IMUL by an immediate and a shift, where a
+// dividend of the full width needs the high half of a 128-bit product (MUL).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// An unsigned division by a constant whose dividend is known to be small
+// multiplies by a shorter magic number (llvm_analysis/bounds.py,
+// isel/magic_division.py): one `imul` by an immediate and a shift, where a
+// dividend of the full width needs the high half of a 128-bit product.
+// Shootout/random: the dividend is below 139968 * 3877 + 29573.
+func @random_step {
+  ^entry(%0:state, %last:i64[x.rdi]):
+    %1:i64 = g.iconst [29573]
+    %2:i64 = g.iconst [3877]
+    %3:i64 = g.iconst [139968]
+    %4:state = g.arbitrary [state]
+    %r:i64 = g.urem %last, %3, %4
+    %m:i64 = g.mul %r, %2
+    %a:i64 = g.add %m, %1
+    %next:i64 = g.urem %a, %3, %4
+    g.return
+    > ^exit %0, %next
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @random_step {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64 = x.LEA64r [29573(#0)] %20:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.IMUL64rri32 [502748801] %10:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.SHR64ri [46] %11:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.IMUL64rri32 [139968] %13:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.SUB64rr %10:x.gr64, %15:x.gr64
+//     %19:state = g.arbitrary [state]
+//     %20:x.gr64, %21:x.eflags = x.IMUL64rri32 [3877] %30:x.gr64
+//     %22:x.rax, %23:x.rdx, %24:x.eflags = x.MUL64r %1:x.rax, %25:x.gr64
+//     %25:x.gr64 = x.MOV64ri [4318579316753219217]
+//     %26:x.gr64, %27:x.eflags = x.SHR64ri [15] %23:x.gr64
+//     %28:x.gr64, %29:x.eflags = x.IMUL64rri32 [139968] %26:x.gr64
+//     %30:x.gr64, %31:x.eflags = x.SUB64rr %1:x.gr64, %28:x.gr64
+//     x.RET64
+//     > ^exit %0, %17, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%32:state, %33:x.rax, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
+// }
+// ```
+// A mask bounds the dividend.
+func @masked {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [10]
+    %2:i64 = g.iconst [1023]
+    %3:state = g.arbitrary [state]
+    %low:i64 = g.and %x, %2
+    %q:i64 = g.udiv %low, %1, %3
+    g.return
+    > ^exit %0, %q
+  ^exit(%4:state, %5:i64[x.rax]):
+}
+// ```output
+// func @masked {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64, %11:x.eflags = x.AND64ri32 [1023] %1:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.IMUL64rri32 [205] %10:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.SHR64ri [11] %12:x.gr64
+//     %16:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+// }
+// ```
+// A shift does, at 32 bits.
+func @shifted {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %1:i32 = g.iconst [7]
+    %2:i32 = g.iconst [20]
+    %3:state = g.arbitrary [state]
+    %high:i32 = g.lshr %x, %2
+    %q:i32 = g.udiv %high, %1, %3
+    g.return
+    > ^exit %0, %q
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @shifted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SHR32ri [20] %1:x.gr64<sub_32bit>
+//     %12:x.gr64, %13:x.eflags = x.IMUL64rri32 [2341] %10:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.SHR64ri [14] %12:x.gr64
+//     %16:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+// }
+// ```
+// Unbounded: the full sequence.
+func @unbounded {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [10]
+    %2:state = g.arbitrary [state]
+    %q:i64 = g.udiv %x, %1, %2
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @unbounded {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.rax, %11:x.rdx, %12:x.eflags = x.MUL64r %1:x.rax, %13:x.gr64
+//     %13:x.gr64 = x.MOV64ri [14757395258967641293]
+//     %14:x.gr64, %15:x.eflags = x.SHR64ri [3] %11:x.gr64
+//     %16:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+// }
+// ```

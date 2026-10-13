@@ -1,0 +1,84 @@
+// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// Extensions of extensions fold into one, a truncated extension shrinks, and a
+// value that is both extended and used narrow is read through the extension's
+// low half, so that the extension can take the load (isel/generic_rewrite.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+// Extensions that take their loads and fold into each other, and switch
+// selectors extended as their tests need.
+// The 32-bit load also feeds an add: it loads sign-extended, and the add
+// reads its low half.
+func @load_and_index {
+  context {
+    source: "declare i32 @load_and_index(ptr, ptr, i32)",
+  }
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<ptr>, %k:llvm<i32>):
+    %1:llvm<i8> = g.constant [constant="i8 0"]
+    %v:llvm<i32>, %2:state = g.load %p, %0
+    %i:llvm<i64> = g.sext %v
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %b, %i
+    %3:state = g.store %1, %a, %2
+    %r:llvm<i32> = g.add %v, %k
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// func @load_and_index {
+//   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<ptr>, %k:llvm<i32>):
+//     %1:llvm<i8> = g.constant [constant="i8 0"]
+//     %v:llvm<i32>, %2:state = g.load %p, %0
+//     %i:llvm<i64> = g.sext %v
+//     %3:llvm<i32> = g.trunc %i
+//     %a:llvm<ptr> = g.ptr_add %b, %i
+//     %4:state = g.store %1, %a, %2
+//     %r:llvm<i32> = g.add %3, %k
+//     g.return
+//     > ^exit %4, %r
+//   ^exit(%5:state, %6:llvm<i32>):
+// }
+// ```
+// One extension where two follow each other.
+func @extension_chain {
+  context {
+    source: "declare i64 @extension_chain(ptr)",
+  }
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i8>, %1:state = g.load %p, %0
+    %a:llvm<i32> = g.sext %x
+    %b:llvm<i64> = g.sext %a
+    g.return
+    > ^exit %1, %b
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @extension_chain {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %x:llvm<i8>, %1:state = g.load %p, %0
+//     %b:llvm<i64> = g.sext %x
+//     g.return
+//     > ^exit %1, %b
+//   ^exit(%2:state, %3:llvm<i64>):
+// }
+// ```
+func @truncated_extension {
+  context {
+    source: "declare i32 @truncated_extension(i8)",
+  }
+  ^entry(%0:state, %x:llvm<i8>):
+    %a:llvm<i64> = g.sext %x
+    %b:llvm<i32> = g.trunc %a
+    g.return
+    > ^exit %0, %b
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// func @truncated_extension {
+//   ^entry(%0:state, %x:llvm<i8>):
+//     %b:llvm<i32> = g.sext %x
+//     g.return
+//     > ^exit %0, %b
+//   ^exit(%1:state, %2:llvm<i32>):
+// }
+// ```
