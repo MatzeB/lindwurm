@@ -938,7 +938,7 @@ def _main() -> None:
     parser.add_argument(
         "--capture",
         action="store_true",
-        help="include standalone context at a MIR stop boundary",
+        help="include standalone context in captured .mi output",
     )
     parser.add_argument(
         "--run-pass",
@@ -1173,6 +1173,11 @@ def _main() -> None:
             stderr.write(f"Warning: Module {d} has no DEBUG variable\n")
 
     llvm_ir = args.llvm_ir
+    if Path(llvm_ir).suffix == ".mir":
+        parser.error(
+            f"{llvm_ir}: .mir is reserved for LLVM MIR; rename llparse MIR "
+            "text files to .mi"
+        )
     mir_functions: list[MIFunction] | None = None
     first_line = next(
         (
@@ -1183,7 +1188,7 @@ def _main() -> None:
         "",
     )
     if (
-        Path(llvm_ir).suffix == ".mir"
+        Path(llvm_ir).suffix == ".mi"
         or first_line.startswith("func ")
         or (
             Path(llvm_ir).suffix != ".ll"

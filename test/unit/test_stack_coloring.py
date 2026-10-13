@@ -329,7 +329,7 @@ def test_codegen_cli_coloring_switch(tmp_path: Path) -> None:
     source = Path("test/x86/regalloc/regalloc_carry_fixed.ll")
     frames = []
     for options in ([], ["--stack-coloring"], ["--no-stack-coloring"]):
-        output = tmp_path / f"frame-{len(frames)}.mir"
+        output = tmp_path / f"frame-{len(frames)}.mi"
         subprocess.run(
             [
                 sys.executable,

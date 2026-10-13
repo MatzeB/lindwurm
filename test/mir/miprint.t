@@ -20,8 +20,8 @@
 
 Generic MIR preserves types, operation attributes and block exits as well.
 
-  $ cg_test.py --stop-after=isel.llvm2mir.llvm2mir ${TESTDIR}/miprint.ll > generic.mir
-  $ cat generic.mir
+  $ cg_test.py --stop-after=isel.llvm2mir.llvm2mir ${TESTDIR}/miprint.ll > generic.mi
+  $ cat generic.mi
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   func @miprint {
@@ -39,5 +39,5 @@ Generic MIR preserves types, operation attributes and block exits as well.
       > ^exit %4, %sel
     ^exit(%5:state, %6:i32):
   }
-  $ cg_test.py generic.mir -o generic2.mir
-  $ diff -u generic.mir generic2.mir
+  $ cg_test.py generic.mi -o generic2.mi
+  $ diff -u generic.mi generic2.mi

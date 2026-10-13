@@ -391,10 +391,10 @@ the symbols the descriptors.
 The %fs segment and the TLS relocations survive a MIR roundtrip.
 
   $ for pass in x86.isel.x86_select_instructions x86.passes.x86_place_operations x86.regalloc.x86_allocate_registers; do
-  >   cg_test.py --stop-after=$pass -o stopped.mir ${TESTDIR}/thread_local.ll || exit
-  >   cg_test.py -o /dev/null stopped.mir || exit
-  >   cg_test.py --stop-after=$pass -o stopped.mir ${TESTDIR}/thread_local_lib.ll || exit
-  >   cg_test.py -o /dev/null stopped.mir || exit
+  >   cg_test.py --stop-after=$pass -o stopped.mi ${TESTDIR}/thread_local.ll || exit
+  >   cg_test.py -o /dev/null stopped.mi || exit
+  >   cg_test.py --stop-after=$pass -o stopped.mi ${TESTDIR}/thread_local_lib.ll || exit
+  >   cg_test.py -o /dev/null stopped.mi || exit
   >   echo "$pass: verified"
   > done
   x86.isel.x86_select_instructions: verified

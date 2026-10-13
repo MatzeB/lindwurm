@@ -3,8 +3,8 @@ assembly or globals. The MIR reader verifies it again after a roundtrip.
 
   $ PATH=${TESTDIR}/../../..:$PATH
   $ for pass in x86.isel.x86_select_instructions x86.combine.x86_combine x86.passes.x86_split_critical_edges x86.passes.x86_place_operations x86.passes.x86_schedule x86.regalloc.x86_allocate_registers x86.frame.x86_layout_frame; do
-  >   cg_test.py --stop-after=$pass -o stopped.mir ${TESTDIR}/../isel/isel_globals.ll || exit
-  >   cg_test.py -o /dev/null stopped.mir || exit
+  >   cg_test.py --stop-after=$pass -o stopped.mi ${TESTDIR}/../isel/isel_globals.ll || exit
+  >   cg_test.py -o /dev/null stopped.mi || exit
   >   echo "$pass: verified"
   > done
   x86.isel.x86_select_instructions: verified
@@ -18,8 +18,8 @@ assembly or globals. The MIR reader verifies it again after a roundtrip.
 Without -o, the selected MIR goes to stdout. No later pass dumps appear even
 with verbose mode enabled.
 
-  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -v ${TESTDIR}/../address/lea.ll > stopped.mir 2> passes.txt
-  $ grep '^func @' stopped.mir
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -v ${TESTDIR}/../address/lea.ll > stopped.mi 2> passes.txt
+  $ grep '^func @' stopped.mi
   func @add_rr {
   func @add_imm {
   func @sub_imm {

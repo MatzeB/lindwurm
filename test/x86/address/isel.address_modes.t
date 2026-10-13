@@ -4,8 +4,8 @@ without a preceding normalization pass. This also covers GEP's signed indices
 and offsets too large for a displacement.
 
   $ PATH=${TESTDIR}/../../..:$PATH
-  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o addresses.mir ${TESTDIR}/address_modes.ll
-  $ grep -E '^func @| = (LEA|MOV|SHL|ADD|SUB)' addresses.mir
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o addresses.mi ${TESTDIR}/address_modes.ll
+  $ grep -E '^func @| = (LEA|MOV|SHL|ADD|SUB)' addresses.mi
   func @lea32_left {
       %11:GR64:sub_32bit = LEA64_32r 7(#0,#1) | %1:GR64, %2:GR64
   func @lea32_right {
@@ -86,8 +86,8 @@ and offsets too large for a displacement.
 The matcher must retain shared arithmetic for its other uses and flag-producing subtractions
 intact, so that CSE can pair the latter with a comparison.
 
-  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mir ${TESTDIR}/address_modes.ll
-  $ sed -n '/^func @shared_flags/,/^func @narrow_address/p' shared.mir
+  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mi ${TESTDIR}/address_modes.ll
+  $ sed -n '/^func @shared_flags/,/^func @narrow_address/p' shared.mi
   func @shared_flags {
     ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
       %10:state = AnyState

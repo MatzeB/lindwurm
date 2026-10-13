@@ -5,8 +5,8 @@ modified results, allocas, and frame-dependent argument conventions prevent
 selection. The latter conventions are not yet fully lowered by this backend.
 
   $ PATH=${TESTDIR}/../../..:$PATH
-  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o tailcall.mir ${TESTDIR}/tailcall.ll
-  $ grep -E '^func @| = (TAILJMP|CALL)|^    RET|^    > \^exit ' tailcall.mir
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o tailcall.mi ${TESTDIR}/tailcall.ll
+  $ grep -E '^func @| = (TAILJMP|CALL)|^    RET|^    > \^exit ' tailcall.mi
   func @tail_void {
       %11:state = TAILJMPd64 @record@PLT | %0:state, %1:$RDI, %1:$RSI, %1:$RDX, %1:$RCX, %1:$R8, %1:$R9, %10:state
       > ^exit %11, %2, %3, %4, %5, %6, %7, %8

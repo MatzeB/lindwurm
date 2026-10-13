@@ -180,8 +180,10 @@ registers use `$RDI`, and named constants use dotted namespaces such as `$P.SLT`
 Subregister constraints use `:GR64:sub_32bit`.
 
 Standalone MIR files use `func @name` and require file-level `target triple`
-and `target datalayout` declarations. See `doc/mir_tests.md` for captures,
-structured context data, and literal output updates.
+and `target datalayout` declarations, and use the `.mi` extension. `.mir` is
+reserved for LLVM MIR and `cg_test.py` rejects it with a rename hint. See
+`doc/mir_tests.md` for captures, structured context data, and literal output
+updates.
 
 MIR blocks start with `^label(...):` and continue until the next label or the
 function's closing brace; operations are indented two spaces under the label.

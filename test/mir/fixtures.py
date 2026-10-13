@@ -1,7 +1,7 @@
 """Explicit target setup for unit tests of target-independent MIR fragments.
 
 Production parse_mir accepts complete files only. Fragment tests prepend the
-same concrete x86 target declarations as the handwritten .mir test inputs.
+same concrete x86 target declarations as the handwritten .mi test inputs.
 """
 
 from __future__ import annotations

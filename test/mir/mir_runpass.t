@@ -4,7 +4,7 @@ A hand-written MIR file, run through passes on its own.
 
 Read and check it, without running anything:
 
-  $ cg_test.py ${TESTDIR}/schedule.mir
+  $ cg_test.py ${TESTDIR}/schedule.mi
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   func @example {
@@ -20,7 +20,7 @@ Read and check it, without running anything:
 Scheduling sinks the AnyState past the load that has a real state to hang off,
 and allocation then honours the tie between ADD32ri's operand and its result:
 
-  $ cg_test.py --run-pass=schedule,regalloc ${TESTDIR}/schedule.mir
+  $ cg_test.py --run-pass=schedule,regalloc ${TESTDIR}/schedule.mi
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   func @example scheduled registers_assigned {
@@ -35,5 +35,5 @@ and allocation then honours the tie between ADD32ri's operand and its result:
 
 An unknown pass is refused rather than ignored:
 
-  $ cg_test.py --run-pass=nonesuch ${TESTDIR}/schedule.mir 2>&1 | tail -1
+  $ cg_test.py --run-pass=nonesuch ${TESTDIR}/schedule.mi 2>&1 | tail -1
   cg_test.py: error: argument --run-pass: unknown pass 'nonesuch' (use --list-passes)

@@ -2,8 +2,8 @@ LEAs are selected directly, before CSE or scheduling. The existing arithmetic
 examples retain SUB for sub_flags_shared, whose flags the comparison reuses.
 
   $ PATH=${TESTDIR}/../../..:$PATH
-  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o lea.mir ${TESTDIR}/lea.ll
-  $ grep -E '^func @| = (LEA|SUB|ADD)' lea.mir
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o lea.mi ${TESTDIR}/lea.ll
+  $ grep -E '^func @| = (LEA|SUB|ADD)' lea.mi
   func @add_rr {
       %11:GR64:sub_32bit = LEA64_32r (#0,#1) | %1:GR64, %2:GR64
   func @add_imm {
@@ -25,8 +25,8 @@ Memory operands remain folded into ADD/SUB. An ADD with an input comparison,
 a SUB with a different comparison, and a comparison in another block must
 not prevent LEA selection. Matching local comparisons retain SUB.
 
-  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o cases.mir ${TESTDIR}/isel_lea.ll
-  $ grep -E '^func @| = (LEA|SUB|ADD|MOV32ri)' cases.mir
+  $ cg_test.py --stop-after=x86.isel.x86_select_instructions -o cases.mi ${TESTDIR}/isel_lea.ll
+  $ grep -E '^func @| = (LEA|SUB|ADD|MOV32ri)' cases.mi
   func @add64_rr {
       %11:GR64 = LEA64r (#0,#1) | %1:GR64, %2:GR64
   func @add64_imm {
@@ -72,8 +72,8 @@ the branch uses the SUB's flags (`x86/cse.py`). This works for either LLVM
 instruction order, and for equality, unsigned and signed comparisons at both
 widths.
 
-  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mir ${TESTDIR}/lea.ll
-  $ sed -n '/^func @sub_flags_shared/,$p' shared.mir
+  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared.mi ${TESTDIR}/lea.ll
+  $ sed -n '/^func @sub_flags_shared/,$p' shared.mi
   func @sub_flags_shared {
     ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
       %10:GR64:sub_32bit, %11:$EFLAGS = SUB32ri 7 | %1:GR64:sub_32bit
@@ -89,8 +89,8 @@ widths.
       > ^exit %14, %2, %3, %4, %5, %6, %7, %8, %9
     ^exit(%15:state, %16:$RAX, %17:$RSP, %18:$RBX, %19:$RBP, %20:$R12, %21:$R13, %22:$R14, %23:$R15):
   }
-  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared64.mir ${TESTDIR}/isel_lea.ll
-  $ sed -n '/^func @sub_compare_first/,$p' shared64.mir
+  $ cg_test.py --stop-after=x86.passes.x86_place_operations -o shared64.mi ${TESTDIR}/isel_lea.ll
+  $ sed -n '/^func @sub_compare_first/,$p' shared64.mi
   func @sub_compare_first {
     ^entry(%0:state, %1:$RDI, %2:$RSI, %3:$RSP, %4:$RBX, %5:$RBP, %6:$R12, %7:$R13, %8:$R14, %9:$R15):
       %10:GR64:sub_32bit, %11:$EFLAGS = SUB32ri 7 | %1:GR64:sub_32bit

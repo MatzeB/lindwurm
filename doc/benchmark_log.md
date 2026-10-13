@@ -1668,7 +1668,7 @@ them. Full annotated assembly is under
 Explicit `.before.asm` and `.after.asm` excerpts are saved in
 `build/regalloc-insights/push-threshold-one-functions/`. The allocator trace
 and MIR for the next case are `small-regressions/RowIndexDelete.join-choices.txt`
-and `small-regressions/RowIndexDelete.regalloc.mir` under that insights directory.
+and `small-regressions/RowIndexDelete.regalloc.mi` under that insights directory.
 The full-suite benchmark and integration remain on hold while the work branch
 still regresses against main.
 
@@ -3640,9 +3640,9 @@ Local reproduction artifacts (not checked in):
 - `build/sparse-liveness/benchmark_register_queries.py`; run with
   `PYTHONPATH=$PWD .venv/bin/python`.
 - `build/sparse-liveness/register-query-benchmark.log` contains raw medians.
-- Richards: `build/richards-regalloc/allocated.mir`, SHA-256
+- Richards: `build/richards-regalloc/allocated.mi`, SHA-256
   `fbfdf5affd15ef3d87cd1aa40d2a00af0c6261545cd3079b332985416f883cc2`.
-- SQLite: `build/sparse-liveness/sqlite-allocated.mir`, SHA-256
+- SQLite: `build/sparse-liveness/sqlite-allocated.mi`, SHA-256
   `0a3193d66b0e38b4d1966a8b92a765786b6bf09582004bd92471978991b513c9`.
   Produced by allocating the scheduled SQLite snapshot documented below.
 
@@ -3694,9 +3694,9 @@ PYTHONPATH=$PWD:$PWD/build/sparse-liveness \
 
 Input SHA-256 values:
 
-- `build/richards-regalloc/scheduled.mir`:
+- `build/richards-regalloc/scheduled.mi`:
   `5d7ba100e3c153e91bed1c72798c0356b820d2552e2c05bb58359371c5359d95`.
-- `build/sparse-liveness/sqlite-scheduled.mir`:
+- `build/sparse-liveness/sqlite-scheduled.mi`:
   `eed242909727b56a290e79e812bd2aa4fe744f23102a0fd8ab04d549641020cc`.
 
 ## 2026-09-29: spill stores below early exits (SQLite)

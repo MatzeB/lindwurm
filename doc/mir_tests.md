@@ -13,14 +13,17 @@ occurrence: `x86.passes.x86_duplicate_return_blocks@2` selects the late pass.
 `--list-passes` includes these suffixes; stop/print flags retain their original
 name/index matching.
 
+Standalone llparse MIR inputs use the `.mi` extension. The `.mir` extension is
+reserved for LLVM MIR, so `cg_test.py` rejects it with a rename hint.
+
 ## Capture and run
 
 Capture an input immediately before instruction selection:
 
 ```bash
 cg_test.py --capture --stop-before=x86.isel.x86_select_instructions \
-  test/x86/isel/pass_abs.ll -o abs.mir
-cg_test.py abs.mir
+  test/x86/isel/pass_abs.ll -o abs.mi
+cg_test.py abs.mi
 ```
 
 `--run-pass=NAME[,NAME]` runs exactly that ordered list and prints MIR. There is
@@ -32,7 +35,7 @@ suffix in that header. Captures therefore run exactly one pass by default.
 `--start-before=NAME` or `--start-after=NAME` instead runs a range; combine it
 with `--stop-after=NAME` to end that range early. Without a RUN header or CLI
 selection, MIR defaults to parse/verify/print. Boundaries and occurrence numbers
-are never function context fields. A file extension of `.mir` or a leading
+are never function context fields. A file extension of `.mi` or a leading
 `func` after `//` comments identifies MIR input. `--function` selects functions
 in either format. MIR execution prints MIR, including when the stage range runs to its end.
 
@@ -59,7 +62,7 @@ rejects unsupported versions.
 
 ## Test format and updates
 
-The examples in `test/x86/isel/pass_{abs,load_gep,call_extend}.mir` have a first
+The examples in `test/x86/isel/pass_{abs,load_gep,call_extend}.mi` have a first
 line containing driver options:
 
 ```text
@@ -81,8 +84,8 @@ functions share one header and must use the same pass selection.
 The sibling `.expected` file records the complete output, including whitespace:
 
 ```bash
-cg_test.py --check test/x86/isel/pass_abs.mir
-cg_test.py --update test/x86/isel/pass_abs.mir
+cg_test.py --check test/x86/isel/pass_abs.mi
+cg_test.py --update test/x86/isel/pass_abs.mi
 git diff -- test/x86/isel/pass_abs.expected
 ```
 
