@@ -6,9 +6,12 @@ verification and printing hooks. `--list-passes` lists canonical qualified
 names. Unique leaf names and the old aliases `combine`, `placement`, `schedule`,
 `critical-edges`, `regalloc`, and `frame` also work. Unknown names are errors for
 all pass flags. `*` means every pass only in `--print-before`/`--print-after`;
-numeric stop/print indexes still count executed pass invocations. An explicit
-name selects the first invocation of a repeated stage; captures also record
-its occurrence, so resuming before the late return-duplication pass stays late.
+numeric stop/print indexes still count executed pass invocations. For
+`--run-pass` and `--start-before`/`--start-after`, an explicit name selects
+the first invocation of a repeated stage. Append `@N` to select its one-based
+occurrence: `x86.passes.x86_duplicate_return_blocks@2` selects the late pass.
+`--list-passes` includes these suffixes; stop/print flags retain their original
+name/index matching.
 
 ## Capture and run
 
@@ -17,19 +20,23 @@ Capture an input immediately before instruction selection:
 ```bash
 cg_test.py --capture --stop-before=x86.isel.x86_select_instructions \
   test/x86/isel/pass_abs.ll -o abs.mir
-cg_test.py --run-pass=x86.isel.x86_select_instructions abs.mir
+cg_test.py abs.mir
 ```
 
 `--run-pass=NAME[,NAME]` runs exactly that ordered list and prints MIR. There is
 no implicit preparation. `--run-pass=` only parses, verifies, and reprints. With
-no run list, a capture resumes from its recorded `start_before` boundary;
-`--start-before=NAME` or `--start-after=NAME` overrides that boundary. Combine a
-start with `--stop-after=NAME` to inspect a range. Plain MIR without a recorded
-boundary defaults to parse/verify/print. A file extension of `.mir` or a leading
-`mi_function` identifies MIR input. `--function` selects functions in either
-format. MIR execution prints MIR, including when the stage range runs to its end.
+no explicit options, the driver uses the file's RUN header. Capture before a
+pass writes `# RUN: --run-pass=NAME`; capture after a pass names the next stage,
+or an empty list after the final stage. Repeated stages include their `@N`
+suffix in that header. Captures therefore run exactly one pass by default.
+`--start-before=NAME` or `--start-after=NAME` instead runs a range; combine it
+with `--stop-after=NAME` to end that range early. Without a RUN header or CLI
+selection, MIR defaults to parse/verify/print. Boundaries and occurrence numbers
+are never function context fields. A file extension of `.mir` or a leading
+`mi_function` after comments identifies MIR input. `--function` selects functions
+in either format. MIR execution prints MIR, including when the stage range runs to its end.
 
-Ordinary stop/print dumps stay compact and retain their previous text format.
+Ordinary stop/print dumps stay compact and omit standalone context.
 Use `--capture` when the dump will be executed independently: the optional
 `context` section carries the original signature as an LLVM declaration,
 referenced callee declarations and attributes, data layout and triple, target
@@ -43,8 +50,9 @@ Captures can also resume before ABI planning or materialization. Generated
 operations may have no LLVM provenance; their MIR operands and attributes remain
 authoritative.
 
-A parsed context round-trips literally. Running a pass discards its serialized
-snapshot so stale references cannot appear in the result; another `--capture`
+The RUN header is driver input, separate from the parsed function; plain MIR
+reprinting omits it. A parsed context round-trips literally. Running a pass
+discards its serialized snapshot so stale references cannot appear in the result; another `--capture`
 at a stop boundary writes a fresh snapshot. This is an internal testing format,
 not a version-stable interchange format. The context has a version field and
 rejects unsupported versions.
@@ -63,9 +71,10 @@ mi_function abs {
 
 A header can also specify options such as `--scheduler=current`. It is parsed
 as arguments, never executed as shell code. Use `--option=value` for options
-with values. Explicit command-line options override header defaults; a start boundary
-also overrides the header's run list. File and
-output controls belong on the command line, outside the header.
+with values. Explicit command-line options override header defaults; any explicit
+run list or start option replaces the header's pass selection. File and output
+controls belong on the command line, outside the header. Captures of multiple
+functions share one header and must use the same pass selection.
 
 The sibling `.expected` file records the complete output, including whitespace:
 

@@ -141,6 +141,7 @@ class CGContext:
     register_pressures: dict[str, RegisterPressure] | None = None
     # Check that allocation preserved value flow (regalloc/check.py).
     capture: bool = False
+    capture_header: str | None = field(default=None, init=False)
     run_passes: tuple[str, ...] | None = None
     start_before: str | None = None
     start_after: str | None = None
@@ -708,43 +709,46 @@ def write_stopped(
             or run.stop_before_index == run.pass_index - 1
         )
         following = index if before else index + 1
-        resume = stages[following].name if following < len(stages) else None
-        policy = value.policy if isinstance(value.policy, X86Policy) else state.policy
-        occurrence = 0
-        if resume is not None:
-            matching = [stage for stage in pipeline_stages() if stage.name == resume]
-            occurrence = next(
+        selector = ""
+        if following < len(stages):
+            pipeline = pipeline_stages()
+            resume_index = next(
                 i
-                for i, stage in enumerate(matching)
+                for i, stage in enumerate(pipeline)
                 if stage.run is stages[following].run
             )
-        capture_context(value, state.source, policy, resume, occurrence)
+            selector = stage_specifiers(pipeline)[resume_index]
+        header = f"# RUN: --run-pass={selector}\n"
+        if ctx.capture_header is None:
+            ctx.asm_out.write(header)
+            ctx.capture_header = header
+        elif ctx.capture_header != header:
+            raise ValueError("captured functions require the same RUN options")
+        policy = value.policy if isinstance(value.policy, X86Policy) else state.policy
+        capture_context(value, state.source, policy)
     ctx.asm_out.write(str(value))
 
 
-def selected_stages(
-    ctx: CGContext,
-    *,
-    mir: bool = False,
-    resume: str | None = None,
-    occurrence: int = 0,
-) -> tuple[Stage, ...]:
+def stage_specifiers(stages: tuple[Stage, ...]) -> tuple[str, ...]:
+    """Name repeated stages with a one-based occurrence suffix."""
+    counts: dict[str, int] = {}
+    result = []
+    for stage in stages:
+        occurrence = counts.get(stage.name, 0) + 1
+        counts[stage.name] = occurrence
+        result.append(stage.name if occurrence == 1 else f"{stage.name}@{occurrence}")
+    return tuple(result)
+
+
+def selected_stages(ctx: CGContext, *, mir: bool = False) -> tuple[Stage, ...]:
     stages = pipeline_stages()
+    selectors = stage_specifiers(stages)
     if ctx.run_passes is not None:
-        registry = {stage.name: stage for stage in reversed(stages)}
-        return tuple(registry[name] for name in ctx.run_passes)
-    start = (
-        ctx.start_before
-        or ctx.start_after
-        or (str(_pass_name_argument(resume)) if resume else None)
-    )
+        return tuple(stages[selectors.index(name)] for name in ctx.run_passes)
+    start = ctx.start_before or ctx.start_after
     if start is not None:
-        matches = [i for i, stage in enumerate(stages) if stage.name == start]
-        occurrence = 0 if ctx.start_before or ctx.start_after else occurrence
-        if not 0 <= occurrence < len(matches):
-            raise ValueError(f"invalid occurrence of capture stage '{start}'")
-        return stages[matches[occurrence] + (ctx.start_after is not None) :]
-    # Bare MIR input is a parse/verify/print operation, as in the old driver.
+        return stages[selectors.index(start) + (ctx.start_after is not None) :]
+    # A header or explicit CLI option selects passes; MIR has no resume state.
     return () if mir else stages
 
 
@@ -767,12 +771,7 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
         Module("mir").add_global(source)
     # Parsed context belongs to this boundary only. Keep it for a pure reprint;
     # running passes must not print stale ABI references or stale definedness.
-    stages = selected_stages(
-        ctx,
-        mir=True,
-        resume=function.capture_metadata.get("start_before"),
-        occurrence=int(function.capture_metadata.get("start_occurrence", "0")),
-    )
+    stages = selected_stages(ctx, mir=True)
     if stages:
         function.capture_metadata = {}
     state = StageContext(
@@ -793,9 +792,18 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
 
 
 def _pass_name_argument(value: str) -> str:
-    name = _pass_specifier(value)
+    base, separator, occurrence = value.partition("@")
+    name = _pass_specifier(base)
     if not isinstance(name, str) or name == "*":
         raise argparse.ArgumentTypeError("expected a pass name")
+    if separator:
+        count = sum(stage.name == name for stage in pipeline_stages())
+        if not occurrence.isdecimal() or not 1 <= int(occurrence) <= count:
+            raise argparse.ArgumentTypeError(
+                f"invalid occurrence '{occurrence}' for '{name}' (expected 1..{count})"
+            )
+        if int(occurrence) != 1:
+            return f"{name}@{int(occurrence)}"
     return name
 
 
@@ -898,7 +906,12 @@ def _main() -> None:
         action="store_true",
         help="include standalone context at a MIR stop boundary",
     )
-    parser.add_argument("--run-pass", type=_pass_list, metavar="NAME[,NAME]")
+    parser.add_argument(
+        "--run-pass",
+        type=_pass_list,
+        metavar="NAME[,NAME]",
+        help="run exactly these passes; NAME@N selects occurrence N (one-based)",
+    )
     starts = parser.add_mutually_exclusive_group()
     starts.add_argument("--start-before", type=_pass_name_argument)
     starts.add_argument("--start-after", type=_pass_name_argument)
@@ -1087,7 +1100,7 @@ def _main() -> None:
     )
     args = parser.parse_args()
     if args.list_passes:
-        print("\n".join(stage.name for stage in pipeline_stages()))
+        print("\n".join(stage_specifiers(pipeline_stages())))
         return
     if args.llvm_ir is None:
         parser.error("an input file is required")
@@ -1096,8 +1109,13 @@ def _main() -> None:
         header = _header_options(text)
     except ValueError as error:
         parser.error(str(error))
-    if args.start_before or args.start_after:
-        header = [option for option in header if not option.startswith("--run-pass=")]
+    if args.run_pass is not None or args.start_before or args.start_after:
+        header = [
+            option
+            for option in header
+            if option.split("=", 1)[0]
+            not in ("--run-pass", "--start-before", "--start-after")
+        ]
     if header:
         args = parser.parse_args([*header, *sys.argv[1:]])
     if args.stop_before == "*" or args.stop_after == "*":
@@ -1122,7 +1140,15 @@ def _main() -> None:
 
     llvm_ir = args.llvm_ir
     mir_functions: list[MIFunction] | None = None
-    if Path(llvm_ir).suffix == ".mir" or text.lstrip().startswith("mi_function"):
+    first_line = next(
+        (
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ),
+        "",
+    )
+    if Path(llvm_ir).suffix == ".mir" or first_line.startswith("mi_function"):
         try:
             mir_functions = parse_mir(StringIO(text))
         except ParseError as error:

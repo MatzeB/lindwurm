@@ -185,8 +185,6 @@ def capture_context(
     function: MIFunction,
     source: Function,
     policy: X86Policy,
-    start_before: str | None,
-    occurrence: int = 0,
 ) -> None:
     """Attach a fresh context immediately before writing a captured function."""
     declarations: dict[str, str] = {}
@@ -215,10 +213,6 @@ def capture_context(
                 print_struct_body(context, typ)
             out.write("\n")
         metadata["types"] = out.getvalue()
-    if start_before is not None:
-        metadata["start_before"] = start_before
-        if occurrence:
-            metadata["start_occurrence"] = str(occurrence)
     if declarations:
         metadata["declarations"] = "\n".join(declarations.values())
     reserved = source.parent.symbols.keys() - declarations.keys() - {source.name}
@@ -247,6 +241,8 @@ def restore_context(function: MIFunction) -> None:
     metadata = function.capture_metadata
     if metadata.get("version") != "1":
         raise ParseError("unsupported MIR context version")
+    if {"start_before", "start_occurrence"} & metadata.keys():
+        raise ParseError("pass boundaries belong in RUN options, not MIR context")
     try:
         module = parse(
             StringIO(
