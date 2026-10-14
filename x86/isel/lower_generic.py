@@ -18,6 +18,7 @@ from isel.expand import (
     expand_fmuladd,
     expand_integer_intrinsic,
     expand_minmax,
+    expand_three_way_compare,
 )
 from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
@@ -158,7 +159,12 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         typ = g.attr(operation, "function_type").return_type
         if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
             raise ValueError(f"Unsupported integer min/max width: {typ.bits}")
-    for expand in (expand_integer_intrinsic, expand_minmax, expand_abs_difference):
+    for expand in (
+        expand_integer_intrinsic,
+        expand_minmax,
+        expand_abs_difference,
+        expand_three_way_compare,
+    ):
         replacement = expand(operation)
         if replacement is not None:
             replace_pure(operation, replacement)

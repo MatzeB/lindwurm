@@ -10,6 +10,7 @@ state dependencies. See `isel.md` for the phase contract.
 | Helper | x86 use |
 |---|---|
 | `expand_minmax()` | Scalar signed/unsigned min/max, `i1` through `i64`; scalar legalization handles widths before comparison/select selection. |
+| `expand_three_way_compare()` | Scalar `llvm.scmp`/`llvm.ucmp`: `zext(a > b) - zext(a < b)` in the result type, as LLVM's `expandCMP()`. The unsigned form selects to `seta; sbb $0`. |
 | `expand_abs_difference()` | `abs(sub nsw a, b)` before width legalization; ordinary SUB/CMOV matching and MIR CSE handle the expanded differences. |
 | `expand_fmuladd()` | Separate multiply/add when FMA is disabled. The existing FMA feature gate keeps native fused selection. |
 | `expand_memory_intrinsic()` | Nonvolatile memcpy/memmove/memset calls with explicit C ABI integer types. ABI planning sees the replacement call; its explicit state retains the original position. |

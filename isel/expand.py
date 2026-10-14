@@ -289,6 +289,51 @@ def expand_minmax(value: Operation) -> Operation | None:
     return result
 
 
+def expand_three_way_compare(value: Operation) -> Operation | None:
+    """Expand scalar `llvm.scmp`/`llvm.ucmp` to `zext(a > b) - zext(a < b)`:
+    1, 0 or -1 in the result type, as LLVM's expandCMP() does.
+
+    Both comparisons must see the same choice for undef, so non-constant
+    operands are frozen. Width legalization follows this expansion.
+    """
+    if value.name is not generic_ops.I_Call:
+        return None
+    name = g.attr(value.operands[0].value, "name")
+    if name is None or not name.startswith(("llvm.scmp.", "llvm.ucmp.")):
+        return None
+    signed = name.startswith("llvm.scmp.")
+    typ = g.attr(value, "function_type").return_type
+    arguments = g.call_arguments(value)
+    if not isinstance(typ, IntegerType) or len(arguments) != 2:
+        raise ValueError(f"Invalid three-way comparison {name}")
+    operand_type = g.value_type(arguments[0])
+    if (
+        not isinstance(operand_type, IntegerType)
+        or typ.bits < 2
+        or name != f"{name.rsplit('.', 2)[0]}.i{typ.bits}.i{operand_type.bits}"
+        or g.value_type(arguments[1]) != operand_type
+        or g.attr(value, "function_type").variable_arguments
+    ):
+        raise ValueError(f"Invalid three-way comparison {name}")
+    operands: list[Value | Operation] = []
+    for argument in arguments:
+        if g.int_constant(argument) is None:
+            argument = emit_before(
+                value, generic_ops.I_Freeze, operand_type, (argument,)
+            )
+        operands.append(argument)
+    lhs, rhs = operands
+    flags = []
+    for predicate in (
+        (Predicate.SGT, Predicate.SLT) if signed else (Predicate.UGT, Predicate.ULT)
+    ):
+        condition = emit_before(
+            value, generic_ops.I_ICmp, IntegerType(1), (lhs, rhs), pred=predicate
+        )
+        flags.append(emit_before(value, generic_ops.I_ZExt, typ, (condition,)))
+    return emit_before(value, generic_ops.I_Sub, typ, (flags[0], flags[1]))
+
+
 def expand_abs_difference(value: Operation) -> Operation | None:
     """Expand abs(sub nsw a, b) into a signed absolute-difference expression."""
     if value.name is not generic_ops.I_Call:

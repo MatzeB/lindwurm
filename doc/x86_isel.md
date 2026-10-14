@@ -743,6 +743,9 @@ for one variable, which it does, where llc calls again.
   8/16/32/64 bits expands into masked pairwise sums in `isel/expand.py`, without
   requiring POPCNT. `llvm.usub.sat` at those widths expands to subtraction and
   an unsigned-underflow comparison/select. Inputs are frozen before duplication.
+  `llvm.scmp`/`llvm.ucmp` expand to the difference of the two zero-extended
+  comparisons (doc/intrinsic_lowering.md); for `ucmp`, flag reuse turns the
+  second into `sbb $0` on the first's borrow.
 - **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
   arithmetic instruction and `seto`, or `setb` for an unsigned sum or
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and
