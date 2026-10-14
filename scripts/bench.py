@@ -27,8 +27,10 @@ which is linked with the system compiler. The JSON results record the
 SHA-256 of a benchmark's IR. A MultiSource program's units, their flags, its
 arguments, input and output check come from the test suite configured with
 CMake under the state directory, done on first use. Generated inputs may
-require additional tools (sqlite3 needs tclsh); a failed setup reports SETUP
-for that program and lets the other benchmarks continue.
+require additional tools (sqlite3 needs tclsh); a failed setup, or clang
+failing on one of its sources, reports SETUP for that program and lets the
+other benchmarks continue. Clang compiles the programs' sources in parallel
+(`-j`).
 
 - `llpc`: cg_test.py of this checkout; `llpc:PATH` uses the checkout at PATH,
   to compare branches or commits.
@@ -916,10 +918,27 @@ def llvm_ir(benchmark: Benchmark, build: Path, march: str) -> list[Path]:
     ]
 
 
+def _program_ir(benchmark: Benchmark, directory: Path, march: str) -> list[str] | str:
+    """The IR files of a program relative to `directory`, or why clang
+    failed to produce them, which affects only that program."""
+    try:
+        paths = llvm_ir(benchmark, directory, march)
+    except RuntimeError as error:
+        return str(error)
+    return [str(path.relative_to(directory)) for path in paths]
+
+
 def prepare_ir(
-    benchmarks: list[Benchmark], suite: Path, build: Path, march: str
+    benchmarks: list[Benchmark],
+    suite: Path,
+    build: Path,
+    march: str,
+    jobs: int = 1,
 ) -> dict[str, list[Path] | str]:
-    """Atomically publish the selected suite translation units as one set."""
+    """Atomically publish the selected suite translation units as one set.
+
+    A program clang fails to compile maps to its error message, and the
+    others still get their IR."""
     sources = [benchmark for benchmark in benchmarks if not benchmark.is_ll]
     result: dict[str, list[Path] | str] = {
         benchmark.name: [benchmark.source]
@@ -943,12 +962,15 @@ def prepare_ir(
     store = ArtifactStore(build)
     with store.entry("ll_files", key) as (directory, reused):
         if not reused:
-            manifest = {}
-            for benchmark in sources:
-                paths = llvm_ir(benchmark, directory, march)
-                manifest[benchmark.name] = [
-                    str(path.relative_to(directory)) for path in paths
-                ]
+            with ThreadPoolExecutor(jobs) as pool:
+                compiled = pool.map(
+                    functools.partial(_program_ir, directory=directory, march=march),
+                    sources,
+                )
+                manifest = {
+                    benchmark.name: files
+                    for benchmark, files in zip(sources, compiled, strict=True)
+                }
             # Detect edits made during the build before publishing anything.
             if git_version(suite) != key["commit"]:
                 fail(f"{suite}: commit changed while building IR")
@@ -956,7 +978,10 @@ def prepare_ir(
     final = store.path("ll_files", key)
     manifest = json.loads((final / "files.json").read_text())
     result.update(
-        {name: [final / path for path in paths] for name, paths in manifest.items()}
+        {
+            name: paths if isinstance(paths, str) else [final / p for p in paths]
+            for name, paths in manifest.items()
+        }
     )
     return result
 
@@ -2478,9 +2503,12 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     # setup failure affects only that program and publishes no partial IR set.
     ready = [b for b in benchmarks if b.name not in setup_errors]
     try:
-        irs = prepare_ir(ready, args.suite, args.build, args.march)
+        irs = prepare_ir(ready, args.suite, args.build, args.march, args.jobs)
     except RuntimeError as error:
         fail(str(error))
+    for name, lls in irs.items():
+        if isinstance(lls, str):
+            setup_errors[name] = lls
     irs.update(setup_errors)
     ir_hashes: dict[str, str] = {}
     for benchmark in benchmarks:

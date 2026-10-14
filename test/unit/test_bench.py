@@ -970,6 +970,32 @@ def test_crashed_callgrind_profile_is_not_published(
     assert not exe.with_name("exe.callgrind.asm").exists()
 
 
+def test_clang_failure_affects_only_its_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = _suite(tmp_path / "suite")
+    good = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    bad = bench.suite_benchmark(suite, "Shootout/sieve.c")
+    bad.name = "broken"
+    monkeypatch.setattr(bench, "git_version", lambda _root: "commit")
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "clang 23"})
+
+    def unit_ir(unit: object, out: Path, _march: str) -> Path:
+        if "broken" in str(out):
+            raise RuntimeError("clang: 7 errors generated.")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(str(unit), encoding="utf-8")
+        return out
+
+    monkeypatch.setattr(bench, "_unit_ir", unit_ir)
+    irs = bench.prepare_ir([bad, good], suite, tmp_path / "state", "x86-64", 2)
+    assert irs["broken"] == "clang: 7 errors generated."
+    good_ir = irs[good.name]
+    assert isinstance(good_ir, list) and good_ir[0].exists()
+    # The failure is part of the published set and is reused with it.
+    assert bench.prepare_ir([bad, good], suite, tmp_path / "state", "x86-64") == irs
+
+
 def test_setup_error_does_not_stop_other_benchmarks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -984,7 +1010,11 @@ def test_setup_error_does_not_stop_other_benchmarks(
     monkeypatch.setattr(bench, "select", lambda *_args: [bad, good])
 
     def ready_ir(
-        benchmarks: list[object], _suite: Path, _build: Path, _march: str
+        benchmarks: list[object],
+        _suite: Path,
+        _build: Path,
+        _march: str,
+        _jobs: int = 1,
     ) -> dict[str, list[Path]]:
         assert benchmarks == [good]
         return {"good": [good_source]}
