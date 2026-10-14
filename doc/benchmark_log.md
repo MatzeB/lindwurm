@@ -35,6 +35,81 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-13: macro-fusion scheduling and the remaining list-loop layout gap
+
+`9677f45` against `23200aa`, including the GOT-state change in both builds.
+Both schedulers now keep CPU-supported flag/Jcc pairs adjacent when dependencies
+and pressure allow it. Select lowering keeps the unconditional next-pointer
+load behind the diamond, and edge-move hoisting preserves accepted pairs.
+The expected retired-slot reduction is real, but it does not establish the
+previous hypothesis that lost fusion explains the entire ks cycle gap.
+
+The i5-1340P's CPU 0 and sibling 1 were reserved for this run; all other test
+and compiler jobs had stopped. LLVM is 21.1.8. The suite inputs use
+`-march=native`, with the same IR hashes as the earlier comparison:
+
+- ks: `431c56e0af555c4e9e8d3160932ba4d55211ddff2af99984c1c9a49b76471104`
+- drop3: `66e9f29f63970d23a8f6f62631f4fbd29dfa66128a1da4cae28fc76b59cac5cb`
+
+`scripts/bench.py --cpu 0 --offsets 4 --all-offsets -r 3 --remeasure-perf`
+measured user cycles, instructions, `uops_retired.slots` and branch misses.
+Every build passed the reference-output check. The ordinary runner measured
+ks at +9.1% cycles and drop3 at -1.8%. A repeat using the runner's `link()`,
+`padded()` and `perf_stat()` helpers interleaved the three configurations at
+each offset and retained three samples with at most 3% sibling activity.
+The following are the means of the four per-offset medians from that repeat:
+
+| Program / counter | Before | Fusion | llc | Fusion / before |
+|---|---:|---:|---:|---:|
+| ks cycles | 1,481,661,680 | 1,627,495,602 | 1,287,100,501 | 1.0984 |
+| ks retired instructions | 4,337,718,680 | 4,338,019,924 | 4,402,632,845 | 1.0001 |
+| ks retired slots | 3,495,203,899 | 2,966,075,586 | 3,030,944,853 | 0.8486 |
+| ks branch misses | 6,842,323 | 6,776,253 | 5,471,887 | 0.9903 |
+| drop3 cycles | 421,734,871 | 412,030,881 | 393,091,840 | 0.9770 |
+| drop3 retired instructions | 1,932,045,626 | 1,905,280,968 | 1,892,711,615 | 0.9861 |
+| drop3 retired slots | 1,520,346,292 | 1,470,388,528 | 1,470,525,148 | 0.9671 |
+| drop3 branch misses | 1,667,573 | 1,614,872 | 1,544,143 | 0.9684 |
+
+The ks regression repeats on a quiet core. Its slots fall by 529.1M, close
+to the previously recorded 528.65M executions of the hottest comparison.
+Its frame and whole-program static stack-access count are unchanged. The
+hot loop now has `cmpq %r15, 8(%rax); jne`, with the next-pointer load after
+the optional addition. Drop3 has `movzbl 2(%rdi), %r9d; testl $1, %ecx; je`.
+Its 1.8-2.3% cycle reduction is noise-scale; only the slot and instruction
+reductions are a firm conclusion. The ks fusion build spans 1.511-1.927G
+cycles across offsets, so a single favorable offset would hide the regression.
+
+An assembly-only experiment checks the layout hypothesis without changing
+the backend. In `FindMaxGpAndSwap`, it rotates only `.LBB3_37`/`.LBB3_39`:
+the next-pointer load and `test; je exit` precede the comparison; the usual
+`cmp; jne` jumps back to that load, and the sum arm ends in an explicit jump.
+The preheader skips the load on the first iteration. This changes the usual
+path from two taken branches per node to one. Aligning that load block to
+16 bytes matches LLVM's shape and avoids executing padding on entry. Every
+variant produced exactly the fusion build's reference output. Four offsets,
+three clean interleaved samples each, gave:
+
+| Assembly variant | Cycles | Retired instructions | Retired slots |
+|---|---:|---:|---:|
+| Fusion build, repeat | 1,601,605,057 | 4,333,977,017 | 2,963,350,041 |
+| Align comparison header only | 1,655,117,154 | 4,613,861,783 | 3,373,110,949 |
+| Rotate hot loop only | 1,521,354,609 | 4,474,709,671 | 3,137,333,600 |
+| Rotate and align load block | 1,353,328,459 | 4,475,887,318 | 3,104,074,430 |
+
+Rotation plus alignment saves 15.5% cycles despite executing more instructions
+and slots. Alignment alone executes padding repeatedly and does not help.
+This supports a loop-layout explanation for much of the remaining cost;
+it does not isolate every frontend or dependency effect. No layout fix is
+included in the scheduling change. `scheduler/block_layout.py`'s rotation
+and alignment decisions are the next investigation, together with the still
+excessive hot-loop spill traffic. Fusion scheduling should not be presented
+as a ks speed improvement until that regression is addressed.
+
+Artifacts are in `~/bench_state_codex_2_macro_fusion/`: `perf-quiet.json`,
+`clean-perf-results.json`, `rotation-results.json`, the experiment scripts,
+and the runner's `work/run-*` assembly and executables. Earlier disturbed
+timing passes are excluded from these results.
+
 ## 2026-10-13: loop rotation by branch cost, and inner-loop alignment
 
 `a2ad7f6`, `eade383`, `6301e0f` (rotation) and `840ad87` (alignment)
