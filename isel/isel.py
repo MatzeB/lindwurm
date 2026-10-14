@@ -105,7 +105,8 @@ class ISelContext:
     worklist: deque[WorklistItem]
     low_priority_worklist: deque[WorklistItem]
     value_map: dict[Value | Block, Value | Block]
-    state_map: dict[Operation, Value | Forward]
+    # None for a selected terminator that hands on no state.
+    state_map: dict[Operation, Value | Forward | None]
 
     entry: Block
     exit: Block
@@ -217,7 +218,7 @@ def isel_map_value(
 
 
 def isel_map_state(
-    ctx: ISelContext, instruction: Operation, value: Value | Forward
+    ctx: ISelContext, instruction: Operation, value: Value | Forward | None
 ) -> None:
     ctx.state_map[instruction] = value
 

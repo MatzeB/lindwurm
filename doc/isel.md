@@ -1084,9 +1084,11 @@ RMW/cmpxchg/fences (currently rejected explicitly by selection).
   folds use `contract_load_state()` to retain sibling dependencies and the
   load's input while excluding its consumed output. Retained state/data paths
   back to either folded effect reject the fold.
-- `AnyState`, a single operation at the top of the entry block, is the state
-  for reads that order against nothing: memory that is written before the
-  program runs and never changes.
+- The ARBITRARY state (`mir/arbitrary.py`), one per function in the start
+  block, is the state for reads that order against nothing: memory that is
+  written before the program runs and never changes, the constant pool and
+  the GOT. A branch or a return hands on no state; selection records it
+  as selected with none.
 - `mir.mistack.frame_setup(function)` lazily creates one `FrameSetup` in the entry
   block, consuming entry state and producing a frame-ready state. Frame
   addresses and accesses depend on that result; their ordinary memory chains

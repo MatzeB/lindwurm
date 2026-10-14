@@ -22,12 +22,12 @@ func @byte_at {
 // ```output
 // func @byte_at {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %0:state, %1:x.gr64, %2:x.gr64
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1,#2)] %0:state, %1:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
+// g = import generic
 // ```
 // The caller extends a signext i8 result itself.
 func @widened {
@@ -45,13 +45,12 @@ func @widened {
 // ```output
 // func @widened {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state = g.frame_setup %0:state
-//     %12:state, %13:x.rax = x.CALL64pcrel32 [@byte_at@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %11:state
-//     %14:x.gr64<sub_32bit> = x.MOVSX32rr8 %13:x.gr64<sub_8bit>
+//     %10:state = g.frame_setup %0:state
+//     %11:state, %12:x.rax = x.CALL64pcrel32 [@byte_at@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %10:state
+//     %13:x.gr64<sub_32bit> = x.MOVSX32rr8 %12:x.gr64<sub_8bit>
 //     x.RET64
-//     > ^exit %12, %14, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//     > ^exit %11, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
 // x % 255 as a byte is x + x / 255: 255 is -1 in 8 bits.
@@ -92,35 +91,34 @@ func @remainders {
 // ```output
 // func @remainders {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.eflags = x.TEST32rr %2:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit> = x.MOV32ri [2155905153]
-//     %13:state = g.arbitrary [state]
-//     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     x.JCC_1 [$x.above] %11:x.eflags
+//     %10:x.eflags = x.TEST32rr %2:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [2155905153]
+//     %12:state = g.arbitrary [state]
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JCC_1 [$x.above] %10:x.eflags
 //     > ^loop.preheader %0
 //     > ^done %0
-//   ^done(%15:state):
+//   ^done(%14:state):
 //     x.RET64
-//     > ^exit %15, %3, %4, %5, %6, %7, %8, %9
-//   ^loop.preheader(%16:state):
+//     > ^exit %14, %3, %4, %5, %6, %7, %8, %9
+//   ^loop.preheader(%15:state):
 //     x.JMP_1
-//     > ^loop %16, %14
-//   ^loop.loopexit(%17:state):
+//     > ^loop %15, %13
+//   ^loop.loopexit(%16:state):
 //     x.JMP_1
-//     > ^done %17
-//   ^loop(%18:state, %19:x.gr64):
-//     %20:x.eflags = x.CMP32rr %21:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %21:x.gr64 = x.LEA64r [1(#0)] %19:x.gr64
-//     %22:state = x.MOV8mr [(#2,#3)] %18:state, %28:x.gr64<sub_8bit>, %1:x.gr64, %19:x.gr64
-//     %23:x.gr64<sub_32bit> = x.MOV32rr %19:x.gr64<sub_32bit>
-//     %24:x.gr64, %25:x.eflags = x.IMUL64rr %23:x.gr64, %12:x.gr64
-//     %26:x.gr64, %27:x.eflags = x.SHR64ri [39] %24:x.gr64
-//     %28:x.gr64<sub_32bit>, %29:x.eflags = x.ADD32rr %19:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.below] %20:x.eflags
-//     > ^loop %22, %21
-//     > ^loop.loopexit %22
-//   ^exit(%30:state, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+//     > ^done %16
+//   ^loop(%17:state, %18:x.gr64):
+//     %19:x.eflags = x.CMP32rr %20:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %20:x.gr64 = x.LEA64r [1(#0)] %18:x.gr64
+//     %21:state = x.MOV8mr [(#2,#3)] %17:state, %27:x.gr64<sub_8bit>, %1:x.gr64, %18:x.gr64
+//     %22:x.gr64<sub_32bit> = x.MOV32rr %18:x.gr64<sub_32bit>
+//     %23:x.gr64, %24:x.eflags = x.IMUL64rr %22:x.gr64, %11:x.gr64
+//     %25:x.gr64, %26:x.eflags = x.SHR64ri [39] %23:x.gr64
+//     %27:x.gr64<sub_32bit>, %28:x.eflags = x.ADD32rr %18:x.gr64<sub_32bit>, %25:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below] %19:x.eflags
+//     > ^loop %21, %20
+//     > ^loop.loopexit %21
+//   ^exit(%29:state, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
 // }
 // ```
 // All 16 bits are read: 255 stays.
@@ -137,11 +135,10 @@ func @times_255_wide {
 // ```output
 // func @times_255_wide {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SUB32rr %1:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.IMUL32rri [255] %2:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SUB32rr %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.IMUL32rri [255] %2:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

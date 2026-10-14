@@ -16,8 +16,8 @@ from graph.loops import compute_loopinfo
 from ir.ir import Block, Operation, OperationName, predecessor_blocks, successor_blocks
 from ir.mutate import set_edge_destination
 from llvm_parse.parser import parse
+from mir.arbitrary import ARBITRARY
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
-from mir.mistate import ANY_STATE_OP
 from passes.run import PassRunContext, pass_name
 from scheduler.block_layout import layout_blocks
 from x86.cost import X86CostModel
@@ -65,7 +65,7 @@ def test_cost_model_uses_memory_traits_and_ignores_bookkeeping() -> None:
     assert model(Operation(I_MOV64mr)) == 2
     assert model(Operation(I_ADD64mr)) == 3
     assert model(Operation(I_LEA64r)) == 1  # An address operand is not a load.
-    assert model(Operation(ANY_STATE_OP)) == 0
+    assert model(Operation(ARBITRARY)) == 0
     for jump in (I_JMP_1, I_JMP_2, I_JMP_4):
         assert model(Operation(jump)) == 1
         assert X86CostModel(instruction=5)(Operation(jump)) == 5

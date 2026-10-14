@@ -114,7 +114,7 @@ a choice, and placement should show only where it changed a block.
 
 `_is_pinned()` keeps an operation where it is if
 
-- it is a terminator, or not a machine instruction (`AnyState`);
+- it is a terminator, or not a machine instruction;
 - it has a state operand or result. Every block has a state argument of its
   own, which confines such an operation to its block anyway, and whatever
   orders against memory, may trap (integer division threads state) or has an
@@ -143,7 +143,7 @@ The MIR verifier checks that every definition dominates its uses (edge
 operands included), and once a function is scheduled, that it comes before
 them within a block. That check came with this pass, as the property it could
 break; it found at once that the allocator placed spill stores in front of
-the `AnyState` they read.
+the state they read.
 
 ## Effect
 
@@ -171,8 +171,6 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   is needed before assuming every accepted plan improves final machine code.
 - **Constants where they are used.** Instruction selection still makes
   constants and addresses in the entry block; it no longer has to for CSE.
-- **`AnyState` operations.** A load whose only tie to the state is `AnyState`
-  could move like a pure one.
 - **Consumers of unspillable registers** are pinned; they could move together
   with the operation that feeds them.
 

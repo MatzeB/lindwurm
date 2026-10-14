@@ -13,6 +13,7 @@ import pytest
 
 from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from llvm_ir.types import FunctionType, typ_void
+from mir.arbitrary import arbitrary_state
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -433,8 +434,8 @@ def test_call_repair_executes_with_original_memory_value(
         "sc",
         "r",
     )
-    # Exercise reuse of a sentinel that scheduling sinks while it is unused.
-    function.any_state()
+    # Exercise an UNSCHEDULED definition that nothing reads.
+    arbitrary_state(function)
     _schedule(function)
     operations = function.entry().operations
     load = next(op for op in operations if op.name is ins.I_MOV32rm)

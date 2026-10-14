@@ -2171,7 +2171,7 @@ def _zero_or_one(value: Value, depth: int = 0) -> bool:
     return all(_zero_or_one(v, depth + 1) for v in inputs)
 
 
-def _isel_br(ctx: X86ISel, llvm_br: Operation) -> Value:
+def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
     source_block = g.value_block(llvm_br)
     assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
@@ -2193,9 +2193,6 @@ def _isel_br(ctx: X86ISel, llvm_br: Operation) -> Value:
         properties = I_JCC_1.properties_type(cond=ccode)
         operation = new_mi_operation(I_JCC_1, block, properties)
         add_reg_op(operation, I_JCC_1.OP_EFLAGS, eflags)
-
-    # Terminator doesn't really produce state; return anystate
-    return ctx.function.any_state()
 
 
 def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
@@ -2275,7 +2272,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     return call
 
 
-def _isel_return(ctx: X86ISel, llvm_return: Operation) -> Value:
+def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
     source_block = g.value_block(llvm_return)
     assert source_block is not INVALID_BLOCK
     block = isel_block(ctx, source_block)
@@ -2301,7 +2298,7 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> Value:
             assert isinstance(result.type, FixedRegisterResult)
             edge.add_operand(result)
         isel_add_callee_save_return_operands(ctx, edge)
-        return ctx.function.any_state()
+        return
 
     new_mi_operation(I_RET64, block)
     edge = block.add_successor(ctx.exit)
@@ -2327,9 +2324,6 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> Value:
     isel_add_callee_save_return_operands(ctx, edge)
 
     _set_or_enqueue_block_end(ctx, operand, source_block)
-
-    # Terminator doesnt' really produce state; return anystate
-    return ctx.function.any_state()
 
 
 def _isel_unreachable(ctx: X86ISel, llvm_unreachable: Operation) -> Value:
@@ -5044,7 +5038,8 @@ def _isel_global(ctx: X86ISel, operation: Operation) -> Value:
 # Rules receive the native defining operation after opcode dispatch.
 # Operands and use lists belong to the current MIR graph.
 type ValueRule = Callable[[X86ISel, Operation], Value | Forward | None]
-type StateRule = Callable[[X86ISel, Operation], Value | Forward]
+# A terminator that hands on no state (a branch, a return) gives None.
+type StateRule = Callable[[X86ISel, Operation], Value | Forward | None]
 
 VALUE_RULES: dict[OperationName, ValueRule] = {
     ARBITRARY: _isel_undef_value,
@@ -5131,7 +5126,7 @@ STATE_RULES: dict[OperationName, StateRule] = {
 }
 
 
-def _isel_state(ctx: X86ISel, instruction: Operation) -> Value | Forward:
+def _isel_state(ctx: X86ISel, instruction: Operation) -> Value | Forward | None:
     rule = STATE_RULES.get(instruction.name)
     if rule is None:
         raise NotImplementedError(f"No x86 state rewrite for {instruction.name.name}")
@@ -5296,19 +5291,22 @@ def _select_function(ctx: X86ISel) -> MIFunction:
         assert isinstance(item, WorklistStateValue)
         instruction = item.instruction
         while True:
-            state_value = state_map.get(instruction)
-            if state_value is None:
+            # A terminator is enqueued once per edge into its successors;
+            # the map records one that hands on no state as None.
+            if instruction in state_map:
+                state_value = state_map[instruction]
+            else:
                 state_value = _isel_state(ctx, instruction)
             if isinstance(state_value, Forward):
                 assert isinstance(state_value.source_value.owner, Operation)
                 assert state_value.source_value.type is type_state
                 instruction = state_value.source_value.owner
                 continue
-            if state_value is not None:
-                isel_map_state(ctx, instruction, state_value)
-                state_operand = item.operand
-                if state_operand is not None:
-                    state_operand.set(state_value)
+            isel_map_state(ctx, instruction, state_value)
+            state_operand = item.operand
+            if state_operand is not None:
+                assert state_value is not None, "state read from a terminator"
+                state_operand.set(state_value)
             break
 
     _isel_dynamic_stack.thread_stack_pointer(ctx, adjustments)

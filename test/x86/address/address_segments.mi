@@ -22,11 +22,10 @@ func @gs_index {
 // ```output
 // func @gs_index {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.gs:0(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.gs:0(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 func @fs_offset {
@@ -42,11 +41,10 @@ func @fs_offset {
 // ```output
 // func @fs_offset {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state = x.MOV32mr [$x.segment.fs:16(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     %10:state = x.MOV32mr [$x.segment.fs:16(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
 //     x.RET64
-//     > ^exit %11, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%12:state, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
 // }
 // ```
 func @fs_absolute {
@@ -61,11 +59,10 @@ func @fs_absolute {
 // ```output
 // func @fs_absolute {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = g.any_state
-//     %9:state, %10:x.gr64 = x.MOV64rm [$x.segment.fs:40] %0:state
+//     %8:state, %9:x.gr64 = x.MOV64rm [$x.segment.fs:40] %0:state
 //     x.RET64
-//     > ^exit %9, %10, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+//     > ^exit %8, %9, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
 // }
 // ```
 func @ss_load {
@@ -78,11 +75,10 @@ func @ss_load {
 // ```output
 // func @ss_load {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.ss:0(#1)] %0:state, %1:x.gr64
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.ss:0(#1)] %0:state, %1:x.gr64
 //     x.RET64
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @gs_increment {
@@ -98,11 +94,10 @@ func @gs_increment {
 // ```output
 // func @gs_increment {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:state, %11:x.eflags = x.ADD32mi [$x.segment.gs:0(#1), 1] %0:state, %1:x.gr64
+//     %9:state, %10:x.eflags = x.ADD32mi [$x.segment.gs:0(#1), 1] %0:state, %1:x.gr64
 //     x.RET64
-//     > ^exit %10, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+//     > ^exit %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
 // }
 // ```
 func @gs_compare {
@@ -117,13 +112,12 @@ func @gs_compare {
 // ```output
 // func @gs_compare {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state, %12:x.eflags = x.CMP32mr [$x.segment.gs:0(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
-//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %12:x.eflags
-//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
+//     %10:state, %11:x.eflags = x.CMP32mr [$x.segment.gs:0(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
 //     x.RET64
-//     > ^exit %11, %14, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//     > ^exit %10, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
 func @gs_vector {
@@ -137,12 +131,11 @@ func @gs_vector {
 // ```output
 // func @gs_vector {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state = x.MOVUPSmr [$x.segment.gs:0(#2)] %12:state, %13:x.vr128, %2:x.gr64
-//     %12:state, %13:x.vr128 = x.MOVUPSrm [$x.segment.gs:0(#1)] %0:state, %1:x.gr64
+//     %10:state = x.MOVUPSmr [$x.segment.gs:0(#2)] %11:state, %12:x.vr128, %2:x.gr64
+//     %11:state, %12:x.vr128 = x.MOVUPSrm [$x.segment.gs:0(#1)] %0:state, %1:x.gr64
 //     x.RET64
-//     > ^exit %11, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 func @gs_global {
@@ -156,12 +149,12 @@ func @gs_global {
 // ```output
 // func @gs_global {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = g.any_state
-//     %9:state, %10:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.gs:@local@RIPREL] %0:state
+//     %8:state, %9:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.gs:@local@RIPREL] %0:state
 //     x.RET64
-//     > ^exit %9, %10, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+//     > ^exit %8, %9, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
 // }
+// g = import generic
 // ```
 func @gs_cast {
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
@@ -175,13 +168,12 @@ func @gs_cast {
 // ```output
 // func @gs_cast {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.gs:0(#1)] %0:state, %13:x.gr64
-//     %12:state, %13:x.gr64 = x.MOV64rm [@g@GOTPCREL] %14:state
-//     %14:state = g.arbitrary [state]
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOV32rm [$x.segment.gs:0(#1)] %0:state, %12:x.gr64
+//     %11:state, %12:x.gr64 = x.MOV64rm [@g@GOTPCREL] %13:state
+//     %13:state = g.arbitrary [state]
 //     x.RET64
-//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
 func @gs_address {
@@ -196,10 +188,9 @@ func @gs_address {
 // ```output
 // func @gs_address {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %2:x.gr64
+//     %10:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```

@@ -53,7 +53,6 @@ below lists their canonical spellings. It includes generic helpers defined in
 | `g.addr_space_cast` |
 | `g.alloca` |
 | `g.and` |
-| `g.any_state` |
 | `g.arbitrary` |
 | `g.ashr` |
 | `g.atomic_cmp_xchg` |

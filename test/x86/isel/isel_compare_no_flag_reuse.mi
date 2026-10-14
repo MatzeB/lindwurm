@@ -32,20 +32,19 @@ func @_flags_dec {
 // ```output
 // func @_flags_dec {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
+//     %9:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
 //     x.JMP_1
 //     > ^loop %0, %1
-//   ^exit.0(%11:state):
+//   ^exit.0(%10:state):
 //     x.RET64
-//     > ^exit %11, %10, %2, %3, %4, %5, %6, %7, %8
-//   ^loop(%12:state, %13:x.gr64):
-//     %14:x.eflags = x.TEST32rr %15:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit> = x.LEA64_32r [-1(#0)] %13:x.gr64
-//     x.JCC_1 [$x.equal] %14:x.eflags
-//     > ^exit.0 %12
-//     > ^loop %12, %15
-//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+//     > ^exit %10, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^loop(%11:state, %12:x.gr64):
+//     %13:x.eflags = x.TEST32rr %14:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.LEA64_32r [-1(#0)] %12:x.gr64
+//     x.JCC_1 [$x.equal] %13:x.eflags
+//     > ^exit.0 %11
+//     > ^loop %11, %14
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
 func @_flags_sub_equal {
@@ -62,13 +61,12 @@ func @_flags_sub_equal {
 // ```output
 // func @_flags_sub_equal {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.eflags = x.TEST32rr %13:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %11:x.eflags, %13:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.SUB32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit> = x.MOV32ri [100]
+//     %10:x.eflags = x.TEST32rr %12:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.equal] %10:x.eflags, %12:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SUB32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [100]
 //     x.RET64
-//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```

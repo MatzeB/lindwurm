@@ -7,17 +7,16 @@
   x = import x86
   func @miprint {
     ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-      %10:state = g.any_state
-      %11:state = g.frame_setup %0:state
-      %12:x.eflags = x.CMP32rr %14:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
-      %13:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %12:x.eflags, %16:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
-      %14:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %18:x.gr64
-      %15:state, %16:x.rax = x.CALL64pcrel32 [@bar@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %19:x.rdi, %11:state
-      %17:state, %18:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
-      %19:x.gr64<sub_32bit> = x.MOV32ri [42]
+      %10:state = g.frame_setup %0:state
+      %11:x.eflags = x.CMP32rr %13:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+      %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %11:x.eflags, %15:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+      %13:x.gr64<sub_32bit> = x.LEA64_32r [7(#0)] %17:x.gr64
+      %14:state, %15:x.rax = x.CALL64pcrel32 [@bar@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %18:x.rdi, %10:state
+      %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
+      %18:x.gr64<sub_32bit> = x.MOV32ri [42]
       x.RET64
-      > ^exit %15, %13, %3, %4, %5, %6, %7, %8, %9
-    ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+      > ^exit %14, %12, %3, %4, %5, %6, %7, %8, %9
+    ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
   }
 
 Generic MIR preserves types, operation attributes and block exits as well.

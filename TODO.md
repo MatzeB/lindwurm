@@ -259,8 +259,6 @@ Left to do:
 - Instruction selection still makes constants and addresses in the entry
   block. It no longer has to for the sake of CSE and could make them where
   they are used.
-- An operation whose only tie to the state is `AnyState`, such as the load of
-  an address from the GOT, could move like a pure one.
 - A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
   compare that feeds it.
 - Loop constants that a call separates from their loop (Misc/pi, FLOPS-3).

@@ -15,7 +15,6 @@ from ir.ir import (
 from ir.names import format_name
 
 from .data import DataValue
-from .mistate import ANY_STATE_OP, type_state
 from .target import MIRTarget
 
 if TYPE_CHECKING:
@@ -146,7 +145,6 @@ class MIFunction(Region):
     # keyed by `id()` and cannot hand the objects themselves back.
     stack_objects: list[StackObject] = field(init=False, default_factory=list)
     properties: set[Property] = field(init=False, default_factory=set)
-    any_state_value: Value | None = field(init=False, default=None)
     _frame_setup: Operation | None = field(init=False, default=None, repr=False)
     # Bytes the prologue subtracts from rsp; set by the frame layout pass.
     frame_size: int = field(init=False, default=0)
@@ -183,16 +181,6 @@ class MIFunction(Region):
 
     def has_property(self, property: Property) -> bool:
         return property in self.properties
-
-    def any_state(self) -> Value:
-        any_state_value = self.any_state_value
-        if any_state_value is None:
-            entry = self.entry()
-            any_state = Operation(ANY_STATE_OP, block=entry)
-            entry.operations.insert(0, any_state)
-            any_state_value = any_state.add_result(type_state)
-            self.any_state_value = any_state_value
-        return any_state_value
 
 
 def _block_function(block: Block) -> MIFunction | None:

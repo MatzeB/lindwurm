@@ -21,13 +21,12 @@ func @unread_arguments {
 // ```output
 // func @unread_arguments {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:state = g.frame_setup %0:state
-//     %11:x.gr64 = g.arbitrary [x.gr64]
-//     %12:x.vr128 = g.arbitrary [x.vr128]
-//     %13:state = x.TAILJMPd64 [@sink@PLT] %0:state, %1:x.rdi, %11:x.rsi, %12:x.xmm0, %10:state
-//     > ^exit %13, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64 = g.arbitrary [x.gr64]
+//     %11:x.vr128 = g.arbitrary [x.vr128]
+//     %12:state = x.TAILJMPd64 [@sink@PLT] %0:state, %1:x.rdi, %10:x.rsi, %11:x.xmm0, %9:state
+//     > ^exit %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 func @undef_on_an_edge {
@@ -52,21 +51,20 @@ func @undef_on_an_edge {
 // ```output
 // func @undef_on_an_edge {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state = g.frame_setup %0:state
-//     %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
-//     %13:x.gr64 = g.arbitrary [x.gr64]
-//     x.JCC_1 [$x.not_equal] %12:x.eflags
+//     %10:state = g.frame_setup %0:state
+//     %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     %12:x.gr64 = g.arbitrary [x.gr64]
+//     x.JCC_1 [$x.not_equal] %11:x.eflags
 //     > ^then %0
-//     > ^join %0, %13
-//   ^join(%14:state, %15:x.gr64):
+//     > ^join %0, %12
+//   ^join(%13:state, %14:x.gr64):
 //     x.RET64
-//     > ^exit %14, %15, %3, %4, %5, %6, %7, %8, %9
-//   ^then(%16:state):
-//     %17:state, %18:x.rax = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %2:x.rdi, %11:state
+//     > ^exit %13, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^then(%15:state):
+//     %16:state, %17:x.rax = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %2:x.rdi, %10:state
 //     x.JMP_1
-//     > ^join %17, %18
-//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+//     > ^join %16, %17
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
 func @frozen {
@@ -85,11 +83,10 @@ func @frozen {
 // ```output
 // func @frozen {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = g.any_state
-//     %9:state = g.frame_setup %0:state
-//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %11:state, %12:x.rax = x.TAILJMPd64 [@use@PLT] %0:state, %10:x.rdi, %9:state
-//     > ^exit %11, %12, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %10:state, %11:x.rax = x.TAILJMPd64 [@use@PLT] %0:state, %9:x.rdi, %8:state
+//     > ^exit %10, %11, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```

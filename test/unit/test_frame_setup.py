@@ -10,11 +10,12 @@ import pytest
 from ir.ir import Block, Operation
 from ir_opt.placement import place_operations
 from llvm_parse.parser import parse
+from mir.arbitrary import ARBITRARY
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties, add_mi_operand
 from mir.mistack import FRAME_SETUP, StackObject, frame_setup
-from mir.mistate import ANY_STATE_OP, type_state
+from mir.mistate import type_state
 from mir.print import print_function
 from mir.traits import UNSCHEDULED
 from mir.verify import MIVerifyContext, check_function
@@ -79,7 +80,7 @@ def test_alloca_accesses_depend_on_one_shared_setup() -> None:
     assert all(any(arg.value is state for arg in op.operands) for op in accesses)
     _schedule(function)
     assert (
-        next(op for op in function.entry().operations if op.name is not ANY_STATE_OP)
+        next(op for op in function.entry().operations if op.name is not ARBITRARY)
         is setup
     )
     assert not _errors(function)
@@ -99,7 +100,7 @@ def test_leaf_stays_frameless_until_spills_request_setup() -> None:
     state = frame_setup(function)
     assert stored.owner.operands[0].value is state
     assert loaded.owner.operands[0].value is state
-    assert [op for op in function.entry().operations if op.name is not ANY_STATE_OP][
+    assert [op for op in function.entry().operations if op.name is not ARBITRARY][
         :3
     ] == [function._frame_setup, stored.owner, loaded.owner]
     assert not _errors(function)
@@ -119,13 +120,13 @@ def test_parsed_setup_is_reused() -> None:
     assert not _errors(parsed)
 
 
-def test_setup_without_entry_state_uses_any_state() -> None:
+def test_setup_without_entry_state_uses_arbitrary_state() -> None:
     function = MIFunction(container=None)
     function.blocks.append(Block(parent=function))
     state = frame_setup(function)
     assert isinstance(state.owner, Operation)
     source = state.owner.operands[0].value
-    assert isinstance(source.owner, Operation) and source.owner.name is ANY_STATE_OP
+    assert isinstance(source.owner, Operation) and source.owner.name is ARBITRARY
     assert function.entry().operations == [source.owner, state.owner]
 
 
@@ -148,7 +149,7 @@ def test_allocator_creates_setup_before_entry_spills() -> None:
     assert spills
     assert all(op.operands[0].value is state for op in spills)
     entry_instructions = [
-        op for op in function.entry().operations if op.name is not ANY_STATE_OP
+        op for op in function.entry().operations if op.name is not ARBITRARY
     ]
     assert entry_instructions[0] is state.owner
     assert not _errors(function)

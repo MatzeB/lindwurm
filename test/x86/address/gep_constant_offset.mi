@@ -42,17 +42,16 @@ func @upper_left {
 // ```output
 // func @upper_left {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state = g.state_join %20:state, %15:state, %12:state
-//     %12:state, %13:x.gr64 = x.MOV64rm [-328(#1,#2,8)] %0:state, %14:x.gr64, %16:x.gr64
-//     %14:x.gr64 = x.LEA64r [(#0,#1)] %2:x.gr64, %17:x.gr64
-//     %15:state, %16:x.gr64 = x.MOVSX64rm32 [12(#1)] %0:state, %1:x.gr64
-//     %17:x.gr64, %18:x.eflags = x.SHL64ri [6] %19:x.gr64
-//     %19:x.gr64 = x.LEA64r [(#0,#1,4)] %21:x.gr64, %21:x.gr64
-//     %20:state, %21:x.gr64 = x.MOVSX64rm32 [8(#1)] %0:state, %1:x.gr64
+//     %10:state = g.state_join %19:state, %14:state, %11:state
+//     %11:state, %12:x.gr64 = x.MOV64rm [-328(#1,#2,8)] %0:state, %13:x.gr64, %15:x.gr64
+//     %13:x.gr64 = x.LEA64r [(#0,#1)] %2:x.gr64, %16:x.gr64
+//     %14:state, %15:x.gr64 = x.MOVSX64rm32 [12(#1)] %0:state, %1:x.gr64
+//     %16:x.gr64, %17:x.eflags = x.SHL64ri [6] %18:x.gr64
+//     %18:x.gr64 = x.LEA64r [(#0,#1,4)] %20:x.gr64, %20:x.gr64
+//     %19:state, %20:x.gr64 = x.MOVSX64rm32 [8(#1)] %0:state, %1:x.gr64
 //     x.RET64
-//     > ^exit %11, %13, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//     > ^exit %10, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
 // An i32 index the GEP extends itself, and a subtraction: displacement 12.
@@ -73,12 +72,11 @@ func @narrow_index {
 // ```output
 // func @narrow_index {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [12(#1,#2,4)] %0:state, %1:x.gr64, %13:x.gr64
-//     %13:x.gr64 = x.MOVSX64rr32 %2:x.gr64<sub_32bit>
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [12(#1,#2,4)] %0:state, %1:x.gr64, %12:x.gr64
+//     %12:x.gr64 = x.MOVSX64rr32 %2:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 // A full-width index wraps like the address: no flags needed.
@@ -98,11 +96,10 @@ func @wide_index {
 // ```output
 // func @wide_index {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state, %12:x.gr64 = x.MOV64rm [40(#1,#2,8)] %0:state, %1:x.gr64, %2:x.gr64
+//     %10:state, %11:x.gr64 = x.MOV64rm [40(#1,#2,8)] %0:state, %1:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 // Without nsw, the narrow add may wrap before the extension: it stays.
@@ -122,12 +119,11 @@ func @wrapping_index {
 // ```output
 // func @wrapping_index {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %14:x.gr64
-//     %13:x.gr64<sub_32bit> = x.LEA64_32r [-1(#0)] %2:x.gr64
-//     %14:x.gr64 = x.MOVSX64rr32 %13:x.gr64<sub_32bit>
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %13:x.gr64
+//     %12:x.gr64<sub_32bit> = x.LEA64_32r [-1(#0)] %2:x.gr64
+//     %13:x.gr64 = x.MOVSX64rr32 %12:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

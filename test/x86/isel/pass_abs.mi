@@ -16,12 +16,11 @@ func @abs {
 // ```output
 // func @abs {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
+//     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```

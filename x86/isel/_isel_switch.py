@@ -44,7 +44,7 @@ def select_bit_test(ctx: X86ISel, operation: Operation) -> Value:
     return isel._setcc(ctx, block, bit_test_flags(ctx, operation, block), CCODE.BELOW)
 
 
-def select_jump_table(ctx: X86ISel, operation: Operation) -> Value:
+def select_jump_table(ctx: X86ISel, operation: Operation) -> None:
     source = operation.block
     block = isel_block(ctx, source)
     table = block_jump_table(source)
@@ -89,4 +89,3 @@ def select_jump_table(ctx: X86ISel, operation: Operation) -> Value:
             state=state,
             values=tuple(operand.value for operand in edge.operands[1:]),
         )
-    return ctx.function.any_state()

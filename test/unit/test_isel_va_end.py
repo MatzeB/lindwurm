@@ -8,7 +8,6 @@ from cg_test import CGContext, cg_function
 from ir.ir import Operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
-from mir.mistate import ANY_STATE_OP
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import I_RET64, I_MOV64mr, I_MOV64rm
 from x86.isel.lowering import lower_to_x86
@@ -39,7 +38,7 @@ def test_va_end_emits_no_code(name: str, space: int) -> None:
         }}
     """
     function = _select(source)
-    assert [op.name for op in function.entry().operations] == [ANY_STATE_OP, I_RET64]
+    assert [op.name for op in function.entry().operations] == [I_RET64]
     assert function.entry().outs[0].operands[0].value is function.entry().arguments[0]
     module = parse(StringIO(source))
     assert module is not None
@@ -100,7 +99,7 @@ def test_va_end_only_pointer_is_not_materialized() -> None:
             ret void
         }
     """)
-    assert [op.name for op in function.entry().operations] == [ANY_STATE_OP, I_RET64]
+    assert [op.name for op in function.entry().operations] == [I_RET64]
 
 
 @pytest.mark.parametrize(

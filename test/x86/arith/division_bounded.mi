@@ -29,22 +29,21 @@ func @random_step {
 // ```output
 // func @random_step {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64 = x.LEA64r [29573(#0)] %20:x.gr64
-//     %11:x.gr64, %12:x.eflags = x.IMUL64rri32 [502748801] %10:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.SHR64ri [46] %11:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.IMUL64rri32 [139968] %13:x.gr64
-//     %17:x.gr64, %18:x.eflags = x.SUB64rr %10:x.gr64, %15:x.gr64
-//     %19:state = g.arbitrary [state]
-//     %20:x.gr64, %21:x.eflags = x.IMUL64rri32 [3877] %30:x.gr64
-//     %22:x.rax, %23:x.rdx, %24:x.eflags = x.MUL64r %1:x.rax, %25:x.gr64
-//     %25:x.gr64 = x.MOV64ri [4318579316753219217]
-//     %26:x.gr64, %27:x.eflags = x.SHR64ri [15] %23:x.gr64
-//     %28:x.gr64, %29:x.eflags = x.IMUL64rri32 [139968] %26:x.gr64
-//     %30:x.gr64, %31:x.eflags = x.SUB64rr %1:x.gr64, %28:x.gr64
+//     %9:x.gr64 = x.LEA64r [29573(#0)] %19:x.gr64
+//     %10:x.gr64, %11:x.eflags = x.IMUL64rri32 [502748801] %9:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.SHR64ri [46] %10:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.IMUL64rri32 [139968] %12:x.gr64
+//     %16:x.gr64, %17:x.eflags = x.SUB64rr %9:x.gr64, %14:x.gr64
+//     %18:state = g.arbitrary [state]
+//     %19:x.gr64, %20:x.eflags = x.IMUL64rri32 [3877] %29:x.gr64
+//     %21:x.rax, %22:x.rdx, %23:x.eflags = x.MUL64r %1:x.rax, %24:x.gr64
+//     %24:x.gr64 = x.MOV64ri [4318579316753219217]
+//     %25:x.gr64, %26:x.eflags = x.SHR64ri [15] %22:x.gr64
+//     %27:x.gr64, %28:x.eflags = x.IMUL64rri32 [139968] %25:x.gr64
+//     %29:x.gr64, %30:x.eflags = x.SUB64rr %1:x.gr64, %27:x.gr64
 //     x.RET64
-//     > ^exit %0, %17, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%32:state, %33:x.rax, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
+//     > ^exit %0, %16, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%31:state, %32:x.rax, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
 // }
 // ```
 // A mask bounds the dividend.
@@ -62,14 +61,13 @@ func @masked {
 // ```output
 // func @masked {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64, %11:x.eflags = x.AND64ri32 [1023] %1:x.gr64
-//     %12:x.gr64, %13:x.eflags = x.IMUL64rri32 [205] %10:x.gr64
-//     %14:x.gr64, %15:x.eflags = x.SHR64ri [11] %12:x.gr64
-//     %16:state = g.arbitrary [state]
+//     %9:x.gr64, %10:x.eflags = x.AND64ri32 [1023] %1:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.IMUL64rri32 [205] %9:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.SHR64ri [11] %11:x.gr64
+//     %15:state = g.arbitrary [state]
 //     x.RET64
-//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %0, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 // A shift does, at 32 bits.
@@ -87,14 +85,13 @@ func @shifted {
 // ```output
 // func @shifted {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SHR32ri [20] %1:x.gr64<sub_32bit>
-//     %12:x.gr64, %13:x.eflags = x.IMUL64rri32 [2341] %10:x.gr64
-//     %14:x.gr64, %15:x.eflags = x.SHR64ri [14] %12:x.gr64
-//     %16:state = g.arbitrary [state]
+//     %9:x.gr64<sub_32bit>, %10:x.eflags = x.SHR32ri [20] %1:x.gr64<sub_32bit>
+//     %11:x.gr64, %12:x.eflags = x.IMUL64rri32 [2341] %9:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.SHR64ri [14] %11:x.gr64
+//     %15:state = g.arbitrary [state]
 //     x.RET64
-//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %0, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 // Unbounded: the full sequence.
@@ -110,13 +107,12 @@ func @unbounded {
 // ```output
 // func @unbounded {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.rax, %11:x.rdx, %12:x.eflags = x.MUL64r %1:x.rax, %13:x.gr64
-//     %13:x.gr64 = x.MOV64ri [14757395258967641293]
-//     %14:x.gr64, %15:x.eflags = x.SHR64ri [3] %11:x.gr64
-//     %16:state = g.arbitrary [state]
+//     %9:x.rax, %10:x.rdx, %11:x.eflags = x.MUL64r %1:x.rax, %12:x.gr64
+//     %12:x.gr64 = x.MOV64ri [14757395258967641293]
+//     %13:x.gr64, %14:x.eflags = x.SHR64ri [3] %10:x.gr64
+//     %15:state = g.arbitrary [state]
 //     x.RET64
-//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %0, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```

@@ -23,15 +23,14 @@ func @shared_constant {
 // ```output
 // func @shared_constant {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.vr128 = x.ADDSDrr %11:x.vr128, %12:x.vr128
-//     %11:x.vr128 = x.MULSDrr %1:x.vr128, %14:x.vr128
-//     %12:x.vr128 = x.DIVSDrr %1:x.vr128, %14:x.vr128
-//     %13:state, %14:x.vr128 = x.MOVSDrm [@const.shared_constant.f64.4010000000000000@RIPREL] %15:state
-//     %15:state = g.arbitrary [state]
+//     %9:x.vr128 = x.ADDSDrr %10:x.vr128, %11:x.vr128
+//     %10:x.vr128 = x.MULSDrr %1:x.vr128, %13:x.vr128
+//     %11:x.vr128 = x.DIVSDrr %1:x.vr128, %13:x.vr128
+//     %12:state, %13:x.vr128 = x.MOVSDrm [@const.shared_constant.f64.4010000000000000@RIPREL] %14:state
+//     %14:state = g.arbitrary [state]
 //     x.RET64
-//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%16:state, %17:x.xmm0, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
 func @single_constant {
@@ -50,12 +49,11 @@ func @single_constant {
 // ```output
 // func @single_constant {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:state, %11:x.vr128 = x.MULSDrm [@const.single_constant.f64.4010000000000000@RIPREL] %12:state, %1:x.vr128
-//     %12:state = g.arbitrary [state]
+//     %9:state, %10:x.vr128 = x.MULSDrm [@const.single_constant.f64.4010000000000000@RIPREL] %11:state, %1:x.vr128
+//     %11:state = g.arbitrary [state]
 //     x.RET64
-//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 func @ordered_shared {
@@ -71,14 +69,13 @@ func @ordered_shared {
 // ```output
 // func @ordered_shared {
 //   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.vr128 = x.ADDSDrr %12:x.vr128, %13:x.vr128
-//     %12:x.vr128 = x.MULSDrr %2:x.vr128, %15:x.vr128
-//     %13:x.vr128 = x.DIVSDrr %2:x.vr128, %15:x.vr128
-//     %14:state, %15:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %10:x.vr128 = x.ADDSDrr %11:x.vr128, %12:x.vr128
+//     %11:x.vr128 = x.MULSDrr %2:x.vr128, %14:x.vr128
+//     %12:x.vr128 = x.DIVSDrr %2:x.vr128, %14:x.vr128
+//     %13:state, %14:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
-//     > ^exit %14, %11, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%16:state, %17:x.xmm0, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+//     > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
 func @volatile_single {
@@ -92,12 +89,11 @@ func @volatile_single {
 // ```output
 // func @volatile_single {
 //   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.vr128 = x.MULSDrr %2:x.vr128, %13:x.vr128
-//     %12:state, %13:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %10:x.vr128 = x.MULSDrr %2:x.vr128, %12:x.vr128
+//     %11:state, %12:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
-//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %11, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @loop_shared_constant {
@@ -129,22 +125,21 @@ func @loop_shared_constant {
 // ```output
 // func @loop_shared_constant {
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:state, %12:x.vr128 = x.MOVSDrm [@const.loop_shared_constant.f64.4010000000000000@RIPREL] %13:state
-//     %13:state = g.arbitrary [state]
+//     %10:state, %11:x.vr128 = x.MOVSDrm [@const.loop_shared_constant.f64.4010000000000000@RIPREL] %12:state
+//     %12:state = g.arbitrary [state]
 //     x.JMP_1
 //     > ^loop %0, %1, %2
-//   ^exit.0(%14:state):
+//   ^exit.0(%13:state):
 //     x.RET64
-//     > ^exit %14, %18, %3, %4, %5, %6, %7, %8, %9
-//   ^loop(%15:state, %16:x.vr128, %17:x.gr64):
-//     %18:x.vr128 = x.ADDSDrr %21:x.vr128, %22:x.vr128
-//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.SUB32ri [1] %17:x.gr64<sub_32bit>
-//     %21:x.vr128 = x.MULSDrr %16:x.vr128, %12:x.vr128
-//     %22:x.vr128 = x.DIVSDrr %16:x.vr128, %12:x.vr128
-//     x.JCC_1 [$x.equal] %20:x.eflags
-//     > ^exit.0 %15
-//     > ^loop %15, %18, %19
-//   ^exit(%23:state, %24:x.xmm0, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+//     > ^exit %13, %17, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%14:state, %15:x.vr128, %16:x.gr64):
+//     %17:x.vr128 = x.ADDSDrr %20:x.vr128, %21:x.vr128
+//     %18:x.gr64<sub_32bit>, %19:x.eflags = x.SUB32ri [1] %16:x.gr64<sub_32bit>
+//     %20:x.vr128 = x.MULSDrr %15:x.vr128, %11:x.vr128
+//     %21:x.vr128 = x.DIVSDrr %15:x.vr128, %11:x.vr128
+//     x.JCC_1 [$x.equal] %19:x.eflags
+//     > ^exit.0 %14
+//     > ^loop %14, %17, %18
+//   ^exit(%22:state, %23:x.xmm0, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
 // }
 // ```

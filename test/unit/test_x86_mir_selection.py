@@ -28,7 +28,7 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from mir.mistate import ANY_STATE_OP, type_state
+from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
 from x86.gen.instructions import (
@@ -77,11 +77,7 @@ def _select(source: Function, function: MIFunction) -> MIFunction:
     context = MIVerifyContext()
     check_function(context, result)
     assert not context.errors
-    assert all(
-        is_mi_operation(operation) or operation.name is ANY_STATE_OP
-        for block in result
-        for operation in block
-    )
+    assert all(is_mi_operation(operation) for block in result for operation in block)
     return result
 
 

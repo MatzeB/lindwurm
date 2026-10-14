@@ -123,8 +123,8 @@ that do the same work equal, and its `merge()` handles the rest.
 `KEEP` trait. Operations that cannot move are still merged, but only with one
 that dominates them: two loads of the same address with the same state operand
 read the same memory. Across blocks two stateful operations share a state
-operand only when it is `AnyState`, since every block has a state argument of
-its own.
+operand only when it is the ARBITRARY or the frame-ready state, since every
+block has a state argument of its own.
 
 ## Recomputing instead of repeating
 

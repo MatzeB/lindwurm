@@ -506,23 +506,21 @@ The %fs segment and the TLS relocations survive a MIR roundtrip.
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions --function=store_le_element --function=address_ie -o - ${TESTDIR}/thread_local.ll
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
-  g = import generic
   x = import x86
   func @store_le_element {
     ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-      %10:state = g.any_state
-      %11:state = x.MOV64mr [$x.segment.fs:@le_array@TPOFF(,#2,8)] %0:state, %2:x.gr64, %1:x.gr64
+      %10:state = x.MOV64mr [$x.segment.fs:@le_array@TPOFF(,#2,8)] %0:state, %2:x.gr64, %1:x.gr64
       x.RET64
-      > ^exit %11, %3, %4, %5, %6, %7, %8, %9
-    ^exit(%12:state, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+      > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+    ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
   }
+  g = import generic
   func @address_ie {
     ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-      %8:state = g.any_state
-      %9:state, %10:x.gr64, %11:x.eflags = x.ADD64rm [@ie_definition@GOTTPOFF] %12:state, %14:x.gr64
-      %12:state = g.arbitrary [state]
-      %13:state, %14:x.gr64 = x.MOV64rm [$x.segment.fs:0] %12:state
+      %8:state, %9:x.gr64, %10:x.eflags = x.ADD64rm [@ie_definition@GOTTPOFF] %11:state, %13:x.gr64
+      %11:state = g.arbitrary [state]
+      %12:state, %13:x.gr64 = x.MOV64rm [$x.segment.fs:0] %11:state
       x.RET64
-      > ^exit %0, %10, %1, %2, %3, %4, %5, %6, %7
-    ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+      > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
+    ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
   }

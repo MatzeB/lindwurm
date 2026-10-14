@@ -85,55 +85,54 @@ func @load_positive_v4f64 {
 // ```output
 // func @load_positive_v4f64 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = g.any_state
-//     %12:x.eflags = x.UCOMISDrr %14:x.vr128, %15:x.vr128
-//     %13:state, %14:x.vr128 = x.MOVSDrm [24(#1)] %0:state, %2:x.gr64
-//     %15:x.vr128 = x.V_SET0
-//     %16:x.eflags = x.UCOMISDrr %18:x.vr128, %15:x.vr128
-//     %17:state, %18:x.vr128 = x.MOVSDrm [16(#1)] %0:state, %2:x.gr64
-//     %19:x.eflags = x.UCOMISDrr %21:x.vr128, %15:x.vr128
-//     %20:state, %21:x.vr128 = x.MOVSDrm [8(#1)] %0:state, %2:x.gr64
-//     %22:x.eflags = x.UCOMISDrr %25:x.vr128, %15:x.vr128
-//     %23:state = g.state_join %24:state, %20:state, %17:state, %13:state
-//     %24:state, %25:x.vr128 = x.MOVSDrm [(#1)] %0:state, %2:x.gr64
-//     x.JCC_1 [$x.float_above] %22:x.eflags
-//     > ^masked.lane0 %23
-//     > ^masked.next0 %23, %15
-//   ^masked.end(%26:state, %27:x.vr128):
-//     %28:state = x.MOVUPSmr [16(#2)] %30:state, %29:x.vr128, %3:x.gr64
-//     %29:x.vr128 = x.SHUFPDrri [0] %33:x.vr128, %27:x.vr128
-//     %30:state = x.MOVUPSmr [(#2)] %26:state, %31:x.vr128, %3:x.gr64
-//     %31:x.vr128 = x.SHUFPDrri [0] %43:x.vr128, %38:x.vr128
+//     %11:x.eflags = x.UCOMISDrr %13:x.vr128, %14:x.vr128
+//     %12:state, %13:x.vr128 = x.MOVSDrm [24(#1)] %0:state, %2:x.gr64
+//     %14:x.vr128 = x.V_SET0
+//     %15:x.eflags = x.UCOMISDrr %17:x.vr128, %14:x.vr128
+//     %16:state, %17:x.vr128 = x.MOVSDrm [16(#1)] %0:state, %2:x.gr64
+//     %18:x.eflags = x.UCOMISDrr %20:x.vr128, %14:x.vr128
+//     %19:state, %20:x.vr128 = x.MOVSDrm [8(#1)] %0:state, %2:x.gr64
+//     %21:x.eflags = x.UCOMISDrr %24:x.vr128, %14:x.vr128
+//     %22:state = g.state_join %23:state, %19:state, %16:state, %12:state
+//     %23:state, %24:x.vr128 = x.MOVSDrm [(#1)] %0:state, %2:x.gr64
+//     x.JCC_1 [$x.float_above] %21:x.eflags
+//     > ^masked.lane0 %22
+//     > ^masked.next0 %22, %14
+//   ^masked.end(%25:state, %26:x.vr128):
+//     %27:state = x.MOVUPSmr [16(#2)] %29:state, %28:x.vr128, %3:x.gr64
+//     %28:x.vr128 = x.SHUFPDrri [0] %32:x.vr128, %26:x.vr128
+//     %29:state = x.MOVUPSmr [(#2)] %25:state, %30:x.vr128, %3:x.gr64
+//     %30:x.vr128 = x.SHUFPDrri [0] %42:x.vr128, %37:x.vr128
 //     x.RET64
-//     > ^exit %28, %4, %5, %6, %7, %8, %9, %10
-//   ^masked.next2(%32:state, %33:x.vr128):
-//     x.JCC_1 [$x.float_above] %12:x.eflags
-//     > ^masked.lane3 %32
-//     > ^masked.end %32, %15
-//   ^masked.lane3(%34:state):
-//     %35:state, %36:x.vr128 = x.MOVSDrm [24(#1)] %34:state, %1:x.gr64
+//     > ^exit %27, %4, %5, %6, %7, %8, %9, %10
+//   ^masked.next2(%31:state, %32:x.vr128):
+//     x.JCC_1 [$x.float_above] %11:x.eflags
+//     > ^masked.lane3 %31
+//     > ^masked.end %31, %14
+//   ^masked.lane3(%33:state):
+//     %34:state, %35:x.vr128 = x.MOVSDrm [24(#1)] %33:state, %1:x.gr64
 //     x.JMP_1
-//     > ^masked.end %35, %36
-//   ^masked.next1(%37:state, %38:x.vr128):
-//     x.JCC_1 [$x.float_above] %16:x.eflags
-//     > ^masked.lane2 %37
-//     > ^masked.next2 %37, %15
-//   ^masked.lane2(%39:state):
-//     %40:state, %41:x.vr128 = x.MOVSDrm [16(#1)] %39:state, %1:x.gr64
+//     > ^masked.end %34, %35
+//   ^masked.next1(%36:state, %37:x.vr128):
+//     x.JCC_1 [$x.float_above] %15:x.eflags
+//     > ^masked.lane2 %36
+//     > ^masked.next2 %36, %14
+//   ^masked.lane2(%38:state):
+//     %39:state, %40:x.vr128 = x.MOVSDrm [16(#1)] %38:state, %1:x.gr64
 //     x.JMP_1
-//     > ^masked.next2 %40, %41
-//   ^masked.next0(%42:state, %43:x.vr128):
-//     x.JCC_1 [$x.float_above] %19:x.eflags
-//     > ^masked.lane1 %42
-//     > ^masked.next1 %42, %15
-//   ^masked.lane1(%44:state):
-//     %45:state, %46:x.vr128 = x.MOVSDrm [8(#1)] %44:state, %1:x.gr64
+//     > ^masked.next2 %39, %40
+//   ^masked.next0(%41:state, %42:x.vr128):
+//     x.JCC_1 [$x.float_above] %18:x.eflags
+//     > ^masked.lane1 %41
+//     > ^masked.next1 %41, %14
+//   ^masked.lane1(%43:state):
+//     %44:state, %45:x.vr128 = x.MOVSDrm [8(#1)] %43:state, %1:x.gr64
 //     x.JMP_1
-//     > ^masked.next1 %45, %46
-//   ^masked.lane0(%47:state):
-//     %48:state, %49:x.vr128 = x.MOVSDrm [(#1)] %47:state, %1:x.gr64
+//     > ^masked.next1 %44, %45
+//   ^masked.lane0(%46:state):
+//     %47:state, %48:x.vr128 = x.MOVSDrm [(#1)] %46:state, %1:x.gr64
 //     x.JMP_1
-//     > ^masked.next0 %48, %49
-//   ^exit(%50:state, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
+//     > ^masked.next0 %47, %48
+//   ^exit(%49:state, %50:x.rsp, %51:x.rbx, %52:x.rbp, %53:x.r12, %54:x.r13, %55:x.r14, %56:x.r15):
 // }
 // ```

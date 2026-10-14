@@ -16,9 +16,8 @@ There is also one of the state type, without a class (printed `state`). An
 operation that takes it as its state operand is ordered after nothing: a load
 of data no store reaches, the constant pool or the GOT, which may therefore
 move and be recreated like a pure operation, as long as nothing reads its state
-result. `ANY_STATE_OP` (mir/mistate.py) is not this: it stands in for the state
-of a terminator that makes none, and what reads it is ordered like by any
-other state.
+result. Frame setup in hand-written MIR without a state argument takes it
+too (`frame_setup()` in mir/mistack.py).
 
 It is never live and has no register, which is what makes one definition
 for the whole function free. Liveness and the allocator's next uses ignore
@@ -34,12 +33,17 @@ register holds. LLVM gets there differently, by marking such reads `undef`.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from ir.ir import KEEP, Value
+from ir.ir import KEEP, Operation, Value
 from target.registers import RegisterClass
 
 from .mioperation import MIOperationProperties, mioperation_name
+from .mistate import StateType, type_state
 from .traits import UNSCHEDULED
+
+if TYPE_CHECKING:
+    from .mifunction import MIFunction
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -58,3 +62,19 @@ ARBITRARY = mioperation_name(
 
 def is_arbitrary(value: Value | None) -> bool:
     return value is not None and value.owner.name is ARBITRARY
+
+
+def arbitrary_state(function: MIFunction) -> Value:
+    """The function's ARBITRARY value of the state type, made in the start
+    block if it has none yet."""
+    entry = function.entry()
+    for operation in entry.operations:
+        if (
+            operation.name is ARBITRARY
+            and operation.results
+            and isinstance(operation.results[0].type, StateType)
+        ):
+            return operation.results[0]
+    operation = Operation(ARBITRARY, entry, ArbitraryProperties())
+    entry.operations.insert(0, operation)
+    return operation.add_result(type_state)

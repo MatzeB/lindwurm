@@ -25,12 +25,11 @@ func @_lshr8 {
 // ```output
 // func @_lshr8 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SHR32ri [1] %10:x.gr64<sub_32bit>
+//     %9:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SHR32ri [1] %9:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 func @_ashr16 {
@@ -45,12 +44,11 @@ func @_ashr16 {
 // ```output
 // func @_ashr16 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit> = x.MOVSX32rr16 %1:x.gr64<sub_16bit>
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SAR32ri [3] %10:x.gr64<sub_32bit>
+//     %9:x.gr64<sub_32bit> = x.MOVSX32rr16 %1:x.gr64<sub_16bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SAR32ri [3] %9:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
 // }
 // ```
 func @_lshr8_var {
@@ -64,12 +62,11 @@ func @_lshr8_var {
 // ```output
 // func @_lshr8_var {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SHR32rCL %2:x.rcx<sub_8bit>, %11:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.MOVZX32rr8 %1:x.gr64<sub_8bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SHR32rCL %2:x.rcx<sub_8bit>, %10:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @_ashr8_var {
@@ -83,12 +80,11 @@ func @_ashr8_var {
 // ```output
 // func @_ashr8_var {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.gr64<sub_32bit> = x.MOVSX32rr8 %1:x.gr64<sub_8bit>
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SAR32rCL %2:x.rcx<sub_8bit>, %11:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.MOVSX32rr8 %1:x.gr64<sub_8bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SAR32rCL %2:x.rcx<sub_8bit>, %10:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 // Odd widths: below 32 bits and between 32 and 64.
@@ -105,15 +101,14 @@ func @_ashr12 {
 // ```output
 // func @_ashr12 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SHL32ri [20] %1:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SAR32ri [20] %10:x.gr64<sub_32bit>
-//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SAR32ri [2] %12:x.gr64<sub_32bit>
-//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.SHL32ri [20] %14:x.gr64<sub_32bit>
-//     %18:x.gr64<sub_32bit>, %19:x.eflags = x.SAR32ri [20] %16:x.gr64<sub_32bit>
+//     %9:x.gr64<sub_32bit>, %10:x.eflags = x.SHL32ri [20] %1:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SAR32ri [20] %9:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>, %14:x.eflags = x.SAR32ri [2] %11:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.SHL32ri [20] %13:x.gr64<sub_32bit>
+//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.SAR32ri [20] %15:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %18, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+//     > ^exit %0, %17, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
 func @_lshr48 {
@@ -129,15 +124,14 @@ func @_lshr48 {
 // ```output
 // func @_lshr48 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64, %11:x.eflags = x.AND64rr %1:x.gr64, %12:x.gr64
-//     %12:x.gr64 = x.MOV64ri [281474976710655]
-//     %13:x.gr64, %14:x.eflags = x.SHR64ri [5] %10:x.gr64
-//     %15:x.gr64, %16:x.eflags = x.AND64rr %13:x.gr64, %17:x.gr64
-//     %17:x.gr64 = x.MOV64ri [281474976710655]
+//     %9:x.gr64, %10:x.eflags = x.AND64rr %1:x.gr64, %11:x.gr64
+//     %11:x.gr64 = x.MOV64ri [281474976710655]
+//     %12:x.gr64, %13:x.eflags = x.SHR64ri [5] %9:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.AND64rr %12:x.gr64, %16:x.gr64
+//     %16:x.gr64 = x.MOV64ri [281474976710655]
 //     x.RET64
-//     > ^exit %0, %15, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+//     > ^exit %0, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
 // }
 // ```
 func @_abs8 {
@@ -160,13 +154,12 @@ func @_abs8 {
 // ```output
 // func @_abs8 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.eflags = x.TEST8rr %1:x.gr64<sub_8bit>, %1:x.gr64<sub_8bit>
-//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
+//     %9:x.eflags = x.TEST8rr %1:x.gr64<sub_8bit>, %1:x.gr64<sub_8bit>
+//     %10:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @_abs16 {
@@ -189,13 +182,12 @@ func @_abs16 {
 // ```output
 // func @_abs16 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.eflags = x.TEST16rr %1:x.gr64<sub_16bit>, %1:x.gr64<sub_16bit>
-//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
+//     %9:x.eflags = x.TEST16rr %1:x.gr64<sub_16bit>, %1:x.gr64<sub_16bit>
+//     %10:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @_abs32 {
@@ -217,13 +209,12 @@ func @_abs32 {
 // ```output
 // func @_abs32 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
+//     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @_abs64 {
@@ -245,13 +236,12 @@ func @_abs64 {
 // ```output
 // func @_abs64 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
-//     %11:x.gr64 = x.CMOV64rr [$x.sign] %10:x.eflags, %1:x.gr64, %12:x.gr64
-//     %12:x.gr64, %13:x.eflags = x.NEG64r %1:x.gr64
+//     %9:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     %10:x.gr64 = x.CMOV64rr [$x.sign] %9:x.eflags, %1:x.gr64, %11:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.NEG64r %1:x.gr64
 //     x.RET64
-//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 // A comparison is 0 or 1 already; extending it costs nothing more.
@@ -266,13 +256,12 @@ func @_zext_compare {
 // ```output
 // func @_zext_compare {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.less] %11:x.eflags
-//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     %10:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.less] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
 //     x.RET64
-//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @_zext_compare64 {
@@ -286,13 +275,12 @@ func @_zext_compare64 {
 // ```output
 // func @_zext_compare64 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
-//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.below] %11:x.eflags
-//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     %10:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.below] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
 //     x.RET64
-//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @_zext_i1 {
@@ -306,11 +294,10 @@ func @_zext_i1 {
 // ```output
 // func @_zext_i1 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [1] %1:x.gr64<sub_32bit>
+//     %9:x.gr64<sub_32bit>, %10:x.eflags = x.AND32ri [1] %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 func @_zext_i12 {
@@ -324,11 +311,10 @@ func @_zext_i12 {
 // ```output
 // func @_zext_i12 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32ri [4095] %1:x.gr64<sub_32bit>
+//     %9:x.gr64<sub_32bit>, %10:x.eflags = x.AND32ri [4095] %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 // What is extended already needs no extension: a narrow load zero-extends, a
@@ -345,12 +331,11 @@ func @_lshr_load8 {
 // ```output
 // func @_lshr_load8 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
-//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SHR32ri [2] %11:x.gr64<sub_32bit>
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SHR32ri [2] %10:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %9, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @_zext_add32 {
@@ -364,11 +349,10 @@ func @_zext_add32 {
 // ```output
 // func @_zext_add32 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
-//     %11:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %1:x.gr64, %2:x.gr64
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %1:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %0, %11, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
 // }
 // ```
 // A loop variable is known through its block argument: zero on entry and a
@@ -396,23 +380,22 @@ func @_zext_loop {
 // ```output
 // func @_zext_loop {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %12:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     x.JMP_1
-//     > ^loop %0, %11, %12
-//   ^exit.0(%13:state):
+//     > ^loop %0, %10, %11
+//   ^exit.0(%12:state):
 //     x.RET64
-//     > ^exit %13, %17, %3, %4, %5, %6, %7, %8, %9
-//   ^loop(%14:state, %15:x.gr64, %16:x.gr64):
-//     %17:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %19:x.gr64
-//     %18:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
-//     %19:x.gr64<sub_32bit> = x.MOV32rr %15:x.gr64<sub_32bit>
-//     %20:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %15:x.gr64
-//     x.JCC_1 [$x.equal] %18:x.eflags
-//     > ^exit.0 %14
-//     > ^loop %14, %20, %17
-//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     > ^exit %12, %16, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%13:state, %14:x.gr64, %15:x.gr64):
+//     %16:x.gr64 = x.LEA64r [(#0,#1)] %15:x.gr64, %18:x.gr64
+//     %17:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
+//     %18:x.gr64<sub_32bit> = x.MOV32rr %14:x.gr64<sub_32bit>
+//     %19:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %14:x.gr64
+//     x.JCC_1 [$x.equal] %17:x.eflags
+//     > ^exit.0 %13
+//     > ^loop %13, %19, %16
+//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```
 // An argument's upper half is not known: it keeps its `movl`.
@@ -426,10 +409,9 @@ func @_zext_argument {
 // ```output
 // func @_zext_argument {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.any_state
-//     %10:x.gr64<sub_32bit> = x.MOV32rr %1:x.gr64<sub_32bit>
+//     %9:x.gr64<sub_32bit> = x.MOV32rr %1:x.gr64<sub_32bit>
 //     x.RET64
-//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
 // }
 // ```

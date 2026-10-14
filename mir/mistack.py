@@ -7,6 +7,7 @@ from typing import Protocol, runtime_checkable
 from ir.ir import KEEP, Operation, Type, Value
 from target.registers import Register
 
+from .arbitrary import arbitrary_state
 from .mifunction import FRAME_LOWERED, MIFunction
 from .mioperation import (
     MIOperationProperties,
@@ -105,7 +106,7 @@ def frame_setup(function: MIFunction) -> Value:
         # Some hand-written MIR has no ABI state parameter.
         state = next((arg for arg in entry.arguments if arg.type is type_state), None)
         if state is None:
-            state = function.any_state()
+            state = arbitrary_state(function)
         setup = Operation(FRAME_SETUP, block=entry, properties=MIOperationProperties())
         add_mi_operand(setup, type_state, state)
         setup.add_result(type_state)

@@ -30,16 +30,16 @@ literally, and a failed check leaves the file an update would write.
   $ cg_test.py --update update.mi
   $ sed 's/^\/\/     x.RET64$/\/\/     x.RET32/' update.mi > changed.mi
   $ cg_test.py --check changed.mi; echo $?
-  --- changed.mi:16-27 @abs expected
-  +++ changed.mi.err:16-27 @abs actual
-  @@ -20,7 +20,7 @@
-   //     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-   //     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %10:x.eflags, %1:x.gr64<sub_32bit>, %12:x.gr64<sub_32bit>
-   //     %12:x.gr64<sub_32bit>, %13:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
+  --- changed.mi:16-26 @abs expected
+  +++ changed.mi.err:16-26 @abs actual
+  @@ -19,7 +19,7 @@
+   //     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+   //     %10:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
+   //     %11:x.gr64<sub_32bit>, %12:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
   -//     x.RET32
   +//     x.RET64
-   //     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
-   //   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+   //     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+   //   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
    // }
   changed.mi: output differs; see changed.mi.err or use --update
   1
@@ -56,7 +56,6 @@ because their blocks are there.
   // ```preamble
   // target triple = "x86_64-unknown-linux-gnu"
   // target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
-  // g = import generic
   // x = import x86
   // ```
   $ cg_test.py --check update.mi
