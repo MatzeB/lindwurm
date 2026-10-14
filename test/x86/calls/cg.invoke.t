@@ -1,3 +1,5 @@
+Keep: landing-pad allocation, cleanup restoration and resume emission.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/invoke.ll

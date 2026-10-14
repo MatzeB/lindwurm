@@ -1,0 +1,79 @@
+// RUN: --run-pass=isel.lower_memops.lower_memory_intrinsics
+// _memcpy/_memmove become the corresponding libc calls; _memset extends
+// its byte fill to int. All three omit the intrinsic-only volatile argument
+// and preserve destination, source/fill, length and memory-state ordering.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @_memcpy {
+  context {
+    source: "declare void @_memcpy(ptr, ptr, i64)",
+    declarations: "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+  }
+  ^entry(%0:state, %destination:llvm<ptr>, %source:llvm<ptr>, %length:llvm<i64>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.memcpy.p0.p0.i64:llvm<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
+    %2:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memcpy.p0.p0.i64, %destination, %source, %length, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @_memcpy {
+//   ^entry(%0:state, %destination:llvm<ptr>, %source:llvm<ptr>, %length:llvm<i64>):
+//     %1:llvm<i1> = g.constant [constant="i1 false"]
+//     %llvm.memcpy.p0.p0.i64:llvm<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
+//     %2:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memcpy.p0.p0.i64, %destination, %source, %length, %1, %0
+//     g.return
+//     > ^exit %2
+//   ^exit(%3:state):
+// }
+// ```
+func @_memset {
+  context {
+    source: "declare void @_memset(ptr, i8, i64)",
+    declarations: "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)",
+  }
+  ^entry(%0:state, %destination:llvm<ptr>, %value:llvm<i8>, %length:llvm<i64>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.memset.p0.i64:llvm<ptr> = g.global [@llvm.memset.p0.i64]
+    %2:state = g.call [function_type=llvm<"void (ptr, i8, i64, i1)">] %llvm.memset.p0.i64, %destination, %value, %length, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @_memset {
+//   ^entry(%0:state, %destination:llvm<ptr>, %value:llvm<i8>, %length:llvm<i64>):
+//     %1:llvm<i1> = g.constant [constant="i1 false"]
+//     %llvm.memset.p0.i64:llvm<ptr> = g.global [@llvm.memset.p0.i64]
+//     %2:state = g.call [function_type=llvm<"void (ptr, i8, i64, i1)">] %llvm.memset.p0.i64, %destination, %value, %length, %1, %0
+//     g.return
+//     > ^exit %2
+//   ^exit(%3:state):
+// }
+// ```
+func @_memmove {
+  context {
+    source: "declare void @_memmove(ptr, ptr, i64)",
+    declarations: "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)",
+  }
+  ^entry(%0:state, %destination:llvm<ptr>, %source:llvm<ptr>, %length:llvm<i64>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.memmove.p0.p0.i64:llvm<ptr> = g.global [@llvm.memmove.p0.p0.i64]
+    %2:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memmove.p0.p0.i64, %destination, %source, %length, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @_memmove {
+//   ^entry(%0:state, %destination:llvm<ptr>, %source:llvm<ptr>, %length:llvm<i64>):
+//     %1:llvm<i1> = g.constant [constant="i1 false"]
+//     %llvm.memmove.p0.p0.i64:llvm<ptr> = g.global [@llvm.memmove.p0.p0.i64]
+//     %2:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memmove.p0.p0.i64, %destination, %source, %length, %1, %0
+//     g.return
+//     > ^exit %2
+//   ^exit(%3:state):
+// }
+// ```

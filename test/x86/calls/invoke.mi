@@ -1,0 +1,135 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// cleanup retains both invoke edges to a shared landing pad, unwinder
+// ARBITRARY inputs, carried x and the throwing-call discriminator. shared_normal
+// feeds the call result only on its normal edge despite another predecessor.
+// Landing-pad/resume state remains explicit; assembly integration stays in .t.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Two invokes share a cleanup landing pad; a value lives across both calls
+// into the landing pad, and a phi tells which call threw.
+func @cleanup {
+  context {
+    declarations: "declare void @destroy(ptr)\ndeclare i32 @may_throw(i32)\ndeclare void @_Unwind_Resume(ptr)",
+  }
+  ^entry(%0:state, %object:i64<ptr>[x.rdi], %x:i32[x.rsi]):
+    %1:i32 = g.iconst [2]
+    %2:i32 = g.iconst [1]
+    %destroy:i64<ptr> = g.global [@destroy]
+    %may_throw:i64<ptr> = g.global [@may_throw]
+    %a:i32, %3:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %x, %0
+    > ^second %3
+    > ^lpad %3, %2
+  ^second(%4:state):
+    %b:i32, %5:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %a, %4
+    > ^done %5
+    > ^lpad %5, %1
+  ^done(%6:state):
+    %sum:i32 = g.add %a, %b
+    g.return
+    > ^exit %6, %sum
+  ^lpad(%7:state, %which:i32):
+    %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %destroy, %object:x.rdi, %7
+    %n:i32[x.rax], %9:state = g.call [function_type=llvm<"i32 (i32)">] %may_throw, %which:x.rdi, %8
+    %10:i64<ptr> = g.extract_value [indices=(0)] %exception
+    %11:i64<ptr> = g.global [@_Unwind_Resume]
+    %12:state = g.call [function_type=llvm<"void (ptr)">] %11, %10:x.rdi, %9
+    g.unreachable %12
+  ^exit(%13:state, %14:i32[x.rax]):
+}
+// ```output
+// func @cleanup {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = g.arbitrary [x.gr64]
+//     %12:x.gr64<sub_32bit> = x.MOV32ri [2]
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %14:state, %15:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %2:x.rdi, %10:state
+//     > ^second %14, %15
+//     > ^lpad.pad.0 %14, %11
+//   ^done(%16:state, %17:x.rax):
+//     %18:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %28:x.gr64, %17:x.gr64
+//     x.RET64
+//     > ^exit %16, %18, %3, %4, %5, %6, %7, %8, %9
+//   ^lpad(%19:state, %20:x.gr64, %21:x.gr64):
+//     %22:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %21:x.rdi, %10:state
+//     %23:state, %24:x.rax = x.CALL64pcrel32 [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %20:x.rdi, %10:state
+//     %25:state = x.CALL64pcrel32 [@destroy@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %1:x.rdi, %10:state
+//     %26:state = x.TRAP %22:state
+//   ^second(%27:state, %28:x.rax):
+//     %29:state, %30:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %28:x.rdi, %10:state
+//     > ^done %29, %30
+//     > ^lpad.pad %29, %11
+//   ^lpad.pad(%31:state, %32:x.rax) landing_pad:
+//     x.JMP_1
+//     > ^lpad %31, %12, %32
+//   ^lpad.pad.0(%33:state, %34:x.rax) landing_pad:
+//     x.JMP_1
+//     > ^lpad %33, %13, %34
+//   ^exit(%35:state, %36:x.rax, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+// }
+// ```
+// The normal destination has another predecessor: the result only feeds a
+// phi on the invoke's edge.
+func @shared_normal {
+  context {
+    declarations: "declare i32 @may_throw(i32)\ndeclare void @_Unwind_Resume(ptr)",
+  }
+  ^entry(%0:state, %c:i32<i1>[x.rdi], %x:i32[x.rsi]):
+    %1:llvm<{ ptr, i32 }> = g.undef
+    %2:i32 = g.iconst [0]
+    %may_throw:i64<ptr> = g.global [@may_throw]
+    g.br %c
+    > ^call %0
+    > ^join %0, %2
+  ^call(%3:state):
+    %r:i32, %4:state = g.invoke [function_type=llvm<"i32 (i32)">] %may_throw, %x, %3
+    > ^join %4, %r
+    > ^lpad %4, %1
+  ^join(%5:state, %v:i32):
+    g.return
+    > ^exit %5, %v
+  ^lpad(%6:state, %merged:llvm<{ ptr, i32 }>):
+    %e:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    g.br
+    > ^rethrow %6, %e
+  ^rethrow(%7:state, %p:llvm<{ ptr, i32 }>):
+    %s:i32 = g.extract_value [indices=(1)] %p
+    %again:llvm<{ ptr, i32 }> = g.insert_value [indices=(1)] %p, %s
+    %8:i64<ptr> = g.extract_value [indices=(0)] %again
+    %9:i64<ptr> = g.global [@_Unwind_Resume]
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %9, %8:x.rdi, %7
+    g.unreachable %10
+  ^exit(%11:state, %12:i32[x.rax]):
+}
+// ```output
+// func @shared_normal {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     %12:x.gr64 = g.arbitrary [x.gr64]
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JCC_1 [$x.not_equal] %11:x.eflags
+//     > ^call %0
+//     > ^join %0, %13
+//   ^join(%14:state, %15:x.gr64):
+//     x.RET64
+//     > ^exit %14, %15, %3, %4, %5, %6, %7, %8, %9
+//   ^rethrow(%16:state, %17:x.gr64):
+//     %18:state = x.CALL64pcrel32 [@_Unwind_Resume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.rdi, %10:state
+//     %19:state = x.TRAP %18:state
+//   ^call(%20:state):
+//     %21:state, %22:x.rax = x.CALL64pcrel32_INVOKE [@may_throw@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %2:x.rdi, %10:state
+//     > ^join %21, %22
+//     > ^lpad.pad %21, %12
+//   ^lpad.pad(%23:state, %24:x.rax) landing_pad:
+//     x.JMP_1
+//     > ^lpad %23, %24
+//   ^lpad(%25:state, %26:x.gr64):
+//     x.JMP_1
+//     > ^rethrow %25, %26
+//   ^exit(%27:state, %28:x.rax, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+// }
+// ```

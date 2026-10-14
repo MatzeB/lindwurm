@@ -1,3 +1,5 @@
+Keep: argument permutations and frame teardown at the final tail jump.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Tail calls forward integer, byte and pointer results directly from the callee.

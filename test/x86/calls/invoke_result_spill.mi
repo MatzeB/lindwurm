@@ -1,0 +1,95 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers
+// result_spill places the invoke-result spill on its normal split edge,
+// after the call terminator, before joining the loop's other predecessor.
+// The reloaded result must survive the loop calls and feed the final call.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// The invoke's result lives across the calls of the loop behind it, so the
+// allocator spills it. Its definition is the call that ends %entry, with
+// nothing behind it; the store goes at the top of the block that splitting
+// gives the edge to %loop, which has another predecessor.
+func @result_spill scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64 = g.arbitrary [x.gr64]
+    %11:state = g.frame_setup %0:state
+    %12:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %13:state, %14:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.gr64, %12:x.rdi, %11:state
+    > ^entry_loop
+    > ^lpad.pad %13
+  ^entry_loop:
+    x.JMP_1
+    > ^loop %13
+  ^lpad(%15:state):
+    x.RET64
+    > ^exit %15, %3, %4, %5, %6, %7, %8, %9
+  ^exit.0(%16:state):
+    %17:state = x.CALL64r [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %2:x.gr64, %14:x.rdi, %11:state
+    x.RET64
+    > ^exit %17, %3, %4, %5, %6, %7, %8, %9
+  ^loop(%18:state):
+    %19:state, %20:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %2:x.gr64, %11:state
+    %21:x.eflags = x.TEST8ri [1] %20:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %21:x.eflags
+    > ^exit.0 %19
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %19
+  ^lpad.pad(%22:state) landing_pad:
+    x.JMP_1
+    > ^lpad %22
+  ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+}
+// ```output
+// func @result_spill scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64 = g.arbitrary [x.gr64]
+//     %11:state = g.frame_setup %0:state
+//     %12:x.gr64[x.rax] = x.MOV64rr %1:x.gr64
+//     %13:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
+//     %14:state = x.MOV64mr [stack] %11:state, %2:x.gr64
+//     %15:state, %16:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.gr64, %13:x.rdi, %11:state
+//     > ^entry_loop
+//     > ^lpad.pad %15
+//   ^entry_loop:
+//     %17:state = x.MOV64mr [stack.0] %11:state, %9:x.gr64
+//     %18:state = x.MOV64mr [stack.1] %11:state, %16:x.gr64
+//     %19:state, %20:x.gr64[x.r15] = x.MOV64rm [stack] %11:state
+//     x.JMP_1
+//     > ^loop %15, %20
+//   ^lpad(%21:state):
+//     x.RET64
+//     > ^exit %21, %3, %4, %5, %6, %7, %8, %9
+//   ^exit.0(%22:state):
+//     %23:state, %24:x.gr64[x.rdi] = x.MOV64rm [stack.1] %11:state
+//     %25:state = x.CALL64r [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %22:state, %29:x.gr64, %24:x.rdi, %11:state
+//     %26:state, %27:x.gr64[x.r15] = x.MOV64rm [stack.0] %11:state
+//     x.RET64
+//     > ^exit %25, %3, %4, %5, %6, %7, %8, %27
+//   ^loop(%28:state, %29:x.gr64[x.r15]):
+//     %30:state, %31:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %28:state, %29:x.gr64, %11:state
+//     %32:x.eflags = x.TEST8ri [1] %31:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal] %32:x.eflags
+//     > ^exit.0 %30
+//     > ^loop_loop
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %30, %29
+//   ^lpad.pad(%33:state) landing_pad:
+//     x.JMP_1
+//     > ^lpad %33
+//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

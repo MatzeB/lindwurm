@@ -314,3 +314,22 @@ In `test/x86/loops/`:
 `x86_strength_reduce` consumes LLVM IR, not MIR, so it has no standalone MIR
 pass entry point. Its induction and nested-base guards stay in pipeline tests
 rather than recording a later pass as though it tested strength reduction.
+
+In `test/x86/calls/`:
+
+| Old test | Single-pass tests / retained shell guard |
+|---|---|
+| `cg.invoke.t` | `invoke.mi` (isel); shell keeps cleanup/allocation/resume integration |
+| `cg.invoke_lea_flags.t` | `invoke_lea_flags.mi` (isel value-map/flags reuse) |
+| `cg.invoke_poison_argument.t` | `invoke_poison_argument.mi` (regalloc ARBITRARY edges) |
+| `cg.invoke_result_spill.t` | `invoke_result_spill.mi` (regalloc normal-edge spill) |
+| `cg.isel_indirect_call.t` | `indirect_call.mi` (isel target/state/ABI constraints) |
+| `cg.isel_memory_intrinsics.t` | `memory_intrinsics.mi` (lower), `memory_intrinsics_abi.mi` |
+| `cg.struct_return.t` | `struct_return.mi` (isel aggregate result registers/edges) |
+| `cg.tail_call_extensions.t` | `tail_call_extensions.mi` (ABI materialization) |
+| `isel.tailcall.t` | `tailcall.mi` (isel positive and negative tail-call selection) |
+| `cg.tailcall.t` | Kept: final argument permutations and frame teardown |
+
+The call captures include detached synthesized runtime declarations where
+needed. ABI tests retain source/callee signatures and record the actual fixed
+operand/result constraints; allocation tests start from scheduled selected MIR.

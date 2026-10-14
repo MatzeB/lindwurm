@@ -1,0 +1,176 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Scalar aggregate members return separately: pointers/integers through
+// RAX/RDX, floats through XMM0/XMM1. swap/mixed/zero/constant preserve field
+// order; forward uses tail-call results on the exit edge, and invoke_pair
+// receives each member on its normal invoke edge before selecting the field.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @complex_square {
+  context {
+    declarations: "declare { double, double } @__muldc3(double, double, double, double)",
+  }
+  ^entry(%0:state, %re:llvm<double>[x.xmm0], %im:llvm<double>[x.xmm1]):
+    %__muldc3:i64<ptr> = g.global [@__muldc3]
+    %c:llvm<{ double, double }>, %1:state = g.call [function_type=llvm<"{ double, double } (double, double, double, double)">] %__muldc3, %re, %im, %re, %im, %0
+    %r:llvm<double> = g.extract_value [indices=(0)] %c
+    %i:llvm<double> = g.extract_value [indices=(1)] %c
+    %s:llvm<double> = g.fadd %r, %i
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @complex_square {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.vr128 = x.ADDSDrr %13:x.vr128, %14:x.vr128
+//     %12:state, %13:x.xmm0, %14:x.xmm1 = x.CALL64pcrel32 [@__muldc3@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %1:x.xmm2, %2:x.xmm3, %10:state
+//     x.RET64
+//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @swap {
+  ^entry(%0:state, %a:i64<ptr>, %b:i64<ptr>):
+    %1:llvm<{ ptr, ptr }> = g.poison
+    %x:llvm<{ ptr, ptr }> = g.insert_value [indices=(0)] %1, %b
+    %y:llvm<{ ptr, ptr }> = g.insert_value [indices=(1)] %x, %a
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<{ ptr, ptr }>):
+}
+// ```output
+// func @swap {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64 = g.arbitrary [x.gr64]
+//     x.RET64
+//     > ^exit %0, %2, %1, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%11:state, %12:x.rax, %13:x.rdx, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @mixed {
+  ^entry(%0:state, %a:i64, %b:llvm<double>):
+    %1:llvm<{ i64, double }> = g.undef
+    %x:llvm<{ i64, double }> = g.insert_value [indices=(0)] %1, %a
+    %y:llvm<{ i64, double }> = g.insert_value [indices=(1)] %x, %b
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<{ i64, double }>):
+}
+// ```output
+// func @mixed {
+//   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64 = g.arbitrary [x.gr64]
+//     %11:x.vr128 = g.arbitrary [x.vr128]
+//     x.RET64
+//     > ^exit %0, %1, %2, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @zero {
+  ^entry(%0:state):
+    %1:llvm<{ double, double }> = g.insert_value [indices=(0)] %3, %4
+    %2:llvm<{ double, double }> = g.insert_value [indices=(1)] %1, %5
+    %3:llvm<{ double, double }> = g.undef
+    %4:llvm<double> = g.fconst [0x0p+0]
+    %5:llvm<double> = g.fconst [0x0p+0]
+    g.return
+    > ^exit %0, %2
+  ^exit(%6:state, %7:llvm<{ double, double }>):
+}
+// ```output
+// func @zero {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:x.vr128 = g.arbitrary [x.vr128]
+//     %9:x.vr128 = x.V_SET0
+//     %10:x.vr128 = x.V_SET0
+//     x.RET64
+//     > ^exit %0, %9, %10, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%11:state, %12:x.xmm0, %13:x.xmm1, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @constant {
+  ^entry(%0:state, %p:i64<ptr>):
+    %1:llvm<{ i32, ptr }> = g.insert_value [indices=(0)] %3, %4
+    %2:llvm<{ i32, ptr }> = g.insert_value [indices=(1)] %1, %5
+    %3:llvm<{ i32, ptr }> = g.undef
+    %4:i32 = g.iconst [7]
+    %5:i64<ptr> = g.iconst [0]
+    g.return
+    > ^exit %0, %2
+  ^exit(%6:state, %7:llvm<{ i32, ptr }>):
+}
+// ```output
+// func @constant {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64 = g.arbitrary [x.gr64]
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [7]
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %0, %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rdx, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @forward {
+  context {
+    declarations: "declare { ptr, ptr } @pair(ptr)",
+  }
+  ^entry(%0:state, %p:i64<ptr>):
+    %pair:i64<ptr> = g.global [@pair]
+    %r:llvm<{ ptr, ptr }>, %1:state = g.call [function_type=llvm<"{ ptr, ptr } (ptr)">, tail_kind=$g.tail_call.tail] %pair, %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<{ ptr, ptr }>):
+}
+// ```output
+// func @forward {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.rax, %12:x.rdx = x.TAILJMPd64 [@pair@PLT] %0:state, %1:x.rdi, %9:state
+//     > ^exit %10, %11, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rdx, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @invoke_pair {
+  context {
+    declarations: "declare { ptr, ptr } @pair(ptr)",
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i64<ptr> = g.iconst [0]
+    %pair:i64<ptr> = g.global [@pair]
+    %r:llvm<{ ptr, ptr }>, %2:state = g.invoke [function_type=llvm<"{ ptr, ptr } (ptr)">] %pair, %p, %0
+    > ^ok %2
+    > ^pad %2
+  ^ok(%3:state):
+    %second:i64<ptr> = g.extract_value [indices=(1)] %r
+    g.return
+    > ^exit %3, %second
+  ^pad(%4:state):
+    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i64<ptr>[x.rax]):
+}
+// ```output
+// func @invoke_pair {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64 = g.arbitrary [x.gr64]
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %12:state, %13:x.rax, %14:x.rdx = x.CALL64pcrel32_INVOKE [@pair@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     > ^ok %12, %14
+//     > ^pad.pad %12
+//   ^ok(%15:state, %16:x.rdx):
+//     x.RET64
+//     > ^exit %15, %16, %2, %3, %4, %5, %6, %7, %8
+//   ^pad(%17:state):
+//     x.RET64
+//     > ^exit %17, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^pad.pad(%18:state) landing_pad:
+//     x.JMP_1
+//     > ^pad %18
+//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+// }
+// ```

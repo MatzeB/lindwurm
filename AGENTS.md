@@ -230,7 +230,7 @@ See `doc/mir_tests.md`.
 | `test/x86/memory/` | Read-modify-write, store merging, masked memory, narrow memory operations |
 | `test/x86/conditions/` | Single-pass `.mi` for flags, conditions, selects, cmov conversion and switches; `.t` for compound branch emission and CLI integration |
 | `test/x86/loops/` | Single-pass `.mi` placement/hoisting; `.t` for LLVM strength reduction and scheduler/allocation interactions |
-| `test/x86/calls/` | Calls, tail calls, invokes, struct returns |
+| `test/x86/calls/` | Single-pass `.mi` call lowering, ABI, selection and invoke allocation; `.t` for unwind/tail-jump integration |
 | `test/x86/regalloc/` | `cg.regalloc_*` outside loops, spilling, rematerialization |
 | `test/x86/regalloc_loops/` | `cg.regalloc_loop_*` |
 | `test/x86/frame_layout/` | Frames, push/pop, shrink wrapping, edge moves, tail duplication, block layout, false dependencies |

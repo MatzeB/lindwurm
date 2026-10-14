@@ -1,0 +1,72 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// _indirect_argument uses CALL64r with separate target/RDI inputs. Virtual
+// calls fold only the single-use slot load into CALL64m, keep the preceding
+// vtable read in state order, and preserve object/value arguments and slot 8.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @_indirect_argument {
+  ^entry(%0:state, %function:i64<ptr>[x.rdi], %value:i64[x.rsi]):
+    %result:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %function, %value:x.rdi, %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @_indirect_argument {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:state, %12:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.gr64, %2:x.rdi, %10:state
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @_virtual_call {
+  ^entry(%0:state, %object:i64<ptr>[x.rdi], %value:i64[x.rsi]):
+    %vtable:i64<ptr>, %1:state = g.load %object, %0
+    %function:i64<ptr>, %2:state = g.load %vtable, %0
+    %result:i64[x.rax], %3:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %function, %object:x.rdi, %value:x.rsi, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %result
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @_virtual_call {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:state, %12:x.rax = x.CALL64m [(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %15:x.gr64, %1:x.rdi, %2:x.rsi, %10:state
+//     %13:state = g.state_join %0:state, %14:state
+//     %14:state, %15:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @_virtual_offset_call {
+  ^entry(%0:state, %object:i64<ptr>[x.rdi], %value:i64[x.rsi]):
+    %1:i64 = g.iconst [1]
+    %vtable:i64<ptr>, %2:state = g.load %object, %0
+    %3:i64 = g.iconst [8]
+    %slot:i64<ptr> = g.ptr_add %vtable, %3
+    %function:i64<ptr>, %4:state = g.load %slot, %0
+    %result:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %function, %object:x.rdi, %value:x.rsi, %6
+    %6:state = g.state_join %2:state, %4:state
+    g.return
+    > ^exit %5, %result
+  ^exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @_virtual_offset_call {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:state, %12:x.rax = x.CALL64m [8(#1), 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %15:x.gr64, %1:x.rdi, %2:x.rsi, %10:state
+//     %13:state = g.state_join %0:state, %14:state
+//     %14:state, %15:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```

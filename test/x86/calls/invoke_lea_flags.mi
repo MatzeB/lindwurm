@@ -1,0 +1,94 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// lea_flags reuses ADD's flags after replacing a selected LEA. All later
+// uses of sum must refer to that ADD's value, including invoke operands/edges,
+// not to a detached operation left in the selector's value map.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// `icmp eq %sum, 0` reuses the flags of the `add` that computes %sum, which
+// instruction selection had first selected to a LEA. Converting the LEA to an
+// `add` has to update the value map too: uses of %sum selected later must find
+// the `add`, not the LEA that no longer exists.
+func @lea_flags {
+  ^entry(%0:state, %n:i64[x.rdi], %p:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32<i1> = g.iconst [0]
+    %3:i64 = g.iconst [1]
+    %4:i64 = g.iconst [0]
+    g.br
+    > ^loop %0
+  ^loop(%5:state):
+    %r:i64<ptr>, %6:state = g.invoke [function_type=llvm<"ptr (i64)">] %p, %4, %5
+    > ^latch %6
+    > ^lpad %6
+  ^latch(%7:state):
+    %sum:i64 = g.add %n, %3
+    %8:state = g.store [align=8] %sum, %p, %7
+    g.br %2
+    > ^exit %8
+    > ^loop %8
+  ^lpad(%9:state):
+    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    g.return
+    > ^abi_exit %9, %4
+  ^exit(%10:state):
+    %zero:i32<i1> = g.icmp [pred=$g.eq] %sum, %4
+    g.br %zero
+    > ^store %10
+    > ^done %10, %sum
+  ^done(%11:state, %v:i64):
+    %l:i64<ptr>, %12:state = g.load [align=8] %p, %11
+    %c:i64<ptr>[x.rax], %13:state = g.call [function_type=llvm<"ptr (i64)">] %p, %4:x.rdi, %12
+    g.return
+    > ^abi_exit %13, %4
+  ^store(%14:state):
+    %15:state = g.store [align=4] %1, %p, %14
+    %m:i64<ptr>, %16:state = g.load [align=8] %p, %15
+    g.return
+    > ^abi_exit %16, %4
+  ^abi_exit(%17:state, %18:i64[x.rax]):
+}
+// ```output
+// func @lea_flags {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %12:x.gr64 = g.arbitrary [x.gr64]
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0
+//   ^lpad(%14:state):
+//     x.RET64
+//     > ^exit %14, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^done(%15:state):
+//     %16:state, %17:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %2:x.gr64, %11:x.rdi, %10:state
+//     %18:state, %19:x.gr64 = x.MOV64rm [(#1)] %15:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %16, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^store(%20:state):
+//     %21:state, %22:x.gr64 = x.MOV64rm [(#1)] %23:state, %2:x.gr64
+//     %23:state = x.MOV32mi [(#1), 0] %20:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %21, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^loop(%24:state):
+//     %25:state, %26:x.rax = x.CALL64r_INVOKE [0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %2:x.gr64, %11:x.rdi, %10:state
+//     > ^latch %25
+//     > ^lpad.pad %25
+//   ^latch(%27:state):
+//     %28:x.eflags = x.TEST8rr %13:x.gr64<sub_8bit>, %13:x.gr64<sub_8bit>
+//     %29:state = x.MOV64mr [(#2)] %27:state, %30:x.gr64, %2:x.gr64
+//     %30:x.gr64, %31:x.eflags = x.ADD64ri32 [1] %1:x.gr64
+//     x.JCC_1 [$x.not_equal] %28:x.eflags
+//     > ^exit.0 %29
+//     > ^loop %29
+//   ^lpad.pad(%32:state) landing_pad:
+//     x.JMP_1
+//     > ^lpad %32
+//   ^exit.0(%33:state):
+//     x.JCC_1 [$x.equal] %31:x.eflags
+//     > ^store %33
+//     > ^done %33
+//   ^exit(%34:state, %35:x.rax, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):
+// }
+// ```
