@@ -59,6 +59,14 @@ SOURCES = (
       %exception = landingpad { ptr, i32 } cleanup
       resume { ptr, i32 } %exception
     }""",
+    """declare void @touch(ptr)
+    define i64 @stack(i64 %x) {
+      %slot = alloca i64, align 8
+      store i64 %x, ptr %slot
+      call void @touch(ptr %slot)
+      %result = load i64, ptr %slot
+      ret i64 %result
+    }""",
     """target triple = "x86_64-apple-darwin"
     declare signext i8 @callee(i8 signext)
     define signext i8 @caller(i8 signext %x) "frame-pointer"="all" {

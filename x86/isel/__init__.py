@@ -3810,7 +3810,15 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
         raise ValueError("Alloca size exceeds the supported signed 32-bit frame size")
     # Zero-size objects may have an address too. Reserve a byte so frame layout
     # still establishes the required alignment, including in leaf functions.
-    slot = StackObject(max(1, size), alignment, name=g.attr(llvm_alloca, "name"))
+    value = llvm_alloca.results[0]
+    # MIR retains named definitions after capture even without an opaque LLVM
+    # instruction. Numbered definitions still use the default stack-slot name.
+    name = (
+        ctx.source.value_names.get(value)
+        if value not in ctx.source.numbered_values
+        else None
+    )
+    slot = StackObject(max(1, size), alignment, name=name)
     ctx.alloca_slots[llvm_alloca] = slot
     return slot
 
