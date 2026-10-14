@@ -1,0 +1,794 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+// Each intrinsic keeps its matching lane inputs, constant/scalar arguments
+// and state. Packed forms remain native on legal pieces; wider shapes split
+// in original lane order and unsupported graphs lower to scalar calls.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+// Guard fmuladd_v4f64: llvm.fmuladd.v4f64; preserve matching lanes and value
+// flow.
+func @fmuladd_v4f64 {
+  context {
+    source: "declare void @fmuladd_v4f64(ptr, ptr, ptr, ptr)",
+    declarations: "declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>):
+    %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
+    %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<4 x double>>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<<4 x double>>, %3:state = g.load [align=8] %c, %0
+    %r:llvm<<4 x double>>, %4:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %x, %y, %z, %6
+    %5:state = g.store [align=8] %r, %out, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// func @fmuladd_v4f64 {
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>):
+//     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
+//     %1:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<<2 x double>>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<<2 x double>>, %8:state = g.load [align=8] %b, %0
+//     %9:llvm<i64> = g.constant [constant="i64 16"]
+//     %10:llvm<ptr> = g.ptr_add %b, %9
+//     %11:llvm<<2 x double>>, %12:state = g.load [align=8] %10, %0
+//     %13:llvm<<2 x double>>, %14:state = g.load [align=8] %c, %0
+//     %15:llvm<i64> = g.constant [constant="i64 16"]
+//     %16:llvm<ptr> = g.ptr_add %c, %15
+//     %17:llvm<<2 x double>>, %18:state = g.load [align=8] %16, %0
+//     %19:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
+//     %20:llvm<<2 x double>>, %21:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %19, %1, %7, %13, %29
+//     %22:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
+//     %23:llvm<<2 x double>>, %24:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %22, %5, %11, %17, %21
+//     %25:state = g.store [align=8] %20, %out, %24
+//     %26:llvm<i64> = g.constant [constant="i64 16"]
+//     %27:llvm<ptr> = g.ptr_add %out, %26
+//     %28:state = g.store [align=8] %23, %27, %25
+//     %29:state = g.state_join %30:state, %31:state, %32:state
+//     %30:state = g.state_join %2:state, %6:state
+//     %31:state = g.state_join %8:state, %12:state
+//     %32:state = g.state_join %14:state, %18:state
+//     g.return
+//     > ^exit %28
+//   ^exit(%33:state):
+// }
+// ```
+// Guard fmuladd_v8f32: llvm.fmuladd.v8f32; preserve matching lanes and value
+// flow.
+func @fmuladd_v8f32 {
+  context {
+    source: "declare void @fmuladd_v8f32(ptr, ptr, ptr, ptr)",
+    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>):
+    %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
+    %x:llvm<<8 x float>>, %1:state = g.load [align=4] %a, %0
+    %y:llvm<<8 x float>>, %2:state = g.load [align=4] %b, %0
+    %z:llvm<<8 x float>>, %3:state = g.load [align=4] %c, %0
+    %r:llvm<<8 x float>>, %4:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %x, %y, %z, %6
+    %5:state = g.store [align=4] %r, %out, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// func @fmuladd_v8f32 {
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>):
+//     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
+//     %1:llvm<<4 x float>>, %2:state = g.load [align=4] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<<4 x float>>, %6:state = g.load [align=4] %4, %0
+//     %7:llvm<<4 x float>>, %8:state = g.load [align=4] %b, %0
+//     %9:llvm<i64> = g.constant [constant="i64 16"]
+//     %10:llvm<ptr> = g.ptr_add %b, %9
+//     %11:llvm<<4 x float>>, %12:state = g.load [align=4] %10, %0
+//     %13:llvm<<4 x float>>, %14:state = g.load [align=4] %c, %0
+//     %15:llvm<i64> = g.constant [constant="i64 16"]
+//     %16:llvm<ptr> = g.ptr_add %c, %15
+//     %17:llvm<<4 x float>>, %18:state = g.load [align=4] %16, %0
+//     %19:llvm<ptr> = g.global [@llvm.fmuladd.v4f32]
+//     %20:llvm<<4 x float>>, %21:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %19, %1, %7, %13, %29
+//     %22:llvm<ptr> = g.global [@llvm.fmuladd.v4f32]
+//     %23:llvm<<4 x float>>, %24:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %22, %5, %11, %17, %21
+//     %25:state = g.store [align=4] %20, %out, %24
+//     %26:llvm<i64> = g.constant [constant="i64 16"]
+//     %27:llvm<ptr> = g.ptr_add %out, %26
+//     %28:state = g.store [align=4] %23, %27, %25
+//     %29:state = g.state_join %30:state, %31:state, %32:state
+//     %30:state = g.state_join %2:state, %6:state
+//     %31:state = g.state_join %8:state, %12:state
+//     %32:state = g.state_join %14:state, %18:state
+//     g.return
+//     > ^exit %28
+//   ^exit(%33:state):
+// }
+// ```
+// A 128-bit fmuladd in a function another operation scalarizes.
+// Guard fmuladd_v2f64_scalarized: llvm.fmuladd.v2f64; preserve matching lanes
+// and value flow.
+func @fmuladd_v2f64_scalarized {
+  context {
+    source: "declare void @fmuladd_v2f64_scalarized(ptr, ptr, ptr, ptr, ptr, ptr)",
+    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>, %n:llvm<ptr>, %d:llvm<ptr>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 3, i64 7>"]
+    %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %x:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
+    %y:llvm<<2 x double>>, %3:state = g.load [align=8] %b, %0
+    %z:llvm<<2 x double>>, %4:state = g.load [align=8] %c, %0
+    %r:llvm<<2 x double>>, %5:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %x, %y, %z, %10
+    %6:state = g.store [align=8] %r, %out, %5
+    %u:llvm<<2 x i64>>, %7:state = g.load [align=8] %n, %6
+    %q:llvm<<2 x i64>>, %8:state = g.udiv %u, %1, %7
+    %9:state = g.store [align=8] %q, %d, %8
+    %10:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %9
+  ^exit(%11:state):
+}
+// ```output
+// func @fmuladd_v2f64_scalarized {
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>, %n:llvm<ptr>, %d:llvm<ptr>):
+//     %1:llvm<i64> = g.constant [constant="i64 3"]
+//     %2:llvm<i64> = g.constant [constant="i64 7"]
+//     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
+//     %x:llvm<<2 x double>>, %3:state = g.load [align=8] %a, %0
+//     %y:llvm<<2 x double>>, %4:state = g.load [align=8] %b, %0
+//     %z:llvm<<2 x double>>, %5:state = g.load [align=8] %c, %0
+//     %r:llvm<<2 x double>>, %6:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %x, %y, %z, %22
+//     %7:state = g.store [align=8] %r, %out, %6
+//     %8:llvm<i64>, %9:state = g.load [align=8] %n, %7
+//     %10:llvm<i64> = g.constant [constant="i64 8"]
+//     %11:llvm<ptr> = g.ptr_add %n, %10
+//     %12:llvm<i64>, %13:state = g.load [align=8] %11, %7
+//     %14:llvm<i64>, %15:state = g.udiv %8, %1, %23
+//     %16:llvm<i64>, %17:state = g.udiv %12, %2, %15
+//     %18:state = g.store [align=8] %14, %d, %17
+//     %19:llvm<i64> = g.constant [constant="i64 8"]
+//     %20:llvm<ptr> = g.ptr_add %d, %19
+//     %21:state = g.store [align=8] %16, %20, %18
+//     %22:state = g.state_join %3:state, %4:state, %5:state
+//     %23:state = g.state_join %9:state, %13:state
+//     g.return
+//     > ^exit %21
+//   ^exit(%24:state):
+// }
+// ```
+// Guard smax_v8i32: llvm.smax.v8i32; preserve matching lanes and value flow.
+func @smax_v8i32 {
+  context {
+    source: "declare void @smax_v8i32(ptr, ptr, ptr)",
+    declarations: "declare <8 x i32> @llvm.smax.v8i32(<8 x i32>, <8 x i32>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %llvm.smax.v8i32:llvm<ptr> = g.global [@llvm.smax.v8i32]
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=4] %a, %0
+    %y:llvm<<8 x i32>>, %2:state = g.load [align=4] %b, %0
+    %r:llvm<<8 x i32>>, %3:state = g.call [function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>)">] %llvm.smax.v8i32, %x, %y, %5
+    %4:state = g.store [align=4] %r, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// func @smax_v8i32 {
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %llvm.smax.v8i32:llvm<ptr> = g.global [@llvm.smax.v8i32]
+//     %1:llvm<i32>, %2:state = g.load [align=4] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 4"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<i32>, %6:state = g.load [align=4] %4, %0
+//     %7:llvm<i64> = g.constant [constant="i64 8"]
+//     %8:llvm<ptr> = g.ptr_add %a, %7
+//     %9:llvm<i32>, %10:state = g.load [align=4] %8, %0
+//     %11:llvm<i64> = g.constant [constant="i64 12"]
+//     %12:llvm<ptr> = g.ptr_add %a, %11
+//     %13:llvm<i32>, %14:state = g.load [align=4] %12, %0
+//     %15:llvm<i64> = g.constant [constant="i64 16"]
+//     %16:llvm<ptr> = g.ptr_add %a, %15
+//     %17:llvm<i32>, %18:state = g.load [align=4] %16, %0
+//     %19:llvm<i64> = g.constant [constant="i64 20"]
+//     %20:llvm<ptr> = g.ptr_add %a, %19
+//     %21:llvm<i32>, %22:state = g.load [align=4] %20, %0
+//     %23:llvm<i64> = g.constant [constant="i64 24"]
+//     %24:llvm<ptr> = g.ptr_add %a, %23
+//     %25:llvm<i32>, %26:state = g.load [align=4] %24, %0
+//     %27:llvm<i64> = g.constant [constant="i64 28"]
+//     %28:llvm<ptr> = g.ptr_add %a, %27
+//     %29:llvm<i32>, %30:state = g.load [align=4] %28, %0
+//     %31:llvm<i32>, %32:state = g.load [align=4] %b, %0
+//     %33:llvm<i64> = g.constant [constant="i64 4"]
+//     %34:llvm<ptr> = g.ptr_add %b, %33
+//     %35:llvm<i32>, %36:state = g.load [align=4] %34, %0
+//     %37:llvm<i64> = g.constant [constant="i64 8"]
+//     %38:llvm<ptr> = g.ptr_add %b, %37
+//     %39:llvm<i32>, %40:state = g.load [align=4] %38, %0
+//     %41:llvm<i64> = g.constant [constant="i64 12"]
+//     %42:llvm<ptr> = g.ptr_add %b, %41
+//     %43:llvm<i32>, %44:state = g.load [align=4] %42, %0
+//     %45:llvm<i64> = g.constant [constant="i64 16"]
+//     %46:llvm<ptr> = g.ptr_add %b, %45
+//     %47:llvm<i32>, %48:state = g.load [align=4] %46, %0
+//     %49:llvm<i64> = g.constant [constant="i64 20"]
+//     %50:llvm<ptr> = g.ptr_add %b, %49
+//     %51:llvm<i32>, %52:state = g.load [align=4] %50, %0
+//     %53:llvm<i64> = g.constant [constant="i64 24"]
+//     %54:llvm<ptr> = g.ptr_add %b, %53
+//     %55:llvm<i32>, %56:state = g.load [align=4] %54, %0
+//     %57:llvm<i64> = g.constant [constant="i64 28"]
+//     %58:llvm<ptr> = g.ptr_add %b, %57
+//     %59:llvm<i32>, %60:state = g.load [align=4] %58, %0
+//     %61:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %62:llvm<i32>, %63:state = g.call [function_type=llvm<"i32 (i32, i32)">] %61, %1, %31, %107
+//     %64:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %65:llvm<i32>, %66:state = g.call [function_type=llvm<"i32 (i32, i32)">] %64, %5, %35, %63
+//     %67:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %68:llvm<i32>, %69:state = g.call [function_type=llvm<"i32 (i32, i32)">] %67, %9, %39, %66
+//     %70:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %71:llvm<i32>, %72:state = g.call [function_type=llvm<"i32 (i32, i32)">] %70, %13, %43, %69
+//     %73:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %74:llvm<i32>, %75:state = g.call [function_type=llvm<"i32 (i32, i32)">] %73, %17, %47, %72
+//     %76:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %77:llvm<i32>, %78:state = g.call [function_type=llvm<"i32 (i32, i32)">] %76, %21, %51, %75
+//     %79:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %80:llvm<i32>, %81:state = g.call [function_type=llvm<"i32 (i32, i32)">] %79, %25, %55, %78
+//     %82:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %83:llvm<i32>, %84:state = g.call [function_type=llvm<"i32 (i32, i32)">] %82, %29, %59, %81
+//     %85:state = g.store [align=4] %62, %out, %84
+//     %86:llvm<i64> = g.constant [constant="i64 4"]
+//     %87:llvm<ptr> = g.ptr_add %out, %86
+//     %88:state = g.store [align=4] %65, %87, %85
+//     %89:llvm<i64> = g.constant [constant="i64 8"]
+//     %90:llvm<ptr> = g.ptr_add %out, %89
+//     %91:state = g.store [align=4] %68, %90, %88
+//     %92:llvm<i64> = g.constant [constant="i64 12"]
+//     %93:llvm<ptr> = g.ptr_add %out, %92
+//     %94:state = g.store [align=4] %71, %93, %91
+//     %95:llvm<i64> = g.constant [constant="i64 16"]
+//     %96:llvm<ptr> = g.ptr_add %out, %95
+//     %97:state = g.store [align=4] %74, %96, %94
+//     %98:llvm<i64> = g.constant [constant="i64 20"]
+//     %99:llvm<ptr> = g.ptr_add %out, %98
+//     %100:state = g.store [align=4] %77, %99, %97
+//     %101:llvm<i64> = g.constant [constant="i64 24"]
+//     %102:llvm<ptr> = g.ptr_add %out, %101
+//     %103:state = g.store [align=4] %80, %102, %100
+//     %104:llvm<i64> = g.constant [constant="i64 28"]
+//     %105:llvm<ptr> = g.ptr_add %out, %104
+//     %106:state = g.store [align=4] %83, %105, %103
+//     %107:state = g.state_join %108:state, %109:state
+//     %108:state = g.state_join %2:state, %6:state, %10:state, %14:state, %18:state, %22:state, %26:state, %30:state
+//     %109:state = g.state_join %32:state, %36:state, %40:state, %44:state, %48:state, %52:state, %56:state, %60:state
+//     g.return
+//     > ^exit %106
+//   ^exit(%110:state):
+// }
+// ```
+// Guard umax_v8i32: llvm.umax.v8i32; preserve matching lanes and value flow.
+func @umax_v8i32 {
+  context {
+    source: "declare void @umax_v8i32(ptr, ptr, ptr)",
+    declarations: "declare <8 x i32> @llvm.umax.v8i32(<8 x i32>, <8 x i32>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %llvm.umax.v8i32:llvm<ptr> = g.global [@llvm.umax.v8i32]
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=4] %a, %0
+    %y:llvm<<8 x i32>>, %2:state = g.load [align=4] %b, %0
+    %r:llvm<<8 x i32>>, %3:state = g.call [function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>)">] %llvm.umax.v8i32, %x, %y, %5
+    %4:state = g.store [align=4] %r, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// func @umax_v8i32 {
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %llvm.umax.v8i32:llvm<ptr> = g.global [@llvm.umax.v8i32]
+//     %1:llvm<i32>, %2:state = g.load [align=4] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 4"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<i32>, %6:state = g.load [align=4] %4, %0
+//     %7:llvm<i64> = g.constant [constant="i64 8"]
+//     %8:llvm<ptr> = g.ptr_add %a, %7
+//     %9:llvm<i32>, %10:state = g.load [align=4] %8, %0
+//     %11:llvm<i64> = g.constant [constant="i64 12"]
+//     %12:llvm<ptr> = g.ptr_add %a, %11
+//     %13:llvm<i32>, %14:state = g.load [align=4] %12, %0
+//     %15:llvm<i64> = g.constant [constant="i64 16"]
+//     %16:llvm<ptr> = g.ptr_add %a, %15
+//     %17:llvm<i32>, %18:state = g.load [align=4] %16, %0
+//     %19:llvm<i64> = g.constant [constant="i64 20"]
+//     %20:llvm<ptr> = g.ptr_add %a, %19
+//     %21:llvm<i32>, %22:state = g.load [align=4] %20, %0
+//     %23:llvm<i64> = g.constant [constant="i64 24"]
+//     %24:llvm<ptr> = g.ptr_add %a, %23
+//     %25:llvm<i32>, %26:state = g.load [align=4] %24, %0
+//     %27:llvm<i64> = g.constant [constant="i64 28"]
+//     %28:llvm<ptr> = g.ptr_add %a, %27
+//     %29:llvm<i32>, %30:state = g.load [align=4] %28, %0
+//     %31:llvm<i32>, %32:state = g.load [align=4] %b, %0
+//     %33:llvm<i64> = g.constant [constant="i64 4"]
+//     %34:llvm<ptr> = g.ptr_add %b, %33
+//     %35:llvm<i32>, %36:state = g.load [align=4] %34, %0
+//     %37:llvm<i64> = g.constant [constant="i64 8"]
+//     %38:llvm<ptr> = g.ptr_add %b, %37
+//     %39:llvm<i32>, %40:state = g.load [align=4] %38, %0
+//     %41:llvm<i64> = g.constant [constant="i64 12"]
+//     %42:llvm<ptr> = g.ptr_add %b, %41
+//     %43:llvm<i32>, %44:state = g.load [align=4] %42, %0
+//     %45:llvm<i64> = g.constant [constant="i64 16"]
+//     %46:llvm<ptr> = g.ptr_add %b, %45
+//     %47:llvm<i32>, %48:state = g.load [align=4] %46, %0
+//     %49:llvm<i64> = g.constant [constant="i64 20"]
+//     %50:llvm<ptr> = g.ptr_add %b, %49
+//     %51:llvm<i32>, %52:state = g.load [align=4] %50, %0
+//     %53:llvm<i64> = g.constant [constant="i64 24"]
+//     %54:llvm<ptr> = g.ptr_add %b, %53
+//     %55:llvm<i32>, %56:state = g.load [align=4] %54, %0
+//     %57:llvm<i64> = g.constant [constant="i64 28"]
+//     %58:llvm<ptr> = g.ptr_add %b, %57
+//     %59:llvm<i32>, %60:state = g.load [align=4] %58, %0
+//     %61:llvm<ptr> = g.global [@llvm.umax.i32]
+//     %62:llvm<i32>, %63:state = g.call [function_type=llvm<"i32 (i32, i32)">] %61, %1, %31, %107
+//     %64:llvm<ptr> = g.global [@llvm.umax.i32]
+//     %65:llvm<i32>, %66:state = g.call [function_type=llvm<"i32 (i32, i32)">] %64, %5, %35, %63
+//     %67:llvm<ptr> = g.global [@llvm.umax.i32]
+//     %68:llvm<i32>, %69:state = g.call [function_type=llvm<"i32 (i32, i32)">] %67, %9, %39, %66
+//     %70:llvm<ptr> = g.global [@llvm.umax.i32]
+//     %71:llvm<i32>, %72:state = g.call [function_type=llvm<"i32 (i32, i32)">] %70, %13, %43, %69
+//     %73:llvm<ptr> = g.global [@llvm.umax.i32]
+//     %74:llvm<i32>, %75:state = g.call [function_type=llvm<"i32 (i32, i32)">] %73, %17, %47, %72
+//     %76:llvm<ptr> = g.global [@llvm.umax.i32]
+//     %77:llvm<i32>, %78:state = g.call [function_type=llvm<"i32 (i32, i32)">] %76, %21, %51, %75
+//     %79:llvm<ptr> = g.global [@llvm.umax.i32]
+//     %80:llvm<i32>, %81:state = g.call [function_type=llvm<"i32 (i32, i32)">] %79, %25, %55, %78
+//     %82:llvm<ptr> = g.global [@llvm.umax.i32]
+//     %83:llvm<i32>, %84:state = g.call [function_type=llvm<"i32 (i32, i32)">] %82, %29, %59, %81
+//     %85:state = g.store [align=4] %62, %out, %84
+//     %86:llvm<i64> = g.constant [constant="i64 4"]
+//     %87:llvm<ptr> = g.ptr_add %out, %86
+//     %88:state = g.store [align=4] %65, %87, %85
+//     %89:llvm<i64> = g.constant [constant="i64 8"]
+//     %90:llvm<ptr> = g.ptr_add %out, %89
+//     %91:state = g.store [align=4] %68, %90, %88
+//     %92:llvm<i64> = g.constant [constant="i64 12"]
+//     %93:llvm<ptr> = g.ptr_add %out, %92
+//     %94:state = g.store [align=4] %71, %93, %91
+//     %95:llvm<i64> = g.constant [constant="i64 16"]
+//     %96:llvm<ptr> = g.ptr_add %out, %95
+//     %97:state = g.store [align=4] %74, %96, %94
+//     %98:llvm<i64> = g.constant [constant="i64 20"]
+//     %99:llvm<ptr> = g.ptr_add %out, %98
+//     %100:state = g.store [align=4] %77, %99, %97
+//     %101:llvm<i64> = g.constant [constant="i64 24"]
+//     %102:llvm<ptr> = g.ptr_add %out, %101
+//     %103:state = g.store [align=4] %80, %102, %100
+//     %104:llvm<i64> = g.constant [constant="i64 28"]
+//     %105:llvm<ptr> = g.ptr_add %out, %104
+//     %106:state = g.store [align=4] %83, %105, %103
+//     %107:state = g.state_join %108:state, %109:state
+//     %108:state = g.state_join %2:state, %6:state, %10:state, %14:state, %18:state, %22:state, %26:state, %30:state
+//     %109:state = g.state_join %32:state, %36:state, %40:state, %44:state, %48:state, %52:state, %56:state, %60:state
+//     g.return
+//     > ^exit %106
+//   ^exit(%110:state):
+// }
+// ```
+// Guard umin_v4i64: llvm.umin.v4i64; preserve matching lanes and value flow.
+func @umin_v4i64 {
+  context {
+    source: "declare void @umin_v4i64(ptr, ptr, ptr)",
+    declarations: "declare <4 x i64> @llvm.umin.v4i64(<4 x i64>, <4 x i64>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %llvm.umin.v4i64:llvm<ptr> = g.global [@llvm.umin.v4i64]
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<4 x i64>>, %2:state = g.load [align=8] %b, %0
+    %r:llvm<<4 x i64>>, %3:state = g.call [function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %llvm.umin.v4i64, %x, %y, %5
+    %4:state = g.store [align=8] %r, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// func @umin_v4i64 {
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %llvm.umin.v4i64:llvm<ptr> = g.global [@llvm.umin.v4i64]
+//     %1:llvm<i64>, %2:state = g.load [align=8] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 8"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<i64>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<i64> = g.constant [constant="i64 16"]
+//     %8:llvm<ptr> = g.ptr_add %a, %7
+//     %9:llvm<i64>, %10:state = g.load [align=8] %8, %0
+//     %11:llvm<i64> = g.constant [constant="i64 24"]
+//     %12:llvm<ptr> = g.ptr_add %a, %11
+//     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
+//     %15:llvm<i64>, %16:state = g.load [align=8] %b, %0
+//     %17:llvm<i64> = g.constant [constant="i64 8"]
+//     %18:llvm<ptr> = g.ptr_add %b, %17
+//     %19:llvm<i64>, %20:state = g.load [align=8] %18, %0
+//     %21:llvm<i64> = g.constant [constant="i64 16"]
+//     %22:llvm<ptr> = g.ptr_add %b, %21
+//     %23:llvm<i64>, %24:state = g.load [align=8] %22, %0
+//     %25:llvm<i64> = g.constant [constant="i64 24"]
+//     %26:llvm<ptr> = g.ptr_add %b, %25
+//     %27:llvm<i64>, %28:state = g.load [align=8] %26, %0
+//     %29:llvm<ptr> = g.global [@llvm.umin.i64]
+//     %30:llvm<i64>, %31:state = g.call [function_type=llvm<"i64 (i64, i64)">] %29, %1, %15, %51
+//     %32:llvm<ptr> = g.global [@llvm.umin.i64]
+//     %33:llvm<i64>, %34:state = g.call [function_type=llvm<"i64 (i64, i64)">] %32, %5, %19, %31
+//     %35:llvm<ptr> = g.global [@llvm.umin.i64]
+//     %36:llvm<i64>, %37:state = g.call [function_type=llvm<"i64 (i64, i64)">] %35, %9, %23, %34
+//     %38:llvm<ptr> = g.global [@llvm.umin.i64]
+//     %39:llvm<i64>, %40:state = g.call [function_type=llvm<"i64 (i64, i64)">] %38, %13, %27, %37
+//     %41:state = g.store [align=8] %30, %out, %40
+//     %42:llvm<i64> = g.constant [constant="i64 8"]
+//     %43:llvm<ptr> = g.ptr_add %out, %42
+//     %44:state = g.store [align=8] %33, %43, %41
+//     %45:llvm<i64> = g.constant [constant="i64 16"]
+//     %46:llvm<ptr> = g.ptr_add %out, %45
+//     %47:state = g.store [align=8] %36, %46, %44
+//     %48:llvm<i64> = g.constant [constant="i64 24"]
+//     %49:llvm<ptr> = g.ptr_add %out, %48
+//     %50:state = g.store [align=8] %39, %49, %47
+//     %51:state = g.state_join %52:state, %53:state
+//     %52:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     %53:state = g.state_join %16:state, %20:state, %24:state, %28:state
+//     g.return
+//     > ^exit %50
+//   ^exit(%54:state):
+// }
+// ```
+// The second operand is a constant vector: each lane gets its own constant.
+// Guard smin_v4i32_constant: llvm.smin.v4i32; preserve matching lanes and
+// value flow.
+func @smin_v4i32_constant {
+  context {
+    source: "declare void @smin_v4i32_constant(ptr, ptr)",
+    declarations: "declare <4 x i32> @llvm.smin.v4i32(<4 x i32>, <4 x i32>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 -5, i32 100, i32 7>"]
+    %llvm.smin.v4i32:llvm<ptr> = g.global [@llvm.smin.v4i32]
+    %x:llvm<<4 x i32>>, %2:state = g.load [align=4] %a, %0
+    %r:llvm<<4 x i32>>, %3:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %llvm.smin.v4i32, %x, %1, %2
+    %4:state = g.store [align=4] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// func @smin_v4i32_constant {
+//   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.constant [constant="i32 0"]
+//     %2:llvm<i32> = g.constant [constant="i32 -5"]
+//     %3:llvm<i32> = g.constant [constant="i32 100"]
+//     %4:llvm<i32> = g.constant [constant="i32 7"]
+//     %llvm.smin.v4i32:llvm<ptr> = g.global [@llvm.smin.v4i32]
+//     %5:llvm<i32>, %6:state = g.load [align=4] %a, %0
+//     %7:llvm<i64> = g.constant [constant="i64 4"]
+//     %8:llvm<ptr> = g.ptr_add %a, %7
+//     %9:llvm<i32>, %10:state = g.load [align=4] %8, %0
+//     %11:llvm<i64> = g.constant [constant="i64 8"]
+//     %12:llvm<ptr> = g.ptr_add %a, %11
+//     %13:llvm<i32>, %14:state = g.load [align=4] %12, %0
+//     %15:llvm<i64> = g.constant [constant="i64 12"]
+//     %16:llvm<ptr> = g.ptr_add %a, %15
+//     %17:llvm<i32>, %18:state = g.load [align=4] %16, %0
+//     %19:llvm<ptr> = g.global [@llvm.smin.i32]
+//     %20:llvm<i32>, %21:state = g.call [function_type=llvm<"i32 (i32, i32)">] %19, %5, %1, %41
+//     %22:llvm<ptr> = g.global [@llvm.smin.i32]
+//     %23:llvm<i32>, %24:state = g.call [function_type=llvm<"i32 (i32, i32)">] %22, %9, %2, %21
+//     %25:llvm<ptr> = g.global [@llvm.smin.i32]
+//     %26:llvm<i32>, %27:state = g.call [function_type=llvm<"i32 (i32, i32)">] %25, %13, %3, %24
+//     %28:llvm<ptr> = g.global [@llvm.smin.i32]
+//     %29:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (i32, i32)">] %28, %17, %4, %27
+//     %31:state = g.store [align=4] %20, %out, %30
+//     %32:llvm<i64> = g.constant [constant="i64 4"]
+//     %33:llvm<ptr> = g.ptr_add %out, %32
+//     %34:state = g.store [align=4] %23, %33, %31
+//     %35:llvm<i64> = g.constant [constant="i64 8"]
+//     %36:llvm<ptr> = g.ptr_add %out, %35
+//     %37:state = g.store [align=4] %26, %36, %34
+//     %38:llvm<i64> = g.constant [constant="i64 12"]
+//     %39:llvm<ptr> = g.ptr_add %out, %38
+//     %40:state = g.store [align=4] %29, %39, %37
+//     %41:state = g.state_join %6:state, %10:state, %14:state, %18:state
+//     g.return
+//     > ^exit %40
+//   ^exit(%42:state):
+// }
+// ```
+// Guard bitreverse_v4i32: llvm.bitreverse.v4i32; preserve matching lanes and
+// value flow.
+func @bitreverse_v4i32 {
+  context {
+    source: "declare void @bitreverse_v4i32(ptr, ptr)",
+    declarations: "declare <4 x i32> @llvm.bitreverse.v4i32(<4 x i32>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %llvm.bitreverse.v4i32:llvm<ptr> = g.global [@llvm.bitreverse.v4i32]
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=4] %a, %0
+    %r:llvm<<4 x i32>>, %2:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>)">] %llvm.bitreverse.v4i32, %x, %1
+    %3:state = g.store [align=4] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @bitreverse_v4i32 {
+//   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+//     %llvm.bitreverse.v4i32:llvm<ptr> = g.global [@llvm.bitreverse.v4i32]
+//     %1:llvm<i32>, %2:state = g.load [align=4] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 4"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<i32>, %6:state = g.load [align=4] %4, %0
+//     %7:llvm<i64> = g.constant [constant="i64 8"]
+//     %8:llvm<ptr> = g.ptr_add %a, %7
+//     %9:llvm<i32>, %10:state = g.load [align=4] %8, %0
+//     %11:llvm<i64> = g.constant [constant="i64 12"]
+//     %12:llvm<ptr> = g.ptr_add %a, %11
+//     %13:llvm<i32>, %14:state = g.load [align=4] %12, %0
+//     %15:llvm<ptr> = g.global [@llvm.bitreverse.i32]
+//     %16:llvm<i32>, %17:state = g.call [function_type=llvm<"i32 (i32)">] %15, %1, %37
+//     %18:llvm<ptr> = g.global [@llvm.bitreverse.i32]
+//     %19:llvm<i32>, %20:state = g.call [function_type=llvm<"i32 (i32)">] %18, %5, %17
+//     %21:llvm<ptr> = g.global [@llvm.bitreverse.i32]
+//     %22:llvm<i32>, %23:state = g.call [function_type=llvm<"i32 (i32)">] %21, %9, %20
+//     %24:llvm<ptr> = g.global [@llvm.bitreverse.i32]
+//     %25:llvm<i32>, %26:state = g.call [function_type=llvm<"i32 (i32)">] %24, %13, %23
+//     %27:state = g.store [align=4] %16, %out, %26
+//     %28:llvm<i64> = g.constant [constant="i64 4"]
+//     %29:llvm<ptr> = g.ptr_add %out, %28
+//     %30:state = g.store [align=4] %19, %29, %27
+//     %31:llvm<i64> = g.constant [constant="i64 8"]
+//     %32:llvm<ptr> = g.ptr_add %out, %31
+//     %33:state = g.store [align=4] %22, %32, %30
+//     %34:llvm<i64> = g.constant [constant="i64 12"]
+//     %35:llvm<ptr> = g.ptr_add %out, %34
+//     %36:state = g.store [align=4] %25, %35, %33
+//     %37:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     g.return
+//     > ^exit %36
+//   ^exit(%38:state):
+// }
+// ```
+// A scalar operand, the i1 of abs, goes to every lane as it is.
+// Guard abs_v8i32: llvm.abs.v8i32; preserve matching lanes and value flow.
+func @abs_v8i32 {
+  context {
+    source: "declare void @abs_v8i32(ptr, ptr)",
+    declarations: "declare <8 x i32> @llvm.abs.v8i32(<8 x i32>, i1)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.abs.v8i32:llvm<ptr> = g.global [@llvm.abs.v8i32]
+    %x:llvm<<8 x i32>>, %2:state = g.load [align=4] %a, %0
+    %r:llvm<<8 x i32>>, %3:state = g.call [function_type=llvm<"<8 x i32> (<8 x i32>, i1)">] %llvm.abs.v8i32, %x, %1, %2
+    %4:state = g.store [align=4] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// func @abs_v8i32 {
+//   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<i1> = g.constant [constant="i1 false"]
+//     %llvm.abs.v8i32:llvm<ptr> = g.global [@llvm.abs.v8i32]
+//     %2:llvm<i32>, %3:state = g.load [align=4] %a, %0
+//     %4:llvm<i64> = g.constant [constant="i64 4"]
+//     %5:llvm<ptr> = g.ptr_add %a, %4
+//     %6:llvm<i32>, %7:state = g.load [align=4] %5, %0
+//     %8:llvm<i64> = g.constant [constant="i64 8"]
+//     %9:llvm<ptr> = g.ptr_add %a, %8
+//     %10:llvm<i32>, %11:state = g.load [align=4] %9, %0
+//     %12:llvm<i64> = g.constant [constant="i64 12"]
+//     %13:llvm<ptr> = g.ptr_add %a, %12
+//     %14:llvm<i32>, %15:state = g.load [align=4] %13, %0
+//     %16:llvm<i64> = g.constant [constant="i64 16"]
+//     %17:llvm<ptr> = g.ptr_add %a, %16
+//     %18:llvm<i32>, %19:state = g.load [align=4] %17, %0
+//     %20:llvm<i64> = g.constant [constant="i64 20"]
+//     %21:llvm<ptr> = g.ptr_add %a, %20
+//     %22:llvm<i32>, %23:state = g.load [align=4] %21, %0
+//     %24:llvm<i64> = g.constant [constant="i64 24"]
+//     %25:llvm<ptr> = g.ptr_add %a, %24
+//     %26:llvm<i32>, %27:state = g.load [align=4] %25, %0
+//     %28:llvm<i64> = g.constant [constant="i64 28"]
+//     %29:llvm<ptr> = g.ptr_add %a, %28
+//     %30:llvm<i32>, %31:state = g.load [align=4] %29, %0
+//     %32:llvm<ptr> = g.global [@llvm.abs.i32]
+//     %33:llvm<i32>, %34:state = g.call [function_type=llvm<"i32 (i32, i1)">] %32, %2, %1, %78
+//     %35:llvm<ptr> = g.global [@llvm.abs.i32]
+//     %36:llvm<i32>, %37:state = g.call [function_type=llvm<"i32 (i32, i1)">] %35, %6, %1, %34
+//     %38:llvm<ptr> = g.global [@llvm.abs.i32]
+//     %39:llvm<i32>, %40:state = g.call [function_type=llvm<"i32 (i32, i1)">] %38, %10, %1, %37
+//     %41:llvm<ptr> = g.global [@llvm.abs.i32]
+//     %42:llvm<i32>, %43:state = g.call [function_type=llvm<"i32 (i32, i1)">] %41, %14, %1, %40
+//     %44:llvm<ptr> = g.global [@llvm.abs.i32]
+//     %45:llvm<i32>, %46:state = g.call [function_type=llvm<"i32 (i32, i1)">] %44, %18, %1, %43
+//     %47:llvm<ptr> = g.global [@llvm.abs.i32]
+//     %48:llvm<i32>, %49:state = g.call [function_type=llvm<"i32 (i32, i1)">] %47, %22, %1, %46
+//     %50:llvm<ptr> = g.global [@llvm.abs.i32]
+//     %51:llvm<i32>, %52:state = g.call [function_type=llvm<"i32 (i32, i1)">] %50, %26, %1, %49
+//     %53:llvm<ptr> = g.global [@llvm.abs.i32]
+//     %54:llvm<i32>, %55:state = g.call [function_type=llvm<"i32 (i32, i1)">] %53, %30, %1, %52
+//     %56:state = g.store [align=4] %33, %out, %55
+//     %57:llvm<i64> = g.constant [constant="i64 4"]
+//     %58:llvm<ptr> = g.ptr_add %out, %57
+//     %59:state = g.store [align=4] %36, %58, %56
+//     %60:llvm<i64> = g.constant [constant="i64 8"]
+//     %61:llvm<ptr> = g.ptr_add %out, %60
+//     %62:state = g.store [align=4] %39, %61, %59
+//     %63:llvm<i64> = g.constant [constant="i64 12"]
+//     %64:llvm<ptr> = g.ptr_add %out, %63
+//     %65:state = g.store [align=4] %42, %64, %62
+//     %66:llvm<i64> = g.constant [constant="i64 16"]
+//     %67:llvm<ptr> = g.ptr_add %out, %66
+//     %68:state = g.store [align=4] %45, %67, %65
+//     %69:llvm<i64> = g.constant [constant="i64 20"]
+//     %70:llvm<ptr> = g.ptr_add %out, %69
+//     %71:state = g.store [align=4] %48, %70, %68
+//     %72:llvm<i64> = g.constant [constant="i64 24"]
+//     %73:llvm<ptr> = g.ptr_add %out, %72
+//     %74:state = g.store [align=4] %51, %73, %71
+//     %75:llvm<i64> = g.constant [constant="i64 28"]
+//     %76:llvm<ptr> = g.ptr_add %out, %75
+//     %77:state = g.store [align=4] %54, %76, %74
+//     %78:state = g.state_join %3:state, %7:state, %11:state, %15:state, %19:state, %23:state, %27:state, %31:state
+//     g.return
+//     > ^exit %77
+//   ^exit(%79:state):
+// }
+// ```
+// Guard sqrt_v4f64: llvm.sqrt.v4f64; preserve matching lanes and value flow.
+func @sqrt_v4f64 {
+  context {
+    source: "declare void @sqrt_v4f64(ptr, ptr)",
+    declarations: "declare <4 x double> @llvm.sqrt.v4f64(<4 x double>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %llvm.sqrt.v4f64:llvm<ptr> = g.global [@llvm.sqrt.v4f64]
+    %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
+    %r:llvm<<4 x double>>, %2:state = g.call [function_type=llvm<"<4 x double> (<4 x double>)">] %llvm.sqrt.v4f64, %x, %1
+    %3:state = g.store [align=8] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @sqrt_v4f64 {
+//   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+//     %llvm.sqrt.v4f64:llvm<ptr> = g.global [@llvm.sqrt.v4f64]
+//     %1:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<<2 x double>>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<ptr> = g.global [@llvm.sqrt.v2f64]
+//     %8:llvm<<2 x double>>, %9:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %7, %1, %17
+//     %10:llvm<ptr> = g.global [@llvm.sqrt.v2f64]
+//     %11:llvm<<2 x double>>, %12:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %10, %5, %9
+//     %13:state = g.store [align=8] %8, %out, %12
+//     %14:llvm<i64> = g.constant [constant="i64 16"]
+//     %15:llvm<ptr> = g.ptr_add %out, %14
+//     %16:state = g.store [align=8] %11, %15, %13
+//     %17:state = g.state_join %2:state, %6:state
+//     g.return
+//     > ^exit %16
+//   ^exit(%18:state):
+// }
+// ```
+// Min/max reductions step through the scalar intrinsic.
+// Guard reduce_smax_v8i32: llvm.vector.reduce.smax.v8i32; preserve matching
+// lanes and value flow.
+func @reduce_smax_v8i32 {
+  context {
+    source: "declare i32 @reduce_smax_v8i32(ptr)",
+    declarations: "declare i32 @llvm.vector.reduce.smax.v8i32(<8 x i32>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>):
+    %llvm.vector.reduce.smax.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.smax.v8i32]
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=4] %a, %0
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.smax.v8i32, %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @reduce_smax_v8i32 {
+//   ^entry(%0:state, %a:llvm<ptr>):
+//     %llvm.vector.reduce.smax.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.smax.v8i32]
+//     %1:llvm<i32>, %2:state = g.load [align=4] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 4"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<i32>, %6:state = g.load [align=4] %4, %0
+//     %7:llvm<i64> = g.constant [constant="i64 8"]
+//     %8:llvm<ptr> = g.ptr_add %a, %7
+//     %9:llvm<i32>, %10:state = g.load [align=4] %8, %0
+//     %11:llvm<i64> = g.constant [constant="i64 12"]
+//     %12:llvm<ptr> = g.ptr_add %a, %11
+//     %13:llvm<i32>, %14:state = g.load [align=4] %12, %0
+//     %15:llvm<i64> = g.constant [constant="i64 16"]
+//     %16:llvm<ptr> = g.ptr_add %a, %15
+//     %17:llvm<i32>, %18:state = g.load [align=4] %16, %0
+//     %19:llvm<i64> = g.constant [constant="i64 20"]
+//     %20:llvm<ptr> = g.ptr_add %a, %19
+//     %21:llvm<i32>, %22:state = g.load [align=4] %20, %0
+//     %23:llvm<i64> = g.constant [constant="i64 24"]
+//     %24:llvm<ptr> = g.ptr_add %a, %23
+//     %25:llvm<i32>, %26:state = g.load [align=4] %24, %0
+//     %27:llvm<i64> = g.constant [constant="i64 28"]
+//     %28:llvm<ptr> = g.ptr_add %a, %27
+//     %29:llvm<i32>, %30:state = g.load [align=4] %28, %0
+//     %31:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %32:llvm<i32>, %33:state = g.call [function_type=llvm<"i32 (i32, i32)">] %31, %1, %5, %52
+//     %34:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %35:llvm<i32>, %36:state = g.call [function_type=llvm<"i32 (i32, i32)">] %34, %32, %9, %33
+//     %37:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %38:llvm<i32>, %39:state = g.call [function_type=llvm<"i32 (i32, i32)">] %37, %35, %13, %36
+//     %40:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %41:llvm<i32>, %42:state = g.call [function_type=llvm<"i32 (i32, i32)">] %40, %38, %17, %39
+//     %43:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %44:llvm<i32>, %45:state = g.call [function_type=llvm<"i32 (i32, i32)">] %43, %41, %21, %42
+//     %46:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %47:llvm<i32>, %48:state = g.call [function_type=llvm<"i32 (i32, i32)">] %46, %44, %25, %45
+//     %49:llvm<ptr> = g.global [@llvm.smax.i32]
+//     %50:llvm<i32>, %51:state = g.call [function_type=llvm<"i32 (i32, i32)">] %49, %47, %29, %48
+//     %52:state = g.state_join %2:state, %6:state, %10:state, %14:state, %18:state, %22:state, %26:state, %30:state
+//     g.return
+//     > ^exit %51, %50
+//   ^exit(%53:state, %54:llvm<i32>):
+// }
+// ```
+// Guard reduce_umin_v4i64: llvm.vector.reduce.umin.v4i64; preserve matching
+// lanes and value flow.
+func @reduce_umin_v4i64 {
+  context {
+    source: "declare i64 @reduce_umin_v4i64(ptr)",
+    declarations: "declare i64 @llvm.vector.reduce.umin.v4i64(<4 x i64>)",
+  }
+  ^entry(%0:state, %a:llvm<ptr>):
+    %llvm.vector.reduce.umin.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.umin.v4i64]
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=8] %a, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.umin.v4i64, %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// func @reduce_umin_v4i64 {
+//   ^entry(%0:state, %a:llvm<ptr>):
+//     %llvm.vector.reduce.umin.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.umin.v4i64]
+//     %1:llvm<i64>, %2:state = g.load [align=8] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 8"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<i64>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<i64> = g.constant [constant="i64 16"]
+//     %8:llvm<ptr> = g.ptr_add %a, %7
+//     %9:llvm<i64>, %10:state = g.load [align=8] %8, %0
+//     %11:llvm<i64> = g.constant [constant="i64 24"]
+//     %12:llvm<ptr> = g.ptr_add %a, %11
+//     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
+//     %15:llvm<ptr> = g.global [@llvm.umin.i64]
+//     %16:llvm<i64>, %17:state = g.call [function_type=llvm<"i64 (i64, i64)">] %15, %1, %5, %24
+//     %18:llvm<ptr> = g.global [@llvm.umin.i64]
+//     %19:llvm<i64>, %20:state = g.call [function_type=llvm<"i64 (i64, i64)">] %18, %16, %9, %17
+//     %21:llvm<ptr> = g.global [@llvm.umin.i64]
+//     %22:llvm<i64>, %23:state = g.call [function_type=llvm<"i64 (i64, i64)">] %21, %19, %13, %20
+//     %24:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     g.return
+//     > ^exit %23, %22
+//   ^exit(%25:state, %26:llvm<i64>):
+// }
+// ```

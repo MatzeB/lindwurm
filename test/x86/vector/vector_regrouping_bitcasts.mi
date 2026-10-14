@@ -1,0 +1,493 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Regrouping retains little-endian byte/word offsets. Shifts by 8..56 assemble
+// each qword without sign extension. MOVD/MOVQ transfer FP encodings without
+// numeric conversion, preserving sign bits and NaN payloads.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Wider lanes to narrower ones: shifted down and truncated.
+// Guard split_v2i64: udiv <2 x i64> %x, <i64 1, i64 1>; preserve matching
+// lanes and value flow.
+func @split_v2i64 {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i64, %2:state = g.load [align=8] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %61
+    %4:i64, %5:state = g.load [align=8] %3, %0
+    %6:i64, %7:state = g.udiv %1, %46, %78
+    %8:i64, %9:state = g.udiv %4, %46, %7
+    %10:i32<i8> = g.trunc %6
+    %11:i64 = g.lshr %6, %61
+    %12:i32<i8> = g.trunc %11
+    %13:i64 = g.lshr %6, %28
+    %14:i32<i8> = g.trunc %13
+    %15:i64 = g.lshr %6, %31
+    %16:i32<i8> = g.trunc %15
+    %17:i64 = g.lshr %6, %34
+    %18:i32<i8> = g.trunc %17
+    %19:i64 = g.lshr %6, %37
+    %20:i32<i8> = g.trunc %19
+    %21:i64 = g.lshr %6, %40
+    %22:i32<i8> = g.trunc %21
+    %23:i64 = g.lshr %6, %43
+    %24:i32<i8> = g.trunc %23
+    %25:i32<i8> = g.trunc %8
+    %26:i64 = g.lshr %8, %61
+    %27:i32<i8> = g.trunc %26
+    %28:i64 = g.iconst [16]
+    %29:i64 = g.lshr %8, %28
+    %30:i32<i8> = g.trunc %29
+    %31:i64 = g.iconst [24]
+    %32:i64 = g.lshr %8, %31
+    %33:i32<i8> = g.trunc %32
+    %34:i64 = g.iconst [32]
+    %35:i64 = g.lshr %8, %34
+    %36:i32<i8> = g.trunc %35
+    %37:i64 = g.iconst [40]
+    %38:i64 = g.lshr %8, %37
+    %39:i32<i8> = g.trunc %38
+    %40:i64 = g.iconst [48]
+    %41:i64 = g.lshr %8, %40
+    %42:i32<i8> = g.trunc %41
+    %43:i64 = g.iconst [56]
+    %44:i64 = g.lshr %8, %43
+    %45:i32<i8> = g.trunc %44
+    %46:i64 = g.iconst [1]
+    %47:i64<ptr> = g.ptr_add %out, %46
+    %48:i64 = g.iconst [2]
+    %49:i64<ptr> = g.ptr_add %out, %48
+    %50:i64 = g.iconst [3]
+    %51:i64<ptr> = g.ptr_add %out, %50
+    %52:i64 = g.iconst [4]
+    %53:i64<ptr> = g.ptr_add %out, %52
+    %54:i64 = g.iconst [5]
+    %55:i64<ptr> = g.ptr_add %out, %54
+    %56:i64 = g.iconst [6]
+    %57:i64<ptr> = g.ptr_add %out, %56
+    %58:i64 = g.iconst [7]
+    %59:i64<ptr> = g.ptr_add %out, %58
+    %60:state = g.store [align=1] %6, %out, %9
+    %61:i64 = g.iconst [8]
+    %62:i64<ptr> = g.ptr_add %out, %61
+    %63:i64 = g.iconst [9]
+    %64:i64<ptr> = g.ptr_add %out, %63
+    %65:i64 = g.iconst [10]
+    %66:i64<ptr> = g.ptr_add %out, %65
+    %67:i64 = g.iconst [11]
+    %68:i64<ptr> = g.ptr_add %out, %67
+    %69:i64 = g.iconst [12]
+    %70:i64<ptr> = g.ptr_add %out, %69
+    %71:i64 = g.iconst [13]
+    %72:i64<ptr> = g.ptr_add %out, %71
+    %73:i64 = g.iconst [14]
+    %74:i64<ptr> = g.ptr_add %out, %73
+    %75:i64 = g.iconst [15]
+    %76:i64<ptr> = g.ptr_add %out, %75
+    %77:state = g.store [align=1] %8, %62, %60
+    %78:state = g.state_join %2:state, %5:state
+    g.return
+    > ^exit %77
+  ^exit(%79:state):
+}
+// ```output
+// func @split_v2i64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV64mr [8(#2)] %13:state, %12:x.gr64, %2:x.gr64
+//     %11:state, %12:x.gr64 = x.MOV64rm [8(#1)] %0:state, %1:x.gr64
+//     %13:state = x.MOV64mr [(#2)] %16:state, %15:x.gr64, %2:x.gr64
+//     %14:state, %15:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+//     %16:state = g.state_join %14:state, %11:state
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+// Narrower lanes to wider ones: extended, shifted up and or-ed.
+// Guard join_v16i8: udiv <16 x i8> %x, splat (i8 1); preserve matching lanes
+// and value flow.
+func @join_v16i8 {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32<i8> = g.iconst [1]
+    %2:i32<i8>, %3:state = g.load [align=1] %a, %0
+    %4:i64 = g.iconst [1]
+    %5:i64<ptr> = g.ptr_add %a, %4
+    %6:i32<i8>, %7:state = g.load [align=1] %5, %0
+    %8:i64 = g.iconst [2]
+    %9:i64<ptr> = g.ptr_add %a, %8
+    %10:i32<i8>, %11:state = g.load [align=1] %9, %0
+    %12:i64 = g.iconst [3]
+    %13:i64<ptr> = g.ptr_add %a, %12
+    %14:i32<i8>, %15:state = g.load [align=1] %13, %0
+    %16:i64 = g.iconst [4]
+    %17:i64<ptr> = g.ptr_add %a, %16
+    %18:i32<i8>, %19:state = g.load [align=1] %17, %0
+    %20:i64 = g.iconst [5]
+    %21:i64<ptr> = g.ptr_add %a, %20
+    %22:i32<i8>, %23:state = g.load [align=1] %21, %0
+    %24:i64 = g.iconst [6]
+    %25:i64<ptr> = g.ptr_add %a, %24
+    %26:i32<i8>, %27:state = g.load [align=1] %25, %0
+    %28:i64 = g.iconst [7]
+    %29:i64<ptr> = g.ptr_add %a, %28
+    %30:i32<i8>, %31:state = g.load [align=1] %29, %0
+    %32:i64<ptr> = g.ptr_add %a, %149
+    %33:i32<i8>, %34:state = g.load [align=1] %32, %0
+    %35:i64 = g.iconst [9]
+    %36:i64<ptr> = g.ptr_add %a, %35
+    %37:i32<i8>, %38:state = g.load [align=1] %36, %0
+    %39:i64 = g.iconst [10]
+    %40:i64<ptr> = g.ptr_add %a, %39
+    %41:i32<i8>, %42:state = g.load [align=1] %40, %0
+    %43:i64 = g.iconst [11]
+    %44:i64<ptr> = g.ptr_add %a, %43
+    %45:i32<i8>, %46:state = g.load [align=1] %44, %0
+    %47:i64 = g.iconst [12]
+    %48:i64<ptr> = g.ptr_add %a, %47
+    %49:i32<i8>, %50:state = g.load [align=1] %48, %0
+    %51:i64 = g.iconst [13]
+    %52:i64<ptr> = g.ptr_add %a, %51
+    %53:i32<i8>, %54:state = g.load [align=1] %52, %0
+    %55:i64 = g.iconst [14]
+    %56:i64<ptr> = g.ptr_add %a, %55
+    %57:i32<i8>, %58:state = g.load [align=1] %56, %0
+    %59:i64 = g.iconst [15]
+    %60:i64<ptr> = g.ptr_add %a, %59
+    %61:i32<i8>, %62:state = g.load [align=1] %60, %0
+    %63:i32<i8>, %64:state = g.udiv %2, %1, %152
+    %65:i32<i8>, %66:state = g.udiv %6, %1, %64
+    %67:i32<i8>, %68:state = g.udiv %10, %1, %66
+    %69:i32<i8>, %70:state = g.udiv %14, %1, %68
+    %71:i32<i8>, %72:state = g.udiv %18, %1, %70
+    %73:i32<i8>, %74:state = g.udiv %22, %1, %72
+    %75:i32<i8>, %76:state = g.udiv %26, %1, %74
+    %77:i32<i8>, %78:state = g.udiv %30, %1, %76
+    %79:i32<i8>, %80:state = g.udiv %33, %1, %78
+    %81:i32<i8>, %82:state = g.udiv %37, %1, %80
+    %83:i32<i8>, %84:state = g.udiv %41, %1, %82
+    %85:i32<i8>, %86:state = g.udiv %45, %1, %84
+    %87:i32<i8>, %88:state = g.udiv %49, %1, %86
+    %89:i32<i8>, %90:state = g.udiv %53, %1, %88
+    %91:i32<i8>, %92:state = g.udiv %57, %1, %90
+    %93:i32<i8>, %94:state = g.udiv %61, %1, %92
+    %95:i64 = g.zext %63
+    %96:i64 = g.or %118, %95
+    %97:i64 = g.zext %65
+    %98:i64 = g.shl %97, %149
+    %99:i64 = g.or %96, %98
+    %100:i64 = g.zext %67
+    %101:i64 = g.shl %100, %125
+    %102:i64 = g.or %99, %101
+    %103:i64 = g.zext %69
+    %104:i64 = g.shl %103, %129
+    %105:i64 = g.or %102, %104
+    %106:i64 = g.zext %71
+    %107:i64 = g.shl %106, %133
+    %108:i64 = g.or %105, %107
+    %109:i64 = g.zext %73
+    %110:i64 = g.shl %109, %137
+    %111:i64 = g.or %108, %110
+    %112:i64 = g.zext %75
+    %113:i64 = g.shl %112, %141
+    %114:i64 = g.or %111, %113
+    %115:i64 = g.zext %77
+    %116:i64 = g.shl %115, %145
+    %117:i64 = g.or %114, %116
+    %118:i64 = g.iconst [0]
+    %119:i64 = g.zext %79
+    %120:i64 = g.or %118, %119
+    %121:i64 = g.zext %81
+    %122:i64 = g.shl %121, %149
+    %123:i64 = g.or %120, %122
+    %124:i64 = g.zext %83
+    %125:i64 = g.iconst [16]
+    %126:i64 = g.shl %124, %125
+    %127:i64 = g.or %123, %126
+    %128:i64 = g.zext %85
+    %129:i64 = g.iconst [24]
+    %130:i64 = g.shl %128, %129
+    %131:i64 = g.or %127, %130
+    %132:i64 = g.zext %87
+    %133:i64 = g.iconst [32]
+    %134:i64 = g.shl %132, %133
+    %135:i64 = g.or %131, %134
+    %136:i64 = g.zext %89
+    %137:i64 = g.iconst [40]
+    %138:i64 = g.shl %136, %137
+    %139:i64 = g.or %135, %138
+    %140:i64 = g.zext %91
+    %141:i64 = g.iconst [48]
+    %142:i64 = g.shl %140, %141
+    %143:i64 = g.or %139, %142
+    %144:i64 = g.zext %93
+    %145:i64 = g.iconst [56]
+    %146:i64 = g.shl %144, %145
+    %147:i64 = g.or %143, %146
+    %148:state = g.store [align=8] %117, %out, %94
+    %149:i64 = g.iconst [8]
+    %150:i64<ptr> = g.ptr_add %out, %149
+    %151:state = g.store [align=8] %147, %150, %148
+    %152:state = g.state_join %3:state, %7:state, %11:state, %15:state, %19:state, %23:state, %27:state, %31:state, %34:state, %38:state, %42:state, %46:state, %50:state, %54:state, %58:state, %62:state
+    g.return
+    > ^exit %151
+  ^exit(%153:state):
+}
+// ```output
+// func @join_v16i8 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV64mr [8(#2)] %66:state, %11:x.gr64, %2:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.OR64rr %13:x.gr64, %15:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.OR64rr %17:x.gr64, %19:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.SHL64ri [56] %21:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.OR64rr %22:x.gr64, %24:x.gr64
+//     %19:x.gr64, %20:x.eflags = x.SHL64ri [48] %26:x.gr64
+//     %21:x.gr64<sub_32bit> = x.MOVZX32rr8 %28:x.gr64<sub_8bit>
+//     %22:x.gr64, %23:x.eflags = x.OR64rr %29:x.gr64, %31:x.gr64
+//     %24:x.gr64, %25:x.eflags = x.SHL64ri [40] %33:x.gr64
+//     %26:x.gr64<sub_32bit> = x.MOVZX32rr8 %35:x.gr64<sub_8bit>
+//     %27:state, %28:x.gr64<sub_32bit> = x.MOVZX32rm8 [15(#1)] %0:state, %1:x.gr64
+//     %29:x.gr64, %30:x.eflags = x.OR64rr %36:x.gr64, %38:x.gr64
+//     %31:x.gr64, %32:x.eflags = x.SHL64ri [32] %40:x.gr64
+//     %33:x.gr64<sub_32bit> = x.MOVZX32rr8 %42:x.gr64<sub_8bit>
+//     %34:state, %35:x.gr64<sub_32bit> = x.MOVZX32rm8 [14(#1)] %0:state, %1:x.gr64
+//     %36:x.gr64, %37:x.eflags = x.OR64rr %43:x.gr64, %45:x.gr64
+//     %38:x.gr64, %39:x.eflags = x.SHL64ri [24] %47:x.gr64
+//     %40:x.gr64<sub_32bit> = x.MOVZX32rr8 %49:x.gr64<sub_8bit>
+//     %41:state, %42:x.gr64<sub_32bit> = x.MOVZX32rm8 [13(#1)] %0:state, %1:x.gr64
+//     %43:x.gr64, %44:x.eflags = x.OR64rr %50:x.gr64, %52:x.gr64
+//     %45:x.gr64, %46:x.eflags = x.SHL64ri [16] %54:x.gr64
+//     %47:x.gr64<sub_32bit> = x.MOVZX32rr8 %56:x.gr64<sub_8bit>
+//     %48:state, %49:x.gr64<sub_32bit> = x.MOVZX32rm8 [12(#1)] %0:state, %1:x.gr64
+//     %50:x.gr64, %51:x.eflags = x.OR64rr %57:x.gr64, %58:x.gr64
+//     %52:x.gr64, %53:x.eflags = x.SHL64ri [8] %59:x.gr64
+//     %54:x.gr64<sub_32bit> = x.MOVZX32rr8 %61:x.gr64<sub_8bit>
+//     %55:state, %56:x.gr64<sub_32bit> = x.MOVZX32rm8 [11(#1)] %0:state, %1:x.gr64
+//     %57:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %58:x.gr64<sub_32bit> = x.MOVZX32rr8 %63:x.gr64<sub_8bit>
+//     %59:x.gr64<sub_32bit> = x.MOVZX32rr8 %65:x.gr64<sub_8bit>
+//     %60:state, %61:x.gr64<sub_32bit> = x.MOVZX32rm8 [10(#1)] %0:state, %1:x.gr64
+//     %62:state, %63:x.gr64<sub_32bit> = x.MOVZX32rm8 [8(#1)] %0:state, %1:x.gr64
+//     %64:state, %65:x.gr64<sub_32bit> = x.MOVZX32rm8 [9(#1)] %0:state, %1:x.gr64
+//     %66:state = x.MOV64mr [(#2)] %115:state, %67:x.gr64, %2:x.gr64
+//     %67:x.gr64, %68:x.eflags = x.OR64rr %69:x.gr64, %71:x.gr64
+//     %69:x.gr64, %70:x.eflags = x.OR64rr %73:x.gr64, %75:x.gr64
+//     %71:x.gr64, %72:x.eflags = x.SHL64ri [56] %77:x.gr64
+//     %73:x.gr64, %74:x.eflags = x.OR64rr %78:x.gr64, %80:x.gr64
+//     %75:x.gr64, %76:x.eflags = x.SHL64ri [48] %82:x.gr64
+//     %77:x.gr64<sub_32bit> = x.MOVZX32rr8 %84:x.gr64<sub_8bit>
+//     %78:x.gr64, %79:x.eflags = x.OR64rr %85:x.gr64, %87:x.gr64
+//     %80:x.gr64, %81:x.eflags = x.SHL64ri [40] %89:x.gr64
+//     %82:x.gr64<sub_32bit> = x.MOVZX32rr8 %91:x.gr64<sub_8bit>
+//     %83:state, %84:x.gr64<sub_32bit> = x.MOVZX32rm8 [7(#1)] %0:state, %1:x.gr64
+//     %85:x.gr64, %86:x.eflags = x.OR64rr %92:x.gr64, %94:x.gr64
+//     %87:x.gr64, %88:x.eflags = x.SHL64ri [32] %96:x.gr64
+//     %89:x.gr64<sub_32bit> = x.MOVZX32rr8 %98:x.gr64<sub_8bit>
+//     %90:state, %91:x.gr64<sub_32bit> = x.MOVZX32rm8 [6(#1)] %0:state, %1:x.gr64
+//     %92:x.gr64, %93:x.eflags = x.OR64rr %99:x.gr64, %101:x.gr64
+//     %94:x.gr64, %95:x.eflags = x.SHL64ri [24] %103:x.gr64
+//     %96:x.gr64<sub_32bit> = x.MOVZX32rr8 %105:x.gr64<sub_8bit>
+//     %97:state, %98:x.gr64<sub_32bit> = x.MOVZX32rm8 [5(#1)] %0:state, %1:x.gr64
+//     %99:x.gr64, %100:x.eflags = x.OR64rr %106:x.gr64, %108:x.gr64
+//     %101:x.gr64, %102:x.eflags = x.SHL64ri [16] %110:x.gr64
+//     %103:x.gr64<sub_32bit> = x.MOVZX32rr8 %112:x.gr64<sub_8bit>
+//     %104:state, %105:x.gr64<sub_32bit> = x.MOVZX32rm8 [4(#1)] %0:state, %1:x.gr64
+//     %106:x.gr64, %107:x.eflags = x.OR64rr %57:x.gr64, %114:x.gr64
+//     %108:x.gr64, %109:x.eflags = x.SHL64ri [8] %116:x.gr64
+//     %110:x.gr64<sub_32bit> = x.MOVZX32rr8 %118:x.gr64<sub_8bit>
+//     %111:state, %112:x.gr64<sub_32bit> = x.MOVZX32rm8 [3(#1)] %0:state, %1:x.gr64
+//     %113:state, %114:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     %115:state = g.state_join %113:state, %119:state, %117:state, %111:state, %104:state, %97:state, %90:state, %83:state, %62:state, %64:state, %60:state, %55:state, %48:state, %41:state, %34:state, %27:state
+//     %116:x.gr64<sub_32bit> = x.MOVZX32rr8 %120:x.gr64<sub_8bit>
+//     %117:state, %118:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %0:state, %1:x.gr64
+//     %119:state, %120:x.gr64<sub_32bit> = x.MOVZX32rm8 [1(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%121:state, %122:x.rsp, %123:x.rbx, %124:x.rbp, %125:x.r12, %126:x.r13, %127:x.r14, %128:x.r15):
+// }
+// ```
+// A scalar source is one lane.
+// Guard split_i64: bitcast i64 %x to <4 x i16>; preserve matching lanes and
+// value flow.
+func @split_i64 {
+  ^entry(%0:state, %x:i64[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32<i16> = g.iconst [1]
+    %2:i32<i16> = g.iconst [3]
+    %3:i32<i16> = g.trunc %x
+    %4:i64 = g.iconst [16]
+    %5:i64 = g.lshr %x, %4
+    %6:i32<i16> = g.trunc %5
+    %7:i64 = g.iconst [32]
+    %8:i64 = g.lshr %x, %7
+    %9:i32<i16> = g.trunc %8
+    %10:i64 = g.iconst [48]
+    %11:i64 = g.lshr %x, %10
+    %12:i32<i16> = g.trunc %11
+    %13:i32<i16>, %14:state = g.udiv %3, %1, %0
+    %15:i32<i16>, %16:state = g.udiv %6, %1, %14
+    %17:i32<i16>, %18:state = g.udiv %9, %1, %16
+    %19:i32<i16>, %20:state = g.udiv %12, %2, %18
+    %21:state = g.store [align=2] %13, %out, %20
+    %22:i64 = g.iconst [2]
+    %23:i64<ptr> = g.ptr_add %out, %22
+    %24:state = g.store [align=2] %15, %23, %21
+    %25:i64 = g.iconst [4]
+    %26:i64<ptr> = g.ptr_add %out, %25
+    %27:state = g.store [align=2] %17, %26, %24
+    %28:i64 = g.iconst [6]
+    %29:i64<ptr> = g.ptr_add %out, %28
+    %30:state = g.store [align=2] %19, %29, %27
+    g.return
+    > ^exit %30
+  ^exit(%31:state):
+}
+// ```output
+// func @split_i64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV16mr [6(#2)] %18:state, %14:x.gr64<sub_16bit>, %2:x.gr64
+//     %11:x.gr64<sub_32bit> = x.MOVZX32rr16 %16:x.gr64<sub_16bit>
+//     %12:x.gr64, %13:x.eflags = x.IMUL64rri32 [43691] %11:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.SHR64ri [17] %12:x.gr64
+//     %16:x.gr64, %17:x.eflags = x.SHR64ri [48] %1:x.gr64
+//     %18:state = x.MOV16mr [4(#2)] %22:state, %19:x.gr64<sub_16bit>, %2:x.gr64
+//     %19:x.gr64<sub_32bit> = x.MOVZX32rr16 %20:x.gr64<sub_16bit>
+//     %20:x.gr64, %21:x.eflags = x.SHR64ri [32] %1:x.gr64
+//     %22:state = x.MOV16mr [2(#2)] %26:state, %23:x.gr64<sub_16bit>, %2:x.gr64
+//     %23:x.gr64<sub_32bit> = x.MOVZX32rr16 %24:x.gr64<sub_16bit>
+//     %24:x.gr64, %25:x.eflags = x.SHR64ri [16] %1:x.gr64
+//     %26:state = x.MOV16mr [(#2)] %0:state, %27:x.gr64<sub_16bit>, %2:x.gr64
+//     %27:x.gr64<sub_32bit> = x.MOVZX32rr16 %1:x.gr64<sub_16bit>
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%28:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+// }
+// ```
+// Floating-point lanes go through integers of their width.
+// Guard join_v4f32: bitcast <4 x float> %x to <2 x i64>; preserve matching
+// lanes and value flow.
+func @join_v4f32 {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i64 = g.iconst [1]
+    %2:llvm<float>, %3:state = g.load [align=4] %a, %0
+    %4:i64 = g.iconst [4]
+    %5:i64<ptr> = g.ptr_add %a, %4
+    %6:llvm<float>, %7:state = g.load [align=4] %5, %0
+    %8:i64<ptr> = g.ptr_add %a, %36
+    %9:llvm<float>, %10:state = g.load [align=4] %8, %0
+    %11:i64 = g.iconst [12]
+    %12:i64<ptr> = g.ptr_add %a, %11
+    %13:llvm<float>, %14:state = g.load [align=4] %12, %0
+    %15:i32 = g.bitcast %2
+    %16:i64 = g.zext %15
+    %17:i64 = g.or %22, %16
+    %18:i32 = g.bitcast %6
+    %19:i64 = g.zext %18
+    %20:i64 = g.shl %19, %28
+    %21:i64 = g.or %17, %20
+    %22:i64 = g.iconst [0]
+    %23:i32 = g.bitcast %9
+    %24:i64 = g.zext %23
+    %25:i64 = g.or %22, %24
+    %26:i32 = g.bitcast %13
+    %27:i64 = g.zext %26
+    %28:i64 = g.iconst [32]
+    %29:i64 = g.shl %27, %28
+    %30:i64 = g.or %25, %29
+    %31:i64, %32:state = g.udiv %21, %1, %39
+    %33:i64, %34:state = g.udiv %30, %1, %32
+    %35:state = g.store [align=8] %31, %out, %34
+    %36:i64 = g.iconst [8]
+    %37:i64<ptr> = g.ptr_add %out, %36
+    %38:state = g.store [align=8] %33, %37, %35
+    %39:state = g.state_join %3:state, %7:state, %10:state, %14:state
+    g.return
+    > ^exit %38
+  ^exit(%40:state):
+}
+// ```output
+// func @join_v4f32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV64mr [8(#2)] %24:state, %11:x.gr64, %2:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.OR64rr %13:x.gr64, %15:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.OR64rr %17:x.gr64, %18:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.SHL64ri [32] %19:x.gr64
+//     %17:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %18:x.gr64<sub_32bit> = x.MOVPDI2DIrr %21:x.vr128
+//     %19:x.gr64<sub_32bit> = x.MOVPDI2DIrr %23:x.vr128
+//     %20:state, %21:x.vr128 = x.MOVSSrm [8(#1)] %0:state, %1:x.gr64
+//     %22:state, %23:x.vr128 = x.MOVSSrm [12(#1)] %0:state, %1:x.gr64
+//     %24:state = x.MOV64mr [(#2)] %27:state, %25:x.gr64, %2:x.gr64
+//     %25:x.gr64, %26:x.eflags = x.OR64rr %28:x.gr64, %30:x.gr64
+//     %27:state = g.state_join %34:state, %36:state, %20:state, %22:state
+//     %28:x.gr64, %29:x.eflags = x.OR64rr %17:x.gr64, %32:x.gr64
+//     %30:x.gr64, %31:x.eflags = x.SHL64ri [32] %33:x.gr64
+//     %32:x.gr64<sub_32bit> = x.MOVPDI2DIrr %35:x.vr128
+//     %33:x.gr64<sub_32bit> = x.MOVPDI2DIrr %37:x.vr128
+//     %34:state, %35:x.vr128 = x.MOVSSrm [(#1)] %0:state, %1:x.gr64
+//     %36:state, %37:x.vr128 = x.MOVSSrm [4(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%38:state, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
+// }
+// ```
+// Guard split_v2f64: bitcast <2 x double> %x to <4 x i32>; preserve matching
+// lanes and value flow.
+func @split_v2f64 {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [1]
+    %2:i32 = g.iconst [3]
+    %3:llvm<double>, %4:state = g.load [align=8] %a, %0
+    %5:i64<ptr> = g.ptr_add %a, %31
+    %6:llvm<double>, %7:state = g.load [align=8] %5, %0
+    %8:i64 = g.bitcast %3
+    %9:i32 = g.trunc %8
+    %10:i64 = g.bitcast %3
+    %11:i64 = g.lshr %10, %16
+    %12:i32 = g.trunc %11
+    %13:i64 = g.bitcast %6
+    %14:i32 = g.trunc %13
+    %15:i64 = g.bitcast %6
+    %16:i64 = g.iconst [32]
+    %17:i64 = g.lshr %15, %16
+    %18:i32 = g.trunc %17
+    %19:i32, %20:state = g.udiv %9, %1, %37
+    %21:i32, %22:state = g.udiv %12, %1, %20
+    %23:i32, %24:state = g.udiv %14, %1, %22
+    %25:i32, %26:state = g.udiv %18, %2, %24
+    %27:state = g.store [align=4] %19, %out, %26
+    %28:i64 = g.iconst [4]
+    %29:i64<ptr> = g.ptr_add %out, %28
+    %30:state = g.store [align=4] %21, %29, %27
+    %31:i64 = g.iconst [8]
+    %32:i64<ptr> = g.ptr_add %out, %31
+    %33:state = g.store [align=4] %23, %32, %30
+    %34:i64 = g.iconst [12]
+    %35:i64<ptr> = g.ptr_add %out, %34
+    %36:state = g.store [align=4] %25, %35, %33
+    %37:state = g.state_join %4:state, %7:state
+    g.return
+    > ^exit %36
+  ^exit(%38:state):
+}
+// ```output
+// func @split_v2f64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV32mr [12(#2)] %21:state, %16:x.gr64<sub_32bit>, %2:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.SHR64ri [32] %18:x.gr64
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [2863311531]
+//     %14:x.gr64, %15:x.eflags = x.IMUL64rr %11:x.gr64, %13:x.gr64
+//     %16:x.gr64, %17:x.eflags = x.SHR64ri [33] %14:x.gr64
+//     %18:x.gr64 = x.MOVPQIto64rr %20:x.vr128
+//     %19:state, %20:x.vr128 = x.MOVSDrm [8(#1)] %0:state, %1:x.gr64
+//     %21:state = x.MOV32mr [8(#2)] %23:state, %22:x.gr64<sub_32bit>, %2:x.gr64
+//     %22:x.gr64 = x.MOVPQIto64rr %20:x.vr128
+//     %23:state = x.MOV32mr [4(#2)] %29:state, %24:x.gr64<sub_32bit>, %2:x.gr64
+//     %24:x.gr64, %25:x.eflags = x.SHR64ri [32] %26:x.gr64
+//     %26:x.gr64 = x.MOVPQIto64rr %28:x.vr128
+//     %27:state, %28:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %29:state = x.MOV32mr [(#2)] %31:state, %30:x.gr64<sub_32bit>, %2:x.gr64
+//     %30:x.gr64 = x.MOVPQIto64rr %28:x.vr128
+//     %31:state = g.state_join %27:state, %19:state
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%32:state, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+// }
+// ```

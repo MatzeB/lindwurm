@@ -1,0 +1,67 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// two_groups retains two packed CMPPD comparisons, swapping operands for
+// greater-than. MOVMSK and masks 3/1 retain the bitcast and extracted lane.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Two masks in one connected vector graph: one read by a bitcast to an
+// integer, which takes movmskpd, and one compare whose lane 0 alone is read.
+// A mask left <2 x i1> would take the graph, movmskpd included, to the
+// scalar fallback, so the second compare becomes a packed one too.
+// Guard two_groups: fcmp olt <2 x double> %a, %b; preserve matching lanes and
+// value flow.
+func @two_groups {
+  context {
+    declarations: "declare i32 @llvm.x86.sse2.movmsk.pd(<2 x double>)",
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+    %a:llvm<<2 x double>>, %1:state = g.load [align=16] %p, %0
+    %b:llvm<<2 x double>>, %2:state = g.load [align=16] %q, %0
+    %3:llvm<<2 x i64>> = g.sext %c
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %a, %b
+    %4:llvm<<2 x i64>> = g.poison
+    %5:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+    %6:llvm<<2 x i64>> = g.shuffle_vector %3, %4, %5
+    %7:llvm<<2 x double>> = g.bitcast %6
+    %8:i64<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+    %9:i32 = g.call [function_type=llvm<"i32 (<2 x double>)">] %8, %7
+    %10:i32<i8> = g.trunc %9
+    %11:i32<i2> = g.trunc %10
+    %12:llvm<<2 x i64>> = g.sext %d
+    %d:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
+    %13:llvm<<2 x i64>> = g.poison
+    %14:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+    %15:llvm<<2 x i64>> = g.shuffle_vector %12, %13, %14
+    %16:llvm<<2 x double>> = g.bitcast %15
+    %17:i64<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+    %18:i32 = g.call [function_type=llvm<"i32 (<2 x double>)">] %17, %16
+    %19:i32<i8> = g.trunc %18
+    %20:i32<i1> = g.trunc %19
+    %z:i32 = g.zext %20
+    %w:i32 = g.zext %11
+    %r:i32 = g.add %z, %w
+    %21:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %21, %r
+  ^exit(%22:state, %23:i32[x.rax]):
+}
+// ```output
+// func @two_groups {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.state_join %23:state, %21:state
+//     %11:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %14:x.gr64, %17:x.gr64
+//     %12:x.gr64<sub_32bit> = x.MOVMSKPDrr %19:x.vr128
+//     %13:state = g.arbitrary [state]
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.AND32ri [1] %12:x.gr64<sub_32bit>
+//     %16:x.gr64<sub_32bit> = x.MOVMSKPDrr %20:x.vr128
+//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.AND32ri [3] %16:x.gr64<sub_32bit>
+//     %19:x.vr128 = x.CMPPDrri [1] %22:x.vr128, %24:x.vr128
+//     %20:x.vr128 = x.CMPPDrri [1] %24:x.vr128, %22:x.vr128
+//     %21:state, %22:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %23:state, %24:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
+// }
+// ```

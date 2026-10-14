@@ -1,0 +1,1129 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Scalar min/max use signed/unsigned conditions at the original lane width;
+// reductions consume all pieces. Constant and scalar intrinsic operands map
+// to their matching lanes. Bit reversal/abs preserve lane bits; packed FMA
+// processes both pieces and stores each at its original offset.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Guard fmuladd_v4f64: llvm.fmuladd.v4f64; preserve matching lanes and value
+// flow.
+func @fmuladd_v4f64 {
+  context {
+    declarations: "declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)\ndeclare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %llvm.fmuladd.v4f64:i64<ptr> = g.global [@llvm.fmuladd.v4f64]
+    %1:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %23
+    %4:llvm<<2 x double>>, %5:state = g.load [align=8] %3, %0
+    %6:llvm<<2 x double>>, %7:state = g.load [align=8] %b, %0
+    %8:i64<ptr> = g.ptr_add %b, %23
+    %9:llvm<<2 x double>>, %10:state = g.load [align=8] %8, %0
+    %11:llvm<<2 x double>>, %12:state = g.load [align=8] %c, %0
+    %13:i64<ptr> = g.ptr_add %c, %23
+    %14:llvm<<2 x double>>, %15:state = g.load [align=8] %13, %0
+    %16:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %17:llvm<<2 x double>>, %18:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %16, %1, %6, %11, %26
+    %19:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %20:llvm<<2 x double>>, %21:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %19, %4, %9, %14, %18
+    %22:state = g.store [align=8] %17, %out, %21
+    %23:i64 = g.iconst [16]
+    %24:i64<ptr> = g.ptr_add %out, %23
+    %25:state = g.store [align=8] %20, %24, %22
+    %26:state = g.state_join %27:state, %28:state, %29:state
+    %27:state = g.state_join %2:state, %5:state
+    %28:state = g.state_join %7:state, %10:state
+    %29:state = g.state_join %12:state, %15:state
+    g.return
+    > ^exit %25
+  ^exit(%30:state):
+}
+// ```output
+// func @fmuladd_v4f64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.MOVUPSmr [16(#2)] %21:state, %14:x.vr128, %4:x.gr64
+//     %13:x.vr128 = x.MULPDrr %16:x.vr128, %18:x.vr128
+//     %14:x.vr128 = x.ADDPDrr %13:x.vr128, %20:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %2:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %3:x.gr64
+//     %21:state = x.MOVUPSmr [(#2)] %24:state, %23:x.vr128, %4:x.gr64
+//     %22:x.vr128 = x.MULPDrr %29:x.vr128, %31:x.vr128
+//     %23:x.vr128 = x.ADDPDrr %22:x.vr128, %33:x.vr128
+//     %24:state = g.state_join %25:state, %26:state, %27:state
+//     %25:state = g.state_join %28:state, %15:state
+//     %26:state = g.state_join %30:state, %17:state
+//     %27:state = g.state_join %32:state, %19:state
+//     %28:state, %29:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %32:state, %33:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+// Guard fmuladd_v8f32: llvm.fmuladd.v8f32; preserve matching lanes and value
+// flow.
+func @fmuladd_v8f32 {
+  context {
+    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)\ndeclare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
+    %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
+    %1:llvm<<4 x float>>, %2:state = g.load [align=4] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %23
+    %4:llvm<<4 x float>>, %5:state = g.load [align=4] %3, %0
+    %6:llvm<<4 x float>>, %7:state = g.load [align=4] %b, %0
+    %8:i64<ptr> = g.ptr_add %b, %23
+    %9:llvm<<4 x float>>, %10:state = g.load [align=4] %8, %0
+    %11:llvm<<4 x float>>, %12:state = g.load [align=4] %c, %0
+    %13:i64<ptr> = g.ptr_add %c, %23
+    %14:llvm<<4 x float>>, %15:state = g.load [align=4] %13, %0
+    %16:i64<ptr> = g.global [@llvm.fmuladd.v4f32]
+    %17:llvm<<4 x float>>, %18:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %16, %1, %6, %11, %26
+    %19:i64<ptr> = g.global [@llvm.fmuladd.v4f32]
+    %20:llvm<<4 x float>>, %21:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %19, %4, %9, %14, %18
+    %22:state = g.store [align=4] %17, %out, %21
+    %23:i64 = g.iconst [16]
+    %24:i64<ptr> = g.ptr_add %out, %23
+    %25:state = g.store [align=4] %20, %24, %22
+    %26:state = g.state_join %27:state, %28:state, %29:state
+    %27:state = g.state_join %2:state, %5:state
+    %28:state = g.state_join %7:state, %10:state
+    %29:state = g.state_join %12:state, %15:state
+    g.return
+    > ^exit %25
+  ^exit(%30:state):
+}
+// ```output
+// func @fmuladd_v8f32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.MOVUPSmr [16(#2)] %21:state, %14:x.vr128, %4:x.gr64
+//     %13:x.vr128 = x.MULPSrr %16:x.vr128, %18:x.vr128
+//     %14:x.vr128 = x.ADDPSrr %13:x.vr128, %20:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %2:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %3:x.gr64
+//     %21:state = x.MOVUPSmr [(#2)] %24:state, %23:x.vr128, %4:x.gr64
+//     %22:x.vr128 = x.MULPSrr %29:x.vr128, %31:x.vr128
+//     %23:x.vr128 = x.ADDPSrr %22:x.vr128, %33:x.vr128
+//     %24:state = g.state_join %25:state, %26:state, %27:state
+//     %25:state = g.state_join %28:state, %15:state
+//     %26:state = g.state_join %30:state, %17:state
+//     %27:state = g.state_join %32:state, %19:state
+//     %28:state, %29:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %32:state, %33:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+// A 128-bit fmuladd in a function another operation scalarizes.
+// Guard fmuladd_v2f64_scalarized: llvm.fmuladd.v2f64; preserve matching lanes
+// and value flow.
+func @fmuladd_v2f64_scalarized {
+  context {
+    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx], %n:i64<ptr>[x.r8], %d:i64<ptr>[x.r9]):
+    %1:i64 = g.iconst [3]
+    %2:i64 = g.iconst [7]
+    %llvm.fmuladd.v2f64:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %x:llvm<<2 x double>>, %3:state = g.load [align=8] %a, %0
+    %y:llvm<<2 x double>>, %4:state = g.load [align=8] %b, %0
+    %z:llvm<<2 x double>>, %5:state = g.load [align=8] %c, %0
+    %r:llvm<<2 x double>>, %6:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %x, %y, %z, %21
+    %7:state = g.store [align=8] %r, %out, %6
+    %8:i64, %9:state = g.load [align=8] %n, %7
+    %10:i64<ptr> = g.ptr_add %n, %18
+    %11:i64, %12:state = g.load [align=8] %10, %7
+    %13:i64, %14:state = g.udiv %8, %1, %22
+    %15:i64, %16:state = g.udiv %11, %2, %14
+    %17:state = g.store [align=8] %13, %d, %16
+    %18:i64 = g.iconst [8]
+    %19:i64<ptr> = g.ptr_add %d, %18
+    %20:state = g.store [align=8] %15, %19, %17
+    %21:state = g.state_join %3:state, %4:state, %5:state
+    %22:state = g.state_join %9:state, %12:state
+    g.return
+    > ^exit %20
+  ^exit(%23:state):
+}
+// ```output
+// func @fmuladd_v2f64_scalarized {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+//     %14:state = x.MOV64mr [8(#2)] %27:state, %25:x.gr64, %6:x.gr64
+//     %15:state, %16:x.gr64 = x.MOV64rm [8(#1)] %37:state, %5:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.ADD64ri32 [1] %16:x.gr64
+//     %19:x.gr64, %20:x.eflags = x.SBB64ri32 [0] %18:x.eflags, %17:x.gr64
+//     %21:x.rax, %22:x.rdx, %23:x.eflags = x.MUL64r %19:x.rax, %24:x.gr64
+//     %24:x.gr64 = x.MOV64ri [10540996613548315209]
+//     %25:x.gr64, %26:x.eflags = x.SHR64ri [2] %22:x.gr64
+//     %27:state = x.MOV64mr [(#2)] %36:state, %34:x.gr64, %6:x.gr64
+//     %28:state, %29:x.gr64 = x.MOV64rm [(#1)] %37:state, %5:x.gr64
+//     %30:x.rax, %31:x.rdx, %32:x.eflags = x.MUL64r %29:x.rax, %33:x.gr64
+//     %33:x.gr64 = x.MOV64ri [12297829382473034411]
+//     %34:x.gr64, %35:x.eflags = x.SHR64ri [1] %31:x.gr64
+//     %36:state = g.state_join %28:state, %15:state
+//     %37:state = x.MOVUPSmr [(#2)] %40:state, %39:x.vr128, %4:x.gr64
+//     %38:x.vr128 = x.MULPDrr %42:x.vr128, %44:x.vr128
+//     %39:x.vr128 = x.ADDPDrr %38:x.vr128, %46:x.vr128
+//     %40:state = g.state_join %41:state, %43:state, %45:state
+//     %41:state, %42:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %43:state, %44:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %45:state, %46:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     x.RET64
+//     > ^exit %14, %7, %8, %9, %10, %11, %12, %13
+//   ^exit(%47:state, %48:x.rsp, %49:x.rbx, %50:x.rbp, %51:x.r12, %52:x.r13, %53:x.r14, %54:x.r15):
+// }
+// ```
+// Guard smax_v8i32: llvm.smax.v8i32; preserve matching lanes and value flow.
+func @smax_v8i32 {
+  context {
+    declarations: "declare <8 x i32> @llvm.smax.v8i32(<8 x i32>, <8 x i32>)\ndeclare i32 @llvm.smax.i32(i32, i32)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %llvm.smax.v8i32:i64<ptr> = g.global [@llvm.smax.v8i32]
+    %1:i32, %2:state = g.load [align=4] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %88
+    %4:i32, %5:state = g.load [align=4] %3, %0
+    %6:i64<ptr> = g.ptr_add %a, %91
+    %7:i32, %8:state = g.load [align=4] %6, %0
+    %9:i64<ptr> = g.ptr_add %a, %94
+    %10:i32, %11:state = g.load [align=4] %9, %0
+    %12:i64<ptr> = g.ptr_add %a, %97
+    %13:i32, %14:state = g.load [align=4] %12, %0
+    %15:i64<ptr> = g.ptr_add %a, %100
+    %16:i32, %17:state = g.load [align=4] %15, %0
+    %18:i64<ptr> = g.ptr_add %a, %103
+    %19:i32, %20:state = g.load [align=4] %18, %0
+    %21:i64<ptr> = g.ptr_add %a, %106
+    %22:i32, %23:state = g.load [align=4] %21, %0
+    %24:i32, %25:state = g.load [align=4] %b, %0
+    %26:i64<ptr> = g.ptr_add %b, %88
+    %27:i32, %28:state = g.load [align=4] %26, %0
+    %29:i64<ptr> = g.ptr_add %b, %91
+    %30:i32, %31:state = g.load [align=4] %29, %0
+    %32:i64<ptr> = g.ptr_add %b, %94
+    %33:i32, %34:state = g.load [align=4] %32, %0
+    %35:i64<ptr> = g.ptr_add %b, %97
+    %36:i32, %37:state = g.load [align=4] %35, %0
+    %38:i64<ptr> = g.ptr_add %b, %100
+    %39:i32, %40:state = g.load [align=4] %38, %0
+    %41:i64<ptr> = g.ptr_add %b, %103
+    %42:i32, %43:state = g.load [align=4] %41, %0
+    %44:i64<ptr> = g.ptr_add %b, %106
+    %45:i32, %46:state = g.load [align=4] %44, %0
+    %47:i64<ptr> = g.global [@llvm.smax.i32]
+    %48:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %1
+    %49:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %24
+    %50:i32<i1> = g.icmp [pred=$g.sgt] %48, %49
+    %51:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %50, %48, %49
+    %52:i64<ptr> = g.global [@llvm.smax.i32]
+    %53:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %4
+    %54:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %27
+    %55:i32<i1> = g.icmp [pred=$g.sgt] %53, %54
+    %56:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %55, %53, %54
+    %57:i64<ptr> = g.global [@llvm.smax.i32]
+    %58:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %7
+    %59:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %30
+    %60:i32<i1> = g.icmp [pred=$g.sgt] %58, %59
+    %61:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %60, %58, %59
+    %62:i64<ptr> = g.global [@llvm.smax.i32]
+    %63:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %10
+    %64:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %33
+    %65:i32<i1> = g.icmp [pred=$g.sgt] %63, %64
+    %66:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %65, %63, %64
+    %67:i64<ptr> = g.global [@llvm.smax.i32]
+    %68:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %13
+    %69:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %36
+    %70:i32<i1> = g.icmp [pred=$g.sgt] %68, %69
+    %71:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %70, %68, %69
+    %72:i64<ptr> = g.global [@llvm.smax.i32]
+    %73:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %16
+    %74:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %39
+    %75:i32<i1> = g.icmp [pred=$g.sgt] %73, %74
+    %76:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %75, %73, %74
+    %77:i64<ptr> = g.global [@llvm.smax.i32]
+    %78:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %19
+    %79:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %42
+    %80:i32<i1> = g.icmp [pred=$g.sgt] %78, %79
+    %81:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %80, %78, %79
+    %82:i64<ptr> = g.global [@llvm.smax.i32]
+    %83:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %22
+    %84:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %45
+    %85:i32<i1> = g.icmp [pred=$g.sgt] %83, %84
+    %86:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %85, %83, %84
+    %87:state = g.store [align=4] %51, %out, %109
+    %88:i64 = g.iconst [4]
+    %89:i64<ptr> = g.ptr_add %out, %88
+    %90:state = g.store [align=4] %56, %89, %87
+    %91:i64 = g.iconst [8]
+    %92:i64<ptr> = g.ptr_add %out, %91
+    %93:state = g.store [align=4] %61, %92, %90
+    %94:i64 = g.iconst [12]
+    %95:i64<ptr> = g.ptr_add %out, %94
+    %96:state = g.store [align=4] %66, %95, %93
+    %97:i64 = g.iconst [16]
+    %98:i64<ptr> = g.ptr_add %out, %97
+    %99:state = g.store [align=4] %71, %98, %96
+    %100:i64 = g.iconst [20]
+    %101:i64<ptr> = g.ptr_add %out, %100
+    %102:state = g.store [align=4] %76, %101, %99
+    %103:i64 = g.iconst [24]
+    %104:i64<ptr> = g.ptr_add %out, %103
+    %105:state = g.store [align=4] %81, %104, %102
+    %106:i64 = g.iconst [28]
+    %107:i64<ptr> = g.ptr_add %out, %106
+    %108:state = g.store [align=4] %86, %107, %105
+    %109:state = g.state_join %110:state, %111:state
+    %110:state = g.state_join %2:state, %5:state, %8:state, %11:state, %14:state, %17:state, %20:state, %23:state
+    %111:state = g.state_join %25:state, %28:state, %31:state, %34:state, %37:state, %40:state, %43:state, %46:state
+    g.return
+    > ^exit %108
+  ^exit(%112:state):
+}
+// ```output
+// func @smax_v8i32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOV32mr [28(#2)] %18:state, %13:x.gr64<sub_32bit>, %3:x.gr64
+//     %12:x.eflags = x.CMP32rr %15:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %12:x.eflags, %17:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [28(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [28(#1)] %0:state, %2:x.gr64
+//     %18:state = x.MOV32mr [24(#2)] %25:state, %20:x.gr64<sub_32bit>, %3:x.gr64
+//     %19:x.eflags = x.CMP32rr %22:x.gr64<sub_32bit>, %24:x.gr64<sub_32bit>
+//     %20:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %19:x.eflags, %24:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+//     %21:state, %22:x.gr64<sub_32bit> = x.MOV32rm [24(#1)] %0:state, %1:x.gr64
+//     %23:state, %24:x.gr64<sub_32bit> = x.MOV32rm [24(#1)] %0:state, %2:x.gr64
+//     %25:state = x.MOV32mr [20(#2)] %32:state, %27:x.gr64<sub_32bit>, %3:x.gr64
+//     %26:x.eflags = x.CMP32rr %29:x.gr64<sub_32bit>, %31:x.gr64<sub_32bit>
+//     %27:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %26:x.eflags, %31:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
+//     %28:state, %29:x.gr64<sub_32bit> = x.MOV32rm [20(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.gr64<sub_32bit> = x.MOV32rm [20(#1)] %0:state, %2:x.gr64
+//     %32:state = x.MOV32mr [16(#2)] %39:state, %34:x.gr64<sub_32bit>, %3:x.gr64
+//     %33:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %38:x.gr64<sub_32bit>
+//     %34:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %33:x.eflags, %38:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
+//     %35:state, %36:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %0:state, %1:x.gr64
+//     %37:state, %38:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %0:state, %2:x.gr64
+//     %39:state = x.MOV32mr [12(#2)] %46:state, %41:x.gr64<sub_32bit>, %3:x.gr64
+//     %40:x.eflags = x.CMP32rr %43:x.gr64<sub_32bit>, %45:x.gr64<sub_32bit>
+//     %41:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %40:x.eflags, %45:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+//     %42:state, %43:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %1:x.gr64
+//     %44:state, %45:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %2:x.gr64
+//     %46:state = x.MOV32mr [8(#2)] %53:state, %48:x.gr64<sub_32bit>, %3:x.gr64
+//     %47:x.eflags = x.CMP32rr %50:x.gr64<sub_32bit>, %52:x.gr64<sub_32bit>
+//     %48:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %47:x.eflags, %52:x.gr64<sub_32bit>, %50:x.gr64<sub_32bit>
+//     %49:state, %50:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
+//     %51:state, %52:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %2:x.gr64
+//     %53:state = x.MOV32mr [4(#2)] %60:state, %55:x.gr64<sub_32bit>, %3:x.gr64
+//     %54:x.eflags = x.CMP32rr %57:x.gr64<sub_32bit>, %59:x.gr64<sub_32bit>
+//     %55:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %54:x.eflags, %59:x.gr64<sub_32bit>, %57:x.gr64<sub_32bit>
+//     %56:state, %57:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %1:x.gr64
+//     %58:state, %59:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %2:x.gr64
+//     %60:state = x.MOV32mr [(#2)] %61:state, %65:x.gr64<sub_32bit>, %3:x.gr64
+//     %61:state = g.state_join %62:state, %63:state
+//     %62:state = g.state_join %66:state, %56:state, %49:state, %42:state, %35:state, %28:state, %21:state, %14:state
+//     %63:state = g.state_join %68:state, %58:state, %51:state, %44:state, %37:state, %30:state, %23:state, %16:state
+//     %64:x.eflags = x.CMP32rr %67:x.gr64<sub_32bit>, %69:x.gr64<sub_32bit>
+//     %65:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %64:x.eflags, %69:x.gr64<sub_32bit>, %67:x.gr64<sub_32bit>
+//     %66:state, %67:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     %68:state, %69:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%70:state, %71:x.rsp, %72:x.rbx, %73:x.rbp, %74:x.r12, %75:x.r13, %76:x.r14, %77:x.r15):
+// }
+// ```
+// Guard umax_v8i32: llvm.umax.v8i32; preserve matching lanes and value flow.
+func @umax_v8i32 {
+  context {
+    declarations: "declare <8 x i32> @llvm.umax.v8i32(<8 x i32>, <8 x i32>)\ndeclare i32 @llvm.umax.i32(i32, i32)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %llvm.umax.v8i32:i64<ptr> = g.global [@llvm.umax.v8i32]
+    %1:i32, %2:state = g.load [align=4] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %88
+    %4:i32, %5:state = g.load [align=4] %3, %0
+    %6:i64<ptr> = g.ptr_add %a, %91
+    %7:i32, %8:state = g.load [align=4] %6, %0
+    %9:i64<ptr> = g.ptr_add %a, %94
+    %10:i32, %11:state = g.load [align=4] %9, %0
+    %12:i64<ptr> = g.ptr_add %a, %97
+    %13:i32, %14:state = g.load [align=4] %12, %0
+    %15:i64<ptr> = g.ptr_add %a, %100
+    %16:i32, %17:state = g.load [align=4] %15, %0
+    %18:i64<ptr> = g.ptr_add %a, %103
+    %19:i32, %20:state = g.load [align=4] %18, %0
+    %21:i64<ptr> = g.ptr_add %a, %106
+    %22:i32, %23:state = g.load [align=4] %21, %0
+    %24:i32, %25:state = g.load [align=4] %b, %0
+    %26:i64<ptr> = g.ptr_add %b, %88
+    %27:i32, %28:state = g.load [align=4] %26, %0
+    %29:i64<ptr> = g.ptr_add %b, %91
+    %30:i32, %31:state = g.load [align=4] %29, %0
+    %32:i64<ptr> = g.ptr_add %b, %94
+    %33:i32, %34:state = g.load [align=4] %32, %0
+    %35:i64<ptr> = g.ptr_add %b, %97
+    %36:i32, %37:state = g.load [align=4] %35, %0
+    %38:i64<ptr> = g.ptr_add %b, %100
+    %39:i32, %40:state = g.load [align=4] %38, %0
+    %41:i64<ptr> = g.ptr_add %b, %103
+    %42:i32, %43:state = g.load [align=4] %41, %0
+    %44:i64<ptr> = g.ptr_add %b, %106
+    %45:i32, %46:state = g.load [align=4] %44, %0
+    %47:i64<ptr> = g.global [@llvm.umax.i32]
+    %48:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %1
+    %49:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %24
+    %50:i32<i1> = g.icmp [pred=$g.ugt] %48, %49
+    %51:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %50, %48, %49
+    %52:i64<ptr> = g.global [@llvm.umax.i32]
+    %53:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %4
+    %54:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %27
+    %55:i32<i1> = g.icmp [pred=$g.ugt] %53, %54
+    %56:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %55, %53, %54
+    %57:i64<ptr> = g.global [@llvm.umax.i32]
+    %58:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %7
+    %59:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %30
+    %60:i32<i1> = g.icmp [pred=$g.ugt] %58, %59
+    %61:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %60, %58, %59
+    %62:i64<ptr> = g.global [@llvm.umax.i32]
+    %63:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %10
+    %64:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %33
+    %65:i32<i1> = g.icmp [pred=$g.ugt] %63, %64
+    %66:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %65, %63, %64
+    %67:i64<ptr> = g.global [@llvm.umax.i32]
+    %68:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %13
+    %69:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %36
+    %70:i32<i1> = g.icmp [pred=$g.ugt] %68, %69
+    %71:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %70, %68, %69
+    %72:i64<ptr> = g.global [@llvm.umax.i32]
+    %73:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %16
+    %74:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %39
+    %75:i32<i1> = g.icmp [pred=$g.ugt] %73, %74
+    %76:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %75, %73, %74
+    %77:i64<ptr> = g.global [@llvm.umax.i32]
+    %78:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %19
+    %79:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %42
+    %80:i32<i1> = g.icmp [pred=$g.ugt] %78, %79
+    %81:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %80, %78, %79
+    %82:i64<ptr> = g.global [@llvm.umax.i32]
+    %83:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %22
+    %84:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %45
+    %85:i32<i1> = g.icmp [pred=$g.ugt] %83, %84
+    %86:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %85, %83, %84
+    %87:state = g.store [align=4] %51, %out, %109
+    %88:i64 = g.iconst [4]
+    %89:i64<ptr> = g.ptr_add %out, %88
+    %90:state = g.store [align=4] %56, %89, %87
+    %91:i64 = g.iconst [8]
+    %92:i64<ptr> = g.ptr_add %out, %91
+    %93:state = g.store [align=4] %61, %92, %90
+    %94:i64 = g.iconst [12]
+    %95:i64<ptr> = g.ptr_add %out, %94
+    %96:state = g.store [align=4] %66, %95, %93
+    %97:i64 = g.iconst [16]
+    %98:i64<ptr> = g.ptr_add %out, %97
+    %99:state = g.store [align=4] %71, %98, %96
+    %100:i64 = g.iconst [20]
+    %101:i64<ptr> = g.ptr_add %out, %100
+    %102:state = g.store [align=4] %76, %101, %99
+    %103:i64 = g.iconst [24]
+    %104:i64<ptr> = g.ptr_add %out, %103
+    %105:state = g.store [align=4] %81, %104, %102
+    %106:i64 = g.iconst [28]
+    %107:i64<ptr> = g.ptr_add %out, %106
+    %108:state = g.store [align=4] %86, %107, %105
+    %109:state = g.state_join %110:state, %111:state
+    %110:state = g.state_join %2:state, %5:state, %8:state, %11:state, %14:state, %17:state, %20:state, %23:state
+    %111:state = g.state_join %25:state, %28:state, %31:state, %34:state, %37:state, %40:state, %43:state, %46:state
+    g.return
+    > ^exit %108
+  ^exit(%112:state):
+}
+// ```output
+// func @umax_v8i32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOV32mr [28(#2)] %18:state, %13:x.gr64<sub_32bit>, %3:x.gr64
+//     %12:x.eflags = x.CMP32rr %15:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %12:x.eflags, %17:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [28(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [28(#1)] %0:state, %2:x.gr64
+//     %18:state = x.MOV32mr [24(#2)] %25:state, %20:x.gr64<sub_32bit>, %3:x.gr64
+//     %19:x.eflags = x.CMP32rr %22:x.gr64<sub_32bit>, %24:x.gr64<sub_32bit>
+//     %20:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %19:x.eflags, %24:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+//     %21:state, %22:x.gr64<sub_32bit> = x.MOV32rm [24(#1)] %0:state, %1:x.gr64
+//     %23:state, %24:x.gr64<sub_32bit> = x.MOV32rm [24(#1)] %0:state, %2:x.gr64
+//     %25:state = x.MOV32mr [20(#2)] %32:state, %27:x.gr64<sub_32bit>, %3:x.gr64
+//     %26:x.eflags = x.CMP32rr %29:x.gr64<sub_32bit>, %31:x.gr64<sub_32bit>
+//     %27:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %26:x.eflags, %31:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
+//     %28:state, %29:x.gr64<sub_32bit> = x.MOV32rm [20(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.gr64<sub_32bit> = x.MOV32rm [20(#1)] %0:state, %2:x.gr64
+//     %32:state = x.MOV32mr [16(#2)] %39:state, %34:x.gr64<sub_32bit>, %3:x.gr64
+//     %33:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %38:x.gr64<sub_32bit>
+//     %34:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %33:x.eflags, %38:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
+//     %35:state, %36:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %0:state, %1:x.gr64
+//     %37:state, %38:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %0:state, %2:x.gr64
+//     %39:state = x.MOV32mr [12(#2)] %46:state, %41:x.gr64<sub_32bit>, %3:x.gr64
+//     %40:x.eflags = x.CMP32rr %43:x.gr64<sub_32bit>, %45:x.gr64<sub_32bit>
+//     %41:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %40:x.eflags, %45:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+//     %42:state, %43:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %1:x.gr64
+//     %44:state, %45:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %2:x.gr64
+//     %46:state = x.MOV32mr [8(#2)] %53:state, %48:x.gr64<sub_32bit>, %3:x.gr64
+//     %47:x.eflags = x.CMP32rr %50:x.gr64<sub_32bit>, %52:x.gr64<sub_32bit>
+//     %48:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %47:x.eflags, %52:x.gr64<sub_32bit>, %50:x.gr64<sub_32bit>
+//     %49:state, %50:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
+//     %51:state, %52:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %2:x.gr64
+//     %53:state = x.MOV32mr [4(#2)] %60:state, %55:x.gr64<sub_32bit>, %3:x.gr64
+//     %54:x.eflags = x.CMP32rr %57:x.gr64<sub_32bit>, %59:x.gr64<sub_32bit>
+//     %55:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %54:x.eflags, %59:x.gr64<sub_32bit>, %57:x.gr64<sub_32bit>
+//     %56:state, %57:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %1:x.gr64
+//     %58:state, %59:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %2:x.gr64
+//     %60:state = x.MOV32mr [(#2)] %61:state, %65:x.gr64<sub_32bit>, %3:x.gr64
+//     %61:state = g.state_join %62:state, %63:state
+//     %62:state = g.state_join %66:state, %56:state, %49:state, %42:state, %35:state, %28:state, %21:state, %14:state
+//     %63:state = g.state_join %68:state, %58:state, %51:state, %44:state, %37:state, %30:state, %23:state, %16:state
+//     %64:x.eflags = x.CMP32rr %67:x.gr64<sub_32bit>, %69:x.gr64<sub_32bit>
+//     %65:x.gr64<sub_32bit> = x.CMOV32rr [$x.above] %64:x.eflags, %69:x.gr64<sub_32bit>, %67:x.gr64<sub_32bit>
+//     %66:state, %67:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     %68:state, %69:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%70:state, %71:x.rsp, %72:x.rbx, %73:x.rbp, %74:x.r12, %75:x.r13, %76:x.r14, %77:x.r15):
+// }
+// ```
+// Guard umin_v4i64: llvm.umin.v4i64; preserve matching lanes and value flow.
+func @umin_v4i64 {
+  context {
+    declarations: "declare <4 x i64> @llvm.umin.v4i64(<4 x i64>, <4 x i64>)\ndeclare i64 @llvm.umin.i64(i64, i64)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %llvm.umin.v4i64:i64<ptr> = g.global [@llvm.umin.v4i64]
+    %1:i64, %2:state = g.load [align=8] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %44
+    %4:i64, %5:state = g.load [align=8] %3, %0
+    %6:i64<ptr> = g.ptr_add %a, %47
+    %7:i64, %8:state = g.load [align=8] %6, %0
+    %9:i64<ptr> = g.ptr_add %a, %50
+    %10:i64, %11:state = g.load [align=8] %9, %0
+    %12:i64, %13:state = g.load [align=8] %b, %0
+    %14:i64<ptr> = g.ptr_add %b, %44
+    %15:i64, %16:state = g.load [align=8] %14, %0
+    %17:i64<ptr> = g.ptr_add %b, %47
+    %18:i64, %19:state = g.load [align=8] %17, %0
+    %20:i64<ptr> = g.ptr_add %b, %50
+    %21:i64, %22:state = g.load [align=8] %20, %0
+    %23:i64<ptr> = g.global [@llvm.umin.i64]
+    %24:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %1
+    %25:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %12
+    %26:i32<i1> = g.icmp [pred=$g.ult] %24, %25
+    %27:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %26, %24, %25
+    %28:i64<ptr> = g.global [@llvm.umin.i64]
+    %29:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %4
+    %30:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %15
+    %31:i32<i1> = g.icmp [pred=$g.ult] %29, %30
+    %32:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %31, %29, %30
+    %33:i64<ptr> = g.global [@llvm.umin.i64]
+    %34:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %7
+    %35:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %18
+    %36:i32<i1> = g.icmp [pred=$g.ult] %34, %35
+    %37:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %36, %34, %35
+    %38:i64<ptr> = g.global [@llvm.umin.i64]
+    %39:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %10
+    %40:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %21
+    %41:i32<i1> = g.icmp [pred=$g.ult] %39, %40
+    %42:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %41, %39, %40
+    %43:state = g.store [align=8] %27, %out, %53
+    %44:i64 = g.iconst [8]
+    %45:i64<ptr> = g.ptr_add %out, %44
+    %46:state = g.store [align=8] %32, %45, %43
+    %47:i64 = g.iconst [16]
+    %48:i64<ptr> = g.ptr_add %out, %47
+    %49:state = g.store [align=8] %37, %48, %46
+    %50:i64 = g.iconst [24]
+    %51:i64<ptr> = g.ptr_add %out, %50
+    %52:state = g.store [align=8] %42, %51, %49
+    %53:state = g.state_join %54:state, %55:state
+    %54:state = g.state_join %2:state, %5:state, %8:state, %11:state
+    %55:state = g.state_join %13:state, %16:state, %19:state, %22:state
+    g.return
+    > ^exit %52
+  ^exit(%56:state):
+}
+// ```output
+// func @umin_v4i64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOV64mr [24(#2)] %18:state, %13:x.gr64, %3:x.gr64
+//     %12:x.eflags = x.CMP64rr %15:x.gr64, %17:x.gr64
+//     %13:x.gr64 = x.CMOV64rr [$x.below] %12:x.eflags, %17:x.gr64, %15:x.gr64
+//     %14:state, %15:x.gr64 = x.MOV64rm [24(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.gr64 = x.MOV64rm [24(#1)] %0:state, %2:x.gr64
+//     %18:state = x.MOV64mr [16(#2)] %25:state, %20:x.gr64, %3:x.gr64
+//     %19:x.eflags = x.CMP64rr %22:x.gr64, %24:x.gr64
+//     %20:x.gr64 = x.CMOV64rr [$x.below] %19:x.eflags, %24:x.gr64, %22:x.gr64
+//     %21:state, %22:x.gr64 = x.MOV64rm [16(#1)] %0:state, %1:x.gr64
+//     %23:state, %24:x.gr64 = x.MOV64rm [16(#1)] %0:state, %2:x.gr64
+//     %25:state = x.MOV64mr [8(#2)] %32:state, %27:x.gr64, %3:x.gr64
+//     %26:x.eflags = x.CMP64rr %29:x.gr64, %31:x.gr64
+//     %27:x.gr64 = x.CMOV64rr [$x.below] %26:x.eflags, %31:x.gr64, %29:x.gr64
+//     %28:state, %29:x.gr64 = x.MOV64rm [8(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.gr64 = x.MOV64rm [8(#1)] %0:state, %2:x.gr64
+//     %32:state = x.MOV64mr [(#2)] %33:state, %37:x.gr64, %3:x.gr64
+//     %33:state = g.state_join %34:state, %35:state
+//     %34:state = g.state_join %38:state, %28:state, %21:state, %14:state
+//     %35:state = g.state_join %40:state, %30:state, %23:state, %16:state
+//     %36:x.eflags = x.CMP64rr %39:x.gr64, %41:x.gr64
+//     %37:x.gr64 = x.CMOV64rr [$x.below] %36:x.eflags, %41:x.gr64, %39:x.gr64
+//     %38:state, %39:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+//     %40:state, %41:x.gr64 = x.MOV64rm [(#1)] %0:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%42:state, %43:x.rsp, %44:x.rbx, %45:x.rbp, %46:x.r12, %47:x.r13, %48:x.r14, %49:x.r15):
+// }
+// ```
+// The second operand is a constant vector: each lane gets its own constant.
+// Guard smin_v4i32_constant: llvm.smin.v4i32; preserve matching lanes and
+// value flow.
+func @smin_v4i32_constant {
+  context {
+    declarations: "declare <4 x i32> @llvm.smin.v4i32(<4 x i32>, <4 x i32>)\ndeclare i32 @llvm.smin.i32(i32, i32)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [-5]
+    %3:i32 = g.iconst [100]
+    %4:i32 = g.iconst [7]
+    %llvm.smin.v4i32:i64<ptr> = g.global [@llvm.smin.v4i32]
+    %5:i32, %6:state = g.load [align=4] %a, %0
+    %7:i64<ptr> = g.ptr_add %a, %34
+    %8:i32, %9:state = g.load [align=4] %7, %0
+    %10:i64<ptr> = g.ptr_add %a, %37
+    %11:i32, %12:state = g.load [align=4] %10, %0
+    %13:i64<ptr> = g.ptr_add %a, %40
+    %14:i32, %15:state = g.load [align=4] %13, %0
+    %16:i64<ptr> = g.global [@llvm.smin.i32]
+    %17:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %5
+    %18:i32 = g.iconst [31]
+    %19:i32 = g.ashr %17, %18
+    %20:i32 = g.and %17, %19
+    %21:i64<ptr> = g.global [@llvm.smin.i32]
+    %22:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %8
+    %23:i32<i1> = g.icmp [pred=$g.slt] %22, %2
+    %24:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %23, %22, %2
+    %25:i64<ptr> = g.global [@llvm.smin.i32]
+    %26:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %11
+    %27:i32<i1> = g.icmp [pred=$g.slt] %26, %3
+    %28:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %27, %26, %3
+    %29:i64<ptr> = g.global [@llvm.smin.i32]
+    %30:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %14
+    %31:i32<i1> = g.icmp [pred=$g.slt] %30, %4
+    %32:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %31, %30, %4
+    %33:state = g.store [align=4] %20, %out, %43
+    %34:i64 = g.iconst [4]
+    %35:i64<ptr> = g.ptr_add %out, %34
+    %36:state = g.store [align=4] %24, %35, %33
+    %37:i64 = g.iconst [8]
+    %38:i64<ptr> = g.ptr_add %out, %37
+    %39:state = g.store [align=4] %28, %38, %36
+    %40:i64 = g.iconst [12]
+    %41:i64<ptr> = g.ptr_add %out, %40
+    %42:state = g.store [align=4] %32, %41, %39
+    %43:state = g.state_join %6:state, %9:state, %12:state, %15:state
+    g.return
+    > ^exit %42
+  ^exit(%44:state):
+}
+// ```output
+// func @smin_v4i32_constant {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV32mr [12(#2)] %16:state, %12:x.gr64<sub_32bit>, %2:x.gr64
+//     %11:x.eflags = x.CMP32ri [7] %14:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %11:x.eflags, %15:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %13:state, %14:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %1:x.gr64
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [7]
+//     %16:state = x.MOV32mr [8(#2)] %22:state, %18:x.gr64<sub_32bit>, %2:x.gr64
+//     %17:x.eflags = x.CMP32ri [100] %20:x.gr64<sub_32bit>
+//     %18:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %17:x.eflags, %21:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
+//     %19:state, %20:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
+//     %21:x.gr64<sub_32bit> = x.MOV32ri [100]
+//     %22:state = x.MOV32mr [4(#2)] %28:state, %24:x.gr64<sub_32bit>, %2:x.gr64
+//     %23:x.eflags = x.CMP32ri [4294967291] %26:x.gr64<sub_32bit>
+//     %24:x.gr64<sub_32bit> = x.CMOV32rr [$x.less] %23:x.eflags, %27:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
+//     %25:state, %26:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %1:x.gr64
+//     %27:x.gr64 = x.MOV64ri32 [-5]
+//     %28:state = x.MOV32mr [(#2)] %29:state, %30:x.gr64<sub_32bit>, %2:x.gr64
+//     %29:state = g.state_join %32:state, %25:state, %19:state, %13:state
+//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.AND32rr %33:x.gr64<sub_32bit>, %34:x.gr64<sub_32bit>
+//     %32:state, %33:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     %34:x.gr64<sub_32bit>, %35:x.eflags = x.SAR32ri [31] %33:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%36:state, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+// }
+// ```
+// Guard bitreverse_v4i32: llvm.bitreverse.v4i32; preserve matching lanes and
+// value flow.
+func @bitreverse_v4i32 {
+  context {
+    declarations: "declare <4 x i32> @llvm.bitreverse.v4i32(<4 x i32>)\ndeclare i32 @llvm.bitreverse.i32(i32)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %llvm.bitreverse.v4i32:i64<ptr> = g.global [@llvm.bitreverse.v4i32]
+    %1:i32, %2:state = g.load [align=4] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %25
+    %4:i32, %5:state = g.load [align=4] %3, %0
+    %6:i64<ptr> = g.ptr_add %a, %28
+    %7:i32, %8:state = g.load [align=4] %6, %0
+    %9:i64<ptr> = g.ptr_add %a, %31
+    %10:i32, %11:state = g.load [align=4] %9, %0
+    %12:i64<ptr> = g.global [@llvm.bitreverse.i32]
+    %13:i32, %14:state = g.call [function_type=llvm<"i32 (i32)">] %12, %1, %34
+    %15:i64<ptr> = g.global [@llvm.bitreverse.i32]
+    %16:i32, %17:state = g.call [function_type=llvm<"i32 (i32)">] %15, %4, %14
+    %18:i64<ptr> = g.global [@llvm.bitreverse.i32]
+    %19:i32, %20:state = g.call [function_type=llvm<"i32 (i32)">] %18, %7, %17
+    %21:i64<ptr> = g.global [@llvm.bitreverse.i32]
+    %22:i32, %23:state = g.call [function_type=llvm<"i32 (i32)">] %21, %10, %20
+    %24:state = g.store [align=4] %13, %out, %23
+    %25:i64 = g.iconst [4]
+    %26:i64<ptr> = g.ptr_add %out, %25
+    %27:state = g.store [align=4] %16, %26, %24
+    %28:i64 = g.iconst [8]
+    %29:i64<ptr> = g.ptr_add %out, %28
+    %30:state = g.store [align=4] %19, %29, %27
+    %31:i64 = g.iconst [12]
+    %32:i64<ptr> = g.ptr_add %out, %31
+    %33:state = g.store [align=4] %22, %32, %30
+    %34:state = g.state_join %2:state, %5:state, %8:state, %11:state
+    g.return
+    > ^exit %33
+  ^exit(%35:state):
+}
+// ```output
+// func @bitreverse_v4i32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV32mr [12(#2)] %44:state, %40:x.gr64<sub_32bit>, %2:x.gr64
+//     %11:x.gr64<sub_32bit> = x.BSWAP32r %43:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32ri [252645135] %11:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SHL32ri [4] %12:x.gr64<sub_32bit>
+//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.SHR32ri [4] %11:x.gr64<sub_32bit>
+//     %18:x.gr64<sub_32bit>, %19:x.eflags = x.AND32ri [252645135] %16:x.gr64<sub_32bit>
+//     %20:x.gr64<sub_32bit>, %21:x.eflags = x.OR32rr %14:x.gr64<sub_32bit>, %18:x.gr64<sub_32bit>
+//     %22:x.gr64<sub_32bit>, %23:x.eflags = x.AND32ri [858993459] %20:x.gr64<sub_32bit>
+//     %24:x.gr64<sub_32bit>, %25:x.eflags = x.SHL32ri [2] %22:x.gr64<sub_32bit>
+//     %26:x.gr64<sub_32bit>, %27:x.eflags = x.SHR32ri [2] %20:x.gr64<sub_32bit>
+//     %28:x.gr64<sub_32bit>, %29:x.eflags = x.AND32ri [858993459] %26:x.gr64<sub_32bit>
+//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.OR32rr %24:x.gr64<sub_32bit>, %28:x.gr64<sub_32bit>
+//     %32:x.gr64<sub_32bit>, %33:x.eflags = x.AND32ri [1431655765] %30:x.gr64<sub_32bit>
+//     %34:x.gr64<sub_32bit>, %35:x.eflags = x.SHL32ri [1] %32:x.gr64<sub_32bit>
+//     %36:x.gr64<sub_32bit>, %37:x.eflags = x.SHR32ri [1] %30:x.gr64<sub_32bit>
+//     %38:x.gr64<sub_32bit>, %39:x.eflags = x.AND32ri [1431655765] %36:x.gr64<sub_32bit>
+//     %40:x.gr64<sub_32bit>, %41:x.eflags = x.OR32rr %34:x.gr64<sub_32bit>, %38:x.gr64<sub_32bit>
+//     %42:state, %43:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %1:x.gr64
+//     %44:state = x.MOV32mr [8(#2)] %78:state, %74:x.gr64<sub_32bit>, %2:x.gr64
+//     %45:x.gr64<sub_32bit> = x.BSWAP32r %77:x.gr64<sub_32bit>
+//     %46:x.gr64<sub_32bit>, %47:x.eflags = x.AND32ri [252645135] %45:x.gr64<sub_32bit>
+//     %48:x.gr64<sub_32bit>, %49:x.eflags = x.SHL32ri [4] %46:x.gr64<sub_32bit>
+//     %50:x.gr64<sub_32bit>, %51:x.eflags = x.SHR32ri [4] %45:x.gr64<sub_32bit>
+//     %52:x.gr64<sub_32bit>, %53:x.eflags = x.AND32ri [252645135] %50:x.gr64<sub_32bit>
+//     %54:x.gr64<sub_32bit>, %55:x.eflags = x.OR32rr %48:x.gr64<sub_32bit>, %52:x.gr64<sub_32bit>
+//     %56:x.gr64<sub_32bit>, %57:x.eflags = x.AND32ri [858993459] %54:x.gr64<sub_32bit>
+//     %58:x.gr64<sub_32bit>, %59:x.eflags = x.SHL32ri [2] %56:x.gr64<sub_32bit>
+//     %60:x.gr64<sub_32bit>, %61:x.eflags = x.SHR32ri [2] %54:x.gr64<sub_32bit>
+//     %62:x.gr64<sub_32bit>, %63:x.eflags = x.AND32ri [858993459] %60:x.gr64<sub_32bit>
+//     %64:x.gr64<sub_32bit>, %65:x.eflags = x.OR32rr %58:x.gr64<sub_32bit>, %62:x.gr64<sub_32bit>
+//     %66:x.gr64<sub_32bit>, %67:x.eflags = x.AND32ri [1431655765] %64:x.gr64<sub_32bit>
+//     %68:x.gr64<sub_32bit>, %69:x.eflags = x.SHL32ri [1] %66:x.gr64<sub_32bit>
+//     %70:x.gr64<sub_32bit>, %71:x.eflags = x.SHR32ri [1] %64:x.gr64<sub_32bit>
+//     %72:x.gr64<sub_32bit>, %73:x.eflags = x.AND32ri [1431655765] %70:x.gr64<sub_32bit>
+//     %74:x.gr64<sub_32bit>, %75:x.eflags = x.OR32rr %68:x.gr64<sub_32bit>, %72:x.gr64<sub_32bit>
+//     %76:state, %77:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
+//     %78:state = x.MOV32mr [4(#2)] %112:state, %108:x.gr64<sub_32bit>, %2:x.gr64
+//     %79:x.gr64<sub_32bit> = x.BSWAP32r %111:x.gr64<sub_32bit>
+//     %80:x.gr64<sub_32bit>, %81:x.eflags = x.AND32ri [252645135] %79:x.gr64<sub_32bit>
+//     %82:x.gr64<sub_32bit>, %83:x.eflags = x.SHL32ri [4] %80:x.gr64<sub_32bit>
+//     %84:x.gr64<sub_32bit>, %85:x.eflags = x.SHR32ri [4] %79:x.gr64<sub_32bit>
+//     %86:x.gr64<sub_32bit>, %87:x.eflags = x.AND32ri [252645135] %84:x.gr64<sub_32bit>
+//     %88:x.gr64<sub_32bit>, %89:x.eflags = x.OR32rr %82:x.gr64<sub_32bit>, %86:x.gr64<sub_32bit>
+//     %90:x.gr64<sub_32bit>, %91:x.eflags = x.AND32ri [858993459] %88:x.gr64<sub_32bit>
+//     %92:x.gr64<sub_32bit>, %93:x.eflags = x.SHL32ri [2] %90:x.gr64<sub_32bit>
+//     %94:x.gr64<sub_32bit>, %95:x.eflags = x.SHR32ri [2] %88:x.gr64<sub_32bit>
+//     %96:x.gr64<sub_32bit>, %97:x.eflags = x.AND32ri [858993459] %94:x.gr64<sub_32bit>
+//     %98:x.gr64<sub_32bit>, %99:x.eflags = x.OR32rr %92:x.gr64<sub_32bit>, %96:x.gr64<sub_32bit>
+//     %100:x.gr64<sub_32bit>, %101:x.eflags = x.AND32ri [1431655765] %98:x.gr64<sub_32bit>
+//     %102:x.gr64<sub_32bit>, %103:x.eflags = x.SHL32ri [1] %100:x.gr64<sub_32bit>
+//     %104:x.gr64<sub_32bit>, %105:x.eflags = x.SHR32ri [1] %98:x.gr64<sub_32bit>
+//     %106:x.gr64<sub_32bit>, %107:x.eflags = x.AND32ri [1431655765] %104:x.gr64<sub_32bit>
+//     %108:x.gr64<sub_32bit>, %109:x.eflags = x.OR32rr %102:x.gr64<sub_32bit>, %106:x.gr64<sub_32bit>
+//     %110:state, %111:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %1:x.gr64
+//     %112:state = x.MOV32mr [(#2)] %144:state, %142:x.gr64<sub_32bit>, %2:x.gr64
+//     %113:x.gr64<sub_32bit> = x.BSWAP32r %146:x.gr64<sub_32bit>
+//     %114:x.gr64<sub_32bit>, %115:x.eflags = x.AND32ri [252645135] %113:x.gr64<sub_32bit>
+//     %116:x.gr64<sub_32bit>, %117:x.eflags = x.SHL32ri [4] %114:x.gr64<sub_32bit>
+//     %118:x.gr64<sub_32bit>, %119:x.eflags = x.SHR32ri [4] %113:x.gr64<sub_32bit>
+//     %120:x.gr64<sub_32bit>, %121:x.eflags = x.AND32ri [252645135] %118:x.gr64<sub_32bit>
+//     %122:x.gr64<sub_32bit>, %123:x.eflags = x.OR32rr %116:x.gr64<sub_32bit>, %120:x.gr64<sub_32bit>
+//     %124:x.gr64<sub_32bit>, %125:x.eflags = x.AND32ri [858993459] %122:x.gr64<sub_32bit>
+//     %126:x.gr64<sub_32bit>, %127:x.eflags = x.SHL32ri [2] %124:x.gr64<sub_32bit>
+//     %128:x.gr64<sub_32bit>, %129:x.eflags = x.SHR32ri [2] %122:x.gr64<sub_32bit>
+//     %130:x.gr64<sub_32bit>, %131:x.eflags = x.AND32ri [858993459] %128:x.gr64<sub_32bit>
+//     %132:x.gr64<sub_32bit>, %133:x.eflags = x.OR32rr %126:x.gr64<sub_32bit>, %130:x.gr64<sub_32bit>
+//     %134:x.gr64<sub_32bit>, %135:x.eflags = x.AND32ri [1431655765] %132:x.gr64<sub_32bit>
+//     %136:x.gr64<sub_32bit>, %137:x.eflags = x.SHL32ri [1] %134:x.gr64<sub_32bit>
+//     %138:x.gr64<sub_32bit>, %139:x.eflags = x.SHR32ri [1] %132:x.gr64<sub_32bit>
+//     %140:x.gr64<sub_32bit>, %141:x.eflags = x.AND32ri [1431655765] %138:x.gr64<sub_32bit>
+//     %142:x.gr64<sub_32bit>, %143:x.eflags = x.OR32rr %136:x.gr64<sub_32bit>, %140:x.gr64<sub_32bit>
+//     %144:state = g.state_join %145:state, %110:state, %76:state, %42:state
+//     %145:state, %146:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%147:state, %148:x.rsp, %149:x.rbx, %150:x.rbp, %151:x.r12, %152:x.r13, %153:x.r14, %154:x.r15):
+// }
+// ```
+// A scalar operand, the i1 of abs, goes to every lane as it is.
+// Guard abs_v8i32: llvm.abs.v8i32; preserve matching lanes and value flow.
+func @abs_v8i32 {
+  context {
+    declarations: "declare <8 x i32> @llvm.abs.v8i32(<8 x i32>, i1)\ndeclare i32 @llvm.abs.i32(i32, i1)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32<i1> = g.iconst [0]
+    %llvm.abs.v8i32:i64<ptr> = g.global [@llvm.abs.v8i32]
+    %2:i32, %3:state = g.load [align=4] %a, %0
+    %4:i64<ptr> = g.ptr_add %a, %74
+    %5:i32, %6:state = g.load [align=4] %4, %0
+    %7:i64<ptr> = g.ptr_add %a, %77
+    %8:i32, %9:state = g.load [align=4] %7, %0
+    %10:i64<ptr> = g.ptr_add %a, %80
+    %11:i32, %12:state = g.load [align=4] %10, %0
+    %13:i64<ptr> = g.ptr_add %a, %83
+    %14:i32, %15:state = g.load [align=4] %13, %0
+    %16:i64<ptr> = g.ptr_add %a, %86
+    %17:i32, %18:state = g.load [align=4] %16, %0
+    %19:i64<ptr> = g.ptr_add %a, %89
+    %20:i32, %21:state = g.load [align=4] %19, %0
+    %22:i64<ptr> = g.ptr_add %a, %92
+    %23:i32, %24:state = g.load [align=4] %22, %0
+    %25:i64<ptr> = g.global [@llvm.abs.i32]
+    %26:i32 = g.freeze %2
+    %27:i32 = g.iconst [0]
+    %28:i32<i1> = g.icmp [pred=$g.slt] %26, %27
+    %29:i32 = g.sub %27, %26
+    %30:i32 = g.select %28, %29, %26
+    %31:i64<ptr> = g.global [@llvm.abs.i32]
+    %32:i32 = g.freeze %5
+    %33:i32 = g.iconst [0]
+    %34:i32<i1> = g.icmp [pred=$g.slt] %32, %33
+    %35:i32 = g.sub %33, %32
+    %36:i32 = g.select %34, %35, %32
+    %37:i64<ptr> = g.global [@llvm.abs.i32]
+    %38:i32 = g.freeze %8
+    %39:i32 = g.iconst [0]
+    %40:i32<i1> = g.icmp [pred=$g.slt] %38, %39
+    %41:i32 = g.sub %39, %38
+    %42:i32 = g.select %40, %41, %38
+    %43:i64<ptr> = g.global [@llvm.abs.i32]
+    %44:i32 = g.freeze %11
+    %45:i32 = g.iconst [0]
+    %46:i32<i1> = g.icmp [pred=$g.slt] %44, %45
+    %47:i32 = g.sub %45, %44
+    %48:i32 = g.select %46, %47, %44
+    %49:i64<ptr> = g.global [@llvm.abs.i32]
+    %50:i32 = g.freeze %14
+    %51:i32 = g.iconst [0]
+    %52:i32<i1> = g.icmp [pred=$g.slt] %50, %51
+    %53:i32 = g.sub %51, %50
+    %54:i32 = g.select %52, %53, %50
+    %55:i64<ptr> = g.global [@llvm.abs.i32]
+    %56:i32 = g.freeze %17
+    %57:i32 = g.iconst [0]
+    %58:i32<i1> = g.icmp [pred=$g.slt] %56, %57
+    %59:i32 = g.sub %57, %56
+    %60:i32 = g.select %58, %59, %56
+    %61:i64<ptr> = g.global [@llvm.abs.i32]
+    %62:i32 = g.freeze %20
+    %63:i32 = g.iconst [0]
+    %64:i32<i1> = g.icmp [pred=$g.slt] %62, %63
+    %65:i32 = g.sub %63, %62
+    %66:i32 = g.select %64, %65, %62
+    %67:i64<ptr> = g.global [@llvm.abs.i32]
+    %68:i32 = g.freeze %23
+    %69:i32 = g.iconst [0]
+    %70:i32<i1> = g.icmp [pred=$g.slt] %68, %69
+    %71:i32 = g.sub %69, %68
+    %72:i32 = g.select %70, %71, %68
+    %73:state = g.store [align=4] %30, %out, %95
+    %74:i64 = g.iconst [4]
+    %75:i64<ptr> = g.ptr_add %out, %74
+    %76:state = g.store [align=4] %36, %75, %73
+    %77:i64 = g.iconst [8]
+    %78:i64<ptr> = g.ptr_add %out, %77
+    %79:state = g.store [align=4] %42, %78, %76
+    %80:i64 = g.iconst [12]
+    %81:i64<ptr> = g.ptr_add %out, %80
+    %82:state = g.store [align=4] %48, %81, %79
+    %83:i64 = g.iconst [16]
+    %84:i64<ptr> = g.ptr_add %out, %83
+    %85:state = g.store [align=4] %54, %84, %82
+    %86:i64 = g.iconst [20]
+    %87:i64<ptr> = g.ptr_add %out, %86
+    %88:state = g.store [align=4] %60, %87, %85
+    %89:i64 = g.iconst [24]
+    %90:i64<ptr> = g.ptr_add %out, %89
+    %91:state = g.store [align=4] %66, %90, %88
+    %92:i64 = g.iconst [28]
+    %93:i64<ptr> = g.ptr_add %out, %92
+    %94:state = g.store [align=4] %72, %93, %91
+    %95:state = g.state_join %3:state, %6:state, %9:state, %12:state, %15:state, %18:state, %21:state, %24:state
+    g.return
+    > ^exit %94
+  ^exit(%96:state):
+}
+// ```output
+// func @abs_v8i32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV32mr [28(#2)] %17:state, %12:x.gr64<sub_32bit>, %2:x.gr64
+//     %11:x.eflags = x.TEST32rr %14:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %11:x.eflags, %14:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %13:state, %14:x.gr64<sub_32bit> = x.MOV32rm [28(#1)] %0:state, %1:x.gr64
+//     %15:x.gr64<sub_32bit>, %16:x.eflags = x.NEG32r %14:x.gr64<sub_32bit>
+//     %17:state = x.MOV32mr [24(#2)] %24:state, %19:x.gr64<sub_32bit>, %2:x.gr64
+//     %18:x.eflags = x.TEST32rr %21:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
+//     %19:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %18:x.eflags, %21:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+//     %20:state, %21:x.gr64<sub_32bit> = x.MOV32rm [24(#1)] %0:state, %1:x.gr64
+//     %22:x.gr64<sub_32bit>, %23:x.eflags = x.NEG32r %21:x.gr64<sub_32bit>
+//     %24:state = x.MOV32mr [20(#2)] %31:state, %26:x.gr64<sub_32bit>, %2:x.gr64
+//     %25:x.eflags = x.TEST32rr %28:x.gr64<sub_32bit>, %28:x.gr64<sub_32bit>
+//     %26:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %25:x.eflags, %28:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
+//     %27:state, %28:x.gr64<sub_32bit> = x.MOV32rm [20(#1)] %0:state, %1:x.gr64
+//     %29:x.gr64<sub_32bit>, %30:x.eflags = x.NEG32r %28:x.gr64<sub_32bit>
+//     %31:state = x.MOV32mr [16(#2)] %38:state, %33:x.gr64<sub_32bit>, %2:x.gr64
+//     %32:x.eflags = x.TEST32rr %35:x.gr64<sub_32bit>, %35:x.gr64<sub_32bit>
+//     %33:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %32:x.eflags, %35:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
+//     %34:state, %35:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %0:state, %1:x.gr64
+//     %36:x.gr64<sub_32bit>, %37:x.eflags = x.NEG32r %35:x.gr64<sub_32bit>
+//     %38:state = x.MOV32mr [12(#2)] %45:state, %40:x.gr64<sub_32bit>, %2:x.gr64
+//     %39:x.eflags = x.TEST32rr %42:x.gr64<sub_32bit>, %42:x.gr64<sub_32bit>
+//     %40:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %39:x.eflags, %42:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+//     %41:state, %42:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %1:x.gr64
+//     %43:x.gr64<sub_32bit>, %44:x.eflags = x.NEG32r %42:x.gr64<sub_32bit>
+//     %45:state = x.MOV32mr [8(#2)] %52:state, %47:x.gr64<sub_32bit>, %2:x.gr64
+//     %46:x.eflags = x.TEST32rr %49:x.gr64<sub_32bit>, %49:x.gr64<sub_32bit>
+//     %47:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %46:x.eflags, %49:x.gr64<sub_32bit>, %50:x.gr64<sub_32bit>
+//     %48:state, %49:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
+//     %50:x.gr64<sub_32bit>, %51:x.eflags = x.NEG32r %49:x.gr64<sub_32bit>
+//     %52:state = x.MOV32mr [4(#2)] %59:state, %54:x.gr64<sub_32bit>, %2:x.gr64
+//     %53:x.eflags = x.TEST32rr %56:x.gr64<sub_32bit>, %56:x.gr64<sub_32bit>
+//     %54:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %53:x.eflags, %56:x.gr64<sub_32bit>, %57:x.gr64<sub_32bit>
+//     %55:state, %56:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %1:x.gr64
+//     %57:x.gr64<sub_32bit>, %58:x.eflags = x.NEG32r %56:x.gr64<sub_32bit>
+//     %59:state = x.MOV32mr [(#2)] %60:state, %62:x.gr64<sub_32bit>, %2:x.gr64
+//     %60:state = g.state_join %63:state, %55:state, %48:state, %41:state, %34:state, %27:state, %20:state, %13:state
+//     %61:x.eflags = x.TEST32rr %64:x.gr64<sub_32bit>, %64:x.gr64<sub_32bit>
+//     %62:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %61:x.eflags, %64:x.gr64<sub_32bit>, %65:x.gr64<sub_32bit>
+//     %63:state, %64:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     %65:x.gr64<sub_32bit>, %66:x.eflags = x.NEG32r %64:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%67:state, %68:x.rsp, %69:x.rbx, %70:x.rbp, %71:x.r12, %72:x.r13, %73:x.r14, %74:x.r15):
+// }
+// ```
+// Guard sqrt_v4f64: llvm.sqrt.v4f64; preserve matching lanes and value flow.
+func @sqrt_v4f64 {
+  context {
+    declarations: "declare <4 x double> @llvm.sqrt.v4f64(<4 x double>)\ndeclare <2 x double> @llvm.sqrt.v2f64(<2 x double>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %llvm.sqrt.v4f64:i64<ptr> = g.global [@llvm.sqrt.v4f64]
+    %1:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %13
+    %4:llvm<<2 x double>>, %5:state = g.load [align=8] %3, %0
+    %6:i64<ptr> = g.global [@llvm.sqrt.v2f64]
+    %7:llvm<<2 x double>>, %8:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %6, %1, %16
+    %9:i64<ptr> = g.global [@llvm.sqrt.v2f64]
+    %10:llvm<<2 x double>>, %11:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %9, %4, %8
+    %12:state = g.store [align=8] %7, %out, %11
+    %13:i64 = g.iconst [16]
+    %14:i64<ptr> = g.ptr_add %out, %13
+    %15:state = g.store [align=8] %10, %14, %12
+    %16:state = g.state_join %2:state, %5:state
+    g.return
+    > ^exit %15
+  ^exit(%17:state):
+}
+// ```output
+// func @sqrt_v4f64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOVUPSmr [16(#2)] %14:state, %11:x.vr128, %2:x.gr64
+//     %11:x.vr128 = x.SQRTPDr %13:x.vr128
+//     %12:state, %13:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %14:state = x.MOVUPSmr [(#2)] %16:state, %15:x.vr128, %2:x.gr64
+//     %15:x.vr128 = x.SQRTPDr %18:x.vr128
+//     %16:state = g.state_join %17:state, %12:state
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+// Min/max reductions step through the scalar intrinsic.
+// Guard reduce_smax_v8i32: llvm.vector.reduce.smax.v8i32; preserve matching
+// lanes and value flow.
+func @reduce_smax_v8i32 {
+  context {
+    declarations: "declare i32 @llvm.vector.reduce.smax.v8i32(<8 x i32>)\ndeclare i32 @llvm.smax.i32(i32, i32)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi]):
+    %llvm.vector.reduce.smax.v8i32:i64<ptr> = g.global [@llvm.vector.reduce.smax.v8i32]
+    %1:i32, %2:state = g.load [align=4] %a, %0
+    %3:i64 = g.iconst [4]
+    %4:i64<ptr> = g.ptr_add %a, %3
+    %5:i32, %6:state = g.load [align=4] %4, %0
+    %7:i64 = g.iconst [8]
+    %8:i64<ptr> = g.ptr_add %a, %7
+    %9:i32, %10:state = g.load [align=4] %8, %0
+    %11:i64 = g.iconst [12]
+    %12:i64<ptr> = g.ptr_add %a, %11
+    %13:i32, %14:state = g.load [align=4] %12, %0
+    %15:i64 = g.iconst [16]
+    %16:i64<ptr> = g.ptr_add %a, %15
+    %17:i32, %18:state = g.load [align=4] %16, %0
+    %19:i64 = g.iconst [20]
+    %20:i64<ptr> = g.ptr_add %a, %19
+    %21:i32, %22:state = g.load [align=4] %20, %0
+    %23:i64 = g.iconst [24]
+    %24:i64<ptr> = g.ptr_add %a, %23
+    %25:i32, %26:state = g.load [align=4] %24, %0
+    %27:i64 = g.iconst [28]
+    %28:i64<ptr> = g.ptr_add %a, %27
+    %29:i32, %30:state = g.load [align=4] %28, %0
+    %31:i64<ptr> = g.global [@llvm.smax.i32]
+    %32:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %1
+    %33:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %5
+    %34:i32<i1> = g.icmp [pred=$g.sgt] %32, %33
+    %35:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %34, %32, %33
+    %36:i64<ptr> = g.global [@llvm.smax.i32]
+    %37:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %35
+    %38:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %9
+    %39:i32<i1> = g.icmp [pred=$g.sgt] %37, %38
+    %40:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %39, %37, %38
+    %41:i64<ptr> = g.global [@llvm.smax.i32]
+    %42:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %40
+    %43:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %13
+    %44:i32<i1> = g.icmp [pred=$g.sgt] %42, %43
+    %45:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %44, %42, %43
+    %46:i64<ptr> = g.global [@llvm.smax.i32]
+    %47:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %45
+    %48:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %17
+    %49:i32<i1> = g.icmp [pred=$g.sgt] %47, %48
+    %50:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %49, %47, %48
+    %51:i64<ptr> = g.global [@llvm.smax.i32]
+    %52:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %50
+    %53:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %21
+    %54:i32<i1> = g.icmp [pred=$g.sgt] %52, %53
+    %55:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %54, %52, %53
+    %56:i64<ptr> = g.global [@llvm.smax.i32]
+    %57:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %55
+    %58:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %25
+    %59:i32<i1> = g.icmp [pred=$g.sgt] %57, %58
+    %60:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %59, %57, %58
+    %61:i64<ptr> = g.global [@llvm.smax.i32]
+    %62:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %60
+    %63:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %29
+    %64:i32<i1> = g.icmp [pred=$g.sgt] %62, %63
+    %65:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %64, %62, %63
+    %66:state = g.state_join %2:state, %6:state, %10:state, %14:state, %18:state, %22:state, %26:state, %30:state
+    g.return
+    > ^exit %66, %65
+  ^exit(%67:state, %68:i32[x.rax]):
+}
+// ```output
+// func @reduce_smax_v8i32 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.state_join %36:state, %38:state, %34:state, %30:state, %26:state, %22:state, %18:state, %14:state
+//     %10:x.eflags = x.CMP32rr %13:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %10:x.eflags, %15:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+//     %12:x.eflags = x.CMP32rr %17:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %12:x.eflags, %19:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+//     %14:state, %15:x.gr64<sub_32bit> = x.MOV32rm [28(#1)] %0:state, %1:x.gr64
+//     %16:x.eflags = x.CMP32rr %21:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+//     %17:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %16:x.eflags, %23:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
+//     %18:state, %19:x.gr64<sub_32bit> = x.MOV32rm [24(#1)] %0:state, %1:x.gr64
+//     %20:x.eflags = x.CMP32rr %25:x.gr64<sub_32bit>, %27:x.gr64<sub_32bit>
+//     %21:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %20:x.eflags, %27:x.gr64<sub_32bit>, %25:x.gr64<sub_32bit>
+//     %22:state, %23:x.gr64<sub_32bit> = x.MOV32rm [20(#1)] %0:state, %1:x.gr64
+//     %24:x.eflags = x.CMP32rr %29:x.gr64<sub_32bit>, %31:x.gr64<sub_32bit>
+//     %25:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %24:x.eflags, %31:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
+//     %26:state, %27:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %0:state, %1:x.gr64
+//     %28:x.eflags = x.CMP32rr %33:x.gr64<sub_32bit>, %35:x.gr64<sub_32bit>
+//     %29:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %28:x.eflags, %35:x.gr64<sub_32bit>, %33:x.gr64<sub_32bit>
+//     %30:state, %31:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %1:x.gr64
+//     %32:x.eflags = x.CMP32rr %37:x.gr64<sub_32bit>, %39:x.gr64<sub_32bit>
+//     %33:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %32:x.eflags, %39:x.gr64<sub_32bit>, %37:x.gr64<sub_32bit>
+//     %34:state, %35:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
+//     %36:state, %37:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     %38:state, %39:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %9, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%40:state, %41:x.rax, %42:x.rsp, %43:x.rbx, %44:x.rbp, %45:x.r12, %46:x.r13, %47:x.r14, %48:x.r15):
+// }
+// ```
+// Guard reduce_umin_v4i64: llvm.vector.reduce.umin.v4i64; preserve matching
+// lanes and value flow.
+func @reduce_umin_v4i64 {
+  context {
+    declarations: "declare i64 @llvm.vector.reduce.umin.v4i64(<4 x i64>)\ndeclare i64 @llvm.umin.i64(i64, i64)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi]):
+    %llvm.vector.reduce.umin.v4i64:i64<ptr> = g.global [@llvm.vector.reduce.umin.v4i64]
+    %1:i64, %2:state = g.load [align=8] %a, %0
+    %3:i64 = g.iconst [8]
+    %4:i64<ptr> = g.ptr_add %a, %3
+    %5:i64, %6:state = g.load [align=8] %4, %0
+    %7:i64 = g.iconst [16]
+    %8:i64<ptr> = g.ptr_add %a, %7
+    %9:i64, %10:state = g.load [align=8] %8, %0
+    %11:i64 = g.iconst [24]
+    %12:i64<ptr> = g.ptr_add %a, %11
+    %13:i64, %14:state = g.load [align=8] %12, %0
+    %15:i64<ptr> = g.global [@llvm.umin.i64]
+    %16:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %1
+    %17:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %5
+    %18:i32<i1> = g.icmp [pred=$g.ult] %16, %17
+    %19:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %18, %16, %17
+    %20:i64<ptr> = g.global [@llvm.umin.i64]
+    %21:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %19
+    %22:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %9
+    %23:i32<i1> = g.icmp [pred=$g.ult] %21, %22
+    %24:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %23, %21, %22
+    %25:i64<ptr> = g.global [@llvm.umin.i64]
+    %26:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %24
+    %27:i64 = g.freeze [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %13
+    %28:i32<i1> = g.icmp [pred=$g.ult] %26, %27
+    %29:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %28, %26, %27
+    %30:state = g.state_join %2:state, %6:state, %10:state, %14:state
+    g.return
+    > ^exit %30, %29
+  ^exit(%31:state, %32:i64[x.rax]):
+}
+// ```output
+// func @reduce_umin_v4i64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.state_join %20:state, %22:state, %18:state, %14:state
+//     %10:x.eflags = x.CMP64rr %13:x.gr64, %15:x.gr64
+//     %11:x.gr64 = x.CMOV64rr [$x.below] %10:x.eflags, %15:x.gr64, %13:x.gr64
+//     %12:x.eflags = x.CMP64rr %17:x.gr64, %19:x.gr64
+//     %13:x.gr64 = x.CMOV64rr [$x.below] %12:x.eflags, %19:x.gr64, %17:x.gr64
+//     %14:state, %15:x.gr64 = x.MOV64rm [24(#1)] %0:state, %1:x.gr64
+//     %16:x.eflags = x.CMP64rr %21:x.gr64, %23:x.gr64
+//     %17:x.gr64 = x.CMOV64rr [$x.below] %16:x.eflags, %23:x.gr64, %21:x.gr64
+//     %18:state, %19:x.gr64 = x.MOV64rm [16(#1)] %0:state, %1:x.gr64
+//     %20:state, %21:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
+//     %22:state, %23:x.gr64 = x.MOV64rm [8(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %9, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+// }
+// ```

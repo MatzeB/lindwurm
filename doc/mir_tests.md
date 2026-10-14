@@ -333,3 +333,34 @@ In `test/x86/calls/`:
 The call captures include detached synthesized runtime declarations where
 needed. ABI tests retain source/callee signatures and record the actual fixed
 operand/result constraints; allocation tests start from scheduled selected MIR.
+
+In `test/x86/vector/` (all new pass tests use `.mi`):
+
+| Old test | Single-pass tests / retained shell guard |
+|---|---|
+| `cg.avx_fp.t` | `avx_fp`, plus explicit AVX conversions/casts/integers/pointers captures |
+| `cg.vector_bitcasts.t` | `vector_bitcasts`, `_avx`; shell keeps SSE2 rejection |
+| `cg.vector_conversions.t` | `vector_conversions`, `_unsigned`, `_avx`; shell keeps SSE2 rejection |
+| `cg.vector_fp_casts.t` | `vector_fp_casts`, `_avx`; shell keeps SSE2 rejection |
+| `cg.vector_integers.t` | `vector_integers`, `_avx`, `vector_variable_division`, `vector_variable_shift`; shell keeps SSE2 rejection |
+| `cg.vector_pointers.t` | `vector_pointers`, `_avx`, `_regalloc`, `_avx_regalloc`; shell keeps SSE2 rejection |
+| `cg.vector_division.t` | `vector_division`, `_sse4`, `_avx`; shell keeps approved numeric oracle |
+| `cg.vector_fmuladd_features.t` | `vector_fmuladd_features`, `_legalize`; shell keeps unsupported FMA diagnostic |
+| `cg.vector_lane_intrinsics.t` | `vector_lane_intrinsics`, `_legalize` |
+| `cg.vector_masks.t` | `vector_masks`, `_sse4`, `_avx`, `vector_mask_graphs`, `vector_mask_graphs_isel` |
+| `cg.vector_piece_fallback.t` | `vector_piece_fallback` |
+| `cg.vector_regrouping_bitcasts.t` | `vector_regrouping_bitcasts` |
+| `cg.vector_wide.t` | `vector_wide`, `_sse4`, `_avx` (legalization), each with `_isel` |
+| `cg.vector_ymm.t` | `vector_ymm` (isel), `vector_ymm_regalloc` (full-width spills) |
+| `cg.vzeroupper.t` | `vzeroupper` (insertion on assigned MIR) |
+
+Feature policy is explicit in captures, so SSE/AVX assertions require no host
+CPU support. Wide legalization and instruction selection have separate guards
+for lane/piece order; allocation records 16-/32-byte spill objects and XMM/YMM
+overlap. The mask-graph test records its actual packed CMPPD/MOVMSK behavior,
+correcting stale scalar-fallback prose in the old shell test.
+
+The existing vector-division numeric oracle is a user-approved exception to
+static-only migration. It remains separately guarded by Linux, x86-64, a C
+compiler and AVX2 support. Its generated-code builds and execution are inside
+that guard; all portable static division assertions moved to MIR tests.

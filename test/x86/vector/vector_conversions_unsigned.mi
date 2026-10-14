@@ -1,0 +1,40 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Without nneg, unsigned_pair adds 2^32 times each lane sign bit to the signed
+// conversion. The correction remains lane-wise and leaves low inputs unchanged.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Guard unsigned_pair: uitofp <2 x i32> %a to <2 x double>; preserve matching
+// lanes and value flow.
+func @unsigned_pair {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+    },
+  }
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x double>> = g.uitofp %a
+    %2:state = g.store [align=1] %r, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @unsigned_pair {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOVUPSmr [(#2)] %19:state, %18:x.vr128, %2:x.gr64
+//     %11:x.vr128 = x.PSRLDri [31] %20:x.vr128
+//     %12:x.vr128 = x.CVTDQ2PDrr %11:x.vr128
+//     %13:x.vr128 = x.CVTDQ2PDrr %20:x.vr128
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.unsigned_pair.v128.41f000000000000041f0000000000000@RIPREL] %16:state
+//     %16:state = g.arbitrary [state]
+//     %17:x.vr128 = x.MULPDrr %12:x.vr128, %15:x.vr128
+//     %18:x.vr128 = x.ADDPDrr %13:x.vr128, %17:x.vr128
+//     %19:state, %20:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+// }
+// ```

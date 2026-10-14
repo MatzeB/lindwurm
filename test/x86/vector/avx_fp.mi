@@ -1,0 +1,1057 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// AVX scalar/packed arithmetic, square roots, memory and comparisons use VEX
+// forms with the same operands and conditions; integer/FP conversions retain
+// their widths and signedness. Cases cover both scalar precisions.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Guard arithmetic_ss: fmul float %x, %y; preserve matching lanes and value
+// flow.
+func @arithmetic_ss {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0], %y:llvm<float>[x.xmm1]):
+    %p:llvm<float> = g.fmul %x, %y
+    %s:llvm<float> = g.fadd %x, %y
+    %d:llvm<float> = g.fsub %s, %y
+    %r:llvm<float> = g.fdiv %p, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @arithmetic_ss {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.vr128 = x.VDIVSSrr %11:x.vr128, %12:x.vr128
+//     %11:x.vr128 = x.VMULSSrr %1:x.vr128, %2:x.vr128
+//     %12:x.vr128 = x.VSUBSSrr %13:x.vr128, %2:x.vr128
+//     %13:x.vr128 = x.VADDSSrr %1:x.vr128, %2:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+// Guard sqrt_ss: llvm.sqrt.f32; preserve matching lanes and value flow.
+func @sqrt_ss {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare float @llvm.sqrt.f32(float)",
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %llvm.sqrt.f32:i64<ptr> = g.global [@llvm.sqrt.f32]
+    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.sqrt.f32, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @sqrt_ss {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VSQRTSSr %1:x.vr128, %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.xmm0, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// Guard memory_ss: fadd float %x, %v; preserve matching lanes and value flow.
+func @memory_ss {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:llvm<float>[x.xmm0]):
+    %v:llvm<float>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<float> = g.fadd %x, %v
+    %2:state = g.store [align=1] %r, %p, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @memory_ss {
+//   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.vr128 = x.VADDSSrm [(#2)] %0:state, %2:x.vr128, %1:x.gr64
+//     %12:state = x.VMOVSSmr [(#2)] %10:state, %11:x.vr128, %1:x.gr64
+//     x.RET64
+//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+// Guard compare_ss: fcmp olt float %x, %v; preserve matching lanes and value
+// flow.
+func @compare_ss {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:llvm<float>[x.xmm0]):
+    %v:llvm<float>, %1:state = g.load [align=1] %p, %0
+    %r:i32<i1> = g.fcmp [pred=$g.olt] %x, %v
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i32<i1>[x.rax]):
+}
+// ```output
+// func @compare_ss {
+//   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.eflags = x.VUCOMISSrr %14:x.vr128, %2:x.vr128
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.float_above] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     %13:state, %14:x.vr128 = x.VMOVSSrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %13, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// g = import generic
+// ```
+// Guard convert_i32_ss: sitofp i32 %x to float; preserve matching lanes and
+// value flow.
+func @convert_i32_ss {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %r:llvm<float> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @convert_i32_ss {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VCVTSI2SSrr %10:x.vr128, %1:x.gr64<sub_32bit>
+//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+// Guard convert_ss_i32: fptosi float %x to i32; preserve matching lanes and
+// value flow.
+func @convert_ss_i32 {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %r:i32 = g.fptosi %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+// ```output
+// func @convert_ss_i32 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit> = x.VCVTTSS2SIrr %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// Guard convert_i64_ss: sitofp i64 %x to float; preserve matching lanes and
+// value flow.
+func @convert_i64_ss {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %r:llvm<float> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @convert_i64_ss {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VCVTSI642SSrr %10:x.vr128, %1:x.gr64
+//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+// Guard convert_ss_i64: fptosi float %x to i64; preserve matching lanes and
+// value flow.
+func @convert_ss_i64 {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %r:i64 = g.fptosi %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+// ```output
+// func @convert_ss_i64 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64 = x.VCVTTSS2SI64rr %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// Guard arithmetic_sd: fmul double %x, %y; preserve matching lanes and value
+// flow.
+func @arithmetic_sd {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1]):
+    %p:llvm<double> = g.fmul %x, %y
+    %s:llvm<double> = g.fadd %x, %y
+    %d:llvm<double> = g.fsub %s, %y
+    %r:llvm<double> = g.fdiv %p, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @arithmetic_sd {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.vr128 = x.VDIVSDrr %11:x.vr128, %12:x.vr128
+//     %11:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
+//     %12:x.vr128 = x.VSUBSDrr %13:x.vr128, %2:x.vr128
+//     %13:x.vr128 = x.VADDSDrr %1:x.vr128, %2:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+// Guard sqrt_sd: llvm.sqrt.f64; preserve matching lanes and value flow.
+func @sqrt_sd {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare double @llvm.sqrt.f64(double)",
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %llvm.sqrt.f64:i64<ptr> = g.global [@llvm.sqrt.f64]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.sqrt.f64, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @sqrt_sd {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VSQRTSDr %1:x.vr128, %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.xmm0, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// Guard memory_sd: fadd double %x, %v; preserve matching lanes and value
+// flow.
+func @memory_sd {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:llvm<double>[x.xmm0]):
+    %v:llvm<double>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<double> = g.fadd %x, %v
+    %2:state = g.store [align=1] %r, %p, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @memory_sd {
+//   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.vr128 = x.VADDSDrm [(#2)] %0:state, %2:x.vr128, %1:x.gr64
+//     %12:state = x.VMOVSDmr [(#2)] %10:state, %11:x.vr128, %1:x.gr64
+//     x.RET64
+//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+// Guard compare_sd: fcmp olt double %x, %v; preserve matching lanes and value
+// flow.
+func @compare_sd {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:llvm<double>[x.xmm0]):
+    %v:llvm<double>, %1:state = g.load [align=1] %p, %0
+    %r:i32<i1> = g.fcmp [pred=$g.olt] %x, %v
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i32<i1>[x.rax]):
+}
+// ```output
+// func @compare_sd {
+//   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.eflags = x.VUCOMISDrr %14:x.vr128, %2:x.vr128
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.float_above] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     %13:state, %14:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %13, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+// Guard convert_i32_sd: sitofp i32 %x to double; preserve matching lanes and
+// value flow.
+func @convert_i32_sd {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %r:llvm<double> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @convert_i32_sd {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VCVTSI2SDrr %10:x.vr128, %1:x.gr64<sub_32bit>
+//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+// Guard convert_sd_i32: fptosi double %x to i32; preserve matching lanes and
+// value flow.
+func @convert_sd_i32 {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %r:i32 = g.fptosi %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+// ```output
+// func @convert_sd_i32 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit> = x.VCVTTSD2SIrr %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// Guard convert_i64_sd: sitofp i64 %x to double; preserve matching lanes and
+// value flow.
+func @convert_i64_sd {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %r:llvm<double> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @convert_i64_sd {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VCVTSI642SDrr %10:x.vr128, %1:x.gr64
+//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+// Guard convert_sd_i64: fptosi double %x to i64; preserve matching lanes and
+// value flow.
+func @convert_sd_i64 {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %r:i64 = g.fptosi %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i64[x.rax]):
+}
+// ```output
+// func @convert_sd_i64 {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64 = x.VCVTTSD2SI64rr %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.rax, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// Guard extend: fpext float %x to double; preserve matching lanes and value
+// flow.
+func @extend {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:llvm<float>[x.xmm0]):
+    %r:llvm<double> = g.fpext %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @extend {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VCVTSS2SDrr %1:x.vr128, %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.xmm0, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// Guard truncate: fptrunc double %x to float; preserve matching lanes and
+// value flow.
+func @truncate {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %r:llvm<float> = g.fptrunc %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>[x.xmm0]):
+}
+// ```output
+// func @truncate {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.vr128 = x.VCVTSD2SSrr %1:x.vr128, %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%10:state, %11:x.xmm0, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+// }
+// ```
+// Guard negate_bits: bitcast i64 %x to double; preserve matching lanes and
+// value flow.
+func @negate_bits {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    constant_pool: "@const.negate_bits.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
+  }
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %f:llvm<double> = g.bitcast %x
+    %1:llvm<double> = x.float_neg %f, %4
+    %r:i64 = g.bitcast %1
+    %2:i64<ptr> = g.global [@const.negate_bits.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %3:state = g.arbitrary [state]
+    %4:llvm<double>, %5:state = g.load [align=8] %2, %3
+    g.return
+    > ^exit %0, %r
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @negate_bits {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64 = x.VMOVPQIto64rr %10:x.vr128
+//     %10:x.vr128 = x.VXORPSrr %11:x.vr128, %13:x.vr128
+//     %11:x.vr128 = x.VMOV64toPQIrr %1:x.gr64
+//     %12:state, %13:x.vr128 = x.VMOVSDrm [@const.negate_bits.f64.8000000000000000@RIPREL] %14:state
+//     %14:state = g.arbitrary [state]
+//     x.RET64
+//     > ^exit %0, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+// Guard legacy: fmul double %x, %y; preserve matching lanes and value flow.
+func @legacy {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1]):
+    %p:llvm<double> = g.fmul %x, %y
+    %s:llvm<double> = g.fadd %x, %y
+    %r:llvm<double> = g.fsub %p, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @legacy {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.vr128 = x.SUBSDrr %11:x.vr128, %12:x.vr128
+//     %11:x.vr128 = x.MULSDrr %1:x.vr128, %2:x.vr128
+//     %12:x.vr128 = x.ADDSDrr %1:x.vr128, %2:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+// Guard fma_cpu: llvm.fmuladd.f64; preserve matching lanes and value flow.
+func @fma_cpu {
+  context {
+    policy: {
+      target_cpu: "haswell",
+      tune_cpu: "haswell",
+    },
+    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2]):
+    %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %x, %y, %z, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @fma_cpu {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.vr128 = x.VFMADD213SDr %1:x.vr128, %2:x.vr128, %3:x.vr128
+//     x.RET64
+//     > ^exit %0, %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+// Guard fma_disabled: llvm.fmuladd.f64; preserve matching lanes and value
+// flow.
+func @fma_disabled {
+  context {
+    policy: {
+      target_cpu: "haswell",
+      tune_cpu: "haswell",
+      features: [
+        "FeatureBMI",
+        "FeatureBMI2",
+        "FeatureCMOV",
+        "FeatureCRC32",
+        "FeatureCX16",
+        "FeatureCX8",
+        "FeatureERMSB",
+        "FeatureFSGSBase",
+        "FeatureFXSR",
+        "FeatureINVPCID",
+        "FeatureLAHFSAHF64",
+        "FeatureLZCNT",
+        "FeatureMMX",
+        "FeatureMOVBE",
+        "FeatureNOPL",
+        "FeaturePCLMUL",
+        "FeaturePOPCNT",
+        "FeatureRDRAND",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "FeatureXSAVE",
+        "FeatureXSAVEOPT",
+        "TuningAllowLight256Bit",
+        "TuningFast15ByteNOP",
+        "TuningFastSHLDRotate",
+        "TuningFastScalarFSQRT",
+        "TuningFastVariableCrossLaneShuffle",
+        "TuningFastVariablePerLaneShuffle",
+        "TuningInsertVZEROUPPER",
+        "TuningLZCNTFalseDeps",
+        "TuningMacroFusion",
+        "TuningNoDomainDelayMov",
+        "TuningNoDomainDelayShuffle",
+        "TuningPOPCNTFalseDeps",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+        "TuningTZCNTFalseDeps",
+      ],
+    },
+    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2]):
+    %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
+    %1:llvm<double> = g.fmul %x, %y
+    %2:llvm<double> = g.fadd %1, %z
+    g.return
+    > ^exit %0, %2
+  ^exit(%3:state, %4:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @fma_disabled {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.vr128 = x.ADDSDrr %12:x.vr128, %3:x.vr128
+//     %12:x.vr128 = x.MULSDrr %1:x.vr128, %2:x.vr128
+//     x.RET64
+//     > ^exit %0, %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%13:state, %14:x.xmm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+// The callee clobbers argument registers; the caller must spill a full XMM.
+// Guard across_call: fmul double %x, %y; preserve matching lanes and value
+// flow.
+func @across_call {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare double @arithmetic_sd(double, double) \"target-features\"=\"+avx,-fma\"",
+  }
+  ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1]):
+    %arithmetic_sd:i64<ptr> = g.global [@arithmetic_sd]
+    %p:llvm<double> = g.fmul %x, %y
+    %v:llvm<double>[x.xmm0], %1:state = g.call [function_type=llvm<"double (double, double)">] %arithmetic_sd, %x:x.xmm0, %y:x.xmm1, %0
+    %r:llvm<double> = g.fadd %p, %v
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @across_call {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.vr128 = x.VADDSDrr %12:x.vr128, %14:x.vr128
+//     %12:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
+//     %13:state, %14:x.xmm0 = x.CALL64pcrel32 [@arithmetic_sd@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %2:x.xmm1, %10:state
+//     x.RET64
+//     > ^exit %13, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```

@@ -1,0 +1,76 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// narrow converts both double pieces, joining converted low halves in source
+// order. widen shifts eight bytes before converting the second half and
+// stores at offsets 0/16; no high lane may be lost or duplicated.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Guard narrow: fptrunc <4 x double> %x to <4 x float>; preserve matching
+// lanes and value flow.
+func @narrow {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:llvm<<2 x double>>, %2:state = g.load [align=8] %in, %0
+    %3:i64 = g.iconst [16]
+    %4:i64<ptr> = g.ptr_add %in, %3
+    %5:llvm<<2 x double>>, %6:state = g.load [align=8] %4, %0
+    %7:llvm<<2 x float>> = g.fptrunc %1
+    %8:llvm<<2 x float>> = g.fptrunc %5
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %10:llvm<<4 x float>> = g.shuffle_vector %7, %8, %9
+    %11:state = g.store [align=4] %10, %out, %12
+    %12:state = g.state_join %2:state, %6:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @narrow {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOVUPSmr [(#2)] %11:state, %12:x.vr128, %2:x.gr64
+//     %11:state = g.state_join %15:state, %17:state
+//     %12:x.vr128 = x.PUNPCKLQDQrr %13:x.vr128, %14:x.vr128
+//     %13:x.vr128 = x.CVTPD2PSrr %16:x.vr128
+//     %14:x.vr128 = x.CVTPD2PSrr %18:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+// Guard widen: fpext <4 x float> %x to <4 x double>; preserve matching lanes
+// and value flow.
+func @widen {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %x:llvm<<4 x float>>, %1:state = g.load [align=4] %in, %0
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+    %4:llvm<<2 x float>> = g.shuffle_vector %x, %2, %3
+    %5:llvm<<2 x double>> = g.fpext %4
+    %6:llvm<<4 x float>> = g.poison
+    %7:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
+    %8:llvm<<2 x float>> = g.shuffle_vector %x, %6, %7
+    %9:llvm<<2 x double>> = g.fpext %8
+    %10:state = g.store [align=8] %5, %out, %1
+    %11:i64 = g.iconst [16]
+    %12:i64<ptr> = g.ptr_add %out, %11
+    %13:state = g.store [align=8] %9, %12, %10
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
+// ```output
+// func @widen {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOVUPSmr [16(#2)] %15:state, %11:x.vr128, %2:x.gr64
+//     %11:x.vr128 = x.CVTPS2PDrr %12:x.vr128
+//     %12:x.vr128 = x.PSRLDQri [8] %14:x.vr128
+//     %13:state, %14:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %15:state = x.MOVUPSmr [(#2)] %13:state, %16:x.vr128, %2:x.gr64
+//     %16:x.vr128 = x.CVTPS2PDrr %14:x.vr128
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```

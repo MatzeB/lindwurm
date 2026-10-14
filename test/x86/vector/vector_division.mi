@@ -1,0 +1,200 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Constant lane division/remainder preserves magic multipliers, high-half
+// products, shifts and signed quotient corrections. Byte lanes widen and
+// pack in order; remainders compute x-q*d. SSE4 uses signed PMULDQ; AVX2
+// uses YMM forms, and negative-divisor 128-bit cases retain VEX forms.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Division and remainder of vector lanes by one constant (generated).
+// Guard udiv_v16i8_5: udiv <16 x i8> %a, splat (i8 5); preserve matching
+// lanes and value flow.
+func @udiv_v16i8_5 {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5, i8 5>"]
+    %a:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i8>>, %3:state = g.udiv %a, %1, %2
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// func @udiv_v16i8_5 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOVUPSmr [(#2)] %26:state, %25:x.vr128, %3:x.gr64
+//     %12:x.vr128 = x.V_SET0
+//     %13:x.vr128 = x.PUNPCKLBWrr %27:x.vr128, %12:x.vr128
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.udiv_v16i8_5.v128.00cd00cd00cd00cd00cd00cd00cd00cd@RIPREL] %16:state
+//     %16:state = g.arbitrary [state]
+//     %17:x.vr128 = x.PMULLWrr %13:x.vr128, %15:x.vr128
+//     %18:x.vr128 = x.PSRLWri [10] %17:x.vr128
+//     %19:x.vr128 = x.V_SET0
+//     %20:x.vr128 = x.PUNPCKHBWrr %27:x.vr128, %19:x.vr128
+//     %21:state, %22:x.vr128 = x.MOVUPSrm [@const.udiv_v16i8_5.v128.00cd00cd00cd00cd00cd00cd00cd00cd@RIPREL] %16:state
+//     %23:x.vr128 = x.PMULLWrr %20:x.vr128, %22:x.vr128
+//     %24:x.vr128 = x.PSRLWri [10] %23:x.vr128
+//     %25:x.vr128 = x.PACKUSWBrr %18:x.vr128, %24:x.vr128
+//     %26:state, %27:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%28:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+// }
+// ```
+// Guard udiv_v8i16_5: udiv <8 x i16> %a, splat (i16 5); preserve matching
+// lanes and value flow.
+func @udiv_v8i16_5 {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5>"]
+    %a:llvm<<8 x i16>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i16>>, %3:state = g.udiv %a, %1, %2
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// func @udiv_v8i16_5 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOVUPSmr [(#2)] %17:state, %16:x.vr128, %3:x.gr64
+//     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.udiv_v8i16_5.v128.cccdcccdcccdcccdcccdcccdcccdcccd@RIPREL] %14:state
+//     %14:state = g.arbitrary [state]
+//     %15:x.vr128 = x.PMULHUWrr %18:x.vr128, %13:x.vr128
+//     %16:x.vr128 = x.PSRLWri [2] %15:x.vr128
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+// Guard urem_v8i32_120: urem <8 x i32> %a, splat (i32 120); preserve matching
+// lanes and value flow.
+func @urem_v8i32_120 {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
+    %3:i64<ptr> = g.ptr_add %in, %13
+    %4:llvm<<4 x i32>>, %5:state = g.load [align=1] %3, %0
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 120, i32 120, i32 120, i32 120>"]
+    %7:llvm<<4 x i32>>, %8:state = g.urem %1, %6, %16
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 120, i32 120, i32 120, i32 120>"]
+    %10:llvm<<4 x i32>>, %11:state = g.urem %4, %9, %8
+    %12:state = g.store [align=1] %7, %out, %11
+    %13:i64 = g.iconst [16]
+    %14:i64<ptr> = g.ptr_add %out, %13
+    %15:state = g.store [align=1] %10, %14, %12
+    %16:state = g.state_join %2:state, %5:state
+    g.return
+    > ^exit %15
+  ^exit(%17:state):
+}
+// ```output
+// func @urem_v8i32_120 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOVUPSmr [16(#2)] %28:state, %25:x.vr128, %3:x.gr64
+//     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.urem_v8i32_120.v128.88888889888888898888888988888889@RIPREL] %14:state
+//     %14:state = g.arbitrary [state]
+//     %15:x.vr128 = x.PMULUDQrr %27:x.vr128, %13:x.vr128
+//     %16:x.vr128 = x.PSHUFDri [245] %27:x.vr128
+//     %17:x.vr128 = x.PMULUDQrr %16:x.vr128, %13:x.vr128
+//     %18:x.vr128 = x.PSHUFDri [221] %15:x.vr128
+//     %19:x.vr128 = x.PSHUFDri [221] %17:x.vr128
+//     %20:x.vr128 = x.PUNPCKLDQrr %18:x.vr128, %19:x.vr128
+//     %21:x.vr128 = x.PSRLDri [6] %20:x.vr128
+//     %22:x.vr128 = x.PSLLDri [7] %21:x.vr128
+//     %23:x.vr128 = x.PSLLDri [3] %21:x.vr128
+//     %24:x.vr128 = x.PSUBDrr %22:x.vr128, %23:x.vr128
+//     %25:x.vr128 = x.PSUBDrr %27:x.vr128, %24:x.vr128
+//     %26:state, %27:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %28:state = x.MOVUPSmr [(#2)] %42:state, %41:x.vr128, %3:x.gr64
+//     %29:state, %30:x.vr128 = x.MOVUPSrm [@const.urem_v8i32_120.v128.88888889888888898888888988888889@RIPREL] %14:state
+//     %31:x.vr128 = x.PMULUDQrr %44:x.vr128, %30:x.vr128
+//     %32:x.vr128 = x.PSHUFDri [245] %44:x.vr128
+//     %33:x.vr128 = x.PMULUDQrr %32:x.vr128, %30:x.vr128
+//     %34:x.vr128 = x.PSHUFDri [221] %31:x.vr128
+//     %35:x.vr128 = x.PSHUFDri [221] %33:x.vr128
+//     %36:x.vr128 = x.PUNPCKLDQrr %34:x.vr128, %35:x.vr128
+//     %37:x.vr128 = x.PSRLDri [6] %36:x.vr128
+//     %38:x.vr128 = x.PSLLDri [7] %37:x.vr128
+//     %39:x.vr128 = x.PSLLDri [3] %37:x.vr128
+//     %40:x.vr128 = x.PSUBDrr %38:x.vr128, %39:x.vr128
+//     %41:x.vr128 = x.PSUBDrr %44:x.vr128, %40:x.vr128
+//     %42:state = g.state_join %43:state, %26:state
+//     %43:state, %44:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%45:state, %46:x.rsp, %47:x.rbx, %48:x.rbp, %49:x.r12, %50:x.r13, %51:x.r14, %52:x.r15):
+// }
+// ```
+// Guard sdiv_v16i8_64: sdiv <16 x i8> %a, splat (i8 64); preserve matching
+// lanes and value flow.
+func @sdiv_v16i8_64 {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64, i8 64>"]
+    %a:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i8>>, %3:state = g.sdiv %a, %1, %2
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// func @sdiv_v16i8_64 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOVUPSmr [(#2)] %28:state, %27:x.vr128, %3:x.gr64
+//     %12:x.vr128 = x.V_SET0
+//     %13:x.vr128 = x.PCMPGTBrr %12:x.vr128, %29:x.vr128
+//     %14:x.vr128 = x.PSRLWri [2] %13:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [@const.sdiv_v16i8_64.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f@RIPREL] %17:state
+//     %17:state = g.arbitrary [state]
+//     %18:x.vr128 = x.ANDPSrr %14:x.vr128, %16:x.vr128
+//     %19:x.vr128 = x.PADDBrr %29:x.vr128, %18:x.vr128
+//     %20:x.vr128 = x.PSRLWri [6] %19:x.vr128
+//     %21:state, %22:x.vr128 = x.MOVUPSrm [@const.sdiv_v16i8_64.v128.03030303030303030303030303030303@RIPREL] %17:state
+//     %23:x.vr128 = x.ANDPSrr %20:x.vr128, %22:x.vr128
+//     %24:state, %25:x.vr128 = x.MOVUPSrm [@const.sdiv_v16i8_64.v128.02020202020202020202020202020202@RIPREL] %17:state
+//     %26:x.vr128 = x.XORPSrr %23:x.vr128, %25:x.vr128
+//     %27:x.vr128 = x.PSUBBrr %26:x.vr128, %25:x.vr128
+//     %28:state, %29:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%30:state, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+// }
+// ```
+// Guard sdiv_v4i32_m7: sdiv <4 x i32> %a, splat (i32 -7); preserve matching
+// lanes and value flow.
+func @sdiv_v4i32_m7 {
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i32>>, %3:state = g.sdiv %a, %1, %2
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// func @sdiv_v4i32_m7 {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOVUPSmr [(#2)] %28:state, %27:x.vr128, %3:x.gr64
+//     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.sdiv_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d@RIPREL] %14:state
+//     %14:state = g.arbitrary [state]
+//     %15:x.vr128 = x.PMULUDQrr %29:x.vr128, %13:x.vr128
+//     %16:x.vr128 = x.PSHUFDri [245] %29:x.vr128
+//     %17:x.vr128 = x.PMULUDQrr %16:x.vr128, %13:x.vr128
+//     %18:x.vr128 = x.PSHUFDri [221] %15:x.vr128
+//     %19:x.vr128 = x.PSHUFDri [221] %17:x.vr128
+//     %20:x.vr128 = x.PUNPCKLDQrr %18:x.vr128, %19:x.vr128
+//     %21:x.vr128 = x.PSRADri [31] %29:x.vr128
+//     %22:x.vr128 = x.ANDPSrr %21:x.vr128, %13:x.vr128
+//     %23:x.vr128 = x.PSUBDrr %20:x.vr128, %22:x.vr128
+//     %24:x.vr128 = x.PSUBDrr %23:x.vr128, %29:x.vr128
+//     %25:x.vr128 = x.PSRADri [2] %24:x.vr128
+//     %26:x.vr128 = x.PSRLDri [31] %25:x.vr128
+//     %27:x.vr128 = x.PADDDrr %25:x.vr128, %26:x.vr128
+//     %28:state, %29:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%30:state, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+// }
+// ```

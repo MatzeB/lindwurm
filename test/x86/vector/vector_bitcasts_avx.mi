@@ -1,0 +1,175 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// cast0..cast7 preserve raw scalar/vector bits and little-endian lane order.
+// MOVD/MOVQ and byte/word extraction must retain sign bits and NaN payloads;
+// inverse loads rebuild the scalar encoding without numeric conversion.
+// With AVX but no AVX2, these operations select 128-bit VEX forms.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Guard cast2: bitcast i64 %s to <2 x float>; preserve matching lanes and
+// value flow.
+func @cast2 {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state):
+    %1:i64 = g.iconst [-9223372034711411899]
+    %2:i32 = g.iconst [-2147483648]
+    %3:i32 = g.iconst [1]
+    %4:i32 = g.iconst [2143363909]
+    %5:i32 = g.iconst [0]
+    %bits2:i64<ptr> = g.global [@bits2, linkage=$g.linkage.private, dso_local=true]
+    %6:state = g.arbitrary [state]
+    %s:i64, %7:state = g.load [align=1] %bits2, %6
+    %v:llvm<<2 x float>> = g.bitcast %s
+    %e0:llvm<float> = g.extract_element %v, %5
+    %b0:i32 = g.bitcast %e0
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %b0, %4
+    %e1:llvm<float> = g.extract_element %v, %3
+    %b1:i32 = g.bitcast %e1
+    %ok1:i32<i1> = g.icmp [pred=$g.eq] %b1, %2
+    %loaded:llvm<<2 x float>>, %8:state = g.load [align=1] %bits2, %6
+    %back:i64 = g.bitcast %loaded
+    %same:i32<i1> = g.icmp [pred=$g.eq] %back, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    %a1:i32<i1> = g.and [bits=32] %a0, %ok1
+    g.return
+    > ^exit %0, %a1
+  ^exit(%9:state, %10:i32<i1>[x.rax]):
+}
+// ```output
+// func @cast2 {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %17:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
+//     %12:x.eflags = x.CMP32ri [2147483648] %21:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %12:x.eflags
+//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
+//     %15:x.eflags = x.CMP64rr %22:x.gr64, %23:x.gr64
+//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %15:x.eflags
+//     %17:x.gr64<sub_32bit> = x.MOVZX32rr8 %16:x.gr64<sub_8bit>
+//     %18:x.eflags = x.CMP32ri [2143363909] %24:x.gr64<sub_32bit>
+//     %19:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %18:x.eflags
+//     %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %19:x.gr64<sub_8bit>
+//     %21:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %25:x.vr128
+//     %22:x.gr64 = x.VMOVPQIto64rr %27:x.vr128
+//     %23:x.gr64 = x.MOV64ri [9223372038998139717]
+//     %24:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %29:x.vr128
+//     %25:x.vr128 = x.VPSRLDQri [4] %29:x.vr128
+//     %26:state, %27:x.vr128 = x.VMOVSDrm [@bits2@RIPREL] %28:state
+//     %28:state = g.arbitrary [state]
+//     %29:x.vr128 = x.VMOV64toPQIrr %31:x.gr64
+//     %30:state, %31:x.gr64 = x.MOV64rm [@bits2@RIPREL] %28:state
+//     x.RET64
+//     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%32:state, %33:x.rax, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
+// }
+// ```
+// Guard cast6: bitcast double %s to <2 x float>; preserve matching lanes and
+// value flow.
+func @cast6 {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state):
+    %1:i64 = g.iconst [-36028794875600059]
+    %2:i32 = g.iconst [-8388608]
+    %3:i32 = g.iconst [1]
+    %4:i32 = g.iconst [2143363909]
+    %5:i32 = g.iconst [0]
+    %bits6:i64<ptr> = g.global [@bits6, linkage=$g.linkage.private, dso_local=true]
+    %6:state = g.arbitrary [state]
+    %s:llvm<double>, %7:state = g.load [align=1] %bits6, %6
+    %v:llvm<<2 x float>> = g.bitcast %s
+    %e0:llvm<float> = g.extract_element %v, %5
+    %b0:i32 = g.bitcast %e0
+    %ok0:i32<i1> = g.icmp [pred=$g.eq] %b0, %4
+    %e1:llvm<float> = g.extract_element %v, %3
+    %b1:i32 = g.bitcast %e1
+    %ok1:i32<i1> = g.icmp [pred=$g.eq] %b1, %2
+    %loaded:llvm<<2 x float>>, %8:state = g.load [align=1] %bits6, %6
+    %back:llvm<double> = g.bitcast %loaded
+    %raw:i64 = g.bitcast %back
+    %same:i32<i1> = g.icmp [pred=$g.eq] %raw, %1
+    %a0:i32<i1> = g.and [bits=32] %same, %ok0
+    %a1:i32<i1> = g.and [bits=32] %a0, %ok1
+    g.return
+    > ^exit %0, %a1
+  ^exit(%9:state, %10:i32<i1>[x.rax]):
+}
+// ```output
+// func @cast6 {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %17:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
+//     %12:x.eflags = x.CMP32ri [4286578688] %21:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %12:x.eflags
+//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
+//     %15:x.eflags = x.CMP64rr %22:x.gr64, %23:x.gr64
+//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %15:x.eflags
+//     %17:x.gr64<sub_32bit> = x.MOVZX32rr8 %16:x.gr64<sub_8bit>
+//     %18:x.eflags = x.CMP32ri [2143363909] %24:x.gr64<sub_32bit>
+//     %19:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %18:x.eflags
+//     %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %19:x.gr64<sub_8bit>
+//     %21:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %25:x.vr128
+//     %22:x.gr64 = x.VMOVPQIto64rr %27:x.vr128
+//     %23:x.gr64 = x.MOV64ri [18410715278833951557]
+//     %24:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %30:x.vr128
+//     %25:x.vr128 = x.VPSRLDQri [4] %30:x.vr128
+//     %26:state, %27:x.vr128 = x.VMOVSDrm [@bits6@RIPREL] %28:state
+//     %28:state = g.arbitrary [state]
+//     %29:state, %30:x.vr128 = x.VMOVSDrm [@bits6@RIPREL] %28:state
+//     x.RET64
+//     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%31:state, %32:x.rax, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+// }
+// ```

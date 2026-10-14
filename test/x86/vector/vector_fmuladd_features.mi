@@ -1,0 +1,422 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// FMA-enabled functions compute a*b+c with packed fused forms; disabled
+// functions retain separate multiply/add, including every wide piece and
+// scalar fallback. One-rounding llvm.fma rejection stays a CLI diagnostic.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Guard v2f64_fma: llvm.fmuladd.v2f64; preserve matching lanes and value
+// flow.
+func @v2f64_fma {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+      features: [
+        "FeatureAVX",
+        "FeatureAVX2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFMA",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %o:i64<ptr>[x.rcx]):
+    %llvm.fmuladd.v2f64:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<2 x double>>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<<2 x double>>, %3:state = g.load [align=8] %c, %0
+    %r:llvm<<2 x double>>, %4:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %x, %y, %z, %6
+    %5:state = g.store [align=8] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// func @v2f64_fma {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.VMOVUPSmr [(#2)] %15:state, %14:x.vr128, %4:x.gr64
+//     %13:state, %14:x.vr128 = x.VFMADD213PDm [(#3)] %0:state, %17:x.vr128, %19:x.vr128, %3:x.gr64
+//     %15:state = g.state_join %16:state, %18:state, %13:state
+//     %16:state, %17:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %18:state, %19:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+// }
+// ```
+// Guard v4f64_fma: llvm.fmuladd.v4f64; preserve matching lanes and value
+// flow.
+func @v4f64_fma {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+      features: [
+        "FeatureAVX",
+        "FeatureAVX2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFMA",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %o:i64<ptr>[x.rcx]):
+    %llvm.fmuladd.v4f64:i64<ptr> = g.global [@llvm.fmuladd.v4f64]
+    %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<4 x double>>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<<4 x double>>, %3:state = g.load [align=8] %c, %0
+    %r:llvm<<4 x double>>, %4:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %x, %y, %z, %6
+    %5:state = g.store [align=8] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// func @v4f64_fma {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.VMOVUPSYmr [(#2)] %15:state, %14:x.vr256, %4:x.gr64
+//     %13:state, %14:x.vr256 = x.VFMADD213PDYm [(#3)] %0:state, %17:x.vr256, %19:x.vr256, %3:x.gr64
+//     %15:state = g.state_join %16:state, %18:state, %13:state
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+// }
+// ```
+// Guard v8f32_fma: llvm.fmuladd.v8f32; preserve matching lanes and value
+// flow.
+func @v8f32_fma {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+      features: [
+        "FeatureAVX",
+        "FeatureAVX2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFMA",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %o:i64<ptr>[x.rcx]):
+    %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
+    %x:llvm<<8 x float>>, %1:state = g.load [align=4] %a, %0
+    %y:llvm<<8 x float>>, %2:state = g.load [align=4] %b, %0
+    %z:llvm<<8 x float>>, %3:state = g.load [align=4] %c, %0
+    %r:llvm<<8 x float>>, %4:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %x, %y, %z, %6
+    %5:state = g.store [align=4] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// func @v8f32_fma {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.VMOVUPSYmr [(#2)] %15:state, %14:x.vr256, %4:x.gr64
+//     %13:state, %14:x.vr256 = x.VFMADD213PSYm [(#3)] %0:state, %17:x.vr256, %19:x.vr256, %3:x.gr64
+//     %15:state = g.state_join %16:state, %18:state, %13:state
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+// }
+// ```
+// Guard v2f64_nofma: llvm.fmuladd.v2f64; preserve matching lanes and value
+// flow.
+func @v2f64_nofma {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+    },
+    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %o:i64<ptr>[x.rcx]):
+    %llvm.fmuladd.v2f64:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<<2 x double>>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<<2 x double>>, %3:state = g.load [align=8] %c, %0
+    %r:llvm<<2 x double>>, %4:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %x, %y, %z, %6
+    %5:state = g.store [align=8] %r, %o, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// func @v2f64_nofma {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.MOVUPSmr [(#2)] %15:state, %14:x.vr128, %4:x.gr64
+//     %13:x.vr128 = x.MULPDrr %17:x.vr128, %19:x.vr128
+//     %14:x.vr128 = x.ADDPDrr %13:x.vr128, %21:x.vr128
+//     %15:state = g.state_join %16:state, %18:state, %20:state
+//     %16:state, %17:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %18:state, %19:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %20:state, %21:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+// }
+// ```
+// Guard v4f64_nofma: llvm.fmuladd.v4f64; preserve matching lanes and value
+// flow.
+func @v4f64_nofma {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+    },
+    declarations: "declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)\ndeclare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %o:i64<ptr>[x.rcx]):
+    %llvm.fmuladd.v4f64:i64<ptr> = g.global [@llvm.fmuladd.v4f64]
+    %1:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %23
+    %4:llvm<<2 x double>>, %5:state = g.load [align=8] %3, %0
+    %6:llvm<<2 x double>>, %7:state = g.load [align=8] %b, %0
+    %8:i64<ptr> = g.ptr_add %b, %23
+    %9:llvm<<2 x double>>, %10:state = g.load [align=8] %8, %0
+    %11:llvm<<2 x double>>, %12:state = g.load [align=8] %c, %0
+    %13:i64<ptr> = g.ptr_add %c, %23
+    %14:llvm<<2 x double>>, %15:state = g.load [align=8] %13, %0
+    %16:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %17:llvm<<2 x double>>, %18:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %16, %1, %6, %11, %26
+    %19:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %20:llvm<<2 x double>>, %21:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %19, %4, %9, %14, %18
+    %22:state = g.store [align=8] %17, %o, %21
+    %23:i64 = g.iconst [16]
+    %24:i64<ptr> = g.ptr_add %o, %23
+    %25:state = g.store [align=8] %20, %24, %22
+    %26:state = g.state_join %27:state, %28:state, %29:state
+    %27:state = g.state_join %2:state, %5:state
+    %28:state = g.state_join %7:state, %10:state
+    %29:state = g.state_join %12:state, %15:state
+    g.return
+    > ^exit %25
+  ^exit(%30:state):
+}
+// ```output
+// func @v4f64_nofma {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.MOVUPSmr [16(#2)] %21:state, %14:x.vr128, %4:x.gr64
+//     %13:x.vr128 = x.MULPDrr %16:x.vr128, %18:x.vr128
+//     %14:x.vr128 = x.ADDPDrr %13:x.vr128, %20:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %2:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %3:x.gr64
+//     %21:state = x.MOVUPSmr [(#2)] %24:state, %23:x.vr128, %4:x.gr64
+//     %22:x.vr128 = x.MULPDrr %29:x.vr128, %31:x.vr128
+//     %23:x.vr128 = x.ADDPDrr %22:x.vr128, %33:x.vr128
+//     %24:state = g.state_join %25:state, %26:state, %27:state
+//     %25:state = g.state_join %28:state, %15:state
+//     %26:state = g.state_join %30:state, %17:state
+//     %27:state = g.state_join %32:state, %19:state
+//     %28:state, %29:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %32:state, %33:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+// Guard v8f32_nofma: llvm.fmuladd.v8f32; preserve matching lanes and value
+// flow.
+func @v8f32_nofma {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+    },
+    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)\ndeclare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %o:i64<ptr>[x.rcx]):
+    %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
+    %1:llvm<<4 x float>>, %2:state = g.load [align=4] %a, %0
+    %3:i64<ptr> = g.ptr_add %a, %23
+    %4:llvm<<4 x float>>, %5:state = g.load [align=4] %3, %0
+    %6:llvm<<4 x float>>, %7:state = g.load [align=4] %b, %0
+    %8:i64<ptr> = g.ptr_add %b, %23
+    %9:llvm<<4 x float>>, %10:state = g.load [align=4] %8, %0
+    %11:llvm<<4 x float>>, %12:state = g.load [align=4] %c, %0
+    %13:i64<ptr> = g.ptr_add %c, %23
+    %14:llvm<<4 x float>>, %15:state = g.load [align=4] %13, %0
+    %16:i64<ptr> = g.global [@llvm.fmuladd.v4f32]
+    %17:llvm<<4 x float>>, %18:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %16, %1, %6, %11, %26
+    %19:i64<ptr> = g.global [@llvm.fmuladd.v4f32]
+    %20:llvm<<4 x float>>, %21:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %19, %4, %9, %14, %18
+    %22:state = g.store [align=4] %17, %o, %21
+    %23:i64 = g.iconst [16]
+    %24:i64<ptr> = g.ptr_add %o, %23
+    %25:state = g.store [align=4] %20, %24, %22
+    %26:state = g.state_join %27:state, %28:state, %29:state
+    %27:state = g.state_join %2:state, %5:state
+    %28:state = g.state_join %7:state, %10:state
+    %29:state = g.state_join %12:state, %15:state
+    g.return
+    > ^exit %25
+  ^exit(%30:state):
+}
+// ```output
+// func @v8f32_nofma {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.MOVUPSmr [16(#2)] %21:state, %14:x.vr128, %4:x.gr64
+//     %13:x.vr128 = x.MULPSrr %16:x.vr128, %18:x.vr128
+//     %14:x.vr128 = x.ADDPSrr %13:x.vr128, %20:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %2:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %3:x.gr64
+//     %21:state = x.MOVUPSmr [(#2)] %24:state, %23:x.vr128, %4:x.gr64
+//     %22:x.vr128 = x.MULPSrr %29:x.vr128, %31:x.vr128
+//     %23:x.vr128 = x.ADDPSrr %22:x.vr128, %33:x.vr128
+//     %24:state = g.state_join %25:state, %26:state, %27:state
+//     %25:state = g.state_join %28:state, %15:state
+//     %26:state = g.state_join %30:state, %17:state
+//     %27:state = g.state_join %32:state, %19:state
+//     %28:state, %29:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %30:state, %31:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %32:state, %33:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %3:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+// The division scalarizes the graph, the fmuladd with it.
+// Guard v2f64_scalarized_fma: llvm.fmuladd.v2f64; preserve matching lanes and
+// value flow.
+func @v2f64_scalarized_fma {
+  context {
+    policy: {
+      target_cpu: "x86-64",
+      features: [
+        "FeatureAVX",
+        "FeatureAVX2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFMA",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+  }
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %o:i64<ptr>[x.rcx], %n:i64<ptr>[x.r8], %d:i64<ptr>[x.r9]):
+    %1:i64 = g.iconst [3]
+    %2:i64 = g.iconst [7]
+    %llvm.fmuladd.v2f64:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %x:llvm<<2 x double>>, %3:state = g.load [align=8] %a, %0
+    %y:llvm<<2 x double>>, %4:state = g.load [align=8] %b, %0
+    %z:llvm<<2 x double>>, %5:state = g.load [align=8] %c, %0
+    %r:llvm<<2 x double>>, %6:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %x, %y, %z, %21
+    %7:state = g.store [align=8] %r, %o, %6
+    %8:i64, %9:state = g.load [align=8] %n, %7
+    %10:i64<ptr> = g.ptr_add %n, %18
+    %11:i64, %12:state = g.load [align=8] %10, %7
+    %13:i64, %14:state = g.udiv %8, %1, %22
+    %15:i64, %16:state = g.udiv %11, %2, %14
+    %17:state = g.store [align=8] %13, %d, %16
+    %18:i64 = g.iconst [8]
+    %19:i64<ptr> = g.ptr_add %d, %18
+    %20:state = g.store [align=8] %15, %19, %17
+    %21:state = g.state_join %3:state, %4:state, %5:state
+    %22:state = g.state_join %9:state, %12:state
+    g.return
+    > ^exit %20
+  ^exit(%23:state):
+}
+// ```output
+// func @v2f64_scalarized_fma {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+//     %14:state = x.MOV64mr [8(#2)] %27:state, %25:x.gr64, %6:x.gr64
+//     %15:state, %16:x.gr64 = x.MOV64rm [8(#1)] %37:state, %5:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.ADD64ri32 [1] %16:x.gr64
+//     %19:x.gr64, %20:x.eflags = x.SBB64ri32 [0] %18:x.eflags, %17:x.gr64
+//     %21:x.rax, %22:x.rdx, %23:x.eflags = x.MUL64r %19:x.rax, %24:x.gr64
+//     %24:x.gr64 = x.MOV64ri [10540996613548315209]
+//     %25:x.gr64, %26:x.eflags = x.SHR64ri [2] %22:x.gr64
+//     %27:state = x.MOV64mr [(#2)] %36:state, %34:x.gr64, %6:x.gr64
+//     %28:state, %29:x.gr64 = x.MOV64rm [(#1)] %37:state, %5:x.gr64
+//     %30:x.rax, %31:x.rdx, %32:x.eflags = x.MUL64r %29:x.rax, %33:x.gr64
+//     %33:x.gr64 = x.MOV64ri [12297829382473034411]
+//     %34:x.gr64, %35:x.eflags = x.SHR64ri [1] %31:x.gr64
+//     %36:state = g.state_join %28:state, %15:state
+//     %37:state = x.VMOVUPSmr [(#2)] %40:state, %39:x.vr128, %4:x.gr64
+//     %38:state, %39:x.vr128 = x.VFMADD213PDm [(#3)] %0:state, %42:x.vr128, %44:x.vr128, %3:x.gr64
+//     %40:state = g.state_join %41:state, %43:state, %38:state
+//     %41:state, %42:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %43:state, %44:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %14, %7, %8, %9, %10, %11, %12, %13
+//   ^exit(%45:state, %46:x.rsp, %47:x.rbx, %48:x.rbp, %49:x.r12, %50:x.r13, %51:x.r14, %52:x.r15):
+// }
+// ```

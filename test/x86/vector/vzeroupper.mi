@@ -1,0 +1,523 @@
+// RUN: --run-pass=x86.vzeroupper.x86_insert_vzeroupper
+// before_loop clears upper halves once before entering a loop that stays
+// clean. dirty_loop clears before every dirty call; nested places clears on
+// outer entry edges where profitable. live_through preserves live YMM values
+// across calls with full-width spill/reload and clears before dirty returns.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// A 256-bit store before a loop of calls: once, on the way into the loop;
+// the calls and the return after it are clean then.
+// Guard before_loop: add i32 %i, 1; preserve matching lanes and value flow.
+func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+      features: [
+        "FeatureAVX",
+        "FeatureAVX2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    constant_pool: "@const.before_loop.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32\n",
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64 = g.arbitrary [x.gr64]
+    %11:state = g.arbitrary [state]
+    %12:state, %13:x.rsp, %14:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
+    %15:state, %16:x.rsp, %17:contents(stack.0) = x.PUSH64r %12:state, %13:x.rsp, %8:x.gr64
+    %18:state, %19:x.rsp = x.PUSH64r %15:state, %16:x.rsp, %10:x.gr64
+    %20:state, %21:x.vr256[x.ymm0] = x.VMOVUPSYrm [@const.before_loop.v256.0000000800000007000000060000000500000004000000030000000200000001@RIPREL] %11:state
+    %22:state = x.VMOVUPSYmr [(#2)] %0:state, %21:x.vr256, %1:x.gr64
+    %23:x.gr64<sub_32bit>[x.r15], %24:x.eflags = x.MOV32r0
+    %25:x.gr64[x.r14] = x.MOV64rr %2:x.gr64
+    x.JMP_1
+    > ^loop %22, %23, %25
+  ^exit.0(%26:state):
+    %27:state, %28:x.gr64[x.rax], %29:x.rsp = x.POP64r %26:state, %19:x.rsp
+    %30:state, %31:x.gr64[x.r14], %32:x.rsp = x.POP64r %27:state, %29:x.rsp, %17:contents(stack.0)
+    %33:state, %34:x.gr64[x.r15], %35:x.rsp = x.POP64r %30:state, %32:x.rsp, %14:contents(stack)
+    x.RET64 %33:state
+    > ^exit %33, %35, %4, %5, %6, %7, %31, %34
+  ^loop(%36:state, %37:x.gr64[x.r15], %38:x.gr64[x.r14]):
+    %39:x.gr64[x.rdi] = x.MOV64rr %37:x.gr64
+    %40:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %39:x.rdi, %18:state
+    %41:x.gr64<sub_32bit>[x.r15], %42:x.eflags = x.INC32r %37:x.gr64<sub_32bit>
+    %43:x.eflags = x.CMP32rr %38:x.gr64<sub_32bit>, %41:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %43:x.eflags
+    > ^exit.0 %40
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %40, %41, %38
+  ^exit(%44:state, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r15
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=8, pushed=$x.r14
+    size=24
+  }
+}
+// ```output
+// func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64 = g.arbitrary [x.gr64]
+//     %11:state = g.arbitrary [state]
+//     %12:state, %13:x.rsp, %14:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
+//     %15:state, %16:x.rsp, %17:contents(stack.0) = x.PUSH64r %12:state, %13:x.rsp, %8:x.gr64
+//     %18:state, %19:x.rsp = x.PUSH64r %15:state, %16:x.rsp, %10:x.gr64
+//     %20:state, %21:x.vr256[x.ymm0] = x.VMOVUPSYrm [@const.before_loop.v256.0000000800000007000000060000000500000004000000030000000200000001@RIPREL] %11:state
+//     %22:state = x.VMOVUPSYmr [(#2)] %0:state, %21:x.vr256, %1:x.gr64
+//     %23:x.gr64<sub_32bit>[x.r15], %24:x.eflags = x.MOV32r0
+//     %25:x.gr64[x.r14] = x.MOV64rr %2:x.gr64
+//     x.VZEROUPPER
+//     x.JMP_1
+//     > ^loop %22, %23, %25
+//   ^exit.0(%26:state):
+//     %27:state, %28:x.gr64[x.rax], %29:x.rsp = x.POP64r %26:state, %19:x.rsp
+//     %30:state, %31:x.gr64[x.r14], %32:x.rsp = x.POP64r %27:state, %29:x.rsp, %17:contents(stack.0)
+//     %33:state, %34:x.gr64[x.r15], %35:x.rsp = x.POP64r %30:state, %32:x.rsp, %14:contents(stack)
+//     x.RET64 %33:state
+//     > ^exit %33, %35, %4, %5, %6, %7, %31, %34
+//   ^loop(%36:state, %37:x.gr64[x.r15], %38:x.gr64[x.r14]):
+//     %39:x.gr64[x.rdi] = x.MOV64rr %37:x.gr64
+//     %40:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %39:x.rdi, %18:state
+//     %41:x.gr64<sub_32bit>[x.r15], %42:x.eflags = x.INC32r %37:x.gr64<sub_32bit>
+//     %43:x.eflags = x.CMP32rr %38:x.gr64<sub_32bit>, %41:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %43:x.eflags
+//     > ^exit.0 %40
+//     > ^loop_loop
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %40, %41, %38
+//   ^exit(%44:state, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r15
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=8, pushed=$x.r14
+//     size=24
+//   }
+// }
+// ```
+// The loop writes a YMM register itself: every call is reached dirty.
+// Guard dirty_loop: add <8 x i32> %v, %v; preserve matching lanes and value
+// flow.
+func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+      features: [
+        "FeatureAVX",
+        "FeatureAVX2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state, %11:x.rsp, %12:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
+    %13:state, %14:x.rsp, %15:contents(stack.0) = x.PUSH64r %10:state, %11:x.rsp, %8:x.gr64
+    %16:state, %17:x.rsp, %18:contents(stack.1) = x.PUSH64r %13:state, %14:x.rsp, %7:x.gr64
+    %19:x.gr64<sub_32bit>[x.r14], %20:x.eflags = x.MOV32r0
+    %21:x.gr64[x.r15] = x.MOV64rr %1:x.gr64
+    %22:x.gr64[x.r13] = x.MOV64rr %2:x.gr64
+    x.JMP_1
+    > ^loop %0, %19, %21, %22
+  ^exit.0(%23:state):
+    %24:state, %25:x.gr64[x.r13], %26:x.rsp = x.POP64r %23:state, %17:x.rsp, %18:contents(stack.1)
+    %27:state, %28:x.gr64[x.r14], %29:x.rsp = x.POP64r %24:state, %26:x.rsp, %15:contents(stack.0)
+    %30:state, %31:x.gr64[x.r15], %32:x.rsp = x.POP64r %27:state, %29:x.rsp, %12:contents(stack)
+    x.RET64 %30:state
+    > ^exit %30, %32, %4, %5, %6, %25, %28, %31
+  ^loop(%33:state, %34:x.gr64[x.r14], %35:x.gr64[x.r15], %36:x.gr64[x.r13]):
+    %37:state, %38:x.vr256[x.ymm0] = x.VMOVUPSYrm [(#1)] %33:state, %35:x.gr64
+    %39:x.vr256[x.ymm0] = x.VPADDDYrr %38:x.vr256, %38:x.vr256
+    %40:state = x.VMOVUPSYmr [(#2)] %37:state, %39:x.vr256, %35:x.gr64
+    %41:x.gr64[x.rdi] = x.MOV64rr %34:x.gr64
+    %42:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %40:state, %41:x.rdi, %16:state
+    %43:x.gr64<sub_32bit>[x.r14], %44:x.eflags = x.INC32r %34:x.gr64<sub_32bit>
+    %45:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %45:x.eflags
+    > ^exit.0 %42
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %42, %43, %35, %36
+  ^exit(%46:state, %47:x.rsp, %48:x.rbx, %49:x.rbp, %50:x.r12, %51:x.r13, %52:x.r14, %53:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r15
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=8, pushed=$x.r14
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=0, pushed=$x.r13
+    size=24
+  }
+}
+// ```output
+// func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.rsp, %12:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
+//     %13:state, %14:x.rsp, %15:contents(stack.0) = x.PUSH64r %10:state, %11:x.rsp, %8:x.gr64
+//     %16:state, %17:x.rsp, %18:contents(stack.1) = x.PUSH64r %13:state, %14:x.rsp, %7:x.gr64
+//     %19:x.gr64<sub_32bit>[x.r14], %20:x.eflags = x.MOV32r0
+//     %21:x.gr64[x.r15] = x.MOV64rr %1:x.gr64
+//     %22:x.gr64[x.r13] = x.MOV64rr %2:x.gr64
+//     x.JMP_1
+//     > ^loop %0, %19, %21, %22
+//   ^exit.0(%23:state):
+//     %24:state, %25:x.gr64[x.r13], %26:x.rsp = x.POP64r %23:state, %17:x.rsp, %18:contents(stack.1)
+//     %27:state, %28:x.gr64[x.r14], %29:x.rsp = x.POP64r %24:state, %26:x.rsp, %15:contents(stack.0)
+//     %30:state, %31:x.gr64[x.r15], %32:x.rsp = x.POP64r %27:state, %29:x.rsp, %12:contents(stack)
+//     x.RET64 %30:state
+//     > ^exit %30, %32, %4, %5, %6, %25, %28, %31
+//   ^loop(%33:state, %34:x.gr64[x.r14], %35:x.gr64[x.r15], %36:x.gr64[x.r13]):
+//     %37:state, %38:x.vr256[x.ymm0] = x.VMOVUPSYrm [(#1)] %33:state, %35:x.gr64
+//     %39:x.vr256[x.ymm0] = x.VPADDDYrr %38:x.vr256, %38:x.vr256
+//     %40:state = x.VMOVUPSYmr [(#2)] %37:state, %39:x.vr256, %35:x.gr64
+//     %41:x.gr64[x.rdi] = x.MOV64rr %34:x.gr64
+//     x.VZEROUPPER
+//     %42:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %40:state, %41:x.rdi, %16:state
+//     %43:x.gr64<sub_32bit>[x.r14], %44:x.eflags = x.INC32r %34:x.gr64<sub_32bit>
+//     %45:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %45:x.eflags
+//     > ^exit.0 %42
+//     > ^loop_loop
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %42, %43, %35, %36
+//   ^exit(%46:state, %47:x.rsp, %48:x.rbx, %49:x.rbp, %50:x.r12, %51:x.r13, %52:x.r14, %53:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r15
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=8, pushed=$x.r14
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=0, pushed=$x.r13
+//     size=24
+//   }
+// }
+// ```
+// The outer loop writes one; the inner loop of calls does not: on the way
+// into the inner loop.
+// Guard nested: add i32 %i, 1; preserve matching lanes and value flow.
+func @nested scheduled registers_assigned frame_layouted frame_lowered {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+      features: [
+        "FeatureAVX",
+        "FeatureAVX2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    constant_pool: "@const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32\n",
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.arbitrary [state]
+    %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
+    %14:state, %15:x.rsp, %16:contents(stack.0) = x.PUSH64r %11:state, %12:x.rsp, %8:x.gr64
+    %17:state, %18:x.rsp, %19:contents(stack.1) = x.PUSH64r %14:state, %15:x.rsp, %7:x.gr64
+    %20:x.gr64[x.rsp], %21:x.eflags, %22:state = x.SUB64ri32 [16] %18:x.gr64, %17:state
+    %23:state, %24:x.vr256[x.ymm0] = x.VMOVUPSYrm [@const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001@RIPREL] %10:state
+    %25:x.gr64<sub_32bit>[x.rax], %26:x.eflags = x.MOV32r0
+    %27:state, %28:contents(stack.2) = x.MOV64mr [0(#2)] %22:state, %25:x.gr64, %20:x.gr64
+    %29:x.gr64[x.r14] = x.MOV64rr %2:x.gr64
+    %30:x.gr64[x.r15] = x.MOV64rr %1:x.gr64
+    x.JMP_1
+    > ^outer %0, %29, %30, %24, %28
+  ^exit.0(%31:state):
+    %32:x.gr64[x.rsp], %33:x.eflags, %34:state = x.ADD64ri32 [16] %20:x.gr64, %31:state
+    %35:state, %36:x.gr64[x.r13], %37:x.rsp = x.POP64r %34:state, %32:x.rsp, %19:contents(stack.1)
+    %38:state, %39:x.gr64[x.r14], %40:x.rsp = x.POP64r %35:state, %37:x.rsp, %16:contents(stack.0)
+    %41:state, %42:x.gr64[x.r15], %43:x.rsp = x.POP64r %38:state, %40:x.rsp, %13:contents(stack)
+    x.RET64 %41:state
+    > ^exit %41, %43, %4, %5, %6, %36, %39, %42
+  ^latch(%44:state):
+    %45:state, %46:x.gr64[x.rax] = x.MOV64rm [0(#2)] %22:state, %57:contents(stack.2), %20:x.gr64
+    %47:x.gr64<sub_32bit>[x.r13] = x.LEA64_32r [1(#0)] %46:x.gr64
+    %48:x.eflags = x.CMP32rr %47:x.gr64<sub_32bit>, %54:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %48:x.eflags
+    > ^exit.0 %44
+    > ^latch_outer
+  ^latch_outer:
+    %49:state, %50:contents(stack.2) = x.MOV64mr [0(#2)] %22:state, %47:x.gr64, %20:x.gr64
+    %51:state, %52:x.vr256[x.ymm0] = x.VMOVUPSYrm [@const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001@RIPREL] %10:state
+    x.JMP_1
+    > ^outer %44, %54, %55, %52, %50
+  ^outer(%53:state, %54:x.gr64[x.r14], %55:x.gr64[x.r15], %56:x.vr256[x.ymm0], %57:contents(stack.2)):
+    %58:state = x.VMOVUPSYmr [(#2)] %53:state, %56:x.vr256, %55:x.gr64
+    %59:x.gr64<sub_32bit>[x.r13], %60:x.eflags = x.MOV32r0
+    x.JMP_1
+    > ^inner %58, %59
+  ^inner(%61:state, %62:x.gr64[x.r13]):
+    %63:x.gr64[x.rdi] = x.MOV64rr %62:x.gr64
+    %64:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %61:state, %63:x.rdi, %22:state
+    %65:x.gr64<sub_32bit>[x.r13], %66:x.eflags = x.INC32r %62:x.gr64<sub_32bit>
+    %67:x.eflags = x.CMP32rr %54:x.gr64<sub_32bit>, %65:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %67:x.eflags
+    > ^latch %64
+    > ^inner_inner
+  ^inner_inner:
+    x.JMP_1
+    > ^inner %64, %65
+  ^exit(%68:state, %69:x.rsp, %70:x.rbx, %71:x.rbp, %72:x.r12, %73:x.r13, %74:x.r14, %75:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=32, pushed=$x.r15
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=24, pushed=$x.r14
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r13
+    stack.2: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    size=40
+  }
+}
+// ```output
+// func @nested scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.arbitrary [state]
+//     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
+//     %14:state, %15:x.rsp, %16:contents(stack.0) = x.PUSH64r %11:state, %12:x.rsp, %8:x.gr64
+//     %17:state, %18:x.rsp, %19:contents(stack.1) = x.PUSH64r %14:state, %15:x.rsp, %7:x.gr64
+//     %20:x.gr64[x.rsp], %21:x.eflags, %22:state = x.SUB64ri32 [16] %18:x.gr64, %17:state
+//     %23:state, %24:x.vr256[x.ymm0] = x.VMOVUPSYrm [@const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001@RIPREL] %10:state
+//     %25:x.gr64<sub_32bit>[x.rax], %26:x.eflags = x.MOV32r0
+//     %27:state, %28:contents(stack.2) = x.MOV64mr [0(#2)] %22:state, %25:x.gr64, %20:x.gr64
+//     %29:x.gr64[x.r14] = x.MOV64rr %2:x.gr64
+//     %30:x.gr64[x.r15] = x.MOV64rr %1:x.gr64
+//     x.JMP_1
+//     > ^outer %0, %29, %30, %24, %28
+//   ^exit.0(%31:state):
+//     %32:x.gr64[x.rsp], %33:x.eflags, %34:state = x.ADD64ri32 [16] %20:x.gr64, %31:state
+//     %35:state, %36:x.gr64[x.r13], %37:x.rsp = x.POP64r %34:state, %32:x.rsp, %19:contents(stack.1)
+//     %38:state, %39:x.gr64[x.r14], %40:x.rsp = x.POP64r %35:state, %37:x.rsp, %16:contents(stack.0)
+//     %41:state, %42:x.gr64[x.r15], %43:x.rsp = x.POP64r %38:state, %40:x.rsp, %13:contents(stack)
+//     x.RET64 %41:state
+//     > ^exit %41, %43, %4, %5, %6, %36, %39, %42
+//   ^latch(%44:state):
+//     %45:state, %46:x.gr64[x.rax] = x.MOV64rm [0(#2)] %22:state, %57:contents(stack.2), %20:x.gr64
+//     %47:x.gr64<sub_32bit>[x.r13] = x.LEA64_32r [1(#0)] %46:x.gr64
+//     %48:x.eflags = x.CMP32rr %47:x.gr64<sub_32bit>, %54:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %48:x.eflags
+//     > ^exit.0 %44
+//     > ^latch_outer
+//   ^latch_outer:
+//     %49:state, %50:contents(stack.2) = x.MOV64mr [0(#2)] %22:state, %47:x.gr64, %20:x.gr64
+//     %51:state, %52:x.vr256[x.ymm0] = x.VMOVUPSYrm [@const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001@RIPREL] %10:state
+//     x.JMP_1
+//     > ^outer %44, %54, %55, %52, %50
+//   ^outer(%53:state, %54:x.gr64[x.r14], %55:x.gr64[x.r15], %56:x.vr256[x.ymm0], %57:contents(stack.2)):
+//     %58:state = x.VMOVUPSYmr [(#2)] %53:state, %56:x.vr256, %55:x.gr64
+//     %59:x.gr64<sub_32bit>[x.r13], %60:x.eflags = x.MOV32r0
+//     x.VZEROUPPER
+//     x.JMP_1
+//     > ^inner %58, %59
+//   ^inner(%61:state, %62:x.gr64[x.r13]):
+//     %63:x.gr64[x.rdi] = x.MOV64rr %62:x.gr64
+//     %64:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %61:state, %63:x.rdi, %22:state
+//     %65:x.gr64<sub_32bit>[x.r13], %66:x.eflags = x.INC32r %62:x.gr64<sub_32bit>
+//     %67:x.eflags = x.CMP32rr %54:x.gr64<sub_32bit>, %65:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %67:x.eflags
+//     > ^latch %64
+//     > ^inner_inner
+//   ^inner_inner:
+//     x.JMP_1
+//     > ^inner %64, %65
+//   ^exit(%68:state, %69:x.rsp, %70:x.rbx, %71:x.rbp, %72:x.r12, %73:x.r13, %74:x.r14, %75:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=32, pushed=$x.r15
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=24, pushed=$x.r14
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r13
+//     stack.2: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     size=40
+//   }
+// }
+// ```
+// A 256-bit value live across the loop's call waits in its stack slot, so
+// nothing in a YMM register stops `vzeroupper` on the edge into the loop
+// (`_site()` checks that); the return after the reload needs one again.
+// Guard live_through: and i32 %i, 1; preserve matching lanes and value flow.
+func @live_through scheduled registers_assigned frame_layouted frame_lowered {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+      features: [
+        "FeatureAVX",
+        "FeatureAVX2",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %4:x.rsp, %10:x.gr64
+    %14:state, %15:x.rsp, %16:contents(stack.0) = x.PUSH64r %11:state, %12:x.rsp, %9:x.gr64
+    %17:state, %18:x.rsp, %19:contents(stack.1) = x.PUSH64r %14:state, %15:x.rsp, %8:x.gr64
+    %20:x.gr64[x.rsp], %21:x.eflags, %22:state = x.SUB64ri32 [32] %18:x.gr64, %17:state
+    %23:state, %24:x.vr256[x.ymm0] = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+    %25:state, %26:contents(stack.2) = x.VMOVUPSYmr [0(#2)] %22:state, %24:x.vr256, %20:x.gr64
+    %27:x.gr64<sub_32bit>[x.r15], %28:x.eflags = x.MOV32r0
+    %29:x.gr64[x.r13] = x.MOV64rr %3:x.gr64
+    %30:x.gr64[x.r14] = x.MOV64rr %2:x.gr64
+    x.JMP_1
+    > ^loop %23, %27, %29, %30
+  ^exit.0(%31:state):
+    %32:state, %33:x.vr256[x.ymm0] = x.VMOVUPSYrm [0(#2)] %22:state, %26:contents(stack.2), %20:x.gr64
+    %34:x.vr256[x.ymm0] = x.VPADDDYrr %33:x.vr256, %33:x.vr256
+    %35:state = x.VMOVUPSYmr [(#2)] %31:state, %34:x.vr256, %55:x.gr64
+    %36:x.gr64[x.rsp], %37:x.eflags, %38:state = x.ADD64ri32 [32] %20:x.gr64, %35:state
+    %39:state, %40:x.gr64[x.r13], %41:x.rsp = x.POP64r %38:state, %36:x.rsp, %19:contents(stack.1)
+    %42:state, %43:x.gr64[x.r14], %44:x.rsp = x.POP64r %39:state, %41:x.rsp, %16:contents(stack.0)
+    %45:state, %46:x.gr64[x.r15], %47:x.rsp = x.POP64r %42:state, %44:x.rsp, %13:contents(stack)
+    x.RET64 %45:state
+    > ^exit %45, %47, %5, %6, %7, %40, %43, %46
+  ^latch(%48:state):
+    %49:x.gr64<sub_32bit>[x.r15], %50:x.eflags = x.INC32r %53:x.gr64<sub_32bit>
+    %51:x.eflags = x.CMP32rr %54:x.gr64<sub_32bit>, %49:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %51:x.eflags
+    > ^exit.0 %48
+    > ^latch_loop
+  ^latch_loop:
+    x.JMP_1
+    > ^loop %48, %49, %54, %55
+  ^loop(%52:state, %53:x.gr64[x.r15], %54:x.gr64[x.r13], %55:x.gr64[x.r14]):
+    %56:x.eflags = x.TEST32ri [1] %53:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %56:x.eflags
+    > ^calling %52
+    > ^loop_latch
+  ^loop_latch:
+    x.JMP_1
+    > ^latch %52
+  ^calling(%57:state):
+    %58:x.gr64[x.rdi] = x.MOV64rr %55:x.gr64
+    %59:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %57:state, %58:x.rdi, %22:state
+    x.JMP_1
+    > ^latch %59
+  ^exit(%60:state, %61:x.rsp, %62:x.rbx, %63:x.rbp, %64:x.r12, %65:x.r13, %66:x.r14, %67:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=48, pushed=$x.r15
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=40, pushed=$x.r14
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=32, pushed=$x.r13
+    stack.2: size=32, align=16, does_not_escape=true, model=ssa, offset=0
+    size=56
+  }
+}
+// ```output
+// func @live_through scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %4:x.rsp, %10:x.gr64
+//     %14:state, %15:x.rsp, %16:contents(stack.0) = x.PUSH64r %11:state, %12:x.rsp, %9:x.gr64
+//     %17:state, %18:x.rsp, %19:contents(stack.1) = x.PUSH64r %14:state, %15:x.rsp, %8:x.gr64
+//     %20:x.gr64[x.rsp], %21:x.eflags, %22:state = x.SUB64ri32 [32] %18:x.gr64, %17:state
+//     %23:state, %24:x.vr256[x.ymm0] = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %25:state, %26:contents(stack.2) = x.VMOVUPSYmr [0(#2)] %22:state, %24:x.vr256, %20:x.gr64
+//     %27:x.gr64<sub_32bit>[x.r15], %28:x.eflags = x.MOV32r0
+//     %29:x.gr64[x.r13] = x.MOV64rr %3:x.gr64
+//     %30:x.gr64[x.r14] = x.MOV64rr %2:x.gr64
+//     x.VZEROUPPER
+//     x.JMP_1
+//     > ^loop %23, %27, %29, %30
+//   ^exit.0(%31:state):
+//     %32:state, %33:x.vr256[x.ymm0] = x.VMOVUPSYrm [0(#2)] %22:state, %26:contents(stack.2), %20:x.gr64
+//     %34:x.vr256[x.ymm0] = x.VPADDDYrr %33:x.vr256, %33:x.vr256
+//     %35:state = x.VMOVUPSYmr [(#2)] %31:state, %34:x.vr256, %55:x.gr64
+//     %36:x.gr64[x.rsp], %37:x.eflags, %38:state = x.ADD64ri32 [32] %20:x.gr64, %35:state
+//     %39:state, %40:x.gr64[x.r13], %41:x.rsp = x.POP64r %38:state, %36:x.rsp, %19:contents(stack.1)
+//     %42:state, %43:x.gr64[x.r14], %44:x.rsp = x.POP64r %39:state, %41:x.rsp, %16:contents(stack.0)
+//     %45:state, %46:x.gr64[x.r15], %47:x.rsp = x.POP64r %42:state, %44:x.rsp, %13:contents(stack)
+//     x.VZEROUPPER
+//     x.RET64 %45:state
+//     > ^exit %45, %47, %5, %6, %7, %40, %43, %46
+//   ^latch(%48:state):
+//     %49:x.gr64<sub_32bit>[x.r15], %50:x.eflags = x.INC32r %53:x.gr64<sub_32bit>
+//     %51:x.eflags = x.CMP32rr %54:x.gr64<sub_32bit>, %49:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %51:x.eflags
+//     > ^exit.0 %48
+//     > ^latch_loop
+//   ^latch_loop:
+//     x.JMP_1
+//     > ^loop %48, %49, %54, %55
+//   ^loop(%52:state, %53:x.gr64[x.r15], %54:x.gr64[x.r13], %55:x.gr64[x.r14]):
+//     %56:x.eflags = x.TEST32ri [1] %53:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %56:x.eflags
+//     > ^calling %52
+//     > ^loop_latch
+//   ^loop_latch:
+//     x.JMP_1
+//     > ^latch %52
+//   ^calling(%57:state):
+//     %58:x.gr64[x.rdi] = x.MOV64rr %55:x.gr64
+//     %59:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %57:state, %58:x.rdi, %22:state
+//     x.JMP_1
+//     > ^latch %59
+//   ^exit(%60:state, %61:x.rsp, %62:x.rbx, %63:x.rbp, %64:x.r12, %65:x.r13, %66:x.r14, %67:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=48, pushed=$x.r15
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=40, pushed=$x.r14
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=32, pushed=$x.r13
+//     stack.2: size=32, align=16, does_not_escape=true, model=ssa, offset=0
+//     size=56
+//   }
+// }
+// ```

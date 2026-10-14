@@ -1,0 +1,75 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers
+// swap_loop spills/reloads the complete 16-byte shuffled pointer vector across
+// the call. Both pointer lanes reach the loop backedge in exchanged order.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Guard swap_loop: shufflevector <2 x ptr> %v, <2 x ptr> poison, <2 x i32>
+// <i32 1, i32 0>; preserve matching lanes and value flow.
+func @swap_loop scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+      target_cpu: "x86-64",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:state, %13:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+    x.JMP_1
+    > ^loop %12, %3, %13
+  ^exit.0(%14:state):
+    %15:state = x.MOVUPSmr [(#2)] %14:state, %19:x.vr128, %2:x.gr64
+    x.RET64
+    > ^exit %15, %4, %5, %6, %7, %8, %9, %10
+  ^loop(%16:state, %17:x.gr64, %18:x.vr128):
+    %19:x.vr128 = x.SHUFPDrri [1] %18:x.vr128, %18:x.vr128
+    %20:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %11:state
+    %21:x.gr64<sub_32bit>, %22:x.eflags = x.ADD32ri [4294967295] %17:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %22:x.eflags
+    > ^exit.0 %20
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %20, %21, %19
+  ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+}
+// ```output
+// func @swap_loop scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:state = x.MOV64mr [stack] %11:state, %2:x.gr64
+//     %13:state, %14:x.vr128[x.xmm0] = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %15:state = x.MOV64mr [stack.0] %11:state, %10:x.gr64
+//     %16:x.gr64[x.r15] = x.MOV64rr %3:x.gr64
+//     x.JMP_1
+//     > ^loop %13, %16, %14
+//   ^exit.0(%17:state):
+//     %18:state, %19:x.vr128[x.xmm0] = x.MOVUPSrm [stack.1] %11:state
+//     %20:state, %21:x.gr64[x.rax] = x.MOV64rm [stack] %11:state
+//     %22:state = x.MOVUPSmr [(#2)] %17:state, %19:x.vr128, %21:x.gr64
+//     %23:state, %24:x.gr64[x.r15] = x.MOV64rm [stack.0] %11:state
+//     x.RET64
+//     > ^exit %22, %4, %5, %6, %7, %8, %9, %24
+//   ^loop(%25:state, %26:x.gr64[x.r15], %27:x.vr128[x.xmm0]):
+//     %28:x.vr128[x.xmm1] = x.MOVAPSrr %27:x.vr128
+//     %29:x.vr128[x.xmm1] = x.SHUFPDrri [1] %28:x.vr128, %27:x.vr128
+//     %30:state = x.MOVUPSmr [stack.1] %11:state, %29:x.vr128
+//     %31:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %11:state
+//     %32:x.gr64<sub_32bit>[x.r15], %33:x.eflags = x.ADD32ri [4294967295] %26:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %33:x.eflags
+//     > ^exit.0 %31
+//     > ^loop_loop
+//   ^loop_loop:
+//     %34:state, %35:x.vr128[x.xmm0] = x.MOVUPSrm [stack.1] %11:state
+//     x.JMP_1
+//     > ^loop %31, %32, %35
+//   ^exit(%36:state, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=16, align=16, does_not_escape=true, model=direct
+//   }
+// }
+// ```
