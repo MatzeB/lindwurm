@@ -1,6 +1,7 @@
 """Simplify selected x86 MIR before placement and scheduling.
 
-Combine arithmetic, remove redundant extensions and fold byte condition
+Combine arithmetic, turn low-byte/word masks into untied zero extensions,
+remove redundant extensions and fold byte condition
 stores while retaining the original memory-state dependencies.
 """
 
@@ -41,10 +42,16 @@ from scheduler.schedule import block_rpo
 from .extension import x86_extension_rule
 from .gen.instructions import (
     I_AND32ri,
+    I_AND32rr,
     I_AND64ri32,
+    I_AND64rr,
     I_MOV8mr,
     I_MOV32ri,
     I_MOV32rr,
+    I_MOV64ri,
+    I_MOV64ri32,
+    I_MOVZX32rr8,
+    I_MOVZX32rr16,
     I_NEG32r,
     I_SETCCm,
     I_SETCCr,
@@ -165,6 +172,44 @@ def _combine_redundant_extension(ctx: CombineContext, operation: Operation) -> b
     return True
 
 
+def _combine_mask(operation: Operation) -> Operation | None:
+    """Read just the low byte/word instead of tying a dead-flags AND.
+
+    A 32-bit MOVZX also zeros the upper half of its 64-bit allocation. Its
+    ordinary GR8 operand selects sub_8bit of GR64, including SIL/DIL and R8B,
+    never a high byte or the NOREX form.
+    """
+    name = operation.name
+    if name not in (I_AND32ri, I_AND64ri32, I_AND32rr, I_AND64rr):
+        return None
+    if operation.results[1].uses:
+        return None
+    source = operation.operands[0].value
+    if name in (I_AND32ri, I_AND64ri32):
+        mask = operation.properties.src2
+    else:
+        mask = None
+        for index in (1, 0):
+            constant = operation.operands[index].value.owner
+            if isinstance(constant, Operation) and constant.name in (
+                I_MOV32ri,
+                I_MOV64ri,
+                I_MOV64ri32,
+            ):
+                mask = constant.properties.src
+                source = operation.operands[1 - index].value
+                break
+    if mask not in (255, 65535):
+        return None
+    op = I_MOVZX32rr8 if mask == 255 else I_MOVZX32rr16
+    combined = new_mi_operation(op, operation.block)
+    add_reg_op(combined, op.OP_src, source)
+    value = add_reg_res(combined, op.RES_dst)
+    replace_uses_with(operation.results[0], value)
+    invalidate_operation(operation)
+    return combined
+
+
 def _combine_byte_store(operation: Operation) -> Operation | None:
     """Discard unused upper bits and store a sole SETcc result directly.
 
@@ -229,6 +274,8 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
         return _combine_byte_store(operation)
     if _combine_redundant_extension(ctx, operation):
         return None
+    if combined := _combine_mask(operation):
+        return combined
 
     no_use = True
     for result in operation.results:

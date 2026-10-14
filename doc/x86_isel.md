@@ -959,6 +959,22 @@ Further rules:
 
 `_setcc()` materializes a condition as `SETCCr` followed by `MOVZX32rr8`,
 so register arithmetic can read a full 32-bit boolean. After selection,
+`x86.combine._combine_mask()` turns a 32- or 64-bit register AND with 255 or
+65535 into an untied `MOVZX32rr8` or `MOVZX32rr16` when its EFLAGS result is
+unused. The mask may be an immediate or a register constant on either side.
+Reading only the low byte or word avoids a copy when another use retains the
+source; the 32-bit destination also clears bits 32 through 63. Other masks and
+ANDs with live flags stay unchanged, and an already extended source is handled
+first by redundant-extension removal.
+
+The ordinary MOVZX operand constraints select `gr64<sub_8bit>` or
+`gr64<sub_16bit>`. Low-byte access includes SIL/DIL and R8B through R15B with
+REX; it never selects AH/BH/CH/DH or the NOREX opcode. This follows LLVM's
+preference for MOVZX on `zext_inreg` masks in
+[X86ISelDAGToDAG.cpp](https://www.llvm.org/doxygen/X86ISelDAGToDAG_8cpp_source.html).
+`test/x86/arith/combine_masks.mi` covers the rewrite and its exclusions;
+`cg.mask_zero_extend.t` checks assembly for a masked shift and a retained source.
+
 `x86.combine._combine_byte_store()` bypasses register extensions for a
 byte store: the low byte is unchanged, and upper bits are discarded. An
 extension stays available to any other user that needs its wider value.
