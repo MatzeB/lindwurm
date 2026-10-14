@@ -98,6 +98,7 @@ from x86.late_combine import x86_late_combine
 from x86.mir_context import capture_context
 from x86.parse import parse_mir
 from x86.passes import (
+    x86_calls_itself,
     x86_duplicate_return_blocks,
     x86_place_operations,
     x86_schedule,
@@ -554,11 +555,13 @@ def _stage_x86_insert_vzeroupper(state: StageContext) -> None:
 
 
 def _stage_layout_blocks(state: StageContext) -> None:
+    function = state.mir()
     run_pass(
         state.codegen.pass_context,
         layout_blocks,
-        state.mir(),
+        function,
         state.policy.loop_alignment,
+        partial(x86_calls_itself, function),
     )
 
 

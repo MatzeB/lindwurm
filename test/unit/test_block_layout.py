@@ -112,6 +112,28 @@ def test_loop_with_triangle_takes_one_branch_per_iteration(reverse: bool) -> Non
     assert _order(function) == ["entry", "latch", "body", "then", "done"]
 
 
+def test_loop_around_recursive_call_is_not_rotated() -> None:
+    graph: dict[str, tuple[str, ...]] = {
+        "entry": ("body",),
+        "body": ("latch", "then"),
+        "then": ("latch",),
+        "latch": ("body", "done"),
+        "done": (),
+    }
+    function = _function(graph)
+    then = function.blocks[2]
+    layout_blocks(function, recursive_call=lambda operation: operation.block is then)
+    # Each call enters the loop once, so entering and leaving it by falling
+    # through counts as much as the iterations.
+    assert [get_value_name(block) for block in function.blocks[:-1]] == [
+        "entry",
+        "body",
+        "then",
+        "latch",
+        "done",
+    ]
+
+
 def test_rotation_puts_triangle_join_before_while_loop_header() -> None:
     function = _function(
         {

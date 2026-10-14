@@ -236,6 +236,16 @@ entries and exits only to break ties, like the linking runs, which let a
 latch precede its header before the preheader may claim that slot. A loop
 that really runs once or twice per entry can lose a jump per entry by this.
 
+One such loop can be recognized: a loop around a call of the function
+itself is entered once per call, so its entries are about as frequent as
+its iterations. Ackermann's loop around its recursive call runs once or
+twice per call, and queens' search loop eight times; rotated, each call
+paid a jump into the loop and a taken exit, and both ran markedly slower
+(as they do with llc, which rotates them). Such a loop keeps the greedy cut,
+which enters and leaves it by falling through. `layout_blocks()` takes the
+test for such a call from the target (`x86_calls_itself()`); without one,
+every loop is rotated.
+
 ### Joins without profile information
 
 [LLVM's MachineBlockPlacement](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/MachineBlockPlacement.cpp)

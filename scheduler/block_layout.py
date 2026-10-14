@@ -49,6 +49,7 @@ the fewest branches within it.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -62,6 +63,7 @@ from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     Block,
     BlockEdgeOperand,
+    Operation,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -479,6 +481,7 @@ def _compact_loops(
     loops: LoopInfo[Block],
     forward: dict[Block, Block],
     frequencies: BlockFrequencyInfo[Block],
+    recursive: set[Block],
 ) -> list[Block]:
     """Keep each loop contiguous, treating an inner loop as one outer member.
 
@@ -540,7 +543,15 @@ def _compact_loops(
                     and frequency > best_frequency
                 ):
                     chosen, best_frequency = candidate, frequency
-        if scope.parent is not None and placed[0] not in result:
+        # A loop around a call of the function itself is entered once per
+        # call: its entries are as frequent as its iterations, whatever the
+        # estimates say, and it keeps the greedy cut, which enters it and
+        # leaves it by falling through.
+        if (
+            scope.parent is not None
+            and placed[0] not in result
+            and recursive.isdisjoint(result)
+        ):
             # Compaction can put an outlined arm after the selected exit.
             # Prefer the cut that restores the greedy fall-through exit
             # at the end where the costs are equal.
@@ -566,11 +577,17 @@ def _compact_loops(
     return orders[loops.root]
 
 
-def layout_blocks(function: MIFunction, loop_alignment: int = 1) -> None:
+def layout_blocks(
+    function: MIFunction,
+    loop_alignment: int = 1,
+    recursive_call: Callable[[Operation], bool] | None = None,
+) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
 
     `loop_alignment` is the target's preferred alignment in bytes for the
     blocks of hot loops that are mostly entered by a jump; 1 aligns nothing.
+    `recursive_call` tells whether an operation calls the function itself;
+    loops around such calls are not rotated.
     """
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
@@ -765,7 +782,13 @@ def layout_blocks(function: MIFunction, loop_alignment: int = 1) -> None:
                 break
 
     assert len(placed) == len(blocks), "placement missed a block"
-    placed = _compact_loops(placed, loops, forward, frequencies)
+    recursive = {
+        block
+        for block in placed
+        if recursive_call is not None
+        and any(recursive_call(operation) for operation in block.operations)
+    }
+    placed = _compact_loops(placed, loops, forward, frequencies, recursive)
     _rewrite_forwarded_edges(function, forward)
     retained = set(placed) | {exit_block}
     _remove_blocks([block for block in function.blocks if block not in retained])

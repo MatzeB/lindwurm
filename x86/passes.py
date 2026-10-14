@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from ir.ir import Operation
 from ir_opt.placement import place_operations
 from mir.critical_edges import split_critical_edges, split_edge
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
@@ -13,6 +14,7 @@ from scheduler.schedule import schedule_function
 from scheduler.tail_duplication import duplicate_return_blocks
 from x86.cse import X86CSE
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
+from x86.gen.instructions import I_CALL64pcrel32, I_CALL64pcrel32_INVOKE
 from x86.gen.registers import R_RBP, R_RSP
 from x86.mutate import fold_constant_loads, make_jump
 from x86.placement import clone_properties
@@ -116,3 +118,12 @@ def x86_schedule(
         )
     else:
         assert scheduler == "current"
+
+
+def x86_calls_itself(function: MIFunction, operation: Operation) -> bool:
+    """Whether `operation` is a direct call of `function`."""
+    name = operation.name
+    if name is not I_CALL64pcrel32 and name is not I_CALL64pcrel32_INVOKE:
+        return False
+    destination = operation.properties.dst
+    return destination.symbol_or_stackaddress == function.name

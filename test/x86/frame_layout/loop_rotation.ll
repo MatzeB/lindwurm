@@ -108,3 +108,34 @@ latch:
 exit:
   ret i32 %count.next
 }
+
+; queens: a loop around a call of the function itself is entered once per
+; call, so it keeps the cut that enters and leaves it by falling through.
+define void @place(ptr %free, i32 %row, i32 %size) {
+entry:
+  %last = icmp eq i32 %row, %size
+  br i1 %last, label %exit, label %body
+
+body:
+  %column = phi i32 [ 0, %entry ], [ %next, %latch ]
+  %columnext = zext i32 %column to i64
+  %address = getelementptr inbounds i8, ptr %free, i64 %columnext
+  %flag = load i8, ptr %address, align 1
+  %taken = icmp eq i8 %flag, 0
+  br i1 %taken, label %latch, label %then
+
+then:
+  store i8 0, ptr %address, align 1
+  %deeper = add i32 %row, 1
+  call void @place(ptr %free, i32 %deeper, i32 %size)
+  store i8 1, ptr %address, align 1
+  br label %latch
+
+latch:
+  %next = add i32 %column, 1
+  %done = icmp eq i32 %next, %size
+  br i1 %done, label %exit, label %body
+
+exit:
+  ret void
+}

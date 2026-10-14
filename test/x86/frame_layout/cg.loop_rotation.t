@@ -2,8 +2,9 @@ Loops whose body skips a rarely executed arm, as in nsieve-bits, ks and
 sieve, are cut in front of their latch (doc/block_layout.md, "Rotation"):
 the branch over the arm is the back edge, the arm jumps back, and each
 iteration takes one branch whichever way it goes. The loop is entered by a
-jump into its middle and leaves from its top. loop_rotation.mi has the
-layout pass alone.
+jump into its middle and leaves from its top. A loop around a call of the
+function itself is entered once per call and keeps falling in and out.
+loop_rotation.mi has the layout pass alone.
 
   $ PATH=${TESTDIR}/../../..:$PATH
 
@@ -79,3 +80,40 @@ layout pass alone.
   \tmovq\t%rcx, %rax (esc)
   \tretq (esc)
   .Lfunc_end2:
+  $ show place
+  place:
+  \tcmpl\t%edx, %esi (esc)
+  \tje\t.LBB3_6 (esc)
+  \tpushq\t%r15 (esc)
+  \tpushq\t%r14 (esc)
+  \tpushq\t%r13 (esc)
+  \tpushq\t%rbx (esc)
+  \tpushq\t%rax (esc)
+  \tleal\t1(%rsi), %ebx (esc)
+  \tmovq\t%rdi, %r15 (esc)
+  \tmovq\t%rdx, %r14 (esc)
+  \tmovq\t%rbx, %r13 (esc)
+  \txorl\t%ebx, %ebx (esc)
+  \t.p2align\t4 (esc)
+  .LBB3_2:
+  \tcmpb\t$0, (%r15,%rbx) (esc)
+  \tje\t.LBB3_4 (esc)
+  \tmovb\t$0, (%r15,%rbx) (esc)
+  \tmovq\t%r15, %rdi (esc)
+  \tmovq\t%r13, %rsi (esc)
+  \tmovq\t%r14, %rdx (esc)
+  \tcallq\tplace@PLT (esc)
+  \tmovb\t$1, (%r15,%rbx) (esc)
+  .LBB3_4:
+  \tincl\t%ebx (esc)
+  \tcmpl\t%ebx, %r14d (esc)
+  \tjne\t.LBB3_2 (esc)
+  \tpopq\t%rax (esc)
+  \tpopq\t%rbx (esc)
+  \tpopq\t%r13 (esc)
+  \tpopq\t%r14 (esc)
+  \tpopq\t%r15 (esc)
+  \tretq (esc)
+  .LBB3_6:
+  \tretq (esc)
+  .Lfunc_end3:

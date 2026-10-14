@@ -5,6 +5,8 @@
 // and every iteration takes one branch, and the latch, entered by jumps only,
 // is aligned. sum_matching's entry falls into its early return instead of
 // needing a jump behind its branch into the loop.
+// place calls itself in its loop, which therefore keeps the cut that enters
+// and leaves it by falling through.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
@@ -272,5 +274,144 @@ func @sieve scheduled registers_assigned frame_layouted frame_lowered {
 //     x.RET64
 //     > ^exit %41, %42, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%43:state, %44:x.rax, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
+// }
+// ```
+func @place scheduled registers_assigned frame_layouted frame_lowered {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+    types: "%struct.node = type { ptr, i64, float }\n",
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64 = g.arbitrary [x.gr64]
+    %12:state = g.any_state
+    %13:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %13:x.eflags
+    > ^entry_exit.0
+    > ^body.preheader %0
+  ^entry_exit.0:
+    x.JMP_1
+    > ^exit.0 %0, %5, %8, %9, %10, %4
+  ^exit.0(%14:state, %15:x.gr64[x.rbx], %16:x.gr64[x.r13], %17:x.gr64[x.r14], %18:x.gr64[x.r15], %19:x.rsp):
+    x.RET64
+    > ^exit %14, %19, %15, %6, %7, %16, %17, %18
+  ^body.preheader(%20:state):
+    %21:state, %22:x.rsp, %23:contents(stack) = x.PUSH64r %20:state, %4:x.rsp, %10:x.gr64
+    %24:state, %25:x.rsp, %26:contents(stack.0) = x.PUSH64r %21:state, %22:x.rsp, %9:x.gr64
+    %27:state, %28:x.rsp, %29:contents(stack.1) = x.PUSH64r %24:state, %25:x.rsp, %8:x.gr64
+    %30:state, %31:x.rsp, %32:contents(stack.2) = x.PUSH64r %27:state, %28:x.rsp, %5:x.gr64
+    %33:state, %34:x.rsp = x.PUSH64r %30:state, %31:x.rsp, %11:x.gr64
+    %35:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [1(#0)] %2:x.gr64
+    %36:x.gr64[x.r15] = x.MOV64rr %1:x.gr64
+    %37:x.gr64[x.r14] = x.MOV64rr %3:x.gr64
+    %38:x.gr64[x.r13] = x.MOV64rr %35:x.gr64
+    %39:x.gr64<sub_32bit>[x.rbx], %40:x.eflags = x.MOV32r0
+    x.JMP_1
+    > ^body %20, %39, %36, %37, %38
+  ^body.loopexit(%41:state):
+    %42:state, %43:x.gr64[x.rax], %44:x.rsp = x.POP64r %41:state, %34:x.rsp
+    %45:state, %46:x.gr64[x.rbx], %47:x.rsp = x.POP64r %42:state, %44:x.rsp, %32:contents(stack.2)
+    %48:state, %49:x.gr64[x.r13], %50:x.rsp = x.POP64r %45:state, %47:x.rsp, %29:contents(stack.1)
+    %51:state, %52:x.gr64[x.r14], %53:x.rsp = x.POP64r %48:state, %50:x.rsp, %26:contents(stack.0)
+    %54:state, %55:x.gr64[x.r15], %56:x.rsp = x.POP64r %51:state, %53:x.rsp, %23:contents(stack)
+    x.RET64
+    > ^exit %54, %56, %46, %6, %7, %49, %52, %55
+  ^latch(%57:state):
+    %58:x.gr64<sub_32bit>[x.rbx], %59:x.eflags = x.INC32r %62:x.gr64<sub_32bit>
+    %60:x.eflags = x.CMP32rr %64:x.gr64<sub_32bit>, %58:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %60:x.eflags
+    > ^body.loopexit %57
+    > ^latch_body
+  ^latch_body:
+    x.JMP_1
+    > ^body %57, %58, %63, %64, %65
+  ^body(%61:state, %62:x.gr64[x.rbx], %63:x.gr64[x.r15], %64:x.gr64[x.r14], %65:x.gr64[x.r13]):
+    %66:state, %67:x.eflags = x.CMP8mi [(#1,#2), 0] %61:state, %63:x.gr64, %62:x.gr64
+    x.JCC_1 [$x.equal] %67:x.eflags
+    > ^body_latch
+    > ^then %66
+  ^body_latch:
+    x.JMP_1
+    > ^latch %66
+  ^then(%68:state):
+    %69:state = x.MOV8mi [(#1,#2), 0] %68:state, %63:x.gr64, %62:x.gr64
+    %70:x.gr64[x.rdi] = x.MOV64rr %63:x.gr64
+    %71:x.gr64[x.rsi] = x.MOV64rr %65:x.gr64
+    %72:x.gr64[x.rdx] = x.MOV64rr %64:x.gr64
+    %73:state = x.CALL64pcrel32 [@place@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %69:state, %70:x.rdi, %71:x.rsi, %72:x.rdx, %33:state
+    %74:state = x.MOV8mi [(#1,#2), 1] %73:state, %63:x.gr64, %62:x.gr64
+    x.JMP_1
+    > ^latch %74
+  ^exit(%75:state, %76:x.rsp, %77:x.rbx, %78:x.rbp, %79:x.r12, %80:x.r13, %81:x.r14, %82:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=32, pushed=$x.r15
+    stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=24, pushed=$x.r14
+    stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r13
+    stack.2: size=8, align=8, does_not_escape=true, model=ssa, offset=8, pushed=$x.rbx
+    size=40
+  }
+}
+// ```output
+// func @place scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64 = g.arbitrary [x.gr64]
+//     %12:state = g.any_state
+//     %13:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %13:x.eflags
+//     > ^exit.0 %0, %5, %8, %9, %10, %4
+//     > ^body.preheader %0
+//   ^body.preheader(%14:state):
+//     %15:state, %16:x.rsp, %17:contents(stack) = x.PUSH64r %14:state, %4:x.rsp, %10:x.gr64
+//     %18:state, %19:x.rsp, %20:contents(stack.0) = x.PUSH64r %15:state, %16:x.rsp, %9:x.gr64
+//     %21:state, %22:x.rsp, %23:contents(stack.1) = x.PUSH64r %18:state, %19:x.rsp, %8:x.gr64
+//     %24:state, %25:x.rsp, %26:contents(stack.2) = x.PUSH64r %21:state, %22:x.rsp, %5:x.gr64
+//     %27:state, %28:x.rsp = x.PUSH64r %24:state, %25:x.rsp, %11:x.gr64
+//     %29:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [1(#0)] %2:x.gr64
+//     %30:x.gr64[x.r15] = x.MOV64rr %1:x.gr64
+//     %31:x.gr64[x.r14] = x.MOV64rr %3:x.gr64
+//     %32:x.gr64[x.r13] = x.MOV64rr %29:x.gr64
+//     %33:x.gr64<sub_32bit>[x.rbx], %34:x.eflags = x.MOV32r0
+//     x.JMP_1
+//     > ^body %14, %33, %30, %31, %32
+//   ^body(%35:state, %36:x.gr64[x.rbx], %37:x.gr64[x.r15], %38:x.gr64[x.r14], %39:x.gr64[x.r13]) align=16:
+//     %40:state, %41:x.eflags = x.CMP8mi [(#1,#2), 0] %35:state, %37:x.gr64, %36:x.gr64
+//     x.JCC_1 [$x.equal] %41:x.eflags
+//     > ^latch %40
+//     > ^then %40
+//   ^then(%42:state):
+//     %43:state = x.MOV8mi [(#1,#2), 0] %42:state, %37:x.gr64, %36:x.gr64
+//     %44:x.gr64[x.rdi] = x.MOV64rr %37:x.gr64
+//     %45:x.gr64[x.rsi] = x.MOV64rr %39:x.gr64
+//     %46:x.gr64[x.rdx] = x.MOV64rr %38:x.gr64
+//     %47:state = x.CALL64pcrel32 [@place@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %43:state, %44:x.rdi, %45:x.rsi, %46:x.rdx, %27:state
+//     %48:state = x.MOV8mi [(#1,#2), 1] %47:state, %37:x.gr64, %36:x.gr64
+//     x.JMP_1
+//     > ^latch %48
+//   ^latch(%49:state):
+//     %50:x.gr64<sub_32bit>[x.rbx], %51:x.eflags = x.INC32r %36:x.gr64<sub_32bit>
+//     %52:x.eflags = x.CMP32rr %38:x.gr64<sub_32bit>, %50:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %52:x.eflags
+//     > ^body.loopexit %49
+//     > ^body %49, %50, %37, %38, %39
+//   ^body.loopexit(%53:state):
+//     %54:state, %55:x.gr64[x.rax], %56:x.rsp = x.POP64r %53:state, %28:x.rsp
+//     %57:state, %58:x.gr64[x.rbx], %59:x.rsp = x.POP64r %54:state, %56:x.rsp, %26:contents(stack.2)
+//     %60:state, %61:x.gr64[x.r13], %62:x.rsp = x.POP64r %57:state, %59:x.rsp, %23:contents(stack.1)
+//     %63:state, %64:x.gr64[x.r14], %65:x.rsp = x.POP64r %60:state, %62:x.rsp, %20:contents(stack.0)
+//     %66:state, %67:x.gr64[x.r15], %68:x.rsp = x.POP64r %63:state, %65:x.rsp, %17:contents(stack)
+//     x.RET64
+//     > ^exit %66, %68, %58, %6, %7, %61, %64, %67
+//   ^exit.0(%69:state, %70:x.gr64[x.rbx], %71:x.gr64[x.r13], %72:x.gr64[x.r14], %73:x.gr64[x.r15], %74:x.rsp):
+//     x.RET64
+//     > ^exit %69, %74, %70, %6, %7, %71, %72, %73
+//   ^exit(%75:state, %76:x.rsp, %77:x.rbx, %78:x.rbp, %79:x.r12, %80:x.r13, %81:x.r14, %82:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=32, pushed=$x.r15
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=24, pushed=$x.r14
+//     stack.1: size=8, align=8, does_not_escape=true, model=ssa, offset=16, pushed=$x.r13
+//     stack.2: size=8, align=8, does_not_escape=true, model=ssa, offset=8, pushed=$x.rbx
+//     size=40
+//   }
 // }
 // ```
