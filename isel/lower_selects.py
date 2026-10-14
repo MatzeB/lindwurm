@@ -1,8 +1,9 @@
 """Expose conditional pure computations in unscheduled generic MIR.
 
 Target policy selects profitable exclusive arm slices. Splitting follows SSA
-users rather than storage order, forwards the state dependencies crossing the
-split, and retains outgoing edges (including loop backedges) on the merge.
+users and unconditional suffix effects, forwards the state dependencies
+crossing the split, and retains outgoing edges (including loop backedges)
+on the merge.
 Run before ABI materialization and scalar operation legalization.
 """
 
@@ -26,6 +27,7 @@ from mir.mifunction import (
 )
 from mir.mistate import StateType, type_state
 from mir.state_join import join_states
+from mir.traits import NO_CODE, UNSCHEDULED
 
 from . import generic_ops as ops
 from . import matchers as g
@@ -125,9 +127,44 @@ def _slice(select: Operation, arm: int, limit: int) -> tuple[Operation, ...]:
 
 
 def _dependent_operations(select: Operation) -> set[Operation]:
-    """All users in this block must move behind the merge's result argument."""
+    """Move users and unconditional suffix effects behind the merge.
+
+    An independent load following a select must still execute on both paths,
+    but need not remain in the diamond prefix. Leaving it there can extend
+    its result's lifetime and split the comparison/branch pair. Protect all
+    inputs of the select, including forward references in unscheduled MIR.
+    """
+    required: set[Operation] = set()
+    work = [select]
+    while work:
+        operation = work.pop()
+        for operand in operation.operands:
+            definition = operand.value.owner
+            if (
+                isinstance(definition, Operation)
+                and definition.block is select.block
+                and definition not in required
+            ):
+                required.add(definition)
+                work.append(definition)
     selected = {select, select.block.terminator()}
-    pending = [select]
+    suffix = select.block.operations[select.block.operations.index(select) + 1 :]
+    effects = [
+        operation
+        for operation in suffix
+        if operation not in required
+        and not operation.has_trait(NO_CODE)
+        and not operation.has_trait(UNSCHEDULED)
+        and any(
+            isinstance(value.type, StateType)
+            for value in (
+                *operation.results,
+                *(operand.value for operand in operation.operands),
+            )
+        )
+    ]
+    selected.update(effects)
+    pending = [select, *effects]
     while pending:
         operation = pending.pop()
         for result in operation.results:

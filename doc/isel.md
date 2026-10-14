@@ -616,14 +616,20 @@ point arithmetic may move under LLVM's default floating-point environment.
 The target prefers scalar FP recurrence updates, division, and larger arms;
 small expressions and FP comparisons keep their branchless patterns.
 
-Splitting follows SSA users, not operation-list order. Every operation in the
-block that depends on the select result moves to a merge block, together with
-the original terminator and outgoing edges. A merge argument replaces the
+Splitting follows SSA users. Every operation in the block that depends on the
+select result moves to a merge block, together with the original terminator
+and outgoing edges. Independent stateful operations following the select also
+move there, with their users: they remain unconditional on both paths. The
+select's input definitions stay in the prefix even if unscheduled storage
+order places them later. State-only pseudos follow their dependencies. A merge argument replaces the
 select result. This preserves repeated successor edges and loop backedges
 without reconstructing predecessor maps. Jump tables move with their dispatch
 terminator and ordered successor edges. State dependencies crossing the split
 join before the branch and pass through the arm and merge state arguments.
-Suffix effects remain unconditional after the merge; dependencies between
+Keeping suffix loads behind the diamond avoids extending their result
+lifetimes across the comparison and branch. The list traversal in
+`test/x86/schedule/macro_fusion.ll` can compare the current node, conditionally
+update its sum, and then advance the pointer in place. Dependencies between
 parallel prefix loads remain intact.
 
 The branch condition is frozen unless it is already a freeze. A poison select

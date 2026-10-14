@@ -1,0 +1,84 @@
+// RUN: --run-pass=x86.isel.lower_selects.lower_x86_selects
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+func @list_sum {
+  context {
+    source: "declare float @list_sum(ptr, i64, float) \"target-cpu\"=\"x86-64\" \"target-features\"=\"+macrofusion\"",
+    policy: {
+      target_cpu: "x86-64",
+    },
+  }
+  ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
+    %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
+    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %3
+    g.br %empty
+    > ^exit %0, %1
+    > ^loop.preheader %0
+  ^loop.preheader(%4:state):
+    g.br
+    > ^loop %4, %start, %1
+  ^loop(%5:state, %p:llvm<ptr>, %sum:llvm<float>):
+    %field:llvm<ptr> = g.ptr_add %p, %2
+    %value:llvm<i64>, %6:state = g.load %field, %5
+    %matches:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
+    %added:llvm<float> = g.fadd %sum, %weight
+    %chosen:llvm<float> = g.select %matches, %added, %sum
+    %next:llvm<ptr>, %7:state = g.load %p, %5
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    %8:state = g.state_join %6:state, %7:state
+    g.br %done
+    > ^loop.loopexit %8
+    > ^loop %8, %next, %chosen
+  ^loop.loopexit(%9:state):
+    g.br
+    > ^exit %9, %chosen
+  ^exit(%10:state, %result:llvm<float>):
+    g.return
+    > ^abi_exit %10, %result
+  ^abi_exit(%11:state, %12:llvm<float>):
+}
+// ```output
+// func @list_sum {
+//   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
+//     %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
+//     %2:llvm<i64> = g.constant [constant="i64 8"]
+//     %3:llvm<ptr> = g.constant [constant="ptr null"]
+//     %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %3
+//     g.br %empty
+//     > ^exit %0, %1
+//     > ^loop.preheader %0
+//   ^loop.preheader(%4:state):
+//     g.br
+//     > ^loop %4, %start, %1
+//   ^loop(%5:state, %p:llvm<ptr>, %sum:llvm<float>):
+//     %field:llvm<ptr> = g.ptr_add %p, %2
+//     %value:llvm<i64>, %6:state = g.load %field, %5
+//     %matches:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
+//     %7:state = g.state_join %5:state, %6:state
+//     %8:llvm<i1> = g.freeze %matches
+//     g.br %8
+//     > ^select.true %7
+//     > ^select.end %7, %sum
+//   ^select.true(%9:state) no_edge_hoist:
+//     %added:llvm<float> = g.fadd %sum, %weight
+//     g.br
+//     > ^select.end %9, %added
+//   ^select.end(%10:state, %chosen:llvm<float>):
+//     %next:llvm<ptr>, %11:state = g.load %p, %10
+//     %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+//     %12:state = g.state_join %10:state, %11:state
+//     g.br %done
+//     > ^loop.loopexit %12
+//     > ^loop %12, %next, %chosen
+//   ^loop.loopexit(%13:state):
+//     g.br
+//     > ^exit %13, %chosen
+//   ^exit(%14:state, %result:llvm<float>):
+//     g.return
+//     > ^abi_exit %14, %result
+//   ^abi_exit(%15:state, %16:llvm<float>):
+// }
+// ```
