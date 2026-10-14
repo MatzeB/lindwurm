@@ -1,3 +1,5 @@
+Keep: address protection, two schedulers and allocation interact.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py --check-regalloc ${TESTDIR}/loop_pointer_join.ll

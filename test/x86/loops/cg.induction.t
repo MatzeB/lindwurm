@@ -1,3 +1,5 @@
+Keep: LLVM strength reduction and final counter/exit register flow.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Counter rewrites must preserve the value used by the body and exit test.

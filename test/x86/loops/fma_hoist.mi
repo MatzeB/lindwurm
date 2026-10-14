@@ -1,0 +1,82 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// pair places scalar FMA at its addend load before the packed store
+// update. Its state operands/results preserve ordering if p and q alias;
+// selecting the FMA must not defer that scalar memory read past the update.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @pair {
+  context {
+    policy: {
+      features: [
+        "FeatureAVX",
+        "FeatureCMOV",
+        "FeatureCX8",
+        "FeatureFMA",
+        "FeatureFXSR",
+        "FeatureMMX",
+        "FeatureNOPL",
+        "FeatureSSE1",
+        "FeatureSSE2",
+        "FeatureSSE3",
+        "FeatureSSE41",
+        "FeatureSSE42",
+        "FeatureSSSE3",
+        "FeatureX86_64",
+        "FeatureX87",
+        "TuningFast15ByteNOP",
+        "TuningFastScalarFSQRT",
+        "TuningInsertVZEROUPPER",
+        "TuningMacroFusion",
+        "TuningSlow3OpsLEA",
+        "TuningSlowDivide64",
+      ],
+    },
+    declarations: "declare double @llvm.fmuladd.f64(double, double, double)\ndeclare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
+    constant_pool: "@const.pair.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1]):
+    %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
+    %llvm.fmuladd.v2f64:i64<ptr> = g.global [@llvm.fmuladd.v2f64]
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<<2 x double>> = g.poison
+    %4:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %5:llvm<<2 x double>> = g.poison
+    %6:i32 = g.iconst [0]
+    %7:llvm<<2 x double>> = g.poison
+    %old:llvm<double>, %8:state = g.load [align=1] %p, %0
+    %pair:llvm<<2 x double>>, %9:state = g.load [align=1] %q, %0
+    %va:llvm<<2 x double>> = g.insert_element %7, %a, %6
+    %aa:llvm<<2 x double>> = g.shuffle_vector %va, %5, %4
+    %vb:llvm<<2 x double>> = g.insert_element %3, %b, %6
+    %bb:llvm<<2 x double>> = g.shuffle_vector %vb, %2, %1
+    %packed:llvm<<2 x double>>, %10:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fmuladd.v2f64, %aa, %bb, %pair, %15
+    %11:state = g.store [align=1] %packed, %q, %10
+    %12:llvm<double> = x.float_neg %a, %18
+    %scalar:llvm<double>, %13:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %12, %b, %old, %11
+    %14:state = g.store [align=1] %scalar, %p, %13
+    %15:state = g.state_join %8:state, %9:state
+    %16:i64<ptr> = g.global [@const.pair.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %17:state = g.arbitrary [state]
+    %18:llvm<double>, %19:state = g.load [align=8] %16, %17
+    g.return
+    > ^exit %14
+  ^exit(%20:state):
+}
+// ```output
+// func @pair {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.xmm1, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.VMOVSDmr [(#2)] %15:state, %14:x.vr128, %1:x.gr64
+//     %13:state, %14:x.vr128 = x.VFNMADD213SDm [(#3)] %0:state, %3:x.vr128, %4:x.vr128, %1:x.gr64
+//     %15:state = x.VMOVUPSmr [(#2)] %18:state, %17:x.vr128, %2:x.gr64
+//     %16:state, %17:x.vr128 = x.VFMADD213PDm [(#3)] %0:state, %19:x.vr128, %20:x.vr128, %2:x.gr64
+//     %18:state = g.state_join %13:state, %16:state
+//     %19:x.vr128 = x.VMOVDDUPrr %3:x.vr128
+//     %20:x.vr128 = x.VMOVDDUPrr %4:x.vr128
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%21:state, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+// }
+// ```

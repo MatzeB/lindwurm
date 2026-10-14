@@ -1,3 +1,5 @@
+Keep: LLVM-only strength reduction and final nested memory addresses.
+
 The row pointers are loaded anew for each pair, then receive the recurring
 byte offset. Each enclosing counter advances its own offset by 8; the
 innermost loop adds four doubles without replacing the loaded row base.

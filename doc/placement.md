@@ -176,7 +176,7 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
 
 ## Tests
 
-- `test/x86/loops/cg.placement.t` with `test/x86/loops/placement.ll`: sinking into one branch,
+- `test/x86/loops/placement.mi`: sinking into one branch,
   a common subexpression of two branches, a loop invariant, and a guarded
   division that must stay put.
 - `test/unit/test_verify_dominance.py`: the dominance check of the verifier,
@@ -185,5 +185,5 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   no-repetition checks, SCC entries, parallel edges and budgets.
 - `test/unit/test_placement_demands.py` with `test/x86/loops/demand_placement.ll`: copies,
   merged definitions, loop preheaders, CFG preservation, fallback and allocation.
-- `test/x86/loops/cg.demand_placement.t`: full compilation and native execution of both
+- `test/x86/loops/demand_placement{,_enabled}.mi`: placement in both
   modes across branch choices and loop trip counts.

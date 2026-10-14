@@ -299,3 +299,18 @@ In `test/x86/conditions/` (names below omit that directory):
 | `cg.switch_lowering.t` | `switch_lowering.mi` (lower), `switch_lowering_isel.mi` |
 | `cg.truncated_boolean.t` | `truncated_boolean.mi` (isel) |
 | `cg.abs.t` | Kept: final NEG/TEST/CMOV assembly; isel already has pass coverage |
+
+In `test/x86/loops/`:
+
+| Old test | Single-pass tests / retained shell guard |
+|---|---|
+| `cg.placement.t` | `placement.mi` (placement, tail duplication disabled) |
+| `cg.demand_placement.t` | `demand_placement.mi`, `demand_placement_enabled.mi`; shell keeps CLI default/disable equality |
+| `cg.fma_hoist.t` | `fma_hoist.mi` (isel state ordering before the packed store) |
+| `cg.induction.t` | Kept: LLVM strength reduction and final counter/exit value flow |
+| `cg.lsr_nested_base.t` | Kept: LLVM strength reduction and final nested addresses |
+| `cg.loop_pointer_join.t` | Kept: address protection, scheduling and allocation interact |
+
+`x86_strength_reduce` consumes LLVM IR, not MIR, so it has no standalone MIR
+pass entry point. Its induction and nested-base guards stay in pipeline tests
+rather than recording a later pass as though it tested strength reduction.
