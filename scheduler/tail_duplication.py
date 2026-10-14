@@ -47,7 +47,6 @@ from copy import copy
 
 from analysis.block_frequency import (
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from graph.loops import compute_loopinfo
 from ir.ir import (
@@ -61,10 +60,10 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_edge
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
     MIFunction,
-    edge_target_weight,
     is_landing_pad,
 )
 from mir.mioperation import (
@@ -249,9 +248,7 @@ def duplicate_return_blocks(
         loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
         frequency = compute_block_frequencies(
             loops,
-            compute_branch_probabilities(
-                loops, successor_blocks, target_weight=edge_target_weight
-            ),
+            mir_branch_probabilities(loops),
         ).frequency
     for block in list(function.blocks):
         if block is entry or block.parent is None or is_landing_pad(block):

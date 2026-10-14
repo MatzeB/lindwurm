@@ -45,7 +45,6 @@ from dataclasses import dataclass
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from graph.loops import compute_loopinfo
 from ir.ir import (
@@ -58,11 +57,11 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from mir.arbitrary import is_arbitrary
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
-    edge_target_weight,
     get_value_name,
     has_no_edge_hoist,
 )
@@ -362,9 +361,7 @@ def hoist_edge_moves(
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
     frequencies = compute_block_frequencies(
         loops,
-        compute_branch_probabilities(
-            loops, successor_blocks, target_weight=edge_target_weight
-        ),
+        mir_branch_probabilities(loops),
     )
     # Keep the original one-at-a-time decisions and solve liveness afresh,
     # but only rescan the two blocks whose register effects each hoist changes.

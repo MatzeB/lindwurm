@@ -34,10 +34,12 @@ def test_euclid_frequency_weighted_cost() -> None:
         function = parse_assembly(stream)[0]
     cost = imported_function_cost(function)
     assert cost.static == 10.0
-    assert cost.weighted == pytest.approx(37.0)
-    # The entry conditional enters the loop half of the time. The loop's
-    # continue/exit weights are 10:1, for 5.5 expected visits per function entry.
-    assert cost.blocks[function.blocks[1]].frequency == pytest.approx(5.5)
+    assert cost.weighted == pytest.approx(100.0)
+    # Imported assembly carries no probabilities, so the structural estimate
+    # applies: the entry conditional enters the loop half of the time, and
+    # the loop continues 31 times as often as it exits, for 16 expected
+    # visits per function entry.
+    assert cost.blocks[function.blocks[1]].frequency == pytest.approx(16.0)
 
 
 def test_closed_loop_report_includes_frequency_cap() -> None:

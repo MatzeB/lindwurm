@@ -14,44 +14,45 @@ all three saved registers before returning.
   $ cg_test.py -o loop.s ${TESTDIR}/regalloc_loop_constants.ll
   $ sed -n '/^walk:/,/^\.Lfunc_end/p' loop.s
   walk:
-  \ttestq\t%rdi, %rdi (esc)
-  \tje\t.LBB0_2 (esc)
-  \tpushq\t%r15 (esc)
   \tpushq\t%r14 (esc)
   \tpushq\t%rbx (esc)
+  \tpushq\t%rax (esc)
+  \ttestq\t%rdi, %rdi (esc)
+  \tje\t.LBB0_10 (esc)
+  \tmovq\t%r15, (%rsp) (esc)
   \tmovl\t$244, %ebx (esc)
   \tmovl\t$3, %r14d (esc)
-  \tmovq\t%rdi, %rsi (esc)
-  \tjmp\t.LBB0_9 (esc)
-  .LBB0_2:
-  \tretq (esc)
-  \t.p2align\t4 (esc)
-  .LBB0_3:
-  \tmovq\t(%rsi), %rax (esc)
+  \tmovq\t%rdi, %rax (esc)
   \tjmp\t.LBB0_8 (esc)
   \t.p2align\t4 (esc)
-  .LBB0_4:
-  \tbtl\t%eax, %ebx (esc)
-  \tjb\t.LBB0_3 (esc)
+  .LBB0_2:
   \txorl\t%edi, %edi (esc)
-  \tbtl\t%eax, %r14d (esc)
-  \tjb\t.LBB0_7 (esc)
-  \tmovq\t16(%rsi), %rdi (esc)
-  .LBB0_7:
-  \tmovq\t32(%rsi), %r15 (esc)
-  \tcallq\t*24(%rsi) (esc)
-  \tmovq\t%r15, last_tag(%rip) (esc)
-  .LBB0_8:
+  \tbtl\t%ecx, %r14d (esc)
+  \tjb\t.LBB0_4 (esc)
+  \tmovq\t16(%rax), %rdi (esc)
+  .LBB0_4:
+  \tmovq\t32(%rax), %r15 (esc)
   \tmovq\t%rax, %rsi (esc)
+  \tcallq\t*24(%rax) (esc)
+  \tmovq\t%r15, last_tag(%rip) (esc)
+  \tjmp\t.LBB0_7 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_5:
+  \tbtl\t%ecx, %ebx (esc)
+  \tjae\t.LBB0_2 (esc)
+  \tmovq\t(%rax), %rax (esc)
+  .LBB0_7:
   \ttestq\t%rax, %rax (esc)
-  \tje\t.LBB0_10 (esc)
+  \tje\t.LBB0_9 (esc)
+  .LBB0_8:
+  \tmovl\t8(%rax), %ecx (esc)
+  \tcmpl\t$7, %ecx (esc)
+  \tjbe\t.LBB0_5 (esc)
   .LBB0_9:
-  \tmovl\t8(%rsi), %eax (esc)
-  \tcmpl\t$7, %eax (esc)
-  \tjbe\t.LBB0_4 (esc)
+  \tmovq\t(%rsp), %r15 (esc)
   .LBB0_10:
+  \tpopq\t%rax (esc)
   \tpopq\t%rbx (esc)
   \tpopq\t%r14 (esc)
-  \tpopq\t%r15 (esc)
   \tretq (esc)
   .Lfunc_end0:

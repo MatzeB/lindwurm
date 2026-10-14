@@ -12,6 +12,7 @@ from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import MIFunction, get_stack_object_name, operation_function
 from mir.mioperation import is_mi_operation
 from mir.mistack import StackObject
+from mir.print import format_successor_probabilities
 from mir.print import print_context as mir_print_context
 from target.registers import RegisterClass
 
@@ -145,9 +146,12 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
     for field in fields(properties):
         name = field.name
         # The parallel operand constraints already print next to the operands.
-        if name == "operand_constraints":
+        if name in ("operand_constraints", "successor_probabilities"):
             continue
         parts.append(_property_str(field, getattr(properties, name), function))
+    probabilities = format_successor_probabilities(operation)
+    if probabilities is not None:
+        parts.append(probabilities)
 
     if parts:
         out.write(f" [{', '.join(parts)}]")

@@ -7,7 +7,9 @@ scheduling. Optional policies detach provably independent loads and calls.
 The original LLVM value is retained as operation properties for flags,
 predicates, attributes, and other details that later lowering must interpret.
 Lifetime intrinsic signatures are checked before state policies can make
-their calls unobservable to later passes.
+their calls unobservable to later passes. Each block with several
+successors gets LLVM's static probabilities of its edges
+(doc/branch_probability.md).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import Block, Operation, OperationName, Value
+from llvm_analysis.branch_probability import llvm_branch_probabilities
 from llvm_ir import instructions as llvm_instructions
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
@@ -40,7 +43,7 @@ from llvm_ir.instructions import (
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
-from mir.mifunction import MIFunction, set_value_name
+from mir.mifunction import MIFunction, set_successor_probabilities, set_value_name
 from mir.mistate import type_state
 from mir.state_join import join_states
 
@@ -592,4 +595,7 @@ def llvm2mir(
                         transfer.value(_phi_input(phi, source, occurrence))
                     )
             block.add_successor(blocks[destination], edge_values)
+    # The successors in the order of the IR's, which the edges keep.
+    for source, probabilities in llvm_branch_probabilities(llvm_function).items():
+        set_successor_probabilities(blocks[source], probabilities)
     return function

@@ -72,7 +72,7 @@ from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
 from mir.dead_arguments import remove_unused_block_arguments
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, successor_probabilities
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -1534,6 +1534,11 @@ def _isel_call(
         properties = op.properties_type(
             clobbers=calling_convention.clobbers,
         )
+    if invoke:
+        # Normal destination, then landing pad: the generic invoke's order.
+        properties.successor_probabilities = successor_probabilities(
+            g.value_block(llvm_call)
+        )
     operation = new_mi_operation(op, block, properties)
     if stack_access.state is not None:
         add_state_op(operation, op.OP_state, stack_access.state)
@@ -2191,6 +2196,8 @@ def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
         _isel_jumptarget(ctx, source_block, llvm_true_block)
         _isel_jumptarget(ctx, source_block, llvm_false_block)
         properties = I_JCC_1.properties_type(cond=ccode)
+        # The edges are in the generic branch's order.
+        properties.successor_probabilities = successor_probabilities(source_block)
         operation = new_mi_operation(I_JCC_1, block, properties)
         add_reg_op(operation, I_JCC_1.OP_EFLAGS, eflags)
 

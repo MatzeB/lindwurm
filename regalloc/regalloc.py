@@ -19,7 +19,6 @@ from itertools import chain, groupby
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from analysis.register_pressure import PressureBank, compute_register_pressure
 from graph.dfs import postorder
@@ -38,8 +37,9 @@ from ir.ir import (
 )
 from ir.mutate import remove_block_argument, replace_uses_with
 from mir.arbitrary import ARBITRARY, is_arbitrary
+from mir.branch_probability import mir_branch_probabilities
 from mir.dead_code import remove_dead_code
-from mir.mifunction import SCHEDULED, MIFunction, edge_target_weight, get_value_name
+from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
@@ -3994,9 +3994,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     loop_info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     ctx.frequencies = compute_block_frequencies(
         loop_info,
-        compute_branch_probabilities(
-            loop_info, successor_blocks, target_weight=edge_target_weight
-        ),
+        mir_branch_probabilities(loop_info),
     )
     if ctx.pressure_banks and ctx.carry_loop_invariants:
         ctx.carried, changed = carry_loop_invariants(

@@ -8,13 +8,12 @@ Keep: emission expands compound equality/parity JCC conditions into jumps.
   .type\tbr_oeq,@function (esc)
   br_oeq:
   \tucomisd\t%xmm1, %xmm0 (esc)
-  \tjp\t1f (esc)
-  \tje\t.LBB0_2 (esc)
-  1:
-  \tmovl\t$2, %eax (esc)
+  \tjp\t.LBB0_2 (esc)
+  \tjne\t.LBB0_2 (esc)
+  \tmovl\t$1, %eax (esc)
   \tretq (esc)
   .LBB0_2:
-  \tmovl\t$1, %eax (esc)
+  \tmovl\t$2, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tbr_oeq, .Lfunc_end0-br_oeq (esc)
@@ -24,12 +23,13 @@ Keep: emission expands compound equality/parity JCC conditions into jumps.
   .type\tbr_une,@function (esc)
   br_une:
   \tucomisd\t%xmm1, %xmm0 (esc)
-  \tjp\t.LBB12_2 (esc)
-  \tjne\t.LBB12_2 (esc)
-  \tmovl\t$2, %eax (esc)
+  \tjp\t1f (esc)
+  \tje\t.LBB12_2 (esc)
+  1:
+  \tmovl\t$1, %eax (esc)
   \tretq (esc)
   .LBB12_2:
-  \tmovl\t$1, %eax (esc)
+  \tmovl\t$2, %eax (esc)
   \tretq (esc)
   .Lfunc_end12:
   .size\tbr_une, .Lfunc_end12-br_une (esc)

@@ -12,7 +12,7 @@ heuristics and what differs from LLVM.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 
 from analysis.branch_probability import (
     FPH_NONTAKEN_WEIGHT,
@@ -30,6 +30,7 @@ from analysis.branch_probability import (
     ZH_TAKEN_WEIGHT,
     BranchFacts,
     compute_successor_probabilities,
+    probabilities_from_weights,
     taken_probabilities,
 )
 from llvm_ir import instructions as ins
@@ -38,7 +39,7 @@ from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.globals import is_local_linkage
 from llvm_ir.instructions import Predicate
-from llvm_ir.metadata import MDString, MDTuple, ValueAsMetadata
+from llvm_ir.metadata import MDString, MDTuple, Metadata, ValueAsMetadata
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import Value
 
@@ -80,10 +81,10 @@ def has_function_attribute(call: ins.CallBase, name: str) -> bool:
     )
 
 
-def branch_weights(instruction: Instruction) -> list[int] | None:
-    """The `!prof !{!"branch_weights", [!"expected",] i32 ...}` of an
-    instruction, as 32-bit weights."""
-    for kind, node in instruction.metadata:
+def branch_weights(metadata: Iterable[tuple[str, Metadata]]) -> list[int] | None:
+    """The `!prof !{!"branch_weights", [!"expected",] i32 ...}` among an
+    instruction's metadata attachments, as 32-bit weights."""
+    for kind, node in metadata:
         if kind != "prof" or not isinstance(node, MDTuple) or not node.operands:
             continue
         name = node.operands[0]
@@ -221,23 +222,38 @@ class LLVMBranchFacts(BranchFacts[BasicBlock]):
         terminator = node.terminator()
         if not isinstance(terminator, _WEIGHTED_TERMINATORS):
             return None
-        return branch_weights(terminator)
+        return branch_weights(terminator.metadata)
 
     def condition_probabilities(self, node: BasicBlock) -> tuple[int, ...] | None:
         terminator = node.terminator()
         if not isinstance(terminator, ins.Br) or len(terminator.operands) != 3:
             return None
-        condition = terminator.operands[0]
-        if isinstance(condition, ins.ICmp):
-            return _pointer_heuristic(condition) or _zero_heuristic(condition)
-        if isinstance(condition, ins.FCmp):
-            return _float_heuristic(condition)
-        return None
+        return condition_probabilities(terminator.operands[0])
 
     def unlikely_successors(
         self, node: BasicBlock, in_loop: Callable[[BasicBlock], bool]
     ) -> Collection[BasicBlock]:
         return _unlikely_successors(node, in_loop)
+
+
+def condition_probabilities(condition: Value) -> tuple[int, int] | None:
+    """The pointer, zero and floating point heuristics for a branch on
+    `condition`: true first."""
+    if isinstance(condition, ins.ICmp):
+        return _pointer_heuristic(condition) or _zero_heuristic(condition)
+    if isinstance(condition, ins.FCmp):
+        return _float_heuristic(condition)
+    return None
+
+
+def select_probabilities(select: ins.Select) -> tuple[int, ...] | None:
+    """For a branch made of a select, true first: its `!prof` weights, as
+    CodeGenPrepare copies them onto the branch, or what the heuristics say
+    of a branch on its condition."""
+    weights = branch_weights(select.metadata)
+    if weights is not None and len(weights) == 2:
+        return probabilities_from_weights(weights)
+    return condition_probabilities(select.operands[0])
 
 
 def _pointer_heuristic(compare: ins.ICmp) -> tuple[int, int] | None:

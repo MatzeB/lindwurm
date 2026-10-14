@@ -70,6 +70,7 @@ value flow through all of these joins.
   .LBB0_9:
   \tmovq\t%rsi, %r10 (esc)
   \txorl\t%r9d, %r9d (esc)
+  \t.p2align\t4 (esc)
   .LBB0_10:
   \tcmpq\t%r9, %r8 (esc)
   \tje\t.LBB0_14 (esc)

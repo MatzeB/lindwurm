@@ -306,7 +306,11 @@ def _parse_fields(parse: Parser, closing: Token) -> dict[str, Any]:
         if key in result:
             raise parse.fail(f"duplicate attribute '{key}'")
         parse.expect(EQUAL)
-        result[key] = _parse_value(parse)
+        result[key] = (
+            parse.successor_probabilities()
+            if key == "probabilities"
+            else _parse_value(parse)
+        )
         if not parse.maybe(COMMA):
             if parse.token is not closing:
                 raise parse.fail("expected end of attributes")
@@ -511,4 +515,8 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
                 raise parse.fail("unknown generic instruction flag")
             bits |= _FLAGS[flag]
         values["flags"] = bits
-    return GenericAttributes(attributes=values, kind=name)
+    probabilities = values.pop("probabilities", None)
+    properties = GenericAttributes(attributes=values, kind=name)
+    if probabilities is not None:
+        properties.successor_probabilities = probabilities
+    return properties

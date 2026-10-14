@@ -56,7 +56,6 @@ from itertools import pairwise
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from graph.dfs import postorder
 from graph.loops import Loop, LoopInfo, compute_loopinfo
@@ -69,13 +68,13 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
     block_alignment,
-    edge_target_weight,
     is_landing_pad,
     set_block_alignment,
 )
@@ -612,9 +611,7 @@ def layout_blocks(
     forward = forwarding_blocks(function)
 
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-    probabilities = compute_branch_probabilities(
-        loops, successor_blocks, target_weight=edge_target_weight
-    )
+    probabilities = mir_branch_probabilities(loops)
     frequencies = compute_block_frequencies(loops, probabilities)
 
     order = postorder((entry,), successors=successor_blocks)

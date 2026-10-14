@@ -1,0 +1,58 @@
+// RUN: --run-pass=x86.isel.branch_conditions.split_x86_conditions
+// Splitting `br (or a, b)` into two branches divides the probabilities
+// as SelectionDAG's FindMergedConditions does: with (pT, pF) = (3/4, 1/4)
+// the first branch leaves with pT/2 and goes on with pT/2 + pF, the second
+// leaves with pT/2 and goes on with pF, each normalized: (3/8, 5/8) and
+// (3/5, 2/5).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @split_or {
+  context {
+    source: "declare void @split_or(i32, i32)",
+    declarations: "declare void @a()",
+  }
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.constant [constant="i32 20"]
+    %2:llvm<i32> = g.constant [constant="i32 10"]
+    %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+    %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %1
+    %either:llvm<i1> = g.or %ten, %twenty
+    g.br [probabilities=(0x60000000, 0x20000000)] %either
+    > ^then %0
+    > ^done %0
+  ^then(%3:state):
+    %4:state = g.call [function_type=llvm<"void ()">] %a, %3
+    g.br
+    > ^done %4
+  ^done(%5:state):
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// func @split_or {
+//   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+//     %a:llvm<ptr> = g.global [@a]
+//     %1:llvm<i32> = g.constant [constant="i32 20"]
+//     %2:llvm<i32> = g.constant [constant="i32 10"]
+//     %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+//     g.br [probabilities=(0x30000000, 0x50000000)] %ten
+//     > ^then %0
+//     > ^entry.cond.split %0
+//   ^entry.cond.split(%3:state):
+//     %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %1
+//     g.br [probabilities=(0x4ccccccd, 0x33333333)] %twenty
+//     > ^then %3
+//     > ^done %3
+//   ^then(%4:state):
+//     %5:state = g.call [function_type=llvm<"void ()">] %a, %4
+//     g.br
+//     > ^done %5
+//   ^done(%6:state):
+//     g.return
+//     > ^exit %6
+//   ^exit(%7:state):
+// }
+// ```

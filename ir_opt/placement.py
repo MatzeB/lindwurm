@@ -26,7 +26,6 @@ from math import isfinite
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from graph.demand_placement import DemandPlacementIndex, PlacementBudget
 from graph.dominance import DominatorTree, compute_dominator_tree
@@ -55,7 +54,8 @@ from ir.ssa_construction import (
 )
 from ir_opt.cse import CSEPolicy, StructuralCSE, cse_function
 from mir.arbitrary import is_arbitrary
-from mir.mifunction import MIFunction, edge_target_weight, get_value_name
+from mir.branch_probability import mir_branch_probabilities
+from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
     FixedRegisterResult,
@@ -640,9 +640,7 @@ def place_operations(
     tree = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
     _hoist(function, tree, unspillable_registers)
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-    probabilities = compute_branch_probabilities(
-        loops, successor_blocks, target_weight=edge_target_weight
-    )
+    probabilities = mir_branch_probabilities(loops)
     frequencies = compute_block_frequencies(loops, probabilities)
     cse_function(
         function,

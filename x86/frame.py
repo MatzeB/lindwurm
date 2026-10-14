@@ -14,7 +14,6 @@ from collections.abc import Sequence
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import compute_loopinfo
@@ -25,11 +24,11 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     DYNAMIC_STACK,
     FRAME_LAYOUTED,
     MIFunction,
-    edge_target_weight,
 )
 from mir.mioperation import (
     ControlFlowShape,
@@ -165,9 +164,7 @@ def _block_frequencies(function: MIFunction) -> BlockFrequencyInfo[Block]:
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     return compute_block_frequencies(
         loops,
-        compute_branch_probabilities(
-            loops, successor_blocks, target_weight=edge_target_weight
-        ),
+        mir_branch_probabilities(loops),
     )
 
 

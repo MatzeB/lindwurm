@@ -2,7 +2,9 @@
 ; deep, that keeps twelve values live at once. The loop's peak pressure is
 ; on that rare path: the callee-saved values the function has to return
 ; must not be stored at the loop entry and restored at its exit on every
-; call, for registers the hot path never needs.
+; call, for registers the hot path never needs. The `!prof` weights say how
+; rare the path is, as `__builtin_expect` would: by the static heuristics
+; alone, four comparisons with arbitrary constants are 50/50 each.
 target triple = "x86_64-unknown-linux-gnu"
 
 define i64 @loop_cold_pressure(ptr %p, i64 %n) {
@@ -16,24 +18,24 @@ loop:
   %v = load i64, ptr %q
   %acc.next = add i64 %acc, %v
   %rare1 = icmp eq i64 %v, 12345
-  br i1 %rare1, label %check2, label %latch
+  br i1 %rare1, label %check2, label %latch, !prof !0
 
 check2:
   %w = load i64, ptr %p
   %rare2 = icmp eq i64 %w, 1
-  br i1 %rare2, label %check3, label %latch
+  br i1 %rare2, label %check3, label %latch, !prof !0
 
 check3:
   %c3p = getelementptr i64, ptr %p, i64 1
   %x = load i64, ptr %c3p
   %rare3 = icmp eq i64 %x, 2
-  br i1 %rare3, label %check4, label %latch
+  br i1 %rare3, label %check4, label %latch, !prof !0
 
 check4:
   %c4p = getelementptr i64, ptr %p, i64 2
   %y = load i64, ptr %c4p
   %rare4 = icmp eq i64 %y, 3
-  br i1 %rare4, label %cold, label %latch
+  br i1 %rare4, label %cold, label %latch, !prof !0
 
 cold:
   %p0 = getelementptr i64, ptr %p, i64 0
@@ -94,3 +96,5 @@ latch:
 exit:
   ret i64 %acc.next
 }
+
+!0 = !{!"branch_weights", i32 1, i32 2000}

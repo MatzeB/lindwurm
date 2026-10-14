@@ -28,6 +28,7 @@ from mir.scan import (
     COLON,
     COMMA,
     DOLLAR,
+    EQUAL,
     GREATER,
     LBRACKET,
     LESS,
@@ -341,6 +342,15 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             raise parse.fail(f"no parser for property type '{field.type}'")
 
 
+def _parse_successor_probabilities(
+    parse: Parser, properties: MIOperationProperties
+) -> None:
+    if not parse.maybe_name("probabilities"):
+        raise parse.fail("expected 'probabilities=(...)' after the properties")
+    parse.expect(EQUAL)
+    properties.successor_probabilities = parse.successor_probabilities()
+
+
 def parse_properties(parse: Parser, name: OperationName) -> Any:
     """The `print_attributes` hook read backwards: `[value, ...]` in field
     order, for an opcode with properties."""
@@ -355,10 +365,14 @@ def parse_properties(parse: Parser, name: OperationName) -> Any:
     printed = [
         field
         for field in fields(properties_type)
-        if field.name != "operand_constraints"
+        if field.name not in ("operand_constraints", "successor_probabilities")
     ]
     if not printed:
-        return properties_type()
+        properties = properties_type()
+        if parse.maybe(LBRACKET):
+            _parse_successor_probabilities(parse, properties)
+            parse.expect(RBRACKET)
+        return properties
 
     if not parse.maybe(LBRACKET):
         raise parse.fail(
@@ -380,6 +394,8 @@ def parse_properties(parse: Parser, name: OperationName) -> Any:
     for field in printed:
         if not field.init:
             setattr(properties, field.name, values[field.name])
+    if parse.maybe(COMMA):
+        _parse_successor_probabilities(parse, properties)
 
     parse.expect(RBRACKET)
     if parse.token is PIPE:

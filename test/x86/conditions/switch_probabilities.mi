@@ -1,0 +1,108 @@
+// RUN: --run-pass=x86.isel.lower_switch.lower_x86_switches
+// Switch lowering weighs its cases with the switch's edge probabilities
+// (here from `!prof` 4 default : 1 : 90 : 5) and gives each new branch
+// the probability mass of the selector values on its sides: the hottest
+// case is tested first with 90%, then 5 of the remaining 10, then 1 of 5.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @weighted_switch {
+  context {
+    source: "declare void @weighted_switch(i32)",
+    declarations: "declare void @d()\ndeclare void @c()\ndeclare void @b()\ndeclare void @a()",
+  }
+  ^entry(%0:state, %x:llvm<i32>):
+    %d:llvm<ptr> = g.global [@d]
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.constant [constant="i32 1000"]
+    %2:llvm<i32> = g.constant [constant="i32 100"]
+    %3:llvm<i32> = g.constant [constant="i32 1"]
+    g.switch [probabilities=(0x051eb852, 0x0147ae14, 0x73333333, 0x06666666)] %x, %3, %2, %1
+    > ^other %0
+    > ^one %0
+    > ^hundred %0
+    > ^thousand %0
+  ^one(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %a, %4
+    g.br
+    > ^done %5
+  ^hundred(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %b, %6
+    g.br
+    > ^done %7
+  ^thousand(%8:state):
+    %9:state = g.call [function_type=llvm<"void ()">] %c, %8
+    g.br
+    > ^done %9
+  ^other(%10:state):
+    %11:state = g.call [function_type=llvm<"void ()">] %d, %10
+    g.br
+    > ^done %11
+  ^done(%12:state):
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// func @weighted_switch {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %d:llvm<ptr> = g.global [@d]
+//     %c:llvm<ptr> = g.global [@c]
+//     %b:llvm<ptr> = g.global [@b]
+//     %a:llvm<ptr> = g.global [@a]
+//     %1:llvm<i32> = g.constant [constant="i32 1000"]
+//     %2:llvm<i32> = g.constant [constant="i32 100"]
+//     %3:llvm<i32> = g.constant [constant="i32 1"]
+//     %4:llvm<i32> = g.constant [constant="i32 100"]
+//     %5:llvm<i1> = g.icmp [pred=$g.eq] %x, %4
+//     g.br [probabilities=(0x73333334, 0x0ccccccc)] %5
+//     > ^switch7 %0
+//     > ^switch8 %0
+//   ^one(%6:state):
+//     %7:state = g.call [function_type=llvm<"void ()">] %a, %6
+//     g.br
+//     > ^done %7
+//   ^hundred(%8:state):
+//     %9:state = g.call [function_type=llvm<"void ()">] %b, %8
+//     g.br
+//     > ^done %9
+//   ^thousand(%10:state):
+//     %11:state = g.call [function_type=llvm<"void ()">] %c, %10
+//     g.br
+//     > ^done %11
+//   ^other(%12:state):
+//     %13:state = g.call [function_type=llvm<"void ()">] %d, %12
+//     g.br
+//     > ^done %13
+//   ^done(%14:state):
+//     g.return
+//     > ^exit %14
+//   ^switch7(%15:state):
+//     g.br
+//     > ^hundred %15
+//   ^switch8(%16:state):
+//     %17:llvm<i32> = g.constant [constant="i32 1000"]
+//     %18:llvm<i1> = g.icmp [pred=$g.eq] %x, %17
+//     g.br [probabilities=(0x40000000, 0x40000000)] %18
+//     > ^switch9 %16
+//     > ^switch10 %16
+//   ^switch9(%19:state):
+//     g.br
+//     > ^thousand %19
+//   ^switch10(%20:state):
+//     %21:llvm<i32> = g.constant [constant="i32 1"]
+//     %22:llvm<i1> = g.icmp [pred=$g.eq] %x, %21
+//     g.br [probabilities=(0x19999992, 0x6666666e)] %22
+//     > ^switch11 %20
+//     > ^switch12 %20
+//   ^switch11(%23:state):
+//     g.br
+//     > ^one %23
+//   ^switch12(%24:state):
+//     g.br
+//     > ^other %24
+//   ^exit(%25:state):
+// }
+// ```

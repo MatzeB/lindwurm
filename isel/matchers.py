@@ -160,6 +160,19 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
     return getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
 
 
+def llvm_origin(operation: Operation) -> object:
+    """The LLVM value an operation was made from, through generic rewrites;
+    None if it has none."""
+    source = operation.properties
+    while isinstance(source, GenericAttributes):
+        source = source.source
+    if isinstance(source, GeneratedSource):
+        return source.origin
+    if isinstance(source, LLVMSource):
+        return source.value
+    return None
+
+
 def data_inputs(operation: Operation) -> list[Value]:
     return [
         operand.value

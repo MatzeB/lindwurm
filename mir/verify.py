@@ -629,6 +629,26 @@ def _check_control_flow(
             ctx.error(f"{shape.name} edge must not target a landing pad")
 
 
+def _check_successor_probabilities(ctx: MIVerifyContext, block: Block) -> None:
+    """The terminator's edge probabilities: a pass that adds or removes
+    edges has to update them; each is rounded, so they sum to 1 within one numerator
+    per edge."""
+    if not block.operations:
+        return
+    probabilities = getattr(
+        block.operations[-1].properties, "successor_probabilities", None
+    )
+    if probabilities is None:
+        return
+    if len(probabilities) != len(block.outs) or len(probabilities) < 2:
+        ctx.error(
+            f"{len(probabilities)} successor probabilities for "
+            f"{len(block.outs)} outgoing edges"
+        )
+    elif abs(sum(probabilities) - (1 << 31)) > len(probabilities):
+        ctx.error("Successor probabilities do not sum to 1")
+
+
 def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
     """The unwinder lands here from the invoke ending the only predecessor,
     with the fixed-register arguments already in their registers: the edge
@@ -671,6 +691,7 @@ def _check_block(
 
         if is_landing_pad(block):
             _check_landing_pad(ctx, block)
+        _check_successor_probabilities(ctx, block)
         if not check_block_structure(ctx, function, block, is_end):
             return
 

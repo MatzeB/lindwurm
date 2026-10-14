@@ -164,6 +164,16 @@ def print_type(out: PrintContext, type: Type) -> None:
         _print_contents_type(out, type)
 
 
+def format_successor_probabilities(operation: Operation) -> str | None:
+    """`probabilities=(0x7c000000, 0x04000000)`, which goes last in a
+    terminator's brackets, or None if it has none."""
+    probabilities = getattr(operation.properties, "successor_probabilities", None)
+    if probabilities is None:
+        return None
+    numerators = ", ".join(f"0x{numerator:08x}" for numerator in probabilities)
+    return f"probabilities=({numerators})"
+
+
 def print_block_attributes(out: PrintContext, block: Block) -> None:
     """`align=16` after the block arguments, when layout aligned the block, and
     `landing_pad` for an unwind target, and `no_edge_hoist` for deliberately

@@ -93,16 +93,6 @@ def block_alignment(block: Block) -> int:
     return properties.alignment
 
 
-# LLVM's branch probability of an unwind edge: about one in a million.
-LANDING_PAD_WEIGHT = 1 / (1 << 20)
-
-
-def edge_target_weight(block: Block) -> float:
-    """The `target_weight` of branch probabilities for MIR: exceptions are
-    rare, so an edge into a landing pad almost never runs."""
-    return LANDING_PAD_WEIGHT if is_landing_pad(block) else 1.0
-
-
 def is_landing_pad(block: Block) -> bool:
     properties = block.properties
     return isinstance(properties, MIBlockProperties) and properties.landing_pad
@@ -115,6 +105,29 @@ def set_landing_pad(block: Block) -> None:
         block.properties = properties
     assert isinstance(properties, MIBlockProperties)
     properties.landing_pad = True
+
+
+def successor_probabilities(block: Block) -> tuple[int, ...] | None:
+    """The probabilities of the block's outgoing edges, which its
+    terminator's properties hold, if it has one for every edge."""
+    if not block.operations:
+        return None
+    probabilities = getattr(
+        block.operations[-1].properties, "successor_probabilities", None
+    )
+    if probabilities is None or len(probabilities) != len(block.outs):
+        return None
+    return probabilities
+
+
+def set_successor_probabilities(
+    block: Block, probabilities: tuple[int, ...] | None
+) -> None:
+    """Give the block's terminator one probability per outgoing edge, or
+    forget them with None."""
+    properties = block.operations[-1].properties
+    assert hasattr(properties, "successor_probabilities"), block.operations[-1]
+    properties.successor_probabilities = probabilities
 
 
 def set_block_alignment(block: Block, alignment: int) -> None:

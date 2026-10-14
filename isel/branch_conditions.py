@@ -18,6 +18,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from analysis.branch_probability import (
+    HOT_PROBABILITY,
+    probabilities_from_masses,
+)
 from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     Block,
@@ -35,7 +39,13 @@ from isel.rewrite import emit, emit_before
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float, typ_void
-from mir.mifunction import MIFunction, get_value_name, set_value_name
+from mir.mifunction import (
+    MIFunction,
+    get_value_name,
+    set_successor_probabilities,
+    set_value_name,
+    successor_probabilities,
+)
 from mir.mistate import type_state
 
 from . import generic_ops as ops
@@ -147,9 +157,9 @@ def _is_equality(value: Value) -> bool:
 
 
 class _Edges:
-    """Which branch edges are hot, from LLVM's static branch probability
-    heuristics: staying in a loop against leaving it, and not going where
-    only `unreachable` follows."""
+    """Which branch edges are hot: from the block's probabilities, else from
+    LLVM's structural heuristics, staying in a loop against leaving it, and
+    not going where only `unreachable` follows."""
 
     def __init__(self, function: MIFunction) -> None:
         self.loops: LoopInfo[Block] = compute_loopinfo(
@@ -165,6 +175,17 @@ class _Edges:
         return False
 
     def hot(self, block: Block, successor: Block, other: Block) -> bool:
+        """LLVM's `isEdgeHot()`: above 80% probability. A block without
+        probabilities has the structural part of LLVM's estimate."""
+        probabilities = successor_probabilities(block)
+        if probabilities is not None:
+            share = sum(
+                probability
+                for edge, probability in zip(block.outs, probabilities, strict=True)
+                if edge.dest is successor
+            )
+            return share > HOT_PROBABILITY
+
         def dead_end(target: Block) -> bool:
             return target.operations[-1].name is ops.I_Unreachable
 
@@ -448,6 +469,22 @@ def split_branch_conditions(function: MIFunction, policy: BranchSplitPolicy) -> 
     return changed
 
 
+def _part_probabilities(
+    probabilities: tuple[int, ...], is_and: bool, position: int, count: int
+) -> tuple[int, ...]:
+    """The probabilities of the branch on part `position` of `count`, as
+    SelectionDAG's FindMergedConditions() splits them: the parts share the
+    edge each can leave by evenly. For an `and` of two with (pT, pF) the
+    first branch goes on with pT + pF/2 and leaves with pF/2, the second
+    goes on with pT and leaves with pF/2, each normalized."""
+    taken, not_taken = probabilities
+    last, early = (taken, not_taken) if is_and else (not_taken, taken)
+    leave = early / count
+    onward = last + early * (count - position - 1) / count
+    masses = (onward, leave) if is_and else (leave, onward)
+    return probabilities_from_masses(masses)
+
+
 def _split(
     function: MIFunction,
     block: Block,
@@ -459,6 +496,7 @@ def _split(
     taken, not_taken = block.outs
     # The edge every part can leave by, and the one only the last part takes.
     early, last = (not_taken, taken) if is_and else (taken, not_taken)
+    probabilities = successor_probabilities(block)
 
     def unique(stem: str) -> str:
         name = stem
@@ -527,5 +565,10 @@ def _split(
                 (source_state, *(operand.value for operand in early.operands[1:])),
             )
         source.outs[:] = [onward, leave] if is_and else [leave, onward]
+        if probabilities is not None:
+            set_successor_probabilities(
+                source,
+                _part_probabilities(probabilities, is_and, position, len(leaves)),
+            )
     position = function.blocks.index(block) + 1
     function.blocks[position:position] = tests

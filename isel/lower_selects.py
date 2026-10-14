@@ -17,12 +17,15 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel.generic_ops import GenericAttributes
 from isel.rewrite import emit, set_attribute
+from llvm_analysis.branch_probability import select_probabilities
+from llvm_ir.instructions import Select
 from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (
     MIFunction,
     has_no_edge_hoist,
     set_no_edge_hoist,
+    set_successor_probabilities,
     set_value_name,
 )
 from mir.mistate import StateType, type_state
@@ -252,6 +255,9 @@ def _lower(
         block.add_successor(
             destination, (state, value) if destination is merge else (state,)
         )
+    origin = g.llvm_origin(select)
+    if isinstance(origin, Select):
+        set_successor_probabilities(block, select_probabilities(origin))
     replace_uses_with(select.results[0], result)
     name = ctx.function.value_names.pop(select.results[0], None)
     if name is not None:

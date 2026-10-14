@@ -49,7 +49,8 @@ def _allocated_diamond() -> MIFunction:
         declare void @callee()
         define double @restore(double %a, i32 %condition) {
         entry:
-          %cond = icmp eq i32 %condition, 0
+          ; No heuristic predicts `ugt 7`: both ways are equally likely.
+          %cond = icmp ugt i32 %condition, 7
           br i1 %cond, label %skip, label %call
         skip:
           br label %join

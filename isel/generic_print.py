@@ -42,7 +42,7 @@ from llvm_print.print import print_context as llvm_context
 from llvm_print.print import print_type as llvm_print_type
 from llvm_print.print import print_type_and_value
 from mir.mistate import StateType
-from mir.print import format_register_type
+from mir.print import format_register_type, format_successor_probabilities
 from mir.print import print_context as mir_print_context
 from mir.print import print_type as mir_print_type
 from mir.scan import (
@@ -272,14 +272,12 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
             details["flags"] = tuple(
                 name for flag, name in FLAG_KEYWORDS.items() if flags & flag
             )
-    if details:
-        out.write(
-            " ["
-            + ", ".join(
-                f"{key}={_format_value(value)}" for key, value in details.items()
-            )
-            + "]"
-        )
+    parts = [f"{key}={_format_value(value)}" for key, value in details.items()]
+    probabilities = format_successor_probabilities(operation)
+    if probabilities is not None:
+        parts.append(probabilities)
+    if parts:
+        out.write(" [" + ", ".join(parts) + "]")
 
 
 def print_type(out: PrintContext, value_type: Type) -> None:

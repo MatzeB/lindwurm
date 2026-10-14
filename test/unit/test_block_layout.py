@@ -6,6 +6,7 @@ from itertools import pairwise
 
 import pytest
 
+from analysis.branch_probability import probabilities_from_weights
 from ir.ir import TERMINATOR, Block, Operation
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -14,6 +15,7 @@ from mir.mifunction import (
     MIFunction,
     block_alignment,
     get_value_name,
+    set_successor_probabilities,
     set_value_name,
 )
 from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
@@ -177,28 +179,18 @@ def test_diamond_likely_arm_falls_through_to_join(reverse: bool) -> None:
     assert _order(function) == ["entry", *branches, "join"]
 
 
-def test_diamond_uses_frequency_before_original_branch_direction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_diamond_uses_frequency_before_original_branch_direction() -> None:
     function = _function(
         {"entry": ("hot", "cold"), "hot": ("join",), "cold": ("join",), "join": ()}
     )
-    hot = function.blocks[1]
-    monkeypatch.setattr(
-        "scheduler.block_layout.edge_target_weight",
-        lambda block: 3.0 if block is hot else 1.0,
-    )
+    set_successor_probabilities(function.blocks[0], probabilities_from_weights((3, 1)))
     assert _order(function) == ["entry", "cold", "hot", "join"]
 
 
-def test_strongly_cold_triangle_arm_can_still_be_outlined(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_strongly_cold_triangle_arm_can_still_be_outlined() -> None:
     function = _function({"entry": ("cold", "join"), "cold": ("join",), "join": ()})
-    cold = function.blocks[1]
-    monkeypatch.setattr(
-        "scheduler.block_layout.edge_target_weight",
-        lambda block: 0.01 if block is cold else 1.0,
+    set_successor_probabilities(
+        function.blocks[0], probabilities_from_weights((1, 100))
     )
     assert _order(function) == ["entry", "join", "cold"]
 
@@ -227,9 +219,7 @@ def test_many_exit_loop_keeps_arms_inline_and_latch_before_header() -> None:
         )
 
 
-def test_complex_diamond_loop_keeps_frequent_join_and_back_edge_fallthroughs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_complex_diamond_loop_keeps_frequent_join_and_back_edge_fallthroughs() -> None:
     function = _function(
         {
             "entry": ("header",),
@@ -243,11 +233,8 @@ def test_complex_diamond_loop_keeps_frequent_join_and_back_edge_fallthroughs(
             "done": (),
         }
     )
-    long = function.blocks[2]
-    monkeypatch.setattr(
-        "scheduler.block_layout.edge_target_weight",
-        lambda block: 2.0 if block is long else 1.0,
-    )
+    header = function.blocks[1]
+    set_successor_probabilities(header, probabilities_from_weights((1, 2)))
     order = _order(function)
     # Rotation trades the loop exit's fall-through for the back edge's.
     start = order.index("long_join")
@@ -310,6 +297,10 @@ def test_nested_loop_with_frequent_fallthrough_is_not_aligned() -> None:
             "done": (),
         }
     )
+    # Each exit a tenth of the weight of staying.
+    for block in function.blocks:
+        if get_value_name(block) in ("outer", "inner", "more"):
+            set_successor_probabilities(block, probabilities_from_weights((1, 10)))
     layout_blocks(function, loop_alignment=16)
     assert [get_value_name(block) for block in function.blocks[:-1]] == [
         "entry",

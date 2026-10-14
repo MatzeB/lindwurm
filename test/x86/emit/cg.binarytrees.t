@@ -61,31 +61,29 @@ stores; in particular, the second recursion must not overwrite the first.
 
   $ sed -n '/^bottom_up_tree:/,/^\.Lfunc_end/p' binarytrees.s
   bottom_up_tree:
-  \tsubq\t$24, %rsp (esc)
-  \txorl\t%eax, %eax (esc)
-  \txorl\t%ecx, %ecx (esc)
+  \tpushq\t%rbx (esc)
+  \tsubq\t$16, %rsp (esc)
   \ttestl\t%edi, %edi (esc)
-  \tjle\t.LBB1_2 (esc)
-  \tmovq\t%rbx, (%rsp) (esc)
+  \tjg\t.LBB1_2 (esc)
+  \txorl\t%eax, %eax (esc)
+  \txorl\t%ebx, %ebx (esc)
+  \tjmp\t.LBB1_3 (esc)
+  .LBB1_2:
   \tleal\t-1(%rdi), %ebx (esc)
   \tmovq\t%rbx, %rdi (esc)
   \tcallq\tbottom_up_tree (esc)
   \tmovq\t%rbx, %rdi (esc)
   \tmovq\t%rax, %rbx (esc)
   \tcallq\tbottom_up_tree (esc)
-  \tmovq\t%rax, %rcx (esc)
-  \tmovq\t%rbx, %rax (esc)
-  \tmovq\t(%rsp), %rbx (esc)
-  .LBB1_2:
+  .LBB1_3:
   \tmovl\t$16, %edi (esc)
-  \tmovq\t%rcx, (%rsp) (esc)
-  \tmovq\t%rax, 8(%rsp) (esc)
+  \tmovq\t%rax, (%rsp) (esc)
   \tcallq\tmalloc@PLT (esc)
-  \tmovq\t8(%rsp), %rcx (esc)
-  \tmovq\t%rcx, (%rax) (esc)
+  \tmovq\t%rbx, (%rax) (esc)
   \tmovq\t(%rsp), %rcx (esc)
   \tmovq\t%rcx, 8(%rax) (esc)
-  \taddq\t$24, %rsp (esc)
+  \taddq\t$16, %rsp (esc)
+  \tpopq\t%rbx (esc)
   \tretq (esc)
   .Lfunc_end1:
 
@@ -131,17 +129,18 @@ node to free. Both paths restore RSP before the tail jump.
   \tpushq\t%rax (esc)
   \tmovq\t(%rdi), %rax (esc)
   \ttestq\t%rax, %rax (esc)
-  \tje\t.LBB3_2 (esc)
+  \tjne\t.LBB3_2 (esc)
+  \tmovq\t%rdi, (%rsp) (esc)
+  \tjmp\t.LBB3_3 (esc)
+  .LBB3_2:
   \tmovq\t%rdi, (%rsp) (esc)
   \tmovq\t%rax, %rdi (esc)
   \tcallq\tdelete_tree (esc)
   \tmovq\t(%rsp), %rax (esc)
   \tmovq\t8(%rax), %rdi (esc)
   \tcallq\tdelete_tree (esc)
+  .LBB3_3:
   \tmovq\t(%rsp), %rdi (esc)
-  \tpopq\t%rax (esc)
-  \tjmp\tfree@PLT (esc)
-  .LBB3_2:
   \tpopq\t%rax (esc)
   \tjmp\tfree@PLT (esc)
   .Lfunc_end3:

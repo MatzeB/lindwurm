@@ -191,6 +191,8 @@ class LLVMSource:
     """Information not represented by MIR's SSA operands and CFG edges."""
 
     value: LLVMValue = field(repr=False)
+    # As `MIOperationProperties.successor_probabilities`, for a terminator.
+    successor_probabilities: tuple[int, ...] | None = field(default=None, repr=False)
 
 
 @dataclass(slots=True)

@@ -11,9 +11,11 @@ and must be disabled in the supplied policy.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from typing import Any
 
+from analysis.branch_probability import DENOMINATOR, probabilities_from_masses
 from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
@@ -35,6 +37,7 @@ from isel.switch import (
     ResultExpression,
     SelectResult,
     Strategy,
+    SwitchFacts,
     SwitchLoweringPolicy,
     Transfer,
     Unreachable,
@@ -45,8 +48,69 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, Type, typ_i1, typ_void
 from mir.jump_table import MIJumpTable, set_block_jump_table
-from mir.mifunction import MIFunction, get_value_name, set_value_name
+from mir.mifunction import (
+    MIFunction,
+    get_value_name,
+    set_successor_probabilities,
+    set_value_name,
+    successor_probabilities,
+)
 from mir.mistate import type_state
+
+# Selector values as inclusive signed intervals, sorted and disjoint.
+type _Reach = list[tuple[int, int]]
+
+
+def _intersect(reach: _Reach, low: int, high: int) -> _Reach:
+    return [
+        (max(start, low), min(end, high))
+        for start, end in reach
+        if start <= high and end >= low
+    ]
+
+
+def _subtract(reach: _Reach, low: int, high: int) -> _Reach:
+    result = []
+    for start, end in reach:
+        if end < low or start > high:
+            result.append((start, end))
+            continue
+        if start < low:
+            result.append((start, low - 1))
+        if end > high:
+            result.append((high + 1, end))
+    return result
+
+
+@dataclass(slots=True)
+class _Masses:
+    """How likely each selector value is, from the switch's probabilities:
+    a case value its edge's probability, the default's spread evenly over
+    the other values, as the planner's costs see it."""
+
+    low: int
+    high: int
+    keys: list[int]
+    weights: dict[int, float]
+    density: float
+
+    def mass(self, reach: _Reach) -> float:
+        total = 0.0
+        for start, end in reach:
+            first = bisect_left(self.keys, start)
+            last = bisect_right(self.keys, end)
+            total += sum(self.weights[key] for key in self.keys[first:last])
+            total += self.density * (end - start + 1 - (last - first))
+        return total
+
+    def index_range(self, index: Index) -> list[tuple[int, int]]:
+        """An index's values, wrapping at the selector width as the
+        subtraction does."""
+        end = index.base + index.size - 1
+        if end <= self.high:
+            return [(index.base, end)]
+        span = self.high - self.low + 1
+        return [(index.base, self.high), (self.low, end - span)]
 
 
 @dataclass(slots=True)
@@ -61,6 +125,9 @@ class SwitchContext:
     # The selector's width where it was zero-extended to `width`: case values
     # are then its unsigned values. Zero for a sign-extended selector.
     zero_extended_bits: int = 0
+    # Present when the switch had edge probabilities: the new branches get
+    # theirs from it.
+    masses: _Masses | None = None
 
 
 def _emit(
@@ -195,12 +262,45 @@ def _child(ctx: SwitchContext) -> Block:
     return block
 
 
-def _branch(ctx: SwitchContext, block: Block, condition: Value) -> tuple[Block, Block]:
+def _branch(
+    ctx: SwitchContext,
+    block: Block,
+    condition: Value,
+    yes_reach: _Reach,
+    no_reach: _Reach,
+) -> tuple[Block, Block]:
+    """Branch to two new blocks, which the selector values in `yes_reach`
+    and `no_reach` get to."""
     yes, no = _child(ctx), _child(ctx)
     _emit(ctx, block, ops.I_Br, typ_void, (condition,))
     block.add_successor(yes, [_state(ctx, block)])
     block.add_successor(no, [_state(ctx, block)])
+    masses = ctx.masses
+    if masses is not None:
+        set_successor_probabilities(
+            block,
+            probabilities_from_masses((masses.mass(yes_reach), masses.mass(no_reach))),
+        )
     return yes, no
+
+
+def _split(reach: _Reach, ranges: list[tuple[int, int]]) -> tuple[_Reach, _Reach]:
+    """The values of `reach` within `ranges`, and the others."""
+    inside: _Reach = []
+    outside = reach
+    for low, high in ranges:
+        inside.extend(_intersect(reach, low, high))
+        outside = _subtract(outside, low, high)
+    return sorted(inside), outside
+
+
+def _mask_values(index: Index, mask: int) -> list[tuple[int, int]]:
+    """The selector values whose bit is set in a mask over the index."""
+    return [
+        (index.base + bit, index.base + bit)
+        for bit in range(index.size)
+        if mask >> bit & 1
+    ]
 
 
 def _expression(
@@ -254,25 +354,35 @@ def _transfer(ctx: SwitchContext, block: Block, action: Transfer) -> None:
 
 
 def _jump_table(
-    ctx: SwitchContext, block: Block, node: JumpTable, index: Value
+    ctx: SwitchContext, block: Block, node: JumpTable, index: Value, reach: _Reach
 ) -> None:
     filler = next(action for action in node.entries if isinstance(action, Transfer))
     actions: dict[Transfer, int] = {}
     slots: list[int] = []
-    for action in node.entries:
+    masses: list[float] = []
+    for position, action in enumerate(node.entries):
         if isinstance(action, Unreachable):
             action = filler
         assert isinstance(action, Transfer)
         if action not in actions:
             actions[action] = len(actions)
+            masses.append(0.0)
             _transfer(ctx, block, action)
         slots.append(actions[action])
+        if ctx.masses is not None:
+            value = node.index.base + position
+            masses[actions[action]] += ctx.masses.mass(_intersect(reach, value, value))
     index = _cast(ctx, block, index, 64)
     set_block_jump_table(block, MIJumpTable(tuple(slots)))
     _emit(ctx, block, ops.I_JumpTable, typ_void, (index,))
+    if ctx.masses is not None and len(masses) > 1:
+        set_successor_probabilities(block, probabilities_from_masses(masses))
 
 
-def _materialize(ctx: SwitchContext, block: Block, node: Strategy) -> None:
+def _materialize(
+    ctx: SwitchContext, block: Block, node: Strategy, reach: _Reach
+) -> None:
+    """`reach` is what selector values get here, for the probabilities."""
     if isinstance(node, Unreachable):
         _emit(ctx, block, ops.I_Unreachable, typ_void, (_state(ctx, block),))
         return
@@ -280,6 +390,7 @@ def _materialize(ctx: SwitchContext, block: Block, node: Strategy) -> None:
         _transfer(ctx, block, node)
         _emit(ctx, block, ops.I_Br, typ_void, ())
         return
+    masses = ctx.masses
     if isinstance(node, If):
         test = node.test
         if isinstance(test, (Equal, LessThan)):
@@ -290,6 +401,10 @@ def _materialize(ctx: SwitchContext, block: Block, node: Strategy) -> None:
                 _case_value(ctx, test.value),
                 Predicate.EQ if isinstance(test, Equal) else Predicate.SLT,
             )
+            if isinstance(test, Equal):
+                yes_reach, no_reach = _split(reach, [(test.value, test.value)])
+            else:
+                yes_reach, no_reach = _split(reach, [(-(1 << 64), test.value - 1)])
         else:
             assert isinstance(test, InRange)
             condition = _compare(
@@ -299,36 +414,51 @@ def _materialize(ctx: SwitchContext, block: Block, node: Strategy) -> None:
                 test.index.size - 1,
                 Predicate.ULE,
             )
-        yes, no = _branch(ctx, block, condition)
-        _materialize(ctx, yes, node.yes)
-        _materialize(ctx, no, node.no)
+            ranges = masses.index_range(test.index) if masses is not None else []
+            yes_reach, no_reach = _split(reach, ranges)
+        yes, no = _branch(ctx, block, condition, yes_reach, no_reach)
+        _materialize(ctx, yes, node.yes, yes_reach)
+        _materialize(ctx, no, node.no, no_reach)
         return
     assert isinstance(node, (BitTests, ComputeValues, JumpTable))
     index = _index(ctx, block, node.index)
     if node.requires_range_check:
         condition = _compare(ctx, block, index, node.index.size - 1, Predicate.ULE)
-        block, miss = _branch(ctx, block, condition)
-        _materialize(ctx, miss, node.miss)
+        ranges = masses.index_range(node.index) if masses is not None else []
+        inside, outside = _split(reach, ranges)
+        block, miss = _branch(ctx, block, condition, inside, outside)
+        _materialize(ctx, miss, node.miss, outside)
+        reach = inside
     if isinstance(node, JumpTable):
-        _jump_table(ctx, block, node, index)
+        _jump_table(ctx, block, node, index, reach)
         return
     if isinstance(node, BitTests):
         for i, (mask, action) in enumerate(node.masks):
             if node.exhaustive and i == len(node.masks) - 1:
-                _materialize(ctx, block, action)
+                _materialize(ctx, block, action, reach)
                 return
+            hit, reach = _split(reach, _mask_values(node.index, mask))
             yes, no = _branch(
-                ctx, block, _bit_test(ctx, block, mask, index, node.index.size)
+                ctx,
+                block,
+                _bit_test(ctx, block, mask, index, node.index.size),
+                hit,
+                reach,
             )
-            _materialize(ctx, yes, action)
+            _materialize(ctx, yes, action, hit)
             block = no
-        _materialize(ctx, block, node.miss)
+        _materialize(ctx, block, node.miss, reach)
         return
     if node.valid_mask is not None:
+        valid, invalid = _split(reach, _mask_values(node.index, node.valid_mask))
         block, miss = _branch(
-            ctx, block, _bit_test(ctx, block, node.valid_mask, index, node.index.size)
+            ctx,
+            block,
+            _bit_test(ctx, block, node.valid_mask, index, node.index.size),
+            valid,
+            invalid,
         )
-        _materialize(ctx, miss, node.miss)
+        _materialize(ctx, miss, node.miss, invalid)
     values = [
         _expression(ctx, block, expr, index, node.index.size)
         for expr in node.expressions
@@ -336,6 +466,33 @@ def _materialize(ctx: SwitchContext, block: Block, node: Strategy) -> None:
     assert len(values) + 1 == len(node.destination.arguments)
     block.add_successor(node.destination, [_state(ctx, block), *values])
     _emit(ctx, block, ops.I_Br, typ_void, ())
+
+
+def _switch_masses(
+    switch: Operation, bits: int
+) -> tuple[SwitchFacts | None, _Masses | None]:
+    """Case weights for the planner and value masses for the new branches,
+    from the probabilities of the switch's edges: slot 0 is the default,
+    then one per case."""
+    probabilities = successor_probabilities(switch.block)
+    if probabilities is None:
+        return None, None
+    low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    weights: dict[int, float] = {}
+    for operand, numerator in zip(switch.operands[1:], probabilities[1:], strict=True):
+        integer = g.int_constant(operand.value)
+        if integer is None:
+            return None, None
+        value = integer & ((1 << bits) - 1)
+        weights[value - (1 << bits) if value > high else value] = (
+            numerator / DENOMINATOR
+        )
+    default = probabilities[0] / DENOMINATOR
+    others = (high - low + 1) - len(weights)
+    masses = _Masses(
+        low, high, sorted(weights), weights, default / others if others else 0.0
+    )
+    return SwitchFacts(case_weights=weights, default_weight=default), masses
 
 
 def _remove_unreachable(function: MIFunction) -> None:
@@ -383,7 +540,8 @@ def lower_switches(
             raise ValueError(
                 "Switch materialization requires integer widths 1 through 64"
             )
-        plan = plan_switch(switch, policy, layout=layout)
+        facts, masses = _switch_masses(switch, typ.bits)
+        plan = plan_switch(switch, policy, facts=facts, layout=layout)
         block = switch.block
         assert block.outs
         state = block.outs[0].operands[0].value
@@ -396,6 +554,7 @@ def lower_switches(
             g.checked_value(plan.selector),
             32 if plan.bits <= 32 else 64,
             names,
+            masses=masses,
         )
         for edge in tuple(block.outs):
             remove_edge(edge)
@@ -408,7 +567,8 @@ def lower_switches(
             ctx.selector = _emit(
                 ctx, block, extension, IntegerType(ctx.width), (ctx.selector,)
             ).results[0]
-        _materialize(ctx, block, plan.root)
+        low = -(1 << (plan.bits - 1))
+        _materialize(ctx, block, plan.root, [(low, -low - 1)])
     if switches:
         _remove_unreachable(function)
     return bool(switches)

@@ -50,6 +50,9 @@ FPH_UNO_WEIGHT = 1
 # metadata says otherwise: as unlikely as can be expressed.
 UR_TAKEN_PROBABILITY = 1
 
+# `isEdgeHot()` without profile data: more likely than 4/5.
+HOT_PROBABILITY = (4 * DENOMINATOR + 2) // 5
+
 # LLVM's BlockExecWeight: how often a block runs, relative to the others.
 WEIGHT_ZERO = 0
 WEIGHT_LOWEST_NON_ZERO = 1
@@ -85,6 +88,16 @@ def probabilities_from_weights(weights: Sequence[int]) -> tuple[int, ...]:
         weights = [1] * len(weights)
         total = len(weights)
     return tuple(probability(weight, total) for weight in weights)
+
+
+def probabilities_from_masses(masses: Sequence[float]) -> tuple[int, ...]:
+    """Numerators for the shares of nonnegative masses, such as a sum of
+    probabilities on each side of a new branch; all equal when the masses
+    are all zero."""
+    total = sum(masses)
+    if not total > 0:
+        return uniform_probabilities(len(masses))
+    return tuple(round(mass / total * DENOMINATOR) for mass in masses)
 
 
 def uniform_probabilities(count: int) -> tuple[int, ...]:

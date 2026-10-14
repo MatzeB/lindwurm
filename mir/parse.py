@@ -285,6 +285,21 @@ class Parser:
         self.advance()
         return token.value
 
+    def successor_probabilities(self) -> tuple[int, ...]:
+        """`(0x7c000000, 0x04000000)` after `probabilities=`: numerators
+        over 2^31."""
+        self.expect(LPAREN)
+        numerators = []
+        while True:
+            numerator = self.expect_number("an edge probability")
+            if not 0 <= numerator <= 1 << 31:
+                raise self.fail(f"edge probability {numerator} is not in [0, 2^31]")
+            numerators.append(numerator)
+            if not self.maybe(COMMA):
+                break
+        self.expect(RPAREN)
+        return tuple(numerators)
+
     def maybe_name(self, text: str) -> bool:
         """Consume the identifier `text` if that is what comes next."""
         token = self.token

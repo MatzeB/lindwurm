@@ -15,7 +15,6 @@ from collections.abc import Iterable
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from graph.demand_placement import DemandPlacementIndex, PlacementBudget
 from graph.loops import Loop, LoopInfo, compute_loopinfo
@@ -27,11 +26,11 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
-    edge_target_weight,
 )
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -237,9 +236,7 @@ def _loop_entry_sites(
 def _block_frequencies(loops: LoopInfo[Block]) -> BlockFrequencyInfo[Block]:
     return compute_block_frequencies(
         loops,
-        compute_branch_probabilities(
-            loops, successor_blocks, target_weight=edge_target_weight
-        ),
+        mir_branch_probabilities(loops),
     )
 
 

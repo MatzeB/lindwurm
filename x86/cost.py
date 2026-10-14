@@ -7,11 +7,11 @@ from math import isfinite
 
 from analysis.block_frequency import (
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from analysis.function_cost import FunctionCost, estimate_function_cost
 from graph.loops import compute_loopinfo
 from ir.ir import Operation, OperationName, predecessor_blocks, successor_blocks
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction, operation_function
 from mir.mioperation import MI_OPERATION, ControlFlowShape, MIOperationName
 from mir.traits import NO_CODE, UNSCHEDULED
@@ -101,8 +101,6 @@ def estimate_layout_cost(
     if model is None:
         model = X86CostModel()
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    frequencies = compute_block_frequencies(
-        loops, compute_branch_probabilities(loops, successor_blocks)
-    )
+    frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
     cost = estimate_function_cost(function, frequencies, model)
     return FunctionCost({block: cost.blocks[block] for block in function.blocks[:-1]})

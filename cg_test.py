@@ -23,7 +23,6 @@ import x86.isel as x86_isel
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
-    compute_branch_probabilities,
 )
 from analysis.function_cost import (
     FunctionCost,
@@ -49,6 +48,7 @@ from llvm_ir.target import ObjectFormat, recommended_object_format
 from llvm_ir.types import FunctionType, PointerType, typ_void
 from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
+from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.output_blocks import (
     OutputBlockError,
@@ -255,7 +255,7 @@ def before_regalloc(
         return
     assert isinstance(value, MIFunction)
     loops = compute_loopinfo(value.entry(), predecessor_blocks, successor_blocks)
-    probabilities = compute_branch_probabilities(loops, successor_blocks)
+    probabilities = mir_branch_probabilities(loops)
     ctx.frequencies = compute_block_frequencies(loops, probabilities)
     ctx.before_cost = estimate_function_cost(value, ctx.frequencies, ctx.cost_model)
 

@@ -218,6 +218,15 @@ which are LLVM's operand names and would add little as keys:
 without properties has no brackets. The old `|` between x86 properties and
 operands is an error with a hint.
 
+A terminator with several outgoing edges may carry their probabilities, last
+in its brackets in both dialects: `g.br [probabilities=(0x30000000,
+0x50000000)] %c`, `x.JCC_1 [$x.equal, probabilities=(0x7c000000,
+0x04000000)] %f:x.eflags`, and an x86 opcode without other properties gets
+brackets for them alone. There is one numerator over 2^31 per outgoing edge,
+in edge order, as LLVM's MIR prints successor probabilities; the verifier
+checks the count and that they sum to 1 within rounding. A terminator without
+them gets a structural estimate (doc/branch_probability.md).
+
 The `.mi` spelling is intentionally distinct from LLVM's `.mir` extension.
 See [Single-pass MIR tests](mir_tests.md) for capture commands, pass selection,
 and the literal-output update workflow.

@@ -208,6 +208,13 @@ class MIOperationProperties:
     operand_constraints: list[OperandConstraintType | None] = field(
         init=False, default_factory=list, hash=False
     )
+    # For a terminator with several outgoing edges: the probability of each
+    # edge slot, a numerator over 2^31 as in LLVM; None where nothing set
+    # them (doc/branch_probability.md). Printed `probabilities=(...)` last
+    # in the brackets.
+    successor_probabilities: tuple[int, ...] | None = field(
+        init=False, default=None, hash=False, compare=False
+    )
 
 
 def is_mi_operation(operation: Operation) -> bool:
