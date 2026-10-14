@@ -257,9 +257,27 @@ def _sink_block(
     frequencies: BlockFrequencyInfo[Block],
 ) -> Block:
     """Choose the least frequent legal block, preferring the latest on a tie."""
+    return _sink_below(
+        early, _common_dominator(uses, tree), unspillable, tree, frequencies
+    )
+
+
+def _common_dominator(uses: list[Block], tree: DominatorTree[Block]) -> Block:
     late = uses[0]
     for block in uses[1:]:
         late = tree.nearest_common_dominator(late, block)
+    return late
+
+
+def _sink_below(
+    early: Block,
+    late: Block,
+    unspillable: bool,
+    tree: DominatorTree[Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> Block:
+    """The least frequent block from `early` down to `late`, which it
+    dominates, preferring the latest on a tie."""
     assert tree.dominates(early, late)
     best = late
     # Unspillable results stay with their pinned users. Multiple user blocks
@@ -292,6 +310,11 @@ class _PlacementCSE:
     registers: frozenset[Register]
     factor: float
     blocks: dict[Operation, Block | None] = field(default_factory=dict, repr=False)
+    # For each operation in `blocks` that sinks: the nearest common dominator
+    # of its uses' blocks and whether a use needs an unspillable register.
+    # Merging combines two of these instead of visiting every use again,
+    # which made merging a constant with thousands of uses quadratic.
+    lates: dict[Operation, tuple[Block, bool]] = field(default_factory=dict, repr=False)
 
     def key(self, operation: Operation) -> Hashable | None:
         return self.policy.key(operation)
@@ -330,13 +353,14 @@ class _PlacementCSE:
                 stack.extend((user, False) for user in _using_operations(operation))
             else:
                 uses, unspillable = self._demands(operation)
-                self.blocks[operation] = (
-                    _sink_block(
-                        operation.block, uses, unspillable, self.tree, self.frequencies
+                if uses:
+                    late = _common_dominator(uses, self.tree)
+                    self.lates[operation] = (late, unspillable)
+                    self.blocks[operation] = _sink_below(
+                        operation.block, late, unspillable, self.tree, self.frequencies
                     )
-                    if uses
-                    else None
-                )
+                else:
+                    self.blocks[operation] = None
         return self.blocks[start]
 
     def _invalidate(self, operations: list[Operation]) -> None:
@@ -345,6 +369,7 @@ class _PlacementCSE:
             if operation not in self.blocks:
                 continue
             del self.blocks[operation]
+            self.lates.pop(operation, None)
             # A cached movable definition has cached its users too, so reaching
             # an uncached operation ends this branch of invalidation.
             operations.extend(_defining_operations(operation))
@@ -359,22 +384,26 @@ class _PlacementCSE:
         if _is_pinned(existing, self.registers) or _is_pinned(new, self.registers):
             merged = self.frequencies.frequency(existing.block)
         else:
-            first_uses, first_unspillable = self._demands(existing)
-            second_uses, second_unspillable = self._demands(new)
-            uses = first_uses + second_uses
-            merged = (
-                self.frequencies.frequency(
-                    _sink_block(
+            demands = [
+                self.lates[operation]
+                for operation in (existing, new)
+                if operation in self.lates
+            ]
+            if demands:
+                late = demands[0][0]
+                for block, _ in demands[1:]:
+                    late = self.tree.nearest_common_dominator(late, block)
+                merged = self.frequencies.frequency(
+                    _sink_below(
                         existing.block,
-                        uses,
-                        first_unspillable or second_unspillable,
+                        late,
+                        any(unspillable for _, unspillable in demands),
                         self.tree,
                         self.frequencies,
                     )
                 )
-                if uses
-                else 0.0
-            )
+            else:
+                merged = 0.0
         # Equality is profitable for size. A small relative tolerance avoids
         # rejecting it because branch probabilities were rounded differently.
         if merged > separate * self.factor * (1.0 + 1e-9):

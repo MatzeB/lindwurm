@@ -82,7 +82,12 @@ Dead movable chains contribute no demands. Pinned operations keep their block.
 For target merges such as CMP/SUB, all live demands of both operations count,
 including results present on only one operation.
 
-Predicted blocks are cached. An accepted merge invalidates the pair and their
+Predicted blocks are cached, and with each the nearest common dominator of
+the operation's use blocks and whether a use needs an unspillable register.
+A merge's preview combines the pair's two dominators instead of visiting
+every use of both again: a constant used in hundreds of loops was otherwise
+rescanned on every one of its merge attempts, which made placement of
+TSVC's `init` take over a third of its compile time. An accepted merge invalidates the pair and their
 transitive operand definitions: their use sets or predicted use locations may
 have changed. Users' predictions remain valid because the merge redirects
 inputs without moving their demands. The target policy must preserve the
@@ -96,7 +101,11 @@ The cache uses linear space in operations. Between invalidations the preview
 visits each demanded operation and use once, plus dominator-path searches.
 Repeated successful merges can revisit operand chains, producing quadratic
 traversal work in the worst case, plus the dominator searches. Searching many
-representatives after declined merges can also take quadratic work. The
+representatives after declined merges can also take quadratic work: TSVC's
+`init`, a sequence of hundreds of loops sharing constants, tries 450,000
+merges for 14,000 that succeed, each climbing the dominator path between the
+two blocks. Trying the most recent dominating representative first, or a
+cheapest-ancestor table over the dominator tree, would bound that. The
 preview is iterative and does not consume Python recursion depth.
 
 This is a greedy comparison of the candidate instruction's execution count,
