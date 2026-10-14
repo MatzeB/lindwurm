@@ -52,14 +52,29 @@ its own register, depends on it for real and is left alone.
 Breaks go in block order, as in LLVM, and count as writes for the
 instructions after them.
 
+## Undefined VEX source lanes
+
+Scalar integer conversions represent their unused VEX upper-lane source with
+an ARBITRARY XMM value instead of a zero definition. After allocation and
+layout, `x86/false_dependencies.py` fixes each such operand to a physical
+register, following LLVM's
+[pickBestRegisterForUndef](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/BreakFalseDeps.cpp).
+It first reuses a defined floating input of the same class, when present:
+waiting for that register is already a true dependency. Otherwise it prefers
+the destination on ties and searches the class for the greatest clearance,
+stopping once it reaches 128 instructions. The distance accounts for
+predecessors, backedges, entry definitions, and call clobbers as above.
+
+A source with less clearance gets a zero only when its register is dead
+before the conversion. Sparse SSA liveness, walked backwards within the
+block, supplies that check; ARBITRARY operands themselves are never live.
+A live invariant can therefore supply the unused lanes without destroying
+its value. Defined passthrough operands are never renamed. This applies only
+to scalar conversions and unary operations whose upper lanes are unobserved;
+vector lane semantics are unchanged.
+
 ## What LLVM does beyond this
 
-- **Undefined reads.** Instructions with an explicit source whose value
-  does not matter, the VEX forms of the same conversions
-  (`vcvtsi2sd %rax, %xmm15, %xmm1`), take any register there. LLVM first
-  looks for a register not written recently (`pickBestRegisterForUndef()`)
-  and breaks only if there is none; its clearance for them is 128. Selecting
-  VEX forms will need this.
 - **Integer instructions** that some processors execute with a false
   dependency on their destination (`popcnt`, `lzcnt`, `tzcnt` on older Intel
   cores) break the same way with `xor` of the register; a target hook can

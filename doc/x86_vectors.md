@@ -114,10 +114,10 @@ loads/stores and the supported SSE2 packed operations use this path. AVX2 is
 not required for these 128-bit packed integer forms.
 
 Scalar integer-to-FP conversion needs an explicit XMM input for unused upper
-lanes in VEX form. A shared `V_SET0` value supplies zero, emitted as `vxorps`.
-It is an ordinary operand-free definition that placement and allocation can
-move or rematerialize; it never depends on the conversion's previous
-physical destination. Scalar square root and FP precision conversion use
+lanes in VEX form. An ARBITRARY value supplies those lanes without a live
+range or a zero definition. The late false-dependency pass chooses a physical
+source with good clearance, inserting a zero only where needed and safe
+(`doc/false_dependencies.md`). Scalar square root and FP precision conversion use
 their floating input for the passthrough lanes, adding no separate dependency.
 These rewrites apply only to scalar forms whose upper lanes LLVM cannot read;
 vector conversions retain their own lane semantics.

@@ -636,8 +636,11 @@ and reversefile do not compile yet for vectors, and need checking after.
 Instruction selection turns a register use of `undef` or `poison` into the
 function's one ARBITRARY value of that register class, never live and without
 a register (`mir/arbitrary.py`); `freeze` of one takes zero, as it
-promises a single value. Emission names the first register of the class for
-an untied read, which can make the instruction wait for whatever last wrote
+promises a single value. Scalar VEX conversion upper lanes now choose a
+source with good clearance after allocation, reusing true dependencies and
+zeroing only dead registers (`doc/false_dependencies.md`). For other untied
+reads, emission names the first register of the class, which can make the
+instruction wait for whatever last wrote
 that register. A register the instruction writes anyway, or one not written
 nearby, would avoid that, as would a zeroing idiom where the read matters to
 the pipeline.

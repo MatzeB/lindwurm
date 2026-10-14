@@ -14,6 +14,7 @@ from dataclasses import fields
 
 from ir.ir import INVALID_BLOCK, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MIOperationName,
@@ -25,8 +26,8 @@ from mir.mioperation import (
     operand_constraints,
 )
 
-from .gen import instructions as ins
 from .gen.features import X86Feature
+from .gen.registers import CLS_VR128
 from .instruction_lists import (
     VEX_FP_UNARY,
     VEX_INT_CONVERSIONS,
@@ -34,7 +35,7 @@ from .instruction_lists import (
     VEX_SAME_INPUTS,
 )
 from .mutate import insert_before
-from .operands import add_reg_op, add_reg_res
+from .operands import add_reg_op, add_reg_res, add_reg_res_direct
 from .policy import X86Policy
 
 _SAME_INPUTS = VEX_MOVES | VEX_SAME_INPUTS
@@ -73,7 +74,7 @@ def _unary(operation: Operation, vex: MIOperationName, upper: Value) -> None:
     # These scalar operations have just one input and result in legacy form.
     # The first VEX input defines upper lanes that scalar LLVM values do not
     # observe. A floating source can itself supply them without adding a
-    # dependency; integer conversions use an independent zero instead.
+    # dependency; integer conversions leave them arbitrary instead.
     assert len(operation.operands) == len(operation.results) == 1
     source = operation.operands[0].value
     replacement = Operation(vex, INVALID_BLOCK, vex.properties_type())
@@ -91,17 +92,32 @@ def select_vex(function: MIFunction, policy: X86Policy) -> None:
     """Expose AVX's untied destinations before scheduling and allocation."""
     if X86Feature.FeatureAVX not in policy.features:
         return
-    zero: Value | None = None
+    upper: Value | None = None
     for block in function.blocks:
         for operation in list(block.operations):
             name = operation.name
             if (vex := _SAME_INPUTS.get(name)) is not None:
                 _retarget(operation, vex)
             elif (vex := VEX_INT_CONVERSIONS.get(name)) is not None:
-                if zero is None:
-                    definition = new_mi_operation(ins.I_V_SET0, function.entry())
-                    zero = add_reg_res(definition, ins.I_V_SET0.RES_dst)
-                _unary(operation, vex, zero)
+                if upper is None:
+                    upper = next(
+                        (
+                            op.results[0]
+                            for op in function.entry().operations
+                            if op.name is ARBITRARY
+                            and isinstance(op.properties, ArbitraryProperties)
+                            and op.properties.register_class is CLS_VR128
+                        ),
+                        None,
+                    )
+                    if upper is None:
+                        definition = new_mi_operation(
+                            ARBITRARY, function.entry(), ArbitraryProperties(CLS_VR128)
+                        )
+                        upper = add_reg_res_direct(
+                            definition, RegisterClassResult(CLS_VR128)
+                        )
+                _unary(operation, vex, upper)
             elif (vex := VEX_FP_UNARY.get(name)) is not None:
                 _unary(operation, vex, operation.operands[0].value)
 

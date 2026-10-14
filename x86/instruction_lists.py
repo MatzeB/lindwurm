@@ -382,7 +382,7 @@ VEX_SAME_INPUTS: dict[MIOperationName, MIOperationName] = {
 }
 
 # Conversions from integers: one input in legacy form, and in VEX form
-# another for the upper lanes, which gets a zero.
+# another for the upper lanes, whose bits are arbitrary for scalar values.
 VEX_INT_CONVERSIONS: dict[MIOperationName, MIOperationName] = {
     ins.I_CVTSI2SSrr: ins.I_VCVTSI2SSrr,
     ins.I_CVTSI2SDrr: ins.I_VCVTSI2SDrr,

@@ -1,0 +1,190 @@
+// RUN: --run-pass=x86.false_dependencies.x86_break_false_dependencies
+// Unused VEX upper lanes choose a cold register, including across loop edges.
+// Defined passthrough lanes and real square-root dependencies remain intact.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @convert_counter scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.arbitrary [state]
+    %10:state = g.any_state
+    %11:x.vr128 = g.arbitrary [x.vr128]
+    %12:x.gr64<sub_32bit>[x.rax], %13:x.eflags = x.MOV32r0
+    %14:x.vr128[x.xmm0] = x.V_SET0
+    x.JMP_1
+    > ^loop %0, %12, %14, %1
+  ^loop(%15:state, %16:x.gr64[x.rax], %17:x.vr128[x.xmm0], %18:x.gr64[x.rdi]) align=16:
+    %19:x.vr128[x.xmm1] = x.VCVTSI642SDrr %11:x.vr128, %16:x.gr64
+    %20:state, %21:x.vr128[x.xmm1] = x.VMULSDrm [@const.convert_counter.f64.3fe0000000000000@RIPREL] %9:state, %19:x.vr128
+    %22:x.vr128[x.xmm0] = x.VADDSDrr %17:x.vr128, %21:x.vr128
+    %23:x.gr64[x.rax], %24:x.eflags = x.INC64r %16:x.gr64
+    %25:x.eflags = x.CMP64rr %18:x.gr64, %23:x.gr64
+    x.JCC_1 [$x.equal] %25:x.eflags
+    > ^exit.0 %15
+    > ^loop %15, %23, %22, %18
+  ^exit.0(%26:state):
+    x.RET64
+    > ^exit %26, %22, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%27:state, %28:x.xmm0, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+}
+// ```output
+// func @convert_counter scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.arbitrary [state]
+//     %10:state = g.any_state
+//     %11:x.vr128 = g.arbitrary [x.vr128]
+//     %12:x.gr64<sub_32bit>[x.rax], %13:x.eflags = x.MOV32r0
+//     %14:x.vr128[x.xmm0] = x.V_SET0
+//     x.JMP_1
+//     > ^loop %0, %12, %14, %1
+//   ^loop(%15:state, %16:x.gr64[x.rax], %17:x.vr128[x.xmm0], %18:x.gr64[x.rdi]) align=16:
+//     %19:x.vr128[x.xmm1] = x.VCVTSI642SDrr %11:x.xmm2, %16:x.gr64
+//     %20:state, %21:x.vr128[x.xmm1] = x.VMULSDrm [@const.convert_counter.f64.3fe0000000000000@RIPREL] %9:state, %19:x.vr128
+//     %22:x.vr128[x.xmm0] = x.VADDSDrr %17:x.vr128, %21:x.vr128
+//     %23:x.gr64[x.rax], %24:x.eflags = x.INC64r %16:x.gr64
+//     %25:x.eflags = x.CMP64rr %18:x.gr64, %23:x.gr64
+//     x.JCC_1 [$x.equal] %25:x.eflags
+//     > ^exit.0 %15
+//     > ^loop %15, %23, %22, %18
+//   ^exit.0(%26:state):
+//     x.RET64
+//     > ^exit %26, %22, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%27:state, %28:x.xmm0, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+// }
+// ```
+func @convert_after_multiply scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.any_state
+    %11:x.vr128 = g.arbitrary [x.vr128]
+    %12:x.vr128[x.xmm1] = x.VCVTSI2SDrr %11:x.vr128, %2:x.gr64<sub_32bit>
+    %13:x.vr128[x.xmm0] = x.VMULSDrr %1:x.vr128, %1:x.vr128
+    %14:x.vr128[x.xmm0] = x.VADDSDrr %13:x.vr128, %12:x.vr128
+    x.RET64
+    > ^exit %0, %14, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+}
+// ```output
+// func @convert_after_multiply scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.vr128 = g.arbitrary [x.vr128]
+//     %12:x.vr128[x.xmm1] = x.VCVTSI2SDrr %11:x.xmm1, %2:x.gr64<sub_32bit>
+//     %13:x.vr128[x.xmm0] = x.VMULSDrr %1:x.vr128, %1:x.vr128
+//     %14:x.vr128[x.xmm0] = x.VADDSDrr %13:x.vr128, %12:x.vr128
+//     x.RET64
+//     > ^exit %0, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.xmm0, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @square_root scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.any_state
+    %10:x.vr128[x.xmm0] = x.VSQRTSDr %1:x.vr128, %1:x.vr128
+    x.RET64
+    > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+// ```output
+// func @square_root scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.vr128[x.xmm0] = x.VSQRTSDr %1:x.vr128, %1:x.vr128
+//     x.RET64
+//     > ^exit %0, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.xmm0, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @convert_at_entry scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.any_state
+    %10:x.vr128 = g.arbitrary [x.vr128]
+    %11:x.vr128[x.xmm0] = x.VCVTSI642SDrr %10:x.vr128, %1:x.gr64
+    x.RET64
+    > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+// ```output
+// func @convert_at_entry scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.any_state
+//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     %11:x.vr128[x.xmm0] = x.VCVTSI642SDrr %10:x.xmm0, %1:x.gr64
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @all_recent_dead scheduled registers_assigned blocks_layouted {
+  ^entry(%s:state, %n:x.rdi, %a0:x.xmm0, %a1:x.xmm1, %a2:x.xmm2, %a3:x.xmm3, %a4:x.xmm4, %a5:x.xmm5, %a6:x.xmm6, %a7:x.xmm7, %a8:x.xmm8, %a9:x.xmm9, %a10:x.xmm10, %a11:x.xmm11, %a12:x.xmm12, %a13:x.xmm13, %a14:x.xmm14, %a15:x.xmm15):
+    %u:x.vr128 = g.arbitrary [x.vr128]
+    %r:x.vr128[x.xmm0] = x.VCVTSI642SDrr %u:x.vr128, %n:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%s1:state, %out:x.xmm0):
+}
+// ```output
+// func @all_recent_dead scheduled registers_assigned blocks_layouted {
+//   ^entry(%s:state, %n:x.rdi, %a0:x.xmm0, %a1:x.xmm1, %a2:x.xmm2, %a3:x.xmm3, %a4:x.xmm4, %a5:x.xmm5, %a6:x.xmm6, %a7:x.xmm7, %a8:x.xmm8, %a9:x.xmm9, %a10:x.xmm10, %a11:x.xmm11, %a12:x.xmm12, %a13:x.xmm13, %a14:x.xmm14, %a15:x.xmm15):
+//     %u:x.vr128 = g.arbitrary [x.vr128]
+//     %0:x.vr128[x.xmm0] = x.V_SET0
+//     %r:x.vr128[x.xmm0] = x.VCVTSI642SDrr %u:x.xmm0, %n:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%s1:state, %out:x.xmm0):
+// }
+// ```
+func @recent_live_source scheduled registers_assigned blocks_layouted {
+  ^entry(%s:state, %n:x.rdi, %a0:x.xmm0, %a1:x.xmm1, %a2:x.xmm2, %a3:x.xmm3, %a4:x.xmm4, %a5:x.xmm5, %a6:x.xmm6, %a7:x.xmm7, %a8:x.xmm8, %a9:x.xmm9, %a10:x.xmm10, %a11:x.xmm11, %a12:x.xmm12, %a13:x.xmm13, %a14:x.xmm14, %a15:x.xmm15):
+    %u:x.vr128 = g.arbitrary [x.vr128]
+    %z:x.vr128[x.xmm0] = x.V_SET0
+    %r:x.vr128[x.xmm0] = x.VCVTSI642SDrr %u:x.vr128, %n:x.gr64
+    x.RET64
+    > ^exit %s, %r, %a1, %a2, %a3, %a4, %a5, %a6, %a7, %a8, %a9, %a10, %a11, %a12, %a13, %a14, %a15
+  ^exit(%s1:state, %out:x.xmm0, %e1:x.xmm1, %e2:x.xmm2, %e3:x.xmm3, %e4:x.xmm4, %e5:x.xmm5, %e6:x.xmm6, %e7:x.xmm7, %e8:x.xmm8, %e9:x.xmm9, %e10:x.xmm10, %e11:x.xmm11, %e12:x.xmm12, %e13:x.xmm13, %e14:x.xmm14, %e15:x.xmm15):
+}
+// ```output
+// func @recent_live_source scheduled registers_assigned blocks_layouted {
+//   ^entry(%s:state, %n:x.rdi, %a0:x.xmm0, %a1:x.xmm1, %a2:x.xmm2, %a3:x.xmm3, %a4:x.xmm4, %a5:x.xmm5, %a6:x.xmm6, %a7:x.xmm7, %a8:x.xmm8, %a9:x.xmm9, %a10:x.xmm10, %a11:x.xmm11, %a12:x.xmm12, %a13:x.xmm13, %a14:x.xmm14, %a15:x.xmm15):
+//     %u:x.vr128 = g.arbitrary [x.vr128]
+//     %z:x.vr128[x.xmm0] = x.V_SET0
+//     %r:x.vr128[x.xmm0] = x.VCVTSI642SDrr %u:x.xmm1, %n:x.gr64
+//     x.RET64
+//     > ^exit %s, %r, %a1, %a2, %a3, %a4, %a5, %a6, %a7, %a8, %a9, %a10, %a11, %a12, %a13, %a14, %a15
+//   ^exit(%s1:state, %out:x.xmm0, %e1:x.xmm1, %e2:x.xmm2, %e3:x.xmm3, %e4:x.xmm4, %e5:x.xmm5, %e6:x.xmm6, %e7:x.xmm7, %e8:x.xmm8, %e9:x.xmm9, %e10:x.xmm10, %e11:x.xmm11, %e12:x.xmm12, %e13:x.xmm13, %e14:x.xmm14, %e15:x.xmm15):
+// }
+// ```
+func @true_float_dependency scheduled registers_assigned blocks_layouted {
+  ^entry(%s:state, %a:x.xmm0):
+    %u:x.vr128 = g.arbitrary [x.vr128]
+    %r:x.vr128[x.xmm0] = x.VCVTSS2SDrr %u:x.vr128, %a:x.vr128
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%s1:state, %out:x.xmm0):
+}
+// ```output
+// func @true_float_dependency scheduled registers_assigned blocks_layouted {
+//   ^entry(%s:state, %a:x.xmm0):
+//     %u:x.vr128 = g.arbitrary [x.vr128]
+//     %r:x.vr128[x.xmm0] = x.VCVTSS2SDrr %u:x.xmm0, %a:x.vr128
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%s1:state, %out:x.xmm0):
+// }
+// ```
+func @defined_upper_lanes scheduled registers_assigned blocks_layouted {
+  ^entry(%s:state, %n:x.rdi, %a:x.xmm0):
+    %r:x.vr128[x.xmm0] = x.VCVTSI642SDrr %a:x.vr128, %n:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%s1:state, %out:x.xmm0):
+}
+// ```output
+// func @defined_upper_lanes scheduled registers_assigned blocks_layouted {
+//   ^entry(%s:state, %n:x.rdi, %a:x.xmm0):
+//     %r:x.vr128[x.xmm0] = x.VCVTSI642SDrr %a:x.vr128, %n:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%s1:state, %out:x.xmm0):
+// }
+// ```

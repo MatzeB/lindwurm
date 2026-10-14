@@ -35,6 +35,53 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-13: shared pool loads, exact doubling, and undefined VEX lanes
+
+The isolated series compares `0a24186` with the cumulative changes at
+`e73d428`: retain shared independent loads during selection, rewrite
+`fmul X, 2.0` to `fadd X, X`, and choose cold physical registers for unused
+VEX source lanes. The integrated comparison uses `23200aa` and `4faa3ad`,
+after rebasing onto the concurrent GOT changes. The latter assembly differs
+from the isolated build only in Mandel's outer-loop register/spill setup;
+flops-5's assembly is identical.
+
+`scripts/bench.py --cpu 2 --offsets 4 --all-offsets -r 3 --remeasure-perf`,
+with the harness and perf helper pinned to CPU 0, measured both programs on
+the i5-1340P's P core 2 during a coordinated quiet window. All builds passed
+the suite's output check. There was no disturbed-run warning; the maximum
+sibling activity was 5%. Two earlier disturbed attempts are excluded.
+Numbers below are billions of user-space cycles, the mean of four offset
+medians.
+
+| Isolated series | Baseline | Shared loads | Also doubling | Also VEX lanes |
+|---|---:|---:|---:|---:|
+| Misc-C++/mandel-text | 3.089546 | 3.036453 | 2.955032 | 2.954259 |
+| Misc/flops-5 | 1.498381 | 1.498430 | 1.498627 | 1.502435 |
+
+Mandel's combined change is -4.38%. The load-only difference is -1.72%,
+below the usual 2-3% noise threshold; doubling reduces the load-only result
+by a further 2.68%. The VEX-source difference on Mandel is negligible.
+
+| Integrated series | Main 23200aa | Three changes | Difference |
+|---|---:|---:|---:|
+| Misc-C++/mandel-text | 3.088196 | 2.954609 | -4.33% |
+| Misc/flops-5 | 1.498362 | 1.502811 | +0.30% |
+
+Mandel's five escape-loop comparisons now read a register containing 4.0,
+loaded before that loop, and its five multiplies by 2.0 become register
+adds. flops-5's three conversion zeros disappear; each conversion takes
+its unused lanes from invariant xmm4. However, removing the live zero also
+changes allocation: the loop scale now spills inside the loop rather than
+staying in a register. Its instruction count rises from 3.750531G to
+3.802614G, about 52.08M extra instructions, with additional spill traffic
+visible in the assembly. There is no measured flops-5 speedup: its cycle
+difference is within noise, despite the eliminated zeros.
+
+Artifacts: `~/bench_state_codex3_codegen/perf-quiet.json` and `.log`; the
+JSON records the retained work directory, input hashes, and per-result
+disturbance shares. The earlier `perf.json` and `perf-pinned.json` contain
+the discarded disturbed measurements.
+
 ## 2026-10-13: GOT loads on the ARBITRARY state
 
 `0464218` against `c7ac400` on `MultiSource/Benchmarks/Ptrdist/ks`, whose

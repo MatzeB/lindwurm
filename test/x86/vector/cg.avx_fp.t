@@ -49,7 +49,6 @@
   .p2align\t4, 0x90 (esc)
   .type\tconvert_i32_ss,@function (esc)
   convert_i32_ss:
-  \tvxorps\t%xmm0, %xmm0, %xmm0 (esc)
   \tvcvtsi2ss\t%edi, %xmm0, %xmm0 (esc)
   \tretq (esc)
   .Lfunc_end4:
@@ -68,7 +67,6 @@
   .p2align\t4, 0x90 (esc)
   .type\tconvert_i64_ss,@function (esc)
   convert_i64_ss:
-  \tvxorps\t%xmm0, %xmm0, %xmm0 (esc)
   \tvcvtsi2ss\t%rdi, %xmm0, %xmm0 (esc)
   \tretq (esc)
   .Lfunc_end6:
@@ -130,7 +128,6 @@
   .p2align\t4, 0x90 (esc)
   .type\tconvert_i32_sd,@function (esc)
   convert_i32_sd:
-  \tvxorps\t%xmm0, %xmm0, %xmm0 (esc)
   \tvcvtsi2sd\t%edi, %xmm0, %xmm0 (esc)
   \tretq (esc)
   .Lfunc_end12:
@@ -149,7 +146,6 @@
   .p2align\t4, 0x90 (esc)
   .type\tconvert_i64_sd,@function (esc)
   convert_i64_sd:
-  \tvxorps\t%xmm0, %xmm0, %xmm0 (esc)
   \tvcvtsi2sd\t%rdi, %xmm0, %xmm0 (esc)
   \tretq (esc)
   .Lfunc_end14:
