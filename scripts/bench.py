@@ -1125,12 +1125,24 @@ def link(benchmark: Benchmark, asms: list[Path]) -> Path:
     """Link the assembly of all translation units; the first one's name,
     without suffix, names the program, so padded variants get their own."""
     exe = asms[0].with_suffix("")
+    # Direct assemble-and-link gives unnamed assembly a random clang temporary
+    # object filename in ELF STT_FILE symbols. Stable object names make complete
+    # executable bytes reproducible, including nonexecuted symbol tables.
+    directory = exe.with_name(exe.name + ".objects")
+    directory.mkdir(exist_ok=True)
+    objects = []
+    for index, asm in enumerate(asms):
+        obj = directory / f"unit-{index}.o"
+        assembled = run([compiler(benchmark), "-c", "-o", str(obj), str(asm)])
+        if assembled.returncode:
+            raise RuntimeError(f"assemble: {assembled.stderr.strip()[-200:]}")
+        objects.append(obj)
     result = run(
         [
             compiler(benchmark),
             "-o",
             str(exe),
-            *(str(asm) for asm in asms),
+            *(str(obj) for obj in objects),
             *benchmark.libraries,
             "-lm",
         ]

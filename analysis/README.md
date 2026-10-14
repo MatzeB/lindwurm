@@ -299,3 +299,10 @@ compiler contents share entries. A tracked code/data or generated-table change
 invalidates assembly. Checkouts must still be clean before and after a compile.
 Perf and Callgrind follow executable contents and runtime inputs, so a compiler
 change that produces an identical executable can reuse those measurements too.
+
+The linker receives explicitly assembled, consistently named objects under
+`PROGRAM.objects/`. Linking assembly directly through clang can put a random
+temporary object name into ELF file symbols when `.file` is absent; that changes
+the executable hash even though its instructions are identical. Stable object
+names preserve complete executable identity, including symbol tables, across
+private workspaces and documentation-only commits.

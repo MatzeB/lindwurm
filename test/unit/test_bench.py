@@ -1305,7 +1305,10 @@ def test_llpc_key_ignores_shell_checkout_labels(
 )
 def test_link_is_content_deterministic_across_workspaces(tmp_path: Path) -> None:
     source = tmp_path / "source.c"
-    source.write_text("int main(void) { return 0; }\n")
+    source.write_text(
+        "__attribute__((noinline)) static int f(int x) { return x + 1; }\n"
+        "int main(void) { return f(1); }\n"
+    )
     original = tmp_path / "original.s"
     bench.checked_run(["clang", "-S", "-o", str(original), str(source)])
     benchmark = bench.Benchmark("input", source)
@@ -1313,6 +1316,15 @@ def test_link_is_content_deterministic_across_workspaces(tmp_path: Path) -> None
     for name in ("first", "second"):
         asm = tmp_path / name / "input.s"
         asm.parent.mkdir()
-        asm.write_bytes(original.read_bytes())
+        # Without .file, the linker supplies STT_FILE for local symbols using
+        # clang's temporary object name unless the harness names objects itself.
+        asm.write_text(
+            "\n".join(
+                line
+                for line in original.read_text().splitlines()
+                if not line.lstrip().startswith(".file")
+            )
+            + "\n"
+        )
         hashes.append(bench.file_hash(bench.link(benchmark, [asm])))
     assert hashes[0] == hashes[1]
