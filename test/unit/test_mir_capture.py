@@ -67,6 +67,12 @@ SOURCES = (
       %result = load i64, ptr %slot
       ret i64 %result
     }""",
+    """define void @never() {
+      unreachable
+    }""",
+    """define void @empty() {
+      ret void
+    }""",
     """target triple = "x86_64-apple-darwin"
     declare signext i8 @callee(i8 signext)
     define signext i8 @caller(i8 signext %x) "frame-pointer"="all" {

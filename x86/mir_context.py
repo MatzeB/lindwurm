@@ -37,6 +37,7 @@ from llvm_print.print import (
 )
 from mir.data import DataValue, data_string
 from mir.mifunction import MIFunction, prepare_value_names
+from mir.mioperation import MIOperationName
 from mir.mistate import StateType
 from mir.parse import ParseError
 from x86.gen.features import X86Feature
@@ -207,10 +208,13 @@ def _synthetic_source(function: MIFunction) -> Function:
     return source
 
 
-def _has_source_values(function: MIFunction) -> bool:
+def _has_generic_mir(function: MIFunction) -> bool:
+    """Generic opcodes still need selection, even without LLVM-typed values."""
     for block in function:
         values = [*block.arguments]
         for operation in block:
+            if not isinstance(operation.name, MIOperationName):
+                return True
             values.extend(operation.results)
         if any(
             isinstance(value.type, (LLVMValueType, LegalizedScalarType))
@@ -284,7 +288,7 @@ def restore_context(function: MIFunction) -> None:
         raise ParseError("pass boundaries belong in RUN options, not MIR context")
     if not metadata and not function.blocks:
         return
-    if not metadata and not _has_source_values(function):
+    if not metadata and not _has_generic_mir(function):
         function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
         return
     try:
