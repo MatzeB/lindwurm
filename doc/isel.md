@@ -120,20 +120,27 @@ keep the originating LLVM value and the flags or predicate they need for
 later selection. The pass does not mutate LLVM IR. Re-running it leaves
 already rewritten operations alone.
 
-The first rule decomposes scalar `I_GetElementPtr` with the module data layout
+Multiplication by an exact scalar +2.0, or a fully specified vector splat of
+it, becomes `g.fadd %x, %x`. Both operand orders are supported and the
+original flags are retained, but no fast-math flag is required. Addition
+doubles the same significand with the same rounding, overflow, signed-zero,
+infinity, and NaN behavior. Negative or merely nearby constants and mixed
+vector constants do not match. Constrained intrinsics are not rewritten.
+
+The GEP rule decomposes scalar `I_GetElementPtr` with the module data layout
 and emits sign extensions or truncations, scaled index multiplications, and
 `I_PtrAdd` byte offsets. It transfers `inbounds`/`nusw` and `nuw` promises to
 the scale multiplication as `nsw` and `nuw`, following the earlier LLVM-IR
 preparation. GEP forms that need a more capable selector remain generic.
 Opaque constant-expression GEPs remain `I_Constant` for a later phase.
 
-The second rule expands scalar `llvm.abs.iN(x, is_int_min_poison)` calls to a
+The abs rule expands scalar `llvm.abs.iN(x, is_int_min_poison)` calls to a
 frozen input, signed comparison with zero, wrapped negation, and select. When
 `is_int_min_poison` is true, the negation carries `nsw`, so `INT_MIN` produces
 poison; when false, it wraps back to `INT_MIN`. The removed call's state result
 is replaced by its incoming state, preserving neighboring effects.
 
-A third rule removes `I_Freeze` when its operand is already defined: a simple
+The freeze rule removes `I_Freeze` when its operand is already defined: a simple
 non-poison constant or global address, an earlier Freeze result, a `noundef`
 function parameter, or a call result marked `noundef`. It retains Freezes of
 possible `undef` or `poison` values. The fixed-point walk also checks Freezes

@@ -1,0 +1,151 @@
+// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @double_value {
+  context {
+    source: "declare double @double_value(double)",
+  }
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+    %r:llvm<double> = g.fmul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// func @double_value {
+//   ^entry(%0:state, %x:llvm<double>):
+//     %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+//     %r:llvm<double> = g.fadd %x, %x
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%2:state, %3:llvm<double>):
+// }
+// ```
+func @commuted {
+  context {
+    source: "declare float @commuted(float)",
+  }
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.constant [constant="float 2.000000e+00"]
+    %r:llvm<float> = g.fmul %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// func @commuted {
+//   ^entry(%0:state, %x:llvm<float>):
+//     %1:llvm<float> = g.constant [constant="float 2.000000e+00"]
+//     %r:llvm<float> = g.fadd %x, %x
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%2:state, %3:llvm<float>):
+// }
+// ```
+func @vector_value {
+  context {
+    source: "declare <4 x float> @vector_value(<4 x float>)",
+  }
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>"]
+    %r:llvm<<4 x float>> = g.fmul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// func @vector_value {
+//   ^entry(%0:state, %x:llvm<<4 x float>>):
+//     %1:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>"]
+//     %r:llvm<<4 x float>> = g.fadd %x, %x
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%2:state, %3:llvm<<4 x float>>):
+// }
+// ```
+func @negative_two {
+  context {
+    source: "declare double @negative_two(double)",
+  }
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.constant [constant="double -2.000000e+00"]
+    %r:llvm<double> = g.fmul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// func @negative_two {
+//   ^entry(%0:state, %x:llvm<double>):
+//     %1:llvm<double> = g.constant [constant="double -2.000000e+00"]
+//     %r:llvm<double> = g.fmul %x, %1
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%2:state, %3:llvm<double>):
+// }
+// ```
+func @near_two {
+  context {
+    source: "declare double @near_two(double)",
+  }
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.constant [constant="double 0x4000000000000001"]
+    %r:llvm<double> = g.fmul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// func @near_two {
+//   ^entry(%0:state, %x:llvm<double>):
+//     %1:llvm<double> = g.constant [constant="double 0x4000000000000001"]
+//     %r:llvm<double> = g.fmul %x, %1
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%2:state, %3:llvm<double>):
+// }
+// ```
+func @non_splat {
+  context {
+    source: "declare <2 x double> @non_splat(<2 x double>)",
+  }
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 2.000000e+00, double 3.000000e+00>"]
+    %r:llvm<<2 x double>> = g.fmul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<2 x double>>):
+}
+// ```output
+// func @non_splat {
+//   ^entry(%0:state, %x:llvm<<2 x double>>):
+//     %1:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 2.000000e+00, double 3.000000e+00>"]
+//     %r:llvm<<2 x double>> = g.fmul %x, %1
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%2:state, %3:llvm<<2 x double>>):
+// }
+// ```
+func @flagged {
+  context {
+    source: "declare double @flagged(double)",
+  }
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+    %r:llvm<double> = g.fmul [flags=("reassoc", "nsz")] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// func @flagged {
+//   ^entry(%0:state, %x:llvm<double>):
+//     %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+//     %r:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %x, %x
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%2:state, %3:llvm<double>):
+// }
+// ```

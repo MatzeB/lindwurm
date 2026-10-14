@@ -45,6 +45,7 @@ from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import GeneratedSource, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .rewrite import source_origin
+from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores
 
 
@@ -883,7 +884,30 @@ def _rewrite_bswap(_ctx: RewriteContext, operation: Operation) -> bool:
     return rewrite_bswap(operation)
 
 
+def _rewrite_double_fmul(ctx: RewriteContext, operation: Operation) -> bool:
+    """LLVM visitFMUL: X * +2.0 is X + X, without fast-math assumptions."""
+    if operation.name is not ops.I_FMul:
+        return False
+    left, right = (operand.value for operand in operation.operands)
+    if is_fp_two(left):
+        left, right = right, left
+    if not is_fp_two(right):
+        return False
+    typ = operation.results[0].type
+    assert isinstance(typ, LLVMValueType)
+    result = ctx.emit(
+        operation,
+        ops.I_FAdd,
+        (left, left),
+        typ,
+        flags=g.attr(operation, "flags") or 0,
+    )
+    ctx.replace(operation, result)
+    return True
+
+
 REWRITE_RULES = (
+    _rewrite_double_fmul,
     _rewrite_gep,
     _rewrite_abs,
     _rewrite_freeze,

@@ -381,6 +381,13 @@ def is_fp_one(term: Term) -> bool:
     return fmt is not None and bits == _encode_value(fmt, False, Fraction(1))
 
 
+def is_fp_two(term: Term) -> bool:
+    """A scalar or fully specified splat of +2.0, in its own format."""
+    fmt = float_format(term_type(term))
+    bits = fp_splat(term)
+    return fmt is not None and bits == _encode_value(fmt, False, Fraction(2))
+
+
 # Classes
 
 # LLVM's FPClassTest bits.
