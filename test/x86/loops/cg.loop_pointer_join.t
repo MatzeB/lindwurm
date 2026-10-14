@@ -11,8 +11,8 @@ Keep: address protection, two schedulers and allocation interact.
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \ttestb\t%al, %al (esc)
   \tmovq\t%rdi, (%rsi) (esc)
+  \ttestb\t%al, %al (esc)
   \tje\t.LBB0_4 (esc)
   .LBB0_2:
   \tmovzbl\t(%rdi), %eax (esc)
@@ -67,14 +67,14 @@ Keep: address protection, two schedulers and allocation interact.
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \ttestb\t%al, %al (esc)
   \tmovq\t%rcx, (%rsi) (esc)
   \tmovq\t%rcx, %rdi (esc)
+  \ttestb\t%al, %al (esc)
   \tje\t.LBB0_4 (esc)
   .LBB0_2:
   \tmovzbl\t(%rdi), %eax (esc)
-  \tcmpb\t$191, %al (esc)
   \tleaq\t1(%rdi), %rcx (esc)
+  \tcmpb\t$191, %al (esc)
   \tjbe\t.LBB0_1 (esc)
   \tmovq\t%rcx, (%rsi) (esc)
   \tmovzbl\t1(%rdi), %ecx (esc)

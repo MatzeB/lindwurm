@@ -12,8 +12,8 @@
   \tmovl\t%edi, (%rcx) (esc)
   \trorxl\t$25, %eax, %edi (esc)
   \txorl\t%edx, %edi (esc)
-  \tdecl\t%r8d (esc)
   \tleal\t5(%rdi), %eax (esc)
+  \tdecl\t%r8d (esc)
   \tjne\t.LBB0_1 (esc)
   \tretq (esc)
   .Lfunc_end0:
