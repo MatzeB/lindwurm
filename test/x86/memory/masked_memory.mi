@@ -48,7 +48,7 @@ func @load_first_v8i32 {
 //     %s:llvm<<8 x i32>> = g.shuffle_vector %i, %5, %4
 //     %m:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %3, %s
 //     %8:llvm<i32> = g.constant [constant="i32 0"]
-//     %9:llvm<i32> = g.extract_element %m, %8
+//     %9:llvm<i1> = g.extract_element %m, %8
 //     %10:llvm<i1> = g.freeze %9
 //     %11:llvm<i32> = g.constant [constant="i32 -1"]
 //     g.br %10
@@ -60,7 +60,7 @@ func @load_first_v8i32 {
 //     > ^masked.next0 %14, %13
 //   ^masked.next0(%15:state, %16:llvm<i32>):
 //     %17:llvm<i32> = g.constant [constant="i32 1"]
-//     %18:llvm<i32> = g.extract_element %m, %17
+//     %18:llvm<i1> = g.extract_element %m, %17
 //     %19:llvm<i1> = g.freeze %18
 //     %20:llvm<i32> = g.constant [constant="i32 -2"]
 //     g.br %19
@@ -74,7 +74,7 @@ func @load_first_v8i32 {
 //     > ^masked.next1 %25, %24
 //   ^masked.next1(%26:state, %27:llvm<i32>):
 //     %28:llvm<i32> = g.constant [constant="i32 2"]
-//     %29:llvm<i32> = g.extract_element %m, %28
+//     %29:llvm<i1> = g.extract_element %m, %28
 //     %30:llvm<i1> = g.freeze %29
 //     %31:llvm<i32> = g.constant [constant="i32 -3"]
 //     g.br %30
@@ -88,7 +88,7 @@ func @load_first_v8i32 {
 //     > ^masked.next2 %36, %35
 //   ^masked.next2(%37:state, %38:llvm<i32>):
 //     %39:llvm<i32> = g.constant [constant="i32 3"]
-//     %40:llvm<i32> = g.extract_element %m, %39
+//     %40:llvm<i1> = g.extract_element %m, %39
 //     %41:llvm<i1> = g.freeze %40
 //     %42:llvm<i32> = g.constant [constant="i32 -4"]
 //     g.br %41
@@ -102,7 +102,7 @@ func @load_first_v8i32 {
 //     > ^masked.next3 %47, %46
 //   ^masked.next3(%48:state, %49:llvm<i32>):
 //     %50:llvm<i32> = g.constant [constant="i32 4"]
-//     %51:llvm<i32> = g.extract_element %m, %50
+//     %51:llvm<i1> = g.extract_element %m, %50
 //     %52:llvm<i1> = g.freeze %51
 //     %53:llvm<i32> = g.constant [constant="i32 -5"]
 //     g.br %52
@@ -116,7 +116,7 @@ func @load_first_v8i32 {
 //     > ^masked.next4 %58, %57
 //   ^masked.next4(%59:state, %60:llvm<i32>):
 //     %61:llvm<i32> = g.constant [constant="i32 5"]
-//     %62:llvm<i32> = g.extract_element %m, %61
+//     %62:llvm<i1> = g.extract_element %m, %61
 //     %63:llvm<i1> = g.freeze %62
 //     %64:llvm<i32> = g.constant [constant="i32 -6"]
 //     g.br %63
@@ -130,7 +130,7 @@ func @load_first_v8i32 {
 //     > ^masked.next5 %69, %68
 //   ^masked.next5(%70:state, %71:llvm<i32>):
 //     %72:llvm<i32> = g.constant [constant="i32 6"]
-//     %73:llvm<i32> = g.extract_element %m, %72
+//     %73:llvm<i1> = g.extract_element %m, %72
 //     %74:llvm<i1> = g.freeze %73
 //     %75:llvm<i32> = g.constant [constant="i32 -7"]
 //     g.br %74
@@ -144,7 +144,7 @@ func @load_first_v8i32 {
 //     > ^masked.next6 %80, %79
 //   ^masked.next6(%81:state, %82:llvm<i32>):
 //     %83:llvm<i32> = g.constant [constant="i32 7"]
-//     %84:llvm<i32> = g.extract_element %m, %83
+//     %84:llvm<i1> = g.extract_element %m, %83
 //     %85:llvm<i1> = g.freeze %84
 //     %86:llvm<i32> = g.constant [constant="i32 -8"]
 //     g.br %85
@@ -217,7 +217,7 @@ func @store_first_v8i32 {
 //     %s:llvm<<8 x i32>> = g.shuffle_vector %i, %4, %3
 //     %m:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %2, %s
 //     %8:llvm<i32> = g.constant [constant="i32 0"]
-//     %9:llvm<i32> = g.extract_element %m, %8
+//     %9:llvm<i1> = g.extract_element %m, %8
 //     %10:llvm<i1> = g.freeze %9
 //     g.br %10
 //     > ^masked.lane0 %7
@@ -230,7 +230,7 @@ func @store_first_v8i32 {
 //     > ^masked.next0 %14
 //   ^masked.next0(%15:state):
 //     %16:llvm<i32> = g.constant [constant="i32 1"]
-//     %17:llvm<i32> = g.extract_element %m, %16
+//     %17:llvm<i1> = g.extract_element %m, %16
 //     %18:llvm<i1> = g.freeze %17
 //     g.br %18
 //     > ^masked.lane1 %15
@@ -245,7 +245,7 @@ func @store_first_v8i32 {
 //     > ^masked.next1 %24
 //   ^masked.next1(%25:state):
 //     %26:llvm<i32> = g.constant [constant="i32 2"]
-//     %27:llvm<i32> = g.extract_element %m, %26
+//     %27:llvm<i1> = g.extract_element %m, %26
 //     %28:llvm<i1> = g.freeze %27
 //     g.br %28
 //     > ^masked.lane2 %25
@@ -260,7 +260,7 @@ func @store_first_v8i32 {
 //     > ^masked.next2 %34
 //   ^masked.next2(%35:state):
 //     %36:llvm<i32> = g.constant [constant="i32 3"]
-//     %37:llvm<i32> = g.extract_element %m, %36
+//     %37:llvm<i1> = g.extract_element %m, %36
 //     %38:llvm<i1> = g.freeze %37
 //     g.br %38
 //     > ^masked.lane3 %35
@@ -275,7 +275,7 @@ func @store_first_v8i32 {
 //     > ^masked.next3 %44
 //   ^masked.next3(%45:state):
 //     %46:llvm<i32> = g.constant [constant="i32 4"]
-//     %47:llvm<i32> = g.extract_element %m, %46
+//     %47:llvm<i1> = g.extract_element %m, %46
 //     %48:llvm<i1> = g.freeze %47
 //     g.br %48
 //     > ^masked.lane4 %45
@@ -290,7 +290,7 @@ func @store_first_v8i32 {
 //     > ^masked.next4 %54
 //   ^masked.next4(%55:state):
 //     %56:llvm<i32> = g.constant [constant="i32 5"]
-//     %57:llvm<i32> = g.extract_element %m, %56
+//     %57:llvm<i1> = g.extract_element %m, %56
 //     %58:llvm<i1> = g.freeze %57
 //     g.br %58
 //     > ^masked.lane5 %55
@@ -305,7 +305,7 @@ func @store_first_v8i32 {
 //     > ^masked.next5 %64
 //   ^masked.next5(%65:state):
 //     %66:llvm<i32> = g.constant [constant="i32 6"]
-//     %67:llvm<i32> = g.extract_element %m, %66
+//     %67:llvm<i1> = g.extract_element %m, %66
 //     %68:llvm<i1> = g.freeze %67
 //     g.br %68
 //     > ^masked.lane6 %65
@@ -320,7 +320,7 @@ func @store_first_v8i32 {
 //     > ^masked.next6 %74
 //   ^masked.next6(%75:state):
 //     %76:llvm<i32> = g.constant [constant="i32 7"]
-//     %77:llvm<i32> = g.extract_element %m, %76
+//     %77:llvm<i1> = g.extract_element %m, %76
 //     %78:llvm<i1> = g.freeze %77
 //     g.br %78
 //     > ^masked.lane7 %75
@@ -368,7 +368,7 @@ func @load_positive_v4f64 {
 //     %k:llvm<<4 x double>>, %4:state = g.load [align=8] %keys, %0
 //     %m:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %k, %3
 //     %5:llvm<i32> = g.constant [constant="i32 0"]
-//     %6:llvm<double> = g.extract_element %m, %5
+//     %6:llvm<i1> = g.extract_element %m, %5
 //     %7:llvm<i1> = g.freeze %6
 //     %8:llvm<double> = g.constant [constant="double 0.000000e+00"]
 //     g.br %7
@@ -380,7 +380,7 @@ func @load_positive_v4f64 {
 //     > ^masked.next0 %11, %10
 //   ^masked.next0(%12:state, %13:llvm<double>):
 //     %14:llvm<i32> = g.constant [constant="i32 1"]
-//     %15:llvm<double> = g.extract_element %m, %14
+//     %15:llvm<i1> = g.extract_element %m, %14
 //     %16:llvm<i1> = g.freeze %15
 //     %17:llvm<double> = g.constant [constant="double 0.000000e+00"]
 //     g.br %16
@@ -394,7 +394,7 @@ func @load_positive_v4f64 {
 //     > ^masked.next1 %22, %21
 //   ^masked.next1(%23:state, %24:llvm<double>):
 //     %25:llvm<i32> = g.constant [constant="i32 2"]
-//     %26:llvm<double> = g.extract_element %m, %25
+//     %26:llvm<i1> = g.extract_element %m, %25
 //     %27:llvm<i1> = g.freeze %26
 //     %28:llvm<double> = g.constant [constant="double 0.000000e+00"]
 //     g.br %27
@@ -408,7 +408,7 @@ func @load_positive_v4f64 {
 //     > ^masked.next2 %33, %32
 //   ^masked.next2(%34:state, %35:llvm<double>):
 //     %36:llvm<i32> = g.constant [constant="i32 3"]
-//     %37:llvm<double> = g.extract_element %m, %36
+//     %37:llvm<i1> = g.extract_element %m, %36
 //     %38:llvm<i1> = g.freeze %37
 //     %39:llvm<double> = g.constant [constant="double 0.000000e+00"]
 //     g.br %38

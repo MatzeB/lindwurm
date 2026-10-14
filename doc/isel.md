@@ -882,8 +882,14 @@ lie outside the object, so the expansion may access only the active lanes.
   pass-through lane as arguments. The last join builds the loaded vector
   from those arguments with `insertelement`.
 
-Lane `i` is at byte `i` times the element's store size, its alignment the
-call's reduced by that offset. The accesses keep the call's metadata, its
+`llvm.masked.gather` and `llvm.masked.scatter` expand the same way, except
+that lane `i`'s address is lane `i` of their vector of pointers, with the
+call's alignment; clang's vectorizer makes them for conditional indexed
+accesses (espresso, ispell, SPASS, smg2000, CLAMR). A gather of every lane
+stays for vector legalization, which takes it apart into scalar loads.
+
+Lane `i` of a load or store is at byte `i` times the element's store size,
+its alignment the call's reduced by that offset. The accesses keep the call's metadata, its
 branches and freezes none. The lanes keep the call's place in the state
 chain; once the block splits, effects in it that the call is not ordered
 against go in front of the first lane, the order a sequential reading of

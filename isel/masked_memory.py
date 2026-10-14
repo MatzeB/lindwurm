@@ -2,7 +2,9 @@
 
 `expand_masked_memory()` runs before vector legalization, for targets without
 masked memory instructions, as LLVM's ScalarizeMaskedMemIntrin does. Each
-`llvm.masked.load`/`llvm.masked.store` becomes ordinary memory operations:
+`llvm.masked.load`/`llvm.masked.store`, and each `llvm.masked.gather` or
+`llvm.masked.scatter` whose mask is not all ones, becomes ordinary memory
+operations; a gather's or scatter's lanes take their own addresses:
 
 - with a mask of all ones, the vector load or store;
 - with another constant mask, one scalar access per active lane;
@@ -52,9 +54,10 @@ def _parts(
 ) -> tuple[Value | None, Value, int | None, Value, Value | None, VectorType]:
     """`(stored value, pointer, alignment, mask, pass-through, vector type)`
     of a masked load or store, the alignment None where the call gives none.
-    LLVM 21 passes it as an argument; later versions as an attribute."""
+    LLVM 21 passes it as an argument; later versions as an attribute. A
+    gather's or scatter's pointer is a vector, one per lane."""
     arguments = g.call_arguments(call)
-    if _target(call).startswith("llvm.masked.store."):
+    if _target(call).startswith(("llvm.masked.store.", "llvm.masked.scatter.")):
         stored, pointer, *rest = arguments
         passthru = None
         typ = g.value_type(stored)
@@ -138,6 +141,8 @@ class _Lanes:
         stored, pointer, align, mask, passthru, typ = _parts(call)
         self.stored = stored
         self.pointer = pointer
+        # A gather or scatter: each lane has its own address.
+        self.scattered = isinstance(g.value_type(pointer), VectorType)
         self.mask = mask
         self.passthru = passthru
         self.typ = typ
@@ -153,21 +158,24 @@ class _Lanes:
     ) -> Value:
         # A constant's lane is a constant: Queens' stored ones, pass-through
         # values.
+        vector_type = g.value_type(value)
+        assert isinstance(vector_type, VectorType)
+        element_type = vector_type.element_type
         if g.matches(value, ops.I_PoisonValue, ops.I_UndefValue):
-            return _constant(block, PoisonValue(self.typ.element_type), before)
+            return _constant(block, PoisonValue(element_type), before)
         payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
         if isinstance(payload, ConstantVector):
             element = payload.operands[number]
             assert isinstance(element, Constant)
             return _constant(block, element, before)
         if isinstance(payload, ConstantAggregateZero):
-            return _constant(block, _zero(self.typ.element_type), before)
+            return _constant(block, _zero(element_type), before)
         index = _constant(block, ConstantInt(IntegerType(32), number), before)
         return _emit(
             block,
             self.call,
             ops.I_ExtractElement,
-            self.typ.element_type,
+            element_type,
             [value, index],
             before=before,
         ).results[0]
@@ -179,7 +187,11 @@ class _Lanes:
         load, the value."""
         offset = number * self.size
         address = self.pointer
-        if offset:
+        if self.scattered:
+            # Every lane's address has the call's alignment.
+            address = self.lane(block, self.pointer, number, before)
+            offset = 0
+        elif offset:
             typ = g.value_type(address)
             assert isinstance(typ, PointerType)
             bits = self.layout.index_size_bits(typ.address_space_id)
@@ -265,7 +277,7 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     block = call.block
     assert block is not INVALID_BLOCK
     state = _state_operand(call).value
-    if all(mask):
+    if all(mask) and not lanes.scattered:
         # The whole vector: legalization splits it as any other.
         inputs = [lanes.stored] if lanes.stored is not None else []
         access = _emit(
@@ -422,22 +434,39 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: _Blocks) -> None:
 
 
 def expand_masked_memory(function: MIFunction, layout: DataLayout) -> bool:
-    """Replace every masked vector load and store by ordinary accesses."""
+    """Replace every masked vector load and store, and every gather and
+    scatter that a mask may turn lanes off of, by ordinary accesses."""
     calls = [
         op
         for block in function
         for op in block
         if op.name is ops.I_Call
-        and _target(op).startswith(("llvm.masked.load.", "llvm.masked.store."))
+        and _target(op).startswith(
+            (
+                "llvm.masked.load.",
+                "llvm.masked.store.",
+                "llvm.masked.gather.",
+                "llvm.masked.scatter.",
+            )
+        )
     ]
     blocks = _Blocks(function)
+    expanded = False
     for call in calls:
         lanes = _Lanes(call, layout)
         if g.attr(call, "bundles"):
             raise ValueError("Masked memory with operand bundles is not supported")
         mask = _constant_mask(lanes.mask)
+        # Vector legalization takes a gather of every lane apart itself.
+        if (
+            mask is not None
+            and all(mask)
+            and _target(call).startswith("llvm.masked.gather.")
+        ):
+            continue
+        expanded = True
         if mask is not None:
             _expand_constant(call, lanes, mask)
         else:
             _expand_variable(call, lanes, blocks)
-    return bool(calls)
+    return expanded
