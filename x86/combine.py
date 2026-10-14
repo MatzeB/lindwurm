@@ -1,8 +1,9 @@
 """Simplify selected x86 MIR before placement and scheduling.
 
-Combine arithmetic, turn low-byte/word masks into untied zero extensions,
-remove redundant extensions and fold byte condition
-stores while retaining the original memory-state dependencies.
+Combine arithmetic and expose compared LEA differences for subtraction CSE.
+Turn low-byte/word masks into untied zero extensions, remove redundant
+extensions and fold byte condition stores while retaining the original
+memory-state dependencies.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from ir.ir import (
     TERMINATOR,
     Block,
     Operation,
+    OpOperand,
     Region,
     Value,
 )
@@ -45,6 +47,11 @@ from .gen.instructions import (
     I_AND32rr,
     I_AND64ri32,
     I_AND64rr,
+    I_CMP32ri,
+    I_CMP64ri32,
+    I_LEA32r,
+    I_LEA64_32r,
+    I_LEA64r,
     I_MOV8mr,
     I_MOV32ri,
     I_MOV32rr,
@@ -55,11 +62,14 @@ from .gen.instructions import (
     I_NEG32r,
     I_SETCCm,
     I_SETCCr,
+    I_SUB32ri,
     I_SUB32rr,
+    I_SUB64ri32,
     MOV32riProperties,
 )
 from .instruction_lists import REGISTER_EXTENSIONS
 from .operands import (
+    RelocationType,
     add_address_op,
     add_reg_op,
     add_reg_res,
@@ -210,6 +220,66 @@ def _combine_mask(operation: Operation) -> Operation | None:
     return combined
 
 
+def _combine_compared_lea(operation: Operation) -> Operation | None:
+    """Expose a displacement-only difference when a live CMP can share flags.
+
+    CSE during placement merges the new SUB with its comparison; scheduling
+    then repairs flag lifetimes as it does for every other shared subtraction.
+    Leave unpaired LEAs untied and flag-free until the late combine.
+    """
+    name = operation.name
+    if name not in (I_LEA32r, I_LEA64_32r, I_LEA64r):
+        return None
+    address = operation.properties.src
+    if len(operation.operands) != 1 or address.segment is not None:
+        return None
+    if not (
+        (address.base == 0 and address.index == -1)
+        or (address.base == -1 and address.index == 0 and address.scale == 0)
+    ):
+        return None
+    constant = address.address
+    if (
+        constant is None
+        or constant.relocation is not RelocationType.ABSOLUTE
+        or constant.symbol_or_stackaddress is not None
+        or not -(1 << 31) <= constant.offset < (1 << 31)
+    ):
+        return None
+    wide = name is I_LEA64r
+    cmp = I_CMP64ri32 if wide else I_CMP32ri
+    source = operation.operands[0].value
+    for use in source.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        comparison = use.owner
+        if (
+            comparison.name is not cmp
+            or comparison.block is not operation.block
+            or not comparison.results[0].uses
+        ):
+            continue
+        immediate = comparison.properties.src2
+        if wide:
+            # A 64-bit CMP sign-extends its 32-bit encoded immediate.
+            signed = (immediate + (1 << 31)) % (1 << 32) - (1 << 31)
+            if constant.offset != -signed:
+                continue
+        elif (constant.offset + immediate) & ((1 << 32) - 1):
+            continue
+        op = I_SUB64ri32 if wide else I_SUB32ri
+        combined = new_mi_operation(
+            op, operation.block, op.properties_type(src2=immediate)
+        )
+        add_reg_op(combined, op.OP_src1, source)
+        difference = add_reg_res(combined, op.RES_dst)
+        add_reg_res(combined, op.RES_EFLAGS)
+        replace_uses_with(operation.results[0], difference)
+        invalidate_operation(operation)
+        return combined
+    return None
+
+
 def _combine_byte_store(operation: Operation) -> Operation | None:
     """Discard unused upper bits and store a sole SETcc result directly.
 
@@ -275,6 +345,8 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
     if _combine_redundant_extension(ctx, operation):
         return None
     if combined := _combine_mask(operation):
+        return combined
+    if combined := _combine_compared_lea(operation):
         return combined
 
     no_use = True

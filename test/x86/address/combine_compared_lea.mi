@@ -1,0 +1,351 @@
+// RUN: --run-pass=x86.combine.x86_combine
+// A displacement-only LEA becomes SUB only for a local, live, same-width
+// comparison of the same input and immediate. Placement can then share flags.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @lea32_compare_first {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
+    %v:x.gr64<sub_32bit> = x.LEA64_32r [-24(#0)] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @lea32_compare_first {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [24] %a:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @lea64_first {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @lea64_first {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [24] %a:x.gr64
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @lea32_address {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64<sub_32bit> = x.LEA32r [-24(#0)] %a:x.gr64<sub_32bit>
+    %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @lea32_address {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [24] %a:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @index_only {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+    %v:x.gr64 = x.LEA64r [-24(,#0)] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @index_only {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [24] %a:x.gr64
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @negative_immediate {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [-24] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @negative_immediate {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64ri32 [-24] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [-24] %a:x.gr64
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @unsigned_spelling {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [4294967272] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @unsigned_spelling {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64ri32 [4294967272] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [4294967272] %a:x.gr64
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @min32 {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64<sub_32bit> = x.LEA64_32r [-2147483648(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP32ri [2147483648] %a:x.gr64<sub_32bit>
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @min32 {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP32ri [2147483648] %a:x.gr64<sub_32bit>
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [2147483648] %a:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @dead_comparison {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @dead_comparison {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+//     x.RET64
+//     > ^exit %s, %v
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```
+func @no_comparison {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @no_comparison {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+//     x.RET64
+//     > ^exit %s, %v
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```
+func @wrong_width {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @wrong_width {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+//     %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %v, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @wrong_immediate {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [25] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @wrong_immediate {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+//     %f:x.eflags = x.CMP64ri32 [25] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %v, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @wrong_source {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [24] %b:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @wrong_source {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+//     %f:x.eflags = x.CMP64ri32 [24] %b:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %v, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @scaled_index {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(,#0,2)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @scaled_index {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [-24(,#0,2)] %a:x.gr64
+//     %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %v, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @symbolic_address {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [@symbol -24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @symbolic_address {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [@symbol -24(#0)] %a:x.gr64
+//     %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %v, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @min64_not_sub {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-2147483648(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [-2147483648] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @min64_not_sub {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [-2147483648(#0)] %a:x.gr64
+//     %f:x.eflags = x.CMP64ri32 [-2147483648] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %v, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @two_inputs {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0,#1)] %a:x.gr64, %b:x.gr64
+    %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @two_inputs {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %v:x.gr64 = x.LEA64r [-24(#0,#1)] %a:x.gr64, %b:x.gr64
+//     %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+//     x.RET64
+//     > ^exit %s, %v, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @different_blocks {
+  ^entry(%s:state, %a:x.rdi):
+    %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+    x.JCC_1 [$x.below] %f:x.eflags
+    > ^yes %s
+    > ^no %s
+  ^yes(%s1:state):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    x.RET64
+    > ^exit %s1, %v
+  ^no(%s2:state):
+    x.RET64
+    > ^exit %s2, %a
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @different_blocks {
+//   ^entry(%s:state, %a:x.rdi):
+//     %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+//     x.JCC_1 [$x.below] %f:x.eflags
+//     > ^yes %s
+//     > ^no %s
+//   ^yes(%s1:state):
+//     %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+//     x.RET64
+//     > ^exit %s1, %v
+//   ^no(%s2:state):
+//     x.RET64
+//     > ^exit %s2, %a
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```

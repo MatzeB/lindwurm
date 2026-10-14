@@ -34,6 +34,21 @@ The address matcher cooperates: `sub_has_comparison()` keeps a `sub` that a
 comparison of the same operands sits next to, rather than turning it into an
 address computation, so that there is a `sub` to share with.
 
+An already selected LEA can also hide that difference, for example when
+address matching collects `x + (-24)` while a live `CMP x, 24` was selected
+separately. Before placement, `x86.combine._combine_compared_lea()` exposes a
+SUB for a displacement-only LEA with a live, same-width immediate comparison
+of the same input in the same block. CSE then shares the SUB's flags through
+the existing rule; the combine does not redirect flag users itself. The
+scheduler retains responsibility for ordering and rematerializing shared flags.
+
+The match accepts an unscaled base or index, requires a literal displacement,
+and checks the immediate with 32-bit wrapping for a 32-bit result or 32-bit
+sign extension for a 64-bit comparison. Symbolic addresses, scaled indexes,
+two-register addresses, other widths or operands, and unused comparisons do
+not trigger it. Unpaired LEAs remain untied and flag-free; this is not a
+general early conversion of LEA into SUB.
+
 ## Recomputing flags
 
 The scheduler repairs EFLAGS lifetimes across blocks and local clobbers.
@@ -82,6 +97,10 @@ one block, and a CSE rule is enough.
   with `cmp` and with `test` in the scheduler.
 - `test/unit/test_flag_rematerialization.py`: local conflicts, memory
   unfolding, shared flag copies and arithmetic condition restrictions.
+- `test/x86/address/combine_compared_lea.mi`: exposes compared differences
+  before placement and retains unpaired or incompatible address computations.
+  `cg.compared_lea.t` checks sharing after placement and reduced 32-/64-bit
+  assembly that consumes the subtraction's borrow flags without a CMP.
 - `test/x86/address/cse_sub_flags.mi` and
   `test/x86/loops/placement_sub_swapped.mi` show the sharing in placement, for
   either instruction order, both widths and swapped operands;
