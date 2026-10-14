@@ -35,8 +35,8 @@ loop_rotation.mi has the layout pass alone.
   .Lfunc_end0:
   $ show sum_matching
   sum_matching:
-  \ttestq\t%rdi, %rdi (esc)
   \txorps\t%xmm0, %xmm0 (esc)
+  \ttestq\t%rdi, %rdi (esc)
   \tjne\t.LBB1_3 (esc)
   \tretq (esc)
   \t.p2align\t4 (esc)

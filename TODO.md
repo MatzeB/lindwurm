@@ -409,10 +409,10 @@ dependency and pressure limits (`doc/x86_macro_fusion.md`). Still to do:
   permit it. There is no general post-allocation clustering pass.
 - Model finer per-CPU fusion differences beyond the generated LLVM tuning
   flags, including newer AMD OR/XOR forms and final byte-placement limits.
-- Investigate rotation and alignment of the fused list-loop diamonds in
-  `scheduler/block_layout.py`. The scheduling change restores fusion but
-  regresses ks cycles; the assembly-only experiment and comparison are in
-  `doc/benchmark_log.md` (2026-10-13).
+- Recheck fusion profitability with the loop rotation and alignment now in
+  `scheduler/block_layout.py`. The original pre-rotation ks regression and
+  assembly-only experiment are historical measurements in
+  `doc/benchmark_log.md` (2026-10-13), not measurements of the current base.
 
 ## Code placement makes timings unreliable
 

@@ -37,7 +37,7 @@ as does OR/XOR fusion on newer AMD cores. Unknown forms do not acquire a fusion
 preference by merely sharing an opcode prefix.
 Fusion is not a general latency or loop-layout model. Taken-branch structure
 and code placement can outweigh a reduction in retired slots; measurements
-and the outstanding list-loop regression are in `doc/benchmark_log.md`.
+and the pre-rotation list-loop regression are in `doc/benchmark_log.md`.
 
 ## Places that can break a pair
 
