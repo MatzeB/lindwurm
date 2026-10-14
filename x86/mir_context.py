@@ -80,10 +80,14 @@ def _signature(source: Function) -> Function:
         + source.attributes,
     )
     stub.calling_convention = source.calling_convention
+    # Runtime callees synthesized during lowering have no source module.
+    # A declaration needs only its signature; the capture's file-level target
+    # restores layout/triple when this detached callee is parsed again.
+    parent = source._parent
     module = Module(
         "mir",
-        data_layout=source.parent.data_layout,
-        target_triple=source.parent.target_triple,
+        data_layout=parent.data_layout if parent is not None else b"",
+        target_triple=parent.target_triple if parent is not None else b"",
     )
     module.add_global(stub)
     return stub

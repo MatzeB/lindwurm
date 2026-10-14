@@ -9,7 +9,7 @@ Run after vector legalization and before rewrite_generic_mir.
 from __future__ import annotations
 
 from ir.ir import Operation, Value
-from ir.mutate import remove_operands
+from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.expand import (
@@ -299,9 +299,10 @@ def _lower_resume(operation: Operation) -> bool:
     call = _emit_runtime_call(operation, "_Unwind_Resume", typ_void, (exception,))
     call.add_operand(input_state(operation))
     state = call.add_result(type_state)
-    remove_operands(operation, 0, len(operation.operands))
-    operation.add_operand(state)
-    operation.name = ops.I_Unreachable
+    # Build a fresh terminator rather than retaining parsed Resume operand
+    # constraints after replacing its exception/state operands by one state.
+    emit_before(operation, ops.I_Unreachable, typ_void, (state,))
+    invalidate_operation(operation)
     return True
 
 

@@ -50,6 +50,15 @@ SOURCES = (
       %v = load i32, ptr %a, align 4
       ret i32 %v
     }""",
+    """declare i32 @callee()
+    define void @cleanup() personality ptr null {
+      invoke i32 @callee() to label %done unwind label %unwind
+    done:
+      ret void
+    unwind:
+      %exception = landingpad { ptr, i32 } cleanup
+      resume { ptr, i32 } %exception
+    }""",
     """target triple = "x86_64-apple-darwin"
     declare signext i8 @callee(i8 signext)
     define signext i8 @caller(i8 signext %x) "frame-pointer"="all" {
