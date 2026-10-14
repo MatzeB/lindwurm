@@ -1,0 +1,158 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// boundary_join forwards the slow-path reload to the join independently of
+// the original phi. Preserve every XMM value across the clobber and verify
+// allocated value flow, with early return duplication disabled.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Forward the slow-path XMM reload to the join independently of its phi.
+func @boundary_join scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+      early_tail_duplication: 0,
+    },
+    constant_pool: "@const.boundary_join.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8\n@const.boundary_join.f64.4014000000000000 = private unnamed_addr constant double 5.000000e+00, align 8\n",
+  }
+  ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state = g.arbitrary [state]
+    %12:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %12:x.eflags
+    > ^call %0
+    > ^fast %0
+  ^join(%13:state, %14:x.vr128):
+    %15:x.vr128 = x.ADDSDrr %1:x.vr128, %14:x.vr128
+    x.RET64
+    > ^exit %13, %15, %3, %4, %5, %6, %7, %8, %9
+  ^call(%16:state):
+    %17:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %10:state
+    %18:state, %19:x.gr64 = x.MOV64rm [@observed@GOTPCREL] %11:state
+    %20:state = x.MOVSDmr [(#2)] %17:state, %1:x.vr128, %19:x.gr64
+    %21:state, %22:x.vr128 = x.MOVSDrm [@const.boundary_join.f64.4014000000000000@RIPREL] %11:state
+    x.JMP_1
+    > ^join %20, %22
+  ^fast(%23:state):
+    %24:state, %25:x.vr128 = x.MOVSDrm [@const.boundary_join.f64.4000000000000000@RIPREL] %11:state
+    x.JMP_1
+    > ^join %23, %25
+  ^exit(%26:state, %27:x.xmm0, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+}
+// ```output
+// func @boundary_join scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:state = g.arbitrary [state]
+//     %12:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal] %12:x.eflags
+//     > ^call %0
+//     > ^fast %0
+//   ^join(%13:state, %14:x.vr128[x.xmm1], %15:x.vr128[x.xmm0]):
+//     %16:x.vr128[x.xmm0] = x.ADDSDrr %15:x.vr128, %14:x.vr128
+//     x.RET64
+//     > ^exit %13, %16, %3, %4, %5, %6, %7, %8, %9
+//   ^call(%17:state):
+//     %18:state = x.MOVUPSmr [stack] %10:state, %1:x.vr128
+//     %19:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %10:state
+//     %20:state, %21:x.gr64[x.rax] = x.MOV64rm [@observed@GOTPCREL] %11:state
+//     %22:state, %23:x.vr128[x.xmm0] = x.MOVUPSrm [stack] %10:state
+//     %24:state = x.MOVSDmr [(#2)] %19:state, %23:x.vr128, %21:x.gr64
+//     %25:state, %26:x.vr128[x.xmm1] = x.MOVSDrm [@const.boundary_join.f64.4014000000000000@RIPREL] %11:state
+//     x.JMP_1
+//     > ^join %24, %26, %23
+//   ^fast(%27:state):
+//     %28:state, %29:x.vr128[x.xmm1] = x.MOVSDrm [@const.boundary_join.f64.4000000000000000@RIPREL] %11:state
+//     %30:state = x.MOVUPSmr [stack] %10:state, %1:x.vr128
+//     x.JMP_1
+//     > ^join %27, %29, %1
+//   ^exit(%31:state, %32:x.xmm0, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
+//   frame {
+//     stack: size=16, align=16, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+// Propagate matching restored values on both sibling tail-call paths.
+func @sibling_restores scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+      early_tail_duplication: 0,
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %12
+  ^left(%13:state):
+    %14:state, %15:x.rax = x.TAILJMPd64 [@take_left@PLT] %13:state, %1:x.rdi, %11:state
+    > ^exit %14, %15, %4, %5, %6, %7, %8, %9, %10
+  ^right(%16:state):
+    %17:state, %18:x.rax = x.TAILJMPd64 [@take_right@PLT] %16:state, %1:x.rdi, %11:state
+    > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
+  ^after(%19:state):
+    %20:x.eflags = x.TEST8ri [1] %3:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %20:x.eflags
+    > ^left %19
+    > ^right %19
+  ^loop(%21:state, %22:x.gr64):
+    %23:x.eflags = x.CMP32rr %22:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.below] %23:x.eflags
+    > ^body %21
+    > ^after %21
+  ^body(%24:state):
+    %25:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %22:x.gr64
+    %26:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %24:state, %11:state
+    x.JMP_1
+    > ^loop %26, %25
+  ^exit(%27:state, %28:x.rax, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+}
+// ```output
+// func @sibling_restores scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:state = x.MOV64mr [stack] %11:state, %1:x.gr64
+//     %13:state = x.MOV64mr [stack.0] %11:state, %3:x.gr64
+//     %14:state = x.MOV64mr [stack.1] %11:state, %10:x.gr64
+//     %15:state = x.MOV64mr [stack.2] %11:state, %9:x.gr64
+//     %16:x.gr64<sub_32bit>[x.r15] = x.MOV32ri [0]
+//     %17:x.gr64[x.r14] = x.MOV64rr %2:x.gr64
+//     x.JMP_1
+//     > ^loop %0, %16, %17
+//   ^left(%18:state):
+//     %19:state, %20:x.gr64[x.r14] = x.MOV64rm [stack.2] %11:state
+//     %21:state, %22:x.gr64[x.r15] = x.MOV64rm [stack.1] %11:state
+//     %23:state, %24:x.rax = x.TAILJMPd64 [@take_left@PLT] %18:state, %37:x.rdi, %11:state
+//     > ^exit %23, %24, %4, %5, %6, %7, %8, %20, %22
+//   ^right(%25:state):
+//     %26:state, %27:x.gr64[x.r14] = x.MOV64rm [stack.2] %11:state
+//     %28:state, %29:x.gr64[x.r15] = x.MOV64rm [stack.1] %11:state
+//     %30:state, %31:x.rax = x.TAILJMPd64 [@take_right@PLT] %25:state, %37:x.rdi, %11:state
+//     > ^exit %30, %31, %4, %5, %6, %7, %8, %27, %29
+//   ^after(%32:state):
+//     %33:state, %34:x.gr64[x.rdx] = x.MOV64rm [stack.0] %11:state
+//     %35:x.eflags = x.TEST8ri [1] %34:x.gr64<sub_8bit>
+//     %36:state, %37:x.gr64[x.rdi] = x.MOV64rm [stack] %11:state
+//     x.JCC_1 [$x.not_equal] %35:x.eflags
+//     > ^left %32
+//     > ^right %32
+//   ^loop(%38:state, %39:x.gr64[x.r15], %40:x.gr64[x.r14]):
+//     %41:x.eflags = x.CMP32rr %39:x.gr64<sub_32bit>, %40:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.below] %41:x.eflags
+//     > ^body %38
+//     > ^after %38
+//   ^body(%42:state):
+//     %43:x.gr64<sub_32bit>[x.r15] = x.LEA64_32r [1(#0)] %39:x.gr64
+//     %44:state = x.CALL64pcrel32 [@boundary_clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %42:state, %11:state
+//     x.JMP_1
+//     > ^loop %44, %43, %40
+//   ^exit(%45:state, %46:x.rax, %47:x.rsp, %48:x.rbx, %49:x.rbp, %50:x.r12, %51:x.r13, %52:x.r14, %53:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

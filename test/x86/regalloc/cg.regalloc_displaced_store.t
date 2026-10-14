@@ -1,3 +1,5 @@
+Keep: shrink wrapping, shared RSP joins and frame setup/teardown interact.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/regalloc_displaced_store.ll

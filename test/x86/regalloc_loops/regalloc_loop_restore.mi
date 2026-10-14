@@ -1,0 +1,146 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// With invariant carrying enabled, restore the outer invariant at inner
+// loop entry where pressure allows it, and keep it through the inner loop.
+// Calls in the outer loop do not force a reload in each inner iteration.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// With invariant carrying enabled, restore the outer invariant at inner
+func @sum scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+    constant_pool: "@const.sum.f64.40b7700000000000 = private unnamed_addr constant double 6.000000e+03, align 8\n",
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rdx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:state = g.arbitrary [state]
+    %13:state = g.frame_setup %0:state
+    %14:state, %15:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %13:state
+    %16:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^outer %14, %16
+  ^exit.0(%17:state):
+    %18:state, %19:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %13:state
+    x.RET64
+    > ^exit %18, %24, %5, %6, %7, %8, %9, %10, %11
+  ^inner(%20:state, %21:x.gr64, %22:x.vr128):
+    %23:state, %24:x.vr128 = x.ADDSDrm [(#2)] %20:state, %22:x.vr128, %21:x.gr64
+    %25:x.gr64 = x.LEA64r [8(#0)] %21:x.gr64
+    %26:x.eflags = x.CMP64rr %25:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.equal] %26:x.eflags
+    > ^after %23
+    > ^inner_inner
+  ^inner_inner:
+    x.JMP_1
+    > ^inner %23, %25, %24
+  ^outer(%27:state, %28:x.gr64):
+    x.JMP_1
+    > ^inner %27, %1, %3
+  ^after(%29:state):
+    %30:state, %31:x.eflags = x.UCOMISDrm [@const.sum.f64.40b7700000000000@RIPREL] %12:state, %24:x.vr128
+    x.JCC_1 [$x.float_not_equal] %31:x.eflags
+    > ^fail %29
+    > ^after_check
+  ^after_check:
+    x.JMP_1
+    > ^check %29
+  ^check(%32:state):
+    %33:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %28:x.gr64
+    %34:x.eflags = x.CMP32rr %33:x.gr64<sub_32bit>, %4:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %34:x.eflags
+    > ^check_outer
+    > ^exit.0 %32
+  ^check_outer:
+    x.JMP_1
+    > ^outer %32, %33
+  ^fail(%35:state):
+    %36:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %35:state, %24:x.xmm0, %13:state
+    x.JMP_1
+    > ^check %36
+  ^exit(%37:state, %38:x.xmm0, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
+}
+// ```output
+// func @sum scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rdx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = g.arbitrary [state]
+//     %13:state = g.frame_setup %0:state
+//     %14:state = x.MOV64mr [stack] %13:state, %4:x.gr64
+//     %15:state = x.MOVUPSmr [stack.0] %13:state, %3:x.vr128
+//     %16:state = x.MOV64mr [stack.1] %13:state, %2:x.gr64
+//     %17:state = x.MOV64mr [stack.2] %13:state, %1:x.gr64
+//     %18:state, %19:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %13:state
+//     %20:state = x.MOV64mr [stack.3] %13:state, %11:x.gr64
+//     %21:state = x.MOV64mr [stack.4] %13:state, %10:x.gr64
+//     %22:state = x.MOV64mr [stack.5] %13:state, %7:x.gr64
+//     %23:state = x.MOV64mr [stack.6] %13:state, %6:x.gr64
+//     %24:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [0]
+//     %25:state, %26:x.vr128[x.xmm0] = x.MOVUPSrm [stack.0] %13:state
+//     %27:state, %28:x.gr64[x.r14] = x.MOV64rm [stack.1] %13:state
+//     %29:state, %30:x.gr64[x.r15] = x.MOV64rm [stack.2] %13:state
+//     %31:state, %32:x.gr64[x.rbp] = x.MOV64rm [stack] %13:state
+//     x.JMP_1
+//     > ^outer %18, %24, %28, %30, %32, %26
+//   ^exit.0(%33:state):
+//     %34:state, %35:x.rax = x.CALL64pcrel32 [@clock@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %33:state, %13:state
+//     %36:state, %37:x.vr128[x.xmm0] = x.MOVUPSrm [stack.7] %13:state
+//     %38:state, %39:x.gr64[x.rbx] = x.MOV64rm [stack.6] %13:state
+//     %40:state, %41:x.gr64[x.rbp] = x.MOV64rm [stack.5] %13:state
+//     %42:state, %43:x.gr64[x.r14] = x.MOV64rm [stack.4] %13:state
+//     %44:state, %45:x.gr64[x.r15] = x.MOV64rm [stack.3] %13:state
+//     x.RET64
+//     > ^exit %34, %37, %5, %39, %41, %8, %9, %43, %45
+//   ^inner(%46:state, %47:x.gr64[x.rax], %48:x.vr128[x.xmm1]):
+//     %49:state, %50:x.vr128[x.xmm1] = x.ADDSDrm [(#2)] %46:state, %48:x.vr128, %47:x.gr64
+//     %51:x.gr64[x.rax] = x.LEA64r [8(#0)] %47:x.gr64
+//     %52:x.eflags = x.CMP64rr %51:x.gr64, %55:x.gr64
+//     x.JCC_1 [$x.equal] %52:x.eflags
+//     > ^after %49
+//     > ^inner_inner
+//   ^inner_inner:
+//     x.JMP_1
+//     > ^inner %49, %51, %50
+//   ^outer(%53:state, %54:x.gr64[x.rbx], %55:x.gr64[x.r14], %56:x.gr64[x.r15], %57:x.gr64[x.rbp], %58:x.vr128[x.xmm0]):
+//     %59:x.gr64[x.rax] = x.MOV64rr %56:x.gr64
+//     %60:x.vr128[x.xmm1] = x.MOVAPSrr %58:x.vr128
+//     x.JMP_1
+//     > ^inner %53, %59, %60
+//   ^after(%61:state):
+//     %62:state = x.MOVUPSmr [stack.7] %13:state, %50:x.vr128
+//     %63:state, %64:x.eflags = x.UCOMISDrm [@const.sum.f64.40b7700000000000@RIPREL] %12:state, %50:x.vr128
+//     x.JCC_1 [$x.float_not_equal] %64:x.eflags
+//     > ^fail %61
+//     > ^after_check
+//   ^after_check:
+//     x.JMP_1
+//     > ^check %61
+//   ^check(%65:state):
+//     %66:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [1(#0)] %54:x.gr64
+//     %67:x.eflags = x.CMP32rr %66:x.gr64<sub_32bit>, %57:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %67:x.eflags
+//     > ^check_outer
+//     > ^exit.0 %65
+//   ^check_outer:
+//     %68:state, %69:x.vr128[x.xmm0] = x.MOVUPSrm [stack.0] %13:state
+//     x.JMP_1
+//     > ^outer %65, %66, %55, %56, %57, %69
+//   ^fail(%70:state):
+//     %71:x.vr128[x.xmm0] = x.MOVAPSrr %50:x.vr128
+//     %72:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %70:state, %71:x.xmm0, %13:state
+//     x.JMP_1
+//     > ^check %72
+//   ^exit(%73:state, %74:x.xmm0, %75:x.rsp, %76:x.rbx, %77:x.rbp, %78:x.r12, %79:x.r13, %80:x.r14, %81:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=16, align=16, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct
+//     stack.5: size=8, align=8, does_not_escape=true, model=direct
+//     stack.6: size=8, align=8, does_not_escape=true, model=direct
+//     stack.7: size=16, align=16, does_not_escape=true, model=direct
+//   }
+// }
+// ```

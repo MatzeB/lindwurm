@@ -232,8 +232,8 @@ See `doc/mir_tests.md`.
 | `test/x86/conditions/` | Single-pass `.mi` for flags, conditions, selects, cmov conversion and switches; `.t` for compound branch emission and CLI integration |
 | `test/x86/loops/` | Single-pass `.mi` placement/hoisting; `.t` for LLVM strength reduction and scheduler/allocation interactions |
 | `test/x86/calls/` | Single-pass `.mi` call lowering, ABI, selection and invoke allocation; `.t` for unwind/tail-jump integration |
-| `test/x86/regalloc/` | `cg.regalloc_*` outside loops, spilling, rematerialization |
-| `test/x86/regalloc_loops/` | `cg.regalloc_loop_*` |
+| `test/x86/regalloc/` | Single-pass allocation, spilling and rematerialization; assembly integration and stub reconciliation |
+| `test/x86/regalloc_loops/` | Single-pass loop allocation; assembly guards for cold frames and saved-register restoration |
 | `test/x86/frame_layout/` | Single-pass frame/edge/epilogue/dependency tests; assembly integration and CLI guards |
 | `test/x86/vector/` | Single-pass `.mi` SSE/AVX legalization, selection, spills and `vzeroupper`; `.t` feature diagnostics and approved guarded division oracle |
 | `test/x86/emit/` | Global data, constant pools, `cg_test.py` options, whole programs |

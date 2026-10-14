@@ -1,0 +1,207 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// The hot loop does not spill callee saves for the rare twelve-value path.
+// Rare-path saves precede first overwrites and reloads precede the join.
+// Source offsets 0..88 feed reversed stores at 800..888, including two spills;
+// keep the hot-loop element live. Shell keeps final frame/push integration.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// The hot loop does not spill callee saves for the rare twelve-value path.
+func @loop_cold_pressure scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %0, %10, %10
+  ^exit.0(%11:state):
+    x.RET64
+    > ^exit %11, %19, %3, %4, %5, %6, %7, %8, %9
+  ^loop(%12:state, %13:x.gr64, %14:x.gr64):
+    %15:state, %16:x.gr64 = x.MOV64rm [(#1,#2,8)] %12:state, %1:x.gr64, %13:x.gr64
+    %17:x.eflags = x.CMP64ri32 [12345] %16:x.gr64
+    x.JCC_1 [$x.equal] %17:x.eflags
+    > ^check2 %15
+    > ^loop_latch
+  ^loop_latch:
+    x.JMP_1
+    > ^latch %15
+  ^latch(%18:state):
+    %19:x.gr64 = x.LEA64r [(#0,#1)] %14:x.gr64, %16:x.gr64
+    %20:x.gr64 = x.LEA64r [1(#0)] %13:x.gr64
+    %21:x.eflags = x.CMP64rr %2:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal] %21:x.eflags
+    > ^exit.0 %18
+    > ^latch_loop
+  ^latch_loop:
+    x.JMP_1
+    > ^loop %18, %20, %19
+  ^check2(%22:state):
+    %23:state, %24:x.eflags = x.CMP64mi32 [(#1), 1] %22:state, %1:x.gr64
+    x.JCC_1 [$x.equal] %24:x.eflags
+    > ^check3 %23
+    > ^check2_latch
+  ^check2_latch:
+    x.JMP_1
+    > ^latch %23
+  ^check3(%25:state):
+    %26:state, %27:x.eflags = x.CMP64mi32 [8(#1), 2] %25:state, %1:x.gr64
+    x.JCC_1 [$x.equal] %27:x.eflags
+    > ^check4 %26
+    > ^check3_latch
+  ^check3_latch:
+    x.JMP_1
+    > ^latch %26
+  ^check4(%28:state):
+    %29:state, %30:x.eflags = x.CMP64mi32 [16(#1), 3] %28:state, %1:x.gr64
+    x.JCC_1 [$x.equal] %30:x.eflags
+    > ^cold %29
+    > ^check4_latch
+  ^check4_latch:
+    x.JMP_1
+    > ^latch %29
+  ^cold(%31:state):
+    %32:state, %33:x.gr64 = x.MOV64rm [88(#1)] %31:state, %1:x.gr64
+    %34:state, %35:x.gr64 = x.MOV64rm [(#1)] %31:state, %1:x.gr64
+    %36:state, %37:x.gr64 = x.MOV64rm [8(#1)] %31:state, %1:x.gr64
+    %38:state, %39:x.gr64 = x.MOV64rm [16(#1)] %31:state, %1:x.gr64
+    %40:state, %41:x.gr64 = x.MOV64rm [24(#1)] %31:state, %1:x.gr64
+    %42:state, %43:x.gr64 = x.MOV64rm [32(#1)] %31:state, %1:x.gr64
+    %44:state, %45:x.gr64 = x.MOV64rm [40(#1)] %31:state, %1:x.gr64
+    %46:state, %47:x.gr64 = x.MOV64rm [48(#1)] %31:state, %1:x.gr64
+    %48:state, %49:x.gr64 = x.MOV64rm [56(#1)] %31:state, %1:x.gr64
+    %50:state, %51:x.gr64 = x.MOV64rm [64(#1)] %31:state, %1:x.gr64
+    %52:state, %53:x.gr64 = x.MOV64rm [72(#1)] %31:state, %1:x.gr64
+    %54:state, %55:x.gr64 = x.MOV64rm [80(#1)] %31:state, %1:x.gr64
+    %56:state = g.state_join %34:state, %36:state, %38:state, %40:state, %42:state, %44:state, %46:state, %48:state, %50:state, %52:state, %54:state, %32:state
+    %57:state = x.MOV64mr [800(#2)] %56:state, %33:x.gr64, %1:x.gr64
+    %58:state = x.MOV64mr [808(#2)] %57:state, %55:x.gr64, %1:x.gr64
+    %59:state = x.MOV64mr [816(#2)] %58:state, %53:x.gr64, %1:x.gr64
+    %60:state = x.MOV64mr [824(#2)] %59:state, %51:x.gr64, %1:x.gr64
+    %61:state = x.MOV64mr [832(#2)] %60:state, %49:x.gr64, %1:x.gr64
+    %62:state = x.MOV64mr [840(#2)] %61:state, %47:x.gr64, %1:x.gr64
+    %63:state = x.MOV64mr [848(#2)] %62:state, %45:x.gr64, %1:x.gr64
+    %64:state = x.MOV64mr [856(#2)] %63:state, %43:x.gr64, %1:x.gr64
+    %65:state = x.MOV64mr [864(#2)] %64:state, %41:x.gr64, %1:x.gr64
+    %66:state = x.MOV64mr [872(#2)] %65:state, %39:x.gr64, %1:x.gr64
+    %67:state = x.MOV64mr [880(#2)] %66:state, %37:x.gr64, %1:x.gr64
+    %68:state = x.MOV64mr [888(#2)] %67:state, %35:x.gr64, %1:x.gr64
+    x.JMP_1
+    > ^latch %68
+  ^exit(%69:state, %70:x.rax, %71:x.rsp, %72:x.rbx, %73:x.rbp, %74:x.r12, %75:x.r13, %76:x.r14, %77:x.r15):
+}
+// ```output
+// func @loop_cold_pressure scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     %12:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %12, %11, %4, %5, %6, %7, %8, %9
+//   ^exit.0(%13:state):
+//     x.RET64
+//     > ^exit %13, %33, %3, %27, %28, %29, %30, %31, %32
+//   ^loop(%14:state, %15:x.gr64[x.rcx], %16:x.gr64[x.rax], %17:x.gr64[x.rbx], %18:x.gr64[x.rbp], %19:x.gr64[x.r12], %20:x.gr64[x.r13], %21:x.gr64[x.r14], %22:x.gr64[x.r15]):
+//     %23:state, %24:x.gr64[x.rdx] = x.MOV64rm [(#1,#2,8)] %14:state, %1:x.gr64, %15:x.gr64
+//     %25:x.eflags = x.CMP64ri32 [12345] %24:x.gr64
+//     x.JCC_1 [$x.equal] %25:x.eflags
+//     > ^check2 %23
+//     > ^loop_latch
+//   ^loop_latch:
+//     x.JMP_1
+//     > ^latch %23, %17, %18, %19, %20, %21, %22
+//   ^latch(%26:state, %27:x.gr64[x.rbx], %28:x.gr64[x.rbp], %29:x.gr64[x.r12], %30:x.gr64[x.r13], %31:x.gr64[x.r14], %32:x.gr64[x.r15]):
+//     %33:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %16:x.gr64, %24:x.gr64
+//     %34:x.gr64[x.rcx] = x.LEA64r [1(#0)] %15:x.gr64
+//     %35:x.eflags = x.CMP64rr %2:x.gr64, %34:x.gr64
+//     x.JCC_1 [$x.equal] %35:x.eflags
+//     > ^exit.0 %26
+//     > ^latch_loop
+//   ^latch_loop:
+//     x.JMP_1
+//     > ^loop %26, %34, %33, %27, %28, %29, %30, %31, %32
+//   ^check2(%36:state):
+//     %37:state, %38:x.eflags = x.CMP64mi32 [(#1), 1] %36:state, %1:x.gr64
+//     x.JCC_1 [$x.equal] %38:x.eflags
+//     > ^check3 %37
+//     > ^check2_latch
+//   ^check2_latch:
+//     x.JMP_1
+//     > ^latch %37, %17, %18, %19, %20, %21, %22
+//   ^check3(%39:state):
+//     %40:state, %41:x.eflags = x.CMP64mi32 [8(#1), 2] %39:state, %1:x.gr64
+//     x.JCC_1 [$x.equal] %41:x.eflags
+//     > ^check4 %40
+//     > ^check3_latch
+//   ^check3_latch:
+//     x.JMP_1
+//     > ^latch %40, %17, %18, %19, %20, %21, %22
+//   ^check4(%42:state):
+//     %43:state, %44:x.eflags = x.CMP64mi32 [16(#1), 3] %42:state, %1:x.gr64
+//     x.JCC_1 [$x.equal] %44:x.eflags
+//     > ^cold %43
+//     > ^check4_latch
+//   ^check4_latch:
+//     x.JMP_1
+//     > ^latch %43, %17, %18, %19, %20, %21, %22
+//   ^cold(%45:state):
+//     %46:state, %47:x.gr64[x.r8] = x.MOV64rm [88(#1)] %45:state, %1:x.gr64
+//     %48:state, %49:x.gr64[x.r9] = x.MOV64rm [(#1)] %45:state, %1:x.gr64
+//     %50:state, %51:x.gr64[x.r10] = x.MOV64rm [8(#1)] %45:state, %1:x.gr64
+//     %52:state, %53:x.gr64[x.r11] = x.MOV64rm [16(#1)] %45:state, %1:x.gr64
+//     %54:state = x.MOV64mr [stack] %10:state, %17:x.gr64
+//     %55:state, %56:x.gr64[x.rbx] = x.MOV64rm [24(#1)] %45:state, %1:x.gr64
+//     %57:state = x.MOV64mr [stack.0] %10:state, %21:x.gr64
+//     %58:state, %59:x.gr64[x.r14] = x.MOV64rm [32(#1)] %45:state, %1:x.gr64
+//     %60:state = x.MOV64mr [stack.1] %10:state, %22:x.gr64
+//     %61:state, %62:x.gr64[x.r15] = x.MOV64rm [40(#1)] %45:state, %1:x.gr64
+//     %63:state = x.MOV64mr [stack.2] %10:state, %19:x.gr64
+//     %64:state, %65:x.gr64[x.r12] = x.MOV64rm [48(#1)] %45:state, %1:x.gr64
+//     %66:state = x.MOV64mr [stack.3] %10:state, %20:x.gr64
+//     %67:state, %68:x.gr64[x.r13] = x.MOV64rm [56(#1)] %45:state, %1:x.gr64
+//     %69:state = x.MOV64mr [stack.4] %10:state, %18:x.gr64
+//     %70:state, %71:x.gr64[x.rbp] = x.MOV64rm [64(#1)] %45:state, %1:x.gr64
+//     %72:state = x.MOV64mr [stack.5] %10:state, %49:x.gr64
+//     %73:state, %74:x.gr64[x.r9] = x.MOV64rm [72(#1)] %45:state, %1:x.gr64
+//     %75:state = x.MOV64mr [stack.6] %10:state, %51:x.gr64
+//     %76:state, %77:x.gr64[x.r10] = x.MOV64rm [80(#1)] %45:state, %1:x.gr64
+//     %78:state = g.state_join %48:state, %50:state, %52:state, %55:state, %58:state, %61:state, %64:state, %67:state, %70:state, %73:state, %76:state, %46:state
+//     %79:state = x.MOV64mr [800(#2)] %78:state, %47:x.gr64, %1:x.gr64
+//     %80:state = x.MOV64mr [808(#2)] %79:state, %77:x.gr64, %1:x.gr64
+//     %81:state = x.MOV64mr [816(#2)] %80:state, %74:x.gr64, %1:x.gr64
+//     %82:state = x.MOV64mr [824(#2)] %81:state, %71:x.gr64, %1:x.gr64
+//     %83:state = x.MOV64mr [832(#2)] %82:state, %68:x.gr64, %1:x.gr64
+//     %84:state = x.MOV64mr [840(#2)] %83:state, %65:x.gr64, %1:x.gr64
+//     %85:state = x.MOV64mr [848(#2)] %84:state, %62:x.gr64, %1:x.gr64
+//     %86:state = x.MOV64mr [856(#2)] %85:state, %59:x.gr64, %1:x.gr64
+//     %87:state = x.MOV64mr [864(#2)] %86:state, %56:x.gr64, %1:x.gr64
+//     %88:state = x.MOV64mr [872(#2)] %87:state, %53:x.gr64, %1:x.gr64
+//     %89:state, %90:x.gr64[x.r8] = x.MOV64rm [stack.6] %10:state
+//     %91:state = x.MOV64mr [880(#2)] %88:state, %90:x.gr64, %1:x.gr64
+//     %92:state, %93:x.gr64[x.r8] = x.MOV64rm [stack.5] %10:state
+//     %94:state = x.MOV64mr [888(#2)] %91:state, %93:x.gr64, %1:x.gr64
+//     %95:state, %96:x.gr64[x.rbx] = x.MOV64rm [stack] %10:state
+//     %97:state, %98:x.gr64[x.rbp] = x.MOV64rm [stack.4] %10:state
+//     %99:state, %100:x.gr64[x.r12] = x.MOV64rm [stack.2] %10:state
+//     %101:state, %102:x.gr64[x.r13] = x.MOV64rm [stack.3] %10:state
+//     %103:state, %104:x.gr64[x.r14] = x.MOV64rm [stack.0] %10:state
+//     %105:state, %106:x.gr64[x.r15] = x.MOV64rm [stack.1] %10:state
+//     x.JMP_1
+//     > ^latch %94, %96, %98, %100, %102, %104, %106
+//   ^exit(%107:state, %108:x.rax, %109:x.rsp, %110:x.rbx, %111:x.rbp, %112:x.r12, %113:x.r13, %114:x.r14, %115:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct
+//     stack.5: size=8, align=8, does_not_escape=true, model=direct
+//     stack.6: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

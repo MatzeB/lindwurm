@@ -1,3 +1,5 @@
+Keep: target-independent stub-register reconciliation has no MIR driver entry.
+
 Register allocation decides where every value is at each block boundary, and
 reconcile_edge() emits the moves that get from one such state to the other.
 That part is target independent, so it runs on made up registers with the

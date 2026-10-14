@@ -387,3 +387,48 @@ Frame tests record symbolic objects and final offsets, not merely instruction
 counts. The old make_heap reduction now loses its unused induction value before
 allocation; a minimal positive/negative MIR pair restores the actual edge
 argument-removal guard instead of recording an unrelated transformation.
+
+In `test/x86/regalloc/` and `test/x86/regalloc_loops/`:
+
+| Old test | Single-pass tests / retained shell guard |
+|---|---|
+| `cg.regalloc_boundary_values.t` | `regalloc_boundary_values.mi` |
+| `cg.regalloc_carried_call_result.t` | `regalloc_carried_call_result.mi`; shell keeps frame/edge integration |
+| `cg.regalloc_carry_fixed.t` | `regalloc_carry_fixed.mi` |
+| `cg.regalloc_commute.t` | `regalloc_commute.mi` |
+| `cg.regalloc_displaced_store.t` | `regalloc_displaced_store.mi`; shell keeps frame/edge integration |
+| `cg.regalloc_fixed_copy.t` | `regalloc_fixed_copy.mi` |
+| `cg.regalloc_fold_reload.t` | `regalloc_fold_reload.mi` |
+| `cg.regalloc_list_walk.t` | `regalloc_list_walk.mi` |
+| `cg.regalloc_nested_lookup.t` | `regalloc_nested_lookup.mi` |
+| `cg.regalloc_preserve.t` | `regalloc_preserve.mi` |
+| `cg.regalloc_preserve_eviction.t` | `regalloc_preserve_eviction.mi` |
+| `cg.regalloc_swap.t` | `regalloc_swap.mi` |
+| `cg.regalloc_tied_edge_hint.t` | `regalloc_tied_edge_hint.mi` |
+| `cg.rematerialize.t` | `rematerialize.mi` |
+| `cg.spill.t` | `spill.mi`, `spill_branch.mi` |
+| `cg.regalloc_loop_call_args.t` | `regalloc_loop_call_args.mi` |
+| `cg.regalloc_loop_cold_pressure.t` | `regalloc_loop_cold_pressure.mi`; shell keeps frame/edge integration |
+| `cg.regalloc_loop_constants.t` | `regalloc_loop_constants.mi`; shell keeps frame/edge integration |
+| `cg.regalloc_loop_count_call.t` | `regalloc_loop_count_call.mi` |
+| `cg.regalloc_loop_exit_restore.t` | `regalloc_loop_exit_restore.mi` |
+| `cg.regalloc_loop_fixed_read.t` | `regalloc_loop_fixed_read.mi` |
+| `cg.regalloc_loop_restore.t` | `regalloc_loop_restore.mi`, `regalloc_loop_restore_uncarried.mi` |
+| `cg.regalloc_loop_room.t` | `regalloc_loop_room.mi` |
+| `regalloc.reconcile.t` | Kept: target-independent stub-register reconciliation |
+
+Allocation inputs are captured immediately before `x86_allocate_registers`;
+outputs record assigned registers, copies, folded reloads, symbolic spill slots
+and edge operands. Every new RUN also enables the allocation value-flow checker.
+The invariant-carrying-disabled cases retain their explicit RUN option.
+
+Standalone outputs match pipeline outputs. For `regalloc_carry_fixed.mi`, the
+frame declaration table alone has a different order: parsing registers the
+existing allocas before allocation creates spill slots, while the pipeline
+names some allocas lazily. Comparing that table without declaration ordering
+preserves every name, size and property; instructions and edge operands match
+literally. No instruction or value-flow differences are normalized.
+
+The reconciliation trace uses target-neutral fake registers and stub hooks,
+not a machine function. It has no standalone MIR driver entry point and stays
+a shell test instead of being replaced with an unrelated x86 allocation test.

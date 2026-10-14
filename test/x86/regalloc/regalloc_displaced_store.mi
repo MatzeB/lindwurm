@@ -1,0 +1,98 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// fib stores displaced callee saves on the loop-entry path, leaving its
+// base case free of spill stores. Restore matching values before the shared
+// return. The shell retains frame setup/teardown and RSP-join integration.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// fib from Shootout/fib2.c. The loop needs two callee-saved registers, which
+// the loop header displaces into memory. Their stores go on the edge into the
+// loop, which only calls with n >= 2 take, rather than at the entry, where the
+// base case would pay for them too. The frame is set up there as well
+// (shrink-wrapping), and torn down before the return block both paths share,
+// which gets the stack pointer as a block argument.
+// fib stores displaced callee saves on the loop-entry path, leaving its
+func @fib scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.eflags = x.CMP64ri32 [2] %1:x.gr64
+    x.JCC_1 [$x.below] %10:x.eflags
+    > ^entry_done
+    > ^loop.preheader %0
+  ^entry_done:
+    %11:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+  ^loop.preheader(%12:state):
+    %13:x.gr64 = x.LEA64r [1(#0)] %1:x.gr64
+    %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %12, %13, %14
+  ^exit.0(%15:state):
+    %16:x.gr64 = x.LEA64r [1(#0)] %23:x.gr64
+    x.RET64
+    > ^exit %15, %16, %2, %3, %4, %5, %6, %7, %8
+  ^loop(%17:state, %18:x.gr64, %19:x.gr64):
+    %20:x.gr64 = x.LEA64r [-3(#0)] %18:x.gr64
+    %21:state, %22:x.rax = x.CALL64pcrel32 [@fib@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %17:state, %20:x.rdi, %9:state
+    %23:x.gr64 = x.LEA64r [(#0,#1)] %22:x.gr64, %19:x.gr64
+    %24:x.gr64 = x.LEA64r [-1(#0)] %18:x.gr64
+    %25:x.eflags = x.CMP64ri32 [3] %24:x.gr64
+    x.JCC_1 [$x.below] %25:x.eflags
+    > ^exit.0 %21
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %21, %24, %23
+  ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+}
+// ```output
+// func @fib scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.eflags = x.CMP64ri32 [2] %1:x.gr64
+//     x.JCC_1 [$x.below] %10:x.eflags
+//     > ^entry_done
+//     > ^loop.preheader %0
+//   ^entry_done:
+//     %11:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^loop.preheader(%12:state):
+//     %13:state = x.MOV64mr [stack] %9:state, %3:x.gr64
+//     %14:x.gr64[x.rbx] = x.LEA64r [1(#0)] %1:x.gr64
+//     %15:state = x.MOV64mr [stack.0] %9:state, %8:x.gr64
+//     %16:x.gr64<sub_32bit>[x.r15] = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %12, %14, %16
+//   ^exit.0(%17:state):
+//     %18:x.gr64[x.rax] = x.LEA64r [1(#0)] %29:x.gr64
+//     %19:state, %20:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+//     %21:state, %22:x.gr64[x.r15] = x.MOV64rm [stack.0] %9:state
+//     x.RET64
+//     > ^exit %17, %18, %2, %20, %4, %5, %6, %7, %22
+//   ^loop(%23:state, %24:x.gr64[x.rbx], %25:x.gr64[x.r15]):
+//     %26:x.gr64[x.rdi] = x.LEA64r [-3(#0)] %24:x.gr64
+//     %27:state, %28:x.rax = x.CALL64pcrel32 [@fib@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %26:x.rdi, %9:state
+//     %29:x.gr64[x.r15] = x.LEA64r [(#0,#1)] %28:x.gr64, %25:x.gr64
+//     %30:x.gr64[x.rbx] = x.LEA64r [-1(#0)] %24:x.gr64
+//     %31:x.eflags = x.CMP64ri32 [3] %30:x.gr64
+//     x.JCC_1 [$x.below] %31:x.eflags
+//     > ^exit.0 %27
+//     > ^loop_loop
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %27, %30, %29
+//   ^exit(%32:state, %33:x.rax, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

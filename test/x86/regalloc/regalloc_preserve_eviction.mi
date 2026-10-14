@@ -1,0 +1,76 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// visit preserves pointer-derived values across calls and evictions; each
+// reload and edge reconciliation must retain its original value. Run the
+// allocation value-flow checker on the single-pass input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// visit preserves pointer-derived values across calls and evictions; each
+func @visit scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+    x.JCC_1 [$x.equal] %10:x.eflags
+    > ^entry_exit.0
+    > ^body %0
+  ^entry_exit.0:
+    x.JMP_1
+    > ^exit.0 %0
+  ^exit.0(%11:state):
+    x.RET64
+    > ^exit %11, %2, %3, %4, %5, %6, %7, %8
+  ^body(%12:state):
+    %13:state, %14:x.gr64 = x.MOV64rm [(#1)] %12:state, %1:x.gr64
+    %15:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %9:state
+    %16:state, %17:x.gr64 = x.MOV64rm [8(#1)] %15:state, %1:x.gr64
+    %18:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.rdi, %9:state
+    %19:state, %20:x.gr64 = x.MOV64rm [16(#1)] %18:state, %1:x.gr64
+    %21:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %20:x.rdi, %9:state
+    %22:state, %23:x.gr64 = x.MOV64rm [24(#1)] %21:state, %1:x.gr64
+    %24:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %22:state, %23:x.rdi, %9:state
+    x.JMP_1
+    > ^exit.0 %24
+  ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+}
+// ```output
+// func @visit scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.equal] %10:x.eflags
+//     > ^entry_exit.0
+//     > ^body %0
+//   ^entry_exit.0:
+//     x.JMP_1
+//     > ^exit.0 %0
+//   ^exit.0(%11:state):
+//     x.RET64
+//     > ^exit %11, %2, %3, %4, %5, %6, %7, %8
+//   ^body(%12:state):
+//     %13:state, %14:x.gr64[x.rax] = x.MOV64rm [(#1)] %12:state, %1:x.gr64
+//     %15:state = x.MOV64mr [stack] %9:state, %1:x.gr64
+//     %16:x.gr64[x.rdi] = x.MOV64rr %14:x.gr64
+//     %17:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %16:x.rdi, %9:state
+//     %18:state, %19:x.gr64[x.rax] = x.MOV64rm [stack] %9:state
+//     %20:state, %21:x.gr64[x.rdi] = x.MOV64rm [8(#1)] %17:state, %19:x.gr64
+//     %22:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %21:x.rdi, %9:state
+//     %23:state, %24:x.gr64[x.rax] = x.MOV64rm [stack] %9:state
+//     %25:state, %26:x.gr64[x.rdi] = x.MOV64rm [16(#1)] %22:state, %24:x.gr64
+//     %27:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %25:state, %26:x.rdi, %9:state
+//     %28:state, %29:x.gr64[x.rax] = x.MOV64rm [stack] %9:state
+//     %30:state, %31:x.gr64[x.rdi] = x.MOV64rm [24(#1)] %27:state, %29:x.gr64
+//     %32:state = x.CALL64pcrel32 [@consume@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %31:x.rdi, %9:state
+//     x.JMP_1
+//     > ^exit.0 %32
+//   ^exit(%33:state, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

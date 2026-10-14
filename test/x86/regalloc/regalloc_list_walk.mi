@@ -1,0 +1,71 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// The next node cannot overwrite the current node before it is copied to
+// the previous-node argument. Keep the backedge transfer to two copies
+// rather than an unnecessary three-copy rotation.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+// The next node cannot overwrite the current node before it is copied to
+func @list_walk scheduled {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    x.JMP_1
+    > ^loop %0, %2, %1
+  ^loop(%11:state, %12:x.gr64, %13:x.gr64):
+    %14:state, %15:x.eflags = x.CMP32mr [(#2)] %11:state, %3:x.gr64<sub_32bit>, %12:x.gr64
+    x.JCC_1 [$x.equal] %15:x.eflags
+    > ^loop_exit.0
+    > ^latch %14
+  ^loop_exit.0:
+    x.RET64
+    > ^exit %14, %12, %4, %5, %6, %7, %8, %9, %10
+  ^latch(%16:state):
+    %17:state, %18:x.gr64 = x.MOV64rm [8(#1)] %16:state, %13:x.gr64
+    %19:x.eflags = x.CMP64rr %18:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.equal] %19:x.eflags
+    > ^latch_exit.0
+    > ^latch_loop
+  ^latch_loop:
+    x.JMP_1
+    > ^loop %17, %13, %18
+  ^latch_exit.0:
+    x.RET64
+    > ^exit %17, %13, %4, %5, %6, %7, %8, %9, %10
+  ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+}
+// ```output
+// func @list_walk scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64[x.rax] = x.MOV64rr %2:x.gr64
+//     x.JMP_1
+//     > ^loop %0, %11, %1, %3, %2
+//   ^loop(%12:state, %13:x.gr64[x.rax], %14:x.gr64[x.rdi], %15:x.gr64[x.rdx], %16:x.gr64[x.rsi]):
+//     %17:state, %18:x.eflags = x.CMP32mr [(#2)] %12:state, %15:x.gr64<sub_32bit>, %13:x.gr64
+//     x.JCC_1 [$x.equal] %18:x.eflags
+//     > ^loop_exit.0
+//     > ^latch %17
+//   ^loop_exit.0:
+//     x.RET64
+//     > ^exit %17, %13, %4, %5, %6, %7, %8, %9, %10
+//   ^latch(%19:state):
+//     %20:state, %21:x.gr64[x.rcx] = x.MOV64rm [8(#1)] %19:state, %14:x.gr64
+//     %22:x.eflags = x.CMP64rr %21:x.gr64, %16:x.gr64
+//     x.JCC_1 [$x.equal] %22:x.eflags
+//     > ^latch_exit.0
+//     > ^latch_loop
+//   ^latch_loop:
+//     %23:x.gr64[x.rax] = x.MOV64rr %14:x.gr64
+//     %24:x.gr64[x.rdi] = x.MOV64rr %21:x.gr64
+//     x.JMP_1
+//     > ^loop %20, %23, %24, %15, %16
+//   ^latch_exit.0:
+//     %25:x.gr64[x.rax] = x.MOV64rr %14:x.gr64
+//     x.RET64
+//     > ^exit %20, %25, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+// }
+// ```

@@ -1,3 +1,5 @@
+Keep: final allocation and edge-hoisting interaction for Ack entry/rare edges.
+
 The zero-second-argument edge supplies 1; the recursive edge supplies the
 call result in EAX. Both decrement the preserved first argument and feed
 that value into the next iteration, with one final increment at the exit.

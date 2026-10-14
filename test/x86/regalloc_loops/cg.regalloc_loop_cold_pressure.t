@@ -1,3 +1,5 @@
+Keep: final frame layout retains localized saves and no hot-loop pushes.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 The hot loop pushes nothing; the rare path with twelve live values stores

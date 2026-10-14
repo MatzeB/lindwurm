@@ -1,3 +1,5 @@
+Keep: final frame bypass/restoration and allocation/edge-hoisting interact.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 The switch masks 244 (states 2,4,5,6,7) and 3 (states 0,1) must survive every
