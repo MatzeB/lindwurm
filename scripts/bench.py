@@ -872,6 +872,9 @@ def run(
             command,
             capture_output=True,
             text=True,
+            # A tool's diagnostics can quote binary program output, as
+            # fpcmp's do for ALAC.
+            errors="replace",
             cwd=cwd,
             env=CLANG_ENV,
             timeout=timeout,

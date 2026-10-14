@@ -1363,3 +1363,13 @@ def test_link_is_content_deterministic_across_workspaces(tmp_path: Path) -> None
         )
         hashes.append(bench.file_hash(bench.link(benchmark, [asm])))
     assert hashes[0] == hashes[1]
+
+
+def test_tool_output_that_is_not_utf8_is_replaced() -> None:
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stderr.buffer.write(b'got \\x93\\n')",
+    ]
+    result = bench.run(command)
+    assert result.stderr == "got �\n"
