@@ -31,6 +31,12 @@ Thread-local variables hold the initial image of each thread's copy: in
 the symbol itself names the descriptor in `__thread_vars` that code calls
 through (`_emit_thread_local()`).
 
+An alias is a symbol set to its aliasee, `name = target+offset`, with the
+linkage and visibility directives of a definition, and `.type @function`
+where the aliasee is a function (`_emit_alias()`); C++ compilers make the
+complete-object constructors and destructors aliases of the base-object
+ones.
+
 Not supported: `blockaddress`, and constant expressions other than address
 offsets.
 """
@@ -62,8 +68,14 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep, signed_index
-from llvm_ir.globals import ComdatSelectionKind, GlobalValue, GlobalVariable
+from llvm_ir.globals import (
+    ComdatSelectionKind,
+    GlobalAlias,
+    GlobalValue,
+    GlobalVariable,
+)
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.types import ArrayType, IntegerType, StructType, Type, VectorType
@@ -624,6 +636,51 @@ def _emit_global(
     out.write(format.object_size.format(name=symbol, size=size))
 
 
+def _aliased_object(constant: Value) -> Value:
+    """The global value under the casts and offsets of an aliasee."""
+    while isinstance(
+        constant,
+        (
+            ConstantExpr,
+            GetElementPtrConstantExpr,
+            PtrAddConstantExpr,
+            DSOLocalEquivalent,
+            NoCFIValue,
+        ),
+    ):
+        constant = constant.operands[0]
+    if isinstance(constant, GlobalAlias):
+        aliasee = constant.operands[GlobalAlias.OP_aliasee]
+        assert isinstance(aliasee, Value)
+        return _aliased_object(aliasee)
+    return constant
+
+
+def _emit_alias(
+    out: TextIO,
+    alias: GlobalAlias,
+    symbol_names: Mapping[str, str],
+    format: _AssemblyFormat,
+    layout: DataLayout,
+) -> None:
+    """`name = aliasee`, which the assembler resolves to the aliasee's
+    section and value, as llc writes it."""
+    symbol = symbol_names.get(alias.name, format.symbol_name(alias.name, alias.linkage))
+    aliasee = alias.operands[GlobalAlias.OP_aliasee]
+    assert isinstance(aliasee, Value)
+    target = _DataWriter(out, layout, symbol_names, format)._evaluate(aliasee)
+    if target.minus is not None:
+        raise ValueError(f"Cannot emit alias {alias.name} of a difference")
+    out.write(
+        symbol_directives(format, symbol, alias.linkage, alias.visibility, alias=True)
+    )
+    if isinstance(_aliased_object(aliasee), Function):
+        out.write(format.function_type.format(name=symbol))
+    if target.offset and format.alt_entry is not None:
+        out.write(format.alt_entry.format(name=symbol))
+    out.write(f"{symbol} = {target}\n")
+
+
 def x86_emit_globals(
     out: TextIO,
     globals_: Iterable[GlobalValue],
@@ -643,6 +700,10 @@ def x86_emit_globals(
     for global_value in global_values:
         if isinstance(global_value, GlobalVariable):
             _emit_global(out, global_value, symbol_names, format, layout)
+    # After every definition, as llc does: an alias names one.
+    for global_value in global_values:
+        if isinstance(global_value, GlobalAlias):
+            _emit_alias(out, global_value, symbol_names, format, layout)
 
     if footer:
         out.write(format.module_footer)

@@ -100,6 +100,9 @@ class _AssemblyFormat:
     weak_reference: str
     hidden: str
     protected: str | None
+    # Marks a symbol inside another one's atom, such as an alias of an
+    # offset into an object, so that Mach-O's linker does not split there.
+    alt_entry: str | None
     # Where global constructors and destructors go, `{priority}` for a
     # nondefault priority, as ELF names such sections; None where the format
     # has none.
@@ -157,6 +160,7 @@ _ASSEMBLY_FORMATS = {
         weak_reference=".weak\t{name}\n",
         hidden=".hidden\t{name}\n",
         protected=".protected\t{name}\n",
+        alt_entry=None,
         comdat_groups=True,
         constructors='.section\t.init_array,"aw",@init_array',
         constructors_priority='.section\t.init_array.{priority:05d},"aw",@init_array',
@@ -181,6 +185,7 @@ _ASSEMBLY_FORMATS = {
         weak_reference=".weak_reference\t{name}\n",
         hidden=".private_extern\t{name}\n",
         protected=None,
+        alt_entry=".alt_entry\t{name}\n",
         comdat_groups=False,
         constructors=".section\t__DATA,__mod_init_func,mod_init_funcs",
         constructors_priority=None,
@@ -269,13 +274,18 @@ def symbol_directives(
     name: str,
     linkage: Linkage,
     visibility: Visibility = Visibility.DEFAULT,
+    *,
+    alias: bool = False,
 ) -> str:
     """How a definition's symbol is visible: global, weak or local, and to
-    whom outside its object."""
+    whom outside its object. A weak `alias` takes the weak reference
+    directive, as llc's emitGlobalAlias() writes it: Mach-O has no weak
+    definition of a symbol assigned an expression."""
     if is_local_linkage(linkage):
         return ""
     if linkage in _WEAK_LINKAGES:
-        directives = format.weak_definition.format(name=name)
+        weak = format.weak_reference if alias else format.weak_definition
+        directives = weak.format(name=name)
     else:
         directives = f".globl\t{name}\n"
     if visibility is Visibility.HIDDEN:

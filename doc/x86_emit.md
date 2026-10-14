@@ -95,9 +95,20 @@ the image's address. Code calls the function in the descriptor
 (doc/x86_isel.md). How code reaches the variables, in each TLS model, is in
 doc/x86_isel.md.
 
+An alias is another name for its aliasee's address: after every definition
+it is written `name = target+offset`, which the assembler resolves to the
+aliasee's section and value, with the linkage and visibility directives of a
+definition and `.type @function` where the aliasee is a function. C++
+compilers need it for constructors and destructors: clang makes the
+complete-object constructor (C1) an alias of the base-object one (C2) when
+they coincide, and other objects call C1. As llc writes them, a weak alias
+takes the weak-reference directive, since Mach-O has no weak definition of
+a symbol set to an expression, and on Mach-O an alias of an offset into an
+object is an `.alt_entry`, so that the linker does not split the object.
+
 Not supported: `blockaddress`, which needs `indirectbr`; vectors of
 addresses from a vector `getelementptr`; pointer authentication, which x86
-does not have; aliases and ifuncs.
+does not have; ifuncs.
 
 
 ## Jump tables
