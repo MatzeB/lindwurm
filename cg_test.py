@@ -95,6 +95,7 @@ from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.memops import memory_lowering_policy
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
+from x86.macro_fusion import X86MacroFusion
 from x86.mir_context import capture_context
 from x86.parse import parse_mir
 from x86.passes import (
@@ -518,7 +519,15 @@ def _stage_x86_reconstruct_stack_contents(state: StageContext) -> None:
 
 
 def _stage_hoist_edge_moves(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, hoist_edge_moves, state.mir())
+    fusion = X86MacroFusion(state.policy.features)
+    run_pass(
+        state.codegen.pass_context,
+        hoist_edge_moves,
+        state.mir(),
+        should_schedule_adjacent=fusion.should_schedule_adjacent
+        if fusion.enabled
+        else None,
+    )
 
 
 def _stage_x86_late_combine(state: StageContext) -> None:

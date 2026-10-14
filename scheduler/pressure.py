@@ -19,6 +19,13 @@ from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import FixedRegisterResult, clobbered_register_units
 from mir.traits import NO_CODE, UNSCHEDULED
 from regalloc.liveness import compute_liveness
+from scheduler.adjacency import (
+    ShouldScheduleAdjacent,
+    adjacent,
+    clustered_order,
+    emits_instruction,
+    requested_pairs,
+)
 from target.registers import Register
 
 
@@ -74,6 +81,8 @@ class _State:
     excess_area: int = 0
     live_area: int = 0
     unspillable_area: int = 0
+    adjacency_misses: int = 0
+    pending_first: int = -1
 
 
 @dataclass(slots=True)
@@ -87,6 +96,7 @@ class _BlockProblem:
     definitions: list[int]
     successors: list[int]
     clobbers: list[int]
+    adjacency_predecessors: dict[int, int] = field(default_factory=dict)
     # Footprint depends on which operands cross, not on unrelated live values.
     footprints: dict[tuple[int, int, int], int] = field(default_factory=dict)
 
@@ -96,6 +106,7 @@ class _BlockProblem:
                 max(0, peak - len(bank.registers))
                 for peak, bank in zip(state.peaks, self.banks, strict=True)
             ),
+            state.adjacency_misses,
             state.excess_area,
             sum(state.peaks),
             state.live_area,
@@ -132,6 +143,11 @@ class _BlockProblem:
                 self.footprints[cache_key] = footprint
             pressure.append((through & mask).bit_count() + footprint)
         weight = 0 if self.operations[index].has_trait(NO_CODE) else 1
+        misses, pending = state.adjacency_misses, state.pending_first
+        if weight:
+            if pending >= 0 and pending != index:
+                misses += 1
+            pending = self.adjacency_predecessors.get(index, -1)
         return _State(
             state.remaining & ~(1 << index),
             live,
@@ -146,6 +162,8 @@ class _BlockProblem:
             state.live_area
             + weight * sum((live & mask).bit_count() for mask in self.bank_values),
             state.unspillable_area + weight * unspillable_count,
+            misses,
+            pending,
         )
 
 
@@ -154,6 +172,7 @@ def _problem(
     live_out: dict[Value, None],
     banks: tuple[PressureBank, ...],
     unspillable: frozenset[Register],
+    should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
 ) -> tuple[_BlockProblem, _State]:
     operations = tuple(op for op in block.operations if not op.has_trait(UNSCHEDULED))
     positions = {op: i for i, op in enumerate(operations)}
@@ -237,7 +256,90 @@ def _problem(
         (),
         tuple((live & mask).bit_count() for mask in bank_values),
     )
+    if should_schedule_adjacent is not None:
+        pairs = requested_pairs(operations, should_schedule_adjacent)
+        problem.adjacency_predecessors = {
+            positions[second]: positions[first] for first, second in pairs
+        }
+        baseline = _evaluate_order(problem, initial, list(operations))
+        fits = baseline is not None and all(
+            peak <= len(bank.registers)
+            for peak, bank in zip(baseline.peaks, banks, strict=True)
+        )
+        for first, second in pairs:
+            if not fits or not adjacent(operations, first, second):
+                continue
+            a, b = positions[first], positions[second]
+            # Preserve accepted clusters within capacity. Overfull blocks keep
+            # a soft preference, allowing the search to split a pair to reduce
+            # spill demand. All hard edges follow the valid incumbent.
+            for index, operation in enumerate(operations):
+                if not emits_instruction(operation):
+                    continue
+                if index < a:
+                    successors[index] |= 1 << a
+                elif index > b:
+                    successors[b] |= 1 << index
     return problem, initial
+
+
+def _evaluate_order(
+    problem: _BlockProblem, initial: _State, operations: list[Operation]
+) -> _State | None:
+    positions = {operation: index for index, operation in enumerate(problem.operations)}
+    state = initial
+    for operation in reversed(operations):
+        if operation.has_trait(UNSCHEDULED):
+            continue
+        next_state = problem.step(state, positions[operation])
+        if next_state is None:
+            return None
+        state = next_state
+    return state
+
+
+def schedule_adjacent(
+    function: MIFunction,
+    banks: tuple[PressureBank, ...],
+    unspillable_registers: frozenset[Register],
+    policy: ShouldScheduleAdjacent,
+) -> None:
+    """Cluster requested pairs after flag repair, within a pressure budget.
+
+    Prefer adjacency over smaller live areas/peaks while a bank still fits.
+    If it already exceeds capacity, do not increase its peak. SSA dependencies
+    and physical unspillable lifetimes always take precedence. Pressure is an
+    estimate before allocation, not a guarantee about fixed-register spills.
+    """
+    liveness = compute_liveness(set(), function)
+    for block in function.blocks:
+        pairs = requested_pairs(block.operations, policy)
+        if not pairs:
+            continue
+        problem, initial = _problem(
+            block, liveness[block].live_out, banks, unspillable_registers
+        )
+        baseline = _evaluate_order(problem, initial, block.operations)
+        if baseline is None:
+            raise ValueError(
+                "adjacency scheduling requires repaired unspillable lifetimes"
+            )
+        limits = tuple(
+            max(peak, len(bank.registers))
+            for peak, bank in zip(baseline.peaks, banks, strict=True)
+        )
+        for first, second in pairs:
+            if adjacent(block.operations, first, second):
+                continue
+            candidate = clustered_order(block.operations, first, second)
+            if candidate is None:
+                continue
+            score = _evaluate_order(problem, initial, candidate)
+            if score is None or any(
+                peak > limit for peak, limit in zip(score.peaks, limits, strict=True)
+            ):
+                continue
+            block.operations[:] = candidate
 
 
 def _dominates(first: _State, second: _State) -> bool:
@@ -249,6 +351,8 @@ def _dominates(first: _State, second: _State) -> bool:
         and first.excess_area <= second.excess_area
         and first.live_area <= second.live_area
         and first.unspillable_area <= second.unspillable_area
+        and first.adjacency_misses <= second.adjacency_misses
+        and first.pending_first == second.pending_first
     )
 
 
@@ -312,6 +416,8 @@ def schedule_pressure(
     banks: tuple[PressureBank, ...],
     unspillable_registers: frozenset[Register] = frozenset(),
     options: PressureScheduleOptions = DEFAULT_OPTIONS,
+    *,
+    should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
 ) -> PressureScheduleStatistics:
     """Improve block orders after flag normalization, with bounded search.
 
@@ -324,6 +430,10 @@ def schedule_pressure(
     ):
         raise ValueError("pressure scheduling requires scheduled MIR before allocation")
     statistics = PressureScheduleStatistics()
+    if should_schedule_adjacent is not None:
+        schedule_adjacent(
+            function, banks, unspillable_registers, should_schedule_adjacent
+        )
     liveness = compute_liveness(set(), function)
     for block in function.blocks:
         size = sum(not op.has_trait(UNSCHEDULED) for op in block.operations)
@@ -334,7 +444,11 @@ def schedule_pressure(
             continue
         statistics.blocks_considered += 1
         problem, initial = _problem(
-            block, liveness[block].live_out, banks, unspillable_registers
+            block,
+            liveness[block].live_out,
+            banks,
+            unspillable_registers,
+            should_schedule_adjacent,
         )
         baseline = initial
         for index in reversed(range(size)):
@@ -358,4 +472,8 @@ def schedule_pressure(
             problem.operations[i] for i in reversed(best.reverse_order)
         ]
         statistics.blocks_changed += 1
+    if should_schedule_adjacent is not None:
+        schedule_adjacent(
+            function, banks, unspillable_registers, should_schedule_adjacent
+        )
     return statistics

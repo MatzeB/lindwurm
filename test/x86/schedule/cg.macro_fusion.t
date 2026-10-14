@@ -1,0 +1,40 @@
+The list comparison and old-byte test stay adjacent to their conditional
+branches through allocation, edge moves and late combining. The list advances
+in place after the select diamond; the byte load precedes TEST.
+
+  $ PATH=${TESTDIR}/../../..:$PATH
+  $ cg_test.py ${TESTDIR}/macro_fusion.ll | sed -n '/^list_sum:/,/^\.Lfunc_end/p; /^byte_flags:/,/^\.Lfunc_end/p'
+  list_sum:
+  \tmovaps\t%xmm0, %xmm1 (esc)
+  \txorps\t%xmm0, %xmm0 (esc)
+  \ttestq\t%rdi, %rdi (esc)
+  \tje\t.LBB0_5 (esc)
+  \t.p2align\t4 (esc)
+  .LBB0_1:
+  \tcmpq\t%rsi, 8(%rdi) (esc)
+  \tjne\t.LBB0_3 (esc)
+  \taddss\t%xmm1, %xmm0 (esc)
+  .LBB0_3:
+  \tmovq\t(%rdi), %rdi (esc)
+  \ttestq\t%rdi, %rdi (esc)
+  \tjne\t.LBB0_1 (esc)
+  \tretq (esc)
+  .LBB0_5:
+  \tretq (esc)
+  .Lfunc_end0:
+  byte_flags:
+  \txorl\t%eax, %eax (esc)
+  \txorl\t%ecx, %ecx (esc)
+  \t.p2align\t4 (esc)
+  .LBB1_1:
+  \tmovzbl\t(%rdi,%rcx), %r8d (esc)
+  \ttestl\t$1, %edx (esc)
+  \tje\t.LBB1_3 (esc)
+  \taddl\t%r8d, %eax (esc)
+  .LBB1_3:
+  \tincq\t%rcx (esc)
+  \tmovq\t%r8, %rdx (esc)
+  \tcmpq\t%rcx, %rsi (esc)
+  \tjne\t.LBB1_1 (esc)
+  \tretq (esc)
+  .Lfunc_end1:

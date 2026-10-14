@@ -353,7 +353,8 @@ Still to do from the list of comparison patterns:
   default (`REUSE_FLAGS` in `x86/isel/__init__.py`, `cg_test.py --no-flag-reuse` turns
   it off) because it saves the `test`. Open: how `lea` + `test` + `jcc` and
   `mov` + `add` + `jcc` or `dec` + `jcc` count in micro-ops on current cores
-  (macro fusion, move elimination, the flag merge `inc`/`dec` need), and
+  (CPU-tuned macro-fusion scheduling is now implemented; move elimination and
+  the flag merge `inc`/`dec` need remain to be evaluated), and
   whether the different code shape affects branch prediction beyond the
   placement effect seen on sieve (see "Code placement makes timings
   unreliable").

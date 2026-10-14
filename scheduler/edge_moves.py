@@ -74,7 +74,8 @@ from mir.mioperation import (
 )
 from mir.mistate import StateType
 from mir.registers import assigned_register, step_backward
-from mir.traits import UNSCHEDULED
+from mir.traits import NO_CODE, UNSCHEDULED
+from scheduler.adjacency import ShouldScheduleAdjacent, adjacent, requested_pairs
 from target.registers import RegisterUnits
 
 DEBUG = False
@@ -177,6 +178,7 @@ def _hoist(
     function: MIFunction,
     frequencies: BlockFrequencyInfo[Block],
     live_in: dict[Block, RegisterUnits],
+    should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
 ) -> tuple[Block, ...] | None:
     """Hoist one block, returning the blocks whose transfers changed."""
     for block in function.blocks:
@@ -234,11 +236,25 @@ def _hoist(
         for operation in operations:
             for operand in operation.operands:
                 value = operand.value
-                if isinstance(value.owner, Block) and value.owner is block:
-                    operand.set(passed[value])
-                read.append(operand.value)
+                read.append(passed[value] if value.owner is block else value)
         before = _insertion_point(predecessor, branch, read, written)
+        if (
+            before is branch
+            and should_schedule_adjacent is not None
+            and any(
+                second is branch and adjacent(predecessor.operations, first, second)
+                for first, second in requested_pairs(
+                    predecessor.operations, should_schedule_adjacent
+                )
+            )
+        ):
+            # A copy requiring the producer's result cannot precede the pair.
+            # Keep it conditional instead of inserting it inside a fused pair.
+            continue
         for operation in operations:
+            for operand in operation.operands:
+                if operand.value.owner is block:
+                    operand.set(passed[operand.value])
             block.operations.remove(operation)
             index = predecessor.operations.index(before)
             predecessor.operations.insert(index, operation)
@@ -322,7 +338,10 @@ def _insertion_point(
         return branch
     producer = flags.owner
     operations = block.operations
-    if operations.index(producer) != operations.index(branch) - 1:
+    between = operations[operations.index(producer) + 1 : operations.index(branch)]
+    if any(not op.has_trait(NO_CODE) for op in between):
+        return branch
+    if any(value.owner in between for value in read):
         return branch
     if any(value in producer.results for value in read):
         return branch
@@ -332,7 +351,11 @@ def _insertion_point(
     return producer
 
 
-def hoist_edge_moves(function: MIFunction) -> None:
+def hoist_edge_moves(
+    function: MIFunction,
+    *,
+    should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
+) -> None:
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
     entry = function.entry()
@@ -346,6 +369,11 @@ def hoist_edge_moves(function: MIFunction) -> None:
     # Keep the original one-at-a-time decisions and solve liveness afresh,
     # but only rescan the two blocks whose register effects each hoist changes.
     transfers = {block: _register_transfer(block) for block in function.blocks}
-    while changed := _hoist(function, frequencies, _live_in_units(function, transfers)):
+    while changed := _hoist(
+        function,
+        frequencies,
+        _live_in_units(function, transfers),
+        should_schedule_adjacent,
+    ):
         for block in changed:
             transfers[block] = _register_transfer(block)

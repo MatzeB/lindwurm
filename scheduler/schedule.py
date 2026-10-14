@@ -18,6 +18,7 @@ from dataclasses import fields
 from enum import Enum
 from typing import Never
 
+from analysis.register_pressure import PressureBank
 from graph.dfs import postorder
 from graph.dominance import compute_dominator_tree
 from ir.ir import (
@@ -47,6 +48,8 @@ from mir.mioperation import (
 )
 from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.traits import UNSCHEDULED
+from scheduler.adjacency import ShouldScheduleAdjacent
+from scheduler.pressure import schedule_adjacent
 from target.registers import Register
 
 type PrepareRematerialization = Callable[[Value], Value | None]
@@ -1000,6 +1003,8 @@ def schedule_function(
     prepare_rematerialization: PrepareRematerialization | None = None,
     single_registers: frozenset[Register] = frozenset(),
     count_clobbers: bool = False,
+    should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
+    pressure_banks: tuple[PressureBank, ...] = (),
 ) -> None:
     """`single_registers` are registers the allocator does not assign, such as
     the stack pointer, whose values may pass between blocks but, like those of
@@ -1032,3 +1037,10 @@ def schedule_function(
             _check_unspillable_register_ranges(block, unspillable_registers)
 
     function.add_property(SCHEDULED)
+    if should_schedule_adjacent is not None:
+        schedule_adjacent(
+            function,
+            pressure_banks,
+            unspillable_registers | single_registers,
+            should_schedule_adjacent,
+        )

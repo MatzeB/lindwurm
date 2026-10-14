@@ -16,6 +16,7 @@ from x86.cse import X86CSE
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.gen.instructions import I_CALL64pcrel32, I_CALL64pcrel32_INVOKE
 from x86.gen.registers import R_RBP, R_RSP
+from x86.macro_fusion import X86MacroFusion
 from x86.mutate import fold_constant_loads, make_jump
 from x86.placement import clone_properties
 from x86.policy import X86Policy, function_policy
@@ -102,6 +103,9 @@ def x86_schedule(
     reserved = frozenset({R_RSP})
     if policy.reserve_frame_pointer:
         reserved |= {R_RBP}
+    fusion = X86MacroFusion(policy.features)
+    adjacency = fusion.should_schedule_adjacent if fusion.enabled else None
+    banks = x86_pressure_banks(function, policy)
     schedule_function(
         function,
         UNSPILLABLE_REGISTERS,
@@ -109,12 +113,15 @@ def x86_schedule(
         prepare_rematerialization=x86_prepare_flag_rematerialization,
         single_registers=reserved,
         count_clobbers=count_clobbers,
+        should_schedule_adjacent=adjacency,
+        pressure_banks=banks,
     )
     if scheduler == "pressure":
         schedule_pressure(
             function,
-            x86_pressure_banks(function, policy),
+            banks,
             UNSPILLABLE_REGISTERS | reserved,
+            should_schedule_adjacent=adjacency,
         )
     else:
         assert scheduler == "current"

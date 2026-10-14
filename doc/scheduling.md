@@ -7,9 +7,10 @@ block: an order that keeps register pressure low, then the repair of flag
 lifetimes. The repair is in `scheduler/flag_repair_design.md`; this document
 covers the order.
 
-The scheduler aims at register pressure only. There is no latency or
-throughput model: out-of-order cores hide most of that, while every register
-the order costs can mean a copy or a spill.
+The scheduler aims at low register pressure and honors target-requested
+instruction adjacency, such as macro-fused comparisons and branches. There is
+no general latency or throughput model; the adjacency policy identifies the
+specific pairs whose separation costs throughput.
 
 ## The algorithm
 
@@ -55,6 +56,42 @@ user in the block, so a root, which has none, always has height 0, and the
 comparison never decides anything; we leave it out. libfirm also feeds the
 result into its list scheduler as a preference. We already have a valid
 topological order and use it directly.
+
+## Target-requested adjacency
+
+`schedule_function(..., should_schedule_adjacent=..., pressure_banks=...)`
+accepts a callback on a producer/consumer pair. After repairing flags and
+reserved-register lifetimes, `schedule_adjacent()` clusters local pairs the
+target requests. It delays a producer past independent instructions. Its
+state-only users travel with it: a StateJoin between CMP and Jcc does not emit
+code and still follows both of its state inputs. A real intermediate consumer
+of the producer makes that cluster illegal.
+
+SSA and unspillable-register constraints always win. With pressure banks, a
+cluster may increase a peak while it remains within bank capacity. For a bank
+already over capacity, its peak cannot increase. Fusion therefore wins over a
+smaller live-value area when the estimated demand still fits, but yields when
+it would increase estimated spill demand. Fixed-register constraints and
+coalescing mean this pre-allocation estimate cannot prove the final spill count.
+Callers omitting banks get dependency/lifetime checks without a pressure budget.
+
+The pressure scheduler receives the same callback. Within bank capacity its
+DAG adds artificial edges around accepted incumbent pairs, preventing
+independent instructions from being scheduled inside them, much like LLVM's
+[MacroFusion mutation](https://github.com/llvm/llvm-project/blob/f7e8e3d0bf7c9f5bfc8e7693ecad67cceda074ae/llvm/lib/CodeGen/MacroFusion.cpp).
+Overfull blocks use a soft adjacency preference: lower excess peak demand
+comes first, then the number of split pairs, then live areas and bank peaks.
+This lets the search split even an originally adjacent pair when that reduces
+spill demand. Partial search states retain the pending producer so a state-only
+pseudo does not count as an intervening instruction. The ordinary pressure
+search retains its componentwise peak guarantee relative to its incumbent. A final adjacency attempt handles opportunities exposed by
+a lower-pressure order. There are no synthetic IR operands or results.
+
+Pairs are disjoint and require a same-block data dependency. The callback can
+request other producer/consumer pairs, although the current x86 policy requests
+only flag producers and Jcc. This is local grouping, not general latency-aware
+scheduling. See [x86_macro_fusion.md](x86_macro_fusion.md) for CPU and encoding
+restrictions and integration with selection and edge moves.
 
 ## Loop-carried values
 
@@ -109,8 +146,8 @@ back edge loses its copy and the jump into the loop.
   operation reached from the terminator can still compute a live-out value
   early. Last uses and first definitions could be paired more directly.
 - **Latency.** Nothing separates a load from its first use.
-- **Flag producers and `lea`.** A value that leaves only on an edge can end
-  up between a `cmp` and its branch. Late combine then cannot turn an
+- **Flag producers and `lea`.** Unsupported or pressure-blocked pairs can
+  still have an edge-only value between a `cmp` and its branch. Late combine then cannot turn an
   `lea` into `inc`, because EFLAGS is live. The pressure scheduler does the
   same with a zero between `cmp` and `cmov`: it
   stays `movl $0` instead of `xorl`, three bytes more.
