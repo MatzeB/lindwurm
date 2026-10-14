@@ -15,7 +15,9 @@ value flow through all of these joins.
   $ cg_test.py -o q2.s ${TESTDIR}/q2.ll
   $ sed -n '/^main:/,/^\.Lfunc_end/p' q2.s
   main:
-  \tsubq\t$40, %rsp (esc)
+  \tpushq\t%rbp (esc)
+  \tpushq\t%rbx (esc)
+  \tsubq\t$24, %rsp (esc)
   \txorl\t%eax, %eax (esc)
   \tcmpl\t$1, %edi (esc)
   \tmovl\t$8, %ecx (esc)
@@ -31,19 +33,18 @@ value flow through all of these joins.
   \tcallq\tatoi@PLT (esc)
   \tmovq\t%rax, %rcx (esc)
   .LBB0_4:
-  \tmovq\t%rbx, 16(%rsp) (esc)
+  \tmovq\t%r14, (%rsp) (esc)
   \tmovslq\t%ecx, %rdx (esc)
   \tleaq\t(,%rdx,4), %rdi (esc)
-  \tmovq\t%rcx, (%rsp) (esc)
+  \tmovq\t%rcx, 8(%rsp) (esc)
   \tcallq\tmalloc@PLT (esc)
   \tmovl\t$4294967295, (%rax) (esc)
-  \tmovq\t(%rsp), %rcx (esc)
+  \tmovq\t8(%rsp), %rcx (esc)
   \tleal\t-1(%rcx), %edx (esc)
-  \tmovq\t%rdx, 24(%rsp) (esc)
-  \txorl\t%edx, %edx (esc)
-  \tmovq\t%rdx, 8(%rsp) (esc)
   \tmovq\t%rax, %rdi (esc)
+  \tmovq\t%rdx, %rbx (esc)
   \txorl\t%eax, %eax (esc)
+  \txorl\t%ebp, %ebp (esc)
   \tjmp\t.LBB0_14 (esc)
   \t.p2align\t4 (esc)
   .LBB0_5:
@@ -57,11 +58,11 @@ value flow through all of these joins.
   \t.p2align\t4 (esc)
   .LBB0_7:
   \tmovl\t(%rdi,%r9), %r11d (esc)
-  \tmovq\t%rdx, %rbx (esc)
-  \tsubl\t%r11d, %ebx (esc)
+  \tmovq\t%rdx, %r14 (esc)
+  \tsubl\t%r11d, %r14d (esc)
   \tje\t.LBB0_5 (esc)
   \tsubl\t%edx, %r11d (esc)
-  \tcmovsl\t%ebx, %r11d (esc)
+  \tcmovsl\t%r14d, %r11d (esc)
   \tdecl\t%r10d (esc)
   \taddq\t$4, %r9 (esc)
   \tcmpl\t%r10d, %r11d (esc)
@@ -70,7 +71,7 @@ value flow through all of these joins.
   \tcmpq\t%r9, %r8 (esc)
   \tjne\t.LBB0_7 (esc)
   \tmovl\t%edx, (%rdi,%rax,4) (esc)
-  \tcmpl\t24(%rsp), %eax (esc)
+  \tcmpl\t%ebx, %eax (esc)
   \tje\t.LBB0_13 (esc)
   \tjmp\t.LBB0_12 (esc)
   .LBB0_11:
@@ -84,10 +85,8 @@ value flow through all of these joins.
   \tjmp\t.LBB0_16 (esc)
   \t.p2align\t4 (esc)
   .LBB0_13:
-  \tmovq\t8(%rsp), %rax (esc)
-  \tleal\t1(%rax), %ebx (esc)
-  \tmovq\t%rbx, 8(%rsp) (esc)
-  \tmovq\t24(%rsp), %rax (esc)
+  \tincl\t%ebp (esc)
+  \tmovq\t%rbx, %rax (esc)
   \tjmp\t.LBB0_16 (esc)
   \t.p2align\t4 (esc)
   .LBB0_14:
@@ -103,16 +102,19 @@ value flow through all of these joins.
   .LBB0_16:
   \ttestl\t%eax, %eax (esc)
   \tjns\t.LBB0_14 (esc)
+  \tmovq\t%rcx, %rbx (esc)
   \tcallq\tfree@PLT (esc)
   \tleaq\t.L.str.1(%rip), %rdi (esc)
-  \tmovq\t(%rsp), %rsi (esc)
-  \tmovq\t8(%rsp), %rdx (esc)
+  \tmovq\t%rbx, %rsi (esc)
+  \tmovq\t%rbp, %rdx (esc)
   \txorl\t%eax, %eax (esc)
   \tcallq\tprintf@PLT (esc)
-  \tmovq\t16(%rsp), %rbx (esc)
+  \tmovq\t(%rsp), %r14 (esc)
   .LBB0_18:
   \txorl\t%eax, %eax (esc)
-  \taddq\t$40, %rsp (esc)
+  \taddq\t$24, %rsp (esc)
+  \tpopq\t%rbx (esc)
+  \tpopq\t%rbp (esc)
   \tretq (esc)
   .Lfunc_end0:
 

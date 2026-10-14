@@ -2477,8 +2477,24 @@ def _entry_state(
         assert isinstance(argument_type, RegisterClassResult)
         banks = [bank for bank in ctx.pressure_banks if bank.domain(argument.type)]
         if loop_entry and not budgets.fits(banks, next_uses, argument):
-            _demote_argument(ctx, block, argument)
-            state.in_memory.add(argument)
+            # A dormant resident's register leaves the loop's pressure as it
+            # is: trade it where turning that value out costs less.
+            exchanged = _exchange_dormant_live_in(
+                ctx,
+                block,
+                state,
+                next_uses,
+                argument,
+                argument_type.register_class,
+                assigned_units,
+                allocated,
+            )
+            if exchanged is None:
+                _demote_argument(ctx, block, argument)
+                state.in_memory.add(argument)
+                continue
+            state.register[argument] = exchanged
+            assigned_units = state.assigned_units() | ctx.unallocatable_units
             continue
         register = _argument_register(
             ctx,
@@ -2961,6 +2977,160 @@ def _displaced_live_in(
             best = key
             victim = (value, register)
     return victim
+
+
+def _memory_writes(
+    ctx: RegAllocContext,
+    block: Block,
+    argument: Value,
+    value: Value,
+    weight: float,
+    allocated: list[Block],
+    depth: int = 4,
+) -> float:
+    """How often `value`, passed to `argument` on an edge of `weight`, has to
+    be stored into the argument's slot were the argument kept in memory.
+
+    Passing the argument itself stores nothing, nor does a value arriving in
+    the slot it shares. A join of the loop not allocated yet stores only on
+    those of its own edges that bring something new: a loop updating a value
+    on a rare path passes it through unchanged on the others.
+    """
+    if value is argument:
+        return 0.0
+    carried = ctx.carried.get(argument)
+    if carried is not None and value is carried.value:
+        return 0.0
+    owner = value.owner
+    if (
+        isinstance(owner, Block)
+        and owner is not block
+        and owner not in ctx.allocated_blocks
+        and depth > 0
+    ):
+        writes = 0.0
+        for edge in owner.ins:
+            writes += _memory_writes(
+                ctx,
+                block,
+                argument,
+                edge.operands[value.number].value,
+                _edge_weight(ctx, edge),
+                allocated,
+                depth - 1,
+            )
+        return min(weight, writes)
+    return weight
+
+
+def _argument_memory_cost(
+    ctx: RegAllocContext,
+    block: Block,
+    argument: Value,
+    next_uses: FlowCursor,
+    allocated: list[Block],
+) -> float:
+    """Stores into a loop header argument's slot and reloads at its next uses,
+    in the weighted units of _spill_restore_cost(), were it kept in memory."""
+    writes = 0.0
+    for edge in block.ins:
+        operand_value = edge.operands[argument.number].value
+        if is_arbitrary(operand_value):
+            continue
+        if edge.source in allocated:
+            exit_state = ctx.exit_states[edge.source]
+            if (
+                operand_value in exit_state.in_memory
+                and operand_value not in exit_state.register
+                and ctx.spill_leader.get(operand_value, operand_value)
+                is ctx.spill_leader.get(argument, argument)
+            ):
+                continue
+        writes += _memory_writes(
+            ctx, block, argument, operand_value, _edge_weight(ctx, edge), allocated
+        )
+    return 2.0 * (writes + next_uses.lookahead(argument).use_weight)
+
+
+def _dormant_eviction_cost(
+    ctx: RegAllocContext,
+    block: Block,
+    state: AllocState,
+    next_uses: FlowCursor,
+    value: Value,
+) -> float:
+    """What turning a dormant live-in out of its register at a loop entry
+    costs: its store, unless it has a stack copy, and its restores after the
+    loop, or recreation for a constant -- the measure of _spill_restore_cost().
+    For a callee-saved entry value that is one store at the entry and one
+    restore at the return: a push and a pop."""
+    ahead = next_uses.lookahead(value)
+    if _is_rematerializable(value):
+        return ahead.use_weight
+    store = (
+        0.0
+        if value in state.in_memory
+        else min(_weight(ctx, value_block(value)), _weight(ctx, block))
+    )
+    return 2.0 * (store + ahead.use_weight)
+
+
+def _exchange_dormant_live_in(
+    ctx: RegAllocContext,
+    block: Block,
+    state: AllocState,
+    next_uses: FlowCursor,
+    argument: Value,
+    register_class: RegisterClass,
+    assigned_units: RegisterUnits,
+    allocated: list[Block],
+) -> Register | None:
+    """Give a loop header argument the register of a dormant live-in where
+    that costs less than keeping the argument in memory.
+
+    The loop entry budget leaves no room for another value only needed after
+    the loop, but a live-in not read before the loop is left holds such a
+    register already: exchanging the two does not add to the loop's
+    pressure. The cheapest such live-in yields when the argument in memory
+    would cost more -- a store on every round that brings it a new value
+    against one store and one restore outside the loop for the caller's
+    callee-saved values. Returns the register taken, or None.
+    """
+    assert ctx.flow is not None
+    cost = _argument_memory_cost(ctx, block, argument, next_uses, allocated)
+    # Living through all of the loop, the argument would lose any register
+    # the loop overwrites.
+    avoid_units = ctx.loop_clobbers[ctx.flow.loops.node2loop[block]]
+    occupants = {register: value for value, register in state.register.items()}
+    best: tuple[float, int] | None = None
+    victim: tuple[Value, Register] | None = None
+    for register in register_class:
+        if _clobbered(avoid_units, register):
+            continue
+        value = occupants.get(register)
+        if (
+            value is None
+            or value.owner is block
+            or value_block(value) is block
+            or _next_use_distance(next_uses, value) < LOOP_EXIT_PENALTY
+        ):
+            continue
+        if not _available(assigned_units & ~register.register_units, register):
+            # An aliasing register still holds something else.
+            continue
+        key = (
+            _dormant_eviction_cost(ctx, block, state, next_uses, value),
+            ctx.value_order[value],
+        )
+        if key[0] < cost and (best is None or key < best):
+            best = key
+            victim = (value, register)
+    if victim is None:
+        return None
+    value, register = victim
+    del state.register[value]
+    _yield_register(ctx, state, value)
+    return register
 
 
 def _yield_register(ctx: RegAllocContext, state: AllocState, value: Value) -> None:

@@ -709,6 +709,26 @@ call that nothing in its hot path needed. Where pressure does arise,
 instruction-level eviction prefers dormant values and the deferred store
 goes where it is cheapest, on the rare path itself if that runs less often
 than the loop is entered (below, "Keeping unused loop values in memory").
+
+An argument the budget rejects can still exchange places with such a dormant
+resident (`_exchange_dormant_live_in()`): both are only needed after the
+loop, so the exchange leaves the loop's pressure as it is. It does so when
+the argument in memory would cost more than turning the resident out, both
+in the weighted store and restore units of eviction ranking. The argument
+costs a store on every incoming edge that brings it a new value, and a
+restore at its next use. Passing it to itself costs nothing, and neither
+does a value arriving in the slot it shares. Through a join of the loop
+that is not allocated yet, only the edges that bring something new count:
+a running maximum updated on a rare path passes through the others
+unchanged. The resident costs its store, unless it has a stack copy, and
+its restores after the loop, or just recreation for a constant. For the
+caller's values in callee-saved registers that is one store at the entry
+and one restore at the return, often a push and a pop. Ptrdist's ks
+showed the difference. Its `FindMaxGpAndSwap` kept `rbp`, `r12` and `r13`
+holding the caller's values through a loop of 35 million rounds, and
+stored the previous list element, which changes on every round,
+into a stack slot instead. The cheapest resident goes first. The exchange
+is pressure-neutral, so it uses up no budget.
 Values beyond either limit enter in memory, or are rematerialized at their uses.
 Without pressure banks, only the physical register limit applies. Bank-wide demand
 is an estimate: register subclasses and fixed constraints can still cause
