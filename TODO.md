@@ -407,9 +407,10 @@ either way, but 143M branch misses instead of 67M and 10.4G cycles instead of
 and we align nothing but functions.
 
 - Block layout aligns hot loop blocks entered by a jump to 16 bytes, with
-  LLVM's rule (`doc/block_layout.md`, "Loop alignment"). Averaged over code
-  positions this is neutral, and sieve loses 5%: decide whether to keep,
-  restrict or drop it (`doc/benchmark_log.md`, 2026-09-26).
+  LLVM's rule (`doc/block_layout.md`, "Loop alignment"), and the headers of
+  innermost loops that run eight times per fall-through. Averaged over code
+  positions the latter gains 4% on sieve and nothing elsewhere (2026-10-13);
+  the threshold is the one value measured.
 - Loop rotation (`doc/block_layout.md`, "Rotation") weighs a loop's entries
   and exits only as a tie-breaker against its iterations, because our static
   estimates make multi-exit loops look like they hardly iterate. LLVM-like

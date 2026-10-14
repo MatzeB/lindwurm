@@ -35,6 +35,58 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-13: loop rotation by branch cost, and inner-loop alignment
+
+`a2ad7f6`, `eade383`, `6301e0f` (rotation) and `840ad87` (alignment)
+against `42008c8` (doc/block_layout.md, "Rotation" and "Loop alignment").
+Rotation cuts every loop where the fewest branches are taken within it, so
+that a loop whose body skips a rare arm takes one branch per iteration
+instead of two; loops around a call of their own function keep the old
+cut. The alignment change pads the headers of innermost loops entered by a
+fall-through that they run at least eight times as often.
+
+`scripts/bench.py --core p --offsets 4 -r 3`, CPU 7 of the i5-1340P, LLVM
+21.1.8, in quiet windows the other agents kept free; every build passed its
+reference check. ks, nsieve-bits, sieve, yacr2, queens and huffbench were
+measured afresh (`--remeasure-perf`) in the last windows, the others reused
+the measurements of identical executables from the first. ks, nsieve-bits
+and yacr2 runs were flagged for up to 8% activity on the sibling thread;
+their medians agreed between windows. Cycles, ratio to `42008c8`:
+
+| Program | 42008c8 | rotation | + alignment | llc |
+|---|---:|---:|---:|---:|
+| Ptrdist/ks | 1.48G | 1.31G (0.89) | 1.31G (0.89) | 1.29G (0.87) |
+| BenchmarkGame/nsieve-bits | 1.21G | 1.14G (0.95) | 1.14G (0.94) | 1.13G (0.94) |
+| Shootout/sieve | 5.70G | 5.55G (0.97) | 5.33G (0.93) | 5.52G (0.97) |
+| Ptrdist/yacr2 | 1.33G | 1.27G (0.96) | 1.26G (0.95) | 1.24G (0.93) |
+| BitBench/drop3 | 421M | 400M (0.95) | 400M (0.95) | 396M (0.94) |
+| McGill/queens | 5.07G | 5.07G (1.00) | 5.07G (1.00) | 5.49G (1.08) |
+| Shootout/fib2 | 4.14G | 4.14G (1.00) | 4.14G (1.00) | 4.08G (0.98) |
+| Shootout/heapsort | 6.10G | 6.03G (0.99) | 6.03G (0.99) | 6.31G (1.03) |
+| CoyoteBench/huffbench | 25.7G | 26.0G (1.01) | 26.0G (1.01) | 27.1G (1.05) |
+| Misc/richards_benchmark | 1.53G | 1.53G (1.00) | 1.53G (1.00) | 1.54G (1.01) |
+| Shootout-C++/ackermann | 1.80G | 1.80G (1.00) | 1.80G (1.00) | 2.60G (1.45) |
+| Shootout/methcall | 8.72G | 8.72G (1.00) | 8.72G (1.00) | 9.44G (1.08) |
+| Shootout/lists | 10.0G | 9.92G (0.99) | 9.92G (0.99) | 9.87G (0.99) |
+
+- Rotation executes more instructions where an arm now jumps back to the
+  latch: ks +4% (4.33G to 4.51G), nsieve-bits +3%, lists +3%, heapsort
+  +2%. ks's branch misses fall from 6.87M to 4.27M (llc 5.47M).
+- Before `eade383` every loop was rotated: ackermann took 2.59G cycles
+  (2.07G to 3.26G across positions) and queens 5.49G with 11% more branch
+  misses, as with llc. Their loops call the function itself and run a few
+  times per call, so the jump into the rotated loop and its taken exit
+  cost more than the iterations save.
+- Before `6301e0f` huffbench took 26.7G (+4%): compaction had pulled the
+  encoding loop's latch away from the inner loop exit that falls into it.
+- The alignment rule changes the code of sieve, ks (seven more aligned
+  blocks), yacr2 and huffbench; only sieve moves, in three windows
+  5.34G, 5.36G and 5.33G against rotation's 5.55G.
+- IR SHA-256: ks `431c56e0...76471104`, nsieve-bits `3ec38b09...5926288c`,
+  sieve `6272aa25...9339b1fd2e`, yacr2 `c67450ca...ce682443c`, drop3
+  `66e9f29f...cac5cb`, queens `69bd3d84...04fb500c`, huffbench
+  `d8f14fb3...af412d75`.
+
 ## 2026-10-13: shared pool loads, exact doubling, and undefined VEX lanes
 
 The isolated series compares `0a24186` with the cumulative changes at
