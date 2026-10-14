@@ -340,7 +340,9 @@ on executed padding. A block is aligned when
   often as its loop's header;
 - its layout predecessor does not fall into it, or that fall-through edge
   carries at most a fifth of the block's visits and runs at most once per
-  function entry, according to the estimated edge frequencies.
+  function entry, according to the estimated edge frequencies; or it is the
+  header of an innermost loop that runs at least eight times for each
+  fall-through into it (`_PADDED_ITERATIONS`).
 
 The last condition keeps the padding off hot paths: in front of a block that
 is reached by jumps the `nop`s never run. That is why the rule looks at every
@@ -353,6 +355,16 @@ inner loop's back edges may dominate while its entry still runs on every
 outer iteration. The per-function-entry limit rejects padding on those
 frequent fall-through paths without adding jumps or changing block order.
 These are heuristic frequencies, not a guarantee about runtime counts.
+
+The per-entry limit came from ks, whose list walks ran their padding 346M
+times; it also left the inner loops of sieve, entered by falling through
+once per outer iteration, unaligned where llc aligns them. An innermost
+loop's header that runs eight times or more per fall-through gets its
+padding back: the nops then cost at most an eighth of an instruction per
+iteration. Rotation had meanwhile turned ks's walks into loops entered by
+jumps, and measured over code positions sieve gained and nothing else moved
+(`doc/benchmark_log.md`, 2026-10-13). The threshold is the single value
+measured, not a tuned one.
 
 The hope was predictability. Where the branches of a hot loop land matters
 to the branch predictor and to fetch, and small benchmarks move by a fifth

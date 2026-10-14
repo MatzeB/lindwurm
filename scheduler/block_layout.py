@@ -247,6 +247,11 @@ def _can_fall_through(block: Block, index: int) -> bool:
     )
 
 
+# The header of an innermost loop is aligned even when it is entered by
+# falling through more than once per function entry, if it runs at least
+# this many times for each fall-through, which executes the padding.
+_PADDED_ITERATIONS = 8
+
 # A block runs less than this share of the entry or of its loop's header is
 # cold, and so is a fall-through edge carrying less than this share of the
 # block's visits (LLVM's MachineBlockPlacement::alignBlocks()).
@@ -264,6 +269,8 @@ def _align_loop_blocks(
     Limit executed padding to at most one estimated visit per function entry.
     A nested loop's back edges can dominate its visits even when its entry
     fall-through is hot; comparing only with the target hides that cost.
+    The header of an innermost loop running `_PADDED_ITERATIONS` times per
+    fall-through or more is aligned all the same.
     """
     for block in placed:
         if block_alignment(block) != 1:
@@ -290,7 +297,12 @@ def _align_loop_blocks(
             for index, edge in enumerate(previous.outs)
             if edge.dest is block and _can_fall_through(previous, index)
         )
-        if fallthrough <= min(frequency * _COLD, entry_frequency):
+        innermost = not any(isinstance(member, Loop) for member in loop.members)
+        if fallthrough <= min(frequency * _COLD, entry_frequency) or (
+            innermost
+            and header is block
+            and fallthrough * _PADDED_ITERATIONS <= frequency
+        ):
             set_block_alignment(block, alignment)
 
 

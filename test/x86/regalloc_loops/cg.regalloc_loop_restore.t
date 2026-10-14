@@ -28,6 +28,7 @@
   .LBB0_3:
   \tmovq\t%rax, %rdx (esc)
   \tmovaps\t%xmm0, %xmm1 (esc)
+  \t.p2align\t4 (esc)
   .LBB0_4:
   \taddsd\t(%rdx), %xmm1 (esc)
   \taddq\t$8, %rdx (esc)
@@ -89,6 +90,7 @@
   .LBB0_3:
   \tmovq\t%r15, %rax (esc)
   \tmovaps\t%xmm0, %xmm1 (esc)
+  \t.p2align\t4 (esc)
   .LBB0_4:
   \taddsd\t(%rax), %xmm1 (esc)
   \taddq\t$8, %rax (esc)

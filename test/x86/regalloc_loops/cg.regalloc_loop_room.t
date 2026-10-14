@@ -53,6 +53,7 @@ outer loop's header to its back edge:
   \tleaq\t1(%r10), %r10 (esc)
   \tcmoveq\t%r10, %rbx (esc)
   \tdecq\t%rax (esc)
+  \t.p2align\t4 (esc)
   .LBB0_6:
   \tmovq\t8(%rcx,%rax,8), %r10 (esc)
   \tincq\t%rax (esc)

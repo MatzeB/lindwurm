@@ -73,6 +73,7 @@ The reload of %k from 8(%rsp) follows the outer loop's exit branch
   \txorl\t%r12d, %r12d (esc)
   \txorl\t%r13d, %r13d (esc)
   \txorl\t%ebp, %ebp (esc)
+  \t.p2align\t4 (esc)
   .LBB0_5:
   \taddq\t-88(%rax), %rcx (esc)
   \taddq\t-80(%rax), %rdx (esc)

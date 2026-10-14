@@ -304,6 +304,35 @@ def test_nested_loop_with_frequent_fallthrough_is_not_aligned() -> None:
             "entry": ("outer",),
             "outer": ("done", "preheader"),
             "preheader": ("inner",),
+            "inner": ("latch", "more"),
+            "more": ("latch", "inner"),
+            "latch": ("outer",),
+            "done": (),
+        }
+    )
+    layout_blocks(function, loop_alignment=16)
+    assert [get_value_name(block) for block in function.blocks[:-1]] == [
+        "entry",
+        "latch",
+        "outer",
+        "preheader",
+        "inner",
+        "more",
+        "done",
+    ]
+    # The inner loop runs about six times per fall-through into it, ten
+    # times per function entry. That passes the relative coldness test but
+    # would execute padding repeatedly in the outer loop. The outer loop's
+    # latch is a jump target.
+    assert _aligned(function) == {"latch": 16}
+
+
+def test_innermost_loop_running_often_per_fallthrough_is_aligned() -> None:
+    function = _function(
+        {
+            "entry": ("outer",),
+            "outer": ("done", "preheader"),
+            "preheader": ("inner",),
             "inner": ("latch", "inner"),
             "latch": ("outer",),
             "done": (),
@@ -318,10 +347,9 @@ def test_nested_loop_with_frequent_fallthrough_is_not_aligned() -> None:
         "outer",
         "done",
     ]
-    # The inner loop gets 110 visits per function entry, of which only ten
-    # fall through. That passes the relative coldness test but would execute
-    # padding repeatedly in the outer loop. Its preheader is a jump target.
-    assert _aligned(function) == {"preheader": 16}
+    # 110 visits per function entry, ten of them falling through: eleven
+    # iterations per execution of the padding.
+    assert _aligned(function) == {"preheader": 16, "inner": 16}
 
 
 def test_nested_loop_entered_only_by_jump_is_still_aligned() -> None:

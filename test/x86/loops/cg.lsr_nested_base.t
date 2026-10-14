@@ -33,6 +33,7 @@ in three enclosing loops.
   \tmovq\t8(%rdi,%rsi,8), %r10 (esc)
   \taddq\t%r8, %r10 (esc)
   \txorl\t%r11d, %r11d (esc)
+  \t.p2align\t4 (esc)
   .LBB0_4:
   \tmovsd\t(%r9,%r11,8), %xmm0 (esc)
   \taddsd\t(%r10,%r11,8), %xmm0 (esc)
