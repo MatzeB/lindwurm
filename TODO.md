@@ -426,9 +426,12 @@ and we align nothing but functions.
   positions the latter gains 4% on sieve and nothing elsewhere (2026-10-13);
   the threshold is the one value measured.
 - Loop rotation (`doc/block_layout.md`, "Rotation") weighs a loop's entries
-  and exits only as a tie-breaker against its iterations, because our static
-  estimates make multi-exit loops look like they hardly iterate. LLVM-like
-  exit probabilities for layout would let it weigh them by frequency.
+  and exits only as a tie-breaker against its iterations, because static
+  estimates make multi-exit loops look like they hardly iterate. The
+  estimates are LLVM's now (doc/branch_probability.md), but a loop with
+  twelve exiting branches still comes out at under three iterations; try
+  weighing entries by frequency once timings of the probability change
+  are in.
 - `scripts/bench.py --offsets 4 -r 3` averages over the four 16-byte
   positions of a function in a cache line; single-position timings of these
   benchmarks are not to be trusted.
@@ -436,6 +439,29 @@ and we align nothing but functions.
   pinned to a performance core (`taskset`), rather than by wall time: other
   work on the machine and the efficiency cores skew the latter. Judge a code
   change by instructions first and by more than one benchmark's cycles.
+
+## Branch probabilities: what is left
+
+doc/branch_probability.md has the design; its "Risks for a timing run" the
+places to measure first.
+
+- Joins of live-through values take the register-or-memory state of the
+  hottest incoming edge. Where several edges together outweigh it, as two
+  early exits against one loop path (`@best_pair` in
+  `regalloc_loop_dormant_exchange.mi`), each of them pays the stores of a
+  memory state the return then reloads. Compare summed edge weights, but
+  mind the rotations the per-value vote created (doc/benchmark_log.md,
+  "Join admission").
+- nsieve's sieve loop: the zero heuristic makes the prime path likely, and
+  the count then changes register between the join and the header, two
+  copies a round. A join argument should prefer the register its loop
+  header gives the same variable.
+- Passes that replace a terminator (late combine, tail duplication after
+  the epilogue) drop the probabilities to the local estimate; carry them
+  where the edges stay the same.
+- `scripts/branch_probability_compare.py` checks the IR analysis against
+  opt; nothing checks MIR's probabilities against llc's machine block
+  probabilities (`llc -print-after=finalize-isel` prints them).
 
 ## Tail duplication
 

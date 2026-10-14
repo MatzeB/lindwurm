@@ -131,6 +131,13 @@ the same model and branch assumptions, rather than predicting run time.
 
 ## Branch probabilities
 
+MIR passes take their probabilities from `mir_branch_probabilities()`
+(`mir/branch_probability.py`): LLVM's static estimate, which the terminators
+carry from the transfer of the LLVM IR, or its local part for branches
+without one (doc/branch_probability.md). `compute_branch_probabilities()`
+below is the generic structural model that the analysis tests use for
+graphs of their own.
+
 `compute_branch_probabilities(loop_info, successors)` takes the existing loop
 tree from its caller and snapshots the reachable graph. Each ordinary edge
 gets weight 1; an edge leaving the source's innermost loop gets weight 0.1.
@@ -174,8 +181,10 @@ For single-entry loops, the analysis works through the loop tree inside out:
 The root's collapsed graph is acyclic. Propagate entry flow through it, then
 expand each loop summary outside in. A child's local counts are multiplied by
 the number of entries into that child, so nested loops naturally multiply
-frequencies. A Euclid-shaped loop has estimated condition frequency 11, body
-frequency 10, and return frequency 1.
+frequencies. Under the generic model a Euclid-shaped loop has estimated
+condition frequency 11, body frequency 10, and return frequency 1; under
+LLVM's estimate, which MIR uses, a loop with one exiting branch runs 32
+times per entry.
 
 The existing loop tree represents cyclic SCCs, including irreducible regions.
 Its selected header need not dominate its members. The analysis checks actual

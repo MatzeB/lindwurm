@@ -8,7 +8,7 @@ placement, code placement — reads expected block visits from
 This document describes where the probabilities come from, what LLVM does,
 and what we take over.
 
-## What the backend did before
+## What the backend did before (until dd8f7c2)
 
 There was a single source, `compute_branch_probabilities()` in
 `analysis/block_frequency.py`, called afresh on the current MIR CFG by every
@@ -147,42 +147,124 @@ rotation uses `findBestLoopTop()`/`findBestLoopExit()` from edge
 frequencies, and only with profile data `rotateLoopWithProfile()`, which
 prices every rotation. (There is no `CompleteLoopWeight` in LLVM.)
 
-## Design (plan)
+## Design
 
 - **Where the probabilities are computed.** LLVM's heuristics need what
   only the LLVM IR still has: pointer types, `fcmp` predicates, the callee
   attributes of a call, the library function behind a call, `!prof`. x86
   MIR has none of it. So, as in LLVM, the analysis runs on the LLVM
   function, at the transfer to MIR (`llvm2mir`), and the result goes with
-  the blocks. The algorithm is target independent and generic over the
+  the branches. The algorithm is target independent and generic over the
   graph (`analysis/branch_probability.py`, like `block_frequency.py`); the
-  facts about blocks and conditions come from an adapter for LLVM IR.
-- **Where they live.** On the MIR block, as
-  `MIBlockProperties.successor_probabilities`: one numerator out of 2^31
-  per outgoing edge slot, as LLVM's MIR prints them. Slots are what every
-  CFG edit preserves: critical edge splitting keeps the slot of the split
-  edge, block layout retargets edges in place. Passes that split a block
-  and move its outgoing edges to the tail (select lowering, masked memory,
-  cmov conversion, branch condition splitting) move the probabilities with
-  them; passes that make new branches assign them as LLVM's isel does
-  (switch trees from case probabilities, condition splitting with the
-  formulas above). x86 instruction selection copies them with the block.
-  The MIR verifier checks that a block's probabilities match its successor
-  count, and MIR text carries them, so captures and single-pass tests keep
-  them.
+  facts about blocks and conditions come from an adapter for LLVM IR
+  (`llvm_analysis/branch_probability.py`). No x86 policy is involved.
+- **Where they live.** On the terminator, as a property of the operation:
+  `MIOperationProperties.successor_probabilities` (and the same field on
+  `LLVMSource`, the properties of operations straight from `llvm2mir`),
+  one numerator out of 2^31 per outgoing edge slot. MIR text prints them
+  last in the operation's brackets,
+  `x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)]`
+  (doc/mir_syntax.md). `successor_probabilities(block)` in
+  `mir/mifunction.py` reads them, and only if there is one per edge. Edge
+  slots are what CFG edits preserve: critical edge splitting keeps the slot
+  of the split edge, block layout retargets edges in place, and a pass that
+  splits a block (select lowering, masked memory, cmov conversion, branch
+  condition splitting) moves the terminator with its edges, probabilities
+  included. The MIR verifier checks that a terminator's probabilities
+  match its edge count and sum to 1 within rounding.
+- **New branches** get probabilities as LLVM's isel gives them:
+  - x86 selection copies them onto `JCC_1`, the jump table's `JMP64r` and
+    the invoking call, whose edges keep the generic order;
+  - switch lowering (`isel/lower_switch.py`) passes the case probabilities
+    to the planner as case weights, and gives every comparison, range check
+    and bit test of the tree the probability mass of the selector values on
+    each side, the default's spread evenly over the values that are no
+    case, and a jump table the mass of each destination;
+  - splitting `and`/`or` conditions (`isel/branch_conditions.py`) uses
+    `FindMergedConditions()`' formulas, generalized to n parts by sharing
+    the early edge evenly: for `and` the branch on part k of n goes on with
+    pT + pF (n - k - 1) / n and leaves with pF / n, normalized; `or`
+    swaps the roles;
+  - a lowered select gets its `!prof` weights or, as CodeGenPrepare's
+    branch is then seen by BranchProbabilityInfo, the comparison
+    heuristics of its condition.
+  Cmov conversion and the masked-memory expansion add branches without
+  probabilities, as LLVM's do.
 - **Blocks without probabilities** — branches made after the transfer that
-  do not set any, hand-written MIR — get the structural part of LLVM's
-  estimate locally: an edge into a block ending in `unreachable`/trap or
-  into a landing pad is weighted as LLVM weighs those, an edge leaving the
-  loop has its weight divided by 31. That replaces the 0.1 exit weight.
-- **Consumers** call one function, `mir_branch_probabilities()`, instead of
-  `compute_branch_probabilities()` with or without the landing pad weight.
-  `isel/branch_conditions.py` asks whether an edge is hot (above 80%) as
-  LLVM's `shouldKeepJumpConditionsTogether()` does, and switch lowering gets
-  its case weights from the switch's probabilities.
+  do not set any, imported assembly, hand-written MIR — get the local part
+  of LLVM's estimate (`mir/branch_probability.py`): every successor the
+  default weight 0xfffff, a dead end (a block without successors other than
+  the exit) the `noreturn` weight 1, a landing pad the unwind weight 1, and
+  an edge leaving the loop its weight divided by 31. That replaces the old
+  0.1 exit weight and the separate landing pad weight.
+- **Consumers** call `mir_branch_probabilities(loops)` instead of
+  `compute_branch_probabilities()`. Probabilities are floored at 2^-31
+  there: an exact zero (an edge into `unreachable`) would make a loop
+  whose other exits it is look infinite. `isel/branch_conditions.py` asks
+  whether an edge is hot, above 80%, as LLVM's
+  `shouldKeepJumpConditionsTogether()` does, and keeps its old structural
+  test only for blocks without probabilities.
 
-`doc/benchmark_log.md` gets the static effects; the timing is still to be
-done.
+## What changed for the consumers
+
+Frequencies, and with them every decision weighed by them, now follow
+LLVM's static model. The direct effects, from the test expectations that
+moved (each reviewed):
+
+- loops: a single-exit loop is estimated at 32 iterations instead of 11,
+  one with two exiting branches at 16 instead of 6;
+- `x == 0`, `p == null`, `x < 0` are predicted false and `x > 0`,
+  `x >= 0` true at 62.5%, so layout lets the likely side fall through and
+  the allocator puts its spill code on the other (shrink_wrap_cursor,
+  regalloc_loop_constants, binarytrees);
+- blocks that end in `unreachable` or call `cold` or `noreturn`
+  functions, and their dominators that they post-dominate, are cold;
+- `!prof` and `__builtin_expect` count (regalloc_loop_cold_pressure now
+  states its rare path that way).
+
+Loop rotation (`doc/block_layout.md`, "Rotation") still lets a loop's
+iterations decide and uses entries and exits only to break ties. With exits
+at 1/32 per exiting branch a loop with twelve exits is still estimated at
+under three iterations, so weighing entries against iterations would still
+mislead on such loops; that needs measuring first.
+
+## Not implemented
+
+- LLVM's machine passes update the probabilities when they duplicate tails
+  or rewrite branches; ours keep them where the terminator survives and
+  otherwise fall back to the local estimate.
+- `BlockFrequencyInfoImpl`'s treatment of irreducible loops (header weights
+  from `IrrLoopHeaderWeight`) and its infinite-loop scale of 4096: our
+  frequencies solve the system (analysis/README.md) and cap at 10^6.
+- Profile data beyond `!prof` branch weights: no `function_entry_count`,
+  no value profiles.
+- `MachineBlockPlacement`'s probability thresholds other than the hot edge:
+  our layout has its own rules (doc/block_layout.md).
+
+## Risks for a timing run
+
+Static model only; nothing here was timed. What to watch:
+
+- **nsieve (sieve loops).** `flags[i] == 0` is predicted false, so the
+  prime path counts as likely. The allocator gives the join after it the
+  prime path's register while the header keeps the count in another, and
+  each round now pays two register copies, one on the back edge and one
+  hoisted in front of the branch. In a real sieve composites are the
+  common case; this is the clearest likely slowdown. The weakness is the
+  allocator's join rule (TODO.md).
+- **binarytrees.** `depth > 0` and `left != null` are predicted likely, but
+  half the calls are leaves: `bottom_up_tree` pushes rbx on every call,
+  `delete_tree` takes a branch on its recursive path.
+- **Loop alignment.** Innermost loops entered by fall-through are aligned
+  when they run eight times per entry; with 1/32 exits more of them pass,
+  among them multi-exit loops such as q2's column check, which pay their
+  padding on every entry.
+- **Joins of live-through values** take the state of the hottest edge. Where
+  early exits together weigh as much as the loop path (the best_pair test),
+  each early exit now stores the callee-saved values before the shared
+  return reloads them.
+- **ks FindMaxGpAndSwap** should gain: fewer copies in its middle loop
+  (doc/benchmark_log.md, 2026-10-14).
 
 ## The port
 

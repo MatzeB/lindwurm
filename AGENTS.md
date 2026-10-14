@@ -26,7 +26,7 @@ the task complete.
 | `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage |
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
-| `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction |
+| `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |
 | `mir/` | Machine IR built on `ir/`: `MIFunction`, `MIOperation`, stack and state modeling, `verify.py`, `print.py` |
 | `isel/`, `scheduler/`, `regalloc/` | LLVM-to-MIR transfer and later target-independent instruction selection, scheduling, register allocation |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
@@ -58,6 +58,7 @@ shaped the way they are, and what is left:
 | `doc/induction.md` | The fixed loop counter rewrites that strength reduction replaced for x86: rotating updates, counting down to the exit |
 | `doc/strength_reduction.md` | LLVM's loop strength reduction and our port of it: analysis, uses, formulas, the x86 policy, checking decisions against LLVM, what is left |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
+| `doc/branch_probability.md` | Static branch probabilities: LLVM's BranchProbabilityInfo ported, carried on MIR terminators, consumers, what is left, timing risks |
 | `doc/demand_placement.md` | Shared demand placement: convex hulls, SCCs, budgets, and frequency costs |
 | `doc/x86_placement.md` | x86 property copying for demand placement |
 | `doc/ssa_construction.md` | Lazy SSA construction: variable maps, sealing predecessors, edge inputs, and trivial argument removal |

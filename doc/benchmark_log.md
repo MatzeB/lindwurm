@@ -35,6 +35,33 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-14: LLVM's static branch probabilities
+
+`dd8f7c2` against `26dd15d`, static only: neither run nor timed. Assembly
+from `cg_test.py`, counting instructions, `(%rsp)` accesses other than
+pushes and pops, jumps, conditional jumps, pushes and loop alignments.
+
+| input | instructions | stack | jmp | jcc | push | aligned |
+|---|---|---|---|---|---|---|
+| ks_KS-2 | 1015 → 1011 | 52 → 51 | 59 → 58 | 107 | 11 → 9 | 49 → 48 |
+| fannkuch | 165 → 168 | 19 → 20 | 6 → 7 | 16 | 6 | 9 → 10 |
+| nsieve | 59 → 61 | 9 | 2 → 3 | 8 | 0 | 2 |
+| heapsort | 164 → 163 | 6 | 9 | 18 | 3 | 12 |
+| queens | 82 | 4 | 6 | 9 | 2 | 4 → 5 |
+| binarytrees | 100 → 97 | 11 → 8 | 3 → 4 | 7 | 7 → 8 | 2 |
+
+Per round, on the path the model predicts:
+
+- ks FindMaxGpAndSwap, middle loop: 11 → 9 instructions, 4 → 2 register
+  copies, one taken branch either way.
+- nsieve's sieve loop: two more register copies per round (the count
+  changes register at the join after the prime path, which the zero
+  heuristic predicts as likely).
+- binarytrees: `bottom_up_tree` pushes and pops rbx on every call, leaves
+  included; `delete_tree`'s recursive path takes its entry branch.
+
+doc/branch_probability.md, "Risks for a timing run", has what to measure.
+
 ## 2026-10-13: macro-fusion after loop rotation and alignment
 
 `28c2556` against main `5832d30`, after rebasing the fusion scheduler onto

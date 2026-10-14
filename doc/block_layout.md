@@ -228,11 +228,12 @@ taken, the jump behind it included. Costs within a relative tolerance are
 equal.
 
 Putting branches within the loop first is a judgement about the estimates.
-`analysis/block_frequency.py` gives a loop exit a tenth of the weight of
-another edge, so a loop with one exit is estimated to run 11 times per
-entry, and one with twelve exits fewer than 1.5 times: it would rather
-keep the entry's fall-through than one in the loop. LLVM's static exit
-probability is 1 in 32. Rather than weigh a loop's entries against its
+LLVM's static estimate (doc/branch_probability.md) gives each exiting branch
+a probability of 1 in 32 to leave, so a loop with one exit is estimated to
+run 32 times per entry, but one with twelve exits fewer than three times:
+it would rather keep the entry's fall-through than one in the loop. (Before
+the estimate was LLVM's, an exit had a tenth of another edge's weight: 11
+iterations, and fewer than 1.5.) Rather than weigh a loop's entries against its
 iterations with such numbers, rotation lets the iterations decide and uses
 entries and exits only to break ties, like the linking runs, which let a
 latch precede its header before the preheader may claim that slot. A loop
