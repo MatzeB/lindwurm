@@ -174,13 +174,13 @@ predecessor, which passes its own values to the exit.
   x = import x86
   func @varint {
     ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-      %10:x.eflags = x.TEST8rr %13:x.gr64<sub_8bit>, %13:x.gr64<sub_8bit>
-      %11:state = g.any_state
+      %10:state = g.any_state
+      %11:x.eflags = x.TEST8rr %13:x.gr64<sub_8bit>, %13:x.gr64<sub_8bit>
       %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
       %14:x.gr64<sub_32bit> = x.MOV32ri [1]
       %15:x.gr64<sub_32bit> = x.MOV32ri [2]
       %16:x.gr64<sub_32bit> = x.MOV32ri [3]
-      x.JCC_1 [$x.not_sign] %10:x.eflags
+      x.JCC_1 [$x.not_sign] %11:x.eflags
       > ^one %12
       > ^more %12
     ^one(%17:state):

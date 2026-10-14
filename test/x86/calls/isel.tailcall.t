@@ -56,7 +56,7 @@ selection. The latter conventions are not yet fully lowered by this backend.
   func @tail_count {
       x.RET64
       > ^exit %13, %2, %3, %4, %5, %6, %7, %8, %9
-      %17:state, %18:x.rax = x.TAILJMPd64 [@tail_count@RIPREL] %14:state, %15:x.rdi, %16:x.rsi, %12:state
+      %17:state, %18:x.rax = x.TAILJMPd64 [@tail_count@RIPREL] %14:state, %15:x.rdi, %16:x.rsi, %11:state
       > ^exit %17, %18, %3, %4, %5, %6, %7, %8, %9
 
 The argument permutation uses stack slots; frame teardown must precede the

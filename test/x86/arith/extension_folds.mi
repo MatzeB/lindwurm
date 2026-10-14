@@ -126,21 +126,21 @@ func @tag {
 // func @tag {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.eflags = x.CMP32ri [1] %12:x.gr64<sub_32bit>
-//     %11:state = g.frame_setup %0:state
+//     %10:state = g.frame_setup %0:state
+//     %11:x.eflags = x.CMP32ri [1] %12:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit> = x.LEA64_32r [-3(#0)] %14:x.gr64
 //     %13:state, %14:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
-//     x.JCC_1 [$x.below_equal] %10:x.eflags
+//     x.JCC_1 [$x.below_equal] %11:x.eflags
 //     > ^switch5 %13
 //     > ^switch6 %13
 //   ^x(%15:state):
-//     %16:state = x.TAILJMPd64 [@a@PLT] %15:state, %11:state
+//     %16:state = x.TAILJMPd64 [@a@PLT] %15:state, %10:state
 //     > ^exit %16, %2, %3, %4, %5, %6, %7, %8
 //   ^y(%17:state):
-//     %18:state = x.TAILJMPd64 [@b@PLT] %17:state, %11:state
+//     %18:state = x.TAILJMPd64 [@b@PLT] %17:state, %10:state
 //     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
 //   ^d(%19:state):
-//     %20:state = x.TAILJMPd64 [@c@PLT] %19:state, %11:state
+//     %20:state = x.TAILJMPd64 [@c@PLT] %19:state, %10:state
 //     > ^exit %20, %2, %3, %4, %5, %6, %7, %8
 //   ^switch5(%21:state):
 //     x.JMP_1
@@ -213,21 +213,21 @@ func @around_zero {
 // func @around_zero {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.any_state
-//     %10:x.eflags = x.CMP32ri [1] %12:x.gr64<sub_32bit>
-//     %11:state = g.frame_setup %0:state
+//     %10:state = g.frame_setup %0:state
+//     %11:x.eflags = x.CMP32ri [1] %12:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %14:x.gr64
 //     %13:state, %14:x.gr64<sub_32bit> = x.MOVSX32rm8 [(#1)] %0:state, %1:x.gr64
-//     x.JCC_1 [$x.below_equal] %10:x.eflags
+//     x.JCC_1 [$x.below_equal] %11:x.eflags
 //     > ^switch5 %13
 //     > ^switch6 %13
 //   ^x(%15:state):
-//     %16:state = x.TAILJMPd64 [@a@PLT] %15:state, %11:state
+//     %16:state = x.TAILJMPd64 [@a@PLT] %15:state, %10:state
 //     > ^exit %16, %2, %3, %4, %5, %6, %7, %8
 //   ^y(%17:state):
-//     %18:state = x.TAILJMPd64 [@b@PLT] %17:state, %11:state
+//     %18:state = x.TAILJMPd64 [@b@PLT] %17:state, %10:state
 //     > ^exit %18, %2, %3, %4, %5, %6, %7, %8
 //   ^d(%19:state):
-//     %20:state = x.TAILJMPd64 [@c@PLT] %19:state, %11:state
+//     %20:state = x.TAILJMPd64 [@c@PLT] %19:state, %10:state
 //     > ^exit %20, %2, %3, %4, %5, %6, %7, %8
 //   ^switch5(%21:state):
 //     x.JMP_1

@@ -92,12 +92,12 @@ func @remainders {
 // ```output
 // func @remainders {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.eflags = x.TEST32rr %2:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
-//     %11:state = g.any_state
+//     %10:state = g.any_state
+//     %11:x.eflags = x.TEST32rr %2:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit> = x.MOV32ri [2155905153]
 //     %13:state = g.arbitrary [state]
 //     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     x.JCC_1 [$x.above] %10:x.eflags
+//     x.JCC_1 [$x.above] %11:x.eflags
 //     > ^loop.preheader %0
 //     > ^done %0
 //   ^done(%15:state):

@@ -33,16 +33,16 @@ func @decrement_is_zero {
 // ```output
 // func @decrement_is_zero {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %10:state, %11:x.eflags = x.ADD64mi32 [(#1), -1] %0:state, %1:x.gr64
-//     %12:state = g.any_state
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %11:state, %12:x.eflags = x.ADD64mi32 [(#1), -1] %0:state, %1:x.gr64
 //     %13:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     x.JCC_1 [$x.equal] %11:x.eflags
-//     > ^zero %10
-//     > ^other %10
+//     x.JCC_1 [$x.equal] %12:x.eflags
+//     > ^zero %11
+//     > ^other %11
 //   ^zero(%14:state):
 //     x.RET64
-//     > ^exit %14, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %14, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^other(%15:state):
 //     x.RET64
 //     > ^exit %15, %13, %2, %3, %4, %5, %6, %7, %8
@@ -166,18 +166,18 @@ func @decrement_then_call {
 // ```output
 // func @decrement_then_call {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     %10:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %11:state, %12:x.eflags = x.ADD64mi32 [(#1), -1] %0:state, %1:x.gr64
-//     %13:state = g.any_state
+//     %9:state = g.any_state
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %12:state, %13:x.eflags = x.ADD64mi32 [(#1), -1] %0:state, %1:x.gr64
 //     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %15:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %9:state
-//     x.JCC_1 [$x.equal] %12:x.eflags
+//     %15:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %10:state
+//     x.JCC_1 [$x.equal] %13:x.eflags
 //     > ^zero %15
 //     > ^other %15
 //   ^zero(%16:state):
 //     x.RET64
-//     > ^exit %16, %10, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %16, %11, %2, %3, %4, %5, %6, %7, %8
 //   ^other(%17:state):
 //     x.RET64
 //     > ^exit %17, %14, %2, %3, %4, %5, %6, %7, %8
@@ -209,17 +209,17 @@ func @compared_later {
 // ```output
 // func @compared_later {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64, %11:x.eflags = x.ADD64ri32 [-1] %16:x.gr64
-//     %12:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
-//     %13:state = g.any_state
+//     %10:state = g.any_state
+//     %11:x.gr64, %12:x.eflags = x.ADD64ri32 [-1] %16:x.gr64
+//     %13:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
 //     %14:x.gr64<sub_32bit> = x.MOV32ri [2]
 //     %15:state, %16:x.gr64 = x.MOV64rm [(#1)] %0:state, %1:x.gr64
-//     %17:state = x.MOV64mr [(#2)] %15:state, %10:x.gr64, %1:x.gr64
-//     x.JCC_1 [$x.not_equal] %12:x.eflags
+//     %17:state = x.MOV64mr [(#2)] %15:state, %11:x.gr64, %1:x.gr64
+//     x.JCC_1 [$x.not_equal] %13:x.eflags
 //     > ^test %17
 //     > ^other %17
 //   ^test(%18:state):
-//     %19:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %11:x.eflags
+//     %19:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %12:x.eflags
 //     %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %19:x.gr64<sub_8bit>
 //     x.RET64
 //     > ^exit %18, %20, %3, %4, %5, %6, %7, %8, %9

@@ -403,15 +403,15 @@ func @_zext_loop {
 //     > ^loop %0, %11, %12
 //   ^exit.0(%13:state):
 //     x.RET64
-//     > ^exit %13, %18, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %13, %17, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%14:state, %15:x.gr64, %16:x.gr64):
-//     %17:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
-//     %18:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %19:x.gr64
+//     %17:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %19:x.gr64
+//     %18:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
 //     %19:x.gr64<sub_32bit> = x.MOV32rr %15:x.gr64<sub_32bit>
 //     %20:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %15:x.gr64
-//     x.JCC_1 [$x.equal] %17:x.eflags
+//     x.JCC_1 [$x.equal] %18:x.eflags
 //     > ^exit.0 %14
-//     > ^loop %14, %20, %18
+//     > ^loop %14, %20, %17
 //   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```

@@ -404,13 +404,13 @@ func @_flags_dec {
 // ```output
 // func @_flags_dec {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
-//     %10:state = g.any_state
+//     %9:state = g.any_state
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
 //     x.JMP_1
 //     > ^loop %0, %1
 //   ^exit.0(%11:state):
 //     x.RET64
-//     > ^exit %11, %9, %2, %3, %4, %5, %6, %7, %8
+//     > ^exit %11, %10, %2, %3, %4, %5, %6, %7, %8
 //   ^loop(%12:state, %13:x.gr64):
 //     %14:x.gr64<sub_32bit>, %15:x.eflags = x.ADD32ri [4294967295] %13:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %15:x.eflags

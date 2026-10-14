@@ -631,16 +631,16 @@ func @shared_flags {
 // ```output
 // func @shared_flags {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %2:x.gr64
-//     %11:x.eflags = x.CMP64ri32 [7] %1:x.gr64
-//     %12:state = g.any_state
+//     %10:state = g.any_state
+//     %11:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %2:x.gr64
+//     %12:x.eflags = x.CMP64ri32 [7] %1:x.gr64
 //     %13:x.gr64, %14:x.eflags = x.SUB64ri32 [7] %1:x.gr64
-//     x.JCC_1 [$x.equal] %11:x.eflags
+//     x.JCC_1 [$x.equal] %12:x.eflags
 //     > ^yes %0
 //     > ^no %0
 //   ^yes(%15:state):
 //     x.RET64
-//     > ^exit %15, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %15, %11, %3, %4, %5, %6, %7, %8, %9
 //   ^no(%16:state):
 //     x.RET64
 //     > ^exit %16, %2, %3, %4, %5, %6, %7, %8, %9

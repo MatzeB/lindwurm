@@ -58,16 +58,16 @@ func @_poison_phi {
 // ```output
 // func @_poison_phi {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %9:state = g.any_state
 //     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
-//     %11:state = g.any_state
+//     %11:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit> = x.MOV32ri [7]
 //     %13:x.gr64 = g.arbitrary [x.gr64]
-//     x.JCC_1 [$x.greater] %10:x.eflags
+//     x.JCC_1 [$x.greater] %11:x.eflags
 //     > ^then %0
 //     > ^join %0, %13
 //   ^join(%14:state, %15:x.gr64):
-//     %16:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %9:x.eflags, %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %16:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %10:x.eflags, %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     x.RET64
 //     > ^exit %14, %16, %2, %3, %4, %5, %6, %7, %8
 //   ^then(%17:state):

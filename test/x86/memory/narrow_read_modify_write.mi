@@ -135,18 +135,18 @@ func @decrement_word_call {
 // ```output
 // func @decrement_word_call {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.frame_setup %0:state
-//     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %12:state, %13:x.eflags = x.ADD16mi [(#1), 65535] %0:state, %1:x.gr64
-//     %14:state = g.any_state
+//     %10:state = g.any_state
+//     %11:state = g.frame_setup %0:state
+//     %12:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %13:state, %14:x.eflags = x.ADD16mi [(#1), 65535] %0:state, %1:x.gr64
 //     %15:x.gr64<sub_32bit> = x.MOV32ri [0]
-//     %16:state = x.CALL64pcrel32 [@change16@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %1:x.rdi, %10:state
-//     x.JCC_1 [$x.equal] %13:x.eflags
+//     %16:state = x.CALL64pcrel32 [@change16@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %1:x.rdi, %11:state
+//     x.JCC_1 [$x.equal] %14:x.eflags
 //     > ^yes %16
 //     > ^no %16
 //   ^yes(%17:state):
 //     x.RET64
-//     > ^exit %17, %11, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %17, %12, %3, %4, %5, %6, %7, %8, %9
 //   ^no(%18:state):
 //     x.RET64
 //     > ^exit %18, %15, %3, %4, %5, %6, %7, %8, %9

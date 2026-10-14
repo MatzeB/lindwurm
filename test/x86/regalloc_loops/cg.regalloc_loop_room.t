@@ -50,9 +50,9 @@ outer loop's header to its back edge:
   .LBB0_6:
   \tmovq\t8(%rcx,%rax,8), %r10 (esc)
   \tincq\t%rax (esc)
-  \tcmpq\t%r10, %rbx (esc)
-  \tja\t.LBB0_6 (esc)
-  \tcmpq\t%r10, %rbx (esc)
+  \tcmpq\t%rbx, %r10 (esc)
+  \tjb\t.LBB0_6 (esc)
+  \tcmpq\t%rbx, %r10 (esc)
   \tjne\t.LBB0_9 (esc)
   \tmovzbl\t(%r8,%rax), %eax (esc)
   \tmovb\t%al, (%rdi) (esc)

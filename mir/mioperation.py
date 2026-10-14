@@ -321,13 +321,17 @@ def new_mi_operation(
     block: Block,
     properties: MIOperationProperties | None = None,
 ) -> MIOperation:
-    """A new `name` in `block`: last if it is a terminator, else in front of
-    the block's terminator."""
+    """A new `name` in `block`: in front of the block's terminator, or last
+    if it is one or the block has none yet, as while selecting it."""
     if properties is None:
         properties = name.properties_type()
     operation: MIOperation = Operation(name=name, block=block, properties=properties)
     operations = block.operations
-    if name.has_trait(TERMINATOR):
+    if (
+        name.has_trait(TERMINATOR)
+        or not operations
+        or not operations[-1].has_trait(TERMINATOR)
+    ):
         operations.append(operation)
     else:
         operations.insert(-1, operation)

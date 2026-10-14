@@ -43,7 +43,7 @@ A converted group's results are block arguments of the block behind the
 branch, the CMOVs gone:
 
   $ cg_test.py --stop-after=x86.cmov_conversion.x86_convert_cmovs -o - ${TESTDIR}/cmov_conversion.ll | sed -n '/^func @sift_pair/,/^}/p' | grep -E 'cmov|CMOV|JCC'
-      x.JCC_1 [$x.less] %11:x.eflags
+      x.JCC_1 [$x.less] %12:x.eflags
       x.JCC_1 [$x.less] %29:x.eflags
       > ^loop.cmov.true
       > ^loop.cmov.false

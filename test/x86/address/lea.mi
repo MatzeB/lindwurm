@@ -120,15 +120,15 @@ func @sub_flags_shared {
 // ```output
 // func @sub_flags_shared {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.gr64<sub_32bit>, %11:x.eflags = x.SUB32ri [7] %1:x.gr64<sub_32bit>
-//     %12:x.eflags = x.CMP32ri [7] %1:x.gr64<sub_32bit>
-//     %13:state = g.any_state
-//     x.JCC_1 [$x.equal] %12:x.eflags
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SUB32ri [7] %1:x.gr64<sub_32bit>
+//     %13:x.eflags = x.CMP32ri [7] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %13:x.eflags
 //     > ^yes %0
 //     > ^no %0
 //   ^yes(%14:state):
 //     x.RET64
-//     > ^exit %14, %10, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %14, %11, %3, %4, %5, %6, %7, %8, %9
 //   ^no(%15:state):
 //     x.RET64
 //     > ^exit %15, %2, %3, %4, %5, %6, %7, %8, %9

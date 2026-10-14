@@ -136,15 +136,15 @@ func @loop_shared_constant {
 //     > ^loop %0, %1, %2
 //   ^exit.0(%14:state):
 //     x.RET64
-//     > ^exit %14, %20, %3, %4, %5, %6, %7, %8, %9
+//     > ^exit %14, %18, %3, %4, %5, %6, %7, %8, %9
 //   ^loop(%15:state, %16:x.vr128, %17:x.gr64):
-//     %18:x.gr64<sub_32bit>, %19:x.eflags = x.SUB32ri [1] %17:x.gr64<sub_32bit>
-//     %20:x.vr128 = x.ADDSDrr %21:x.vr128, %22:x.vr128
+//     %18:x.vr128 = x.ADDSDrr %21:x.vr128, %22:x.vr128
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.SUB32ri [1] %17:x.gr64<sub_32bit>
 //     %21:x.vr128 = x.MULSDrr %16:x.vr128, %12:x.vr128
 //     %22:x.vr128 = x.DIVSDrr %16:x.vr128, %12:x.vr128
-//     x.JCC_1 [$x.equal] %19:x.eflags
+//     x.JCC_1 [$x.equal] %20:x.eflags
 //     > ^exit.0 %15
-//     > ^loop %15, %20, %18
+//     > ^loop %15, %18, %19
 //   ^exit(%23:state, %24:x.xmm0, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```
