@@ -157,7 +157,8 @@ and loop compaction keep ordinary conditional regions and loops together.
    rotation: the latch falls through into the header, the header's exit falls
    through out of the loop, and the one branch taken on every iteration is the
    header's branch back to the body. The walk reaches the loop through a jump
-   to the header, which is taken once.
+   to the header, which is taken once. Where the cut should go once the
+   loop's order is final, step 6 decides.
 
 5. **Loop compaction.** Build scope orders from the greedy order, processing
    innermost loops first and treating each as one member of its parent scope.
@@ -165,10 +166,75 @@ and loop compaction keep ordinary conditional regions and loops together.
    loop, prefer a remaining member whose first block is a fall-through successor
    of the loop's last block. Otherwise preserve the scope order. This prevents
    an early exit chain from splitting the rest of a loop into a distant island.
-   Rotate whole scope members to keep the greedy layout's selected fall-through
-   exit at the end of the compacted loop; otherwise inserting an outlined arm
-   after that exit can reintroduce a jump on every iteration. Inner loops remain
-   indivisible, and the function entry stays first.
+   A block member that cannot fall into the member following it in greedy
+   order takes a remaining member it can fall into instead, unless that
+   member's greedy predecessor falls into it more often: after rotation a
+   loop no longer starts with the block a branch in front of it enters, and
+   the branch's other target, an early return say, can fill the slot behind
+   it. Inner loops remain indivisible, and the function entry stays first.
+
+6. **Rotation** (`_rotate_loop()`), part of compaction, of each loop as soon
+   as its members are ordered, before its parent's members are. The loop's
+   cyclic order stays; what is chosen is the cut, in front of one of its
+   members. See the next section.
+
+### Rotation
+
+Placement cuts a ring where the walk first reaches it, and compaction may
+move members around, so the cut is often not where it should be. The loop
+from nsieve-bits shows what that costs. Its body tests a bit and, rarely,
+clears it in an arm; the latch joins both:
+
+```
+body:   ...; btl; jae latch          latch:  add; cmp; ja exit
+then:   xor; mov                     body:   ...; btl; jae latch
+latch:  add; cmp; jbe body           then:   xor; mov; jmp latch
+```
+
+Cut in front of the body (left), every iteration that skips the arm takes
+two branches, `jae` and `jbe`. Cut in front of the latch (right), the skip
+is the back edge, the arm jumps back, and every iteration takes one branch.
+The loop is now entered by a jump into its middle and left from its top,
+both once per entry. ks's hottest list walk and sieve's middle loop have
+the same shape.
+
+LLVM gets this from `findBestLoopTop()`, which puts a latch above the header
+when that gains fall-throughs, and with profile data from
+`rotateLoopWithProfile()`, which prices every rotation of the loop's chain.
+`_rotate_loop()` does the latter for every loop, from the estimated
+frequencies. A cut makes the edge across it a taken branch, lets the new
+last block fall out of the loop, and lets a block outside fall into the new
+first block. Only the member tails next to the cut change their successor,
+so each candidate costs O(1) against the cyclic total. The candidates are
+ordered by:
+
+1. the frequency of branches taken within the loop;
+2. the frequency of branches taken into and out of it: the edge from the
+   new last block out of the loop, minus the most frequent edge into the
+   new first block from outside, which compaction of the parent may let
+   fall through;
+3. the frequency of conditional branches not taken, so that a `while` loop
+   keeps its test at the bottom: `jmp test; body: ...; test: jcc body` takes
+   as many branches as `test: jcc exit; body: ...; jmp test`, but executes
+   one branch per iteration instead of two;
+4. the frequency of the first block, which is entered by jumps only and so
+   is what loop alignment pads;
+5. the cut that keeps the greedy layout's fall-through exit at the end.
+
+A conditional branch that falls into neither target counts both edges as
+taken, the jump behind it included. Costs within a relative tolerance are
+equal.
+
+Putting branches within the loop first is a judgement about the estimates.
+`analysis/block_frequency.py` gives a loop exit a tenth of the weight of
+another edge, so a loop with one exit is estimated to run 11 times per
+entry, and one with twelve exits fewer than 1.5 times: it would rather
+keep the entry's fall-through than one in the loop. LLVM's static exit
+probability is 1 in 32. Rather than weigh a loop's entries against its
+iterations with such numbers, rotation lets the iterations decide and uses
+entries and exits only to break ties, like the linking runs, which let a
+latch precede its header before the preheader may claim that slot. A loop
+that really runs once or twice per entry can lose a jump per entry by this.
 
 ### Joins without profile information
 
@@ -304,6 +370,9 @@ postorder. It rotated sieve's loops only because the chains happened to line
 up, and it had no notion of loop exits. The libfirm algorithm gets rotation
 from allowing rings and cutting them during placement, and gives loop exits
 their own linking phase to encourage fall-through out of loops.
+Where the ring was cut stayed up to the walk, though, and loops whose body
+skips an arm took two branches per iteration on the common path; choosing
+the cut by cost (step 6) came later.
 
 ## Ideas
 
@@ -328,6 +397,9 @@ their own linking phase to encourage fall-through out of loops.
   exits, preferred loop exits, fixed conditional branches, loop alignment
   and its MIR syntax (`align=16` after the block arguments), and 100 random
   CFGs checked for every block being placed exactly once.
+- `test/x86/frame_layout/loop_rotation.mi` runs layout alone on loops that
+  skip an arm, reduced from nsieve-bits, ks and sieve, and
+  `cg.loop_rotation.t` shows their assembly.
 - `test/x86/frame_layout/cg.unreachable.t` and the other `cg.*.t` tests show the layout in the
   emitted assembly.
 

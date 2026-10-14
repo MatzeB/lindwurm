@@ -410,6 +410,10 @@ and we align nothing but functions.
   LLVM's rule (`doc/block_layout.md`, "Loop alignment"). Averaged over code
   positions this is neutral, and sieve loses 5%: decide whether to keep,
   restrict or drop it (`doc/benchmark_log.md`, 2026-09-26).
+- Loop rotation (`doc/block_layout.md`, "Rotation") weighs a loop's entries
+  and exits only as a tie-breaker against its iterations, because our static
+  estimates make multi-exit loops look like they hardly iterate. LLVM-like
+  exit probabilities for layout would let it weigh them by frequency.
 - `scripts/bench.py --offsets 4 -r 3` averages over the four 16-byte
   positions of a function in a cache line; single-position timings of these
   benchmarks are not to be trusted.

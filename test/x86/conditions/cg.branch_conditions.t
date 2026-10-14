@@ -27,15 +27,13 @@
   loop:
   \tdecq\t%rdi (esc)
   \tmovq\t%rdi, %rax (esc)
-  \tjmp\t.LBB1_2 (esc)
   \t.p2align\t4 (esc)
   .LBB1_1:
-  \tcmpl\t%esi, %ecx (esc)
-  \tje\t.LBB1_3 (esc)
-  .LBB1_2:
   \tmovzbl\t1(%rax), %ecx (esc)
   \tincq\t%rax (esc)
   \ttestl\t%ecx, %ecx (esc)
+  \tje\t.LBB1_3 (esc)
+  \tcmpl\t%esi, %ecx (esc)
   \tjne\t.LBB1_1 (esc)
   .LBB1_3:
   \tretq (esc)

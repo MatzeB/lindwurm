@@ -35,8 +35,9 @@ that loop (x86/vzeroupper.py, doc/x86_vectors.md).
   \tvmovups\t%ymm0, (%rsp) (esc)
   \tvzeroupper (esc)
   .LBB3_1:
+  .LBB3_2:
   \tcallq\tsink@PLT (esc)
-  .LBB3_3:
+  .LBB3_4:
   \tvmovups\t(%rsp), %ymm0 (esc)
   \tvpaddd\t%ymm0, %ymm0, %ymm0 (esc)
   \tvmovups\t%ymm0, (%r14) (esc)

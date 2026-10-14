@@ -93,6 +93,40 @@ def test_loop_is_rotated_and_exits_by_falling_through() -> None:
 
 
 @pytest.mark.parametrize("reverse", [False, True])
+def test_loop_with_triangle_takes_one_branch_per_iteration(reverse: bool) -> None:
+    skip = ("latch", "then")
+    back = ("body", "done")
+    function = _function(
+        {
+            "entry": ("body",),
+            "body": skip[::-1] if reverse else skip,
+            "then": ("latch",),
+            "latch": back[::-1] if reverse else back,
+            "done": (),
+        }
+    )
+    # Cut in front of the latch, not of the body: the body branches back to
+    # the latch when it skips the arm, and the arm jumps there, but neither
+    # path takes another branch. With the body first, skipping the arm takes
+    # the branch to the latch and the back edge as well.
+    assert _order(function) == ["entry", "latch", "body", "then", "done"]
+
+
+def test_rotation_puts_triangle_join_before_while_loop_header() -> None:
+    function = _function(
+        {
+            "entry": ("header",),
+            "header": ("done", "body"),
+            "body": ("latch", "then"),
+            "then": ("latch",),
+            "latch": ("header",),
+            "done": (),
+        }
+    )
+    assert _order(function) == ["entry", "latch", "header", "body", "then", "done"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
 def test_nested_triangle_arms_stay_before_the_join(reverse: bool) -> None:
     first = ("outer", "join")
     second = ("inner", "join")
@@ -171,7 +205,7 @@ def test_many_exit_loop_keeps_arms_inline_and_latch_before_header() -> None:
         )
 
 
-def test_complex_diamond_loop_keeps_frequent_join_and_exit_fallthroughs(
+def test_complex_diamond_loop_keeps_frequent_join_and_back_edge_fallthroughs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     function = _function(
@@ -193,7 +227,10 @@ def test_complex_diamond_loop_keeps_frequent_join_and_exit_fallthroughs(
         lambda block: 2.0 if block is long else 1.0,
     )
     order = _order(function)
-    assert order[-3:] == ["long_join", "join", "done"]
+    # Rotation trades the loop exit's fall-through for the back edge's.
+    start = order.index("long_join")
+    assert order[start : start + 3] == ["long_join", "join", "header"]
+    assert order[-1] == "done"
 
 
 def _aligned(function: MIFunction) -> dict[str | None, int]:
@@ -244,7 +281,7 @@ def test_nested_loop_with_frequent_fallthrough_is_not_aligned() -> None:
         {
             "entry": ("outer",),
             "outer": ("done", "preheader"),
-            "preheader": ("latch", "inner"),
+            "preheader": ("inner",),
             "inner": ("latch", "inner"),
             "latch": ("outer",),
             "done": (),
@@ -259,7 +296,7 @@ def test_nested_loop_with_frequent_fallthrough_is_not_aligned() -> None:
         "outer",
         "done",
     ]
-    # The inner loop gets 55 visits per function entry, of which only five
+    # The inner loop gets 110 visits per function entry, of which only ten
     # fall through. That passes the relative coldness test but would execute
     # padding repeatedly in the outer loop. Its preheader is a jump target.
     assert _aligned(function) == {"preheader": 16}
@@ -312,19 +349,20 @@ def test_fixed_conditional_keeps_its_not_taken_edge_as_fallthrough() -> None:
     function = _function(
         {
             "entry": ("header",),
-            "header": ("done", "body"),
+            "header": ("body", "done"),
             "body": ("done", "header"),
             "done": (),
         }
     )
-    assert _order(function) == ["entry", "body", "header", "done"]
+    assert _order(function) == ["entry", "header", "body", "done"]
     header = next(
         block for block in function.blocks if get_value_name(block) == "header"
     )
     header.terminator().name = SHAPES[ControlFlowShape.CONDITIONAL_FIXED]
     function.properties.discard(BLOCKS_LAYOUTED)
-    # The header's exit cannot fall through, so select the body's exit instead.
-    assert _order(function) == ["entry", "header", "body", "done"]
+    # The header cannot fall through into its taken target, the body, so the
+    # body falls into the header instead, which branches back to it.
+    assert _order(function) == ["entry", "body", "header", "done"]
 
 
 @pytest.mark.parametrize("empty", [False, True])

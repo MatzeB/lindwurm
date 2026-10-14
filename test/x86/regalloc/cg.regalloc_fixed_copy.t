@@ -13,14 +13,9 @@
   \tmovq\t%r9, (%rsp) (esc)
   \tmovq\t%rdx, %r11 (esc)
   \txorl\t%r9d, %r9d (esc)
+  \tjmp\t.LBB0_4 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \ttestb\t%r10b, %r10b (esc)
-  \tjne\t.LBB0_5 (esc)
-  \tleal\t(%r9,%r9), %ebx (esc)
-  \timulq\t$560, %r9, %r9 (esc)
-  \tmovl\t$1, %r10d (esc)
-  .LBB0_3:
   \tmovq\t%r10, %rax (esc)
   \txorl\t%edx, %edx (esc)
   \tdivl\t%edi (esc)
@@ -28,12 +23,20 @@
   \tmovq\t%r11, %rax (esc)
   \taddl\t%ebx, %r10d (esc)
   \tandq\t$2147483646, %rax (esc)
-  \tjne\t.LBB0_3 (esc)
+  \tjne\t.LBB0_1 (esc)
   \txorl\t%r10d, %r10d (esc)
-  .LBB0_5:
+  .LBB0_3:
   \txorl\t%r9d, %r9d (esc)
   \ttestb\t%r10b, %r10b (esc)
-  \tje\t.LBB0_1 (esc)
+  \tjne\t.LBB0_6 (esc)
+  .LBB0_4:
+  \ttestb\t%r10b, %r10b (esc)
+  \tjne\t.LBB0_3 (esc)
+  \tleal\t(%r9,%r9), %ebx (esc)
+  \timulq\t$560, %r9, %r9 (esc)
+  \tmovl\t$1, %r10d (esc)
+  \tjmp\t.LBB0_1 (esc)
+  .LBB0_6:
   \txorl\t%eax, %eax (esc)
   \taddq\t$3, %rax (esc)
   \timulq\t$0, %rax, %rdi (esc)
@@ -51,19 +54,16 @@
   \txorps\t%xmm0, %xmm0 (esc)
   \txorl\t%r8d, %r8d (esc)
   \tmovq\t(%rsp), %r9 (esc)
+  \tjmp\t.LBB0_15 (esc)
   \t.p2align\t4 (esc)
   .LBB0_10:
-  \txorl\t%eax, %eax (esc)
   \ttestb\t%r10b, %r10b (esc)
-  \tjne\t.LBB0_13 (esc)
-  .LBB0_11:
-  \ttestb\t%r10b, %r10b (esc)
-  \tje\t.LBB0_11 (esc)
+  \tje\t.LBB0_10 (esc)
   \txorl\t%eax, %eax (esc)
   \tmovq\t(%rsp), %r9 (esc)
-  .LBB0_13:
+  .LBB0_12:
   \ttestb\t%r10b, %r10b (esc)
-  \tjne\t.LBB0_15 (esc)
+  \tjne\t.LBB0_14 (esc)
   \tmovq\t%rax, %r11 (esc)
   \txorl\t%eax, %eax (esc)
   \txorl\t%edx, %edx (esc)
@@ -71,10 +71,15 @@
   \timulq\t$400, %r8, %rax (esc)
   \taddq\t%r9, %rax (esc)
   \tmovsd\t%xmm0, (%rax,%r11,8) (esc)
-  .LBB0_15:
+  .LBB0_14:
   \tincq\t%r8 (esc)
   \ttestb\t%r10b, %r10b (esc)
-  \tje\t.LBB0_10 (esc)
+  \tjne\t.LBB0_16 (esc)
+  .LBB0_15:
+  \txorl\t%eax, %eax (esc)
+  \ttestb\t%r10b, %r10b (esc)
+  \tjne\t.LBB0_12 (esc)
+  \tjmp\t.LBB0_10 (esc)
   .LBB0_16:
   \tleal\t1(%rdi), %eax (esc)
   \txorl\t%edx, %edx (esc)

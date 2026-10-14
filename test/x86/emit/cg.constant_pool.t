@@ -19,13 +19,8 @@ single-precision pool and computes x*0.5+3 (5 becomes 5.5).
   \txorl\t%ecx, %ecx (esc)
   \txorps\t%xmm0, %xmm0 (esc)
   \tmovsd\t.Lconst.series.f64.412e848000000000(%rip), %xmm1 (esc)
-  \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \tincq\t%rcx (esc)
-  \tucomisd\t%xmm0, %xmm1 (esc)
-  \tjbe\t.LBB0_3 (esc)
-  .LBB0_2:
   \tmulsd\t.Lconst.series.f64.3fe0000000000000(%rip), %xmm0 (esc)
   \taddsd\t.Lconst.series.f64.3ff4000000000000(%rip), %xmm0 (esc)
   \txorps\t%xmm2, %xmm2 (esc)
@@ -33,7 +28,10 @@ single-precision pool and computes x*0.5+3 (5 becomes 5.5).
   \tdivsd\t.Lconst.series.f64.4008000000000000(%rip), %xmm2 (esc)
   \taddsd\t%xmm2, %xmm0 (esc)
   \tcmpq\t%rcx, %rax (esc)
-  \tjne\t.LBB0_1 (esc)
+  \tje\t.LBB0_3 (esc)
+  \tincq\t%rcx (esc)
+  \tucomisd\t%xmm0, %xmm1 (esc)
+  \tja\t.LBB0_1 (esc)
   .LBB0_3:
   \tpopq\t%rax (esc)
   \tretq (esc)

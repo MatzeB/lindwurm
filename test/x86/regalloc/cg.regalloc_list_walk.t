@@ -10,17 +10,17 @@ the current node into the previous node's register with two moves:
   .type\tlist_walk,@function (esc)
   list_walk:
   \tmovq\t%rsi, %rax (esc)
-  \tjmp\t.LBB0_3 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
+  \tcmpl\t%edx, (%rax) (esc)
+  \tje\t.LBB0_4 (esc)
   \tmovq\t8(%rdi), %rcx (esc)
   \tcmpq\t%rsi, %rcx (esc)
   \tje\t.LBB0_5 (esc)
   \tmovq\t%rdi, %rax (esc)
   \tmovq\t%rcx, %rdi (esc)
-  .LBB0_3:
-  \tcmpl\t%edx, (%rax) (esc)
-  \tjne\t.LBB0_1 (esc)
+  \tjmp\t.LBB0_1 (esc)
+  .LBB0_4:
   \tretq (esc)
   .LBB0_5:
   \tmovq\t%rdi, %rax (esc)

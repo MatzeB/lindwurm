@@ -1,0 +1,276 @@
+// RUN: --run-pass=scheduler.block_layout.layout_blocks
+// Block layout of loops whose body skips a rarely executed arm, captured from
+// loop_rotation.ll (doc/block_layout.md, "Rotation"). Each loop is cut in
+// front of its latch, so that the body's branch over the arm is the back edge
+// and every iteration takes one branch, and the latch, entered by jumps only,
+// is aligned. sum_matching's entry falls into its early return instead of
+// needing a jump behind its branch into the loop.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @clear_bits scheduled registers_assigned frame_layouted frame_lowered {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+    types: "%struct.node = type { ptr, i64, float }\n",
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.any_state
+    %12:x.gr64[x.rcx] = x.MOV64rr %2:x.gr64
+    x.JMP_1
+    > ^body %0, %12, %1, %2, %3
+  ^exit.0(%13:state):
+    x.RET64
+    > ^exit %13, %4, %5, %6, %7, %8, %9, %10
+  ^latch(%14:state):
+    %15:x.gr64<sub_32bit>[x.rcx], %16:x.eflags = x.ADD32rr %19:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
+    %17:x.eflags = x.CMP32rr %15:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+    x.JCC_1 [$x.above] %17:x.eflags
+    > ^exit.0 %14
+    > ^latch_body
+  ^latch_body:
+    x.JMP_1
+    > ^body %14, %15, %20, %21, %22
+  ^body(%18:state, %19:x.gr64[x.rcx], %20:x.gr64[x.rdi], %21:x.gr64[x.rsi], %22:x.gr64[x.rdx]):
+    %23:x.gr64[x.rax] = x.MOV64rr %19:x.gr64
+    %24:x.gr64<sub_32bit>[x.rax], %25:x.eflags = x.SHR32ri [5] %23:x.gr64<sub_32bit>
+    %26:state, %27:x.gr64<sub_32bit>[x.r8] = x.MOV32rm [(#1,#2,4)] %18:state, %20:x.gr64, %24:x.gr64
+    %28:x.eflags = x.BT32rr %27:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
+    x.JCC_1 [$x.above_equal] %28:x.eflags
+    > ^body_latch
+    > ^then %26
+  ^body_latch:
+    x.JMP_1
+    > ^latch %26
+  ^then(%29:state):
+    %30:x.gr64<sub_32bit>[x.r9] = x.MOV32ri [1]
+    %31:x.gr64<sub_32bit>[x.r9], %32:x.eflags = x.SHL32rCL %19:x.rcx<sub_8bit>, %30:x.gr64<sub_32bit>
+    %33:x.gr64<sub_32bit>[x.r8], %34:x.eflags = x.XOR32rr %27:x.gr64<sub_32bit>, %31:x.gr64<sub_32bit>
+    %35:state = x.MOV32mr [(#2,#3,4)] %29:state, %33:x.gr64<sub_32bit>, %20:x.gr64, %24:x.gr64
+    x.JMP_1
+    > ^latch %35
+  ^exit(%36:state, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+}
+// ```output
+// func @clear_bits scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.any_state
+//     %12:x.gr64[x.rcx] = x.MOV64rr %2:x.gr64
+//     x.JMP_1
+//     > ^body %0, %12, %1, %2, %3
+//   ^latch(%13:state) align=16:
+//     %14:x.gr64<sub_32bit>[x.rcx], %15:x.eflags = x.ADD32rr %18:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
+//     %16:x.eflags = x.CMP32rr %14:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.above] %16:x.eflags
+//     > ^exit.0 %13
+//     > ^body %13, %14, %19, %20, %21
+//   ^body(%17:state, %18:x.gr64[x.rcx], %19:x.gr64[x.rdi], %20:x.gr64[x.rsi], %21:x.gr64[x.rdx]):
+//     %22:x.gr64[x.rax] = x.MOV64rr %18:x.gr64
+//     %23:x.gr64<sub_32bit>[x.rax], %24:x.eflags = x.SHR32ri [5] %22:x.gr64<sub_32bit>
+//     %25:state, %26:x.gr64<sub_32bit>[x.r8] = x.MOV32rm [(#1,#2,4)] %17:state, %19:x.gr64, %23:x.gr64
+//     %27:x.eflags = x.BT32rr %26:x.gr64<sub_32bit>, %18:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.above_equal] %27:x.eflags
+//     > ^latch %25
+//     > ^then %25
+//   ^then(%28:state):
+//     %29:x.gr64<sub_32bit>[x.r9] = x.MOV32ri [1]
+//     %30:x.gr64<sub_32bit>[x.r9], %31:x.eflags = x.SHL32rCL %18:x.rcx<sub_8bit>, %29:x.gr64<sub_32bit>
+//     %32:x.gr64<sub_32bit>[x.r8], %33:x.eflags = x.XOR32rr %26:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
+//     %34:state = x.MOV32mr [(#2,#3,4)] %28:state, %32:x.gr64<sub_32bit>, %19:x.gr64, %23:x.gr64
+//     x.JMP_1
+//     > ^latch %34
+//   ^exit.0(%35:state):
+//     x.RET64
+//     > ^exit %35, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%36:state, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+// }
+// ```
+func @sum_matching scheduled registers_assigned frame_layouted frame_lowered {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+    types: "%struct.node = type { ptr, i64, float }\n",
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.any_state
+    %11:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+    %12:x.vr128[x.xmm0] = x.V_SET0
+    x.JCC_1 [$x.equal] %11:x.eflags
+    > ^entry_exit.0
+    > ^body.preheader %0
+  ^entry_exit.0:
+    x.RET64
+    > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+  ^body.preheader(%13:state):
+    x.JMP_1
+    > ^body %13, %1, %12, %2
+  ^body.loopexit(%14:state):
+    x.RET64
+    > ^exit %14, %16, %3, %4, %5, %6, %7, %8, %9
+  ^latch(%15:state, %16:x.vr128[x.xmm0]):
+    %17:state, %18:x.gr64[x.rdi] = x.MOV64rm [(#1)] %15:state, %21:x.gr64
+    %19:x.eflags = x.TEST64rr %18:x.gr64, %18:x.gr64
+    x.JCC_1 [$x.equal] %19:x.eflags
+    > ^body.loopexit %17
+    > ^latch_body
+  ^latch_body:
+    x.JMP_1
+    > ^body %17, %18, %16, %23
+  ^body(%20:state, %21:x.gr64[x.rdi], %22:x.vr128[x.xmm0], %23:x.gr64[x.rsi]):
+    %24:state, %25:x.eflags = x.CMP64mr [8(#2)] %20:state, %23:x.gr64, %21:x.gr64
+    x.JCC_1 [$x.equal] %25:x.eflags
+    > ^then %24
+    > ^body_latch
+  ^body_latch:
+    x.JMP_1
+    > ^latch %24, %22
+  ^then(%26:state):
+    %27:state, %28:x.vr128[x.xmm0] = x.ADDSSrm [16(#2)] %26:state, %22:x.vr128, %21:x.gr64
+    x.JMP_1
+    > ^latch %27, %28
+  ^exit(%29:state, %30:x.xmm0, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+}
+// ```output
+// func @sum_matching scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
+//     %12:x.vr128[x.xmm0] = x.V_SET0
+//     x.JCC_1 [$x.equal] %11:x.eflags
+//     > ^entry_exit.0
+//     > ^body %0, %1, %12, %2
+//   ^entry_exit.0:
+//     x.RET64
+//     > ^exit %0, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^latch(%13:state, %14:x.vr128[x.xmm0]) align=16:
+//     %15:state, %16:x.gr64[x.rdi] = x.MOV64rm [(#1)] %13:state, %19:x.gr64
+//     %17:x.eflags = x.TEST64rr %16:x.gr64, %16:x.gr64
+//     x.JCC_1 [$x.equal] %17:x.eflags
+//     > ^body.loopexit %15
+//     > ^body %15, %16, %14, %21
+//   ^body(%18:state, %19:x.gr64[x.rdi], %20:x.vr128[x.xmm0], %21:x.gr64[x.rsi]):
+//     %22:state, %23:x.eflags = x.CMP64mr [8(#2)] %18:state, %21:x.gr64, %19:x.gr64
+//     x.JCC_1 [$x.equal] %23:x.eflags
+//     > ^then %22
+//     > ^latch %22, %20
+//   ^then(%24:state):
+//     %25:state, %26:x.vr128[x.xmm0] = x.ADDSSrm [16(#2)] %24:state, %20:x.vr128, %19:x.gr64
+//     x.JMP_1
+//     > ^latch %25, %26
+//   ^body.loopexit(%27:state):
+//     x.RET64
+//     > ^exit %27, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%28:state, %29:x.xmm0, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
+// }
+// ```
+func @sieve scheduled registers_assigned frame_layouted frame_lowered {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+    types: "%struct.node = type { ptr, i64, float }\n",
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.any_state
+    %11:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+    %12:x.gr64<sub_32bit>[x.rcx], %13:x.eflags = x.MOV32r0
+    x.JMP_1
+    > ^body %0, %11, %12, %2, %1
+  ^exit.0(%14:state):
+    %15:x.gr64[x.rax] = x.MOV64rr %17:x.gr64
+    x.RET64
+    > ^exit %14, %15, %3, %4, %5, %6, %7, %8, %9
+  ^latch(%16:state, %17:x.gr64[x.rcx], %18:x.gr64[x.rax]):
+    %19:x.gr64[x.rax], %20:x.eflags = x.INC64r %18:x.gr64
+    %21:x.eflags = x.CMP64rr %19:x.gr64, %25:x.gr64
+    x.JCC_1 [$x.equal] %21:x.eflags
+    > ^exit.0 %16
+    > ^latch_body
+  ^latch_body:
+    x.JMP_1
+    > ^body %16, %19, %17, %25, %26
+  ^body(%22:state, %23:x.gr64[x.rax], %24:x.gr64[x.rcx], %25:x.gr64[x.rsi], %26:x.gr64[x.rdi]):
+    %27:state, %28:x.eflags = x.CMP8mi [(#1,#2), 0] %22:state, %26:x.gr64, %23:x.gr64
+    x.JCC_1 [$x.not_equal] %28:x.eflags
+    > ^then %27
+    > ^body_latch
+  ^body_latch:
+    x.JMP_1
+    > ^latch %27, %24, %23
+  ^then(%29:state):
+    %30:x.gr64[x.rdx] = x.LEA64r [(#0,#1)] %23:x.gr64, %23:x.gr64
+    %31:x.eflags = x.CMP64rr %30:x.gr64, %25:x.gr64
+    x.JCC_1 [$x.below] %31:x.eflags
+    > ^clear.preheader %29
+    > ^then_counted
+  ^then_counted:
+    x.JMP_1
+    > ^counted %29, %23
+  ^counted(%32:state, %33:x.gr64[x.rax]):
+    %34:x.gr64<sub_32bit>[x.rcx], %35:x.eflags = x.INC32r %24:x.gr64<sub_32bit>
+    x.JMP_1
+    > ^latch %32, %34, %33
+  ^clear.preheader(%36:state):
+    x.JMP_1
+    > ^clear %36, %30, %23
+  ^clear.loopexit(%37:state):
+    x.JMP_1
+    > ^counted %37, %40
+  ^clear(%38:state, %39:x.gr64[x.rdx], %40:x.gr64[x.rax]):
+    %41:state = x.MOV8mi [(#1,#2), 0] %38:state, %26:x.gr64, %39:x.gr64
+    %42:x.gr64[x.rdx], %43:x.eflags = x.ADD64rr %39:x.gr64, %40:x.gr64
+    %44:x.eflags = x.CMP64rr %42:x.gr64, %25:x.gr64
+    x.JCC_1 [$x.below] %44:x.eflags
+    > ^clear_clear
+    > ^clear.loopexit %41
+  ^clear_clear:
+    x.JMP_1
+    > ^clear %41, %42, %40
+  ^exit(%45:state, %46:x.rax, %47:x.rsp, %48:x.rbx, %49:x.rbp, %50:x.r12, %51:x.r13, %52:x.r14, %53:x.r15):
+}
+// ```output
+// func @sieve scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+//     %12:x.gr64<sub_32bit>[x.rcx], %13:x.eflags = x.MOV32r0
+//     x.JMP_1
+//     > ^body %0, %11, %12, %2, %1
+//   ^clear(%14:state, %15:x.gr64[x.rdx], %16:x.gr64[x.rax]) align=16:
+//     %17:state = x.MOV8mi [(#1,#2), 0] %14:state, %35:x.gr64, %15:x.gr64
+//     %18:x.gr64[x.rdx], %19:x.eflags = x.ADD64rr %15:x.gr64, %16:x.gr64
+//     %20:x.eflags = x.CMP64rr %18:x.gr64, %34:x.gr64
+//     x.JCC_1 [$x.below] %20:x.eflags
+//     > ^clear %17, %18, %16
+//     > ^counted %17, %16
+//   ^counted(%21:state, %22:x.gr64[x.rax]):
+//     %23:x.gr64<sub_32bit>[x.rcx], %24:x.eflags = x.INC32r %33:x.gr64<sub_32bit>
+//     x.JMP_1
+//     > ^latch %21, %23, %22
+//   ^latch(%25:state, %26:x.gr64[x.rcx], %27:x.gr64[x.rax]):
+//     %28:x.gr64[x.rax], %29:x.eflags = x.INC64r %27:x.gr64
+//     %30:x.eflags = x.CMP64rr %28:x.gr64, %34:x.gr64
+//     x.JCC_1 [$x.equal] %30:x.eflags
+//     > ^exit.0 %25
+//     > ^body %25, %28, %26, %34, %35
+//   ^body(%31:state, %32:x.gr64[x.rax], %33:x.gr64[x.rcx], %34:x.gr64[x.rsi], %35:x.gr64[x.rdi]):
+//     %36:state, %37:x.eflags = x.CMP8mi [(#1,#2), 0] %31:state, %35:x.gr64, %32:x.gr64
+//     x.JCC_1 [$x.not_equal] %37:x.eflags
+//     > ^then %36
+//     > ^latch %36, %33, %32
+//   ^then(%38:state):
+//     %39:x.gr64[x.rdx] = x.LEA64r [(#0,#1)] %32:x.gr64, %32:x.gr64
+//     %40:x.eflags = x.CMP64rr %39:x.gr64, %34:x.gr64
+//     x.JCC_1 [$x.below] %40:x.eflags
+//     > ^clear %38, %39, %32
+//     > ^counted %38, %32
+//   ^exit.0(%41:state):
+//     %42:x.gr64[x.rax] = x.MOV64rr %26:x.gr64
+//     x.RET64
+//     > ^exit %41, %42, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%43:state, %44:x.rax, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
+// }
+// ```

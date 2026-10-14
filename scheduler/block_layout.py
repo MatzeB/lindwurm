@@ -39,10 +39,11 @@ to it any more, and once an edge implies no work of its own, so that a block
 holding nothing but its jump does nothing. Run layout close to emission, when
 both are guaranteed.
 
-How the order is chosen — libfirm's greedy block scheduler, with loop
-rotation and a preference for fall-through loop exits — and why, is in
-doc/block_layout.md. Forward joins require a strong bias before outlining
-their arms; loop chains are compacted from inner scopes outward.
+How the order is chosen — libfirm's greedy block scheduler, with a
+preference for fall-through loop exits — and why, is in doc/block_layout.md.
+Forward joins require a strong bias before outlining their arms; loop chains
+are compacted from inner scopes outward, and each loop is rotated to take
+the fewest branches within it.
 """
 
 from __future__ import annotations
@@ -291,6 +292,188 @@ def _align_loop_blocks(
             set_block_alignment(block, alignment)
 
 
+def _edge_weight(
+    frequencies: BlockFrequencyInfo[Block], block: Block, index: int
+) -> float:
+    return min(
+        frequencies.edge_frequency(block, index), frequencies.bounded_weight(block)
+    )
+
+
+def _branch_cost(
+    block: Block,
+    following: Block | None,
+    inside: set[Block],
+    forward: dict[Block, Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> tuple[float, float, float]:
+    """How often the branches ending `block` are taken to blocks in `inside`,
+    taken to other blocks, and not taken, when `following` comes next.
+
+    A conditional branch that falls through into neither target needs a jump
+    behind it, taken whenever the branch is not.
+    """
+    name = block.terminator().name
+    assert isinstance(name, MIOperationName)
+    shape = name.control_flow
+    targets = [forward.get(edge.dest, edge.dest) for edge in block.outs]
+    weights = [_edge_weight(frequencies, block, index) for index in range(len(targets))]
+    taken: list[int] = []
+    not_taken = 0.0
+    if shape is ControlFlowShape.JUMP or (
+        shape is ControlFlowShape.CONDITIONAL and targets[0] is targets[1]
+    ):
+        if targets[0] is not following:
+            taken = list(range(len(targets)))
+    elif shape is ControlFlowShape.INVOKE:
+        if targets[0] is not following:
+            taken = [0]
+    elif shape is ControlFlowShape.CONDITIONAL and targets[0] is following:
+        taken, not_taken = [1], weights[0]
+    elif shape in (ControlFlowShape.CONDITIONAL, ControlFlowShape.CONDITIONAL_FIXED):
+        taken, not_taken = ([0] if targets[1] is following else [0, 1]), weights[1]
+    return (
+        sum(weights[index] for index in taken if targets[index] in inside),
+        sum(weights[index] for index in taken if targets[index] not in inside),
+        not_taken,
+    )
+
+
+def _exit_target(
+    block: Block,
+    inside: set[Block],
+    forward: dict[Block, Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> Block | None:
+    """The most frequent target outside `inside` that `block` can fall into."""
+    best, best_weight = None, -1.0
+    for index, edge in enumerate(block.outs):
+        target = forward.get(edge.dest, edge.dest)
+        weight = _edge_weight(frequencies, block, index)
+        if (
+            target not in inside
+            and _can_fall_through(block, index)
+            and weight > best_weight
+        ):
+            best, best_weight = target, weight
+    return best
+
+
+# Relative tolerance for comparing sums of frequencies.
+_EPSILON = 1e-9
+
+
+def _rotate_loop(
+    order: list[Block],
+    boundaries: list[int],
+    preferred: int,
+    fallthrough_in: dict[Block, list[tuple[Block, float]]],
+    forward: dict[Block, Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> list[Block]:
+    """Rotate a compacted loop to take the fewest branches.
+
+    The loop's cyclic order stays, and inner loops stay whole. Every cut in
+    front of a member makes the edge across it a taken branch, lets the new
+    last block fall out of the loop and a block outside fall into the new
+    first one. Choose the cut that takes the fewest branches within the loop,
+    then the fewest into and out of it, then executes the fewest branches not
+    taken, then puts the most frequent block first, the one loop alignment
+    pads; on a tie the `preferred` cut.
+    """
+    inside = set(order)
+    size = len(order)
+    # Only the tails of members change their successor between rotations.
+    cyclic = [
+        _branch_cost(
+            order[boundary - 1], order[boundary % size], inside, forward, frequencies
+        )
+        for boundary in boundaries
+    ]
+    base = [sum(cost[part] for cost in cyclic) for part in range(3)]
+    tolerance = _EPSILON * max(1.0, sum(base))
+    best: list[float] = []
+    best_cut = preferred % size
+    for position, boundary in enumerate(boundaries):
+        cut = boundary % size
+        tail, first = order[cut - 1], order[cut]
+        outside = _exit_target(tail, inside, forward, frequencies)
+        cost = _branch_cost(tail, outside, inside, forward, frequencies)
+        entry = max(
+            (
+                weight
+                for source, weight in fallthrough_in.get(first, ())
+                if source not in inside
+            ),
+            default=0.0,
+        )
+        key = [base[part] - cyclic[position][part] + cost[part] for part in range(3)]
+        key[1] -= entry
+        key.append(-frequencies.bounded_weight(first))
+        if not best or _less(key, best, tolerance):
+            best, best_cut = key, cut
+        elif cut == preferred % size and not _less(best, key, tolerance):
+            best_cut = cut
+    return order[best_cut:] + order[:best_cut]
+
+
+def _less(key: list[float], other: list[float], tolerance: float) -> bool:
+    """Whether `key` is lexicographically less than `other`, as far as the
+    tolerance tells them apart."""
+    for value, other_value in zip(key, other, strict=True):
+        if value < other_value - tolerance:
+            return True
+        if value > other_value + tolerance:
+            return False
+    return False
+
+
+def _fallthrough_member(
+    tail: Block,
+    pending: dict[Block | Loop[Block], None],
+    heads: dict[Block, Block | Loop[Block]],
+    greedy_prev: dict[Block, Block],
+    forward: dict[Block, Block],
+    frequencies: BlockFrequencyInfo[Block],
+) -> Block | Loop[Block] | None:
+    """A pending member for the block `tail` to fall into, when it cannot fall
+    into the next one in greedy order.
+
+    A rotated loop no longer begins with the block a branch in front of it
+    enters, and that branch would need a jump behind it. Take a member that
+    the branch's other edge enters instead, unless its greedy predecessor
+    falls into it more often.
+    """
+    targets = [
+        (forward.get(edge.dest, edge.dest), _edge_weight(frequencies, tail, index))
+        for index, edge in enumerate(tail.outs)
+        if _can_fall_through(tail, index)
+    ]
+    following = next(iter(pending), None)
+    if following is None or any(
+        heads.get(target) is following for target, _ in targets
+    ):
+        return None
+    best: Block | Loop[Block] | None = None
+    best_weight = 0.0
+    for target, weight in targets:
+        candidate = heads.get(target)
+        if candidate not in pending or weight <= best_weight:
+            continue
+        previous = greedy_prev.get(target)
+        if previous is not None and previous is not tail:
+            competing = sum(
+                _edge_weight(frequencies, previous, index)
+                for index, edge in enumerate(previous.outs)
+                if forward.get(edge.dest, edge.dest) is target
+                and _can_fall_through(previous, index)
+            )
+            if competing >= weight:
+                continue
+        best, best_weight = candidate, weight
+    return best
+
+
 def _compact_loops(
     placed: list[Block],
     loops: LoopInfo[Block],
@@ -300,11 +483,20 @@ def _compact_loops(
     """Keep each loop contiguous, treating an inner loop as one outer member.
 
     Preserve the greedy cyclic order within every scope. When a completed inner
-    loop can fall through to a remaining member, put that member next.
+    loop can fall through to a remaining member, put that member next; a
+    block only when it could not fall into the member that follows otherwise.
     Building scopes inside out prevents early exits from splitting a loop
     into several distant chains.
     """
     greedy_next = dict(pairwise(placed))
+    greedy_prev = {following: block for block, following in greedy_next.items()}
+    fallthrough_in: dict[Block, list[tuple[Block, float]]] = {}
+    for block in placed:
+        for index, edge in enumerate(block.outs):
+            if _can_fall_through(block, index):
+                target = forward.get(edge.dest, edge.dest)
+                weight = _edge_weight(frequencies, block, index)
+                fallthrough_in.setdefault(target, []).append((block, weight))
     members: dict[Loop[Block], dict[Block | Loop[Block], None]] = {}
     for block in placed:
         scope = loops.node2loop[block]
@@ -331,6 +523,9 @@ def _compact_loops(
             if isinstance(member, Block):
                 result.append(member)
                 boundaries.append(len(result))
+                chosen = _fallthrough_member(
+                    member, pending, heads, greedy_prev, forward, frequencies
+                )
                 continue
             result.extend(orders[member])
             boundaries.append(len(result))
@@ -347,8 +542,8 @@ def _compact_loops(
                     chosen, best_frequency = candidate, frequency
         if scope.parent is not None and placed[0] not in result:
             # Compaction can put an outlined arm after the selected exit.
-            # Rotate whole members to restore the greedy fall-through exit
-            # at the end, without cutting an inner loop's contiguous order.
+            # Prefer the cut that restores the greedy fall-through exit
+            # at the end where the costs are equal.
             inside = set(result)
             cut, best_frequency = len(result), -1.0
             for boundary in boundaries:
@@ -364,7 +559,9 @@ def _compact_loops(
                         and frequency > best_frequency
                     ):
                         cut, best_frequency = boundary, frequency
-            result = result[cut:] + result[:cut]
+            result = _rotate_loop(
+                result, boundaries, cut, fallthrough_in, forward, frequencies
+            )
         orders[scope] = result
     return orders[loops.root]
 

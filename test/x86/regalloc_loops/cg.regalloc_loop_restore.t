@@ -17,31 +17,32 @@
   \tmovq\t40(%rsp), %rax (esc)
   \tmovups\t16(%rsp), %xmm0 (esc)
   \tmovq\t32(%rsp), %rcx (esc)
-  \tjmp\t.LBB0_2 (esc)
+  \tjmp\t.LBB0_3 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
+  \tincl\t%ebx (esc)
+  \tcmpl\t(%rsp), %ebx (esc)
+  \tjge\t.LBB0_7 (esc)
   \tmovq\t40(%rsp), %rax (esc)
   \tmovups\t16(%rsp), %xmm0 (esc)
-  .LBB0_2:
+  .LBB0_3:
   \tmovq\t%rax, %rdx (esc)
   \tmovaps\t%xmm0, %xmm1 (esc)
-  .LBB0_3:
+  .LBB0_4:
   \taddsd\t(%rdx), %xmm1 (esc)
   \taddq\t$8, %rdx (esc)
   \tcmpq\t%rcx, %rdx (esc)
-  \tjne\t.LBB0_3 (esc)
+  \tjne\t.LBB0_4 (esc)
   \tmovups\t%xmm1, 48(%rsp) (esc)
   \tucomisd\t.Lconst.sum.f64.40b7700000000000(%rip), %xmm1 (esc)
   \tjp\t1f (esc)
-  \tje\t.LBB0_6 (esc)
+  \tje\t.LBB0_1 (esc)
   1:
   \tmovaps\t%xmm1, %xmm0 (esc)
   \tcallq\treport@PLT (esc)
   \tmovq\t32(%rsp), %rcx (esc)
-  .LBB0_6:
-  \tincl\t%ebx (esc)
-  \tcmpl\t(%rsp), %ebx (esc)
-  \tjl\t.LBB0_1 (esc)
+  \tjmp\t.LBB0_1 (esc)
+  .LBB0_7:
   \tcallq\tclock@PLT (esc)
   \tmovups\t48(%rsp), %xmm0 (esc)
   \taddq\t$64, %rsp (esc)
@@ -78,29 +79,30 @@
   \tmovq\t32(%rsp), %r14 (esc)
   \tmovq\t40(%rsp), %r15 (esc)
   \tmovq\t(%rsp), %rbp (esc)
-  \tjmp\t.LBB0_2 (esc)
+  \tjmp\t.LBB0_3 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
+  \tincl\t%ebx (esc)
+  \tcmpl\t%ebp, %ebx (esc)
+  \tjge\t.LBB0_7 (esc)
   \tmovups\t16(%rsp), %xmm0 (esc)
-  .LBB0_2:
+  .LBB0_3:
   \tmovq\t%r15, %rax (esc)
   \tmovaps\t%xmm0, %xmm1 (esc)
-  .LBB0_3:
+  .LBB0_4:
   \taddsd\t(%rax), %xmm1 (esc)
   \taddq\t$8, %rax (esc)
   \tcmpq\t%r14, %rax (esc)
-  \tjne\t.LBB0_3 (esc)
+  \tjne\t.LBB0_4 (esc)
   \tmovups\t%xmm1, (%rsp) (esc)
   \tucomisd\t.Lconst.sum.f64.40b7700000000000(%rip), %xmm1 (esc)
   \tjp\t1f (esc)
-  \tje\t.LBB0_6 (esc)
+  \tje\t.LBB0_1 (esc)
   1:
   \tmovaps\t%xmm1, %xmm0 (esc)
   \tcallq\treport@PLT (esc)
-  .LBB0_6:
-  \tincl\t%ebx (esc)
-  \tcmpl\t%ebp, %ebx (esc)
-  \tjl\t.LBB0_1 (esc)
+  \tjmp\t.LBB0_1 (esc)
+  .LBB0_7:
   \tcallq\tclock@PLT (esc)
   \tmovups\t(%rsp), %xmm0 (esc)
   \taddq\t$56, %rsp (esc)

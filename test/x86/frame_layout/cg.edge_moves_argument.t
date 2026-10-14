@@ -22,23 +22,26 @@
   \tmovq\t%r12, -16(%rbp) (esc)
   \tmovq\t%r14, %r13 (esc)
   \tmovq\t%rdi, %r14 (esc)
+  \tjmp\t.LBB0_4 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
-  \ttestb\t%bl, %bl (esc)
-  \tje\t.LBB0_4 (esc)
-  .LBB0_2:
   \tmovsd\t8(%r14), %xmm1 (esc)
   \txorps\t%xmm0, %xmm0 (esc)
   \tcallq\t*%rbx (esc)
   \ttestq\t%r15, %r15 (esc)
-  \tjg\t.LBB0_2 (esc)
+  \tjg\t.LBB0_1 (esc)
   \txorps\t%xmm0, %xmm0 (esc)
-  .LBB0_4:
+  .LBB0_3:
   \tmovsd\t8(%r14), %xmm1 (esc)
   \tmovsd\t%xmm1, (%r14,%r15,8) (esc)
   \tmovsd\t%xmm0, (%r14,%r13,8) (esc)
   \ttestb\t%bl, %bl (esc)
-  \tje\t.LBB0_1 (esc)
+  \tjne\t.LBB0_5 (esc)
+  .LBB0_4:
+  \ttestb\t%bl, %bl (esc)
+  \tjne\t.LBB0_1 (esc)
+  \tjmp\t.LBB0_3 (esc)
+  .LBB0_5:
   \tmovq\t-48(%rbp), %rbx (esc)
   \tmovq\t-16(%rbp), %r12 (esc)
   \tmovq\t-24(%rbp), %r13 (esc)
