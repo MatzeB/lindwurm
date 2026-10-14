@@ -35,6 +35,94 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-13: macro-fusion after loop rotation and alignment
+
+`28c2556` against main `5832d30`, after rebasing the fusion scheduler onto
+loop rotation/alignment, ks live-in exchange, and drop3 MOVZX and arithmetic
+sharing. Both builds used immutable checkouts under
+`/home/matze/bench_state_codex_2_macro_fusion`, the same LLVM 21.1.8 inputs,
+and the i5-1340P's reserved CPU 0, with sibling 1 otherwise idle.
+
+The command was `scripts/bench.py --cpu 0 --offsets 4 --all-offsets -r 3
+--remeasure-perf -e cycles,instructions,uops_retired.slots,branch-misses`,
+with `main=llpc:.../main-5832d30` and `fusion=llpc:.../fusion-28c2556`.
+Compiler work was pinned to CPUs 4-15. All eight programs passed the reference
+output checks. The four offsets are 0, 16, 32 and 48 bytes; each reported
+counter is the mean of the four per-offset medians of three runs.
+
+The first run flagged ks/main and both nsieve-bits results for sibling
+activity above 5%. A cached-executable repeat interleaved main and fusion
+at each offset for ks, drop3 and nsieve-bits, accepting three samples per
+build/offset with at most 3% sibling activity. All 72 repeat samples passed
+that limit without retries. The other programs' original samples were below
+5% (sieve at most 3.5%; the others below 3%). The table uses the repeat for
+those three programs and the original run for the other five.
+
+| Program | Main cycles | Fusion cycles | Cycle change | Instruction change | Retired-slot change |
+|---|---:|---:|---:|---:|---:|
+| ks | 1,305.15M | 1,255.58M | -3.80% | +0.11% | -14.76% |
+| drop3 | 394.64M | 391.74M | -0.74% | -1.10% | -2.67% |
+| sieve | 5,339.74M | 5,349.73M | +0.19% | +0.02% | +0.03% |
+| nsieve-bits | 1,172.37M | 1,173.35M | +0.08% | -0.03% | -0.03% |
+| yacr2 | 1,198.33M | 1,198.15M | -0.02% | -0.15% | -0.19% |
+| huffbench | 26,121.26M | 26,152.46M | +0.12% | 0.00% | 0.00% |
+| lists | 10,136.13M | 10,202.36M | +0.65% | +0.12% | +0.12% |
+| queens | 5,072.93M | 5,071.30M | -0.03% | -0.01% | -0.02% |
+
+The initial ks cycle change was -3.28%, consistent with the clean repeat's
+-3.80%. Its retired slots fall by 526.23M, while instructions stay nearly
+unchanged and branch misses rise slightly (4.499M to 4.576M). The hottest
+`FindMaxGpAndSwap` list walk changes from:
+
+```asm
+# main: comparison followed by pointer advance before the branch
+.LBB3_40:
+    testq %rbp, %rbp
+    je .LBB3_43
+.LBB3_41:
+    cmpq %rcx, 8(%rbp)
+    movq (%rbp), %rbp
+    jne .LBB3_40
+    vaddss %xmm3, %xmm4, %xmm3
+    jmp .LBB3_40
+
+# fusion: aligned, rotated loop; both flag/branch pairs are adjacent
+.p2align 4
+.LBB3_40:
+    movq (%rbp), %rbp
+    testq %rbp, %rbp
+    je .LBB3_43
+.LBB3_41:
+    cmpq %rdi, 8(%rbp)
+    jne .LBB3_40
+    vaddss %xmm3, %xmm4, %xmm3
+    jmp .LBB3_40
+```
+
+The main loop is aligned too; the excerpt omits its preceding directive.
+Register names differ, but the list key and pointer play the same roles.
+Frame size and static RSP accesses are unchanged. The pre-rotation cycle
+regression in the following entry does not persist on this base. The gain
+is much smaller than the retired-slot reduction, so fusion still does not
+explain the whole original ks gap by itself.
+
+Drop3 now has `movzbl 2(%rdi), %r9d; testl $1, %ecx; je`, replacing
+`testl; movzbl; je`. It also avoids a loop-edge copy. Its 0.7-1.2% cycle
+gain remains below the 2-3% noise threshold; the instruction and slot
+reductions are the stronger evidence. Sieve and nsieve-bits have byte-identical
+assembly in both builds. Huffbench and queens have small ordering changes
+with nearly unchanged instruction and slot totals. Lists has a few more
+static stack references (26 to 31), but its measured instruction increase
+is 0.12% and its cycle change is noise-scale. There is
+no measured regression above 2-3% in this eight-program comparison.
+
+Artifacts: `perf-5832.json`, `repeat-5832-{raw,results}.json`, and
+`repeat-nsieve-5832-{raw,results}.json` in the state directory above;
+assembly and the original per-offset perf records are under
+`work/run-upv75wuj`. The repeat scripts use the runner's `perf_stat()` on
+those executables, without recompilation or relinking. These results measure
+`28c2556`; subsequent documentation-only commits do not change that code.
+
 ## 2026-10-13: macro-fusion scheduling and the remaining list-loop layout gap
 
 `9677f45` against `23200aa`, including the GOT-state change in both builds.
