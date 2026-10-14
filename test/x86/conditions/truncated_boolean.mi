@@ -1,0 +1,98 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// branch/select test only bit zero of a truncated integer; higher bits must
+// not change truth. compare consumes its comparison flags directly without
+// an extra test of a known 0/1 boolean.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Branches and selects on a boolean truncated from a wider integer: `trunc`
+// to i1 is free and leaves the bits above bit 0 as they were, so the
+// condition tests bit 0 alone. McCat/imp and sgefa branched on a mask lane
+// taken from movmsk bits this way.
+func @branch {
+  ^entry(%0:state, %x:i32<i8>[x.rdi]):
+    %1:i32 = g.iconst [2]
+    %2:i32 = g.iconst [1]
+    %t:i32<i1> = g.trunc %x
+    g.br %t
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^b(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @branch {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %10:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [2]
+//     x.JCC_1 [$x.not_equal] %10:x.eflags
+//     > ^a %0
+//     > ^b %0
+//   ^a(%12:state):
+//     x.RET64
+//     > ^exit %12, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^b(%13:state):
+//     x.RET64
+//     > ^exit %13, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @select {
+  ^entry(%0:state, %x:i32[x.rdi], %a:i32[x.rsi], %b:i32[x.rdx]):
+    %t:i32<i1> = g.trunc %x
+    %r:i32 = g.select %t, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:i32[x.rax]):
+}
+// ```output
+// func @select {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.not_equal] %11:x.eflags, %3:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %0, %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @compare {
+  ^entry(%0:state, %x:i32[x.rdi], %y:i32[x.rsi]):
+    %1:i32 = g.iconst [2]
+    %2:i32 = g.iconst [1]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %x, %y
+    g.br %c
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^b(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @compare {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.MOV32ri [2]
+//     x.JCC_1 [$x.less] %11:x.eflags
+//     > ^a %0
+//     > ^b %0
+//   ^a(%13:state):
+//     x.RET64
+//     > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^b(%14:state):
+//     x.RET64
+//     > ^exit %14, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```

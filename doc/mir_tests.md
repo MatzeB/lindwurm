@@ -275,3 +275,27 @@ The `%` sigil is reserved for SSA values, `$` introduces register operands and
 symbolic constants, and `@` names globals. Register constraints in type positions
 use the x86 dialect directly without `$`. Old spellings produce a diagnostic
 with the canonical replacement.
+
+## Directory migrations
+
+The condition tests capture the input immediately before the named pass and
+record its complete output. Each capture was cross-checked against the LLVM
+pipeline's output immediately after that pass. Guards retain condition
+polarity, flag operands, constants and edge arguments, not just opcode counts.
+Runtime checker inputs remain available to their existing callers; these MIR
+and shell checks do not execute generated code.
+
+In `test/x86/conditions/` (names below omit that directory):
+
+| Old test | Single-pass tests / retained shell guard |
+|---|---|
+| `cg.branch_conditions.t` | `branch_conditions.mi` (split), `branch_conditions_isel.mi` |
+| `cg.byte_booleans.t` | `byte_booleans.mi` (isel), `byte_booleans_widen.mi` |
+| `cg.carry_fcmp.t` | `carry_fcmp.mi` (isel) |
+| `cg.cmov_conversion.t` | `cmov_conversion.mi`; shell keeps CLI override/counts |
+| `cg.condition_widening.t` | `condition_widening.mi`, `condition_widening_isel.mi` |
+| `cg.constant_selects.t` | `constant_selects.mi` (rewrite), `constant_selects_isel.mi` |
+| `cg.fcmp_branch.t` | `fcmp_branch.mi`; shell keeps compound JCC emission |
+| `cg.switch_lowering.t` | `switch_lowering.mi` (lower), `switch_lowering_isel.mi` |
+| `cg.truncated_boolean.t` | `truncated_boolean.mi` (isel) |
+| `cg.abs.t` | Kept: final NEG/TEST/CMOV assembly; isel already has pass coverage |

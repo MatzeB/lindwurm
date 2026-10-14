@@ -1,3 +1,5 @@
+Keep: final NEG/TEST/CMOV assembly; pass selection is covered in isel/.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/../../inputs/abs.ll

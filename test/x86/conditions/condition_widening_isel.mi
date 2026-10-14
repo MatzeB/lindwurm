@@ -1,0 +1,63 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// count_below_wide loads its signed word with MOVSX once before the loop,
+// compares that extended value, and stores the original low word at exit.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// %limit is compared sign-extended in the loop and stored as it is: it
+// loads sign-extended once rather than being extended each iteration.
+func @count_below_wide {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %n:i32[x.rdx]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %3:i64 = g.iconst [4]
+    %limit:i32<i16>, %4:state = g.load %q, %0
+    %wide:i32 = g.sext %limit
+    %5:i32<i16> = g.trunc %wide
+    g.br
+    > ^loop %4, %1, %1
+  ^loop(%6:state, %i:i32, %c:i32):
+    %gep.prep.0:i64 = g.sext %i
+    %gep.prep.1:i64 = g.mul %gep.prep.0, %3
+    %a:i64<ptr> = g.ptr_add %p, %gep.prep.1
+    %v:i32, %7:state = g.load %a, %6
+    %less:i32<i1> = g.icmp [pred=$g.slt] %v, %wide
+    %z:i32 = g.zext %less
+    %c.next:i32 = g.add %c, %z
+    %i.next:i32 = g.add %i, %2
+    %more:i32<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    g.br %more
+    > ^loop %7, %i.next, %c.next
+    > ^done %7
+  ^done(%8:state):
+    %9:state = g.store %5, %p, %8
+    g.return
+    > ^exit %9, %c.next
+  ^exit(%10:state, %11:i32[x.rax]):
+}
+// ```output
+// func @count_below_wide {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOVSX32rm16 [(#1)] %0:state, %2:x.gr64
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %11, %13, %13
+//   ^done(%14:state):
+//     %15:state = x.MOV16mr [(#2)] %14:state, %12:x.gr64<sub_16bit>, %1:x.gr64
+//     x.RET64
+//     > ^exit %15, %19, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%16:state, %17:x.gr64, %18:x.gr64):
+//     %19:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %18:x.gr64, %23:x.gr64
+//     %20:state, %21:x.eflags = x.CMP32mr [(#2,#3,4)] %16:state, %12:x.gr64<sub_32bit>, %1:x.gr64, %25:x.gr64
+//     %22:x.gr64<sub_8bit> = x.SETCCr [$x.less] %21:x.eflags
+//     %23:x.gr64<sub_32bit> = x.MOVZX32rr8 %22:x.gr64<sub_8bit>
+//     %24:x.eflags = x.CMP32rr %26:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %25:x.gr64 = x.MOVSX64rr32 %17:x.gr64<sub_32bit>
+//     %26:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %17:x.gr64
+//     x.JCC_1 [$x.below] %24:x.eflags
+//     > ^loop %20, %26, %19
+//     > ^done %20
+//   ^exit(%27:state, %28:x.rax, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+// }
+// ```

@@ -228,7 +228,7 @@ See `doc/mir_tests.md`.
 | `test/x86/address/` | Addressing modes, `lea`, GEP offsets |
 | `test/x86/arith/` | Arithmetic, division, extensions, demanded bits, conversions, intrinsics |
 | `test/x86/memory/` | Read-modify-write, store merging, masked memory, narrow memory operations |
-| `test/x86/conditions/` | Flags, branches, booleans, selects, cmov conversion, switches |
+| `test/x86/conditions/` | Single-pass `.mi` for flags, conditions, selects, cmov conversion and switches; `.t` for compound branch emission and CLI integration |
 | `test/x86/loops/` | Induction, strength reduction, placement, hoisting |
 | `test/x86/calls/` | Calls, tail calls, invokes, struct returns |
 | `test/x86/regalloc/` | `cg.regalloc_*` outside loops, spilling, rematerialization |

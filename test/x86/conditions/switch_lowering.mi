@@ -1,0 +1,347 @@
+// RUN: --run-pass=x86.isel.lower_switch.lower_x86_switches
+// masks groups dense cases into bit masks 244 and 3 behind a range guard;
+// tree partitions sparse signed cases. narrow treats i8 cases as unsigned
+// bit patterns and groups 253/254 into one bounded range.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @masks {
+  context {
+    source: "declare void @masks(i32)",
+    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
+  }
+  ^entry(%0:state, %state:llvm<i32>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.constant [constant="i32 7"]
+    %2:llvm<i32> = g.constant [constant="i32 6"]
+    %3:llvm<i32> = g.constant [constant="i32 5"]
+    %4:llvm<i32> = g.constant [constant="i32 4"]
+    %5:llvm<i32> = g.constant [constant="i32 2"]
+    %6:llvm<i32> = g.constant [constant="i32 1"]
+    %7:llvm<i32> = g.constant [constant="i32 0"]
+    %8:llvm<i32> = g.constant [constant="i32 3"]
+    g.switch %state, %8, %7, %6, %5, %4, %3, %2, %1
+    > ^out %0
+    > ^three %0
+    > ^low %0
+    > ^low %0
+    > ^high %0
+    > ^high %0
+    > ^high %0
+    > ^high %0
+    > ^high %0
+  ^three(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %a, %9
+    g.return
+    > ^exit %10
+  ^low(%11:state):
+    %12:state = g.call [function_type=llvm<"void ()">] %b, %11
+    g.return
+    > ^exit %12
+  ^high(%13:state):
+    %14:state = g.call [function_type=llvm<"void ()">] %c, %13
+    g.return
+    > ^exit %14
+  ^out(%15:state):
+    g.return
+    > ^exit %15
+  ^exit(%16:state):
+}
+// ```output
+// func @masks {
+//   ^entry(%0:state, %state:llvm<i32>):
+//     %c:llvm<ptr> = g.global [@c]
+//     %b:llvm<ptr> = g.global [@b]
+//     %a:llvm<ptr> = g.global [@a]
+//     %1:llvm<i32> = g.constant [constant="i32 7"]
+//     %2:llvm<i32> = g.constant [constant="i32 6"]
+//     %3:llvm<i32> = g.constant [constant="i32 5"]
+//     %4:llvm<i32> = g.constant [constant="i32 4"]
+//     %5:llvm<i32> = g.constant [constant="i32 2"]
+//     %6:llvm<i32> = g.constant [constant="i32 1"]
+//     %7:llvm<i32> = g.constant [constant="i32 0"]
+//     %8:llvm<i32> = g.constant [constant="i32 3"]
+//     %9:llvm<i32> = g.constant [constant="i32 7"]
+//     %10:llvm<i1> = g.icmp [pred=$g.ule] %state, %9
+//     g.br %10
+//     > ^switch6 %0
+//     > ^switch7 %0
+//   ^three(%11:state):
+//     %12:state = g.call [function_type=llvm<"void ()">] %a, %11
+//     g.return
+//     > ^exit %12
+//   ^low(%13:state):
+//     %14:state = g.call [function_type=llvm<"void ()">] %b, %13
+//     g.return
+//     > ^exit %14
+//   ^high(%15:state):
+//     %16:state = g.call [function_type=llvm<"void ()">] %c, %15
+//     g.return
+//     > ^exit %16
+//   ^out(%17:state):
+//     g.return
+//     > ^exit %17
+//   ^switch6(%18:state):
+//     %19:llvm<i32> = g.constant [constant="i32 244"]
+//     %20:llvm<i1> = g.bit_test %19, %state
+//     g.br %20
+//     > ^switch8 %18
+//     > ^switch9 %18
+//   ^switch7(%21:state):
+//     g.br
+//     > ^out %21
+//   ^switch8(%22:state):
+//     g.br
+//     > ^high %22
+//   ^switch9(%23:state):
+//     %24:llvm<i32> = g.constant [constant="i32 3"]
+//     %25:llvm<i1> = g.bit_test %24, %state
+//     g.br %25
+//     > ^switch10 %23
+//     > ^switch11 %23
+//   ^switch10(%26:state):
+//     g.br
+//     > ^low %26
+//   ^switch11(%27:state):
+//     g.br
+//     > ^three %27
+//   ^exit(%28:state):
+// }
+// ```
+func @tree {
+  context {
+    source: "declare void @tree(i32)",
+    declarations: "declare void @d()\ndeclare void @c()\ndeclare void @b()\ndeclare void @a()",
+  }
+  ^entry(%0:state, %x:llvm<i32>):
+    %d:llvm<ptr> = g.global [@d]
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.constant [constant="i32 2000000000"]
+    %2:llvm<i32> = g.constant [constant="i32 1000000"]
+    %3:llvm<i32> = g.constant [constant="i32 7"]
+    %4:llvm<i32> = g.constant [constant="i32 -100000"]
+    g.switch %x, %4, %3, %2, %1
+    > ^out %0
+    > ^one %0
+    > ^two %0
+    > ^three %0
+    > ^four %0
+  ^one(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %a, %5
+    g.return
+    > ^exit %6
+  ^two(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %b, %7
+    g.return
+    > ^exit %8
+  ^three(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %c, %9
+    g.return
+    > ^exit %10
+  ^four(%11:state):
+    %12:state = g.call [function_type=llvm<"void ()">] %d, %11
+    g.return
+    > ^exit %12
+  ^out(%13:state):
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
+// ```output
+// func @tree {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %d:llvm<ptr> = g.global [@d]
+//     %c:llvm<ptr> = g.global [@c]
+//     %b:llvm<ptr> = g.global [@b]
+//     %a:llvm<ptr> = g.global [@a]
+//     %1:llvm<i32> = g.constant [constant="i32 2000000000"]
+//     %2:llvm<i32> = g.constant [constant="i32 1000000"]
+//     %3:llvm<i32> = g.constant [constant="i32 7"]
+//     %4:llvm<i32> = g.constant [constant="i32 -100000"]
+//     %5:llvm<i32> = g.constant [constant="i32 1000000"]
+//     %6:llvm<i1> = g.icmp [pred=$g.slt] %x, %5
+//     g.br %6
+//     > ^switch7 %0
+//     > ^switch8 %0
+//   ^one(%7:state):
+//     %8:state = g.call [function_type=llvm<"void ()">] %a, %7
+//     g.return
+//     > ^exit %8
+//   ^two(%9:state):
+//     %10:state = g.call [function_type=llvm<"void ()">] %b, %9
+//     g.return
+//     > ^exit %10
+//   ^three(%11:state):
+//     %12:state = g.call [function_type=llvm<"void ()">] %c, %11
+//     g.return
+//     > ^exit %12
+//   ^four(%13:state):
+//     %14:state = g.call [function_type=llvm<"void ()">] %d, %13
+//     g.return
+//     > ^exit %14
+//   ^out(%15:state):
+//     g.return
+//     > ^exit %15
+//   ^switch7(%16:state):
+//     %17:llvm<i32> = g.constant [constant="i32 7"]
+//     %18:llvm<i1> = g.icmp [pred=$g.slt] %x, %17
+//     g.br %18
+//     > ^switch9 %16
+//     > ^switch10 %16
+//   ^switch8(%19:state):
+//     %20:llvm<i32> = g.constant [constant="i32 2000000000"]
+//     %21:llvm<i1> = g.icmp [pred=$g.slt] %x, %20
+//     g.br %21
+//     > ^switch15 %19
+//     > ^switch16 %19
+//   ^switch9(%22:state):
+//     %23:llvm<i32> = g.constant [constant="i32 -100000"]
+//     %24:llvm<i1> = g.icmp [pred=$g.eq] %x, %23
+//     g.br %24
+//     > ^switch11 %22
+//     > ^switch12 %22
+//   ^switch10(%25:state):
+//     %26:llvm<i32> = g.constant [constant="i32 7"]
+//     %27:llvm<i1> = g.icmp [pred=$g.eq] %x, %26
+//     g.br %27
+//     > ^switch13 %25
+//     > ^switch14 %25
+//   ^switch11(%28:state):
+//     g.br
+//     > ^one %28
+//   ^switch12(%29:state):
+//     g.br
+//     > ^out %29
+//   ^switch13(%30:state):
+//     g.br
+//     > ^two %30
+//   ^switch14(%31:state):
+//     g.br
+//     > ^out %31
+//   ^switch15(%32:state):
+//     %33:llvm<i32> = g.constant [constant="i32 1000000"]
+//     %34:llvm<i1> = g.icmp [pred=$g.eq] %x, %33
+//     g.br %34
+//     > ^switch17 %32
+//     > ^switch18 %32
+//   ^switch16(%35:state):
+//     %36:llvm<i32> = g.constant [constant="i32 2000000000"]
+//     %37:llvm<i1> = g.icmp [pred=$g.eq] %x, %36
+//     g.br %37
+//     > ^switch19 %35
+//     > ^switch20 %35
+//   ^switch17(%38:state):
+//     g.br
+//     > ^three %38
+//   ^switch18(%39:state):
+//     g.br
+//     > ^out %39
+//   ^switch19(%40:state):
+//     g.br
+//     > ^four %40
+//   ^switch20(%41:state):
+//     g.br
+//     > ^out %41
+//   ^exit(%42:state):
+// }
+// ```
+func @narrow {
+  context {
+    source: "declare void @narrow(i8)",
+    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
+  }
+  ^entry(%0:state, %x:llvm<i8>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i8> = g.constant [constant="i8 100"]
+    %2:llvm<i8> = g.constant [constant="i8 -2"]
+    %3:llvm<i8> = g.constant [constant="i8 -3"]
+    %4:llvm<i8> = g.constant [constant="i8 -128"]
+    g.switch %x, %4, %3, %2, %1
+    > ^out %0
+    > ^one %0
+    > ^two %0
+    > ^two %0
+    > ^three %0
+  ^one(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %a, %5
+    g.return
+    > ^exit %6
+  ^two(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %b, %7
+    g.return
+    > ^exit %8
+  ^three(%9:state):
+    %10:state = g.call [function_type=llvm<"void ()">] %c, %9
+    g.return
+    > ^exit %10
+  ^out(%11:state):
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// func @narrow {
+//   ^entry(%0:state, %x:llvm<i8>):
+//     %c:llvm<ptr> = g.global [@c]
+//     %b:llvm<ptr> = g.global [@b]
+//     %a:llvm<ptr> = g.global [@a]
+//     %1:llvm<i8> = g.constant [constant="i8 100"]
+//     %2:llvm<i8> = g.constant [constant="i8 -2"]
+//     %3:llvm<i8> = g.constant [constant="i8 -3"]
+//     %4:llvm<i8> = g.constant [constant="i8 -128"]
+//     %5:llvm<i32> = g.zext %x
+//     %6:llvm<i32> = g.constant [constant="i32 253"]
+//     %7:llvm<i32> = g.sub %5, %6
+//     %8:llvm<i32> = g.constant [constant="i32 1"]
+//     %9:llvm<i1> = g.icmp [pred=$g.ule] %7, %8
+//     g.br %9
+//     > ^switch6 %0
+//     > ^switch7 %0
+//   ^one(%10:state):
+//     %11:state = g.call [function_type=llvm<"void ()">] %a, %10
+//     g.return
+//     > ^exit %11
+//   ^two(%12:state):
+//     %13:state = g.call [function_type=llvm<"void ()">] %b, %12
+//     g.return
+//     > ^exit %13
+//   ^three(%14:state):
+//     %15:state = g.call [function_type=llvm<"void ()">] %c, %14
+//     g.return
+//     > ^exit %15
+//   ^out(%16:state):
+//     g.return
+//     > ^exit %16
+//   ^switch6(%17:state):
+//     g.br
+//     > ^two %17
+//   ^switch7(%18:state):
+//     %19:llvm<i32> = g.constant [constant="i32 128"]
+//     %20:llvm<i1> = g.icmp [pred=$g.eq] %5, %19
+//     g.br %20
+//     > ^switch8 %18
+//     > ^switch9 %18
+//   ^switch8(%21:state):
+//     g.br
+//     > ^one %21
+//   ^switch9(%22:state):
+//     %23:llvm<i32> = g.constant [constant="i32 100"]
+//     %24:llvm<i1> = g.icmp [pred=$g.eq] %5, %23
+//     g.br %24
+//     > ^switch10 %22
+//     > ^switch11 %22
+//   ^switch10(%25:state):
+//     g.br
+//     > ^three %25
+//   ^switch11(%26:state):
+//     g.br
+//     > ^out %26
+//   ^exit(%27:state):
+// }
+// ```
