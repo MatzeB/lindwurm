@@ -84,8 +84,9 @@ comes first, then the number of split pairs, then live areas and bank peaks.
 This lets the search split even an originally adjacent pair when that reduces
 spill demand. Partial search states retain the pending producer so a state-only
 pseudo does not count as an intervening instruction. The ordinary pressure
-search retains its componentwise peak guarantee relative to its incumbent. A final adjacency attempt handles opportunities exposed by
-a lower-pressure order. There are no synthetic IR operands or results.
+search retains its componentwise peak guarantee relative to its incumbent. A
+final adjacency attempt handles opportunities exposed by a lower-pressure
+order. There are no synthetic IR operands or results.
 
 Pairs are disjoint and require a same-block data dependency. The callback can
 request other producer/consumer pairs, although the current x86 policy requests
@@ -147,8 +148,8 @@ back edge loses its copy and the jump into the loop.
   early. Last uses and first definitions could be paired more directly.
 - **Latency.** Nothing separates a load from its first use.
 - **Flag producers and `lea`.** Unsupported or pressure-blocked pairs can
-  still have an edge-only value between a `cmp` and its branch. Late combine then cannot turn an
-  `lea` into `inc`, because EFLAGS is live. The pressure scheduler does the
+  still have an edge-only value between a `cmp` and its branch. Late combine
+  then cannot turn an `lea` into `inc`, because EFLAGS is live. The pressure scheduler does the
   same with a zero between `cmp` and `cmov`: it
   stays `movl $0` instead of `xorl`, three bytes more.
 

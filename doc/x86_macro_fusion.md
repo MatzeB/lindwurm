@@ -57,6 +57,9 @@ State-only joins between producer and branch emit nothing and do not split a
 pair. A move needing the producer's result, or overwriting one of its inputs,
 stays on the edge when hoisting would split a requested pair. No allocated
 load is moved across a comparison using its old destination register.
+Retaining a conflicting copy can retain an edge jump too. The current policy
+prefers fusion without costing that post-allocation tradeoff; deciding when
+removing the jump is worth more remains profitability work.
 
 Late combine respects EFLAGS liveness. Its INC/DEC rewrites cannot replace
 carry-dependent arithmetic, and its replacements emit in the original position.

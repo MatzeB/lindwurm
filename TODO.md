@@ -397,6 +397,19 @@ block argument wants a register a temporary still holds; a preference for
 placing the carried value's definition after the temporary's last use, or
 for giving the temporary another register, would remove it.
 
+## Remaining macro-fusion work
+
+CPU-supported flag/Jcc pairs are clustered by both schedulers, within their
+dependency and pressure limits (`doc/x86_macro_fusion.md`). Still to do:
+
+- Cost the post-allocation choice between retaining fusion and hoisting an
+  edge copy that removes a jump. A conflicting copy currently stays on its
+  edge to preserve the pair.
+- Recover pairs split by register allocation where physical dependencies
+  permit it. There is no general post-allocation clustering pass.
+- Model finer per-CPU fusion differences beyond the generated LLVM tuning
+  flags, including newer AMD OR/XOR forms and final byte-placement limits.
+
 ## Code placement makes timings unreliable
 
 Shootout/sieve takes 2.25s or 2.76s depending on three bytes in front of its
