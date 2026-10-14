@@ -163,6 +163,7 @@ def test_unfold_preserves_width_address_operands_and_state(
     assert x86_prepare_flag_rematerialization(flags) is None
     trap = _new(block, ins.I_TRAP)
     add_state_op(trap, ins.I_TRAP.OP_state, state)
+    add_state_res(trap, ins.I_TRAP.RES_state)
     _verify(function)
 
 
@@ -516,6 +517,7 @@ def test_narrow_rmw_unfold_preserves_width_state_and_address(
         assert op.operands[address.index].value is other
     trap = _new(block, ins.I_TRAP)
     add_state_op(trap, ins.I_TRAP.OP_state, state)
+    add_state_res(trap, ins.I_TRAP.RES_state)
     _verify(function)
 
 

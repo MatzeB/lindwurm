@@ -66,11 +66,17 @@ one left behind after deleting its dispatch block. See
   members, so that a value of a subregister class passes.
 - Each operand an opcode describes (`ReadState`, `ReadRegister` in its
   `operands_results`) must have a constraint of that kind: a state, or
-  registers sharing units with the described register or class. Passes
-  build constraints from these specs anyway; MIR text spells them out on
-  every use, and this keeps a typo there from giving an opcode an operand
-  it does not have. Address base and index operands, results and the
-  variable operands of calls are not compared with a spec yet.
+  registers sharing units with the described register or class. So must
+  each result it describes (`WriteState`, `WriteRegister`) that the
+  operation has; a pass may leave out results that change nothing the MIR
+  describes, as `VZEROUPPER` does with its YMM results. The base and index
+  of an address are operands its properties name (`ReferencesOperands`,
+  whose `operand_classes()` gives their class). Any operand neither
+  describes, such as a call argument, must be in a fixed register or be a
+  state or stack contents. Passes build constraints from these specs
+  anyway; MIR text spells them out on every use, and this keeps a typo
+  there from giving an opcode operands or results it does not have
+  (`test/unit/test_mir_verify.py`).
 
 Before selection, generic MIR keeps semantic types deriving from
 `RegisterValueType`. Their optional fixed-register result constraint describes

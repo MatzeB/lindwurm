@@ -262,6 +262,9 @@ class ReferencesOperands(Protocol):
     def operand_indices(self) -> Iterable[int]:
         """The indices referred to; negative means "no operand"."""
 
+    def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
+        """The register class each referred operand reads, for the verifier."""
+
     def remap_operands(self, mapping: Sequence[int | None]) -> None: ...
 
 

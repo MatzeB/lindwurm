@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from graph.dominance import compute_dominator_tree
@@ -53,18 +53,20 @@ from .mifunction import (
 )
 from .mioperation import (
     MI_CLOBBERS,
+    AntiDependencyState,
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperation,
     MIOperationName,
-    OperandConstraintType,
     ReadRegister,
     ReadState,
     ReferencesOperands,
     RegisterClassOperand,
     RegisterClassResult,
     RegisterValueType,
+    WriteRegister,
+    WriteState,
     is_mi_operation,
     operand_constraints,
 )
@@ -435,38 +437,89 @@ def _check_referenced_operands(
                 )
 
 
-def _check_operand_specs(
+def _check_register_constraint(
     ctx: MIVerifyContext,
-    name: MIOperationName,
-    constraints: Sequence[OperandConstraintType | None],
+    what: str,
+    constraint: Type | None,
+    expected: Register | RegisterClass,
 ) -> None:
-    """Each operand the opcode describes has a constraint of the kind it
-    describes: a state, or registers sharing units with its register or
-    class. Parsed MIR spells the constraints itself; this keeps it from
-    giving an opcode operands it does not have."""
+    """`constraint`, of an operand or a result, names registers sharing units
+    with `expected`."""
+    if isinstance(constraint, (FixedRegisterOperand, FixedRegisterResult)):
+        register = (
+            constraint.expected_register
+            if isinstance(constraint, FixedRegisterOperand)
+            else constraint.register
+        )
+        units = register.register_units
+    elif isinstance(constraint, (RegisterClassOperand, RegisterClassResult)):
+        units = constraint.register_class.register_units
+    else:
+        ctx.error(f"{what} must be a register")
+        return
+    if not units & expected.register_units:
+        ctx.error(f"{what} must be in {expected.name.lower()}")
+
+
+def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
+    """Each operand the opcode describes, and each result it describes that
+    the operation has, has a constraint of the kind described: a state, or
+    registers sharing units with its register or class. So do the base and
+    index of an address, which its properties name. Any other operand, such
+    as a call argument, is in a fixed register, a state or stack contents.
+    Parsed MIR spells the constraints itself; this keeps it from giving an
+    opcode operands or results it does not have."""
+    name = operation.name
+    assert isinstance(name, MIOperationName)
+    constraints = operand_constraints(operation)
+    results = operation.results
+    described: set[int] = set()
     for spec in name.operands_results:
-        if not isinstance(spec, (ReadState, ReadRegister)):
-            continue
-        index = spec.operand_index
-        if index >= len(constraints):
-            ctx.error(f"missing operand {index} ({spec.name})")
-            continue
-        constraint = constraints[index]
-        if isinstance(spec, ReadState):
-            if not isinstance(constraint, StateType):
-                ctx.error(f"operand {index} ({spec.name}) must be a state")
-            continue
-        expected = spec.constraint
-        if isinstance(constraint, FixedRegisterOperand):
-            units = constraint.expected_register.register_units
-        elif isinstance(constraint, RegisterClassOperand):
-            units = constraint.register_class.register_units
-        else:
-            ctx.error(f"operand {index} ({spec.name}) must be a register")
-            continue
-        if not units & expected.register_units:
+        if isinstance(spec, (ReadState, ReadRegister)):
+            index = spec.operand_index
+            what = f"operand {index} ({spec.name})"
+            described.add(index)
+            if index >= len(constraints):
+                ctx.error(f"missing {what}")
+            elif isinstance(spec, ReadState):
+                if not isinstance(constraints[index], StateType):
+                    ctx.error(f"{what} must be a state")
+            else:
+                _check_register_constraint(
+                    ctx, what, constraints[index], spec.constraint
+                )
+        elif isinstance(spec, (WriteState, AntiDependencyState, WriteRegister)):
+            index = spec.result_index
+            what = f"result {index} ({spec.name})"
+            if index >= len(results):
+                # A pass may leave out what it knows changes nothing the
+                # MIR describes: VZEROUPPER goes without its YMM results.
+                continue
+            if isinstance(spec, WriteRegister):
+                _check_register_constraint(
+                    ctx, what, results[index].type, spec.constraint
+                )
+            elif not isinstance(results[index].type, StateType):
+                ctx.error(f"{what} must be a state")
+        elif spec.name is not None:
+            value = getattr(operation.properties, spec.name, None)
+            if not isinstance(value, ReferencesOperands):
+                continue
+            for index, register_class in value.operand_classes():
+                if not 0 <= index < len(constraints):
+                    continue  # _check_referenced_operands() reports it
+                described.add(index)
+                _check_register_constraint(
+                    ctx,
+                    f"operand {index} ({spec.name} address)",
+                    constraints[index],
+                    register_class,
+                )
+    for index, constraint in enumerate(constraints):
+        if index not in described and isinstance(constraint, RegisterClassOperand):
             ctx.error(
-                f"operand {index} ({spec.name}) must be in {expected.name.lower()}"
+                f"operand {index} is none the opcode describes, so it must be "
+                "in a fixed register"
             )
 
 
@@ -520,7 +573,7 @@ def _check_operation(
             constraint = constraints[index] if index < num_constraints else None
             _check_op_operand(ctx, operation, operand, constraint)
         if isinstance(name, MIOperationName):
-            _check_operand_specs(ctx, name, constraints)
+            _check_operand_specs(ctx, operation)
 
         function = block.parent
         assert isinstance(function, MIFunction)

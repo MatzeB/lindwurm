@@ -12,7 +12,9 @@ from mir.mioperation import (
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
+    MIOperandSpec,
     MIOperationProperties,
+    ReadRegister,
     RegisterClassOperand,
     RegisterClassResult,
     add_mi_operand,
@@ -51,8 +53,9 @@ def _function(*names: str) -> MIFunction:
     return function
 
 
-def _op(block: Block, name: str = "op") -> Operation:
+def _op(block: Block, name: str = "op", *specs: MIOperandSpec) -> Operation:
     opcode = mioperation_name(name, "", MIOperationProperties, ())
+    opcode.operands_results.extend(specs)
     operation = Operation(opcode, block, MIOperationProperties())
     block.operations.append(operation)
     return operation
@@ -73,7 +76,8 @@ def _define(block: Block, register: Register = PAIR, *, fixed: bool = False) -> 
 
 
 def _use(block: Block, *values: Value) -> Operation:
-    operation = _op(block, "use")
+    sources = (ReadRegister(f"src{i}", i, CLS) for i in range(len(values)))
+    operation = _op(block, "use", *sources)
     for value in values:
         add_mi_operand(operation, RegisterClassOperand(CLS), value)
     return operation

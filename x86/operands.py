@@ -44,6 +44,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
+from target.registers import RegisterClass
 
 from .gen.registers import (
     CLS_FR32,
@@ -129,6 +130,10 @@ class AddressProperties:
 
     def operand_indices(self) -> Iterable[int]:
         return (self.base, self.index)
+
+    def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
+        """Base and index are 64-bit registers (`add_address_op()`)."""
+        return ((self.base, CLS_GR64), (self.index, CLS_GR64))
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         self.base = remapped_operand_index(mapping, self.base)

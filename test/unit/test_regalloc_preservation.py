@@ -2,24 +2,27 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 
 import pytest
 
 from analysis.register_pressure import PressureBank
-from ir.ir import TERMINATOR, Block, Operation, Value
+from ir.ir import TERMINATOR, Block, Operation, Trait, Value
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
+    MIOperandSpec,
     MIOperationName,
     MIOperationProperties,
     RegisterClassOperand,
     RegisterClassResult,
     add_mi_operand,
     mioperation_name,
+    remapped_operand_index,
 )
 from mir.mistack import StackObject
 from mir.mistate import type_state
@@ -30,39 +33,59 @@ from target.registers import Register, RegisterClass
 
 REGS = tuple(Register(f"r{i}", 1 << i, f"r{i}", {}) for i in range(4))
 CLS = RegisterClass("regs", 15, True, 8, 64, REGS)
-COPY = mioperation_name("copy", "copy", MIOperationProperties, ())
-STORE = mioperation_name("store", "store", MIOperationProperties, ())
-LOAD = mioperation_name("load", "load", MIOperationProperties, ())
-USE = mioperation_name("use", "use", MIOperationProperties, ())
-END = mioperation_name(
-    "end",
-    "end",
-    MIOperationProperties,
-    (TERMINATOR,),
-    control_flow=ControlFlowShape.NORETURN,
-)
-JUMP = mioperation_name(
-    "jump",
-    "jump",
-    MIOperationProperties,
-    (TERMINATOR,),
-    control_flow=ControlFlowShape.JUMP,
-)
-BRANCH = mioperation_name(
-    "branch",
-    "branch",
-    MIOperationProperties,
-    (TERMINATOR,),
-    control_flow=ControlFlowShape.CONDITIONAL,
-)
+
+
+@dataclass(slots=True)
+class Sources:
+    """The operands of class CLS, which the test opcodes take any number of,
+    as an address names its base and index."""
+
+    indices: list[int] = field(default_factory=list)
+
+    def operand_indices(self) -> Iterable[int]:
+        return self.indices
+
+    def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
+        return ((index, CLS) for index in self.indices)
+
+    def remap_operands(self, mapping: Sequence[int | None]) -> None:
+        self.indices = [remapped_operand_index(mapping, i) for i in self.indices]
 
 
 @dataclass(slots=True, unsafe_hash=True)
-class ClobberProperties(MIOperationProperties):
+class SourcesProperties(MIOperationProperties):
+    sources: Sources = field(default_factory=Sources, hash=False)
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class ClobberProperties(SourcesProperties):
     clobbers: int = 0
 
 
-CLOBBER = mioperation_name("clobber", "clobber", ClobberProperties, (MI_CLOBBERS,))
+def _opcode(
+    name: str,
+    traits: tuple[Trait, ...] = (),
+    properties: type = SourcesProperties,
+    control_flow: ControlFlowShape = ControlFlowShape.NONE,
+) -> MIOperationName:
+    return mioperation_name(
+        name,
+        name,
+        properties,
+        traits,
+        control_flow=control_flow,
+        OP_sources=MIOperandSpec("sources"),
+    )
+
+
+COPY = _opcode("copy")
+STORE = _opcode("store")
+LOAD = _opcode("load")
+USE = _opcode("use")
+END = _opcode("end", (TERMINATOR,), control_flow=ControlFlowShape.NORETURN)
+JUMP = _opcode("jump", (TERMINATOR,), control_flow=ControlFlowShape.JUMP)
+BRANCH = _opcode("branch", (TERMINATOR,), control_flow=ControlFlowShape.CONDITIONAL)
+CLOBBER = _opcode("clobber", (MI_CLOBBERS,), ClobberProperties)
 
 
 def _op(block: Block, opcode: MIOperationName = USE) -> Operation:
@@ -72,11 +95,19 @@ def _op(block: Block, opcode: MIOperationName = USE) -> Operation:
     return operation
 
 
-def _input(operation: Operation, value: Value, fixed: Register | None = None) -> None:
-    constraint = (
-        RegisterClassOperand(CLS) if fixed is None else FixedRegisterOperand(fixed)
-    )
-    add_mi_operand(operation, constraint, value)
+def _input(
+    operation: Operation,
+    value: Value,
+    fixed: Register | None = None,
+    tied_to: int | None = None,
+) -> None:
+    if fixed is not None:
+        add_mi_operand(operation, FixedRegisterOperand(fixed), value)
+        return
+    properties = operation.properties
+    assert isinstance(properties, SourcesProperties)
+    properties.sources.indices.append(len(operation.operands))
+    add_mi_operand(operation, RegisterClassOperand(CLS, tied_to), value)
 
 
 def _clobber(block: Block, units: int) -> Operation:
@@ -922,7 +953,7 @@ def test_hammock_result_prefers_bypass_register(
     result = definition.add_result(RegisterClassResult(CLS))
     if tied_update:
         update = _op(arm)
-        add_mi_operand(update, RegisterClassOperand(CLS, tied_to=0), result)
+        _input(update, result, tied_to=0)
         result = update.add_result(RegisterClassResult(CLS, tied_to=0))
     if keep_old_live:
         _input(_op(arm), old)

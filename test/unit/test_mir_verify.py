@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from io import StringIO
+
 import pytest
 
 from ir.ir import TERMINATOR, Block, Operation
@@ -13,6 +15,7 @@ from mir.mioperation import (
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
 from target.registers import Register
+from test.mir.fixtures import parse_mir_fragment
 
 
 def _operation(block: Block, shape: ControlFlowShape) -> Operation:
@@ -132,3 +135,59 @@ def test_none_shape_cannot_end_a_block() -> None:
     assert _errors(function) == [
         "Block ^source: Operation NONE: Last instruction in block is not a terminator"
     ]
+
+
+_OPERANDS = """
+func @f {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %l:x.gr64 = x.LEA64r [(#0,#1)] %d:x.gr64, %b:x.gr64
+    %c:x.eflags = x.CMP64ri32 [7] %a:x.gr64
+    %d:x.gr64, %f:x.eflags = x.SUB64ri32 [7] %a:x.gr64
+    x.RET64
+    > ^exit %s, %l
+  ^exit(%xs:state, %xr:x.rax):
+}
+"""
+
+
+def _parsed_errors(source: str) -> list[str]:
+    (function,) = parse_mir_fragment(StringIO(source))
+    return _errors(function)
+
+
+def test_operands_match_their_opcode() -> None:
+    assert _parsed_errors(_OPERANDS) == []
+
+
+@pytest.mark.parametrize(
+    "old, new, expected",
+    [
+        # A value of another register bank: the SUB's flags as LEA base.
+        (
+            "[(#0,#1)] %d:x.gr64",
+            "[(#0,#1)] %f:x.gr64",
+            "value in EFLAGS read by an operand of x.gr64",
+        ),
+        # Constraints spelled on a use must be the opcode's.
+        ("[7] %a:x.gr64\n", "[7] %a:x.eflags\n", "operand 0 (src1) must be in gr64"),
+        (
+            "[(#0,#1)] %d:x.gr64",
+            "[(#0,#1)] %d:x.vr128",
+            "operand 0 (src address) must be in gr64",
+        ),
+        (
+            "%d:x.gr64, %f:x.eflags =",
+            "%d:x.gr64, %f:x.gr64 =",
+            "result 1 (None) must be in eflags",
+        ),
+        (
+            "x.CMP64ri32 [7] %a:x.gr64",
+            "x.CMP64ri32 [7] %a:x.gr64, %b:x.gr64",
+            "operand 1 is none the opcode describes",
+        ),
+    ],
+)
+def test_operand_mismatches_are_reported(old: str, new: str, expected: str) -> None:
+    assert old in _OPERANDS
+    errors = _parsed_errors(_OPERANDS.replace(old, new, 1))
+    assert any(expected in error for error in errors), errors
