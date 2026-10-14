@@ -1,0 +1,119 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// checked/pressure select a state-threaded TRAP after the abort call.
+// never selects TRAP alone, with no outgoing edge.
+// TRAP has no outgoing edge, so no callee-saved return operands are live on
+// the trapping path. Final frame teardown/UD2 emission stays in the shell test.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Keep the abort call before a successor-free TRAP.
+func @checked {
+  context {
+    declarations: "declare void @abort()",
+  }
+  ^entry(%0:state, %a:i32[x.rdi]):
+    %abort:i64<ptr> = g.global [@abort]
+    %1:i32 = g.iconst [0]
+    %bad:i32<i1> = g.icmp [pred=$g.slt] %a, %1
+    g.br %bad
+    > ^dead %0
+    > ^live %0
+  ^dead(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">] %abort, %2
+    g.unreachable %3
+  ^live(%4:state):
+    g.return
+    > ^exit %4, %a
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @checked {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.sign] %10:x.eflags
+//     > ^dead %0
+//     > ^live %0
+//   ^dead(%11:state):
+//     %12:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %9:state
+//     %13:state = x.TRAP %12:state
+//   ^live(%14:state):
+//     x.RET64
+//     > ^exit %14, %1, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+// Select a successor-free TRAP for the entire function.
+func @never {
+  ^entry(%0:state):
+    g.unreachable %0
+  ^exit(%1:state):
+}
+// ```output
+// func @never {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = x.TRAP %0:state
+//   ^exit(%9:state, %10:x.rsp, %11:x.rbx, %12:x.rbp, %13:x.r12, %14:x.r13, %15:x.r14, %16:x.r15):
+// }
+// ```
+// Keep the trapping path free of return-edge callee-save operands.
+func @pressure {
+  context {
+    declarations: "declare void @abort()\ndeclare i32 @next(i32)",
+  }
+  ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %c:i32[x.rdx]):
+    %abort:i64<ptr> = g.global [@abort]
+    %1:i32 = g.iconst [0]
+    %next:i64<ptr> = g.global [@next]
+    %x:i32[x.rax], %2:state = g.call [function_type=llvm<"i32 (i32)">] %next, %a:x.rdi, %0
+    %bad:i32<i1> = g.icmp [pred=$g.eq] %x, %1
+    g.br %bad
+    > ^dead %2
+    > ^loop.preheader %2
+  ^dead(%3:state):
+    %4:state = g.call [function_type=llvm<"void ()">] %abort, %3
+    g.unreachable %4
+  ^loop.preheader(%5:state):
+    g.br
+    > ^loop %5, %x
+  ^loop(%6:state, %i:i32):
+    %n:i32[x.rax], %7:state = g.call [function_type=llvm<"i32 (i32)">] %next, %i:x.rdi, %6
+    %sum:i32 = g.add %n, %b
+    %done:i32<i1> = g.icmp [pred=$g.eq] %sum, %c
+    g.br %done
+    > ^exit %7
+    > ^loop %7, %n
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8, %sum
+  ^abi_exit(%9:state, %10:i32[x.rax]):
+}
+// ```output
+// func @pressure {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:x.eflags = x.TEST32rr %14:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %13:state, %14:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
+//     x.JCC_1 [$x.equal] %12:x.eflags
+//     > ^dead %13
+//     > ^loop.preheader %13
+//   ^dead(%15:state):
+//     %16:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
+//     %17:state = x.TRAP %16:state
+//   ^exit.0(%18:state):
+//     x.RET64
+//     > ^exit %18, %21, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%19:state, %20:x.gr64):
+//     %21:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %24:x.gr64, %2:x.gr64
+//     %22:x.eflags = x.CMP32rr %21:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>
+//     %23:state, %24:x.rax = x.CALL64pcrel32 [@next@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %20:x.rdi, %11:state
+//     x.JCC_1 [$x.equal] %22:x.eflags
+//     > ^exit.0 %23
+//     > ^loop %23, %24
+//   ^loop.preheader(%25:state):
+//     x.JMP_1
+//     > ^loop %25, %14
+//   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+// }
+// ```

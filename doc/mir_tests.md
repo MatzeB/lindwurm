@@ -364,3 +364,26 @@ The existing vector-division numeric oracle is a user-approved exception to
 static-only migration. It remains separately guarded by Linux, x86-64, a C
 compiler and AVX2 support. Its generated-code builds and execution are inside
 that guard; all portable static division assertions moved to MIR tests.
+
+In `test/x86/frame_layout/`:
+
+| Old test | Single-pass tests / retained shell guard |
+|---|---|
+| `cg.dynamic_alloca.t` | `dynamic_alloca.mi`, `dynamic_alloca_epilogue.mi` |
+| `cg.edge_moves_argument.t` | `edge_moves_argument.mi` (positive/negative hoisting) |
+| `cg.false_dependencies.t` | `false_dependencies.mi` (insertion and real dependencies) |
+| `cg.isel_alloca.t` | `alloca.mi`, `alloca_frame.mi` |
+| `cg.push_pop.t` | `push_pop.mi` (prologue/epilogue) |
+| `cg.stack_coloring_alloca.t` | `stack_coloring_alloca.mi`, `stack_coloring_alloca_disabled.mi` |
+| `cg.tail_duplication.t` | `tail_duplication.mi`, `tail_duplication_late.mi`; shell keeps CLI disable |
+| `cg.unreachable.t` | `unreachable.mi` (isel); shell keeps final UD2/frame liveness |
+| `cg.push_pop_adjust.t` | Kept: emitted register spelling/nesting; pass tests already exist |
+| `cg.shrink_wrap_cursor.t` | Kept: shrink wrapping/allocation/epilogue integration |
+
+Late duplication uses its explicit second-occurrence RUN selector. Its inputs
+were captured per function using the documented numeric stop boundary, because
+stop flags count executed invocations and do not accept occurrence suffixes.
+Frame tests record symbolic objects and final offsets, not merely instruction
+counts. The old make_heap reduction now loses its unused induction value before
+allocation; a minimal positive/negative MIR pair restores the actual edge
+argument-removal guard instead of recording an unrelated transformation.

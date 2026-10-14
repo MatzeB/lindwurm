@@ -1,3 +1,5 @@
+Keep: emitted register spelling and nesting; pass guards are in .mi files.
+
 One-slot stack adjustments as emitted (push_pop_adjust.mi has the rest):
 the push of the ARBITRARY register names rax, and the slot's push and pop
 nest inside those of the callee-saved registers.

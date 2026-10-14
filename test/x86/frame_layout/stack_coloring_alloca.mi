@@ -1,0 +1,133 @@
+// RUN: --run-pass=x86.frame.x86_layout_frame
+// direct_locals reuses a frame offset after each alloca's last load.
+// overlapping_locals retains distinct offsets. marked_locals keeps both
+// address-taken arrays separate: lifetime markers do not yet enable sharing.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Record offsets for two locals with disjoint contents lifetimes.
+func @direct_locals scheduled registers_assigned {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:contents(a) = x.MOV64mr [a] %0:state, %1:x.gr64, %10:state
+    %13:state, %14:x.gr64[x.rax] = x.MOV64rm [a] %11:state, %10:state, %12:contents(a)
+    %15:state, %16:contents(b) = x.MOV64mr [b] %13:state, %2:x.gr64, %10:state
+    %17:state, %18:x.gr64[x.rcx] = x.MOV64rm [b] %15:state, %10:state, %16:contents(b)
+    %19:x.gr64[x.rax], %20:x.eflags = x.ADD64rr %14:x.gr64, %18:x.gr64
+    x.RET64
+    > ^exit %17, %19, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+  frame {
+    a: size=8, align=8, does_not_escape=true, model=ssa
+    b: size=8, align=8, does_not_escape=true, model=ssa
+  }
+}
+// ```output
+// func @direct_locals scheduled registers_assigned frame_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:state, %12:contents(a) = x.MOV64mr [a] %0:state, %1:x.gr64, %10:state
+//     %13:state, %14:x.gr64[x.rax] = x.MOV64rm [a] %11:state, %10:state, %12:contents(a)
+//     %15:state, %16:contents(b) = x.MOV64mr [b] %13:state, %2:x.gr64, %10:state
+//     %17:state, %18:x.gr64[x.rcx] = x.MOV64rm [b] %15:state, %10:state, %16:contents(b)
+//     %19:x.gr64[x.rax], %20:x.eflags = x.ADD64rr %14:x.gr64, %18:x.gr64
+//     x.RET64
+//     > ^exit %17, %19, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//   frame {
+//     a: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     b: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     size=8
+//   }
+// }
+// ```
+// Keep simultaneous local contents in distinct frame offsets.
+func @overlapping_locals scheduled registers_assigned {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:contents(a) = x.MOV64mr [a] %0:state, %1:x.gr64, %10:state
+    %13:state, %14:contents(b) = x.MOV64mr [b] %11:state, %2:x.gr64, %10:state
+    %15:state, %16:x.gr64[x.rax] = x.MOV64rm [a] %13:state, %10:state, %12:contents(a)
+    %17:state, %18:x.gr64[x.rcx] = x.MOV64rm [b] %15:state, %10:state, %14:contents(b)
+    %19:x.gr64[x.rax], %20:x.eflags = x.ADD64rr %16:x.gr64, %18:x.gr64
+    x.RET64
+    > ^exit %17, %19, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+  frame {
+    a: size=8, align=8, does_not_escape=true, model=ssa
+    b: size=8, align=8, does_not_escape=true, model=ssa
+  }
+}
+// ```output
+// func @overlapping_locals scheduled registers_assigned frame_layouted {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:state, %12:contents(a) = x.MOV64mr [a] %0:state, %1:x.gr64, %10:state
+//     %13:state, %14:contents(b) = x.MOV64mr [b] %11:state, %2:x.gr64, %10:state
+//     %15:state, %16:x.gr64[x.rax] = x.MOV64rm [a] %13:state, %10:state, %12:contents(a)
+//     %17:state, %18:x.gr64[x.rcx] = x.MOV64rm [b] %15:state, %10:state, %14:contents(b)
+//     %19:x.gr64[x.rax], %20:x.eflags = x.ADD64rr %16:x.gr64, %18:x.gr64
+//     x.RET64
+//     > ^exit %17, %19, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//   frame {
+//     a: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     b: size=8, align=8, does_not_escape=true, model=ssa, offset=8
+//     size=24
+//   }
+// }
+// ```
+// Address materialization prevents contents-SSA promotion even though these
+// lifetime markers prove that the two arrays need not coexist.
+// Address materialization prevents contents-SSA promotion even though these
+// lifetime markers prove that the two arrays need not coexist.
+// Keep the two escaped arrays distinct despite lifetime markers.
+func @marked_locals scheduled registers_assigned {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state = g.frame_setup %0:state
+    %9:x.gr64[x.rdi] = x.LEA64r [a] %8:state
+    %10:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %8:state
+    %11:x.gr64[x.rdi] = x.LEA64r [b] %8:state
+    %12:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %8:state
+    x.RET64
+    > ^exit %12, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+  frame {
+    a: size=64, align=8
+    b: size=64, align=8
+  }
+}
+// ```output
+// func @marked_locals scheduled registers_assigned frame_layouted {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:x.gr64[x.rdi] = x.LEA64r [a] %8:state
+//     %10:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:x.rdi, %8:state
+//     %11:x.gr64[x.rdi] = x.LEA64r [b] %8:state
+//     %12:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %8:state
+//     x.RET64
+//     > ^exit %12, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+//   frame {
+//     a: size=64, align=8, offset=0
+//     b: size=64, align=8, offset=64
+//     size=136
+//   }
+// }
+// ```

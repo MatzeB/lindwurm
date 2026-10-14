@@ -1,3 +1,5 @@
+Keep: shrink wrapping, allocation and epilogue placement on fast/slow paths.
+
 The entry comparison uses the incoming argument directly. Only the slow path
 allocates the out-parameter and spill slots; all its exits restore the frame.
 

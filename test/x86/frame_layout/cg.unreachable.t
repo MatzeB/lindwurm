@@ -1,3 +1,5 @@
+Keep: final UD2 emission and frame/return liveness across the whole pipeline.
+
 `unreachable` becomes `ud2`, a terminator without an outgoing edge. Nothing is
 live behind it: the trapping path restores no callee-saved register, keeps no
 value across the call in front of it and does not tear down the frame.
@@ -61,14 +63,3 @@ value across the call in front of it and does not tear down the frame.
   .Lfunc_end2:
   .size\tpressure, .Lfunc_end2-pressure (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
-
-The block has no edge in MIR either, and TRAP still threads the state, which
-keeps it behind the call.
-
-  $ cg_test.py --stop-after=x86.isel.x86_select_instructions ${TESTDIR}/../../inputs/unreachable.ll | awk '/^func @never$/ { in_fn=1 } in_fn { print; if ($0 == "}") in_fn=0; next } /^  \^dead\(/ { in_dead=1; print; next } in_dead && /^  \^/ { in_dead=0 } in_dead { print }'
-    ^dead(%11:state):
-      %12:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %9:state
-      %13:state = x.TRAP %12:state
-    ^dead(%15:state):
-      %16:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
-      %17:state = x.TRAP %16:state

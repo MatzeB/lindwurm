@@ -234,7 +234,7 @@ See `doc/mir_tests.md`.
 | `test/x86/calls/` | Single-pass `.mi` call lowering, ABI, selection and invoke allocation; `.t` for unwind/tail-jump integration |
 | `test/x86/regalloc/` | `cg.regalloc_*` outside loops, spilling, rematerialization |
 | `test/x86/regalloc_loops/` | `cg.regalloc_loop_*` |
-| `test/x86/frame_layout/` | Frames, push/pop, shrink wrapping, edge moves, tail duplication, block layout, false dependencies |
+| `test/x86/frame_layout/` | Single-pass frame/edge/epilogue/dependency tests; assembly integration and CLI guards |
 | `test/x86/vector/` | Single-pass `.mi` SSE/AVX legalization, selection, spills and `vzeroupper`; `.t` feature diagnostics and approved guarded division oracle |
 | `test/x86/emit/` | Global data, constant pools, `cg_test.py` options, whole programs |
 

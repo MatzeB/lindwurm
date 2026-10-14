@@ -1,0 +1,96 @@
+// RUN: --run-pass=scheduler.edge_moves.hoist_edge_moves
+// The old make_heap LLVM reduction now loses its unused induction value
+// before allocation. Keep the argument-removal guard directly at the pass
+// boundary: moving a tied decrement must drop the old edge argument and its
+// incoming operand, so it cannot remain live next to the new register value.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+
+// Hoist the flag-preserving decrement and remove the edge's register argument.
+func @decrement_edge scheduled registers_assigned {
+  ^entry(%state:state, %counter:x.rdi, %limit:x.rsi):
+    %flags:x.eflags = x.CMP64rr %counter:x.gr64, %limit:x.gr64
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^edge %state, %counter
+    > ^other %state
+  ^edge(%edge_state:state, %old:x.gr64[x.rdi]):
+    %new:x.gr64[x.rdi] = x.LEA64r [-1(#0)] %old:x.gr64
+    x.JMP_1
+    > ^done %edge_state, %new
+  ^other(%other_state:state):
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.RET64
+    > ^exit %other_state, %zero
+  ^done(%done_state:state, %value:x.gr64[x.rdi]):
+    %result:x.gr64[x.rax] = x.MOV64rr %value:x.gr64
+    x.RET64
+    > ^exit %done_state, %result
+  ^exit(%exit_state:state, %return:x.rax):
+}
+// ```output
+// func @decrement_edge scheduled registers_assigned {
+//   ^entry(%state:state, %counter:x.rdi, %limit:x.rsi):
+//     %flags:x.eflags = x.CMP64rr %counter:x.gr64, %limit:x.gr64
+//     %new:x.gr64[x.rdi] = x.LEA64r [-1(#0)] %counter:x.gr64
+//     x.JCC_1 [$x.equal] %flags:x.eflags
+//     > ^edge %state
+//     > ^other %state
+//   ^edge(%edge_state:state):
+//     x.JMP_1
+//     > ^done %edge_state, %new
+//   ^other(%other_state:state):
+//     %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %other_state, %zero
+//   ^done(%done_state:state, %value:x.gr64[x.rdi]):
+//     %result:x.gr64[x.rax] = x.MOV64rr %value:x.gr64
+//     x.RET64
+//     > ^exit %done_state, %result
+//   ^exit(%exit_state:state, %return:x.rax):
+// }
+// ```
+
+// The other successor still reads RDI: its value forbids speculative decrement.
+func @other_path_reads_counter scheduled registers_assigned {
+  ^entry(%state:state, %counter:x.rdi, %limit:x.rsi):
+    %flags:x.eflags = x.CMP64rr %counter:x.gr64, %limit:x.gr64
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^edge %state, %counter
+    > ^other %state
+  ^edge(%edge_state:state, %old:x.gr64[x.rdi]):
+    %new:x.gr64[x.rdi] = x.LEA64r [-1(#0)] %old:x.gr64
+    x.JMP_1
+    > ^done %edge_state, %new
+  ^other(%other_state:state):
+    %original:x.gr64[x.rax] = x.MOV64rr %counter:x.gr64
+    x.RET64
+    > ^exit %other_state, %original
+  ^done(%done_state:state, %value:x.gr64[x.rdi]):
+    %result:x.gr64[x.rax] = x.MOV64rr %value:x.gr64
+    x.RET64
+    > ^exit %done_state, %result
+  ^exit(%exit_state:state, %return:x.rax):
+}
+// ```output
+// func @other_path_reads_counter scheduled registers_assigned {
+//   ^entry(%state:state, %counter:x.rdi, %limit:x.rsi):
+//     %flags:x.eflags = x.CMP64rr %counter:x.gr64, %limit:x.gr64
+//     x.JCC_1 [$x.equal] %flags:x.eflags
+//     > ^edge %state, %counter
+//     > ^other %state
+//   ^edge(%edge_state:state, %old:x.gr64[x.rdi]):
+//     %new:x.gr64[x.rdi] = x.LEA64r [-1(#0)] %old:x.gr64
+//     x.JMP_1
+//     > ^done %edge_state, %new
+//   ^other(%other_state:state):
+//     %original:x.gr64[x.rax] = x.MOV64rr %counter:x.gr64
+//     x.RET64
+//     > ^exit %other_state, %original
+//   ^done(%done_state:state, %value:x.gr64[x.rdi]):
+//     %result:x.gr64[x.rax] = x.MOV64rr %value:x.gr64
+//     x.RET64
+//     > ^exit %done_state, %result
+//   ^exit(%exit_state:state, %return:x.rax):
+// }
+// ```

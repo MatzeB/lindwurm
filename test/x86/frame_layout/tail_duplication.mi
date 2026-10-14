@@ -1,0 +1,420 @@
+// RUN: --run-pass=x86.passes.x86_duplicate_return_blocks
+// varint/serial_get copy short return joins into each predecessor, retaining
+// its store/result/exit arguments. tail_call_join copies the tail terminator
+// and matching arguments. join_with_call stays shared; frame remains limited
+// by the early pass's eligibility and size policy.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+// Blocks that return, copied into the predecessors that jump to them.
+// sqlite3GetVarint's shape: three paths store a value and return a count
+// through one join. Each path gets its own store and return, with the count
+// set where it returns and no copies for the join.
+// Blocks that return, copied into the predecessors that jump to them.
+// sqlite3GetVarint's shape: three paths store a value and return a count
+// through one join. Each path gets its own store and return, with the count
+// set where it returns and no copies for the join.
+// Preserve each decoded value/count and the return-join size limit.
+func @varint {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.eflags = x.TEST8rr %12:x.gr64<sub_8bit>, %12:x.gr64<sub_8bit>
+    %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+    %13:x.gr64<sub_32bit> = x.MOV32ri [1]
+    %14:x.gr64<sub_32bit> = x.MOV32ri [2]
+    %15:x.gr64<sub_32bit> = x.MOV32ri [3]
+    x.JCC_1 [$x.not_sign] %10:x.eflags
+    > ^one %11
+    > ^more %11
+  ^done(%16:state, %17:x.gr64, %18:x.gr64):
+    %19:state = x.MOV64mr [(#2)] %16:state, %17:x.gr64, %2:x.gr64
+    x.RET64
+    > ^exit %19, %18, %3, %4, %5, %6, %7, %8, %9
+  ^one(%20:state):
+    x.JMP_1
+    > ^done %20, %12, %13
+  ^two(%21:state):
+    %22:x.gr64<sub_32bit>, %23:x.eflags = x.OR32rr %39:x.gr64<sub_32bit>, %38:x.gr64<sub_32bit>
+    x.JMP_1
+    > ^done %21, %22, %14
+  ^three(%24:state):
+    %25:x.gr64<sub_32bit>, %26:x.eflags = x.OR32rr %27:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
+    %27:x.gr64<sub_32bit>, %28:x.eflags = x.SHL32ri [7] %31:x.gr64<sub_32bit>
+    %29:state, %30:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %24:state, %1:x.gr64
+    %31:x.gr64<sub_32bit>, %32:x.eflags = x.OR32rr %33:x.gr64<sub_32bit>, %39:x.gr64<sub_32bit>
+    %33:x.gr64<sub_32bit>, %34:x.eflags = x.AND32ri [127] %38:x.gr64<sub_32bit>
+    x.JMP_1
+    > ^done %29, %25, %15
+  ^more(%35:state):
+    %36:x.eflags = x.TEST8rr %38:x.gr64<sub_8bit>, %38:x.gr64<sub_8bit>
+    %37:state, %38:x.gr64<sub_32bit> = x.MOVZX32rm8 [1(#1)] %35:state, %1:x.gr64
+    %39:x.gr64<sub_32bit>, %40:x.eflags = x.SHL32ri [7] %41:x.gr64<sub_32bit>
+    %41:x.gr64<sub_32bit>, %42:x.eflags = x.AND32ri [127] %12:x.gr64<sub_32bit>
+    x.JCC_1 [$x.not_sign] %36:x.eflags
+    > ^two %37
+    > ^three %37
+  ^exit(%43:state, %44:x.rax, %45:x.rsp, %46:x.rbx, %47:x.rbp, %48:x.r12, %49:x.r13, %50:x.r14, %51:x.r15):
+}
+// ```output
+// func @varint {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.eflags = x.TEST8rr %12:x.gr64<sub_8bit>, %12:x.gr64<sub_8bit>
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [2]
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [3]
+//     x.JCC_1 [$x.not_sign] %10:x.eflags
+//     > ^one %11
+//     > ^more %11
+//   ^one(%16:state):
+//     %17:state = x.MOV64mr [(#2)] %16:state, %12:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %17, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^two(%18:state):
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.OR32rr %38:x.gr64<sub_32bit>, %37:x.gr64<sub_32bit>
+//     %21:state = x.MOV64mr [(#2)] %18:state, %19:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %21, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^three(%22:state):
+//     %23:x.gr64<sub_32bit>, %24:x.eflags = x.OR32rr %25:x.gr64<sub_32bit>, %28:x.gr64<sub_32bit>
+//     %25:x.gr64<sub_32bit>, %26:x.eflags = x.SHL32ri [7] %29:x.gr64<sub_32bit>
+//     %27:state, %28:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %22:state, %1:x.gr64
+//     %29:x.gr64<sub_32bit>, %30:x.eflags = x.OR32rr %31:x.gr64<sub_32bit>, %38:x.gr64<sub_32bit>
+//     %31:x.gr64<sub_32bit>, %32:x.eflags = x.AND32ri [127] %37:x.gr64<sub_32bit>
+//     %33:state = x.MOV64mr [(#2)] %27:state, %23:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %33, %15, %3, %4, %5, %6, %7, %8, %9
+//   ^more(%34:state):
+//     %35:x.eflags = x.TEST8rr %37:x.gr64<sub_8bit>, %37:x.gr64<sub_8bit>
+//     %36:state, %37:x.gr64<sub_32bit> = x.MOVZX32rm8 [1(#1)] %34:state, %1:x.gr64
+//     %38:x.gr64<sub_32bit>, %39:x.eflags = x.SHL32ri [7] %40:x.gr64<sub_32bit>
+//     %40:x.gr64<sub_32bit>, %41:x.eflags = x.AND32ri [127] %12:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.not_sign] %35:x.eflags
+//     > ^two %36
+//     > ^three %36
+//   ^exit(%42:state, %43:x.rax, %44:x.rsp, %45:x.rbx, %46:x.rbp, %47:x.r12, %48:x.r13, %49:x.r14, %50:x.r15):
+// }
+// ```
+// sqlite3VdbeSerialGet's shape: the cases of a jump table end in a jump to
+// the return. Each returns itself.
+// sqlite3VdbeSerialGet's shape: the cases of a jump table end in a jump to
+// the return. Each returns itself.
+// Duplicate short return paths with their width-specific loads/stores.
+func @serial_get {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.gr64<sub_32bit> = x.MOV32ri [1]
+    %12:x.gr64<sub_32bit> = x.MOV32ri [2]
+    %13:x.gr64<sub_32bit> = x.MOV32ri [4]
+    %14:x.gr64<sub_32bit> = x.MOV32ri [8]
+    %15:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %16:x.eflags = x.CMP32ri [3] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %16:x.eflags
+    > ^switch8 %0
+    > ^switch9 %0
+  ^done(%17:state, %18:x.gr64):
+    x.RET64
+    > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
+  ^one(%19:state):
+    %20:state = x.MOV64mr [(#2)] %21:state, %22:x.gr64, %3:x.gr64
+    %21:state, %22:x.gr64 = x.MOVSX64rm8 [(#1)] %19:state, %1:x.gr64
+    x.JMP_1
+    > ^done %20, %11
+  ^two(%23:state):
+    %24:state = x.MOV64mr [(#2)] %25:state, %26:x.gr64, %3:x.gr64
+    %25:state, %26:x.gr64 = x.MOVSX64rm16 [(#1)] %23:state, %1:x.gr64
+    x.JMP_1
+    > ^done %24, %12
+  ^three(%27:state):
+    %28:state = x.MOV64mr [(#2)] %29:state, %30:x.gr64, %3:x.gr64
+    %29:state, %30:x.gr64 = x.MOVSX64rm32 [(#1)] %27:state, %1:x.gr64
+    x.JMP_1
+    > ^done %28, %13
+  ^four(%31:state):
+    %32:state = x.MOV64mr [(#2)] %33:state, %34:x.gr64, %3:x.gr64
+    %33:state, %34:x.gr64 = x.MOV64rm [(#1)] %31:state, %1:x.gr64
+    x.JMP_1
+    > ^done %32, %14
+  ^other(%35:state):
+    %36:state = x.MOV64mi32 [(#1), 0] %35:state, %3:x.gr64
+    x.JMP_1
+    > ^done %36, %15
+  ^switch12(%37:state):
+    x.JMP_1
+    > ^one %37
+  ^switch10(%38:state):
+    %39:x.eflags = x.CMP32ri [1] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %39:x.eflags
+    > ^switch12 %38
+    > ^switch13 %38
+  ^switch13(%40:state):
+    x.JMP_1
+    > ^other %40
+  ^switch8(%41:state):
+    %42:x.eflags = x.CMP32ri [2] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %42:x.eflags
+    > ^switch10 %41
+    > ^switch11 %41
+  ^switch11(%43:state):
+    x.JMP_1
+    > ^two %43
+  ^switch9(%44:state):
+    %45:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less] %45:x.eflags
+    > ^switch14 %44
+    > ^switch15 %44
+  ^switch14(%46:state):
+    x.JMP_1
+    > ^three %46
+  ^switch15(%47:state):
+    %48:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %48:x.eflags
+    > ^switch16 %47
+    > ^switch17 %47
+  ^switch16(%49:state):
+    x.JMP_1
+    > ^four %49
+  ^switch17(%50:state):
+    x.JMP_1
+    > ^other %50
+  ^exit(%51:state, %52:x.rax, %53:x.rsp, %54:x.rbx, %55:x.rbp, %56:x.r12, %57:x.r13, %58:x.r14, %59:x.r15):
+}
+// ```output
+// func @serial_get {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %12:x.gr64<sub_32bit> = x.MOV32ri [2]
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [4]
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [8]
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %16:x.eflags = x.CMP32ri [3] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %16:x.eflags
+//     > ^switch8 %0
+//     > ^switch9 %0
+//   ^one(%17:state):
+//     %18:state = x.MOV64mr [(#2)] %19:state, %20:x.gr64, %3:x.gr64
+//     %19:state, %20:x.gr64 = x.MOVSX64rm8 [(#1)] %17:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %18, %11, %4, %5, %6, %7, %8, %9, %10
+//   ^two(%21:state):
+//     %22:state = x.MOV64mr [(#2)] %23:state, %24:x.gr64, %3:x.gr64
+//     %23:state, %24:x.gr64 = x.MOVSX64rm16 [(#1)] %21:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %22, %12, %4, %5, %6, %7, %8, %9, %10
+//   ^three(%25:state):
+//     %26:state = x.MOV64mr [(#2)] %27:state, %28:x.gr64, %3:x.gr64
+//     %27:state, %28:x.gr64 = x.MOVSX64rm32 [(#1)] %25:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %26, %13, %4, %5, %6, %7, %8, %9, %10
+//   ^four(%29:state):
+//     %30:state = x.MOV64mr [(#2)] %31:state, %32:x.gr64, %3:x.gr64
+//     %31:state, %32:x.gr64 = x.MOV64rm [(#1)] %29:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %30, %14, %4, %5, %6, %7, %8, %9, %10
+//   ^other(%33:state):
+//     %34:state = x.MOV64mi32 [(#1), 0] %33:state, %3:x.gr64
+//     x.RET64
+//     > ^exit %34, %15, %4, %5, %6, %7, %8, %9, %10
+//   ^switch12(%35:state):
+//     x.JMP_1
+//     > ^one %35
+//   ^switch10(%36:state):
+//     %37:x.eflags = x.CMP32ri [1] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %37:x.eflags
+//     > ^switch12 %36
+//     > ^switch13 %36
+//   ^switch13(%38:state):
+//     x.JMP_1
+//     > ^other %38
+//   ^switch8(%39:state):
+//     %40:x.eflags = x.CMP32ri [2] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %40:x.eflags
+//     > ^switch10 %39
+//     > ^switch11 %39
+//   ^switch11(%41:state):
+//     x.JMP_1
+//     > ^two %41
+//   ^switch9(%42:state):
+//     %43:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %43:x.eflags
+//     > ^switch14 %42
+//     > ^switch15 %42
+//   ^switch14(%44:state):
+//     x.JMP_1
+//     > ^three %44
+//   ^switch15(%45:state):
+//     %46:x.eflags = x.CMP32ri [4] %2:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %46:x.eflags
+//     > ^switch16 %45
+//     > ^switch17 %45
+//   ^switch16(%47:state):
+//     x.JMP_1
+//     > ^four %47
+//   ^switch17(%48:state):
+//     x.JMP_1
+//     > ^other %48
+//   ^exit(%49:state, %50:x.rax, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
+// }
+// g = import generic
+// ```
+g = import generic
+// Preserve call results and duplicate eligible epilogue/return blocks.
+func @frame {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.eflags = x.CMP64rr %14:x.gr64, %16:x.gr64
+    %13:state, %14:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
+    %15:state, %16:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %2:x.rdi, %11:state
+    x.JCC_1 [$x.equal] %12:x.eflags
+    > ^t %15
+    > ^e %15
+  ^done(%17:state, %18:x.gr64):
+    x.RET64
+    > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
+  ^t(%19:state):
+    %20:x.gr64 = x.LEA64r [(#0,#1)] %14:x.gr64, %3:x.gr64
+    x.JMP_1
+    > ^done %19, %20
+  ^e(%21:state):
+    %22:x.gr64, %23:x.eflags = x.IMUL64rr %25:x.gr64, %16:x.gr64
+    %24:state, %25:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %21:state, %3:x.rdi, %11:state
+    x.JMP_1
+    > ^done %24, %22
+  ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+}
+// ```output
+// func @frame {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:x.eflags = x.CMP64rr %14:x.gr64, %16:x.gr64
+//     %13:state, %14:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
+//     %15:state, %16:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %2:x.rdi, %11:state
+//     x.JCC_1 [$x.equal] %12:x.eflags
+//     > ^t %15
+//     > ^e %15
+//   ^t(%17:state):
+//     %18:x.gr64 = x.LEA64r [(#0,#1)] %14:x.gr64, %3:x.gr64
+//     x.RET64
+//     > ^exit %17, %18, %4, %5, %6, %7, %8, %9, %10
+//   ^e(%19:state):
+//     %20:x.gr64, %21:x.eflags = x.IMUL64rr %23:x.gr64, %16:x.gr64
+//     %22:state, %23:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %3:x.rdi, %11:state
+//     x.RET64
+//     > ^exit %22, %20, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+// }
+// ```
+// Duplicate the tail jump with each predecessor argument.
+func @tail_call_join {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %12:x.eflags
+    > ^a %0
+    > ^b %0
+  ^done(%13:state, %14:x.gr64):
+    %15:state = x.TAILJMPd64 [@use@PLT] %13:state, %14:x.rdi, %11:state
+    > ^exit %15, %4, %5, %6, %7, %8, %9, %10
+  ^a(%16:state):
+    %17:x.gr64 = x.LEA64r [1(#0)] %2:x.gr64
+    x.JMP_1
+    > ^done %16, %17
+  ^b(%18:state):
+    %19:x.gr64 = x.LEA64r [(#0,#1,2)] %3:x.gr64, %3:x.gr64
+    x.JMP_1
+    > ^done %18, %19
+  ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+}
+// ```output
+// func @tail_call_join {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal] %12:x.eflags
+//     > ^a %0
+//     > ^b %0
+//   ^a(%13:state):
+//     %14:x.gr64 = x.LEA64r [1(#0)] %2:x.gr64
+//     %15:state = x.TAILJMPd64 [@use@PLT] %13:state, %14:x.rdi, %11:state
+//     > ^exit %15, %4, %5, %6, %7, %8, %9, %10
+//   ^b(%16:state):
+//     %17:x.gr64 = x.LEA64r [(#0,#1,2)] %3:x.gr64, %3:x.gr64
+//     %18:state = x.TAILJMPd64 [@use@PLT] %16:state, %17:x.rdi, %11:state
+//     > ^exit %18, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+// A join with a call is not copied before allocation, and after it the frame
+// makes it too long.
+// A join with a call is not copied before allocation, and after it the frame
+// makes it too long.
+// Keep the shared call block: calls are ineligible for duplication.
+func @join_with_call {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal] %12:x.eflags
+    > ^a %0
+    > ^b %0
+  ^done(%13:state, %14:x.gr64):
+    %15:x.gr64 = x.LEA64r [(#0,#1)] %17:x.gr64, %14:x.gr64
+    %16:state, %17:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %11:state
+    x.RET64
+    > ^exit %16, %15, %4, %5, %6, %7, %8, %9, %10
+  ^a(%18:state):
+    %19:x.gr64 = x.LEA64r [1(#0)] %2:x.gr64
+    x.JMP_1
+    > ^done %18, %19
+  ^b(%20:state):
+    %21:x.gr64 = x.LEA64r [(#0,#1,2)] %3:x.gr64, %3:x.gr64
+    x.JMP_1
+    > ^done %20, %21
+  ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+}
+// ```output
+// func @join_with_call {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal] %12:x.eflags
+//     > ^a %0
+//     > ^b %0
+//   ^done(%13:state, %14:x.gr64):
+//     %15:x.gr64 = x.LEA64r [(#0,#1)] %17:x.gr64, %14:x.gr64
+//     %16:state, %17:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %13:state, %14:x.rdi, %11:state
+//     x.RET64
+//     > ^exit %16, %15, %4, %5, %6, %7, %8, %9, %10
+//   ^a(%18:state):
+//     %19:x.gr64 = x.LEA64r [1(#0)] %2:x.gr64
+//     x.JMP_1
+//     > ^done %18, %19
+//   ^b(%20:state):
+//     %21:x.gr64 = x.LEA64r [(#0,#1,2)] %3:x.gr64, %3:x.gr64
+//     x.JMP_1
+//     > ^done %20, %21
+//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+// }
+// ```
