@@ -183,3 +183,38 @@ prices every rotation. (There is no `CompleteLoopWeight` in LLVM.)
 
 `doc/benchmark_log.md` gets the static effects; the timing is still to be
 done.
+
+## The port
+
+`analysis/branch_probability.py` is LLVM's `BPIConstruction` over a generic
+graph: `estimateBlockWeights()` with the same work lists, propagation to
+the dominators a block post-dominates (a post-dominator tree below a
+virtual exit; nodes that reach no exit are not in it), loop weights from
+their exits, and the first-match chain with LLVM's integer arithmetic,
+rounding and scaling, so that the numerators are bit-identical. The
+adapter `llvm_analysis/branch_probability.py` reads the IR: `unreachable`
+and `noreturn` calls, exception pads, `cold` calls (on the call or its
+callee), `!prof branch_weights` with or without the `!"expected"` origin,
+the pointer, zero (including `strcmp`, `strncmp`, `strcasecmp`,
+`strncasecmp`, `memcmp`, `bcmp` by name, with an external callee of the
+right arity returning `i32`) and floating point comparisons, and the
+counter-reset pattern of `computeUnlikelySuccessors()`, folding integer
+operations.
+
+One LLVM quirk is kept on purpose: `calcFloatingPointHeuristics()` asks
+`isTrueWhenEqual()`, which holds only for the unordered predicates, so of
+the equalities only `fcmp ueq` is predicted false; `oeq`, as clang emits
+it for `==`, is predicted true at 62.5%.
+
+Left out: `@llvm.experimental.deoptimize`, which nothing we compile calls;
+the library function check is by name, not by TargetLibraryInfo's
+prototype tables.
+
+### Checking against LLVM
+
+`scripts/branch_probability_compare.py FILE.ll...` runs
+`opt -passes='print<branch-prob>'` and compares every edge. On ks_KS-2.ll
+all 101 branching blocks agree, on the test inputs that opt accepts all
+309, and on `test/inputs/branch_probability.ll`, which has one branch per
+heuristic, all 34; `test/unit/test_branch_probability.py` holds opt's
+numbers for the latter.

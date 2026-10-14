@@ -1,0 +1,408 @@
+"""LLVM's static branch probabilities for an LLVM IR function.
+
+`llvm_branch_probabilities(function)` runs `analysis.branch_probability`
+over the function's blocks with what LLVM's BranchProbabilityInfo reads
+from the IR: `!prof` branch weights, `unreachable`, calls of `noreturn` and
+`cold` functions, exception pads, and the comparison that decides a
+conditional branch. The result maps each block with several successors to
+one numerator over `DENOMINATOR` per successor, in the order of
+`BasicBlock.successors()`. doc/branch_probability.md describes the
+heuristics and what differs from LLVM.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Sequence
+
+from analysis.branch_probability import (
+    FPH_NONTAKEN_WEIGHT,
+    FPH_ORD_WEIGHT,
+    FPH_TAKEN_WEIGHT,
+    FPH_UNO_WEIGHT,
+    PH_NONTAKEN_WEIGHT,
+    PH_TAKEN_WEIGHT,
+    UINT32_MAX,
+    WEIGHT_COLD,
+    WEIGHT_NORETURN,
+    WEIGHT_UNREACHABLE,
+    WEIGHT_UNWIND,
+    ZH_NONTAKEN_WEIGHT,
+    ZH_TAKEN_WEIGHT,
+    BranchFacts,
+    compute_successor_probabilities,
+    taken_probabilities,
+)
+from llvm_ir import instructions as ins
+from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.constants import ConstantInt
+from llvm_ir.function import Function
+from llvm_ir.globals import is_local_linkage
+from llvm_ir.instructions import Predicate
+from llvm_ir.metadata import MDString, MDTuple, ValueAsMetadata
+from llvm_ir.types import IntegerType, PointerType
+from llvm_ir.values import Value
+
+_EH_PADS = (ins.LandingPad, ins.CatchPad, ins.CleanupPad, ins.CatchSwitch)
+_WEIGHTED_TERMINATORS = (ins.Br, ins.Switch, ins.IndirectBr, ins.Invoke, ins.CallBr)
+# Library functions returning zero for equal operands, and something else
+# otherwise (`calcZeroHeuristics`).
+_COMPARISON_LIBRARY_FUNCTIONS = {
+    "strcmp": 2,
+    "strcasecmp": 2,
+    "strncmp": 3,
+    "strncasecmp": 3,
+    "memcmp": 3,
+    "bcmp": 3,
+}
+
+_POINTER_LIKELY = taken_probabilities(PH_TAKEN_WEIGHT, PH_NONTAKEN_WEIGHT)
+_ZERO_LIKELY = taken_probabilities(ZH_TAKEN_WEIGHT, ZH_NONTAKEN_WEIGHT)
+_FLOAT_LIKELY = taken_probabilities(FPH_TAKEN_WEIGHT, FPH_NONTAKEN_WEIGHT)
+_ORDERED_LIKELY = taken_probabilities(FPH_ORD_WEIGHT, FPH_UNO_WEIGHT)
+
+
+def _swap(probabilities: tuple[int, int]) -> tuple[int, int]:
+    return probabilities[1], probabilities[0]
+
+
+def has_function_attribute(call: ins.CallBase, name: str) -> bool:
+    """`CallBase::hasFnAttr()`: on the call or on the function it calls."""
+    attributes = [*call.attributes]
+    for group in call.attribute_groups:
+        attributes.extend(group.attributes)
+    target = call.operands[ins.CallBase.OP_target]
+    if isinstance(target, Function):
+        attributes.extend(target.attributes)
+        for group in target.attribute_groups:
+            attributes.extend(group.attributes)
+    return any(
+        attribute.name == name and not attribute.is_string for attribute in attributes
+    )
+
+
+def branch_weights(instruction: Instruction) -> list[int] | None:
+    """The `!prof !{!"branch_weights", [!"expected",] i32 ...}` of an
+    instruction, as 32-bit weights."""
+    for kind, node in instruction.metadata:
+        if kind != "prof" or not isinstance(node, MDTuple) or not node.operands:
+            continue
+        name = node.operands[0]
+        if not isinstance(name, MDString) or name.value != b"branch_weights":
+            continue
+        operands = node.operands[1:]
+        if operands and isinstance(operands[0], MDString):
+            operands = operands[1:]  # The origin, `!"expected"`.
+        weights = []
+        for operand in operands:
+            if not isinstance(operand, ValueAsMetadata) or not isinstance(
+                operand.value, ConstantInt
+            ):
+                return None
+            weights.append(operand.value.value & UINT32_MAX)
+        return weights
+    return None
+
+
+def _fold_binary(operation: ins.BinOp, left: int, right: int, bits: int) -> int | None:
+    """Constant folding of the integer operations, modulo 2^bits; None
+    where the result is not a plain constant."""
+    mask = (1 << bits) - 1
+    left &= mask
+    right &= mask
+
+    def signed(value: int) -> int:
+        return value - (1 << bits) if value >> (bits - 1) else value
+
+    match operation:
+        case ins.Add():
+            result = left + right
+        case ins.Sub():
+            result = left - right
+        case ins.Mul():
+            result = left * right
+        case ins.And():
+            result = left & right
+        case ins.Or():
+            result = left | right
+        case ins.Xor():
+            result = left ^ right
+        case ins.Shl():
+            if right >= bits:
+                return None
+            result = left << right
+        case ins.LShr():
+            if right >= bits:
+                return None
+            result = left >> right
+        case ins.AShr():
+            if right >= bits:
+                return None
+            result = signed(left) >> right
+        case ins.UDiv() | ins.URem() if right:
+            result = left // right if isinstance(operation, ins.UDiv) else left % right
+        case _:
+            return None
+    return result & mask
+
+
+def _compare(predicate: Predicate, left: int, right: int, bits: int) -> bool | None:
+    mask = (1 << bits) - 1
+    left &= mask
+    right &= mask
+    sign = 1 << (bits - 1)
+    signed_left = left - (left & sign) * 2
+    signed_right = right - (right & sign) * 2
+    match predicate:
+        case Predicate.EQ:
+            return left == right
+        case Predicate.NE:
+            return left != right
+        case Predicate.ULT:
+            return left < right
+        case Predicate.ULE:
+            return left <= right
+        case Predicate.UGT:
+            return left > right
+        case Predicate.UGE:
+            return left >= right
+        case Predicate.SLT:
+            return signed_left < signed_right
+        case Predicate.SLE:
+            return signed_left <= signed_right
+        case Predicate.SGT:
+            return signed_left > signed_right
+        case Predicate.SGE:
+            return signed_left >= signed_right
+    return None
+
+
+def _phi_inputs(phi: ins.Phi) -> list[tuple[Value, BasicBlock]]:
+    operands = phi.operands
+    result = []
+    for index in range(0, len(operands), 2):
+        block = operands[index + 1]
+        assert isinstance(block, BasicBlock)
+        result.append((operands[index], block))
+    return result
+
+
+class LLVMBranchFacts(BranchFacts[BasicBlock]):
+    """What LLVM's BranchProbabilityInfo reads from LLVM IR."""
+
+    def block_weight(self, node: BasicBlock) -> int | None:
+        """`getInitialEstimatedBlockWeight()`, in its order: lowest weight
+        first."""
+        if isinstance(node.terminator(), ins.Unreachable):
+            noreturn = any(
+                isinstance(instruction, ins.Call)
+                and has_function_attribute(instruction, "noreturn")
+                for instruction in node
+            )
+            return WEIGHT_NORETURN if noreturn else WEIGHT_UNREACHABLE
+        first = next(
+            (
+                instruction
+                for instruction in node
+                if not isinstance(instruction, (ins.Phi, ins.DbgRecord))
+            ),
+            None,
+        )
+        if isinstance(first, _EH_PADS):
+            return WEIGHT_UNWIND
+        if any(
+            isinstance(instruction, ins.Call)
+            and has_function_attribute(instruction, "cold")
+            for instruction in node
+        ):
+            return WEIGHT_COLD
+        return None
+
+    def metadata_weights(self, node: BasicBlock) -> Sequence[int] | None:
+        terminator = node.terminator()
+        if not isinstance(terminator, _WEIGHTED_TERMINATORS):
+            return None
+        return branch_weights(terminator)
+
+    def condition_probabilities(self, node: BasicBlock) -> tuple[int, ...] | None:
+        terminator = node.terminator()
+        if not isinstance(terminator, ins.Br) or len(terminator.operands) != 3:
+            return None
+        condition = terminator.operands[0]
+        if isinstance(condition, ins.ICmp):
+            return _pointer_heuristic(condition) or _zero_heuristic(condition)
+        if isinstance(condition, ins.FCmp):
+            return _float_heuristic(condition)
+        return None
+
+    def unlikely_successors(
+        self, node: BasicBlock, in_loop: Callable[[BasicBlock], bool]
+    ) -> Collection[BasicBlock]:
+        return _unlikely_successors(node, in_loop)
+
+
+def _pointer_heuristic(compare: ins.ICmp) -> tuple[int, int] | None:
+    """`calcPointerHeuristics()`: pointers are rarely equal."""
+    if not isinstance(compare.operands[0].type, PointerType):
+        return None
+    if compare.pred is Predicate.NE:
+        return _POINTER_LIKELY
+    if compare.pred is Predicate.EQ:
+        return _swap(_POINTER_LIKELY)
+    return None
+
+
+def _comparison_library_call(value: Value) -> bool:
+    if not isinstance(value, ins.Call):
+        return False
+    target = value.operands[ins.CallBase.OP_target]
+    if not isinstance(target, Function) or is_local_linkage(target.linkage):
+        return False
+    arguments = _COMPARISON_LIBRARY_FUNCTIONS.get(target.name)
+    return (
+        arguments is not None
+        and value.num_arguments == arguments
+        and isinstance(value.type, IntegerType)
+        and value.type.bits == 32
+    )
+
+
+def _zero_heuristic(compare: ins.ICmp) -> tuple[int, int] | None:
+    """`calcZeroHeuristics()`: comparisons with 0, 1 and -1, and of what
+    `strcmp` and the like return."""
+    left, right = compare.operands
+    if isinstance(right, ins.BitCast):
+        right = right.operands[0]
+    if not isinstance(right, ConstantInt):
+        return None
+    if isinstance(left, ins.And):
+        mask = left.operands[1]
+        if isinstance(mask, ins.BitCast):
+            mask = mask.operands[0]
+        if isinstance(mask, ConstantInt):
+            bits = left.type.bits if isinstance(left.type, IntegerType) else 64
+            value = mask.value & ((1 << bits) - 1)
+            if value and not value & (value - 1):
+                return None  # A single bit says nothing about its value.
+    predicate = compare.pred
+    likely: bool | None = None
+    if _comparison_library_call(left):
+        likely = {Predicate.EQ: False, Predicate.NE: True}.get(predicate)
+    elif right.value == 0:
+        likely = {
+            Predicate.EQ: False,
+            Predicate.NE: True,
+            Predicate.SLT: False,
+            Predicate.SGT: True,
+        }.get(predicate)
+    elif right.value == 1:
+        likely = {Predicate.SLT: False}.get(predicate)
+    elif right.value == -1:
+        # InstCombine canonicalizes x >= 0 into x > -1.
+        likely = {
+            Predicate.EQ: False,
+            Predicate.NE: True,
+            Predicate.SGT: True,
+        }.get(predicate)
+    if likely is None:
+        return None
+    return _ZERO_LIKELY if likely else _swap(_ZERO_LIKELY)
+
+
+def _float_heuristic(compare: ins.FCmp) -> tuple[int, int] | None:
+    """`calcFloatingPointHeuristics()`: floats are rarely equal, and NaN is
+    rare.
+
+    LLVM means an equality to be unlikely, but tests it with
+    `isTrueWhenEqual()`, which holds only for the unordered predicates
+    (NaN is not equal to itself): of the equalities only `ueq` is predicted
+    false, `oeq` true like `one` and `une`. We do as LLVM does."""
+    match compare.pred:
+        case Predicate.OEQ | Predicate.ONE | Predicate.UNE:
+            return _FLOAT_LIKELY
+        case Predicate.UEQ:
+            return _swap(_FLOAT_LIKELY)
+        case Predicate.ORD:
+            return _ORDERED_LIKELY
+        case Predicate.UNO:
+            return _swap(_ORDERED_LIKELY)
+    return None
+
+
+def _unlikely_successors(
+    node: BasicBlock, in_loop: Callable[[BasicBlock], bool]
+) -> set[BasicBlock]:
+    """`computeUnlikelySuccessors()`: in a loop, a branch on a value
+    compared with a constant, where the value is a phi (through operations
+    with constants) that a successor sets to a constant, is unlikely to go
+    to that successor when that constant makes the comparison send control
+    elsewhere: `if (++n >= MAX) n = 0;`."""
+    terminator = node.terminator()
+    if not isinstance(terminator, ins.Br) or len(terminator.operands) != 3:
+        return set()
+    compare = terminator.operands[0]
+    if not isinstance(compare, ins.ICmp):
+        return set()
+    left, constant = compare.operands
+    if not isinstance(left, Instruction) or not isinstance(constant, ConstantInt):
+        return set()
+    if not isinstance(left.type, IntegerType):
+        return set()
+    chain: list[ins.BinOp] = []
+    value: Value | None = left
+    while (
+        not isinstance(value, ins.Phi)
+        and isinstance(value, ins.BinOp)
+        and isinstance(value.operands[1], ConstantInt)
+    ):
+        if not in_loop(value.parent):
+            return set()
+        chain.append(value)
+        value = value.operands[0]
+    if not isinstance(value, ins.Phi) or not in_loop(value.parent):
+        return set()
+    successors = node.successors()
+    true_block, false_block = successors
+    result: set[BasicBlock] = set()
+    seen = {value}
+    worklist = [value]
+    while worklist:
+        phi = worklist.pop()
+        for incoming, block in _phi_inputs(phi):
+            if not in_loop(block):
+                continue
+            if isinstance(incoming, ins.Phi):
+                if incoming not in seen:
+                    seen.add(incoming)
+                    worklist.append(incoming)
+                continue
+            if not isinstance(incoming, ConstantInt) or block not in successors:
+                continue
+            folded: int | None = incoming.value
+            for operation in reversed(chain):
+                operand = operation.operands[1]
+                assert isinstance(operand, ConstantInt)
+                assert isinstance(operation.type, IntegerType)
+                folded = _fold_binary(
+                    operation, folded, operand.value, operation.type.bits
+                )
+                if folded is None:
+                    break
+            if folded is None:
+                continue
+            taken = _compare(compare.pred, folded, constant.value, left.type.bits)
+            if (taken is False and block is true_block) or (
+                taken is True and block is false_block
+            ):
+                result.add(block)
+    return result
+
+
+def llvm_branch_probabilities(function: Function) -> dict[BasicBlock, tuple[int, ...]]:
+    """Each reachable block with several successors, and the probability
+    of each of its successor slots out of DENOMINATOR."""
+    return compute_successor_probabilities(
+        function.basic_blocks[0],
+        BasicBlock.predecessors,
+        BasicBlock.successors,
+        LLVMBranchFacts(),
+    )
