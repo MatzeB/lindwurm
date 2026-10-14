@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from graph.dominance import compute_dominator_tree
@@ -58,6 +58,9 @@ from .mioperation import (
     FixedRegisterResult,
     MIOperation,
     MIOperationName,
+    OperandConstraintType,
+    ReadRegister,
+    ReadState,
     ReferencesOperands,
     RegisterClassOperand,
     RegisterClassResult,
@@ -169,6 +172,28 @@ def _check_register_value(ctx: MIVerifyContext, value: Value) -> Register | None
     return None
 
 
+def _check_value_fits_class(
+    ctx: MIVerifyContext, value: Value, register_class: RegisterClass
+) -> None:
+    """The value an operand of `register_class` reads must be in a register
+    sharing units with that class: no flags value feeds a GR64 operand. Units
+    rather than members, so that a value of a subregister class passes."""
+    value_type = value.type
+    if isinstance(value_type, FixedRegisterResult):
+        if not value_type.register.register_units & register_class.register_units:
+            ctx.error(
+                f"value in {value_type.register.name} read by an operand of "
+                f"x.{register_class.name.lower()}"
+            )
+    elif isinstance(value_type, RegisterClassResult):
+        value_class = value_type.register_class
+        if not value_class.register_units & register_class.register_units:
+            ctx.error(
+                f"value of x.{value_class.name.lower()} read by an operand of "
+                f"x.{register_class.name.lower()}"
+            )
+
+
 def _check_operand_constraint(
     ctx: MIVerifyContext, constraint: Type | None, value: Value
 ) -> None:
@@ -198,6 +223,7 @@ def _check_operand_constraint(
         return
     if isinstance(constraint, RegisterClassOperand):
         register = _check_register_value(ctx, value)
+        _check_value_fits_class(ctx, value, constraint.register_class)
         # TODO: check that every register in class supports
         # subregister_index?
         if register is not None and ctx.registers_assigned:
@@ -409,6 +435,41 @@ def _check_referenced_operands(
                 )
 
 
+def _check_operand_specs(
+    ctx: MIVerifyContext,
+    name: MIOperationName,
+    constraints: Sequence[OperandConstraintType | None],
+) -> None:
+    """Each operand the opcode describes has a constraint of the kind it
+    describes: a state, or registers sharing units with its register or
+    class. Parsed MIR spells the constraints itself; this keeps it from
+    giving an opcode operands it does not have."""
+    for spec in name.operands_results:
+        if not isinstance(spec, (ReadState, ReadRegister)):
+            continue
+        index = spec.operand_index
+        if index >= len(constraints):
+            ctx.error(f"missing operand {index} ({spec.name})")
+            continue
+        constraint = constraints[index]
+        if isinstance(spec, ReadState):
+            if not isinstance(constraint, StateType):
+                ctx.error(f"operand {index} ({spec.name}) must be a state")
+            continue
+        expected = spec.constraint
+        if isinstance(constraint, FixedRegisterOperand):
+            units = constraint.expected_register.register_units
+        elif isinstance(constraint, RegisterClassOperand):
+            units = constraint.register_class.register_units
+        else:
+            ctx.error(f"operand {index} ({spec.name}) must be a register")
+            continue
+        if not units & expected.register_units:
+            ctx.error(
+                f"operand {index} ({spec.name}) must be in {expected.name.lower()}"
+            )
+
+
 def _check_operation(
     ctx: MIVerifyContext, block: Block, operation: Operation, is_last: bool
 ) -> None:
@@ -458,6 +519,8 @@ def _check_operation(
             check_op_operand(ctx, operation, operand, index)
             constraint = constraints[index] if index < num_constraints else None
             _check_op_operand(ctx, operation, operand, constraint)
+        if isinstance(name, MIOperationName):
+            _check_operand_specs(ctx, name, constraints)
 
         function = block.parent
         assert isinstance(function, MIFunction)

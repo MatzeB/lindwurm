@@ -161,7 +161,8 @@ def test_unfold_preserves_width_address_operands_and_state(
     if kind == "mi":
         assert compare.properties.src2 == -(1 << (min(bits, 32) - 1))
     assert x86_prepare_flag_rematerialization(flags) is None
-    _new(block, ins.I_TRAP)
+    trap = _new(block, ins.I_TRAP)
+    add_state_op(trap, ins.I_TRAP.OP_state, state)
     _verify(function)
 
 
@@ -513,7 +514,8 @@ def test_narrow_rmw_unfold_preserves_width_state_and_address(
         assert address.scale == 2
         assert op.operands[address.base].value is pointer
         assert op.operands[address.index].value is other
-    _new(block, ins.I_TRAP)
+    trap = _new(block, ins.I_TRAP)
+    add_state_op(trap, ins.I_TRAP.OP_state, state)
     _verify(function)
 
 

@@ -60,6 +60,17 @@ one left behind after deleting its dispatch block. See
   block argument. State arguments do not occupy registers.
 - Invalid tie indices and clobber masks produce diagnostics, and structural
   or constraint errors prevent the lifetime scan from using malformed data.
+- Before allocation too, the value a register operand reads must be in a
+  register sharing register units with the operand's class or fixed
+  register: a flags value cannot feed a GR64 operand. Units rather than
+  members, so that a value of a subregister class passes.
+- Each operand an opcode describes (`ReadState`, `ReadRegister` in its
+  `operands_results`) must have a constraint of that kind: a state, or
+  registers sharing units with the described register or class. Passes
+  build constraints from these specs anyway; MIR text spells them out on
+  every use, and this keeps a typo there from giving an opcode an operand
+  it does not have. Address base and index operands, results and the
+  variable operands of calls are not compared with a spec yet.
 
 Before selection, generic MIR keeps semantic types deriving from
 `RegisterValueType`. Their optional fixed-register result constraint describes
