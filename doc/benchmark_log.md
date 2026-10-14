@@ -35,6 +35,25 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-13: GOT loads on the ARBITRARY state
+
+`0464218` against `c7ac400` on `MultiSource/Benchmarks/Ptrdist/ks`, whose
+`FindMaxGpAndSwap` reads nine globals through the GOT. Callgrind counts,
+exact; the cycles of this run were disturbed by other work on the machine
+and are left out.
+
+| | c7ac400 | 0464218 | llc |
+|---|---|---|---|
+| static `(%rsp)` accesses, whole program | 196 | 138 | 34 |
+| Ir | 4.33G | 4.33G | 4.40G |
+| dynamic stack accesses in `FindMaxGpAndSwap` | 108.7M | 108.6M | 0.56M |
+
+The GOT addresses now load in front of the loops that use them instead of
+at the entry, but the hot middle loop keeps its two spills and one reload
+per iteration (35M each): the function never uses rbp, r12 or r13, whose
+callers' values stay in their registers through the loop, while llc pushes
+all six callee-saved registers and keeps the loop's pointers in them.
+
 ## 2026-10-13: frame-sharing audit and directly accessed allocas
 
 Static compilation measurements on `947833c`, compared with the direct-access
