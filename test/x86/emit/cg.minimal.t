@@ -1,3 +1,5 @@
+Keep: whole-pipeline constant-return assembly, symbols and function directives.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/../../inputs/minimal.ll

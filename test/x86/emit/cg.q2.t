@@ -1,3 +1,5 @@
+Keep: whole-program control/value flow plus final data and function directives.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 The n-queens search keeps its board, row and solution count through the

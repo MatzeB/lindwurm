@@ -1,3 +1,5 @@
+Keep: driver stop/output/verbose behavior at multiple pipeline boundaries.
+
 Each endpoint writes verified MIR to the requested output, without emitting
 assembly or globals. The MIR reader verifies it again after a roundtrip.
 

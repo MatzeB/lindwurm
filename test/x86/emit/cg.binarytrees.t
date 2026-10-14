@@ -1,3 +1,5 @@
+Keep: whole-program recursive calls, loop joins and final register/stack flow.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Recursive pointer results and loop-carried totals must survive calls. Main

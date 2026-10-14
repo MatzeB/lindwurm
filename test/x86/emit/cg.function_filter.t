@@ -1,3 +1,5 @@
+Keep: driver filtering/order, missing-function diagnostics and output handling.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
 Selecting the second definition preserves its original function number and globals.

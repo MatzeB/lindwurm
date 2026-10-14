@@ -432,3 +432,26 @@ literally. No instruction or value-flow differences are normalized.
 The reconciliation trace uses target-neutral fake registers and stub hooks,
 not a machine function. It has no standalone MIR driver entry point and stays
 a shell test instead of being replaced with an unrelated x86 allocation test.
+
+In `test/x86/emit/`:
+
+| Old test | Single-pass tests / retained shell guard |
+|---|---|
+| `cg.thread_local.t` | `thread_local_isel.mi`; shell keeps TLS assembly and MIR roundtrips |
+| `cg.binarytrees.t` | Kept: recursive calls, loop joins and whole-program final value flow |
+| `cg.constant_pool.t` | Kept: emitted pool encodings/symbols and rematerialized operands |
+| `cg.function_filter.t` | Kept: driver filtering/order, diagnostics and output handling |
+| `cg.global_data.t` | Kept: data bytes, padding, relocations, visibility and constructors |
+| `cg.minimal.t` | Kept: constant-return assembly and function/symbol directives |
+| `cg.minimal2.t` | Kept: argument-return assembly and fixed result-register move |
+| `cg.q2.t` | Kept: whole-program control/value flow and final data directives |
+| `cg.simple_sub.t` | Kept: final subtraction/result-register copy and directives |
+| `cg.stop_after.t` | Kept: stop/output/verbose behavior at multiple boundaries |
+| `emit.cost.t` | Kept: post-layout reports, fallthrough/epilogue integration and CLI output |
+
+The TLS selection capture records the FS segment, scaled TPOFF address and
+initial-exec GOTTPOFF addition directly, with an output identical to the
+pipeline stop-after result. Existing TLS-descriptor pass tests stay intact.
+Function/global assembly emission runs outside the selectable MIR stage list;
+it has no `--run-pass` entry point. Recording a preceding MIR pass would lose
+these emission guards, so their portable literal assembly tests remain.

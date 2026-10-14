@@ -236,7 +236,7 @@ See `doc/mir_tests.md`.
 | `test/x86/regalloc_loops/` | Single-pass loop allocation; assembly guards for cold frames and saved-register restoration |
 | `test/x86/frame_layout/` | Single-pass frame/edge/epilogue/dependency tests; assembly integration and CLI guards |
 | `test/x86/vector/` | Single-pass `.mi` SSE/AVX legalization, selection, spills and `vzeroupper`; `.t` feature diagnostics and approved guarded division oracle |
-| `test/x86/emit/` | Global data, constant pools, `cg_test.py` options, whole programs |
+| `test/x86/emit/` | Assembly directives/relocations, pools, driver options and whole programs; TLS pass captures |
 
 A `.t` keeps its inputs, `_check` runtime checkers, `_sse4`/`_avx` variants
 and `.c` sources in its own directory; an input that tests of different areas

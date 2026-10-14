@@ -1,3 +1,5 @@
+Keep: emitted data bytes, padding, relocations, visibility and constructors.
+
 Record the data bytes, padding, relocation addends, symbol visibility and
 constructor array directly. Pointer fields must name their actual symbols;
 embedded zero bytes use length-preserving directives, not string truncation.

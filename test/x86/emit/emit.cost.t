@@ -1,3 +1,5 @@
+Keep: post-layout cost reports, fallthrough/epilogue integration and CLI output.
+
 Post-layout costs include the lowered prologue and epilogue instructions. A
 frameless leaf is unchanged; an ordinary call needs a prologue and epilogue.
 Two return paths add two static epilogues, but only one executes per entry.

@@ -1,3 +1,5 @@
+Keep: whole-pipeline argument-return assembly and fixed result-register move.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/minimal2.ll

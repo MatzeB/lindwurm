@@ -1,3 +1,5 @@
+Keep: whole-pipeline subtraction, result-register copy and assembly directives.
+
   $ PATH=${TESTDIR}/../../..:$PATH
 
   $ cg_test.py -o - ${TESTDIR}/simple_sub.ll
