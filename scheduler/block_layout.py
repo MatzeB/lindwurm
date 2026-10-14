@@ -443,8 +443,9 @@ def _fallthrough_member(
 
     A rotated loop no longer begins with the block a branch in front of it
     enters, and that branch would need a jump behind it. Take a member that
-    the branch's other edge enters instead, unless its greedy predecessor
-    falls into it more often.
+    the branch's other edge enters instead, provided its greedy predecessor
+    does not fall into it: moving a block away from a predecessor that falls
+    into it trades one fall-through for another on estimates alone.
     """
     targets = [
         (forward.get(edge.dest, edge.dest), _edge_weight(frequencies, tail, index))
@@ -463,15 +464,16 @@ def _fallthrough_member(
         if candidate not in pending or weight <= best_weight:
             continue
         previous = greedy_prev.get(target)
-        if previous is not None and previous is not tail:
-            competing = sum(
-                _edge_weight(frequencies, previous, index)
-                for index, edge in enumerate(previous.outs)
-                if forward.get(edge.dest, edge.dest) is target
+        if (
+            previous is not None
+            and previous is not tail
+            and any(
+                forward.get(edge.dest, edge.dest) is target
                 and _can_fall_through(previous, index)
+                for index, edge in enumerate(previous.outs)
             )
-            if competing >= weight:
-                continue
+        ):
+            continue
         best, best_weight = candidate, weight
     return best
 

@@ -167,11 +167,13 @@ and loop compaction keep ordinary conditional regions and loops together.
    of the loop's last block. Otherwise preserve the scope order. This prevents
    an early exit chain from splitting the rest of a loop into a distant island.
    A block member that cannot fall into the member following it in greedy
-   order takes a remaining member it can fall into instead, unless that
-   member's greedy predecessor falls into it more often: after rotation a
-   loop no longer starts with the block a branch in front of it enters, and
-   the branch's other target, an early return say, can fill the slot behind
-   it. Inner loops remain indivisible, and the function entry stays first.
+   order takes a remaining member it can fall into instead, provided that
+   member's greedy predecessor does not fall into it: after rotation a loop
+   no longer starts with the block a branch in front of it enters, and the
+   branch's other target, an early return say, can fill the slot behind it.
+   Taking a member its greedy predecessor falls into would trade one
+   fall-through for another on estimates alone; in huffbench that moved a
+   loop's latch away from the inner loop exit that falls into it. Inner loops remain indivisible, and the function entry stays first.
 
 6. **Rotation** (`_rotate_loop()`), part of compaction, of each loop as soon
    as its members are ordered, before its parent's members are. The loop's
