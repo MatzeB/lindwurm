@@ -1,0 +1,98 @@
+// RUN: --run-pass=x86.passes.x86_place_operations
+// The address of a preemptable global comes out of the GOT, which the dynamic
+// linker fills before the program runs: the load takes the ARBITRARY state,
+// like a constant pool load, so placement moves it like a pure operation.
+// Selection puts both in the start block. @counter's sinks to the exit that
+// stores through it. @log's stays above the loop: its only use is in the loop,
+// which runs more often than the start block (got_remat.mi has the allocator
+// recreating it in the cold block instead of keeping it in a register).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+// Two GOT addresses, one used on a cold path in the loop, one after it.
+func @sum {
+  context {
+    policy: {
+      frame_pointer: "NONE",
+    },
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.any_state
+    %11:state = g.frame_setup %0:state
+    %12:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %13:state, %14:x.gr64 = x.MOV64rm [@counter@GOTPCREL] %15:state
+    %15:state = g.arbitrary [state]
+    %16:state, %17:x.gr64 = x.MOV64rm [@log@GOTPCREL] %15:state
+    x.JMP_1
+    > ^loop %0, %12, %12
+  ^exit.0(%18:state):
+    %19:state = x.MOV64mr [(#2)] %18:state, %22:x.gr64, %14:x.gr64
+    x.RET64
+    > ^exit %19, %22, %3, %4, %5, %6, %7, %8, %9
+  ^next(%20:state):
+    %21:x.eflags = x.CMP64rr %23:x.gr64, %2:x.gr64
+    %22:x.gr64 = x.LEA64r [(#0,#1)] %26:x.gr64, %29:x.gr64
+    %23:x.gr64 = x.LEA64r [1(#0)] %25:x.gr64
+    x.JCC_1 [$x.below] %21:x.eflags
+    > ^next_loop
+    > ^exit.0 %20
+  ^next_loop:
+    x.JMP_1
+    > ^loop %20, %23, %22
+  ^loop(%24:state, %25:x.gr64, %26:x.gr64):
+    %27:x.eflags = x.TEST64rr %29:x.gr64, %29:x.gr64
+    %28:state, %29:x.gr64 = x.MOV64rm [(#1,#2,8)] %24:state, %1:x.gr64, %25:x.gr64
+    x.JCC_1 [$x.sign] %27:x.eflags
+    > ^cold %28
+    > ^loop_next
+  ^loop_next:
+    x.JMP_1
+    > ^next %28
+  ^cold(%30:state):
+    %31:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %17:x.rdi, %11:state
+    x.JMP_1
+    > ^next %31
+  ^exit(%32:state, %33:x.rax, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
+}
+// ```output
+// func @sum {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.any_state
+//     %11:state = g.frame_setup %0:state
+//     %12:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %13:state = g.arbitrary [state]
+//     %14:state, %15:x.gr64 = x.MOV64rm [@log@GOTPCREL] %13:state
+//     x.JMP_1
+//     > ^loop %0, %12, %12
+//   ^exit.0(%16:state):
+//     %17:state = x.MOV64mr [(#2)] %16:state, %22:x.gr64, %19:x.gr64
+//     %18:state, %19:x.gr64 = x.MOV64rm [@counter@GOTPCREL] %13:state
+//     x.RET64
+//     > ^exit %17, %22, %3, %4, %5, %6, %7, %8, %9
+//   ^next(%20:state):
+//     %21:x.eflags = x.CMP64rr %23:x.gr64, %2:x.gr64
+//     %22:x.gr64 = x.LEA64r [(#0,#1)] %26:x.gr64, %29:x.gr64
+//     %23:x.gr64 = x.LEA64r [1(#0)] %25:x.gr64
+//     x.JCC_1 [$x.below] %21:x.eflags
+//     > ^next_loop
+//     > ^exit.0 %20
+//   ^next_loop:
+//     x.JMP_1
+//     > ^loop %20, %23, %22
+//   ^loop(%24:state, %25:x.gr64, %26:x.gr64):
+//     %27:x.eflags = x.TEST64rr %29:x.gr64, %29:x.gr64
+//     %28:state, %29:x.gr64 = x.MOV64rm [(#1,#2,8)] %24:state, %1:x.gr64, %25:x.gr64
+//     x.JCC_1 [$x.sign] %27:x.eflags
+//     > ^cold %28
+//     > ^loop_next
+//   ^loop_next:
+//     x.JMP_1
+//     > ^next %28
+//   ^cold(%30:state):
+//     %31:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %30:state, %15:x.rdi, %11:state
+//     x.JMP_1
+//     > ^next %31
+//   ^exit(%32:state, %33:x.rax, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
+// }
+// ```

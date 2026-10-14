@@ -424,7 +424,15 @@ or scalar legalization run from the selection worklists.
   `isel/expand.py`. Their widths follow scalar legalization; global initializers
   remain intact. Constant GEPs become byte pointer additions in the same pass.
 - A `dso_local` global is a RIP-relative LEA; any other global is loaded from
-  the GOT (`_isel_got_address()`), on `AnyState` since the GOT never changes.
+  the GOT (`_isel_got_address()`). The dynamic linker fills the GOT before
+  the program runs and nothing writes it afterwards, so the load takes the
+  ARBITRARY state, as a pool load: placement moves it to its uses or out of
+  loops, CSE merges loads of one symbol, and the allocator recreates the
+  address where it is needed instead of keeping it in a register through a
+  loop or spilling it (`test/x86/loops/got_placement.mi`,
+  `test/x86/regalloc/got_remat.mi`). `AnyState`, the placeholder state of
+  terminators, would not do: nothing treats it as unordered, so a load
+  reading it stays in the start block.
 - Everything made in the entry block is sunk to its uses by code placement;
   constants are not uniqued, and CSE merges the duplicates.
 

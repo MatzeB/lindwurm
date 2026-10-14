@@ -20,6 +20,9 @@ type_anti_dependency = AntiDependencyType()
 type_state = StateType()
 
 
+# The state a terminator that makes none hands on. It orders like any other
+# state: what is ordered after nothing, such as a load of the constant pool or
+# the GOT, takes the ARBITRARY state instead (mir/arbitrary.py).
 ANY_STATE_OP = OperationName("any_state", namespace="generic")
 ANY_STATE_OP.traits.add(UNSCHEDULED)
 ANY_STATE_OP.traits.add(KEEP)

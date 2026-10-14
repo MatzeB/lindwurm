@@ -3847,11 +3847,14 @@ def _isel_got_address(
     Whichever module ends up providing the definition writes its address into
     our GOT entry, so this load is what makes every module agree on one address
     for the symbol. The entry is filled before the first instruction runs and
-    never changes afterwards, hence no ordering against anything else.
+    never changes afterwards, hence no ordering against anything else: the
+    load takes the ARBITRARY state, as a constant pool load, so placement
+    moves it to its uses and the allocator recreates it rather than keeping
+    or spilling it.
     """
     op = I_MOV64rm
     operation = new_mi_operation(op, block)
-    add_state_op(operation, op.OP_state, ctx.function.any_state())
+    add_state_op(operation, op.OP_state, isel_arbitrary_state(ctx))
     address = ConstantAddress(
         offset=0,
         relocation=RelocationType.GOTPCREL,

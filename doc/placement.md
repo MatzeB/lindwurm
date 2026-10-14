@@ -120,7 +120,8 @@ a choice, and placement should show only where it changed a block.
   orders against memory, may trap (integer division threads state) or has an
   effect must not run on paths it was not on. A state operand of the
   ARBITRARY value and a state result nobody reads order nothing and do not
-  count: a load from the constant pool, which no store reaches, has both.
+  count: a load from the constant pool or the GOT, which no store reaches,
+  has both.
   Neither does the frame-ready state of frame setup (`is_frame_ready()`),
   which holds everywhere: the LEA of a stack slot moves freely;
 - it reads an unspillable register, such as a flags register. That value

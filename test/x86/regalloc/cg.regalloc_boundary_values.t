@@ -6,15 +6,14 @@
   .p2align\t4, 0x90 (esc)
   .type\tboundary_join,@function (esc)
   boundary_join:
-  \tpushq\t%rbx (esc)
-  \tsubq\t$16, %rsp (esc)
+  \tsubq\t$24, %rsp (esc)
   \ttestb\t$1, %dil (esc)
-  \tmovq\tobserved@GOTPCREL(%rip), %rbx (esc)
   \tje\t.LBB0_2 (esc)
   \tmovups\t%xmm0, (%rsp) (esc)
   \tcallq\tboundary_clobber@PLT (esc)
+  \tmovq\tobserved@GOTPCREL(%rip), %rax (esc)
   \tmovups\t(%rsp), %xmm0 (esc)
-  \tmovsd\t%xmm0, (%rbx) (esc)
+  \tmovsd\t%xmm0, (%rax) (esc)
   \tmovsd\t.Lconst.boundary_join.f64.4014000000000000(%rip), %xmm1 (esc)
   \tjmp\t.LBB0_3 (esc)
   .LBB0_2:
@@ -22,8 +21,7 @@
   \tmovups\t%xmm0, (%rsp) (esc)
   .LBB0_3:
   \taddsd\t%xmm1, %xmm0 (esc)
-  \taddq\t$16, %rsp (esc)
-  \tpopq\t%rbx (esc)
+  \taddq\t$24, %rsp (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tboundary_join, .Lfunc_end0-boundary_join (esc)

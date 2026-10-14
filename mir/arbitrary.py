@@ -14,8 +14,11 @@ definitions of different classes print apart.
 
 There is also one of the state type, without a class (printed `state`). An
 operation that takes it as its state operand is ordered after nothing: a load
-of data no store reaches, the constant pool, which may therefore move and be
-recreated like a pure operation, as long as nothing reads its state result.
+of data no store reaches, the constant pool or the GOT, which may therefore
+move and be recreated like a pure operation, as long as nothing reads its state
+result. `ANY_STATE_OP` (mir/mistate.py) is not this: it stands in for the state
+of a terminator that makes none, and what reads it is ordered like by any
+other state.
 
 It is never live and has no register, which is what makes one definition
 for the whole function free. Liveness and the allocator's next uses ignore
