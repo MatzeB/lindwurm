@@ -159,7 +159,7 @@ def test_pool_symbol_does_not_collide_with_user_global() -> None:
     assert "const.f.f64.3ff8000000000000.1" in assembly
 
 
-def test_independent_shared_load_folds_into_users_in_different_blocks() -> None:
+def test_independent_shared_load_stays_in_a_register_across_blocks() -> None:
     assembly = _assembly("""
         define double @f(double %x, i1 %cond) {
             %c = freeze double 1.5
@@ -174,9 +174,9 @@ def test_independent_shared_load_folds_into_users_in_different_blocks() -> None:
     """)
     assert "addsd\t" in assembly and "mulsd\t" in assembly
     accesses = [line for line in assembly.splitlines() if "(%rip)" in line]
-    assert len(accesses) == 2
+    assert len(accesses) == 1
     assert all("const.f.f64.3ff8000000000000" in line for line in accesses)
-    assert not any("movsd" in line for line in accesses)
+    assert "movsd" in accesses[0]
 
 
 @pytest.mark.parametrize(

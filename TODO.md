@@ -313,13 +313,6 @@ programs than ours, so revisit these once the benchmarks grow.
   ordinary sibling loads with identical input states, with a data/state
   dependency-cycle check. Crossing stores or calls still needs an alias/effect
   proof; serial reads and other effects remain conservative barriers.
-- **Floating-point constants as memory operands**, as libfirm folds a float
-  constant with one use: done for scalar arithmetic, `ucomiss` and FMA
-  (`_pool_constant()`). We fold every use, also of a constant used again
-  in the same loop, where llc keeps one in a register when registers are
-  free; that trades a load micro-op per use against a register. Vector
-  constants come from the constant pool and fold into their only reader
-  when placement permits (`doc/x86_vectors.md`).
 - Read-modify-write (`use_dest_am()`) needs load, operation and store in one
   block on both sides; nothing to take over there.
 

@@ -21,7 +21,7 @@ definitions and uses. Existing flag-rematerialization recovery is unchanged.
 
 ## Constants folded into their reader
 
-Vector constants come from the constant pool, a load with the ARBITRARY
+Scalar and vector constants come from the constant pool, a load with the ARBITRARY
 state that placement moves like any free operation (doc/x86_vectors.md). A
 load that placement leaves in the block of its only reader becomes that
 reader's memory operand (`fold_constant_loads()` in x86/mutate.py, with the
@@ -31,3 +31,11 @@ constant that several instructions read, which CSE has made one load, or
 one that placement hoisted out of a loop stays in its register, as LLVM's
 MachineLICM keeps a hoisted constant in a register where the pressure
 allows.
+
+Instruction selection folds an independent load only when its value has one
+use. Duplicating a shared pool load into every reader would hide it from
+placement and repeat invariant memory reads inside loops. Two readers in one
+block therefore share a register too: this avoids duplicate loads, at the
+cost of a live register. Register allocation can still fold reloads if that
+register pressure causes a spill. The late single-use, same-block fold keeps
+the choice open until placement has decided where the load belongs.

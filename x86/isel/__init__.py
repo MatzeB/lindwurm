@@ -667,15 +667,15 @@ def _match_load_address_operand(
         return None
     if g.attr(load, "ordering") is not None or g.attr(load, "volatile"):
         return None
+    if len(source_value.uses) != 1:
+        return None
     if _is_independent_load(ctx, load):
-        # An independent read may be duplicated at any user, including across
-        # blocks. Its unused state output never needs contraction. This covers
-        # legalized constant-pool loads without recognizing their payload.
+        # Keep shared reads available for placement to hoist and retain in a
+        # register. A sole reader can fold without contracting the unused state
+        # output, including across blocks, for legalized constant-pool loads.
         return load, match_address(
             load.operands[0].value, ctx.data_layout, protected=ctx.protected_addresses
         )
-    if len(source_value.uses) != 1:
-        return None
     use = source_value.uses[0]
     if not isinstance(use, OpOperand):
         return None
