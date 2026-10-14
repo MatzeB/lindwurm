@@ -8,7 +8,7 @@ of the module; this document covers why, where it runs, and the limits.
 
 Instruction selection turns LLVM's single return block into one MIR block
 with a `RET64`, its phis into block arguments. Every path that returns jumps
-there. That costs three ways:
+there. This has three costs:
 
 - **The jump.** Layout can fall through into the return from one
   predecessor; every other one pays a taken `jmp`. In sqlite3 many of the
