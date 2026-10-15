@@ -163,6 +163,9 @@ _ELEMENTWISE = frozenset(
 )
 # Reductions whose step is the scalar intrinsic of the same name.
 _MINMAX_REDUCTIONS = frozenset(("smax", "smin", "umax", "umin"))
+# Floating-point reductions take a start value before the vector and are
+# reduced in lane order, which is right whatever their fast-math flags allow.
+_ORDERED_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
 _REDUCTIONS = {
     "add": ops.I_Add,
     "mul": ops.I_Mul,
@@ -341,6 +344,11 @@ def _validate(ctx: Context, operation: Operation) -> None:
                 or not isinstance(g.value_type(operation.results[0]), IntegerType)
             ):
                 raise ValueError(f"Invalid {target}")
+        elif target.startswith("llvm.vector.reduce.") and (
+            target.split(".")[3] in _ORDERED_REDUCTIONS
+        ):
+            if len(args) != 2:
+                raise ValueError(f"Invalid vector reduction {target}")
         elif target.startswith("llvm.vector.reduce."):
             if (
                 target.split(".")[3] not in (*_REDUCTIONS, *_MINMAX_REDUCTIONS)
@@ -1192,6 +1200,18 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         "llvm.experimental.cttz.elts."
     ):
         result = _first_set_lane(ctx, operation, typ)
+    elif name is ops.I_Call and (
+        _call_name(operation).split(".")[3] in _ORDERED_REDUCTIONS
+    ):
+        start, vector = g.call_arguments(operation)
+        vector_type = g.value_type(vector)
+        assert isinstance(vector_type, VectorType)
+        step = _ORDERED_REDUCTIONS[_call_name(operation).split(".")[3]]
+        result = start
+        for n in range(vector_type.num_elements):
+            result = _emit(
+                ctx, operation, step, typ, [result, _piece(ctx, vector, n)]
+            ).results[0]
     elif name is ops.I_Call:
         vector = g.call_arguments(operation)[0]
         vector_type = g.value_type(vector)

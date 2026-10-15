@@ -497,6 +497,11 @@ scalar fallback triggered, in this order of weight:
    which went lane by lane. Packed multiply-high sequences now take one
    divisor in all lanes of bytes, words and dwords (above).
 
+Floating-point `llvm.vector.reduce.fadd` and `fmul`, which take a start
+value, are reduced in lane order from it, right whatever their fast-math
+flags allow; with `reassoc`, adding the halves of a vector first would take
+fewer dependent steps.
+
 Intrinsics that only the fallback takes include
 `llvm.experimental.cttz.elts`, the vectorizer's search for the first lane
 of a compare that holds (Stanford/Puzzle, TSVC's Searching): a chain of
