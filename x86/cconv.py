@@ -9,6 +9,7 @@ from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import StructType as LLVMStructType
 from llvm_ir.types import Type as LLVMType
+from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float
 from llvm_ir.types import typ_void as llvm_typ_void
 from target.registers import Register, RegisterUnits
@@ -53,6 +54,23 @@ CALL_CLOBBERS: RegisterUnits = (
     | CLS_VR128.register_units
 )
 
+
+def _sse_vector(typ: LLVMType) -> bool:
+    """A vector of up to 16 bytes, of floats, doubles or integers of whole
+    bytes: SysV's SSE class, one XMM register, as LLVM's CC_X86_64_C passes
+    and RetCC_X86_64_C returns it."""
+    if not isinstance(typ, LLVMVectorType) or typ.scalable:
+        return False
+    element = typ.element_type
+    if element is typ_float or element is typ_double:
+        bits = 32 if element is typ_float else 64
+    elif isinstance(element, LLVMIntegerType) and element.bits in (8, 16, 32, 64):
+        bits = element.bits
+    else:
+        return False
+    return bits * typ.num_elements <= 128
+
+
 GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)
 FP_PARAMETER_REGS = CLS_VR128.members[:8]
 GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
@@ -90,6 +108,14 @@ def decide_calling_conv(
     argument_locations: list[Register | int] = []
     stack_offset = 0
     for llvm_parameter_type in llvm_parameter_types:
+        if _sse_vector(llvm_parameter_type):
+            if fp_parameter_index >= len(FP_PARAMETER_REGS):
+                raise Exception("TODO: vector arguments on the stack")
+            register = FP_PARAMETER_REGS[fp_parameter_index]
+            arguments.append(register)
+            argument_locations.append(register)
+            fp_parameter_index += 1
+            continue
         if llvm_parameter_type in (typ_float, typ_double):
             if fp_parameter_index < len(FP_PARAMETER_REGS):
                 register = FP_PARAMETER_REGS[fp_parameter_index]
@@ -132,7 +158,7 @@ def decide_calling_conv(
     gr_return_index = 0
     fp_return_index = 0
     for return_type in return_types:
-        if return_type in (typ_float, typ_double):
+        if return_type in (typ_float, typ_double) or _sse_vector(return_type):
             if fp_return_index >= len(FP_RETURN_REGS):
                 raise Exception("TODO: return in memory")
             return_values.append(FP_RETURN_REGS[fp_return_index])

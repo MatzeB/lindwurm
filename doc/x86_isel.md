@@ -1131,7 +1131,11 @@ this hook.
   `rdx` and `rcx`, `float` and `double` in `xmm0` and `xmm1`; each member is
   its own value (`aggregate_parts`), through calls, tail calls, invokes and
   `ret`. LLVM returns a larger struct through memory, which is not
-  implemented. A call clobbers caller-saved
+  implemented. A vector of up to 16 bytes of floats, doubles or whole-byte
+  integers is SysV's SSE class: one XMM register, the next floating-point
+  one, as argument and as result (`<2 x float>` in the low half). Wider
+  vectors, and vector arguments past `xmm7`, are not implemented. A call
+  clobbers caller-saved
   general-purpose registers, EFLAGS and all XMM registers; callee-saved
   registers are preserved.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
