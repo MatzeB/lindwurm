@@ -501,7 +501,9 @@ Intrinsics that only the fallback takes include
 `llvm.experimental.cttz.elts`, the vectorizer's search for the first lane
 of a compare that holds (Stanford/Puzzle, TSVC's Searching): a chain of
 selects from the last lane to the first. `movmsk` of the packed compare and
-a `bsf` would do it in three instructions.
+a `bsf` would do it in three instructions. An `extractelement` at a variable
+index, as TSVC's searches make of the lane found, selects each lane where the
+index equals its number; a store to the stack and a load from it would do.
 
 Beyond these, quality work on what is packed: SSSE3 `pshufb` and the
 unpack/pack idioms for shuffles (a deinterleave of bytes still goes byte by

@@ -12,4 +12,16 @@ define i64 @find(ptr %p, i32 %key) {
   %r = call i64 @llvm.experimental.cttz.elts.i64.v4i1(<4 x i1> %m, i1 true)
   ret i64 %r
 }
+; The first of four doubles above %limit, and its value: an extractelement
+; at the lane the search found.
+define double @first_above(ptr %p, double %limit) {
+  %v = load <4 x double>, ptr %p, align 8
+  %head = insertelement <4 x double> poison, double %limit, i64 0
+  %limits = shufflevector <4 x double> %head, <4 x double> poison, <4 x i32> zeroinitializer
+  %m = fcmp ogt <4 x double> %v, %limits
+  %i = call i64 @llvm.experimental.cttz.elts.i64.v4i1(<4 x i1> %m, i1 true)
+  %x = extractelement <4 x double> %v, i64 %i
+  ret double %x
+}
+
 declare i64 @llvm.experimental.cttz.elts.i64.v4i1(<4 x i1>, i1)
