@@ -227,6 +227,19 @@ def test_rejected_memory_forms(body: str, match: str) -> None:
         _legalize(source, function)
 
 
+def test_target_intrinsic_on_an_illegal_type() -> None:
+    source, function = _transfer("""
+        declare i32 @llvm.x86.avx2.pmovmskb(<32 x i8>)
+        define i32 @f(ptr %p) {
+            %x = load <32 x i8>, ptr %p
+            %m = call i32 @llvm.x86.avx2.pmovmskb(<32 x i8> %x)
+            ret i32 %m
+        }
+    """)
+    with pytest.raises(ValueError, match="pmovmskb takes illegal type <32 x i8>"):
+        _legalize(source, function)
+
+
 def test_scalar_fallback_does_not_hide_missing_features() -> None:
     source, function = _transfer("""
         define i16 @f(ptr %p) "target-features"="-sse2" {
