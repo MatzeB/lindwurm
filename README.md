@@ -1,0 +1,113 @@
+# llparse Rust port
+
+A dependency-free Rust port of the target-independent foundations in
+`~/dev/llparse/{ir,mir,graph}`. See [TODO.md](TODO.md) for remaining port work
+and scope boundaries.
+
+Enter the pinned Rust environment and run the example:
+
+```sh
+nix develop path:.
+cargo run --example graph
+cargo run --example graph -- examples/count.mi
+```
+
+With no argument, [examples/graph.rs](examples/graph.rs) constructs a counting
+loop through the Rust API. With a filename, it parses an existing `.mi` file.
+Both paths verify the graph, print it, parse the printed text, verify again,
+and check that printing a second time gives identical text. MIR goes to stdout;
+dominator and loop analysis goes to stderr.
+[examples/count.mi](examples/count.mi) is a complete example input.
+
+## Ownership and modeling
+
+One `ir::Context<T, B>` owns the region, block, operation, value, operand and
+edge arenas. `T` is the dialect's value type; `B` is its block properties.
+`mir::Context` specializes these for MIR. Several function bodies and nested
+regions can share a context.
+
+An operation points to its surrounding block through `BlockId`; the block
+points to its surrounding region through `RegionId`. A region has an optional
+containing operation, like Python's `Region.container`, and its ordered block
+list. Operations have no region list or direct surrounding-region reference.
+Lookups and mutations take the context explicitly rather than storing Rust
+back-references into the owner.
+
+`Operation` itself is not generic: every opcode has the same instruction
+layout. Its name is an `Arc<OperationName>` (a shared owning reference), and
+its properties are an owned `Box<dyn Any>`. Different opcodes can store
+different property structs without changing the operation's layout:
+
+```rust
+use llparse::ir::{Context, OperationName};
+
+struct Immediate { value: i64 }
+
+let mut context = Context::<()>::new();
+let region = context.create_region(None);
+let block = context.add_block(region, "entry", ());
+let op = context.add_operation(
+    block, OperationName::new("constant"), Immediate { value: 42 },
+);
+assert_eq!(context.operation(op).properties::<Immediate>().unwrap().value, 42);
+assert!(context.operation(op).properties::<String>().is_none());
+```
+
+The box frees its contents when the operation is invalidated or the context
+is dropped. Downcasts are checked; no unsafe code is needed. MIR currently
+uses `OperationProperties` for its generic operations, but the core IR places
+no such restriction on other dialects.
+
+Typed IDs replace Python object identity in cyclic def/use and CFG links.
+IDs are local to a context and must not be mixed between contexts. They remain
+stable when arenas grow and are never reused; removed operations, operands,
+and edges leave tombstones. Values remain allocated until context destruction,
+allowing SSA construction to remember replacements for removed arguments.
+Block/operand lists are read-only through the public API; context mutation
+methods maintain use lists, numbering, and both endpoints of every edge.
+`None` is the unresolved operand value, replacing Python's `INVALID_VALUE`.
+
+Regions can nest through their containing-operation reference. CFG edges and
+operation movement stay within one region. MIR functions keep Python's empty
+trailing pseudo-exit block for function results.
+
+## Implemented features
+
+| Python area | Rust implementation |
+|---|---|
+| `ir/ir.py`, `mutate.py` | Context-owned SSA values, operations, block arguments, explicit edges, def/use tracking, operand/result builders, replacement, removal, and operation movement |
+| `ir/critical_edges.py` | Critical-edge detection and splitting, preserving outgoing slots and original edge identity; caller supplies the new block's terminator |
+| `ir/ssa_construction.py` | Lazy variable reads/writes, predecessor sealing, edge population, trivial-argument removal, and cached replacement resolution |
+| `ir/verify.py` | Structural links, use lists, arity, terminator placement, dominance, and optional scheduled definition order |
+| `graph/dfs.py`, `dominance.py` | Iterative DFS and Lengauer–Tarjan dominators, including reachability and nearest common dominators |
+| `graph/loops.py` | Iterative nested cyclic SCC decomposition, including irreducible loops |
+| `graph/min_cut.py`, `demand_placement.py` | Minimum-cost two-way partition and bounded demand placement, including one-iteration loop scopes |
+| MIR function/type/property model | Function properties, block alignment/flags, state types, carrier types, opaque LLVM type spellings, stack objects and contents types |
+| `mir/scan.py`, `parse.py`, `print.py`, `data.py` | Target declarations, generic dialect aliases, named/numbered SSA values, forward references, explicit edges, attributes/payloads, context data, frame declarations, probabilities, comments and quoting |
+| MIR verification | Core IR checks plus edge type compatibility, core scalar/control-flow arity and types, probability checks, constraints, stack references, and operation dependency cycles |
+| `mir/dead_code.py`, `dead_arguments.py` | Mark/sweep DCE including dead argument cycles, and cascading unused internal argument removal |
+
+The text reader recognizes the generic opcode spellings from the source
+project. Opcode-specific verification currently covers scalar arithmetic,
+comparisons/selects, constants, branches/returns, arbitrary values, state joins,
+and frame setup. Other generic operations retain their attributes and receive
+structural SSA checks.
+
+The text format is llparse's `.mi` format. LLVM types inside `llvm<...>` and
+carrier source parameters retain their source spelling. Integer and float
+payloads also retain their exact spelling, including wide integers. Attribute
+printing preserves explicitly written defaults. Frame declarations describe
+symbolic target-neutral slots.
+
+## Checks
+
+```sh
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
+
+Tests cover mutations and ownership, nested regions, SSA merges and sealing,
+MIR round trips and errors, dead cycles, 10,000-node graph traversals, all
+four-node directed graphs for dominance against a vertex-removal oracle,
+minimum cuts against exhaustive partitions, and demand placement budgets/scopes.

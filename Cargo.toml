@@ -1,0 +1,8 @@
+[package]
+name = "llparse"
+version = "0.1.0"
+edition = "2024"
+description = "Rust port of llparse's SSA IR, machine IR, and graph utilities"
+publish = false
+
+[dependencies]

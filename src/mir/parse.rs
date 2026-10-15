@@ -1,0 +1,766 @@
+use super::scan::{Kind, Token, scan};
+use super::*;
+use std::collections::HashMap;
+use std::error::Error;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseError {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}:{}: {}", self.line, self.column, self.message)
+    }
+}
+impl Error for ParseError {}
+type Result<T> = std::result::Result<T, ParseError>;
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct ValueName {
+    text: String,
+    numbered: bool,
+}
+struct FunctionState {
+    function: MIFunction,
+    values: HashMap<ValueName, ValueId>,
+    blocks: HashMap<String, (BlockId, bool, Token)>,
+    order: Vec<BlockId>,
+    deferred: Vec<(OperandId, ValueName, Token)>,
+    has_context: bool,
+}
+struct Parser<'a> {
+    input: &'a str,
+    tokens: Vec<Token>,
+    pos: usize,
+    module: Module,
+    aliases: HashMap<String, String>,
+}
+impl<'a> Parser<'a> {
+    fn token(&self) -> &Token {
+        &self.tokens[self.pos]
+    }
+    fn error(&self, message: impl Into<String>) -> ParseError {
+        Self::at(self.token(), message)
+    }
+    fn at(t: &Token, message: impl Into<String>) -> ParseError {
+        ParseError {
+            line: t.line,
+            column: t.column,
+            message: message.into(),
+        }
+    }
+    fn bump(&mut self) -> Token {
+        let t = self.token().clone();
+        if t.kind != Kind::End {
+            self.pos += 1;
+        }
+        t
+    }
+    fn is(&self, c: char) -> bool {
+        self.token().kind == Kind::Punct(c)
+    }
+    fn eat(&mut self, c: char) -> bool {
+        if self.is(c) {
+            self.bump();
+            true
+        } else {
+            false
+        }
+    }
+    fn expect(&mut self, c: char) -> Result<()> {
+        if self.eat(c) {
+            Ok(())
+        } else {
+            Err(self.error(format!("expected '{c}'")))
+        }
+    }
+    fn word_is(&self, s: &str) -> bool {
+        matches!(&self.token().kind,Kind::Word(w) if w==s)
+    }
+    fn eat_word(&mut self, s: &str) -> bool {
+        if self.word_is(s) {
+            self.bump();
+            true
+        } else {
+            false
+        }
+    }
+    fn name(&mut self) -> Result<String> {
+        match self.bump() {
+            Token {
+                kind: Kind::Word(s) | Kind::Quoted(s),
+                ..
+            } => Ok(s),
+            t => Err(Self::at(&t, "expected a name")),
+        }
+    }
+    fn quoted(&mut self) -> Result<String> {
+        match self.bump() {
+            Token {
+                kind: Kind::Quoted(s),
+                ..
+            } => Ok(s),
+            t => Err(Self::at(&t, "expected a quoted string")),
+        }
+    }
+    fn skip_lines(&mut self) {
+        while self.token().kind == Kind::Newline {
+            self.bump();
+        }
+    }
+    fn end_line(&mut self) -> Result<()> {
+        if matches!(self.token().kind, Kind::Newline | Kind::End) || self.is('}') {
+            self.skip_lines();
+            Ok(())
+        } else {
+            Err(self.error("expected end of line"))
+        }
+    }
+    fn value_name(&mut self) -> Result<ValueName> {
+        self.expect('%')?;
+        let t = self.bump();
+        match t.kind.clone() {
+            Kind::Word(text) => {
+                let numbered = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+                if !numbered && !scan::simple_name(&text) {
+                    return Err(Self::at(&t, "invalid SSA name"));
+                }
+                Ok(ValueName { text, numbered })
+            }
+            Kind::Quoted(text) => Ok(ValueName {
+                text,
+                numbered: false,
+            }),
+            _ => Err(Self::at(&t, "expected an SSA name after '%'")),
+        }
+    }
+    fn define(&mut self, s: &mut FunctionState, name: ValueName, value: ValueId) -> Result<()> {
+        if s.values.contains_key(&name) {
+            return Err(self.error(format!("'%{}' is defined twice", name.text)));
+        }
+        if name.numbered {
+            self.module
+                .context
+                .set_numbered_value_name(value, &name.text);
+        } else {
+            self.module.context.set_value_name(value, &name.text);
+        }
+        s.values.insert(name, value);
+        Ok(())
+    }
+    fn block_named(&mut self, s: &mut FunctionState, name: String, t: Token) -> BlockId {
+        if let Some(&(b, _, _)) = s.blocks.get(&name) {
+            return b;
+        }
+        let b = self
+            .module
+            .context
+            .add_block(s.function.body, &name, BlockProperties::default());
+        s.blocks.insert(name, (b, false, t));
+        b
+    }
+    fn angle_text(&mut self) -> Result<String> {
+        self.expect('<')?;
+        let start = self.token().start;
+        let mut depth = 1;
+        while self.token().kind != Kind::End {
+            if self.is('<') {
+                depth += 1;
+            }
+            if self.is('>') {
+                depth -= 1;
+                if depth == 0 {
+                    let end = self.token().start;
+                    self.bump();
+                    let text = self.input[start..end].trim();
+                    if text.is_empty() {
+                        return Err(self.error("empty type parameter"));
+                    }
+                    return Ok(text.to_string());
+                }
+            }
+            self.bump();
+        }
+        Err(self.error("unterminated type parameter"))
+    }
+    fn ty(&mut self) -> Result<Type> {
+        let name = self.name()?;
+        let ty = match name.as_str() {
+            "state" => Type::State,
+            "anti_dependency" => Type::AntiDependency,
+            "stack_address" => Type::StackAddress,
+            "contents" => {
+                self.expect('(')?;
+                let slot = self.name()?;
+                self.expect(')')?;
+                Type::StackContents(slot)
+            }
+            "llvm" => Type::Llvm(self.angle_text()?),
+            _ if name.starts_with('i') && name[1..].bytes().all(|b| b.is_ascii_digit()) => {
+                let bits: u32 = name[1..]
+                    .parse()
+                    .map_err(|_| self.error("invalid integer width"))?;
+                if bits == 0 {
+                    return Err(self.error("integer width must be positive"));
+                }
+                let source = if self.is('<') {
+                    let s = self.angle_text()?;
+                    if s == name { None } else { Some(s) }
+                } else {
+                    None
+                };
+                Type::Scalar { bits, source }
+            }
+            "ptr" | "half" | "bfloat" | "float" | "double" | "fp128" | "x86_fp80" | "ppc_fp128" => {
+                Type::Llvm(name)
+            }
+            _ => {
+                return Err(self.error(format!(
+                    "unsupported type '{name}'; target register types are outside this phase"
+                )));
+            }
+        };
+        if self.is('[') {
+            return Err(self.error("register constraints are outside this phase"));
+        }
+        Ok(ty)
+    }
+    fn data(&mut self, depth: usize) -> Result<DataValue> {
+        if depth > 128 {
+            return Err(self.error("data nesting exceeds 128 levels"));
+        }
+        self.skip_lines();
+        if self.eat('@') {
+            return Ok(DataValue::Symbol(self.name()?));
+        }
+        if self.eat('$') {
+            let spelling = self.name()?;
+            let Some((alias, name)) = spelling.split_once('.') else {
+                return Err(self.error("symbolic constants require an imported dialect alias"));
+            };
+            if self.aliases.get(alias).map(String::as_str) != Some("generic") {
+                return Err(self.error("unknown generic constant dialect alias"));
+            }
+            return Ok(DataValue::Enum(format!("g.{name}")));
+        }
+        if self.eat('{') {
+            let mut object = BTreeMap::new();
+            self.skip_lines();
+            while !self.eat('}') {
+                let key = self.name()?;
+                self.expect(':')?;
+                let value = self.data(depth + 1)?;
+                if object.insert(key, value).is_some() {
+                    return Err(self.error("duplicate object key"));
+                }
+                self.skip_lines();
+                if !self.eat(',') {
+                    self.expect('}')?;
+                    break;
+                }
+                self.skip_lines();
+            }
+            return Ok(DataValue::Object(object));
+        }
+        for (open, close) in [('[', ']'), ('(', ')')] {
+            if self.eat(open) {
+                let mut values = Vec::new();
+                self.skip_lines();
+                while !self.eat(close) {
+                    values.push(self.data(depth + 1)?);
+                    self.skip_lines();
+                    if !self.eat(',') {
+                        self.expect(close)?;
+                        break;
+                    }
+                    self.skip_lines();
+                }
+                return Ok(if open == '[' {
+                    DataValue::List(values)
+                } else {
+                    DataValue::Tuple(values)
+                });
+            }
+        }
+        let token = self.token().clone();
+        match &token.kind {
+            Kind::Quoted(s) => {
+                let s = s.clone();
+                self.bump();
+                Ok(DataValue::String(s))
+            }
+            Kind::Word(s) if s == "null" || s == "true" || s == "false" => {
+                self.bump();
+                Ok(match s.as_str() {
+                    "null" => DataValue::Null,
+                    "true" => DataValue::Bool(true),
+                    _ => DataValue::Bool(false),
+                })
+            }
+            Kind::Word(s) if numeric(s) => {
+                let s = s.clone();
+                self.bump();
+                Ok(DataValue::Number(s))
+            }
+            Kind::Word(s)
+                if [
+                    "inf", "-inf", "qnan", "-qnan", "nan", "-nan", "snan", "-snan",
+                ]
+                .contains(&s.as_str()) =>
+            {
+                let mut s = s.clone();
+                self.bump();
+                if self.eat('(') {
+                    let payload = self.name()?;
+                    self.expect(')')?;
+                    s = format!("{s}({payload})");
+                }
+                Ok(DataValue::Number(s))
+            }
+            Kind::Word(s) if s == "llvm" || s == "ptr" || s.starts_with('i') => {
+                Ok(DataValue::Type(self.ty()?))
+            }
+            _ => Err(Self::at(
+                &token,
+                "expected a number, string, boolean, null, type, symbol, or data collection",
+            )),
+        }
+    }
+    fn attributes(&mut self) -> Result<OperationProperties> {
+        let mut p = OperationProperties::default();
+        if !self.eat('[') {
+            return Ok(p);
+        }
+        self.skip_lines();
+        while !self.eat(']') {
+            let keyed = matches!(&self.token().kind, Kind::Word(_))
+                && self.tokens[self.pos + 1].kind == Kind::Punct('=');
+            if keyed {
+                let key = self.name()?;
+                self.expect('=')?;
+                if key == "probabilities" {
+                    if p.successor_probabilities.is_some() {
+                        return Err(self.error("duplicate probabilities"));
+                    }
+                    let DataValue::Tuple(values) = self.data(0)? else {
+                        return Err(self.error("probabilities require a tuple"));
+                    };
+                    let probabilities = values
+                        .into_iter()
+                        .map(|v| {
+                            let DataValue::Number(s) = v else {
+                                return Err(self.error("probabilities must be unsigned integers"));
+                            };
+                            unsigned(&s)
+                                .and_then(|n| u32::try_from(n).ok())
+                                .ok_or_else(|| self.error("probability does not fit u32"))
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    p.successor_probabilities = Some(probabilities);
+                } else {
+                    let value = self.data(0)?;
+                    if p.attributes.insert(key, value).is_some() {
+                        return Err(self.error("duplicate operation attribute"));
+                    }
+                }
+            } else {
+                if p.payload.is_some()
+                    || !p.attributes.is_empty()
+                    || p.successor_probabilities.is_some()
+                {
+                    return Err(self.error("payload must come first and appear once"));
+                }
+                p.payload = Some(self.data(0)?);
+            }
+            self.skip_lines();
+            if !self.eat(',') {
+                self.expect(']')?;
+                break;
+            }
+            self.skip_lines();
+        }
+        Ok(p)
+    }
+    fn operation(&mut self, s: &mut FunctionState, block: BlockId) -> Result<()> {
+        let mut results = Vec::new();
+        if self.is('%') {
+            loop {
+                let name = self.value_name()?;
+                self.expect(':')?;
+                let ty = self.ty()?;
+                results.push((name, ty));
+                if !self.eat(',') {
+                    break;
+                }
+            }
+            self.expect('=')?;
+        }
+        let spelling = self.name()?;
+        let Some((alias, mnemonic)) = spelling.split_once('.') else {
+            return Err(self.error("operation requires an imported dialect alias, e.g. g.add"));
+        };
+        if self.aliases.get(alias).map(String::as_str) != Some("generic") {
+            return Err(self.error(format!("unknown or unsupported dialect alias '{alias}'")));
+        }
+        let name = generic_operation(mnemonic)
+            .ok_or_else(|| self.error(format!("unknown generic operation '{mnemonic}'")))?;
+        let properties = self.attributes()?;
+        let op = self.module.context.add_operation(block, name, properties);
+        for (name, ty) in results {
+            let result = self.module.context.add_result(op, ty);
+            self.define(s, name, result)?;
+        }
+        if !matches!(self.token().kind, Kind::Newline | Kind::End) && !self.is('}') {
+            loop {
+                let token = self.token().clone();
+                if self.eat('$') {
+                    if !self.eat_word("INVALID_VALUE") {
+                        return Err(
+                            self.error("only $INVALID_VALUE is supported as a bare operand")
+                        );
+                    }
+                    add_mi_operand(&mut self.module.context, op, None, None);
+                } else {
+                    let name = self.value_name()?;
+                    let constraint = if self.eat(':') {
+                        Some(self.ty()?)
+                    } else {
+                        None
+                    };
+                    let operand = add_mi_operand(&mut self.module.context, op, None, constraint);
+                    s.deferred.push((operand, name, token));
+                }
+                if !self.eat(',') {
+                    break;
+                }
+            }
+        }
+        self.end_line()
+    }
+    fn edge(&mut self, s: &mut FunctionState, block: BlockId) -> Result<()> {
+        self.expect('>')?;
+        self.expect('^')?;
+        let token = self.token().clone();
+        let name = self.name()?;
+        let dest = self.block_named(s, name, token);
+        let edge = self.module.context.add_successor(block, dest, &[]);
+        if !matches!(self.token().kind, Kind::Newline | Kind::End) && !self.is('}') {
+            loop {
+                let token = self.token().clone();
+                let operand = self
+                    .module
+                    .context
+                    .add_operand(OperandOwner::Edge(edge), None);
+                if self.eat('$') {
+                    if !self.eat_word("INVALID_VALUE") {
+                        return Err(self.error("expected INVALID_VALUE"));
+                    }
+                } else {
+                    let name = self.value_name()?;
+                    s.deferred.push((operand, name, token));
+                }
+                if !self.eat(',') {
+                    break;
+                }
+            }
+        }
+        self.end_line()
+    }
+    fn block(&mut self, s: &mut FunctionState) -> Result<()> {
+        self.expect('^')?;
+        let token = self.token().clone();
+        let name = self.name()?;
+        let block = self.block_named(s, name.clone(), token);
+        if s.blocks[&name].1 {
+            return Err(self.error(format!("block '{name}' is defined twice")));
+        }
+        s.blocks.get_mut(&name).unwrap().1 = true;
+        s.order.push(block);
+        if self.eat('(') {
+            while !self.eat(')') {
+                let name = self.value_name()?;
+                self.expect(':')?;
+                let ty = self.ty()?;
+                let arg = self.module.context.add_argument(block, ty);
+                self.define(s, name, arg)?;
+                if !self.eat(',') {
+                    self.expect(')')?;
+                    break;
+                }
+            }
+        }
+        let mut props = BlockProperties::default();
+        if self.eat_word("align") {
+            self.expect('=')?;
+            props.alignment = self
+                .u64()?
+                .try_into()
+                .map_err(|_| self.error("alignment does not fit u32"))?;
+            if !props.alignment.is_power_of_two() {
+                return Err(self.error("block alignment must be a positive power of two"));
+            }
+        }
+        props.landing_pad = self.eat_word("landing_pad");
+        props.no_edge_hoist = self.eat_word("no_edge_hoist");
+        *self.module.context.block_properties_mut(block) = props;
+        self.expect(':')?;
+        self.end_line()?;
+        while !self.is('^')
+            && !self.is('}')
+            && !self.word_is("frame")
+            && !self.word_is("jump_tables")
+        {
+            if self.token().kind == Kind::End {
+                return Err(self.error("unterminated function body"));
+            }
+            let terminated = self
+                .module
+                .context
+                .block(block)
+                .terminator()
+                .is_some_and(|o| {
+                    self.module
+                        .context
+                        .operation(o)
+                        .has_trait(&Trait::Terminator)
+                });
+            if self.is('>') {
+                if !terminated {
+                    return Err(self.error("edge must follow a terminator"));
+                }
+                self.edge(s, block)?;
+            } else {
+                if terminated {
+                    return Err(
+                        self.error("operation after terminator; expected an edge or block label")
+                    );
+                }
+                self.operation(s, block)?;
+            }
+        }
+        Ok(())
+    }
+    fn u64(&mut self) -> Result<u64> {
+        let s = self.name()?;
+        unsigned(&s).ok_or_else(|| self.error("expected an unsigned 64-bit integer"))
+    }
+    fn i64(&mut self) -> Result<i64> {
+        let s = self.name()?;
+        s.parse()
+            .map_err(|_| self.error("expected a signed 64-bit integer"))
+    }
+    fn frame(&mut self, s: &mut FunctionState) -> Result<()> {
+        self.expect('{')?;
+        self.skip_lines();
+        while !self.eat('}') {
+            let name = self.name()?;
+            if name == "size" && self.eat('=') {
+                s.function.frame_size = self.u64()?;
+            } else {
+                self.expect(':')?;
+                if !self.eat_word("size") {
+                    return Err(self.error("expected size"));
+                }
+                self.expect('=')?;
+                let size = self.u64()?;
+                self.expect(',')?;
+                if !self.eat_word("align") {
+                    return Err(self.error("expected align"));
+                }
+                self.expect('=')?;
+                let alignment = self.u64()?;
+                if !alignment.is_power_of_two() {
+                    return Err(self.error("stack alignment must be a positive power of two"));
+                }
+                let mut slot = StackObject::new(name, size, alignment);
+                while self.eat(',') {
+                    let key = self.name()?;
+                    self.expect('=')?;
+                    match key.as_str() {
+                        "incoming" => slot.incoming_offset = Some(self.i64()?),
+                        "outgoing" => slot.outgoing_offset = Some(self.i64()?),
+                        "offset" => slot.offset = Some(self.i64()?),
+                        "does_not_escape" => {
+                            slot.does_not_escape = match self.name()?.as_str() {
+                                "true" => true,
+                                "false" => false,
+                                _ => return Err(self.error("expected true or false")),
+                            }
+                        }
+                        "model" => {
+                            slot.model = match self.name()?.as_str() {
+                                "opaque" => StackModel::Opaque,
+                                "direct" => StackModel::DirectAccesses,
+                                "ssa" => StackModel::ContentsSSA,
+                                _ => return Err(self.error("unknown stack model")),
+                            }
+                        }
+                        _ => return Err(self.error(format!("unsupported stack property '{key}'"))),
+                    }
+                }
+                if s.function.stack_objects.iter().any(|o| o.name == slot.name) {
+                    return Err(self.error("duplicate stack object"));
+                }
+                s.function.stack_objects.push(slot);
+            }
+            self.end_line()?;
+        }
+        self.end_line()
+    }
+    fn function(&mut self) -> Result<()> {
+        if !self.eat_word("func") {
+            return Err(self.error("expected func"));
+        }
+        self.expect('@')?;
+        let name = self.name()?;
+        let function = MIFunction::new(&mut self.module.context, name);
+        let mut s = FunctionState {
+            function,
+            values: HashMap::new(),
+            blocks: HashMap::new(),
+            order: Vec::new(),
+            deferred: Vec::new(),
+            has_context: false,
+        };
+        while !self.is('{') {
+            let keyword = self.name()?;
+            let p = FunctionProperty::parse(&keyword)
+                .ok_or_else(|| self.error(format!("unknown function property '{keyword}'")))?;
+            if !s.function.properties.insert(p) {
+                return Err(self.error("duplicate function property"));
+            }
+        }
+        let line = self.bump().line;
+        if self.is('^') && self.token().line == line {
+            return Err(self.error("block labels must start on a new line"));
+        }
+        self.skip_lines();
+        while !self.eat('}') {
+            if self.eat_word("context") {
+                if s.has_context || !s.order.is_empty() {
+                    return Err(self.error("context must appear once, before blocks"));
+                }
+                let DataValue::Object(data) = self.data(0)? else {
+                    return Err(self.error("context requires an object"));
+                };
+                s.function.context_data = data;
+                s.has_context = true;
+                self.end_line()?;
+            } else if self.eat_word("frame") {
+                self.frame(&mut s)?;
+            } else if self.word_is("jump_tables") {
+                return Err(self.error("jump-table declarations are not ported yet"));
+            } else {
+                self.block(&mut s)?;
+            }
+        }
+        self.end_line()?;
+        for (name, (_, defined, t)) in &s.blocks {
+            if !defined {
+                return Err(Self::at(t, format!("block '{name}' is never defined")));
+            }
+        }
+        for (operand, name, t) in s.deferred {
+            let value = s
+                .values
+                .get(&name)
+                .ok_or_else(|| Self::at(&t, format!("'%{}' is not defined", name.text)))?;
+            self.module.context.set_operand(operand, Some(*value));
+        }
+        self.module.context.reorder_blocks(s.function.body, s.order);
+        self.module.functions.push(s.function);
+        Ok(())
+    }
+    fn parse(mut self) -> Result<Module> {
+        self.skip_lines();
+        let mut target = HashMap::new();
+        while self.eat_word("target") {
+            let key = self.name()?;
+            if key != "triple" && key != "datalayout" {
+                return Err(self.error("expected target triple or datalayout"));
+            }
+            self.expect('=')?;
+            let value = self.quoted()?;
+            if value.trim().is_empty() {
+                return Err(self.error("target declaration must be nonempty"));
+            }
+            if target.insert(key, value).is_some() {
+                return Err(self.error("duplicate target declaration"));
+            }
+            self.end_line()?;
+        }
+        self.module.target = MIRTarget {
+            triple: target
+                .remove("triple")
+                .ok_or_else(|| self.error("missing required target triple declaration"))?,
+            data_layout: target
+                .remove("datalayout")
+                .ok_or_else(|| self.error("missing required target datalayout declaration"))?,
+        };
+        while self.token().kind != Kind::End {
+            if self.word_is("func") {
+                self.function()?;
+            } else {
+                let alias = self.name()?;
+                if !scan::simple_name(&alias) {
+                    return Err(self.error("invalid dialect alias"));
+                }
+                self.expect('=')?;
+                if !self.eat_word("import") {
+                    return Err(self.error("expected import"));
+                }
+                let dialect = self.name()?;
+                if dialect != "generic" {
+                    return Err(self.error(format!("dialect '{dialect}' is outside this phase")));
+                }
+                if self.aliases.insert(alias, dialect).is_some() {
+                    return Err(self.error("duplicate dialect alias"));
+                }
+                self.end_line()?;
+            }
+        }
+        Ok(self.module)
+    }
+}
+fn numeric(s: &str) -> bool {
+    let unsigned = s.strip_prefix(['-', '+']).unwrap_or(s);
+    if let Some(hex) = unsigned.strip_prefix("0x") {
+        if !hex.contains(['p', 'P', '.']) {
+            return !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit());
+        }
+        let Some((mantissa, exponent)) = hex.split_once(['p', 'P']) else {
+            return false;
+        };
+        return !mantissa.is_empty()
+            && mantissa.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.')
+            && mantissa.bytes().filter(|&b| b == b'.').count() <= 1
+            && exponent.parse::<i32>().is_ok();
+    }
+    (!unsigned.is_empty() && unsigned.bytes().all(|b| b.is_ascii_digit()))
+        || s.parse::<f64>().is_ok_and(f64::is_finite)
+}
+fn unsigned(s: &str) -> Option<u64> {
+    if let Some(s) = s.strip_prefix("0x") {
+        u64::from_str_radix(s, 16).ok()
+    } else {
+        s.parse().ok()
+    }
+}
+
+/// Parse a complete `.mi` file. Syntax and reference resolution happen here;
+/// call Module::verify for structural and semantic diagnostics.
+pub fn parse_file(input: &str) -> Result<Module> {
+    let tokens = scan(input)?;
+    Parser {
+        input,
+        tokens,
+        pos: 0,
+        module: Module::new(MIRTarget {
+            triple: String::new(),
+            data_layout: String::new(),
+        }),
+        aliases: HashMap::new(),
+    }
+    .parse()
+}

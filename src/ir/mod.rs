@@ -1,0 +1,634 @@
+//! Arena-owned SSA IR. Handles are context-local and never reused; do not mix contexts.
+//! All link mutations go through Context, keeping def/use and both CFG endpoints in sync.
+pub mod ssa_construction;
+mod verify;
+use std::any::Any;
+use std::collections::BTreeSet;
+use std::fmt;
+use std::sync::Arc;
+pub use verify::{VerifyError, VerifyOptions};
+
+macro_rules! id {
+    ($name:ident) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(usize);
+        impl $name {
+            pub fn index(self) -> usize {
+                self.0
+            }
+        }
+    };
+}
+id!(RegionId);
+id!(BlockId);
+id!(OperationId);
+id!(ValueId);
+id!(OperandId);
+id!(EdgeId);
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Trait {
+    Terminator,
+    Keep,
+    Unscheduled,
+    NoCode,
+    Rematerializable,
+    AsCheapAsMove,
+    Clobbers,
+    Custom(String),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OperationName {
+    pub namespace: Option<String>,
+    pub name: String,
+    pub traits: BTreeSet<Trait>,
+}
+impl OperationName {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            namespace: None,
+            name: name.into(),
+            traits: BTreeSet::new(),
+        }
+    }
+    pub fn in_namespace(mut self, namespace: impl Into<String>) -> Self {
+        self.namespace = Some(namespace.into());
+        self
+    }
+    pub fn with_trait(mut self, t: Trait) -> Self {
+        self.traits.insert(t);
+        self
+    }
+    pub fn has_trait(&self, t: &Trait) -> bool {
+        self.traits.contains(t)
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueProducer {
+    Block(BlockId),
+    Operation(OperationId),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperandOwner {
+    Operation(OperationId),
+    Edge(EdgeId),
+}
+#[derive(Debug)]
+pub struct Value<T> {
+    pub ty: T,
+    pub name: Option<String>,
+    pub numbered: bool,
+    pub owner: ValueProducer,
+    pub number: usize,
+    uses: Vec<OperandId>,
+}
+impl<T> Value<T> {
+    pub fn uses(&self) -> &[OperandId] {
+        &self.uses
+    }
+}
+#[derive(Debug)]
+pub struct Operand {
+    pub owner: OperandOwner,
+    pub number: usize,
+    pub value: Option<ValueId>,
+}
+/// Fixed-layout instruction. Its shared opcode describes its identity/traits;
+/// its owned property box may contain a different concrete type for each opcode.
+pub struct Operation {
+    pub name: Arc<OperationName>,
+    properties: Box<dyn Any>,
+    pub block: Option<BlockId>,
+    operands: Vec<OperandId>,
+    results: Vec<ValueId>,
+}
+impl fmt::Debug for Operation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Operation")
+            .field("name", &self.name)
+            .field("block", &self.block)
+            .field("operands", &self.operands)
+            .field("results", &self.results)
+            .finish_non_exhaustive()
+    }
+}
+impl Operation {
+    /// Checked access to the concrete property type chosen by the dialect.
+    pub fn properties<P: Any>(&self) -> Option<&P> {
+        self.properties.downcast_ref()
+    }
+
+    pub fn operands(&self) -> &[OperandId] {
+        &self.operands
+    }
+    pub fn results(&self) -> &[ValueId] {
+        &self.results
+    }
+    pub fn has_trait(&self, t: &Trait) -> bool {
+        self.name.has_trait(t)
+    }
+}
+#[derive(Debug)]
+pub struct Block<B> {
+    pub label: String,
+    pub properties: B,
+    pub parent: RegionId,
+    arguments: Vec<ValueId>,
+    operations: Vec<OperationId>,
+    ins: Vec<EdgeId>,
+    outs: Vec<EdgeId>,
+}
+impl<B> Block<B> {
+    pub fn arguments(&self) -> &[ValueId] {
+        &self.arguments
+    }
+    pub fn operations(&self) -> &[OperationId] {
+        &self.operations
+    }
+    pub fn incoming(&self) -> &[EdgeId] {
+        &self.ins
+    }
+    pub fn outgoing(&self) -> &[EdgeId] {
+        &self.outs
+    }
+    pub fn terminator(&self) -> Option<OperationId> {
+        self.operations.last().copied()
+    }
+}
+#[derive(Debug)]
+pub struct BlockEdge {
+    pub source: BlockId,
+    pub dest: BlockId,
+    operands: Vec<OperandId>,
+}
+impl BlockEdge {
+    pub fn operands(&self) -> &[OperandId] {
+        &self.operands
+    }
+}
+
+/// A region is a block sequence, optionally nested inside an operation.
+/// The Context owns all objects, including this region's blocks and their data.
+#[derive(Debug)]
+pub struct Region {
+    blocks: Vec<BlockId>,
+    pub container: Option<OperationId>,
+}
+impl Region {
+    pub fn blocks(&self) -> &[BlockId] {
+        &self.blocks
+    }
+}
+
+/// T and B are dialect-owned value types and block properties.
+/// Operation properties are owned, type-erased boxes, independently chosen for each opcode.
+/// Removed objects retain their IDs as tombstones. Arena memory is released with the Context.
+#[derive(Debug)]
+pub struct Context<T, B = ()> {
+    regions: Vec<Region>,
+    block_data: Vec<Block<B>>,
+    operations: Vec<Option<Operation>>,
+    values: Vec<Value<T>>,
+    operands: Vec<Option<Operand>>,
+    edges: Vec<Option<BlockEdge>>,
+}
+impl<T, B> Default for Context<T, B> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl<T, B> Context<T, B> {
+    pub fn new() -> Self {
+        Self {
+            regions: Vec::new(),
+            block_data: Vec::new(),
+            operations: Vec::new(),
+            values: Vec::new(),
+            operands: Vec::new(),
+            edges: Vec::new(),
+        }
+    }
+    pub fn create_region(&mut self, container: Option<OperationId>) -> RegionId {
+        if let Some(op) = container {
+            let _ = self.operation(op);
+        }
+        let id = RegionId(self.regions.len());
+        self.regions.push(Region {
+            blocks: Vec::new(),
+            container,
+        });
+        id
+    }
+    pub fn region(&self, id: RegionId) -> &Region {
+        &self.regions[id.0]
+    }
+    pub fn block(&self, id: BlockId) -> &Block<B> {
+        &self.block_data[id.0]
+    }
+    pub fn operation(&self, id: OperationId) -> &Operation {
+        self.operations[id.0].as_ref().expect("deleted operation")
+    }
+    pub fn value(&self, id: ValueId) -> &Value<T> {
+        &self.values[id.0]
+    }
+    pub fn operand(&self, id: OperandId) -> &Operand {
+        self.operands[id.0].as_ref().expect("deleted operand")
+    }
+    pub fn edge(&self, id: EdgeId) -> &BlockEdge {
+        self.edges[id.0].as_ref().expect("deleted edge")
+    }
+    pub fn block_properties_mut(&mut self, id: BlockId) -> &mut B {
+        &mut self.block_data[id.0].properties
+    }
+    pub fn properties_mut<P: Any>(&mut self, id: OperationId) -> Option<&mut P> {
+        self.operations[id.0]
+            .as_mut()
+            .unwrap()
+            .properties
+            .downcast_mut()
+    }
+    pub fn set_operation_name(&mut self, id: OperationId, name: impl Into<Arc<OperationName>>) {
+        self.operations[id.0].as_mut().unwrap().name = name.into();
+    }
+    pub fn set_properties<P: Any>(&mut self, id: OperationId, properties: P) {
+        self.operations[id.0].as_mut().unwrap().properties = Box::new(properties);
+    }
+    pub fn set_value_name(&mut self, id: ValueId, name: impl Into<String>) {
+        self.values[id.0].name = Some(name.into());
+        self.values[id.0].numbered = false;
+    }
+    pub fn set_numbered_value_name(&mut self, id: ValueId, name: impl Into<String>) {
+        let name = name.into();
+        assert!(!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()));
+        self.values[id.0].name = Some(name);
+        self.values[id.0].numbered = true;
+    }
+    pub fn set_value_type(&mut self, id: ValueId, ty: T) {
+        self.values[id.0].ty = ty;
+    }
+    pub fn set_block_label(&mut self, id: BlockId, label: impl Into<String>) {
+        self.block_data[id.0].label = label.into();
+    }
+    pub fn add_block(
+        &mut self,
+        region: RegionId,
+        label: impl Into<String>,
+        properties: B,
+    ) -> BlockId {
+        let _ = self.region(region);
+        let id = BlockId(self.block_data.len());
+        self.block_data.push(Block {
+            label: label.into(),
+            properties,
+            parent: region,
+            arguments: Vec::new(),
+            operations: Vec::new(),
+            ins: Vec::new(),
+            outs: Vec::new(),
+        });
+        self.regions[region.0].blocks.push(id);
+        id
+    }
+    /// Reorder blocks; the list must contain every block exactly once.
+    pub fn reorder_blocks(&mut self, region: RegionId, order: Vec<BlockId>) {
+        let blocks = &self.region(region).blocks;
+        let set: BTreeSet<_> = order.iter().copied().collect();
+        assert_eq!(set.len(), blocks.len());
+        assert_eq!(order.len(), blocks.len());
+        assert_eq!(set, blocks.iter().copied().collect());
+        self.regions[region.0].blocks = order;
+    }
+    fn add_value(&mut self, owner: ValueProducer, number: usize, ty: T) -> ValueId {
+        let id = ValueId(self.values.len());
+        self.values.push(Value {
+            ty,
+            name: None,
+            numbered: false,
+            owner,
+            number,
+            uses: Vec::new(),
+        });
+        id
+    }
+    pub fn add_argument(&mut self, block: BlockId, ty: T) -> ValueId {
+        let id = self.add_value(
+            ValueProducer::Block(block),
+            self.block(block).arguments.len(),
+            ty,
+        );
+        self.block_data[block.0].arguments.push(id);
+        id
+    }
+    pub fn add_operation<P: Any>(
+        &mut self,
+        block: BlockId,
+        name: impl Into<Arc<OperationName>>,
+        properties: P,
+    ) -> OperationId {
+        let id = OperationId(self.operations.len());
+        self.operations.push(Some(Operation {
+            name: name.into(),
+            properties: Box::new(properties),
+            block: Some(block),
+            operands: Vec::new(),
+            results: Vec::new(),
+        }));
+        self.block_data[block.0].operations.push(id);
+        id
+    }
+    pub fn add_result(&mut self, op: OperationId, ty: T) -> ValueId {
+        let id = self.add_value(
+            ValueProducer::Operation(op),
+            self.operation(op).results.len(),
+            ty,
+        );
+        self.operations[op.0].as_mut().unwrap().results.push(id);
+        id
+    }
+    fn operand_list(&self, owner: OperandOwner) -> &[OperandId] {
+        match owner {
+            OperandOwner::Operation(o) => self.operation(o).operands(),
+            OperandOwner::Edge(e) => self.edge(e).operands(),
+        }
+    }
+    fn operand_list_mut(&mut self, owner: OperandOwner) -> &mut Vec<OperandId> {
+        match owner {
+            OperandOwner::Operation(o) => &mut self.operations[o.0].as_mut().unwrap().operands,
+            OperandOwner::Edge(e) => &mut self.edges[e.0].as_mut().unwrap().operands,
+        }
+    }
+    pub fn add_operand(&mut self, owner: OperandOwner, value: Option<ValueId>) -> OperandId {
+        self.insert_operand(owner, self.operand_list(owner).len(), value)
+    }
+    pub fn insert_operand(
+        &mut self,
+        owner: OperandOwner,
+        index: usize,
+        value: Option<ValueId>,
+    ) -> OperandId {
+        assert!(index <= self.operand_list(owner).len());
+        if let Some(v) = value {
+            let _ = self.value(v);
+        }
+        let id = OperandId(self.operands.len());
+        self.operands.push(Some(Operand {
+            owner,
+            number: index,
+            value,
+        }));
+        self.operand_list_mut(owner).insert(index, id);
+        let ids = self.operand_list(owner).to_vec();
+        for (i, &o) in ids.iter().enumerate() {
+            self.operands[o.0].as_mut().unwrap().number = i;
+        }
+        if let Some(v) = value {
+            self.values[v.0].uses.push(id);
+        }
+        id
+    }
+    pub fn set_operand(&mut self, id: OperandId, value: Option<ValueId>) {
+        if let Some(v) = value {
+            let _ = self.value(v);
+        }
+        if let Some(old) = self.operand(id).value {
+            self.values[old.0].uses.retain(|&u| u != id);
+        }
+        self.operands[id.0].as_mut().unwrap().value = value;
+        if let Some(v) = value {
+            self.values[v.0].uses.push(id);
+        }
+    }
+    pub fn replace_uses_with(&mut self, old: ValueId, new: Option<ValueId>) {
+        if new == Some(old) {
+            return;
+        }
+        if let Some(v) = new {
+            let _ = self.value(v);
+        }
+        let uses = std::mem::take(&mut self.values[old.0].uses);
+        for &id in &uses {
+            self.operands[id.0].as_mut().unwrap().value = new;
+        }
+        if let Some(v) = new {
+            self.values[v.0].uses.extend(uses);
+        }
+    }
+    /// Returns old-index -> new-index mapping for dialect side tables.
+    pub fn remove_operands(
+        &mut self,
+        owner: OperandOwner,
+        start: usize,
+        count: usize,
+    ) -> Vec<Option<usize>> {
+        let len = self.operand_list(owner).len();
+        assert!(start <= len && count <= len - start);
+        let removed: Vec<_> = self
+            .operand_list_mut(owner)
+            .drain(start..start + count)
+            .collect();
+        for id in removed {
+            self.set_operand(id, None);
+            self.operands[id.0] = None;
+        }
+        let ids = self.operand_list(owner).to_vec();
+        for (i, &id) in ids.iter().enumerate() {
+            self.operands[id.0].as_mut().unwrap().number = i;
+        }
+        (0..len)
+            .map(|i| {
+                if i < start {
+                    Some(i)
+                } else if i < start + count {
+                    None
+                } else {
+                    Some(i - count)
+                }
+            })
+            .collect()
+    }
+    /// Detaches the argument; callers must redirect its remaining uses.
+    pub fn remove_block_argument(&mut self, arg: ValueId) {
+        let ValueProducer::Block(b) = self.value(arg).owner else {
+            panic!("expected block argument")
+        };
+        let index = self.value(arg).number;
+        assert_eq!(self.block(b).arguments[index], arg);
+        for e in self.block(b).ins.clone() {
+            self.remove_operands(OperandOwner::Edge(e), index, 1);
+        }
+        self.block_data[b.0].arguments.remove(index);
+        for (i, v) in self.block_data[b.0].arguments.iter().enumerate() {
+            self.values[v.0].number = i;
+        }
+    }
+    pub fn add_successor(&mut self, source: BlockId, dest: BlockId, values: &[ValueId]) -> EdgeId {
+        self.insert_successor(source, self.block(source).outs.len(), dest, values)
+    }
+    pub fn insert_successor(
+        &mut self,
+        source: BlockId,
+        index: usize,
+        dest: BlockId,
+        values: &[ValueId],
+    ) -> EdgeId {
+        assert!(index <= self.block(source).outs.len());
+        assert_eq!(
+            self.block(source).parent,
+            self.block(dest).parent,
+            "CFG edges cannot cross regions"
+        );
+        for &v in values {
+            let _ = self.value(v);
+        }
+        let id = EdgeId(self.edges.len());
+        self.edges.push(Some(BlockEdge {
+            source,
+            dest,
+            operands: Vec::new(),
+        }));
+        self.block_data[source.0].outs.insert(index, id);
+        self.block_data[dest.0].ins.push(id);
+        for &v in values {
+            self.add_operand(OperandOwner::Edge(id), Some(v));
+        }
+        id
+    }
+    pub fn set_edge_source(&mut self, e: EdgeId, source: BlockId) {
+        assert_eq!(
+            self.block(source).parent,
+            self.block(self.edge(e).dest).parent,
+            "CFG edges cannot cross regions"
+        );
+        let old = self.edge(e).source;
+        if old == source {
+            return;
+        }
+        self.block_data[old.0].outs.retain(|&id| id != e);
+        self.block_data[source.0].outs.push(e);
+        self.edges[e.0].as_mut().unwrap().source = source;
+    }
+    pub fn set_edge_destination(&mut self, e: EdgeId, dest: BlockId, values: Option<&[ValueId]>) {
+        assert_eq!(
+            self.block(dest).parent,
+            self.block(self.edge(e).source).parent,
+            "CFG edges cannot cross regions"
+        );
+        if let Some(vs) = values {
+            for &v in vs {
+                let _ = self.value(v);
+            }
+        }
+        let old = self.edge(e).dest;
+        if old != dest {
+            self.block_data[old.0].ins.retain(|&id| id != e);
+            self.block_data[dest.0].ins.push(e);
+            self.edges[e.0].as_mut().unwrap().dest = dest;
+        }
+        if let Some(values) = values {
+            self.remove_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
+            for &v in values {
+                self.add_operand(OperandOwner::Edge(e), Some(v));
+            }
+        }
+    }
+    pub fn remove_edge(&mut self, e: EdgeId) {
+        let (s, d) = (self.edge(e).source, self.edge(e).dest);
+        self.block_data[s.0].outs.retain(|&id| id != e);
+        self.block_data[d.0].ins.retain(|&id| id != e);
+        self.remove_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
+        self.edges[e.0] = None;
+    }
+    pub fn move_operation(&mut self, op: OperationId, block: BlockId, index: usize) {
+        let _ = self.block(block);
+        let old = self.operation(op).block;
+        if let Some(b) = old {
+            assert_eq!(
+                self.block(b).parent,
+                self.block(block).parent,
+                "operation movement is confined to a region"
+            );
+            let remaining = self.block(block).operations.len() - usize::from(b == block);
+            assert!(index <= remaining);
+            self.block_data[b.0].operations.retain(|&id| id != op);
+        }
+        self.block_data[block.0].operations.insert(index, op);
+        self.operations[op.0].as_mut().unwrap().block = Some(block);
+    }
+    pub fn invalidate_operation(&mut self, op: OperationId) {
+        assert!(
+            !self.regions.iter().any(|r| r.container == Some(op)),
+            "remove nested regions before deleting their container"
+        );
+        assert!(
+            self.operation(op)
+                .results
+                .iter()
+                .all(|&v| self.value(v).uses.is_empty()),
+            "operation results still used"
+        );
+        if let Some(b) = self.operation(op).block {
+            self.block_data[b.0].operations.retain(|&id| id != op);
+        }
+        self.remove_operands(
+            OperandOwner::Operation(op),
+            0,
+            self.operation(op).operands.len(),
+        );
+        self.operations[op.0] = None;
+    }
+    pub fn value_block(&self, v: ValueId) -> Option<BlockId> {
+        match self.value(v).owner {
+            ValueProducer::Block(b) => Some(b),
+            ValueProducer::Operation(o) => self.operations[o.0].as_ref().and_then(|op| op.block),
+        }
+    }
+    pub fn successors(&self, b: BlockId) -> Vec<BlockId> {
+        self.block(b)
+            .outs
+            .iter()
+            .map(|&e| self.edge(e).dest)
+            .collect()
+    }
+    pub fn predecessors(&self, b: BlockId) -> Vec<BlockId> {
+        self.block(b)
+            .ins
+            .iter()
+            .map(|&e| self.edge(e).source)
+            .collect()
+    }
+    pub fn is_critical_edge(&self, e: EdgeId) -> bool {
+        self.block(self.edge(e).source).outs.len() > 1
+            && self.block(self.edge(e).dest).ins.len() > 1
+    }
+    pub fn critical_edges(&self, region: RegionId) -> Vec<EdgeId> {
+        self.region(region)
+            .blocks
+            .iter()
+            .flat_map(|&b| self.block(b).outs.iter().copied())
+            .filter(|&e| self.is_critical_edge(e))
+            .collect()
+    }
+    /// Preserves the outgoing slot and original destination edge/operands. Caller adds a terminator.
+    pub fn split_edge(&mut self, e: EdgeId, label: impl Into<String>, properties: B) -> BlockId {
+        let source = self.edge(e).source;
+        let slot = self
+            .block(source)
+            .outs
+            .iter()
+            .position(|&id| id == e)
+            .unwrap();
+        let region = self.block(source).parent;
+        let b = self.add_block(region, label, properties);
+        self.regions[region.0].blocks.pop();
+        let pos = self
+            .region(region)
+            .blocks
+            .iter()
+            .position(|&id| id == source)
+            .unwrap();
+        self.regions[region.0].blocks.insert(pos + 1, b);
+        self.set_edge_source(e, b);
+        self.insert_successor(source, slot, b, &[]);
+        b
+    }
+}

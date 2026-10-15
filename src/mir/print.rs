@@ -1,0 +1,234 @@
+use super::scan::{quote_name, quote_string, quote_symbol};
+use super::*;
+use std::collections::HashMap;
+use std::fmt::Write;
+
+pub(super) fn format_data(value: &DataValue) -> String {
+    match value {
+        DataValue::Null => "null".into(),
+        DataValue::Bool(b) => b.to_string(),
+        DataValue::Number(s) => s.clone(),
+        DataValue::String(s) => quote_string(s),
+        DataValue::Symbol(s) => format!("@{}", quote_symbol(s)),
+        DataValue::Enum(s) => format!("${s}"),
+        DataValue::Type(t) => t.to_string(),
+        DataValue::List(items) => format!(
+            "[{}]",
+            items.iter().map(format_data).collect::<Vec<_>>().join(", ")
+        ),
+        DataValue::Tuple(items) => format!(
+            "({})",
+            items.iter().map(format_data).collect::<Vec<_>>().join(", ")
+        ),
+        DataValue::Object(items) => format!(
+            "{{{}}}",
+            items
+                .iter()
+                .map(|(k, v)| format!("{}: {}", quote_name(k), format_data(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+fn value_names(context: &Context, function: &MIFunction) -> HashMap<ValueId, String> {
+    let mut names = HashMap::new();
+    let mut number = 0;
+    for &b in function.blocks(context) {
+        let block = context.block(b);
+        for &v in block.arguments().iter().chain(
+            block
+                .operations()
+                .iter()
+                .flat_map(|&o| context.operation(o).results()),
+        ) {
+            let value = context.value(v);
+            let name = match (&value.name, value.numbered) {
+                (Some(s), false) => format!("%{}", quote_symbol(s)),
+                _ => {
+                    let s = format!("%{number}");
+                    number += 1;
+                    s
+                }
+            };
+            names.insert(v, name);
+        }
+    }
+    names
+}
+fn operand_name(context: &Context, id: OperandId, names: &HashMap<ValueId, String>) -> String {
+    match context.operand(id).value {
+        Some(v) => names
+            .get(&v)
+            .cloned()
+            .unwrap_or_else(|| "$INVALID_VALUE".into()),
+        None => "$INVALID_VALUE".into(),
+    }
+}
+/// A diagnostic function fragment; print_file adds mandatory target declarations and imports.
+pub fn print_function(context: &Context, function: &MIFunction) -> String {
+    let names = value_names(context, function);
+    let mut out = String::new();
+    write!(out, "func @{}", quote_symbol(&function.name)).unwrap();
+    for p in &function.properties {
+        write!(out, " {}", p.keyword()).unwrap();
+    }
+    out.push_str(" {\n");
+    if !function.context_data.is_empty() {
+        writeln!(
+            out,
+            "  context {}",
+            format_data(&DataValue::Object(function.context_data.clone()))
+        )
+        .unwrap();
+    }
+    for &b in function.blocks(context) {
+        let block = context.block(b);
+        write!(out, "  ^{}", quote_name(&block.label)).unwrap();
+        if !block.arguments().is_empty() {
+            let args = block
+                .arguments()
+                .iter()
+                .map(|&v| format!("{}:{}", names[&v], context.value(v).ty))
+                .collect::<Vec<_>>()
+                .join(", ");
+            write!(out, "({args})").unwrap();
+        }
+        let p = &block.properties;
+        if p.alignment != 1 {
+            write!(out, " align={}", p.alignment).unwrap();
+        }
+        if p.landing_pad {
+            out.push_str(" landing_pad");
+        }
+        if p.no_edge_hoist {
+            out.push_str(" no_edge_hoist");
+        }
+        out.push_str(":\n");
+        for &o in block.operations() {
+            let op = context.operation(o);
+            out.push_str("    ");
+            if !op.results().is_empty() {
+                let results = op
+                    .results()
+                    .iter()
+                    .map(|&v| format!("{}:{}", names[&v], context.value(v).ty))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                write!(out, "{results} = ").unwrap();
+            }
+            write!(out, "g.{}", op.name.name).unwrap();
+            let p = op
+                .properties::<OperationProperties>()
+                .expect("MIR operation properties");
+            let mut attrs = Vec::new();
+            if let Some(v) = &p.payload {
+                attrs.push(format_data(v));
+            }
+            attrs.extend(
+                p.attributes
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", format_data(v))),
+            );
+            if let Some(probabilities) = &p.successor_probabilities {
+                attrs.push(format!(
+                    "probabilities=({})",
+                    probabilities
+                        .iter()
+                        .map(|p| format!("0x{p:08x}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            if !attrs.is_empty() {
+                write!(out, " [{}]", attrs.join(", ")).unwrap();
+            }
+            for (i, &operand) in op.operands().iter().enumerate() {
+                write!(
+                    out,
+                    "{}{}",
+                    if i == 0 { " " } else { ", " },
+                    operand_name(context, operand, &names)
+                )
+                .unwrap();
+                if let Some(Some(ty)) = p.operand_constraints.get(i) {
+                    write!(out, ":{ty}").unwrap();
+                }
+            }
+            out.push('\n');
+        }
+        for &e in block.outgoing() {
+            let edge = context.edge(e);
+            write!(
+                out,
+                "    > ^{}",
+                quote_name(&context.block(edge.dest).label)
+            )
+            .unwrap();
+            for (i, &operand) in edge.operands().iter().enumerate() {
+                write!(
+                    out,
+                    "{}{}",
+                    if i == 0 { " " } else { ", " },
+                    operand_name(context, operand, &names)
+                )
+                .unwrap();
+            }
+            out.push('\n');
+        }
+    }
+    if !function.stack_objects.is_empty() || function.frame_size != 0 {
+        out.push_str("  frame {\n");
+        for slot in &function.stack_objects {
+            write!(
+                out,
+                "    {}: size={}, align={}",
+                quote_name(&slot.name),
+                slot.size_bytes,
+                slot.alignment
+            )
+            .unwrap();
+            if slot.does_not_escape {
+                out.push_str(", does_not_escape=true");
+            }
+            match slot.model {
+                StackModel::Opaque => {}
+                StackModel::DirectAccesses => out.push_str(", model=direct"),
+                StackModel::ContentsSSA => out.push_str(", model=ssa"),
+            }
+            if let Some(n) = slot.incoming_offset {
+                write!(out, ", incoming={n}").unwrap();
+            }
+            if let Some(n) = slot.outgoing_offset {
+                write!(out, ", outgoing={n}").unwrap();
+            }
+            if let Some(n) = slot.offset {
+                write!(out, ", offset={n}").unwrap();
+            }
+            out.push('\n');
+        }
+        if function.frame_size != 0 {
+            writeln!(out, "    size={}", function.frame_size).unwrap();
+        }
+        out.push_str("  }\n");
+    }
+    out.push_str("}\n");
+    out
+}
+pub fn print_file(module: &Module) -> String {
+    let mut out = format!(
+        "target triple = {}\ntarget datalayout = {}\n",
+        quote_string(&module.target.triple),
+        quote_string(&module.target.data_layout)
+    );
+    if module.functions.iter().any(|f| {
+        f.blocks(&module.context)
+            .iter()
+            .any(|&b| !module.context.block(b).operations().is_empty())
+    }) {
+        out.push_str("g = import generic\n");
+    }
+    for f in &module.functions {
+        out.push_str(&print_function(&module.context, f));
+    }
+    out
+}
