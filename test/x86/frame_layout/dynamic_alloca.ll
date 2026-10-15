@@ -33,3 +33,21 @@ define void @two(i64 %n) {
   call void @use2(ptr %a, ptr %b)
   ret void
 }
+
+; The first array is used only after the second is taken, in another block,
+; as in oggenc's vorbis_lpc_from_data: the second subtracts from the first
+; pointer, so no two RSP values are live at once.
+define void @later_use(i64 %n, i64 %m, i1 %c) {
+entry:
+  %a = alloca double, i64 %n, align 16
+  %b = alloca double, i64 %m, align 16
+  call void @use(ptr %b)
+  br i1 %c, label %then, label %done
+
+then:
+  call void @use(ptr %a)
+  br label %done
+
+done:
+  ret void
+}

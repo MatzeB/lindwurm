@@ -30,15 +30,17 @@ func @vla {
 // func @vla dynamic_stack {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.rsp, %11:x.eflags = x.SUB64rr %2:x.rsp, %13:x.gr64
-//     %12:x.gr64 = x.MOV64rr %10:x.gr64
-//     %13:x.gr64, %14:x.eflags = x.AND64ri32 [-16] %15:x.gr64
-//     %15:x.gr64 = x.LEA64r [15(,#0,8)] %16:x.gr64
-//     %16:x.gr64<sub_32bit> = x.MOV32rr %1:x.gr64<sub_32bit>
-//     %17:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.rdi, %9:state
+//     %10:x.gr64 = x.MOV64rr %2:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.SUB64rr %10:x.gr64, %15:x.gr64
+//     %13:x.rsp = x.MOV64rr %11:x.gr64
+//     %14:x.gr64 = x.MOV64rr %13:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.AND64ri32 [-16] %17:x.gr64
+//     %17:x.gr64 = x.LEA64r [15(,#0,8)] %18:x.gr64
+//     %18:x.gr64<sub_32bit> = x.MOV32rr %1:x.gr64<sub_32bit>
+//     %19:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %14:x.rdi, %9:state
 //     x.RET64
-//     > ^exit %17, %10, %3, %4, %5, %6, %7, %8
-//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %19, %13, %3, %4, %5, %6, %7, %8
+//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
 // Merge the conditional allocation state/RSP and restore it at return.
@@ -82,22 +84,26 @@ func @branches {
 //     > ^big %0
 //     > ^small %0
 //   ^big(%12:state):
-//     %13:x.rsp, %14:x.eflags = x.SUB64ri32 [16000] %3:x.rsp
-//     %15:x.gr64 = x.MOV64rr %13:x.gr64
+//     %13:x.gr64 = x.MOV64rr %3:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.SUB64ri32 [16000] %13:x.gr64
+//     %16:x.rsp = x.MOV64rr %14:x.gr64
+//     %17:x.gr64 = x.MOV64rr %16:x.gr64
 //     x.JMP_1
-//     > ^join %12, %15, %13
-//   ^small(%16:state):
-//     %17:x.rsp, %18:x.eflags = x.SUB64rr %3:x.rsp, %20:x.gr64
-//     %19:x.gr64 = x.MOV64rr %17:x.gr64
-//     %20:x.gr64, %21:x.eflags = x.AND64ri32 [-16] %22:x.gr64
-//     %22:x.gr64 = x.LEA64r [15(,#0,8)] %2:x.gr64
+//     > ^join %12, %17, %16
+//   ^small(%18:state):
+//     %19:x.gr64 = x.MOV64rr %3:x.gr64
+//     %20:x.gr64, %21:x.eflags = x.SUB64rr %19:x.gr64, %24:x.gr64
+//     %22:x.rsp = x.MOV64rr %20:x.gr64
+//     %23:x.gr64 = x.MOV64rr %22:x.gr64
+//     %24:x.gr64, %25:x.eflags = x.AND64ri32 [-16] %26:x.gr64
+//     %26:x.gr64 = x.LEA64r [15(,#0,8)] %2:x.gr64
 //     x.JMP_1
-//     > ^join %16, %19, %17
-//   ^join(%23:state, %24:x.gr64, %25:x.rsp):
-//     %26:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %24:x.rdi, %10:state
+//     > ^join %18, %23, %22
+//   ^join(%27:state, %28:x.gr64, %29:x.rsp):
+//     %30:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %28:x.rdi, %10:state
 //     x.RET64
-//     > ^exit %26, %25, %4, %5, %6, %7, %8, %9
-//   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//     > ^exit %30, %29, %4, %5, %6, %7, %8, %9
+//   ^exit(%31:state, %32:x.rsp, %33:x.rbx, %34:x.rbp, %35:x.r12, %36:x.r13, %37:x.r14, %38:x.r15):
 // }
 // ```
 // Keep both aligned allocations live and pass their distinct addresses.
@@ -130,17 +136,20 @@ func @two {
 // func @two dynamic_stack {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:x.rsp, %11:x.eflags = x.SUB64rr %2:x.rsp, %16:x.gr64
-//     %12:x.gr64 = x.MOV64rr %10:x.gr64
-//     %13:x.rsp, %14:x.eflags = x.SUB64rr %10:x.rsp, %18:x.gr64
-//     %15:x.gr64 = x.MOV64rr %13:x.gr64
-//     %16:x.gr64, %17:x.eflags = x.AND64ri32 [-16] %20:x.gr64
-//     %18:x.gr64, %19:x.eflags = x.AND64ri32 [-16] %21:x.gr64
-//     %20:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
-//     %21:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
-//     %22:state = x.CALL64pcrel32 [@use2@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %12:x.rdi, %15:x.rsi, %9:state
+//     %10:x.gr64 = x.MOV64rr %2:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.SUB64rr %10:x.gr64, %19:x.gr64
+//     %13:x.rsp = x.MOV64rr %11:x.gr64
+//     %14:x.gr64 = x.MOV64rr %13:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.SUB64rr %14:x.gr64, %21:x.gr64
+//     %17:x.rsp = x.MOV64rr %15:x.gr64
+//     %18:x.gr64 = x.MOV64rr %17:x.gr64
+//     %19:x.gr64, %20:x.eflags = x.AND64ri32 [-16] %23:x.gr64
+//     %21:x.gr64, %22:x.eflags = x.AND64ri32 [-16] %24:x.gr64
+//     %23:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
+//     %24:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
+//     %25:state = x.CALL64pcrel32 [@use2@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %14:x.rdi, %18:x.rsi, %9:state
 //     x.RET64
-//     > ^exit %22, %13, %3, %4, %5, %6, %7, %8
-//   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//     > ^exit %25, %17, %3, %4, %5, %6, %7, %8
+//   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```

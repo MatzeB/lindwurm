@@ -4,15 +4,21 @@ An alloca outside the entry block, or of a size only known at run time, is
 dynamic: every execution takes new memory below the stack pointer, as a C
 variable-length array does. `lower_dynamic_allocas()` first rewrites each
 into an `alloca i8` of its size in bytes, rounded up to the 16 bytes that keep
-the stack pointer aligned for calls. `select_dynamic_alloca()` subtracts that
-from RSP and copies the new RSP out as the pointer.
+the stack pointer aligned for calls. `select_dynamic_alloca()` subtracts it
+from a copy of RSP, or from the previous alloca's pointer in the block, which
+equals RSP then, copies the difference into RSP and the new RSP out as the
+pointer, so that whatever uses the pointer, a call too, follows the write.
 
-RSP is one register holding a new value after every such subtraction, so
+RSP is one register holding a new value after every such copy, so
 `thread_stack_pointer()` gives it SSA form once selection has built the whole
-CFG: each subtraction reads the value current at its position, the exit edges
-the one current at the returns, with block arguments where paths meet
-(`ir/ssa_construction.py`). The allocas are selected in program order up front,
-which orders the subtractions of one block.
+CFG: a block's copy of RSP reads the value current at its position, each
+copy into it makes the next, the exit edges read the one current at the
+returns, with block arguments where paths meet (`ir/ssa_construction.py`).
+The allocas are selected in program order up front, which orders those of
+one block. Within a block, an RSP value has one reader, the copy out as the
+pointer, so the scheduler never has two RSP values live at once, which it
+could not repair, RSP being unspillable. With the next subtraction reading
+RSP as well, oggenc's two variable-length arrays failed.
 
 The function gets the DYNAMIC_STACK property: stack objects are then
 addressed through the frame pointer, and the epilogue restores RSP from it.
@@ -41,16 +47,14 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import (
-    FixedRegisterOperand,
     FixedRegisterResult,
-    add_mi_operand,
     new_mi_operation,
 )
 
 from .. import isel
 from ..gen import instructions as insn
 from ..gen.registers import R_RSP
-from ..operands import add_reg_res, add_reg_res_direct
+from ..operands import add_reg_op, add_reg_res, add_reg_res_direct
 from .isel_context import X86ISel
 
 STACK_ALIGNMENT = 16
@@ -178,46 +182,67 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
     return True
 
 
-def select_dynamic_alloca(ctx: X86ISel, alloca: Operation) -> Value:
-    """Subtract the alloca's bytes from RSP; the new RSP is the pointer. The
-    subtraction reads the entry's RSP until `thread_stack_pointer()`."""
+# An operation that reads RSP or writes it, in program order: True for a
+# read of its first operand, which threading sets, False for a write of its
+# first result.
+type StackAccess = tuple[Operation, bool]
+
+
+def select_dynamic_alloca(
+    ctx: X86ISel, alloca: Operation, base: Value | None
+) -> tuple[Value, list[StackAccess]]:
+    """Subtract the alloca's bytes from `base` and copy the difference into
+    RSP; the pointer is a copy of the new RSP, so that what uses it follows
+    the write, calls included, which read no RSP. `base` is the previous
+    alloca's pointer in the block, which is RSP's value then, or None for a
+    copy of RSP, which reads the entry's RSP until `thread_stack_pointer()`.
+    The pointer and the operations of RSP, with whether they read it."""
     ctx.function.add_property(DYNAMIC_STACK)
     block = isel_parent(ctx, alloca)
-    entry_rsp = _entry_stack_pointer(ctx)
+    accesses: list[StackAccess] = []
+    if base is None:
+        base = isel._register_move(
+            ctx, block, insn.I_MOV64rr, _entry_stack_pointer(ctx)
+        )
+        assert isinstance(base.owner, Operation)
+        accesses.append((base.owner, True))
     size = alloca.operands[0].value
     if g.int_constant(size) is not None:
         op = insn.I_SUB64ri32
         operation = new_mi_operation(
             op, block, op.properties_type(src2=g.attr(size, "value"))
         )
-        add_mi_operand(operation, FixedRegisterOperand(R_RSP), entry_rsp)
+        add_reg_op(operation, op.OP_src1, base)
     else:
         op = insn.I_SUB64rr
         operation = new_mi_operation(op, block)
-        add_mi_operand(operation, FixedRegisterOperand(R_RSP), entry_rsp)
+        add_reg_op(operation, op.OP_src1, base)
         isel._isel_reg_op(ctx, operation, op.OP_src2, size)
-    stack_pointer = add_reg_res_direct(operation, FixedRegisterResult(R_RSP))
+    difference = add_reg_res(operation, op.RES_dst)
     add_reg_res(operation, op.RES_EFLAGS)
+    move = new_mi_operation(insn.I_MOV64rr, block)
+    add_reg_op(move, insn.I_MOV64rr.OP_src, difference)
+    stack_pointer = add_reg_res_direct(move, FixedRegisterResult(R_RSP))
+    accesses.append((move, False))
     pointer = isel._register_move(ctx, block, insn.I_MOV64rr, stack_pointer)
     isel_map_value(ctx, alloca, pointer)
-    return pointer
+    return pointer, accesses
 
 
-def select_dynamic_allocas(ctx: X86ISel) -> list[Operation]:
-    """Select every dynamic alloca in program order; their subtractions."""
+def select_dynamic_allocas(ctx: X86ISel) -> list[StackAccess]:
+    """Select every dynamic alloca in program order; the operations that
+    read and write RSP."""
     function = ctx.source
-    adjustments: list[Operation] = []
+    accesses: list[StackAccess] = []
     for block in function:
+        base: Value | None = None
         for instruction in block:
             if instruction.name is generic_ops.I_Alloca and is_dynamic_alloca(
                 instruction, function
             ):
-                pointer = select_dynamic_alloca(ctx, instruction)
-                assert isinstance(pointer.owner, Operation)
-                stack_pointer = pointer.owner.operands[0].value
-                assert isinstance(stack_pointer.owner, Operation)
-                adjustments.append(stack_pointer.owner)
-    return adjustments
+                base, selected = select_dynamic_alloca(ctx, instruction, base)
+                accesses += selected
+    return accesses
 
 
 def _entry_stack_pointer(ctx: X86ISel) -> Value:
@@ -228,9 +253,10 @@ def _entry_stack_pointer(ctx: X86ISel) -> Value:
     raise AssertionError("The entry block has no RSP argument")
 
 
-def thread_stack_pointer(ctx: X86ISel, adjustments: list[Operation]) -> None:
-    """Give RSP SSA form over the finished CFG: each subtraction reads the
-    value current at its position, the exit edges the one at the returns."""
+def thread_stack_pointer(ctx: X86ISel, adjustments: list[StackAccess]) -> None:
+    """Give RSP SSA form over the finished CFG: each copy of RSP reads the
+    value current at its position, each copy into it makes a new one, the
+    exit edges read the one at the returns."""
     if not adjustments:
         return
     function = ctx.function
@@ -242,15 +268,17 @@ def thread_stack_pointer(ctx: X86ISel, adjustments: list[Operation]) -> None:
         for callee_saved in ctx.callee_saves
         if callee_saved.entry is entry_rsp
     )
-    by_block: dict[Block, list[Operation]] = {}
-    for adjustment in adjustments:
-        by_block.setdefault(adjustment.block, []).append(adjustment)
+    by_block: dict[Block, list[StackAccess]] = {}
+    for access in adjustments:
+        by_block.setdefault(access[0].block, []).append(access)
 
     # The value each block leaves behind is known before any is read.
     construct = SSAConstruct()
     ssa_write(ssa_values(construct, entry), 0, entry_rsp)
-    for block, operations in by_block.items():
-        ssa_write(ssa_values(construct, block), 0, operations[-1].results[0])
+    for block, accesses in by_block.items():
+        writes = [operation for operation, reads in accesses if not reads]
+        if writes:
+            ssa_write(ssa_values(construct, block), 0, writes[-1].results[0])
     blocks = [block for block in function.blocks if block is not exit_block]
     for block in blocks:
         ssa_seal_predecessors(ssa_values(construct, block))
@@ -258,9 +286,9 @@ def thread_stack_pointer(ctx: X86ISel, adjustments: list[Operation]) -> None:
     def at_end(block: Block) -> Value:
         return ssa_read(ssa_values(construct, block), 0, FixedRegisterResult(R_RSP))
 
-    for block, operations in by_block.items():
-        # What the first subtraction of a block reads comes from its
-        # predecessors: an argument where they pass different values.
+    for block, accesses in by_block.items():
+        # What the first copy of a block reads comes from its predecessors:
+        # an argument where they pass different values.
         current: Value
         if block is entry:
             current = entry_rsp
@@ -275,9 +303,11 @@ def thread_stack_pointer(ctx: X86ISel, adjustments: list[Operation]) -> None:
             if len(incoming) == 1:
                 (current,) = incoming
                 remove_block_argument(argument)
-        for operation in operations:
-            operation.operands[0].set(current)
-            current = operation.results[0]
+        for operation, reads in accesses:
+            if reads:
+                operation.operands[0].set(current)
+            else:
+                current = operation.results[0]
     for edge in exit_block.ins:
         edge.operands[exit_rsp.number].set(at_end(edge.source))
     # SSA construction shares the supplied type while discovering arguments.

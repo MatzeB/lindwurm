@@ -1381,13 +1381,20 @@ An alloca outside the entry block or of a size known only at run time, a C
 variable-length array, is dynamic (`x86/isel/_isel_dynamic_stack.py`): every
 execution takes new memory below the stack pointer. Before selection each
 becomes an `alloca i8` of its size in bytes, rounded up to 16 so that RSP
-stays aligned for calls. It selects to a `sub` from RSP, whose new value is
-the pointer. RSP thereby holds a new value after each, so once the CFG
-is complete, SSA construction threads it: each `sub` reads the value current
-at its position, the exit edges the one at the returns, with block arguments
-where paths meet. The allocas are selected up front in program order, which
-orders the subtractions of a block. The allocator never moves RSP and so
-takes such a value where its definition put it.
+stays aligned for calls. It selects as llc does: a copy of RSP, a `sub` of
+the size from it, a copy of the difference into RSP, and a copy of the new
+RSP out as the pointer, so that what uses the pointer follows the write;
+calls, which read no RSP in MIR, too. RSP thereby holds a new value after
+each, so once the CFG is complete, SSA construction threads it: each copy of
+RSP reads the value current at its position, the exit edges the one at the
+returns, with block arguments where paths meet. The allocas are selected up
+front in program order, which orders those of a block. A second alloca in a
+block subtracts from the first one's pointer instead of copying RSP again,
+so an RSP value has just one reader there. The scheduler cannot spill RSP to
+repair two RSP values live at once, which a subtraction from RSP itself
+caused when the first pointer was used after the second alloca (oggenc's
+`vorbis_lpc_from_data`). The allocator never moves RSP and so takes such a
+value where its definition put it.
 
 Such a function has the `DYNAMIC_STACK` property: it always gets a frame
 pointer, which addresses its stack objects, and the epilogue restores RSP

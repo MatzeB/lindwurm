@@ -1,0 +1,121 @@
+Allocas of a run-time size or outside the entry block copy RSP, subtract
+their size, copy the difference into RSP and the new RSP out as the pointer;
+the frame pointer addresses the frame and restores RSP at the return. Two
+in a block chain, the second subtracting from the first pointer, so that
+only one RSP value is live at a time (doc/x86_isel.md, "Dynamic stack").
+
+  $ PATH=${TESTDIR}/../../..:$PATH
+  $ cg_test.py ${TESTDIR}/dynamic_alloca.ll
+  .text
+  .globl\tvla (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tvla,@function (esc)
+  vla:
+  \tpushq\t%rax (esc)
+  \tmovq\t%rbp, (%rsp) (esc)
+  \tleaq\t(%rsp), %rbp (esc)
+  \tmovl\t%edi, %edi (esc)
+  \tleaq\t15(,%rdi,8), %rdi (esc)
+  \tandq\t$-16, %rdi (esc)
+  \tmovq\t%rsp, %rax (esc)
+  \tsubq\t%rdi, %rax (esc)
+  \tmovq\t%rax, %rsp (esc)
+  \tmovq\t%rsp, %rdi (esc)
+  \tcallq\tuse@PLT (esc)
+  \tleaq\t(%rbp), %rsp (esc)
+  \tmovq\t(%rbp), %rbp (esc)
+  \tpopq\t%rax (esc)
+  \tretq (esc)
+  .Lfunc_end0:
+  .size\tvla, .Lfunc_end0-vla (esc)
+  .text
+  .globl\tbranches (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tbranches,@function (esc)
+  branches:
+  \tpushq\t%rax (esc)
+  \tmovq\t%rbp, (%rsp) (esc)
+  \tleaq\t(%rsp), %rbp (esc)
+  \tmovq\t%rsp, %rax (esc)
+  \ttestb\t$1, %dil (esc)
+  \tje\t.LBB1_2 (esc)
+  \tsubq\t$16000, %rax (esc)
+  \tmovq\t%rax, %rsp (esc)
+  \tmovq\t%rsp, %rdi (esc)
+  \tjmp\t.LBB1_3 (esc)
+  .LBB1_2:
+  \tleaq\t15(,%rsi,8), %rsi (esc)
+  \tandq\t$-16, %rsi (esc)
+  \tsubq\t%rsi, %rax (esc)
+  \tmovq\t%rax, %rsp (esc)
+  \tmovq\t%rsp, %rdi (esc)
+  .LBB1_3:
+  \tcallq\tuse@PLT (esc)
+  \tleaq\t(%rbp), %rsp (esc)
+  \tmovq\t(%rbp), %rbp (esc)
+  \tpopq\t%rax (esc)
+  \tretq (esc)
+  .Lfunc_end1:
+  .size\tbranches, .Lfunc_end1-branches (esc)
+  .text
+  .globl\ttwo (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\ttwo,@function (esc)
+  two:
+  \tpushq\t%rax (esc)
+  \tmovq\t%rbp, (%rsp) (esc)
+  \tleaq\t(%rsp), %rbp (esc)
+  \tleaq\t15(,%rdi,4), %rdi (esc)
+  \tandq\t$-16, %rdi (esc)
+  \tmovq\t%rsp, %rax (esc)
+  \tsubq\t%rdi, %rax (esc)
+  \tmovq\t%rax, %rsp (esc)
+  \tmovq\t%rsp, %rax (esc)
+  \tmovq\t%rax, %rcx (esc)
+  \tsubq\t%rdi, %rcx (esc)
+  \tmovq\t%rcx, %rsp (esc)
+  \tmovq\t%rsp, %rsi (esc)
+  \tmovq\t%rax, %rdi (esc)
+  \tcallq\tuse2@PLT (esc)
+  \tleaq\t(%rbp), %rsp (esc)
+  \tmovq\t(%rbp), %rbp (esc)
+  \tpopq\t%rax (esc)
+  \tretq (esc)
+  .Lfunc_end2:
+  .size\ttwo, .Lfunc_end2-two (esc)
+  .text
+  .globl\tlater_use (esc)
+  .p2align\t4, 0x90 (esc)
+  .type\tlater_use,@function (esc)
+  later_use:
+  \tsubq\t$24, %rsp (esc)
+  \tmovq\t%rbp, 16(%rsp) (esc)
+  \tleaq\t16(%rsp), %rbp (esc)
+  \tleaq\t15(,%rdi,8), %rdi (esc)
+  \tandq\t$-16, %rdi (esc)
+  \tmovq\t%rsp, %rax (esc)
+  \tsubq\t%rdi, %rax (esc)
+  \tmovq\t%rax, %rsp (esc)
+  \tleaq\t15(,%rsi,8), %rsi (esc)
+  \tandq\t$-16, %rsi (esc)
+  \tmovq\t%rbx, -16(%rbp) (esc)
+  \tmovq\t%rsp, %rbx (esc)
+  \tmovq\t%rbx, %rax (esc)
+  \tsubq\t%rsi, %rax (esc)
+  \tmovq\t%rax, %rsp (esc)
+  \tmovq\t%rsp, %rdi (esc)
+  \tmovq\t%rdx, -8(%rbp) (esc)
+  \tcallq\tuse@PLT (esc)
+  \ttestb\t$1, -8(%rbp) (esc)
+  \tje\t.LBB3_2 (esc)
+  \tmovq\t%rbx, %rdi (esc)
+  \tcallq\tuse@PLT (esc)
+  .LBB3_2:
+  \tmovq\t-16(%rbp), %rbx (esc)
+  \tleaq\t-16(%rbp), %rsp (esc)
+  \tmovq\t(%rbp), %rbp (esc)
+  \taddq\t$24, %rsp (esc)
+  \tretq (esc)
+  .Lfunc_end3:
+  .size\tlater_use, .Lfunc_end3-later_use (esc)
+  .section\t.note.GNU-stack,"",@progbits (esc)
