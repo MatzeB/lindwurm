@@ -328,6 +328,15 @@ def _validate(ctx: Context, operation: Operation) -> None:
                 raise ValueError("Cannot scalarize a gather with inactive lanes")
             if g.int_constant(args[1]) is None:
                 raise ValueError("Gather alignment must be constant")
+        elif target.startswith("llvm.experimental.cttz.elts."):
+            mask_type = g.value_type(args[0])
+            if (
+                len(args) != 2
+                or not isinstance(mask_type, VectorType)
+                or mask_type.element_type != IntegerType(1)
+                or not isinstance(g.value_type(operation.results[0]), IntegerType)
+            ):
+                raise ValueError(f"Invalid {target}")
         elif target.startswith("llvm.vector.reduce."):
             if (
                 target.split(".")[3] not in (*_REDUCTIONS, *_MINMAX_REDUCTIONS)
@@ -1173,6 +1182,10 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         result = _chunked(ctx, operation, 0, typ)
     elif name is ops.I_Call and not ctx.scalar:
         result = _reduce_pieces(ctx, operation)
+    elif name is ops.I_Call and _call_name(operation).startswith(
+        "llvm.experimental.cttz.elts."
+    ):
+        result = _first_set_lane(ctx, operation, typ)
     elif name is ops.I_Call:
         vector = g.call_arguments(operation)[0]
         vector_type = g.value_type(vector)
@@ -1220,6 +1233,27 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
     else:
         raise ValueError(f"Cannot legalize vector user {name.name}")
     replace_uses_with(operation.results[0], result)
+
+
+def _first_set_lane(ctx: Context, operation: Operation, typ: Type) -> Value:
+    """`llvm.experimental.cttz.elts`: the number of the first lane of the
+    mask that is set, or the number of lanes if none is, as a chain of
+    selects from the last lane to the first. Where the call says a mask
+    of no set lane gives poison, the count of lanes serves as well."""
+    assert isinstance(typ, IntegerType)
+    mask = g.call_arguments(operation)[0]
+    mask_type = g.value_type(mask)
+    assert isinstance(mask_type, VectorType)
+    result = _integer(operation, mask_type.num_elements, typ.bits)
+    for n in reversed(range(mask_type.num_elements)):
+        result = _emit(
+            ctx,
+            operation,
+            ops.I_Select,
+            typ,
+            [_piece(ctx, mask, n), _integer(operation, n, typ.bits), result],
+        ).results[0]
+    return result
 
 
 def _reduce_pieces(ctx: Context, operation: Operation) -> Value:
