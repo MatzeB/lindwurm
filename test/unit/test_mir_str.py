@@ -60,6 +60,7 @@ def test_generic_mir_strings_and_reprs() -> None:
     assert str(argument) == "%input"
     assert str(result) == "%output"
     assert repr(function) == "<MIFunction f of 2 blocks>"
+    # id-ok: Checks the address-only diagnostic repr, never a lookup key.
     assert repr(entry) == f"<Block at {id(entry):#x}>"
     assert repr(operation) == f"<Operation step in {entry!r}>"
 

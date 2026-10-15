@@ -1,0 +1,29 @@
+"""Strong identity keys for objects that do not already hash by identity.
+
+Use ordinary object keys for MIR/LLVM values, operations, blocks and slots.
+For unhashable or value-equal objects, ``identity_key(obj)`` is a hashable
+wrapper that compares its contents with ``is`` and keeps the object alive.
+It works in ordinary dictionaries, sets and composite keys without a separate
+container API. Never unwrap it to an integer address for storage.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(slots=True, frozen=True, eq=False)
+class IdentityKey[T]:
+    value: T = field(repr=False)
+
+    def __hash__(self) -> int:
+        # id-ok: This wrapper retains the object for the key's lifetime.
+        return id(self.value)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, IdentityKey) and self.value is other.value
+
+
+def identity_key[T](value: T) -> IdentityKey[T]:
+    """A strong key comparing ``value`` by identity, regardless of its class."""
+    return IdentityKey(value)

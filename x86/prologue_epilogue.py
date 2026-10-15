@@ -465,7 +465,9 @@ def _shrink_wrapped_frame(
         before, entry_rsp, incoming_state, saved, size, pushes
     )
     replace_uses_with(setup.results[0], frame_state)
+    # id-ok: old_uses retains the original operands while new ones are created.
     known = {id(use) for use in old_uses}
+    # id-ok: old_uses retains the original operands while new ones are created.
     setup_uses = [use for use in entry_rsp.uses if id(use) not in known]
 
     # Teardown on the edges into blocks that paths without a frame reach too.

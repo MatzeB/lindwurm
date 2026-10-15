@@ -35,6 +35,7 @@ def test_phi_incoming_blocks_are_not_predecessors() -> None:
     # Each phi names the block it comes from; before, that made the phi's own
     # block a predecessor of the named one, and the entry had predecessors.
     assert entry.predecessors() == []
+    # id-ok: Only orders two live predecessor lists for comparison.
     assert sorted(loop.predecessors(), key=id) == sorted([entry, loop], key=id)
     assert exit_block.predecessors() == [loop]
 

@@ -44,6 +44,7 @@ def test_mir_reprs_are_short() -> None:
         == f"<MIFunction {function.name} of {len(function.blocks)} blocks>"
     )
     for block in function.blocks:
+        # id-ok: Checks the address-only diagnostic repr, never a lookup key.
         assert repr(block) == f"<Block at {id(block):#x}>"
         values = [*block.arguments]
         edges = [*block.ins, *block.outs]

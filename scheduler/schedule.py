@@ -236,6 +236,7 @@ def _fix_unspillable_register_ranges(
     operations = block.operations
     seen_orders: set[tuple[int, ...]] = set()
     while True:
+        # id-ok: Operations only reorder; the live block retains every operation.
         order = tuple(id(operation) for operation in operations)
         if order in seen_orders:
             break

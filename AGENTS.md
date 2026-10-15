@@ -283,6 +283,15 @@ other arguments, such as `-k` or `--update-mi`, go to pytest as well.
 - **Op identity**: `OperationName`, `Value` and `Block` use
   `object.__eq__`/`__hash__` — always compare with `is`, never `==`
   (`test/unit/test_identity.py` checks subclasses).
+- **Identity keys**: use objects directly as dict/set keys when their classes
+  have identity equality and hashing. For unhashable or value-equal objects,
+  `identity_key(obj)` from `identity.py` gives a strong, hashable wrapper that
+  compares with `is`; it also works inside tuple keys. A raw `id(obj)` does not
+  retain the object, so its address can be reused while a stale key survives.
+  `scripts/lint.sh` runs `scripts/check_identity.py` to reject raw `id` calls,
+  callback references and builtin imports/accesses. A reviewed exception needs
+  `# id-ok: reason` on the use's line or the preceding comment line; explain
+  what retains the objects or why the address is only diagnostic output.
 - **SSA definitions**: block arguments and operation results are `Value`s with
   `owner: ValueProducer` and `number: int`. `Block` and `Operation` are producers;
   blocks use the reserved `BLOCK` opcode. Dispatch on `value.owner.name`, or

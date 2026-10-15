@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from identity import IdentityKey, identity_key
 from llvm_ir.function import Function
 from llvm_ir.instructions import MetadataAsValue
 from llvm_ir.metadata import MDSpecializedNode, MDTuple, Metadata, ValueAsMetadata
@@ -9,13 +10,13 @@ from llvm_ir.metadata import MDSpecializedNode, MDTuple, Metadata, ValueAsMetada
 
 def metadata_values(function: Function) -> list[ValueAsMetadata]:
     """Metadata references aren't represented in Value.uses."""
-    seen: set[int] = set()
+    seen: set[IdentityKey[Metadata]] = set()
     values: list[ValueAsMetadata] = []
 
     def visit(metadata: Metadata | None) -> None:
-        if metadata is None or id(metadata) in seen:
+        if metadata is None or identity_key(metadata) in seen:
             return
-        seen.add(id(metadata))
+        seen.add(identity_key(metadata))
         if isinstance(metadata, ValueAsMetadata):
             values.append(metadata)
         elif isinstance(metadata, MDTuple):

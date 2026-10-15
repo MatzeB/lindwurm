@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from identity import IdentityKey, identity_key
+
 from .float_format import float_type_bits
 from .types import (
     ArrayType,
@@ -228,7 +230,9 @@ class DataLayout:
         """Offsets of every field, natural struct alignment and padded size."""
         return self._struct_layout(type, frozenset())
 
-    def _type_layout(self, type: Type, visiting: frozenset[int]) -> tuple[int, int]:
+    def _type_layout(
+        self, type: Type, visiting: frozenset[IdentityKey[StructType]]
+    ) -> tuple[int, int]:
         """Bit size and ABI byte alignment; never use the legacy size_bytes()."""
         if isinstance(type, (IntegerType, ByteType)):
             if type.bits <= 0:
@@ -275,13 +279,13 @@ class DataLayout:
         raise LayoutError(f"No supported fixed layout for {type.__class__.__name__}")
 
     def _struct_layout(
-        self, type: StructType, visiting: frozenset[int]
+        self, type: StructType, visiting: frozenset[IdentityKey[StructType]]
     ) -> StructLayout:
         if type.opaque:
             raise LayoutError("Opaque struct has no layout")
-        if id(type) in visiting:
+        if identity_key(type) in visiting:
             raise LayoutError("Recursive by-value struct has no finite layout")
-        visiting = visiting | {id(type)}
+        visiting = visiting | {identity_key(type)}
         offsets: list[int] = []
         size = 0
         alignment = 1

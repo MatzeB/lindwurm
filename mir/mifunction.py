@@ -289,10 +289,10 @@ def get_stack_object_name(
 ) -> str:
     """Name a frame slot the way values are named: lazily, and per function.
 
-    Nothing keeps a registry of stack objects -- the spiller hands one out and
-    only the address properties referring to it hold on to it -- so the name is
-    assigned on first use. It lives on the function rather than on the printer
-    so that two dumps of the same function agree on which slot is which.
+    The spiller creates slots before they need a printable name. On first use,
+    the function records both the object and its name, keeping the association
+    alive across passes. Two dumps of the function therefore agree on which
+    slot is which.
     """
     if function is None:
         return "$disconnected$"

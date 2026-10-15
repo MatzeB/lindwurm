@@ -317,8 +317,10 @@ def x86_layout_frame(
         assert address is not None
         stack_object = address.symbol_or_stackaddress
         assert isinstance(stack_object, StackObject)
+        # id-ok: The address properties retain every slot throughout this walk.
         if id(stack_object) in seen:
             continue
+        # id-ok: The address properties retain every slot throughout this walk.
         seen.add(id(stack_object))
         stack_objects.append(stack_object)
 

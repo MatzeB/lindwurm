@@ -1219,6 +1219,7 @@ def test_compiler_content_identity_across_checkouts_and_doc_commits(
     bench.checked_run(["git", "init", "-q"], root)
     for name in (
         "cg_test.py",
+        "identity.py",
         "x86/policy.py",
         "analysis/block_frequency.py",
         "llvm_print/print.py",
@@ -1251,9 +1252,13 @@ def test_compiler_content_identity_across_checkouts_and_doc_commits(
         (root / name).write_text("documentation/testing changes\n")
     _commit_fixture(root)
     assert bench.compiler_identity(root) == first
+    (root / "identity.py").write_text("changed identity helper\n")
+    _commit_fixture(root)
+    helper_changed = bench.compiler_identity(root)
+    assert helper_changed != first
     (root / "x86/policy.toml").write_text("changed data\n")
     _commit_fixture(root)
-    assert bench.compiler_identity(root) != first
+    assert bench.compiler_identity(root) != helper_changed
     (other / "x86/gen/instructions.py").write_text("changed generated table\n")
     assert bench.compiler_identity(other) != first
     (root / "doc/note.md").write_text("uncommitted\n")

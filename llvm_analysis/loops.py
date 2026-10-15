@@ -50,7 +50,9 @@ def function_loops(function: Function) -> list[LoopBlocks]:
     for block in blocks:
         loop = loops.node2loop.get(block)
         while loop is not None and loop.depth > 0:
+            # id-ok: The live LoopInfo retains every loop throughout this walk.
             if id(loop) not in seen:
+                # id-ok: The live LoopInfo retains every loop throughout this walk.
                 seen.add(id(loop))
                 header = loop.members[0]
                 assert isinstance(header, BasicBlock)

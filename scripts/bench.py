@@ -987,7 +987,7 @@ COMPILER_DIRECTORIES = frozenset(
 def compiler_source_file(name: str) -> bool:
     """Tracked compiler code/data, excluding docs and embedded test trees."""
     path = Path(name)
-    return name == "cg_test.py" or (
+    return name in ("cg_test.py", "identity.py") or (
         path.parts[0] in COMPILER_DIRECTORIES
         and not {"test", "tests", "__pycache__"}.intersection(path.parts)
         and path.suffix not in (".md", ".rst")

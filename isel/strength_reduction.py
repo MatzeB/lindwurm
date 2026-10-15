@@ -1689,8 +1689,10 @@ class _Instance:
         seen: set[int] = set()
         while worklist:
             current = worklist.pop()
+            # id-ok: The unchanged function and use lists retain visited values.
             if id(current) in seen:
                 continue
+            # id-ok: The unchanged function and use lists retain visited values.
             seen.add(id(current))
             for use in current.uses:
                 user = use.user

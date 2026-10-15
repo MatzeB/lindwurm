@@ -54,8 +54,10 @@ def _bound(value: Value, bits: int, depth: int, visiting: set[int]) -> int:
     constant = _unsigned_constant(value)
     if constant is not None:
         return constant
+    # id-ok: Ancestor recursion frames keep all visited values alive.
     if depth == 0 or id(value) in visiting:
         return full
+    # id-ok: Ancestor recursion frames keep all visited values alive.
     visiting = visiting | {id(value)}
     depth -= 1
 

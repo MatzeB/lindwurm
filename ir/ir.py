@@ -165,6 +165,7 @@ class Block(ValueProducer):
     def __repr__(self) -> str:
         if self is INVALID_BLOCK:
             return "<INVALID_BLOCK>"
+        # id-ok: Only formats a short address repr; it is never a lookup key.
         return f"<Block at {id(self):#x}>"
 
     __hash__ = object.__hash__
