@@ -369,6 +369,9 @@ other arguments, such as `-k` or `--update-mi`, go to pytest as well.
 - **Metadata is carried, not interpreted**: `llvm_ir/metadata.py` keeps
   `!DIFoo(...)` nodes as their name and fields, enough to parse and print them.
   Globals, functions, and instructions carry metadata attachments.
+  Metadata objects compare and hash by identity and use `object.__repr__`;
+  compare their explicit fields when content matters. The identity checks
+  include metadata subclasses so a dataclass cannot silently change this.
 - **MIR uses block arguments**: contrary to LLVM IR there are no phi
   operations. Isel maps each LLVM `Phi` to a `Block.arguments` entry, fed by
   operands on incoming block edges (see `_add_block_arguments` in

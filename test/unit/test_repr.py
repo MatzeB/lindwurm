@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ir.ir import INVALID_BLOCK, Operand
 from llvm_ir.function import Function
+from llvm_ir.metadata import MDTuple, NamedMetadata
 from llvm_parse.parser import parse
 from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
@@ -19,6 +20,14 @@ LIMIT = 1000
 
 def test_invalid_block_repr() -> None:
     assert repr(INVALID_BLOCK) == "<INVALID_BLOCK>"
+
+
+def test_metadata_repr_does_not_walk_cyclic_operands() -> None:
+    node = MDTuple()
+    node.operands.append(node)
+    named = NamedMetadata("cycle", [node])
+    assert repr(node) == object.__repr__(node)
+    assert repr(named) == object.__repr__(named)
 
 
 def _function() -> Function:

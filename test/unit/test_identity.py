@@ -18,9 +18,10 @@ import pytest
 
 from ir.ir import OperationName, ValueProducer
 from ir.ir import Value as IRValue
+from llvm_ir.metadata import Metadata, NamedMetadata
 from llvm_ir.values import Value as LLVMValue
 
-ROOTS = (IRValue, LLVMValue, ValueProducer, OperationName)
+ROOTS = (IRValue, LLVMValue, ValueProducer, OperationName, Metadata, NamedMetadata)
 ROOT = Path(__file__).resolve().parent.parent.parent
 # Scripts that run on import: the generators of x86/gen read their input then.
 SKIP = ("x86.llvmtables",)
@@ -68,3 +69,5 @@ gc.collect()
 def test_compares_by_identity(cls: type) -> None:
     assert cls.__eq__ is object.__eq__
     assert cls.__hash__ is object.__hash__
+    if issubclass(cls, (Metadata, NamedMetadata)):
+        assert cls.__repr__ is object.__repr__

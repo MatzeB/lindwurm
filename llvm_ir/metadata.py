@@ -13,33 +13,38 @@ from .values import Value
 
 
 class Metadata:
-    """Anything that may follow a `!`, or stand as a metadata operand."""
+    """Anything that may follow a `!`, or stand as a metadata operand.
+
+    Metadata compares and hashes by identity, including strings and other
+    leaves. Inspect their fields when comparing content. Object repr avoids
+    traversing cyclic or shared metadata graphs in diagnostics.
+    """
 
     __slots__ = ()
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class MDString(Metadata):
     """`!"text"`"""
 
     value: bytes
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class MDFieldString(Metadata):
     """A plain `"text"` field of a specialized node, as in `name: "main"`."""
 
     value: bytes
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class ValueAsMetadata(Metadata):
     """`i32 7`, `ptr @global`: a value used as a metadata operand."""
 
     value: Value
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class MDKeyword(Metadata):
     """A bare word in a specialized node: `DW_TAG_base_type`, `FullDebug`,
     `true`, or flags joined by `|`."""
@@ -47,14 +52,14 @@ class MDKeyword(Metadata):
     words: tuple[str, ...]
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class MDInteger(Metadata):
     """A plain integer field of a specialized node."""
 
     value: int
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class MDNode(Metadata):
     """What a `!N` refers to. `distinct` nodes are never merged with a node
     of equal contents."""
@@ -64,7 +69,7 @@ class MDNode(Metadata):
     number: int | None = None
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class MDTuple(MDNode):
     """`!{ ... }`; an operand may be `null`."""
 
@@ -74,7 +79,7 @@ class MDTuple(MDNode):
     bare: bool = False
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class MDSpecializedNode(MDNode):
     """`!DIFile(filename: "a.c", directory: "/")`, `!DIExpression(DW_OP_deref)`:
     a named node with labeled fields, positional arguments, or neither."""
@@ -83,13 +88,13 @@ class MDSpecializedNode(MDNode):
     fields: list[tuple[str | None, Metadata | None]] = field(default_factory=list)
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class MDForwardReference(MDNode):
     """Stands in for a `!N` used before its definition. The parser resolves
     every one of these; none survive in a parsed module."""
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, repr=False)
 class NamedMetadata:
     """`!name = !{!0, !1}`"""
 
