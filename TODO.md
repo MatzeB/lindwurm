@@ -91,7 +91,9 @@ Next improvements, with priorities to be checked against real inputs:
    `X86Policy.features` gates vectors, internal fp80 operations and FMA.
    Extend feature selection so `ctlz`/`cttz` can use LZCNT/TZCNT, `ctpop`
    can use POPCNT (a baseline expansion now exists), and rounding intrinsics
-   can use ROUNDSD instead of libm calls. Extend FP select
+   can use ROUNDSD instead of libm calls. Vector saturating arithmetic goes
+   lane by lane; SSE2's `paddsw`/`psubsw`/`paddusb` and friends would do
+   gsm's `<8 x i16>` ones in one instruction. Extend FP select
    diamonds beyond the initial scalar recurrence/expensive-arm heuristic:
    group adjacent selects, use branch profiles and model misprediction cost.
    Internal fp80 arithmetic now uses balanced x87 pseudos with XMM values;

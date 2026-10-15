@@ -14,9 +14,19 @@ from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode, Consta
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_x86_fp80
 
+_SATURATING = ("llvm.uadd.sat", "llvm.usub.sat", "llvm.sadd.sat", "llvm.ssub.sat")
+
 
 def expand_integer_intrinsic(value: Operation) -> Operation | None:
-    """Baseline expansions for unsigned saturating subtract and population count."""
+    """Baseline expansions for saturating addition and subtraction and for
+    population count, of integers up to 64 bits.
+
+    A population count of an odd width counts the zero-extended value at
+    the next byte width. Saturating arithmetic wraps and then selects the
+    bound where it overflowed: the unsigned forms compare the result with an
+    operand, the signed ones derive overflow from the signs, as LLVM's
+    expandAddSubSat() does. Operands read twice are frozen.
+    """
     if value.name is not generic_ops.I_Call or not isinstance(
         g.attr(value, "function_type").return_type, IntegerType
     ):
@@ -24,104 +34,112 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
     typ = g.attr(value, "function_type").return_type
     assert isinstance(typ, IntegerType)
     name = g.attr(value.operands[0].value, "name")
-    if name not in (f"llvm.usub.sat.i{typ.bits}", f"llvm.ctpop.i{typ.bits}"):
+    if name is None:
         return None
-    count = 2 if name.startswith("llvm.usub") else 1
+    stem = name.rsplit(".", 1)[0]
+    if name != f"{stem}.i{typ.bits}" or stem not in ("llvm.ctpop", *_SATURATING):
+        return None
+    count = 1 if stem == "llvm.ctpop" else 2
+    arguments = g.call_arguments(value)
     if (
-        typ.bits not in (8, 16, 32, 64)
-        or len(g.call_arguments(value)) != count
-        or any(g.value_type(v) != typ for v in g.call_arguments(value))
+        not 1 <= typ.bits <= 64
+        or len(arguments) != count
+        or any(g.value_type(v) != typ for v in arguments)
         or g.attr(value, "function_type").variable_arguments
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
-    operands: list[Operation] = []
-    for argument in g.call_arguments(value):
-        frozen = emit_before(value, generic_ops.I_Freeze, typ, (argument,))
+    operands = [
+        emit_before(value, generic_ops.I_Freeze, typ, (argument,))
+        for argument in arguments
+    ]
+    if stem == "llvm.ctpop":
+        return _population_count(value, operands[0], typ)
+    return _saturating(value, stem, operands[0], operands[1], typ)
 
-        operands.append(frozen)
-    if count == 2:
-        lhs, rhs = operands
-        difference = emit_before(
-            value,
-            generic_ops.I_Sub,
-            typ,
-            (
-                lhs,
-                rhs,
-            ),
-        )
 
-        underflow = emit_before(
-            value,
-            generic_ops.I_ICmp,
-            IntegerType(1),
-            (
-                lhs,
-                rhs,
-            ),
-            pred=Predicate.ULT,
-        )
-
-        result = emit_before(
-            value,
-            generic_ops.I_Select,
-            typ,
-            (
-                underflow,
-                ConstantInt(typ, 0),
-                difference,
-            ),
-        )
-
-        return result
-    result = operands[0]
+def _population_count(
+    anchor: Operation, operand: Operation, typ: IntegerType
+) -> Operation:
+    width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
+    if width != typ.bits:
+        wide = IntegerType(width)
+        operand = emit_before(anchor, generic_ops.I_ZExt, wide, (operand,))
+        counted = _population_count(anchor, operand, wide)
+        return emit_before(anchor, generic_ops.I_Trunc, typ, (counted,))
+    result = operand
     shift = 1
     while shift < typ.bits:
         mask = ConstantInt(
             typ, sum(((1 << shift) - 1) << i for i in range(0, typ.bits, 2 * shift))
         )
         upper = emit_before(
-            value,
-            generic_ops.I_LShr,
-            typ,
-            (
-                result,
-                ConstantInt(typ, shift),
-            ),
+            anchor, generic_ops.I_LShr, typ, (result, ConstantInt(typ, shift))
         )
-
-        lower = emit_before(
-            value,
-            generic_ops.I_And,
-            typ,
-            (
-                result,
-                mask,
-            ),
-        )
-
-        upper = emit_before(
-            value,
-            generic_ops.I_And,
-            typ,
-            (
-                upper,
-                mask,
-            ),
-        )
-
-        result = emit_before(
-            value,
-            generic_ops.I_Add,
-            typ,
-            (
-                lower,
-                upper,
-            ),
-        )
-
+        lower = emit_before(anchor, generic_ops.I_And, typ, (result, mask))
+        upper = emit_before(anchor, generic_ops.I_And, typ, (upper, mask))
+        result = emit_before(anchor, generic_ops.I_Add, typ, (lower, upper))
         shift *= 2
     return result
+
+
+def _select(
+    anchor: Operation,
+    predicate: Predicate,
+    lhs: Operation | Constant,
+    rhs: Operation | Constant,
+    chosen: Operation | Constant,
+    other: Operation | Constant,
+    typ: IntegerType,
+) -> Operation:
+    """`lhs predicate rhs ? chosen : other`."""
+    condition = emit_before(
+        anchor, generic_ops.I_ICmp, IntegerType(1), (lhs, rhs), pred=predicate
+    )
+    return emit_before(anchor, generic_ops.I_Select, typ, (condition, chosen, other))
+
+
+def _saturating(
+    anchor: Operation, stem: str, lhs: Operation, rhs: Operation, typ: IntegerType
+) -> Operation:
+    signed = stem.startswith("llvm.s")
+    adding = stem.endswith("add.sat")
+    arithmetic = generic_ops.I_Add if adding else generic_ops.I_Sub
+    bits = typ.bits
+    result = emit_before(anchor, arithmetic, typ, (lhs, rhs))
+    if not signed:
+        # The sum wrapped if it is below an operand, the difference if the
+        # subtrahend exceeds the minuend.
+        if adding:
+            return _select(
+                anchor, Predicate.ULT, result, lhs, ConstantInt(typ, -1), result, typ
+            )
+        return _select(
+            anchor, Predicate.ULT, lhs, rhs, ConstantInt(typ, 0), result, typ
+        )
+    # Overflow if the operands' signs agree (for a sum) or differ (for a
+    # difference) and the result's sign differs from the first operand's.
+    flipped = emit_before(anchor, generic_ops.I_Xor, typ, (lhs, result))
+    other = emit_before(
+        anchor,
+        generic_ops.I_Xor,
+        typ,
+        (rhs, result) if adding else (lhs, rhs),
+    )
+    overflow = emit_before(anchor, generic_ops.I_And, typ, (flipped, other))
+    # The bound on the first operand's side: its sign smeared, the largest
+    # value flipped by it.
+    sign = emit_before(
+        anchor, generic_ops.I_AShr, typ, (lhs, ConstantInt(typ, bits - 1))
+    )
+    bound = emit_before(
+        anchor,
+        generic_ops.I_Xor,
+        typ,
+        (sign, ConstantInt(typ, (1 << (bits - 1)) - 1)),
+    )
+    return _select(
+        anchor, Predicate.SLT, overflow, ConstantInt(typ, 0), bound, result, typ
+    )
 
 
 def expand_constant_expression(value: Operation) -> Operation | None:
@@ -375,6 +393,107 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
     else:
         shifted = emit_before(value, generic_ops.I_LShr, wide, (both, amount))
     return emit_before(value, generic_ops.I_Trunc, IntegerType(8), (shifted,))
+
+
+# llvm.is.fpclass's test bits.
+_SIGNALING_NAN, _QUIET_NAN = 1 << 0, 1 << 1
+# The other classes, each a pair of its negative and its positive test bit.
+_SIGNED_CLASSES = ((2, 9), (3, 8), (4, 7), (5, 6))  # inf, normal, subnormal, zero
+
+
+def _compare(
+    anchor: Operation, predicate: Predicate, lhs: Operation, bound: int
+) -> Operation:
+    typ = g.value_type(lhs.results[0])
+    return emit_before(
+        anchor,
+        generic_ops.I_ICmp,
+        IntegerType(1),
+        (lhs, ConstantInt(typ, bound)),
+        pred=predicate,
+    )
+
+
+def _in_range(anchor: Operation, value: Operation, low: int, high: int) -> Operation:
+    """`low <= value < high`, unsigned, as one comparison."""
+    typ = g.value_type(value.results[0])
+    shifted = emit_before(
+        anchor, generic_ops.I_Sub, typ, (value, ConstantInt(typ, low))
+    )
+    return _compare(anchor, Predicate.ULT, shifted, high - low)
+
+
+def expand_is_fpclass(value: Operation) -> Operation | None:
+    """Expand scalar `llvm.is.fpclass` of a `float` or `double` into integer
+    tests of its bits, as LLVM's expandIS_FPCLASS() does: the magnitude
+    compared with the bit patterns that bound zero, the subnormals, the
+    normals, infinity and the NaNs, quiet ones from the quiet bit on, and the
+    sign bit where a class is tested for one sign only."""
+    if value.name is not generic_ops.I_Call:
+        return None
+    name = g.attr(value.operands[0].value, "name")
+    if name not in ("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"):
+        return None
+    arguments = g.call_arguments(value)
+    typ = typ_float if name.endswith("f32") else typ_double
+    mask = g.int_constant(arguments[1]) if len(arguments) == 2 else None
+    if mask is None or g.value_type(arguments[0]) is not typ:
+        raise ValueError(f"Invalid {name}")
+    bits = 32 if typ is typ_float else 64
+    mantissa = 23 if bits == 32 else 52
+    integer = IntegerType(bits)
+    boolean = IntegerType(1)
+    infinity = ((1 << (bits - mantissa - 1)) - 1) << mantissa
+    quiet = 1 << (mantissa - 1)
+    smallest_normal = 1 << mantissa
+    pattern = emit_before(value, generic_ops.I_BitCast, integer, (arguments[0],))
+    magnitude = emit_before(
+        value,
+        generic_ops.I_And,
+        integer,
+        (pattern, ConstantInt(integer, (1 << (bits - 1)) - 1)),
+    )
+
+    tests: list[Operation] = []
+    nans = mask & (_SIGNALING_NAN | _QUIET_NAN)
+    if nans == _SIGNALING_NAN | _QUIET_NAN:
+        tests.append(_compare(value, Predicate.UGT, magnitude, infinity))
+    elif nans == _QUIET_NAN:
+        tests.append(_compare(value, Predicate.UGE, magnitude, infinity | quiet))
+    elif nans == _SIGNALING_NAN:
+        tests.append(_in_range(value, magnitude, infinity + 1, infinity | quiet))
+    for (negative, positive), (low, high) in zip(
+        _SIGNED_CLASSES,
+        (
+            (infinity, infinity + 1),
+            (smallest_normal, infinity),
+            (1, smallest_normal),
+            (0, 1),
+        ),
+        strict=True,
+    ):
+        wanted = (mask >> negative & 1, mask >> positive & 1)
+        if wanted == (0, 0):
+            continue
+        test = (
+            _compare(value, Predicate.EQ, magnitude, low)
+            if high == low + 1
+            else _in_range(value, magnitude, low, high)
+        )
+        if wanted != (1, 1):
+            sign = _compare(
+                value, Predicate.SLT if wanted[0] else Predicate.SGE, pattern, 0
+            )
+            test = emit_before(value, generic_ops.I_And, boolean, (test, sign))
+        tests.append(test)
+    if not tests:
+        return emit_before(
+            value, generic_ops.I_Freeze, boolean, (ConstantInt(boolean, 0),)
+        )
+    result = tests[0]
+    for test in tests[1:]:
+        result = emit_before(value, generic_ops.I_Or, boolean, (result, test))
+    return result
 
 
 def expand_abs_difference(value: Operation) -> Operation | None:

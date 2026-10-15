@@ -18,6 +18,7 @@ from isel.expand import (
     expand_constant_expression,
     expand_fmuladd,
     expand_integer_intrinsic,
+    expand_is_fpclass,
     expand_minmax,
     expand_three_way_compare,
 )
@@ -167,6 +168,7 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         expand_abs_difference,
         expand_three_way_compare,
         expand_byte_funnel_shift,
+        expand_is_fpclass,
     ):
         replacement = expand(operation)
         if replacement is not None:

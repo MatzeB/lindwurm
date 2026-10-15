@@ -741,8 +741,11 @@ for one variable, which it does, where llc calls again.
   `bswap`, then nibbles, pairs of bits and single bits swapped with masks,
   shifts and `or`, as LLVM expands it without GFNI. Scalar `llvm.ctpop` at
   8/16/32/64 bits expands into masked pairwise sums in `isel/expand.py`, without
-  requiring POPCNT. `llvm.usub.sat` at those widths expands to subtraction and
-  an unsigned-underflow comparison/select. Inputs are frozen before duplication.
+  requiring POPCNT; an odd width counts at the next one. The saturating
+  `llvm.{u,s}{add,sub}.sat` wrap and then select their bound where they
+  overflowed, which the unsigned forms see by comparing the result with an
+  operand and the signed ones from the signs. `llvm.is.fpclass` tests the
+  bits of its operand. Inputs are frozen before duplication.
   `llvm.scmp`/`llvm.ucmp` expand to the difference of the two zero-extended
   comparisons (doc/intrinsic_lowering.md); for `ucmp`, flag reuse turns the
   second into `sbb $0` on the first's borrow.
