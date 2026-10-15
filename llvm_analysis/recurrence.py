@@ -309,7 +309,7 @@ def _own_range(
         low_zeros = (mask & -mask).bit_length() - 1
         return -(1 << (bits - 1)), (1 << (bits - 1)) - (1 << low_zeros)
     guarded = guards.get(value) if guards else None
-    maximum = _unsigned_maximum(value, guards)
+    maximum = _unsigned_maximum(value, guards, depth)
     if maximum is not None and maximum < 1 << (bits - 1):
         return (guarded[0] if guarded else 0), maximum
     if guarded is not None and not signed:

@@ -4,7 +4,12 @@ from io import StringIO
 
 from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
-from llvm_analysis.recurrence import LoopRecurrences, Recurrences, format_expression
+from llvm_analysis.recurrence import (
+    LoopRecurrences,
+    Recurrences,
+    _own_range,
+    format_expression,
+)
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
@@ -725,3 +730,36 @@ exit:
         assert analysis.varies(described)
         assert analysis.describe(values[name]) is None
     assert analysis.describe(values["i"]) is not None
+
+
+def test_range_of_a_mask_or_ed_around_a_loop_ends() -> None:
+    # agrep's re1 or-s loaded bits into a mask around its loop. The range of
+    # the mask asks for the range of the or, which asks for the phi's, whose
+    # input is the or again: the depth limit has to hold across the calls.
+    source = """
+define i32 @gather(ptr %p, i32 %start, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %mask = phi i32 [ %start, %entry ], [ %mask.next, %loop ]
+  %value = load i32, ptr %p, align 4
+  %mask.next = or i32 %value, %mask
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i32 %mask.next
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    (function,) = module.functions
+    mask = next(
+        instruction
+        for block in function.basic_blocks
+        for instruction in block.instructions
+        if instruction.name == "mask.next"
+    )
+    # Nothing narrows a loaded value: the full range, after a bounded search.
+    assert _own_range(mask, False) == (0, (1 << 32) - 1)
