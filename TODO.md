@@ -74,7 +74,10 @@ Next improvements, with priorities to be checked against real inputs:
    the XMM saves with the incoming AL.
 5. Dynamic allocas thread RSP as an SSA value and use the frame pointer
    (doc/x86_isel.md, "Stack"). Left: `stacksave`/`stackrestore`, which read
-   and write that value; outgoing stack arguments in such functions, which
+   and write that value (SimpleMOC). Selecting them as copies of RSP up
+   front with the allocas threads them, but a restore must also stay behind
+   every call that may still use the space below RSP, and calls read no RSP
+   in MIR: the restore needs a state operand, or calls an RSP operand; outgoing stack arguments in such functions, which
    need the pointer offset past the outgoing area or the area allocated per
    call; stack realignment above 16 bytes. `inalloca`, `swifterror`, nonzero
    alloca address spaces and oversized frames fail explicitly. Lifetime-based

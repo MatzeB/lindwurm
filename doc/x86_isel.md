@@ -381,7 +381,9 @@ which no instruction accesses, becomes power-of-two pieces in the state
 chain, little end first, as LLVM legalizes it: a load joins them with zero
 extensions, shifts and ors, a store shifts its value down for each
 (`_split_odd_memory()`; paq8p's `i24`, spirit's `i40`). Masks the scalar
-legalization adds around them are redundant where llc has none. All new
+legalization adds around them are redundant where llc has none. A `select`
+of structs selects member by member, as SelectionDAG splits it
+(`_split_struct_select()`). All new
 operations belong to the original MIR CFG.
 
 `x86/generic_ops.py` supplies three preparation operations: scalar FloatNeg and

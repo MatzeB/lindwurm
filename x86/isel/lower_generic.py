@@ -535,6 +535,35 @@ def _split_odd_memory(operation: Operation) -> bool:
     return True
 
 
+def _split_struct_select(operation: Operation) -> bool:
+    """A `select` of structs selects member by member, as SelectionDAG
+    splits it (Olden/mst picks one of two `{ ptr, i32 }` results): an
+    extractvalue of each side and a select for each member, the struct
+    built again with insertvalue, which simplification folds into the
+    extractvalues that read it."""
+    if operation.name is not ops.I_Select:
+        return False
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, StructType):
+        return False
+    condition, chosen, other = g.data_inputs(operation)
+    result: Value | Operation | Constant = PoisonValue(typ)
+    for index, member in enumerate(typ.contained_types):
+        sides = [
+            emit_before(
+                operation, ops.I_ExtractValue, member, (side,), indices=(index,)
+            )
+            for side in (chosen, other)
+        ]
+        picked = emit_before(operation, ops.I_Select, member, (condition, *sides))
+        result = emit_before(
+            operation, ops.I_InsertValue, typ, (result, picked), indices=(index,)
+        )
+    assert isinstance(result, Operation)
+    replace_pure(operation, result)
+    return True
+
+
 def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
     changed = lower_dynamic_allocas(function, layout)
@@ -553,6 +582,7 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
                     or _lower_type_id(operation, function)
                     or _lower_modf(operation, function)
                     or _split_odd_memory(operation)
+                    or _split_struct_select(operation)
                 ):
                     changed = again = True
     # Expanded constant expressions may have exposed more of them.
