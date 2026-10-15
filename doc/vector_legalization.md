@@ -356,11 +356,23 @@ existing captures and is checked there.
    Lanes of other integer widths (`<4 x i24>`) still go lane by lane, as
    scalar legalization then promotes each one; the benchmark IR has none,
    and lanes over 64 bits scalarize as before.
-9. **YMM as types.** With AVX2 the 256-bit types are legal; an operation
-   without a 256-bit form is split into halves (`vextracti128`/
-   `vinserti128`) by its action, which replaces `for_component()`. With
-   AVX alone LLVM makes them legal too and splits the integer operations;
-   that can follow once selection has the AVX forms.
+9. **YMM registers** (done, differently than planned). An operation
+   without a 256-bit form works on 128-bit halves, taken out of its YMM
+   values and put back together (`narrow_lanes()`, `vextracti128`/
+   `vinserti128`), as LLVM's x86 lowering splits such operations: lane-wise
+   operations and shuffles, where every vector of 256 bits or more splits
+   into whole halves. Operations that unroll no longer count either. So
+   most graphs that one shuffle or one vector GEP used to keep on 128-bit
+   pieces can take YMM registers (test/x86/vector/vector_ymm_narrow.mi).
+   The choice stays one per graph (`for_component()`), though, and is made
+   by an estimate of the instructions (`_cost()` in the x86 policy) rather
+   than by making 256-bit types legal: where the wide values only feed
+   operations that work on halves, as a deinterleave of bytes between
+   loads and stores does (vector_wide_avx.mi), taking them apart and
+   putting them together costs more than 128-bit pieces throughout, which
+   LLVM's per-type legality cannot see. Without AVX2 LLVM makes the 256-bit
+   types legal as well and splits the integer operations; that can follow
+   once selection has those AVX forms.
 10. **Expansions on legal types.** Reductions other than integer
     add/and/or/xor as shuffle trees, variable shifts, division by different
     constants, instead of unrolling.

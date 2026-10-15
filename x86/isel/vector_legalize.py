@@ -36,6 +36,10 @@ from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
 
 
+def _call_target(operation: Operation) -> str:
+    return g.attr(operation.operands[0].value, "name", "") or ""
+
+
 def _native_intrinsic(operation: Operation, name: str) -> bool:
     """Whether vector selection has a packed form of element-wise intrinsic
     `name` (`select_intrinsic()`): `sqrt`, `fabs` and `fmuladd` of float and
@@ -531,6 +535,50 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     def target_intrinsic(self, name: str) -> bool:
         return name.startswith("llvm.x86.")
 
+    def narrow_lanes(self, operation: Operation, layout: DataLayout) -> int | None:
+        """With YMM pieces, a lane-wise operation or a shuffle on a vector of
+        256 bits or more that has no 256-bit form (`_ymm_operation()`) works
+        on chunks of 128 bits, which `vextracti128` takes out and
+        `vinserti128` puts together, as LLVM's x86 lowering splits such
+        operations into halves. A chunk of a vector of 256 bits or more must
+        be one of its halves."""
+        if not self.ymm:
+            return None
+        name = operation.name
+        if not (
+            name in _PACKED_LANEWISE
+            or name is ops.I_ShuffleVector
+            or (
+                name is ops.I_Call
+                and lane_intrinsic(target := _call_target(operation)) is not None
+                and _native_intrinsic(operation, target)
+            )
+        ):
+            return None
+        inputs = g.data_inputs(operation)
+        if name is ops.I_ShuffleVector:
+            inputs = inputs[:2]
+        vectors = [
+            t
+            for v in (*operation.results, *inputs)
+            if v.type is not type_state
+            and isinstance(t := g.value_type(v), VectorType)
+            and t.element_type != typ_i1
+        ]
+        if not vectors or max(element_bits(t) * t.num_elements for t in vectors) < 256:
+            return None
+        if _ymm_operation(operation, self.features):
+            return None
+        lanes = min(128 // element_bits(t) for t in vectors)
+        if any(
+            element_bits(t) * t.num_elements >= 256 and element_bits(t) * lanes != 128
+            for t in vectors
+        ):
+            # A chunk of a wide vector would be less than a half, which no
+            # instruction takes out of a YMM register.
+            return None
+        return lanes
+
     def lane_costs(self, typ: VectorType) -> tuple[int, int]:
         """An insert is one instruction where `_cheap_insert()` says so,
         else a mask, a shift and an or. An extract is one `pextrw`, with
@@ -571,12 +619,15 @@ def _component_policy(
 ) -> X86VectorLegalization:
     """With AVX2, a graph takes YMM pieces where every operation on vectors
     of 256 bits or more keeps its data in its 128-bit half or converts
-    between such a vector and one of at most 128 bits (`_ymm_operation()`):
-    selection gives those the 256-bit forms of their instructions, and
-    vectors of up to 128 bits stay in XMM registers. Every vector is at most
-    128 bits or a whole number of 256-bit pieces."""
+    between such a vector and one of at most 128 bits (`_ymm_operation()`),
+    goes lane by lane anyway, or works on 128-bit chunks of it
+    (`narrow_lanes()`), and where that costs less than 128-bit pieces
+    (`_cost()`): selection gives the first the 256-bit forms of their
+    instructions, and vectors of up to 128 bits stay in XMM registers.
+    Every vector is at most 128 bits or a whole number of 256-bit pieces."""
     if policy.ymm or X86Feature.FeatureAVX2 not in policy.features:
         return policy
+    ymm = X86VectorLegalization(policy.features, ymm=True)
     wide = False
     for operation in component:
         inputs = g.data_inputs(operation)
@@ -591,27 +642,71 @@ def _component_policy(
                 continue
             if typ.element_type == typ_i1:
                 # The mask of a compare its extensions read has their
-                # lanes; any other stays for the scalar fallback.
-                owner = value.owner
-                if isinstance(owner, Operation) and _mask_compare(
-                    owner, policy.features
-                ):
-                    continue
-                return policy
+                # lanes; what makes or reads any other unrolls.
+                continue
             bits = element_bits(typ) * typ.num_elements
             if bits % 256 and not _legal_bits(bits):
                 return policy
             widest = max(widest, bits)
         if widest >= 256:
             wide = True
-            if not _ymm_operation(operation, policy.features):
+            if (
+                not _ymm_operation(operation, policy.features)
+                and ymm.narrow_lanes(operation, layout) is None
+                and not rejects(ymm, operation, layout)
+            ):
                 return policy
     if not wide:
         return policy
-    ymm = X86VectorLegalization(policy.features, ymm=True)
-    if any(rejects(ymm, op, layout) for op in component):
+    if any(
+        rejects(ymm, op, layout) and not rejects(policy, op, layout) for op in component
+    ):
+        return policy
+    if _cost(ymm, component, layout) >= _cost(policy, component, layout):
         return policy
     return ymm
+
+
+def _vector_types(operation: Operation) -> list[VectorType]:
+    inputs = g.data_inputs(operation)
+    if operation.name is ops.I_ShuffleVector:
+        inputs = inputs[:2]
+    return [
+        t
+        for v in (*operation.results, *inputs)
+        if v.type is not type_state
+        and isinstance(t := g.value_type(v), VectorType)
+        and t.element_type != typ_i1
+    ]
+
+
+def _cost(
+    policy: X86VectorLegalization, component: list[Operation], layout: DataLayout
+) -> int:
+    """An estimate of the instructions `policy` gives the packed operations
+    of `component`: one per piece of its widest vector, and for one the
+    policy narrows (`narrow_lanes()`) one per 128-bit chunk and one for
+    each 256-bit piece it takes apart or puts together. Operations that
+    unroll cost the same with either policy."""
+    total = 0
+    for operation in component:
+        if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
+            continue
+        types = _vector_types(operation)
+        if not types or rejects(policy, operation, layout):
+            continue
+        pieces = [len(policy.pieces(t, layout)) for t in types]
+        if policy.narrow_lanes(operation, layout) is None:
+            total += max(pieces)
+            continue
+        chunks = max(-(-element_bits(t) * t.num_elements // 128) for t in types)
+        wide = sum(
+            count
+            for t, count in zip(types, pieces, strict=True)
+            if element_bits(t) * t.num_elements >= 256
+        )
+        total += chunks + wide
+    return total
 
 
 def legalize_x86_vectors(

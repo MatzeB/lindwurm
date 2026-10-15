@@ -358,10 +358,15 @@ by the next, builds each half it sets in an XMM register as for 128 bits,
 from that half of the chain's first vector or from nothing, and puts it in
 place with `vinserti128` (`_insert_ymm()`).
 
-Operations that move data between the halves otherwise keep a graph on
-128-bit pieces for now: other shuffles, other reductions, `movmsk` of masks
-wider than 128 bits, and conversions over a factor of two from a 256-bit
-vector.
+Lane-wise operations and shuffles without such a form work on the 128-bit
+halves of their YMM values (`narrow_lanes()`): `vextracti128` takes them
+out, `vinserti128` puts the results together. Operations that go lane by
+lane do not hold a graph back either. A graph takes YMM registers where
+that is cheaper by an estimate of the instructions (`_cost()`): one per
+piece, a narrowed operation one per half and one per 256-bit vector it
+takes apart or puts together. Other reductions, `movmsk` of masks wider
+than 128 bits and conversions over a factor of two from a 256-bit vector
+keep a graph on 128-bit pieces.
 
 YMM registers share their units with the XMM registers inside, so a value
 in either takes the register from the other: evicting the one value on any
@@ -533,7 +538,7 @@ Types, by width and element:
 | --- | --- |
 | 128 bits of `i8`/`i16`/`i32`/`i64`/`float`/`double`/`ptr` | legal (XMM) |
 | 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register, as today; LLVM widens them to 128 bits, which is what selection does in effect |
-| 256 bits with AVX2 | legal (YMM); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
+| 256 bits with AVX2 | YMM pieces where the graph is cheaper so, operations without a 256-bit form on halves; LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
 | wider, or 256 bits without those features | split into the widest legal pieces |
 | a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widen to the next legal width (done) |
 | under 32 bits (`<2 x i8>`, `<2 x i16>`) | widen to 32 bits (done) |

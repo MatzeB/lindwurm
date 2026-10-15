@@ -240,6 +240,14 @@ class VectorLegalizationPolicy:
         widened type hold more lanes than it has, in the last piece."""
         raise NotImplementedError
 
+    def narrow_lanes(self, operation: Operation, layout: DataLayout) -> int | None:
+        """The lanes `operation` works on at once where it has no form for
+        whole pieces of its values: chunks of that many lanes taken out of
+        its pieces and put back together, as LLVM's x86 lowering splits a
+        256-bit operation without an AVX2 form into halves. None where it
+        has."""
+        return None
+
     def target_intrinsic(self, name: str) -> bool:
         """Whether `name` is one of the target's own intrinsics, which
         selection takes as they are: never unrolled, and only on legal
@@ -355,6 +363,11 @@ class Context:
     # Lanes put together into a vector for a reader of pieces, by (value,
     # first lane, lanes).
     built: dict[tuple[Value, int, int], Value] = field(default_factory=dict, repr=False)
+    # Chunks of lanes taken out of a piece for a reader, by (value, first
+    # lane, lanes, reader).
+    chunks: dict[tuple[Value, int, int, Operation], Value] = field(
+        default_factory=dict, repr=False
+    )
     states: dict[Operation, list[Value]] = field(default_factory=dict, repr=False)
 
 
@@ -418,6 +431,8 @@ def _affected(ctx: Context, operation: Operation) -> bool:
         return True
     if operation.name in _CONSTANTS or _mask_compare(operation):
         return False
+    if ctx.policy.narrow_lanes(operation, ctx.layout) is not None:
+        return True
     if operation.name is ops.I_ExtractElement and _lanes(
         ctx, g.data_inputs(operation)[0]
     ):
@@ -1106,8 +1121,11 @@ def _subvector(
     assert index + lanes <= piece_type.num_elements, "chunk crosses a piece"
     if index == 0 and lanes == piece_type.num_elements:
         return piece
+    key = (value, start, lanes, anchor)
+    if key in ctx.chunks:
+        return ctx.chunks[key]
     mask = [ConstantInt(IntegerType(32), index + i) for i in range(lanes)]
-    return _emit(
+    chunk = _emit(
         ctx,
         anchor,
         ops.I_ShuffleVector,
@@ -1118,6 +1136,8 @@ def _subvector(
             _constant(anchor, ConstantVector(VectorType(IntegerType(32), lanes), mask)),
         ],
     ).results[0]
+    ctx.chunks[key] = chunk
+    return chunk
 
 
 def _concat(ctx: Context, anchor: Operation, parts: list[Value]) -> Value:
@@ -1168,6 +1188,7 @@ def _chunked(
                 *(t for v in vectors if isinstance(t := g.value_type(v), VectorType)),
             ],
         ),
+        ctx.policy.narrow_lanes(anchor, ctx.layout) or part_type.num_elements,
     )
     assert part_type.num_elements % lanes == 0
     is_call = anchor.name is ops.I_Call
@@ -1457,7 +1478,9 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
 
 def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Value:
     """Result lanes `lanes` (all of them by default) of shuffle `anchor`,
-    from the pieces of its inputs."""
+    from the pieces of its inputs; where the policy narrows the shuffle
+    (`narrow_lanes()`), chunk by chunk from chunks of its inputs, the
+    result chunks put together."""
     mask = g.vector_mask(anchor.results[0])
     assert mask is not None
     inputs = g.data_inputs(anchor)
@@ -1467,16 +1490,27 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
     assert isinstance(full_type, VectorType)
     if lanes is None:
         lanes = range(full_type.num_elements)
+    narrow = ctx.policy.narrow_lanes(anchor, ctx.layout)
+    if narrow is not None and len(lanes) > narrow:
+        return _concat(
+            ctx,
+            anchor,
+            [
+                _shuffle(ctx, anchor, range(first, first + narrow))
+                for first in range(lanes.start, lanes.stop, narrow)
+            ],
+        )
     # Lanes past the result's own are padding of a widened piece.
     mask = tuple(mask[i] if i < len(mask) else None for i in lanes)
     selected = [
         None
         if i is None
-        else _lane(
+        else _narrow_lane(
             ctx,
             anchor,
             inputs[i // source_type.num_elements],
             i % source_type.num_elements,
+            narrow,
         )
         for i in mask
     ]
@@ -1519,6 +1553,22 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
             [result, element, _integer(anchor, number)],
         ).results[0]
     return result
+
+
+def _narrow_lane(
+    ctx: Context, anchor: Operation, value: Value, number: int, narrow: int | None
+) -> tuple[Value, int]:
+    """The piece of `value` that holds lane `number` and the lane's index in
+    it (`_lane()`), or with `narrow` lanes at a time the chunk of that many
+    lanes that holds it."""
+    if narrow is None:
+        return _lane(ctx, anchor, value, number)
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    first = number - number % narrow
+    return _subvector(ctx, anchor, value, first, min(narrow, typ.num_elements)), (
+        number - first
+    )
 
 
 def _fold_sources(
