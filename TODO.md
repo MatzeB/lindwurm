@@ -79,7 +79,7 @@ Next improvements, with priorities to be checked against real inputs:
    every call that may still use the space below RSP, and calls read no RSP
    in MIR: the restore needs a state operand, or calls an RSP operand; outgoing stack arguments in such functions, which
    need the pointer offset past the outgoing area or the area allocated per
-   call; stack realignment above 16 bytes. `inalloca`, `swifterror`, nonzero
+   call (oggenc's last blocker); stack realignment above 16 bytes. `inalloca`, `swifterror`, nonzero
    alloca address spaces and oversized frames fail explicitly. Lifetime-based
    slot reuse needs control-flow and escape analysis; lifetime markers emit
    nothing and every alloca keeps its own slot until then. Private spill slots

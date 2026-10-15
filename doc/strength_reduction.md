@@ -289,7 +289,9 @@ into such a "preheader", where it did not dominate the loop.
 
 `_Instance.implement()` follows `ImplementSolution()` and the cleanup of
 `ReduceLoopStrength()`: `Expand`/`Rewrite`/`RewriteForPHI` (which splits a
-critical edge where needed), `GenerateIVChain`, deletion of dead
+critical edge where needed; an unwind edge, which LLVM splits with
+`SplitLandingPadPredecessors()`, stays, and the expansion goes in front of
+the invoke), `GenerateIVChain`, deletion of dead
 instructions and dead phi cycles, moving reused counters' increments to the
 increment position, and merging congruent phis. The LCSSA phis added for the
 analysis are folded back.

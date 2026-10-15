@@ -93,6 +93,7 @@ from llvm_ir.instructions import (
     FSub,
     GetElementPtr,
     ICmp,
+    LandingPad,
     Load,
     LShr,
     Mul,
@@ -466,6 +467,15 @@ def _access_type(user: Instruction, operand: Value) -> Type | None:
 
 def _is_address_use(user: Instruction, operand: Value) -> bool:
     return _access_type(user, operand) is not None
+
+
+def _is_landing_block(block: BasicBlock) -> bool:
+    """Whether `block` is an unwind destination, which must start with its
+    landing pad behind the phis."""
+    for instruction in block.instructions:
+        if not isinstance(instruction, Phi):
+            return isinstance(instruction, LandingPad)
+    return False
 
 
 class _Instance:
@@ -2873,7 +2883,10 @@ class _Instance:
 
     def _rewrite_phi(self, use: LSRUse, fixup: Fixup, formula: Formula) -> None:
         """`RewriteForPHI()`: expand at the end of each incoming block, once
-        per block, splitting a critical edge first."""
+        per block, splitting a critical edge first. LLVM splits an unwind
+        edge with `SplitLandingPadPredecessors()`, which gives the new block
+        a landing pad of its own; we expand in front of the invoke there,
+        on both of its edges."""
         phi = fixup.user
         assert isinstance(phi, Phi)
         inserted: dict[BasicBlock, Value] = {}
@@ -2886,7 +2899,12 @@ class _Instance:
             assert isinstance(block, BasicBlock)
             incoming = len(phi.operands) // 2
             phi_header = phi.parent in self.recurrences.manager.loops
-            if incoming != 1 and len(set(block.successors())) > 1 and not phi_header:
+            if (
+                incoming != 1
+                and len(set(block.successors())) > 1
+                and not phi_header
+                and not _is_landing_block(phi.parent)
+            ):
                 block = self._split_edge(block, phi.parent)
                 index = phi.operands.index(block) - 1
             value = inserted.get(block)
