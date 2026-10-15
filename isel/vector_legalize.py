@@ -41,7 +41,6 @@ from llvm_ir.constants import (
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.gep import signed_index
-from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import (
     ArrayType,
@@ -312,9 +311,6 @@ def _validate(ctx: Context, operation: Operation) -> None:
             ctx.layout.store_size(t) for t in _piece_types(ctx, typ)
         ) != ctx.layout.store_size(typ):
             raise ValueError("Cannot scalarize packed vector memory")
-    elif name is ops.I_ExtractElement and ctx.scalar:
-        # A variable index selects among the lanes (_select_lane()).
-        pass
     elif name in (ops.I_ExtractElement, ops.I_InsertElement):
         _index(g.data_inputs(operation)[-1])
     elif name is ops.I_ShuffleVector:
@@ -1175,9 +1171,7 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
             offset += ctx.layout.store_size(part_type)
         return
     typ = g.value_type(operation.results[0])
-    if name is ops.I_ExtractElement and g.int_constant(inputs[1]) is None:
-        result = _select_lane(ctx, operation, inputs[0], inputs[1])
-    elif name is ops.I_ExtractElement:
+    if name is ops.I_ExtractElement:
         result = _extract(ctx, operation, inputs[0], _index(inputs[1]))
     elif isinstance(typ, VectorType) and _split(ctx, operation.results[0]):
         # Users take the pieces they need. Operations in the state chain
@@ -1259,37 +1253,6 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
     else:
         raise ValueError(f"Cannot legalize vector user {name.name}")
     replace_uses_with(operation.results[0], result)
-
-
-def _select_lane(
-    ctx: Context, operation: Operation, vector: Value, index: Value
-) -> Value:
-    """`extractelement` at a variable index: each lane chosen where the index
-    equals its number, the last lane otherwise, where LLVM's result would be
-    poison. TSVC's searches read the lane that llvm.experimental.cttz.elts
-    found."""
-    typ = g.value_type(vector)
-    index_type = g.value_type(index)
-    assert isinstance(typ, VectorType) and isinstance(index_type, IntegerType)
-    count = typ.num_elements
-    result = _piece(ctx, vector, count - 1)
-    for n in reversed(range(count - 1)):
-        matches = _emit(
-            ctx,
-            operation,
-            ops.I_ICmp,
-            IntegerType(1),
-            [index, _integer(operation, n, index_type.bits)],
-            attributes={"pred": Predicate.EQ},
-        ).results[0]
-        result = _emit(
-            ctx,
-            operation,
-            ops.I_Select,
-            typ.element_type,
-            [matches, _piece(ctx, vector, n), result],
-        ).results[0]
-    return result
 
 
 def _first_set_lane(ctx: Context, operation: Operation, typ: Type) -> Value:
@@ -1560,11 +1523,6 @@ _PIECE_OPERATIONS = frozenset(
 
 
 def _piece_rewritable(ctx: Context, op: Operation) -> bool:
-    if (
-        op.name in (ops.I_ExtractElement, ops.I_InsertElement)
-        and g.int_constant(g.data_inputs(op)[-1]) is None
-    ):
-        return False
     if op.name is ops.I_Call:
         name = _call_name(op)
         if name.startswith("llvm.vector.reduce."):
