@@ -9,7 +9,7 @@ Run after vector legalization and before rewrite_generic_mir.
 from __future__ import annotations
 
 from ir.ir import Operation, Value
-from ir.mutate import invalidate_operation
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.expand import (
@@ -24,7 +24,15 @@ from isel.expand import (
 )
 from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
-from isel.rewrite import as_value, emit_before, input_state, replace_call, replace_pure
+from isel.rewrite import (
+    as_value,
+    emit,
+    emit_before,
+    input_state,
+    insert_before,
+    replace_call,
+    replace_pure,
+)
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -35,6 +43,7 @@ from llvm_ir.constants import (
     ConstantStruct,
     ConstantVector,
     GetElementPtrConstantExpr,
+    PoisonValue,
     PtrAddConstantExpr,
     UndefValue,
 )
@@ -366,6 +375,68 @@ def _lower_type_id(operation: Operation, function: MIFunction) -> bool:
     return True
 
 
+def _lower_modf(operation: Operation, function: MIFunction) -> bool:
+    """`llvm.modf` calls libm's `modf` (`modff` for float), which returns
+    the fractional part and stores the integral one through its pointer
+    argument: a slot of the frame, read back after the call. The pair is
+    built with insertvalue, which simplification folds into the
+    extractvalues that read it."""
+    if operation.name is not ops.I_Call:
+        return False
+    target = g.payload(operation.operands[0].value)
+    if not isinstance(target, Function) or target.name not in (
+        "llvm.modf.f64",
+        "llvm.modf.f32",
+    ):
+        return False
+    typ = typ_double if target.name == "llvm.modf.f64" else typ_float
+    (argument,) = g.call_arguments(operation)
+    entry = function.entry()
+    slot = emit(
+        entry,
+        ops.I_Alloca,
+        PointerType(0),
+        (ConstantInt(IntegerType(32), 1),),
+        allocated_type=typ,
+        align=None,
+    )
+    insert_before(entry.operations[0], slot)
+    call = _emit_runtime_call(
+        operation, "modf" if typ is typ_double else "modff", typ, (argument, slot)
+    )
+    call.add_operand(input_state(operation))
+    state = call.add_result(type_state)
+    load = emit_before(
+        operation,
+        ops.I_Load,
+        typ,
+        (slot,),
+        align=8 if typ is typ_double else 4,
+        volatile=False,
+        ordering=None,
+        elementwise=False,
+    )
+    load.add_operand(state)
+    after = load.add_result(type_state)
+    pair_type = g.attr(operation, "function_type").return_type
+    pair = emit_before(
+        operation,
+        ops.I_InsertValue,
+        pair_type,
+        (PoisonValue(pair_type), call),
+        indices=(0,),
+    )
+    pair = emit_before(
+        operation, ops.I_InsertValue, pair_type, (pair, load), indices=(1,)
+    )
+    for result in operation.results:
+        replace_uses_with(
+            result, after if result.type is type_state else pair.results[0]
+        )
+    invalidate_operation(operation)
+    return True
+
+
 def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
     changed = lower_dynamic_allocas(function, layout)
@@ -382,6 +453,7 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
                     or _lower_float_helpers(operation)
                     or _lower_resume(operation)
                     or _lower_type_id(operation, function)
+                    or _lower_modf(operation, function)
                 ):
                     changed = again = True
     # Expanded constant expressions may have exposed more of them.

@@ -1168,7 +1168,9 @@ this hook.
   `llvm.floor`, `ceil`, `trunc`, `rint`, `nearbyint`, `round` and the
   elementary functions such as `llvm.pow` call the libm function of the same
   name (with `f` for `float`) the same way: without SSE4.1 there is no
-  `roundsd`, and LLVM calls libm for these too.
+  `roundsd`, and LLVM calls libm for these too. `llvm.modf` calls `modf`
+  or `modff` with a frame slot for the integral part, read back after the
+  call, and rebuilds its pair with `insertvalue` (`_lower_modf()`).
 - **Invokes** (`x86/isel/_isel_eh.py`): the call becomes the terminator of its
   block (`CALL64pcrel32_INVOKE` and friends, which `adjust()` in
   `x86/llvmtables/make_instruction_defs.py` copies from the calls), with the
