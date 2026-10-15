@@ -201,7 +201,8 @@ def test_multisource_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
                     "output": f"{objects}/{name}.c.o",
                     "command": f"{build}/tools/timeit --summary x.time "
                     f"/usr/bin/clang -DNDEBUG -O3 -std=gnu17 -w -Werror=date-time "
-                    f"-DX=1 -Iinclude -o {objects}/{name}.c.o -c {source}/{name}.c",
+                    f"-DX=1 -Iinclude -Wno-error=narrowing "
+                    f"-o {objects}/{name}.c.o -c {source}/{name}.c",
                 }
                 for name in ("a", "b")
             ]
@@ -222,6 +223,7 @@ def test_multisource_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         "-std=gnu17",
         "-DX=1",
         f"-I{build / 'include'}",
+        "-Wno-error=narrowing",
     )
     assert benchmark.args == ("-n", "3")
     assert benchmark.stdin == directory / "input.txt"

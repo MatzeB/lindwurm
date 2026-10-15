@@ -595,7 +595,8 @@ def _configure_suite(suite: Path) -> Path:
 def _compile_commands(build: Path) -> dict[str, list[Unit]]:
     """The translation units of each program, by the directory of its object
     files (`.../CMakeFiles/TARGET.dir`), with the flags the suite records
-    that change the code: defines, include paths, language options."""
+    that change the code: defines, include paths, language options, and
+    the warnings it keeps from being errors."""
     entries = json.loads((build / "compile_commands.json").read_text("utf-8"))
     units: dict[str, list[Unit]] = {}
     for entry in entries:
@@ -616,8 +617,10 @@ def _compile_commands(build: Path) -> dict[str, list[Unit]]:
             elif (
                 word in ("-c", "-MD", "-MMD", "-w")
                 or word == entry["file"]
-                or word.startswith(("-O", "-Werror", "-Wno-error"))
+                or word.startswith(("-O", "-Werror"))
             ):
+                # Errors relaxed with -Wno-error stay: 7zip does not compile
+                # without -Wno-error=narrowing.
                 continue
             elif word.startswith("-I"):
                 include = word[2:] or words[(index := index + 1) - 1]
