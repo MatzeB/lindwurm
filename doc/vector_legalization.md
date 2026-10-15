@@ -323,9 +323,22 @@ existing captures and is checked there.
    `expand_masked_memory()` with the other masked accesses: one load per
    lane from the call's incoming state, their states joined; vector
    legalization has no gather rule left (test/x86/memory/masked_gather.mi).
-7. **Widening.** Odd lane counts and short vectors widen instead of
-   scalarizing: `<3 x float>`, tails other than 32 or 64 bits, `<2 x i8>`;
-   loads and stores of the original bytes.
+7. **Widening** (done). `TypeAction.WIDEN`: the policy's pieces may hold
+   more lanes than the type, the last one padded to the next legal width,
+   and everything that works on pieces works on padded ones. What reads
+   or writes bytes keeps to the type's own: a load or store of a padded
+   piece goes in the widest legal vectors that fit and single lanes for
+   the rest (`_load_part()`, `_store_part()`, LLVM's
+   `GenWidenVectorLoads()`/`GenWidenVectorStores()`), except into a stack
+   slot large enough for the whole piece. A reduction fills the padding
+   with its identity (`_identity()`, as `WidenVecOp_VECREDUCE`), a shuffle
+   leaves it undefined, and a constant repeats its last lane there, so
+   that a splat stays a splat and a division by it keeps its packed
+   multiply-high sequence rather than dividing by an undefined lane. x86
+   widens `<2 x i8>` to `<4 x i8>`, `<3 x i32>` to `<4 x i32>`, and splits
+   `<7 x float>` into two `<4 x float>` (test/x86/vector/vector_widen.mi).
+   Casts between a widened and a split type go lane by lane, and `<N x i1>`
+   and the vectors at the function boundary are as before.
 8. **Promotion.** Every mask promoted (the masks pass made total); a
    compare whose lanes are only extracted becomes scalar compares by a
    combine; other odd element widths promote, lanes over 64 bits

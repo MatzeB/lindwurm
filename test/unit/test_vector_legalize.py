@@ -138,17 +138,17 @@ def test_supported_packed_graph_is_untouched() -> None:
 
 def test_loop_arguments_and_current_mir_opcode() -> None:
     source, function = _transfer("""
-        declare i8 @llvm.vector.reduce.add.v2i8(<2 x i8>)
-        define i8 @f(i1 %again) {
+        declare i7 @llvm.vector.reduce.add.v2i7(<2 x i7>)
+        define i7 @f(i1 %again) {
         entry: br label %loop
         loop:
-            %a = phi <2 x i8> [zeroinitializer, %entry], [%next, %loop]
-            %b = phi <2 x i8> [<i8 1, i8 2>, %entry], [%a, %loop]
-            %next = add <2 x i8> %a, %b
+            %a = phi <2 x i7> [zeroinitializer, %entry], [%next, %loop]
+            %b = phi <2 x i7> [<i7 1, i7 2>, %entry], [%a, %loop]
+            %next = add <2 x i7> %a, %b
             br i1 %again, label %loop, label %end
         end:
-            %r = call i8 @llvm.vector.reduce.add.v2i8(<2 x i8> %next)
-            ret i8 %r
+            %r = call i7 @llvm.vector.reduce.add.v2i7(<2 x i7> %next)
+            ret i7 %r
         }
     """)
     (add,) = _ops(function, ops.I_Add)
@@ -171,7 +171,7 @@ def test_loop_arguments_and_current_mir_opcode() -> None:
     assert all(g.attr(op, "operation_bits") == 32 for op in _ops(function, ops.I_Sub))
 
 
-def test_scalar_memory_preserves_lane_alignment_through_integer_legalization() -> None:
+def test_widened_memory_touches_only_the_vectors_bytes() -> None:
     source, function = _transfer("""
         define void @f(ptr %p, ptr %q) {
             %v = load <3 x i16>, ptr %p, align 8
@@ -181,16 +181,16 @@ def test_scalar_memory_preserves_lane_alignment_through_integer_legalization() -
         }
     """)
     assert _legalize(source, function)
-    layout = source.parent.get_data_layout()
-    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
-    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
-    for name in (ops.I_Load, ops.I_Store):
+    # <3 x i16> widens to <4 x i16>; its six bytes are a <2 x i16> and an i16.
+    for name, value in ((ops.I_Load, 0), (ops.I_Store, 1)):
         operations = _ops(function, name)
-        assert [g.attr(op, "align") for op in operations] == [8, 2, 4]
-        assert [g.attr(op, "memory_bits") for op in operations] == [16, 16, 16]
-    assert [g.attr(op, "operation_bits") for op in _ops(function, ops.I_Add)] == [
-        32
-    ] * 3
+        assert [g.attr(op, "align") for op in operations] == [8, 4]
+        assert [
+            g.value_type(op.results[0] if value == 0 else g.data_inputs(op)[0])
+            for op in operations
+        ] == [VectorType(IntegerType(16), 2), IntegerType(16)]
+    (add,) = _ops(function, ops.I_Add)
+    assert g.value_type(add.results[0]) == VectorType(IntegerType(16), 4)
 
 
 def test_division_lanes_remain_in_the_state_chain() -> None:

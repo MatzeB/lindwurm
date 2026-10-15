@@ -199,6 +199,9 @@ class TypeAction(Enum):
     """The value stays whole."""
     SPLIT = auto()
     """The value becomes the policy's pieces (`pieces()`)."""
+    WIDEN = auto()
+    """The value becomes the policy's pieces, which hold more lanes than
+    it has: the lanes after its own are padding nobody reads."""
     SCALARIZE = auto()
     """The value becomes its lanes."""
 
@@ -232,8 +235,9 @@ class VectorLegalizationPolicy:
         raise NotImplementedError
 
     def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[Type, ...]:
-        """The legal pieces of a type whose action is `SPLIT`, or the type
-        itself for a legal one."""
+        """The legal pieces of a type whose action is `SPLIT` or `WIDEN`, in
+        lane order, or the type itself for a legal one. The pieces of a
+        widened type hold more lanes than it has, in the last piece."""
         raise NotImplementedError
 
     def target_intrinsic(self, name: str) -> bool:
@@ -384,7 +388,10 @@ def _split_type(ctx: Context, value: Value) -> bool:
         return False
     if typ.scalable:
         raise ValueError("Cannot legalize scalable vectors")
-    return ctx.policy.type_action(typ, ctx.layout) is TypeAction.SPLIT
+    return ctx.policy.type_action(typ, ctx.layout) in (
+        TypeAction.SPLIT,
+        TypeAction.WIDEN,
+    )
 
 
 def _split(ctx: Context, value: Value) -> bool:
@@ -441,9 +448,8 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
             else g.value_type(operation.operands[0].value)
         )
         assert isinstance(typ, VectorType)
-        if sum(
-            ctx.layout.store_size(t) for t in _part_types(ctx, typ, lanes)
-        ) != ctx.layout.store_size(typ):
+        element = typ.element_type
+        if isinstance(element, IntegerType) and element.bits % 8:
             return "Cannot scalarize packed vector memory"
     elif name in (ops.I_ExtractElement, ops.I_InsertElement):
         if g.int_constant(g.data_inputs(operation)[-1]) is None:
@@ -655,23 +661,9 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
     name = anchor.name
     if anchor in ctx.stacked:
         result = _stack_insert(ctx, anchor, lanes)[number]
-    elif isinstance(source, ConstantVector):
-        if lanes:
-            element = source.operands[number]
-            assert isinstance(element, Constant)
-            result = _constant(anchor, element)
-        else:
-            assert isinstance(part_type, VectorType)
-            result = _constant(
-                anchor,
-                ConstantVector(
-                    part_type,
-                    source.operands[start : start + part_type.num_elements],
-                ),
-            )
     elif isinstance(source, ConstantAggregateZero):
         result = _constant(anchor, _zero(part_type))
-    elif isinstance(source, ConstantExpr):
+    elif isinstance(source, (ConstantVector, ConstantExpr)):
         if lanes:
             result = _constant(anchor, _constant_lane(source, number))
         else:
@@ -692,15 +684,16 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
             (PoisonValue if name is ops.I_PoisonValue else UndefValue)(part_type),
         )
     elif name is ops.I_Load:
-        result = _emit(
+        result = _load_part(
             ctx,
             anchor,
-            name,
+            inputs[0],
+            offset,
             part_type,
-            [_address(ctx, anchor, inputs[0], offset)],
-            state=_load_state(ctx, anchor),
-            align=_alignment(ctx, anchor, offset),
-        ).results[0]
+            typ.num_elements - start,
+            None,
+            _alignment(ctx, anchor, 0),
+        )
     elif lanes and name is ops.I_InsertElement:
         index = _index(inputs[2])
         result = (
@@ -809,9 +802,11 @@ def _constant_lane(constant: Constant, number: int) -> Constant:
     """Lane `number` of vector constant `constant`. A constant expression's
     lane is the expression of its operands' lanes, a scalar operand standing
     for all lanes: the lane of a GEP of a vector of indices is the GEP of
-    that lane's index."""
+    that lane's index. A lane past the last, padding of a widened piece, is
+    the last lane again, which keeps a splat a splat."""
     typ = constant.type
     assert isinstance(typ, VectorType)
+    number = min(number, typ.num_elements - 1)
     element = typ.element_type
     if isinstance(constant, ConstantVector):
         lane = constant.operands[number]
@@ -856,6 +851,184 @@ def _constant_lane(constant: Constant, number: int) -> Constant:
     raise ValueError(f"Cannot take apart vector constant {type(constant).__name__}")
 
 
+def _lanes_of(typ: Type) -> int:
+    return typ.num_elements if isinstance(typ, VectorType) else 1
+
+
+def _shuffle_of(
+    ctx: Context,
+    anchor: Operation,
+    a: Value,
+    b: Value,
+    indices: list[int | None],
+) -> Value:
+    """A shuffle of `a` and `b` (of one type) by `indices`, None undefined."""
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType)
+    index_type = IntegerType(32)
+    mask = ConstantVector(
+        VectorType(index_type, len(indices)),
+        [
+            UndefValue(index_type) if i is None else ConstantInt(index_type, i)
+            for i in indices
+        ],
+    )
+    return _emit(
+        ctx,
+        anchor,
+        ops.I_ShuffleVector,
+        VectorType(typ.element_type, len(indices)),
+        [a, b, _constant(anchor, mask)],
+    ).results[0]
+
+
+def _sub_parts(ctx: Context, element: Type, lanes: int) -> list[int]:
+    """The lane counts `lanes` lanes of a widened piece are loaded or stored
+    in, so as to touch no byte past them: the widest legal vectors that
+    fit, single lanes for the rest."""
+    counts = []
+    while lanes:
+        count = 1 << (lanes.bit_length() - 1)
+        while (
+            count > 1
+            and ctx.policy.type_action(VectorType(element, count), ctx.layout)
+            is not TypeAction.LEGAL
+        ):
+            count //= 2
+        counts.append(count)
+        lanes -= count
+    return counts
+
+
+def _load_part(
+    ctx: Context,
+    anchor: Operation,
+    base: Value,
+    offset: int,
+    part_type: Type,
+    lanes: int,
+    state: Value | None,
+    align: int,
+) -> Value:
+    """A part of type `part_type` loaded from `base` plus `offset`, `base`
+    aligned to `align`: whole, or for a widened piece with padding after its
+    first `lanes` lanes only those, put together (LLVM's
+    `GenWidenVectorLoads()`). The loads take `state`, by default the load's
+    (`_load_state()`)."""
+    if not isinstance(part_type, VectorType) or lanes >= part_type.num_elements:
+        return _emit(
+            ctx,
+            anchor,
+            ops.I_Load,
+            part_type,
+            [_address(ctx, anchor, base, offset)],
+            state=_load_state(ctx, anchor) if state is None else state,
+            align=gcd(align, offset),
+        ).results[0]
+    element = part_type.element_type
+    size = ctx.layout.store_size(element)
+    width = part_type.num_elements
+    result: Value | None = None
+    first = 0
+    for count in _sub_parts(ctx, element, lanes):
+        typ = element if count == 1 else VectorType(element, count)
+        at = offset + first * size
+        loaded = _emit(
+            ctx,
+            anchor,
+            ops.I_Load,
+            typ,
+            [_address(ctx, anchor, base, at)],
+            state=_load_state(ctx, anchor) if state is None else state,
+            align=gcd(align, at),
+        ).results[0]
+        if count == 1:
+            if result is None:
+                result = _constant(anchor, PoisonValue(part_type))
+            result = _emit(
+                ctx,
+                anchor,
+                ops.I_InsertElement,
+                part_type,
+                [result, loaded, _integer(anchor, first)],
+            ).results[0]
+        else:
+            poison = _constant(anchor, PoisonValue(typ))
+            wide = _shuffle_of(
+                ctx,
+                anchor,
+                loaded,
+                poison,
+                [*range(count), *[None] * (width - count)],
+            )
+            result = (
+                wide
+                if result is None
+                else _shuffle_of(
+                    ctx,
+                    anchor,
+                    result,
+                    wide,
+                    [
+                        width + i - first if first <= i < first + count else i
+                        for i in range(width)
+                    ],
+                )
+            )
+        first += count
+    assert result is not None
+    return result
+
+
+def _store_part(
+    ctx: Context,
+    anchor: Operation,
+    part: Value,
+    base: Value,
+    offset: int,
+    lanes: int,
+    state: Value,
+    align: int,
+) -> Value:
+    """Store `part` to `base` plus `offset`, `base` aligned to `align`:
+    whole, or for a widened piece with padding after its first `lanes`
+    lanes only those (LLVM's `GenWidenVectorStores()`). The state after."""
+    part_type = g.value_type(part)
+    accesses: list[tuple[Value, int]] = []
+    if not isinstance(part_type, VectorType) or lanes >= part_type.num_elements:
+        accesses.append((part, 0))
+    else:
+        element = part_type.element_type
+        first = 0
+        for count in _sub_parts(ctx, element, lanes):
+            if count == 1:
+                value = _emit(
+                    ctx,
+                    anchor,
+                    ops.I_ExtractElement,
+                    element,
+                    [part, _integer(anchor, first)],
+                ).results[0]
+            else:
+                poison = _constant(anchor, PoisonValue(part_type))
+                value = _shuffle_of(
+                    ctx, anchor, part, poison, list(range(first, first + count))
+                )
+            accesses.append((value, first * ctx.layout.store_size(element)))
+            first += count
+    for value, at in accesses:
+        state = _emit(
+            ctx,
+            anchor,
+            ops.I_Store,
+            typ_void,
+            [value, _address(ctx, anchor, base, offset + at)],
+            state=state,
+            align=gcd(align, offset + at),
+        ).results[0]
+    return state
+
+
 def _regroups(source: Value, typ: VectorType) -> bool:
     """Whether a bitcast of `source` to `typ` puts other bits in a lane than
     the source lane of the same number: lane counts differ, or the source
@@ -896,15 +1069,11 @@ def _subvector(
     assert isinstance(typ, VectorType)
     part = VectorType(typ.element_type, lanes)
     source = g.payload(value)
-    if isinstance(source, ConstantVector):
-        return _constant(
-            anchor, ConstantVector(part, source.operands[start : start + lanes])
-        )
     if isinstance(source, ConstantAggregateZero):
         return _constant(anchor, ConstantAggregateZero(part))
     if isinstance(source, (UndefValue, PoisonValue)):
         return _constant(anchor, type(source)(part))
-    if isinstance(source, ConstantExpr):
+    if isinstance(source, (ConstantVector, ConstantExpr)):
         return _constant(
             anchor,
             ConstantVector(
@@ -1222,10 +1391,10 @@ def _lane(
 ) -> tuple[Value, int]:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
-    if not 0 <= number < typ.num_elements:
-        part_type = _piece_types(ctx, typ)[0]
-        return _constant(anchor, PoisonValue(part_type)), 0
-    for index, part_type in enumerate(_piece_types(ctx, typ)):
+    parts = _piece_types(ctx, typ)
+    if not 0 <= number < sum(_lanes_of(t) for t in parts):
+        return _constant(anchor, PoisonValue(parts[0])), 0
+    for index, part_type in enumerate(parts):
         assert isinstance(part_type, VectorType)
         if number < part_type.num_elements:
             return _get_piece(ctx, value, index), number
@@ -1298,7 +1467,8 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
     assert isinstance(full_type, VectorType)
     if lanes is None:
         lanes = range(full_type.num_elements)
-    mask = tuple(mask[i] for i in lanes)
+    # Lanes past the result's own are padding of a widened piece.
+    mask = tuple(mask[i] if i < len(mask) else None for i in lanes)
     selected = [
         None
         if i is None
@@ -1417,23 +1587,25 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         state = _state_input(operation)
         assert state is not None
         offset = 0
+        start = 0
         for n, part_type in enumerate(_part_types(ctx, vector_type, lanes)):
             part = (
                 _get_lane(ctx, operation, vector, n)
                 if lanes
                 else _get_piece(ctx, vector, n)
             )
-            new = _emit(
+            state = _store_part(
                 ctx,
                 operation,
-                name,
-                typ_void,
-                [part, _address(ctx, operation, ptr, offset)],
-                state=state,
-                align=_alignment(ctx, operation, offset),
+                part,
+                ptr,
+                offset,
+                vector_type.num_elements - start,
+                state,
+                _alignment(ctx, operation, 0),
             )
-            state = new.results[0]
             offset += ctx.layout.store_size(part_type)
+            start += _lanes_of(part_type)
         return
     typ = g.value_type(operation.results[0])
     if name is ops.I_ExtractElement and operation in ctx.stacked:
@@ -1542,23 +1714,28 @@ def _stack_store(
     slot, align = _stack_slot(ctx, typ)
     state = operation.block.arguments[0]
     assert state.type is type_state
-    offset = 0
+    offset = start = 0
     for n, part_type in enumerate(_part_types(ctx, typ, lanes)):
         part = (
             _get_lane(ctx, operation, vector, n)
             if lanes
             else _get_piece(ctx, vector, n)
         )
-        state = _emit(
+        # The slot holds a whole padded piece: no need to leave its padding
+        # out.
+        whole = offset + ctx.layout.store_size(part_type) <= ctx.layout.alloc_size(typ)
+        state = _store_part(
             ctx,
             operation,
-            ops.I_Store,
-            typ_void,
-            [part, _address(ctx, operation, slot, offset)],
-            state=state,
-            align=gcd(align, offset),
-        ).results[0]
+            part,
+            slot,
+            offset,
+            _lanes_of(part_type) if whole else typ.num_elements - start,
+            state,
+            align,
+        )
         offset += ctx.layout.store_size(part_type)
+        start += _lanes_of(part_type)
     index_type = g.value_type(index)
     assert isinstance(index_type, IntegerType)
     last = _integer(operation, typ.num_elements - 1, index_type.bits)
@@ -1633,22 +1810,40 @@ def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType)
     parts: list[Value] = []
-    offset = 0
+    offset = start = 0
     for part_type in _part_types(ctx, typ, lanes):
+        whole = offset + ctx.layout.store_size(part_type) <= ctx.layout.alloc_size(typ)
         parts.append(
-            _emit(
+            _load_part(
                 ctx,
                 operation,
-                ops.I_Load,
+                slot,
+                offset,
                 part_type,
-                [_address(ctx, operation, slot, offset)],
-                state=state,
-                align=gcd(align, offset),
-            ).results[0]
+                _lanes_of(part_type) if whole else typ.num_elements - start,
+                state,
+                align,
+            )
         )
         offset += ctx.layout.store_size(part_type)
+        start += _lanes_of(part_type)
     ctx.stack_parts[operation] = parts
     return parts
+
+
+def _identity(kind: str, bits: int) -> int:
+    """The value reduction `kind` of `bits`-bit lanes leaves unchanged, as a
+    signed `ConstantInt` value."""
+    if kind in ("add", "or", "xor", "umax"):
+        return 0
+    if kind in ("and", "umin"):
+        return -1
+    if kind == "mul":
+        return 1
+    if kind == "smax":
+        return -(1 << (bits - 1))
+    assert kind == "smin"
+    return (1 << (bits - 1)) - 1
 
 
 def _reduce_pieces(ctx: Context, operation: Operation) -> Value:
@@ -1661,9 +1856,30 @@ def _reduce_pieces(ctx: Context, operation: Operation) -> Value:
     name = _call_name(operation)
     kind = name.split(".")[3]
     typ = g.value_type(operation.results[0])
-    pieces = [
-        _get_piece(ctx, vector, n) for n in range(len(_piece_types(ctx, vector_type)))
-    ]
+    parts = _piece_types(ctx, vector_type)
+    pieces = [_get_piece(ctx, vector, n) for n in range(len(parts))]
+    # The padding of a widened vector must not change the result: fill it
+    # with the reduction's identity, as LLVM's WidenVecOp_VECREDUCE does.
+    padding = sum(_lanes_of(t) for t in parts) - vector_type.num_elements
+    if padding:
+        last = g.value_type(pieces[-1])
+        assert isinstance(last, VectorType)
+        element = last.element_type
+        assert isinstance(element, IntegerType)
+        width = last.num_elements
+        neutral = _constant(
+            operation,
+            ConstantVector(
+                last, [ConstantInt(element, _identity(kind, element.bits))] * width
+            ),
+        )
+        pieces[-1] = _shuffle_of(
+            ctx,
+            operation,
+            pieces[-1],
+            neutral,
+            [i if i < width - padding else width + i for i in range(width)],
+        )
     first_type = g.value_type(pieces[0])
     whole = [p for p in pieces if g.value_type(p) == first_type]
     rest = [p for p in pieces if g.value_type(p) != first_type]

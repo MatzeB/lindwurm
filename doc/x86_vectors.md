@@ -50,7 +50,7 @@ and before generic rewrites, scalar legalization and ABI materialization.
 It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 `x86/isel/vector.py`.
 
-The policy unrolls short byte vectors, masks that only expanded masked
+The policy unrolls masks that only expanded masked
 memory reads lane by lane and those of unsupported operations, vector GEPs,
 variable shift counts and per-lane counts beyond those above, integer
 division/remainder of qword lanes, by a variable divisor or by different
@@ -253,7 +253,8 @@ Unsupported operations still receive diagnostics.
 
 The vector MIR pass splits vectors wider than 128 bits into 128-bit pieces
 and a final 32/64-bit piece when needed (`X86VectorLegalization.pieces()`);
-shapes with other tails use the scalar fallback. Clang targeting AVX2 writes
+a tail of another width is padded to the next of those widths, the vector
+widened (doc/vector_legalization.md, step 7). Clang targeting AVX2 writes
 256- and 512-bit vectors that selection cannot hold in one XMM register,
 and without splitting each of them went lane by lane.
 
@@ -534,8 +535,8 @@ Types, by width and element:
 | 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register, as today; LLVM widens them to 128 bits, which is what selection does in effect |
 | 256 bits with AVX2 | legal (YMM); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
 | wider, or 256 bits without those features | split into the widest legal pieces |
-| a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widen to the next legal width |
-| under 32 bits (`<2 x i8>`, `<2 x i16>`) | widen to 32 bits |
+| a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widen to the next legal width (done) |
+| under 32 bits (`<2 x i8>`, `<2 x i16>`) | widen to 32 bits (done) |
 | `<N x i1>` | promote to the lane width of the compare that makes it |
 | lanes of another integer width (`i24`) | promote to the next of 8, 16, 32, 64 |
 | one lane, or lanes over 64 bits | scalarize |

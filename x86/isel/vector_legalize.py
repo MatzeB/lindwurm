@@ -372,20 +372,21 @@ class X86VectorLegalization(VectorLegalizationPolicy):
 
     def type_action(self, typ: VectorType, layout: DataLayout) -> TypeAction:
         """Vectors of 32, 64 or 128 bits (256 with YMM pieces) of 8- to
-        64-bit lanes are legal, wider ones split where their last piece is
-        such a vector too. `<N x i1>` masks are legal where a compare makes
-        them for its extensions (`operation_action()` rejects the others)."""
+        64-bit lanes are legal, wider ones split, and those of another width
+        widen their last piece to the next legal one (`pieces()`), as LLVM
+        widens every short x86 vector. `<N x i1>` masks are legal where a
+        compare makes them for its extensions (`operation_action()` rejects
+        the others)."""
         element = typ.element_type
         if element == typ_i1:
             return TypeAction.LEGAL
         if isinstance(element, IntegerType) and element.bits not in (8, 16, 32, 64):
             return TypeAction.SCALARIZE
-        bits = element_bits(typ) * typ.num_elements
-        if not _legal_bits(bits % 128 or 128):
-            return TypeAction.SCALARIZE
-        if self.pieces(typ, layout) == (typ,):
+        parts = self.pieces(typ, layout)
+        if parts == (typ,):
             return TypeAction.LEGAL
-        return TypeAction.SPLIT
+        lanes = sum(t.num_elements for t in parts if isinstance(t, VectorType))
+        return TypeAction.SPLIT if lanes == typ.num_elements else TypeAction.WIDEN
 
     def operation_action(
         self, operation: Operation, layout: DataLayout
@@ -471,8 +472,6 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             element_bits(typ) not in (8, 16, 32) or _splat_divisor(operation) is None
         ):
             return True
-        if typ.element_type != typ_i1 and element_bits(typ) * typ.num_elements < 32:
-            return True
         if (
             operation.name is ops.I_InsertElement
             and element_bits(typ) * typ.num_elements > 128
@@ -491,7 +490,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         ):
             lanes = chunk_lanes(self, layout, vectors)
             for shape in vectors:
-                chunk = element_bits(shape) * min(lanes, shape.num_elements)
+                chunk = element_bits(shape) * lanes
                 if not _legal_bits(chunk, self.ymm):
                     return True
         if operation.name in (ops.I_SIToFP, ops.I_UIToFP):
@@ -537,7 +536,11 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         """An insert is one instruction where `_cheap_insert()` says so,
         else a mask, a shift and an or. An extract is one `pextrw`, with
         SSE4.1 one `pextrb/d/q` or `extractps`, else a shuffle and a move."""
-        if typ.element_type == typ_i1:
+        element = typ.element_type
+        if element == typ_i1 or (
+            isinstance(element, IntegerType) and element.bits not in (8, 16, 32, 64)
+        ):
+            # Lanes of masks, or of a type that only goes lane by lane.
             return 3, 2
         bits = element_bits(typ)
         insert = 1 if _cheap_insert(typ, self.features) else 3
@@ -555,13 +558,13 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         ):
             return (typ,)
         lanes = (256 if self.ymm else 128) // bits
-        parts = tuple(
-            VectorType(typ.element_type, min(lanes, typ.num_elements - start))
-            for start in range(0, typ.num_elements, lanes)
-        )
-        if any(not _legal_bits(part.num_elements * bits, self.ymm) for part in parts):
-            raise ValueError("X86 vector memory requires scalar legalization")
-        return parts
+        parts = []
+        for start in range(0, typ.num_elements, lanes):
+            count = min(lanes, typ.num_elements - start)
+            while not _legal_bits(count * bits, self.ymm):
+                count += 1  # Padding up to the next legal width.
+            parts.append(VectorType(typ.element_type, count))
+        return tuple(parts)
 
 
 def _component_policy(
@@ -663,11 +666,11 @@ def _step_casts(
             and typ.element_type.bits in (8, 16, 32, 64)
         ):
             continue
-        if not all(
-            _legal_bits(element_bits(t) * t.num_elements % 128 or 128)
+        if any(
+            vectors.type_action(t, layout) in (TypeAction.WIDEN, TypeAction.SCALARIZE)
             for t in (source, typ)
         ):
-            continue  # No pieces: the scalar fallback takes it.
+            continue  # Padded pieces: such a cast goes lane by lane.
         narrow = min(source.element_type.bits, typ.element_type.bits)
         wide = max(source.element_type.bits, typ.element_type.bits)
         lanes = chunk_lanes(vectors, layout, [source, typ])
