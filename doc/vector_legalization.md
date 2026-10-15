@@ -1,0 +1,281 @@
+# Vector legalization
+
+How fixed vectors of LLVM IR become vectors a target can hold, and the
+redesign of `isel/vector_legalize.py` after LLVM's type legalization. The
+first part describes today's pass and why it has to change, the second the
+design, the third the migration in steps. What x86 decides is in
+doc/x86_vectors.md, "Type and operation actions".
+
+## Today: one decision per connected graph
+
+`legalize_vectors()` runs on unscheduled generic MIR after masked memory
+expansion and before scalar legalization (doc/isel.md, "Vector
+legalization"). It groups operations into connected vector graphs
+(`_components()`: operations joined by the vector values they define or
+read, block arguments by what their edges pass) and decides each graph as a
+whole:
+
+- **pieces**: values wider than the target's registers split into the
+  policy's pieces (`pieces()`), lane-wise operations on them work on chunks
+  that lie within one piece of every operand (`chunk_lanes()`), shuffles,
+  inserts and bitcasts rewrite piece by piece; legal values stay whole;
+- **scalar fallback**: if any operation of the graph is one the policy
+  rejects (`scalarize()`), or one that splitting cannot rewrite
+  (`_pieces_suffice()`), every vector value of the graph becomes lanes, legal
+  ones included, and every operation becomes one per lane.
+
+Two passes in front of it make their own graph-level decisions:
+`lower_vector_masks()` gives `<N x i1>` masks the integer lanes of the
+compare that makes them, but leaves masks of graphs the fallback takes as
+`<N x i1>` (`_scalar_graph_values()`), and x86's `for_component()` gives a
+graph YMM pieces only where every one of its operations has a 256-bit form.
+
+That one rejected operation decides for everything connected to it is the
+root of most of what is left:
+
+- A legal value is scalarized because something three operations away is
+  not. make_dparser's mask packing emits `llvm.x86.sse.movmsk.ps`; all-active
+  gathers in the same loop take the graph to the fallback, which then has to
+  scalarize the target intrinsic and cannot ("Cannot scalarize vector
+  call").
+- What the fallback cannot take apart fails the whole graph: an
+  `extractelement` at a variable index (TSVC Searching-dbl and -flt), vectors
+  inside aggregates ("Cannot legalize vector operation insert_value",
+  Bullet), vector constants that only the fallback reaches ("Cannot legalize
+  vector source constant", JM/lencod, Prolangs-C/football).
+- Quality: a vector rebuilt from fallback lanes for a packed user costs a
+  mask, a shift and an or per byte lane on SSE2 (`and`/`pslldq`/`or`), and
+  masks go through a pre-pass with its own grouping instead of being one
+  more type to legalize.
+- Every new operation needs three forms: packed, in pieces and in the
+  fallback, and the policy has to predict per graph which of them will be
+  used.
+
+## LLVM's design
+
+SelectionDAG legalizes in two separate phases, both per node rather than
+per connected graph (llvm-project `f7e8e3d0bf7c`; functions named here are
+in llvm/lib/CodeGen/SelectionDAG unless a file is given):
+
+- **Type legalization** (`DAGTypeLegalizer`, LegalizeTypes.cpp,
+  LegalizeVectorTypes.cpp) makes every value type legal. The target gives
+  each type an action, computed once per machine type in
+  `TargetLoweringBase::computeRegisterProperties()` from the target's
+  `getPreferredVectorAction()`: legal, promote the elements, widen to more
+  lanes, split in halves, or scalarize a one-lane vector. The action is a
+  property of the type alone: a legal `v4f32` stays whole however the rest
+  of the function looks. The driver (`DAGTypeLegalizer::run()`) visits nodes
+  operands first. A node with an illegal result is rewritten by the result's
+  action (`SplitVectorResult()`, `WidenVectorResult()`,
+  `ScalarizeVectorResult()`, `PromoteIntegerResult()`), one with an illegal
+  operand by the operand's (`...Operand()`); each handler first offers the
+  node to the target (`CustomLowerNode()`), and fails hard where neither has
+  a rule. Replacement maps hold the halves, widened value or scalar of each
+  original value, and new values of a still illegal type go back on the
+  worklist: a `v16f64` splits to `v8f64`, then to `v4f64` and on to
+  `v2f64`; a `v3i8` widens to `v4i8`, then to `v16i8`.
+- **Operation legalization** (`VectorLegalizer`, LegalizeVectorOps.cpp, then
+  LegalizeDAG.cpp) asks, for each node on legal types, the target's action
+  for that opcode and type (`setOperationAction()`): legal, custom (the
+  target lowers it to its own nodes), expand (a generic expansion into other
+  operations of the same type, `VectorLegalizer::Expand()`), promote, or
+  libcall. A custom lowering that declines falls through to expand, and
+  where no expansion exists, `SelectionDAG::UnrollVectorOp()` scalarizes
+  that one node: extract each lane, the scalar operation, a `BUILD_VECTOR`
+  of the results. The rest of the function stays vector. Unrolling can
+  create illegal scalar types, so type legalization runs once more after
+  it (`SelectionDAGISel::CodeGenAndEmitDAG()`); for us scalar legalization
+  comes after vector legalization anyway.
+
+Some things never reach either phase:
+
+- IR passes expand what the target has no instruction for:
+  ScalarizeMaskedMemIntrin (masked loads, stores, gathers, scatters,
+  expand-loads, compress-stores; on x86 every one without AVX, and gathers
+  without AVX2's fast gathers), ExpandReductions (ordered floating-point
+  reductions serially, and on x86 also `add`, `fadd`, `fmul`, `fmin`,
+  `fmax` as a shuffle tree of halves; `and`, `or`, `xor`, `mul` and the
+  integer min/max stay for x86's custom lowering). SelectionDAGBuilder
+  makes `llvm.experimental.cttz.elts` a node whose expansion
+  (`TargetLowering::expandCttzElts()`) is a select of the lane numbers
+  counted down, an unsigned maximum reduction and a subtraction.
+- SelectionDAGBuilder splits aggregates into their members
+  (`ComputeValueVTs()` in CodeGen/Analysis.cpp, `visitInsertValue()`,
+  `visitExtractValue()`), so `insertvalue` and `extractvalue` vanish and a
+  vector inside a struct is a vector value like any other; returns split
+  each member into calling-convention parts.
+- Target intrinsics are built with the call's types and selected as they
+  are. Type legalization has no rule for them: an illegal operand type is a
+  fatal error. Their signatures use only types legal under the feature they
+  need.
+
+Several cases the fallback cannot handle have direct LLVM counterparts:
+
+| Case | LLVM |
+| --- | --- |
+| `extractelement` at a variable index | `ExpandExtractFromVectorThroughStack()`: store the vector to a stack slot, load the lane at the index clamped by `clampDynamicVectorIndex()` (`and` with N-1, or `umin`); x86 declines all variable indices, memory being faster than its alternatives |
+| `insertelement` at a variable index | `ExpandInsertToVectorThroughStack()`: store, store the lane at the clamped index, reload; x86 instead selects a splat of the lane where a splat of the index equals the lane numbers, but only for SSE4.1 float/double lanes or with AVX-512 |
+| a split vector at a variable index | the whole vector through the stack (`SplitVecOp_EXTRACT_VECTOR_ELT()`, `SplitVecRes_INSERT_VECTOR_ELT()`) |
+| a build of non-constant lanes | target `BUILD_VECTOR` lowering: x86 has broadcasts, blends, `pinsrw`/`pinsrb` into zero, `insertps` chains, and last an unpack tree; all-constant builds become pool loads |
+| `<N x i1>` without AVX-512 | promoted by type to the first legal integer vector of as many lanes (`v4i1` to `v4i32`, `v16i1` to `v16i8`); a compare makes its mask at the compare result type (`getSetCCResultType()`, a same-width integer vector) and extends or truncates to that (`PromoteIntRes_SETCC()`) |
+| an odd or short lane count | x86 widens every vector of more than one lane to a legal one, extra lanes undefined (`v2f32` to `v4f32`, `v8i8` to `v16i8`); operations that may trap work on legal pieces without the extra lanes (`WidenVecRes_BinaryCanTrap()`), loads and stores touch only the original bytes unless alignment allows more (`GenWidenVectorLoads()`, `GenWidenVectorStores()`) |
+| 256 bits with AVX but not AVX2 | all 256-bit types legal; integer operations custom-lowered as two 128-bit halves |
+
+## The design
+
+One pass, `legalize_vectors()`, keeps its place in the pipeline and its
+interface to the target, now made of three questions the policy answers per
+type and per operation instead of per graph.
+
+### Type actions
+
+`VectorLegalizationPolicy.type_action(typ)` returns one of:
+
+- **legal**: the value stays whole;
+- **split**: the policy's pieces, as `pieces()` gives them today: legal
+  vectors of the same element type that hold the lanes in order;
+- **widen**: a legal vector with more lanes, the extra lanes undefined;
+  operations that may trap (division) work on pieces without them, and
+  memory accesses touch only the original bytes;
+- **promote**: integer lanes of another width, as `<N x i1>` masks get the
+  lanes of the compare that makes them, or `<4 x i24>` gets `i32` lanes;
+- **scalarize**: a one-lane vector, or lanes no vector of the target holds
+  (wider than 64 bits), as separate scalars for scalar legalization.
+
+The action depends on the type and the target's features alone, not on the
+operations around the value. Block arguments, constants and the values
+operations define are legalized by the same table, so an edge always
+passes what the argument expects. Function arguments and results take the
+calling convention's types: a legal vector is passed whole (XMM registers
+for up to 16 bytes, claude_2's `5a9df16`); one that would have to be split
+or widened at the boundary stays an error until the ABI covers it.
+
+Masks are the one type whose promotion depends on what makes them. LLVM
+promotes by type and converts at each compare; we keep what
+`isel/vector_masks.py` does, which saves those conversions: a mask
+takes the lane width of its compare (`MaskTarget.compare_width()`), and
+masks joined by mask operations agree on one width
+(`isel/vector_masks.py`'s groups). That stays a pre-pass, but a total one:
+every mask is promoted, none is kept as `<N x i1>` for a fallback, and a
+compare whose lanes are only extracted becomes scalar compares by a
+combine (the lane of a compare is the compare of the operands' lanes, as
+LLVM's DAG combiner has it) rather than by a graph decision.
+
+### Operation actions
+
+After the types, `VectorLegalizationPolicy.operation_action(operation)`
+decides for an operation on legal types:
+
+- **legal**: selection has a form for it (x86 calls this custom where it
+  takes several instructions; to legalization it is all the same);
+- **expand**: a generic expansion into other vector operations, which are
+  then legalized themselves: a reduction into a shuffle tree of halves, an
+  `abs` into compare and select, a byte shift into word shifts and masks;
+- **unroll**: this operation alone, lane by lane (LLVM's `UnrollVectorOp()`):
+  each lane of each vector operand extracted, the scalar operation or
+  intrinsic per lane, the result built with `insertelement`;
+- **stack**: `extractelement` and `insertelement` at a variable index
+  through a stack slot (`I_Alloca`), the index clamped to the lanes;
+- **error**: what no rule covers, as a target intrinsic on an illegal type.
+
+Splitting composes with these: a lane-wise operation on split values is
+judged at its chunks, as now (`chunk_lanes()`), so a split `add <8 x i32>`
+is two legal `add <4 x i32>`; an operation unrolled on split operands takes
+its lanes from the pieces, and builds result pieces.
+
+Unrolling keeps each lane's scalar in a cache, as the piece cache does
+today: an `extractelement` of an unrolled operation's lane, or another
+unrolled operation reading it, takes the scalar, and the `insertelement`
+chain is built only for a packed reader and removed when none is left. A
+graph whose every operation unrolls therefore becomes the same lanes the
+scalar fallback makes now, without inserts or extracts in between; a graph
+with one unrolled operation pays for that one. A load whose every use takes
+a constant lane loads the lanes one by one, as a split load does today
+(`_extract()`) and LLVM's `scalarizeExtractedVectorLoad()` does, so the
+lanes of a loaded vector need no extracts either.
+
+### Expansions before legalization
+
+As in LLVM, intrinsics the target has no instruction for become other
+vector operations before types are legalized, independent of them:
+
+- `expand_masked_memory()` (`isel/masked_memory.py`): masked loads and
+  stores, and with claude_2's `c94a64a` gathers and scatters with inactive
+  lanes. All-active gathers, which the fallback takes now, move there:
+  one scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin
+  does.
+- claude_2's `expand_vector_intrinsics()` (in progress on its branch):
+  ordered `llvm.vector.reduce.fadd`/`fmul` and
+  `llvm.experimental.cttz.elts`.
+- Aggregates with vector members: `insertvalue`/`extractvalue` of a
+  vector of a legal type need nothing. An illegal one is taken apart into
+  its members first, as `ComputeValueVTs()` does, where generic
+  simplification has not already folded the pairs away.
+
+### Target intrinsics
+
+A call of a target intrinsic (`llvm.x86.*`) is legal or an error, never
+unrolled: unrolling `movmsk` has no meaning. Its operand types must be legal
+after type legalization; `lower_vector_masks()` emits it on 128-bit chunks,
+which are legal by construction.
+
+### What goes away
+
+The graph machinery: `_components()`, the scalar `Context` mode,
+`_pieces_suffice()`, `for_component()`, and `_scalar_graph_values()` in the
+x86 policy. Element-wise intrinsics keep `lane_intrinsic()` for unrolling.
+`_step_casts()` becomes the expansion of an extension or truncation by more
+than a factor of two.
+
+## Migration
+
+Each step keeps the full suite green, ends with one commit, and removes a
+case from the scalar fallback, until the fallback is gone. The tests of a
+step are `.ll` execution checkers next to the vector tests and `.mi`
+captures of `legalize_x86_vectors`; a change in generated code shows in the
+existing captures and is checked there. Steps 1 and 2 wait for claude_2's
+vector commits (`5a9df16`, `c94a64a`, `e260b10`, `09c2091` and the
+`expand_vector_intrinsics()` work) to reach main.
+
+1. **Type action interface.** `type_action()` beside `pieces()`, x86's
+   from the existing rules (`_legal_bits()`, `pieces()`); `scalarize()`
+   becomes `operation_action()` returning legal or unroll. No change in
+   output.
+2. **Unroll instead of the graph fallback.** In piece mode an operation
+   the policy rejects is unrolled with the lane cache above, and the graph
+   keeps its other operations. A graph goes to the old fallback only where
+   unrolling has no rule either. The masks pass's `exclude` follows: a mask
+   stays `<N x i1>` only where all its makers and readers unroll. Fixes
+   make_dparser's `movmsk`. Graphs whose every operation unrolls should
+   come out as before; captures that change are checked one by one, a
+   packed operation kept next to an unrolled one being the intended
+   change.
+3. **Target intrinsics.** Legal or error, removed from the fallback.
+4. **Variable lane indices.** `extractelement` and `insertelement` through
+   a stack slot. TSVC Searching-dbl and -flt.
+5. **Constants and aggregates.** Lane splitting of every constant form
+   (`ConstantSplat`, vectors of globals; JM/lencod, football reach it only
+   in the fallback today), and members of aggregates (Bullet).
+6. **Gathers.** All-active gathers into `expand_masked_memory()`.
+7. **Widening.** Odd lane counts and short vectors widen instead of
+   scalarizing: `<3 x float>`, tails other than 32 or 64 bits, `<2 x i8>`;
+   loads and stores of the original bytes.
+8. **Promotion.** Every mask promoted (the masks pass made total); a
+   compare whose lanes are only extracted becomes scalar compares by a
+   combine; other odd element widths promote, lanes over 64 bits
+   scalarize.
+9. **YMM as types.** With AVX2 the 256-bit types are legal; an operation
+   without a 256-bit form is split into halves (`vextracti128`/
+   `vinserti128`) by its action, which replaces `for_component()`. With
+   AVX alone LLVM makes them legal too and splits the integer operations;
+   that can follow once selection has the AVX forms.
+10. **Expansions on legal types.** Reductions other than integer
+    add/and/or/xor as shuffle trees, variable shifts, division by different
+    constants, instead of unrolling.
+11. **Removal.** The graph machinery and the scalar mode go; the docs drop
+    the fallback.
+
+After step 2 the order of 3 to 8 is free; each is independent of the
+others. Quality work that follows, not part of the steps: building vectors
+from lanes by word pairs and `pinsrw` on SSE2, and the extract-of-compare
+combine LLVM's DAG combiner does.

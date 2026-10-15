@@ -51,6 +51,7 @@ shaped the way they are, and what is left:
 | `doc/regalloc_check.md` | Checking that register allocation preserved value flow (`--check-regalloc`) |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls, thread-local variables per TLS model |
 | `doc/x86_vectors.md` | Fixed SSE2 vectors, wide memory legalization, benchmark priorities, and the remaining vector work |
+| `doc/vector_legalization.md` | Vector legalization by type and operation actions after LLVM's LegalizeTypes, replacing the per-graph scalar fallback; the migration in steps |
 | `doc/x86_emit.md` | x86 assembly emission: ELF and Mach-O from the target triple, the format descriptor, global data (layout, relocations, sections, linkage), cross-target `llpc` |
 | `doc/x86_cmov_conversion.md` | Turning cmov groups of innermost loops into branches: the critical path model, profitability, the rewrite, LLVM differences |
 | `doc/x86_macro_fusion.md` | CPU-tuned adjacent flag/branch scheduling, pressure limits, and preserving pairs through select lowering and edge moves |

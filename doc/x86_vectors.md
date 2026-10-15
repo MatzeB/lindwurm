@@ -514,6 +514,47 @@ unpack/pack idioms for shuffles (a deinterleave of bytes still goes byte by
 byte), SSE4.1 `pmovsx`/`pmovzx` for extensions and `pmulld`, and YMM
 registers under AVX2 for graphs that move data between the halves.
 
+The redesign in doc/vector_legalization.md replaces this fallback step by
+step with per-type and per-operation actions; the x86 side is the next
+section.
+
+## Type and operation actions
+
+The tables x86 gives the redesigned vector legalization
+(doc/vector_legalization.md). They follow LLVM's X86ISelLowering where it
+applies to what selection does.
+
+Types, by width and element:
+
+| Type | Action |
+| --- | --- |
+| 128 bits of `i8`/`i16`/`i32`/`i64`/`float`/`double`/`ptr` | legal (XMM) |
+| 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register, as today; LLVM widens them to 128 bits, which is what selection does in effect |
+| 256 bits with AVX2 | legal (YMM); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
+| wider, or 256 bits without those features | split into the widest legal pieces |
+| a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widen to the next legal width |
+| under 32 bits (`<2 x i8>`, `<2 x i16>`) | widen to 32 bits |
+| `<N x i1>` | promote to the lane width of the compare that makes it |
+| lanes of another integer width (`i24`) | promote to the next of 8, 16, 32, 64 |
+| one lane, or lanes over 64 bits | scalarize |
+
+Operations on legal types are legal where selection has a packed form:
+what `X86VectorLegalization.scalarize()` accepts today. The others unroll
+until an expansion exists:
+
+| Operation | Today | Planned action |
+| --- | --- | --- |
+| target intrinsics (`llvm.x86.*`) | fallback, which fails | legal; error on an illegal type |
+| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd` | fallback | unroll; SSE4.1 min/max, saturating `padds`/`paddus` legal |
+| min/max/mul reductions | fallback | expand to a shuffle tree |
+| shifts by variable or differing counts (no AVX2) | fallback | unroll; dword and qword counts legal with AVX2 |
+| division by a variable or by differing constants | fallback | unroll |
+| conversions to or from integer lanes other than `i32` | fallback | expand through `i32`, unroll the rest |
+| qword compares without SSE4.1 (equality) or SSE4.2 (order) | fallback | expand: dword compares and shuffles, as LLVM does |
+| vector GEPs | fallback | expand into vector `ptr_add` and `mul` |
+| `extractelement`/`insertelement` at a variable index | error | through a stack slot; with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
+| all-active gathers | fallback | expanded before legalization |
+
 ## Validation and future quality work
 
 Execution tests exercise arithmetic, bit-preserving lane operations, short and

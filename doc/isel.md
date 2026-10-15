@@ -250,6 +250,10 @@ load and folds it, as it already does for a bare `sext i8` (see
 
 ## Vector legalization
 
+This section describes the pass as it is: one decision per connected
+vector graph. doc/vector_legalization.md has its redesign after LLVM's type
+legalization, per value type and per operation, and the steps there.
+
 `isel/vector_legalize.py:legalize_vectors()` operates on unscheduled generic
 MIR before scalar type legalization and ABI materialization. A target's
 `VectorLegalizationPolicy` chooses which operations require scalar fallback
