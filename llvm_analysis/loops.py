@@ -46,14 +46,12 @@ def function_loops(function: Function) -> list[LoopBlocks]:
         blocks[0], predecessors.__getitem__, BasicBlock.successors
     )
     result: list[LoopBlocks] = []
-    seen: set[int] = set()
+    seen: set[Loop[BasicBlock]] = set()
     for block in blocks:
         loop = loops.node2loop.get(block)
         while loop is not None and loop.depth > 0:
-            # id-ok: The live LoopInfo retains every loop throughout this walk.
-            if id(loop) not in seen:
-                # id-ok: The live LoopInfo retains every loop throughout this walk.
-                seen.add(id(loop))
+            if loop not in seen:
+                seen.add(loop)
                 header = loop.members[0]
                 assert isinstance(header, BasicBlock)
                 members, innermost = _members(loop)

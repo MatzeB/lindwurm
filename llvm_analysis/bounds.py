@@ -49,16 +49,14 @@ def unsigned_upper_bound(value: Value) -> int:
     return _bound(value, typ.bits, _DEPTH, set())
 
 
-def _bound(value: Value, bits: int, depth: int, visiting: set[int]) -> int:
+def _bound(value: Value, bits: int, depth: int, visiting: set[Value]) -> int:
     full = (1 << bits) - 1
     constant = _unsigned_constant(value)
     if constant is not None:
         return constant
-    # id-ok: Ancestor recursion frames keep all visited values alive.
-    if depth == 0 or id(value) in visiting:
+    if depth == 0 or value in visiting:
         return full
-    # id-ok: Ancestor recursion frames keep all visited values alive.
-    visiting = visiting | {id(value)}
+    visiting = visiting | {value}
     depth -= 1
 
     if not isinstance(value, Instruction):

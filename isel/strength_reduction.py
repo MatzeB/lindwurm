@@ -1686,14 +1686,12 @@ class _Instance:
         """Whether `value` is, through PtrAdds, the address of a load or
         store in a block the loop runs every iteration."""
         worklist: list[Value] = [value]
-        seen: set[int] = set()
+        seen: set[Value] = set()
         while worklist:
             current = worklist.pop()
-            # id-ok: The unchanged function and use lists retain visited values.
-            if id(current) in seen:
+            if current in seen:
                 continue
-            # id-ok: The unchanged function and use lists retain visited values.
-            seen.add(id(current))
+            seen.add(current)
             for use in current.uses:
                 user = use.user
                 if not isinstance(user, Instruction):

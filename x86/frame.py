@@ -311,17 +311,15 @@ def x86_layout_frame(
 
     # Collect objects in first-use order so the layout is deterministic.
     stack_objects: list[StackObject] = []
-    seen: set[int] = set()
+    seen: set[StackObject] = set()
     for properties in address_properties:
         address = properties.address
         assert address is not None
         stack_object = address.symbol_or_stackaddress
         assert isinstance(stack_object, StackObject)
-        # id-ok: The address properties retain every slot throughout this walk.
-        if id(stack_object) in seen:
+        if stack_object in seen:
             continue
-        # id-ok: The address properties retain every slot throughout this walk.
-        seen.add(id(stack_object))
+        seen.add(stack_object)
         stack_objects.append(stack_object)
 
     if function.has_property(DYNAMIC_STACK) and any(

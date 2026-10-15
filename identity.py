@@ -17,8 +17,8 @@ class IdentityKey[T]:
     value: T = field(repr=False)
 
     def __hash__(self) -> int:
-        # id-ok: This wrapper retains the object for the key's lifetime.
-        return id(self.value)
+        # Bypass value-based or disabled hashing on the retained object.
+        return object.__hash__(self.value)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, IdentityKey) and self.value is other.value
