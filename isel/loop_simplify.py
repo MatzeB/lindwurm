@@ -108,7 +108,7 @@ def remove_trivial_phis(phis: Iterable[Phi]) -> None:
     for phi in phis:
         if phi._parent is None:
             continue
-        values = {id(value): value for value in phi.operands[0::2] if value is not phi}
+        values = {value: value for value in phi.operands[0::2] if value is not phi}
         if len(values) != 1:
             continue
         (value,) = values.values()
@@ -145,7 +145,7 @@ def _split_predecessors(
                 incoming += [operands[index], operands[index + 1]]
             else:
                 kept += [operands[index], operands[index + 1]]
-        values = {id(value): value for value in incoming[0::2]}
+        values = {value: value for value in incoming[0::2]}
         if len(values) == 1:
             (value,) = values.values()
         else:

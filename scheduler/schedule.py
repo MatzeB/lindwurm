@@ -147,7 +147,7 @@ def _is_unspillable_result(result_type: object, registers: frozenset[Register]) 
 def _use_positions(
     block: Block,
     operation: Operation,
-    positions: dict[int, int],
+    positions: dict[Operation, int],
     registers: frozenset[Register],
     *,
     unspillable: bool | None,
@@ -160,7 +160,7 @@ def _use_positions(
             continue
         for use in op_result.uses:
             if _use_operation(use).block is block:
-                result.append(positions[id(_use_operation(use))])
+                result.append(positions[_use_operation(use)])
     return result
 
 
@@ -179,7 +179,7 @@ def _move_after(
     operations: list[Operation],
     index: int,
     after_index: int,
-    positions: dict[int, int],
+    positions: dict[Operation, int],
     registers: frozenset[Register],
 ) -> bool:
     """Move an operation rightward when no dependency or terminator blocks it."""
@@ -202,7 +202,7 @@ def _move_earlier(
     operations: list[Operation],
     index: int,
     before_index: int,
-    positions: dict[int, int],
+    positions: dict[Operation, int],
 ) -> bool:
     """Move an operation leftward when all of its inputs remain available."""
     operation = operations[index]
@@ -214,7 +214,7 @@ def _move_earlier(
             continue
         definition = value.owner
         if definition.block is operation.block:
-            definition_index = positions[id(definition)]
+            definition_index = positions[definition]
             if definition_index >= before_index:
                 return False
     operations.pop(index)
@@ -242,7 +242,7 @@ def _fix_unspillable_register_ranges(
         seen_orders.add(order)
 
         moved = False
-        positions = {id(operation): index for index, operation in enumerate(operations)}
+        positions = {operation: index for index, operation in enumerate(operations)}
         for index, operation in enumerate(operations):
             fixed_registers = _defined_unspillable_registers(operation, registers)
             if not fixed_registers:
@@ -318,7 +318,7 @@ def _check_unspillable_register_ranges(
     block: Block, registers: frozenset[Register]
 ) -> None:
     operations = block.operations
-    positions = {id(operation): index for index, operation in enumerate(operations)}
+    positions = {operation: index for index, operation in enumerate(operations)}
     for index, operation in enumerate(operations):
         fixed_registers = _defined_unspillable_registers(operation, registers)
         if not fixed_registers:
@@ -448,7 +448,7 @@ def _restore_flags(
     prepare: PrepareRematerialization | None,
     recompute: RecomputeUnspillable | None,
     dominates: Dominates,
-    cleanup: dict[int, Value],
+    cleanup: dict[Operation, Value],
 ) -> None:
     result = uses[0].value
     assert isinstance(result.owner, Operation)
@@ -476,8 +476,8 @@ def _restore_flags(
             for operand in operation.operands
         ):
             return False
-        positions = {id(op): index for index, op in enumerate(block.operations)}
-        index, after_index = positions[id(operation)], positions[id(after)]
+        positions = {op: index for index, op in enumerate(block.operations)}
+        index, after_index = positions[operation], positions[after]
         if index >= after_index:
             return False
         return _move_after(
@@ -512,8 +512,8 @@ def _restore_flags(
                 ):
                     for use in uses:
                         use.set(replacement)
-                    cleanup[id(original)] = result
-                    cleanup[id(cheaper)] = replacement
+                    cleanup[original] = result
+                    cleanup[cheaper] = replacement
                     return
                 # A result-based TEST may be unavailable where repeating the
                 # original operands would work. Discard the proposal and try
@@ -543,8 +543,8 @@ def _restore_flags(
         fail("producer operands do not dominate the restoration point")
     clone = _clone_before(result.owner, block.operations[index])
     clone_result = clone.results[result.number]
-    cleanup[id(result.owner)] = result
-    cleanup[id(clone)] = clone_result
+    cleanup[result.owner] = result
+    cleanup[clone] = clone_result
     for use in uses:
         use.set(clone_result)
 
@@ -555,7 +555,7 @@ def _repair_unspillable_registers(
     prepare: PrepareRematerialization | None,
     recompute: RecomputeUnspillable | None,
     dominates: Dominates,
-    cleanup: dict[int, Value],
+    cleanup: dict[Operation, Value],
 ) -> None:
     """Repair a suffix once, restoring flags at each conflicting boundary.
 
@@ -626,7 +626,7 @@ def _repair_unspillable_registers(
 
 
 def _cleanup_rematerializations(
-    cleanup: dict[int, Value], registers: frozenset[Register]
+    cleanup: dict[Operation, Value], registers: frozenset[Register]
 ) -> None:
     changed = True
     while changed:
@@ -637,7 +637,7 @@ def _cleanup_rematerializations(
             if not any(
                 output.uses for output in operation.results
             ) and _is_clonable_definition(result, registers):
-                del cleanup[id(operation)]
+                del cleanup[operation]
                 invalidate_operation(operation)
                 changed = True
 
@@ -980,7 +980,7 @@ def schedule_block(
     _schedule_dependencies(block, unspillable_registers)
     if unspillable_registers:
         _fix_unspillable_register_ranges(block, unspillable_registers)
-        cleanup: dict[int, Value] = {}
+        cleanup: dict[Operation, Value] = {}
         _repair_unspillable_registers(
             block,
             unspillable_registers,
@@ -1021,7 +1021,7 @@ def schedule_function(
         _check_unspillable_register_ranges(block, single_registers)
     if unspillable_registers and function.blocks:
         dominates = _dominance_query(function)
-        cleanup: dict[int, Value] = {}
+        cleanup: dict[Operation, Value] = {}
         for block in function.blocks:
             _repair_unspillable_registers(
                 block,

@@ -328,7 +328,7 @@ def x86_layout_frame(
         # A dynamic alloca's memory starts at the stack pointer, where the
         # outgoing arguments would go (x86/isel/_isel_dynamic_stack.py).
         raise ValueError("Stack arguments in a function with dynamic allocas")
-    offsets: dict[int, int] = {}
+    offsets: dict[StackObject, int] = {}
     colors = (
         color_stack_objects(function, stack_objects, excluded=pushed)
         if stack_coloring
@@ -362,17 +362,17 @@ def x86_layout_frame(
         if stack_object.outgoing_offset is not None:
             if stack_object.outgoing_offset < 0:
                 raise ValueError("Invalid outgoing stack object")
-            offsets[id(stack_object)] = stack_object.outgoing_offset
+            offsets[stack_object] = stack_object.outgoing_offset
             continue
         if stack_object in pushed:
             continue
         color = colors.get(stack_object)
         if color is not None and color in color_offsets:
-            offsets[id(stack_object)] = color_offsets[color]
+            offsets[stack_object] = color_offsets[color]
             continue
         alignment = color.alignment if color is not None else stack_object.alignment
         size = _align_up(size, alignment)
-        offsets[id(stack_object)] = size
+        offsets[stack_object] = size
         if color is not None:
             color_offsets[color] = size
         size += color.size_bytes if color is not None else stack_object.size_bytes
@@ -396,12 +396,12 @@ def x86_layout_frame(
 
     for index, push in enumerate(pushes):
         push.slot.pushed = push.register
-        offsets[id(push.slot)] = frame_size - PUSH_SIZE * (index + 1)
+        offsets[push.slot] = frame_size - PUSH_SIZE * (index + 1)
     for stack_object in stack_objects:
         stack_object.offset = (
             frame_size + stack_object.incoming_offset
             if stack_object.incoming_offset is not None
-            else offsets[id(stack_object)]
+            else offsets[stack_object]
         )
     for properties in address_properties:
         address = properties.address

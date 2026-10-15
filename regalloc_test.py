@@ -46,27 +46,27 @@ STUB_OP = OperationName("stub")
 class Trace:
     """Names for the values in play and the instructions emitted so far."""
 
-    names: dict[int, str] = field(default_factory=dict)
+    names: dict[Value, str] = field(default_factory=dict)
     emitted: list[str] = field(default_factory=list)
-    slots: dict[int, str] = field(default_factory=dict)
+    slots: dict[StackObject, str] = field(default_factory=dict)
     created: int = 0
 
     def new_slot(self, stack_object: StackObject, name: str | None = None) -> None:
         self.created += 1
-        self.slots[id(stack_object)] = name or f"slot{self.created}"
+        self.slots[stack_object] = name or f"slot{self.created}"
 
     def value(self, name: str, register: Register | None = None) -> Value:
         constraint = RegisterClassResult(CLS)
         if register is not None:
             constraint._register = register
         value = Block().add_argument(constraint)
-        self.names[id(value)] = name
+        self.names[value] = name
         return value
 
     def rematerializable_value(self, name: str) -> Value:
         operation = Operation(STUB_OP)
         value = operation.add_result(RegisterClassResult(CLS))
-        self.names[id(value)] = name
+        self.names[value] = name
         return value
 
     def new_value(self, prefix: str) -> Value:
@@ -74,10 +74,10 @@ class Trace:
         return self.value(f"{prefix}{self.created}")
 
     def name(self, value: Value) -> str:
-        return "%" + self.names.get(id(value), "?")
+        return "%" + self.names.get(value, "?")
 
     def slot(self, stack_object: StackObject) -> str:
-        return self.slots.get(id(stack_object), "?")
+        return self.slots.get(stack_object, "?")
 
     def register(self, value: Value) -> str:
         value_type = value.type
@@ -155,7 +155,7 @@ def _context(trace: Trace, *, can_swap: bool = True) -> RegAllocContext:
 def _in_memory(ctx: RegAllocContext, trace: Trace, value: Value) -> Value:
     """Give `value` a slot, as if it had been spilled earlier."""
     stack_object = StackObject(size_bytes=8, alignment=8)
-    trace.new_slot(stack_object, f"slot.{trace.names[id(value)]}")
+    trace.new_slot(stack_object, f"slot.{trace.names[value]}")
     ctx.spill_infos[value] = stack_object
     return value
 

@@ -281,14 +281,14 @@ _BINARYTREES = (Path(__file__).parents[1] / "x86/emit/binarytrees.ll").read_text
 
 def _pushed_slots(function: MIFunction) -> list[StackObject]:
     """The pushed slots, the first push's first."""
-    slots: dict[int, StackObject] = {}
+    slots: dict[StackObject, StackObject] = {}
     for _, _, properties in stack_addresses(function):
         address = properties.address
         assert address is not None
         slot = address.symbol_or_stackaddress
         assert isinstance(slot, StackObject)
         if slot.pushed is not None:
-            slots[id(slot)] = slot
+            slots[slot] = slot
     return sorted(slots.values(), key=lambda slot: -(slot.offset or 0))
 
 

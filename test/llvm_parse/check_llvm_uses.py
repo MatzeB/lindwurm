@@ -21,13 +21,13 @@ from llvm_parse.parser import parse
 def check_uses(roots: Iterable[Value]) -> None:
     """Reconstruct incoming uses from operands, including repeated operands."""
     pending = list(roots)
-    values: dict[int, Value] = {}
-    expected: dict[int, Counter[tuple[int, int]]] = defaultdict(Counter)
+    values: dict[Value, Value] = {}
+    expected: dict[Value, Counter[tuple[User, int]]] = defaultdict(Counter)
     while pending:
         value = pending.pop()
-        if id(value) in values:
+        if value in values:
             continue
-        values[id(value)] = value
+        values[value] = value
         if isinstance(value, Function):
             pending.extend(value.arguments)
             pending.extend(value.basic_blocks)
@@ -35,11 +35,11 @@ def check_uses(roots: Iterable[Value]) -> None:
             pending.extend(value.instructions)
         if isinstance(value, User):
             for index, operand in enumerate(value.operands):
-                expected[id(operand)][id(value), index] += 1
+                expected[operand][value, index] += 1
                 pending.append(operand)
 
     for key, value in values.items():
-        actual = Counter((id(use.user), use.index) for use in value.uses)
+        actual = Counter((use.user, use.index) for use in value.uses)
         assert actual == expected[key], (
             f"Incorrect uses for {type(value).__name__} {value.name}"
         )

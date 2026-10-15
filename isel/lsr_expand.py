@@ -277,7 +277,11 @@ class Expander:
         self.dominators = dominators
         self.fresh_name = fresh_name
         self.inserted: set[Instruction] = set()
-        self._expanded: dict[tuple[Node, int, frozenset[BasicBlock]], Value] = {}
+        # Retain insertion anchors even after cleanup erases them. An integer
+        # address could otherwise match an unrelated instruction allocated later.
+        self._expanded: dict[
+            tuple[Node, Instruction, frozenset[BasicBlock]], Value
+        ] = {}
         # Where the increments of new phis of a loop go.
         self.increment_positions: dict[BasicBlock, Instruction] = {}
         # Loops whose recurrences post-increment uses read incremented.
@@ -451,7 +455,7 @@ class Expander:
     def expand(self, node: Node, before: Instruction) -> Value:
         before = self._insertion_point(node, before)
         # A post-increment expansion of a recurrence is another value.
-        key = (node, id(before), frozenset(self.post_increment))
+        key = (node, before, frozenset(self.post_increment))
         known = self._expanded.get(key)
         if known is not None:
             return known

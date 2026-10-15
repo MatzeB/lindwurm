@@ -153,9 +153,8 @@ class MIFunction(Region):
     # allocated in its place.
     value_names: dict[Value | Block, str] = field(init=False, default_factory=dict)
     numbered_values: set[Value] = field(init=False, default_factory=set)
-    stack_object_names: dict[int, str] = field(init=False, default_factory=dict)
-    # The slots that have been named, in naming order. `stack_object_names` is
-    # keyed by `id()` and cannot hand the objects themselves back.
+    stack_object_names: dict[StackObject, str] = field(init=False, default_factory=dict)
+    # The slots that have been named, in naming order.
     stack_objects: list[StackObject] = field(init=False, default_factory=list)
     properties: set[Property] = field(init=False, default_factory=set)
     _frame_setup: Operation | None = field(init=False, default=None, repr=False)
@@ -298,11 +297,10 @@ def get_stack_object_name(
     if function is None:
         return "$disconnected$"
     stack_object_names = function.stack_object_names
-    stack_object_id = id(stack_object)
-    name = stack_object_names.get(stack_object_id)
+    name = stack_object_names.get(stack_object)
     if name is None:
         name = _unique_name(function.names, stack_object.name or "stack")
-        stack_object_names[stack_object_id] = name
+        stack_object_names[stack_object] = name
         function.stack_objects.append(stack_object)
     return name
 
@@ -312,7 +310,7 @@ def register_stack_object(
 ) -> None:
     """Give a slot a name that was decided elsewhere, e.g. read from a file."""
     function.stack_objects.append(stack_object)
-    function.stack_object_names[id(stack_object)] = name
+    function.stack_object_names[stack_object] = name
     function.names.add(name)
 
 

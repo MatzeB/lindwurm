@@ -197,7 +197,7 @@ def _fold_state_joins(function: MIFunction) -> None:
         for operation in list(block.operations):
             if operation.name is not STATE_JOIN:
                 continue
-            inputs = {id(o.value): o.value for o in operation.operands}
+            inputs = {o.value: o.value for o in operation.operands}
             if len(inputs) == 1:
                 (state,) = inputs.values()
                 replace_uses_with(operation.results[0], state)

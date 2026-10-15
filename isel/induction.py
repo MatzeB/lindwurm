@@ -102,7 +102,7 @@ def _candidates(
             continue
         operands = phi.operands
         backedge_values = {
-            id(operands[index]): operands[index]
+            operands[index]: operands[index]
             for index in range(0, len(operands), 2)
             if operands[index + 1] in blocks
         }
@@ -289,7 +289,7 @@ def _count_down_candidate(phi: Phi, blocks: set[BasicBlock]) -> _CountDown | Non
         return None
     operands = phi.operands
     backedge_values = {
-        id(operands[index]): operands[index]
+        operands[index]: operands[index]
         for index in range(0, len(operands), 2)
         if operands[index + 1] in blocks
     }

@@ -100,12 +100,12 @@ def _verify(function: MIFunction) -> None:
     assert not ctx.errors, "\n".join(ctx.errors)
     # Also check same-block SSA ordering on branches predating that verifier.
     for block in function.blocks:
-        positions = {id(operation): i for i, operation in enumerate(block.operations)}
+        positions = {operation: i for i, operation in enumerate(block.operations)}
         for i, operation in enumerate(block.operations):
             for operand in operation.operands:
                 value = operand.value
                 if isinstance(value.owner, Operation) and value.owner.block is block:
-                    assert positions[id(value.owner)] < i
+                    assert positions[value.owner] < i
 
 
 def _schedule(function: MIFunction) -> None:
