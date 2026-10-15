@@ -282,6 +282,7 @@ class Expander:
         self._expanded: dict[
             tuple[Node, Instruction, frozenset[BasicBlock]], Value
         ] = {}
+        self._natural_loops: dict[BasicBlock, bool] = {}
         # Where the increments of new phis of a loop go.
         self.increment_positions: dict[BasicBlock, Instruction] = {}
         # Loops whose recurrences post-increment uses read incremented.
@@ -300,12 +301,28 @@ class Expander:
         (latch,) = [p for p in dict.fromkeys(header.predecessors()) if p in blocks]
         return latch
 
+    def _natural(self, header: BasicBlock) -> bool:
+        """Whether the loop of `header` is a natural loop: its header
+        dominates every block of it. The loop analysis also calls a cycle
+        entered elsewhere a loop (an irreducible region, as in SPASS's main);
+        what goes in front of its header does not dominate it."""
+        natural = self._natural_loops.get(header)
+        if natural is None:
+            natural = all(
+                self.dominators.dominates(header, block)
+                for block in self.manager.loops[header].blocks
+                if self.dominators.is_reachable(block)
+            )
+            self._natural_loops[header] = natural
+        return natural
+
     def _loops_of(self, block: BasicBlock) -> list[BasicBlock]:
-        """The headers of the loops containing `block`, innermost first."""
+        """The headers of the natural loops containing `block`, innermost
+        first; code moves out of no other."""
         headers = [
             header
             for header, loop in self.manager.loops.items()
-            if block in loop.blocks
+            if block in loop.blocks and self._natural(header)
         ]
         headers.sort(key=lambda header: len(self.manager.loops[header].blocks))
         return headers

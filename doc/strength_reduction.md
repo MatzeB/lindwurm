@@ -281,6 +281,12 @@ relies on CodeGenPrepare to sink address computations back to their users;
 our selector folds an address only if it is computed in its user's block, so
 expansions go right before the user.
 
+Only natural loops count for hoisting, those whose header dominates all
+their blocks, which are the only loops LLVM knows. Our loop analysis also
+calls an irreducible cycle a loop; what goes in front of its header does not
+reach every block of it, and SPASS's main hoisted a loop's invariant base
+into such a "preheader", where it did not dominate the loop.
+
 `_Instance.implement()` follows `ImplementSolution()` and the cleanup of
 `ReduceLoopStrength()`: `Expand`/`Rewrite`/`RewriteForPHI` (which splits a
 critical edge where needed), `GenerateIVChain`, deletion of dead
