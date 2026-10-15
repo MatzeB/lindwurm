@@ -42,7 +42,7 @@ Spectral-norm now passes vector selection but still requires dynamic stack
 allocation. N-body and salsa20 are in the default benchmark set. N-body also
 requires the numeric aggregate global emission described in `x86_emit.md`.
 
-## Scalar fallback in generic MIR
+## Lane by lane in generic MIR
 
 `x86/isel/vector_legalize.py:X86VectorLegalization` supplies the policy for
 `isel/vector_legalize.py`. The separate MIR pass runs after LLVM-to-MIR transfer
@@ -50,17 +50,20 @@ and before generic rewrites, scalar legalization and ABI materialization.
 It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 `x86/isel/vector.py`.
 
-The scalar fallback covers short byte vectors, masks that only expanded
-masked memory reads lane by lane and those of unsupported operations,
-vector GEPs, variable shift counts and per-lane counts beyond those above,
-integer division/remainder of qword lanes, by a variable divisor or by
-different constants per lane, and conversions with integer lanes other
-than i32. Min/max and multiply reductions and all-active masked gathers also
-request it; integer add/and/or/xor reductions stay packed. Wider vectors of
-packed operations split into 128-bit pieces (below). The decision is made for
-each connected vector graph on its own, so one unsupported operation takes
-only its own graph to the scalar fallback (`_components()` in
-`isel/vector_legalize.py`, doc/isel.md).
+The policy unrolls short byte vectors, masks that only expanded masked
+memory reads lane by lane and those of unsupported operations, vector GEPs,
+variable shift counts and per-lane counts beyond those above, integer
+division/remainder of qword lanes, by a variable divisor or by different
+constants per lane, and conversions with integer lanes other than i32.
+Min/max and multiply reductions and all-active masked gathers unroll too;
+integer add/and/or/xor reductions stay packed. Wider vectors of packed
+operations split into 128-bit pieces (below). Each such operation goes lane
+by lane on its own, its neighbors with it where that is cheaper than
+converting between lanes and vectors (doc/vector_legalization.md,
+"Unrolling"); `lane_costs()` prices the conversions: an insert is one
+instruction where `_cheap_insert()` says so and a mask, a shift and an or
+otherwise, an extract one `pextrw`, one `pextrb/d/q` with SSE4.1, else a
+shuffle and a move.
 
 Element-wise intrinsics (`lane_intrinsic()` in `isel/vector_legalize.py`,
 LangRef's "element-wise" ones such as `fmuladd`, `sqrt`, the integer
@@ -70,8 +73,8 @@ element type, `llvm.fmuladd.v4f64` four calls of `llvm.fmuladd.f64`, and a
 scalar operand such as `abs`'s poison flag goes to every lane. Scalar
 lowering after the pass then handles them as it would the source's own
 scalar calls: `fmuladd` as `vfmadd` or `mulsd`/`addsd`, min/max as `cmp`
-and `cmov`. The policy requests the fallback for any element-wise call
-vector selection cannot select packed, which is all but `sqrt`, `fabs`
+and `cmov`. The policy unrolls any element-wise call vector selection cannot select
+packed, which is all but `sqrt`, `fabs`
 and `fmuladd` of float and double lanes; 256-bit vectors scalarize anyway.
 The rewrites that run later read such calls through their MIR attributes
 rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a lane's `llvm.fmuladd` is `vfmadd213sd`/`ss`, and
@@ -81,8 +84,6 @@ they are `mulsd`/`addsd` or `mulpd`/`addpd` (test/x86/vector/vector_fmuladd_feat
 needs a single rounding, has no lowering yet: selection rejects it rather
 than expanding it like `llvm.fmuladd`.
 
-One unsupported pattern still scalarizes its whole graph, potentially losing
-useful packed operations there.
 The generic pass owns lane expansion, cyclic block arguments, byte offsets and
 state wiring; see [isel.md](isel.md#vector-legalization). It preserves current
 MIR operands and leaves the LLVM graph unchanged. Scalar legalization consumes
@@ -461,10 +462,10 @@ result type:
 Masks that are only extracted lane by lane, as masked loads and stores
 expanded into branches read theirs, stay `<N x i1>`: a scalar compare per
 lane is cheaper than a packed one and a shift and move per lane. That is
-decided for each connected vector graph: a mask that stays `<N x i1>` takes
-its graph to the scalar fallback, so where another mask of the graph becomes
-integer lanes, such a compare does too (otherwise the `movmsk` of the other
-would have to go lane by lane), and where one stays, all do. With SSE4.1
+decided for each connected vector graph: masks stay `<N x i1>` where the
+graph has an operation without a mask that unrolls, and their compares and
+selects unroll then too, so where another mask of the graph becomes
+integer lanes, such a compare does too, and where one stays, all do. With SSE4.1
 selection makes a blend one `pblendvb`, whose mask goes in XMM0, and with
 AVX one `vpblendvb`, where it sees that the mask's lanes are all ones or all
 zeros (`_is_mask()`: compares, their logic and integer casts, constants of

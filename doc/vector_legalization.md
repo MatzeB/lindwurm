@@ -2,17 +2,18 @@
 
 How fixed vectors of LLVM IR become vectors a target can hold, and the
 redesign of `isel/vector_legalize.py` after LLVM's type legalization. The
-first part describes today's pass and why it has to change, the second the
-design, the third the migration in steps. What x86 decides is in
-doc/x86_vectors.md, "Type and operation actions".
+first part describes the pass the redesign started from and why it had to
+change, the second the design, the third the migration in steps and how
+far it got. What x86 decides is in doc/x86_vectors.md, "Type and operation
+actions".
 
-## Today: one decision per connected graph
+## Where it started: one decision per connected graph
 
 `legalize_vectors()` runs on unscheduled generic MIR after masked memory
 expansion and before scalar legalization (doc/isel.md, "Vector
-legalization"). It groups operations into connected vector graphs
+legalization"). It grouped operations into connected vector graphs
 (`_components()`: operations joined by the vector values they define or
-read, block arguments by what their edges pass) and decides each graph as a
+read, block arguments by what their edges pass) and decided each graph as a
 whole:
 
 - **pieces**: values wider than the target's registers split into the
@@ -30,8 +31,8 @@ compare that makes them, but leaves masks of graphs the fallback takes as
 `<N x i1>` (`_scalar_graph_values()`), and x86's `for_component()` gives a
 graph YMM pieces only where every one of its operations has a 256-bit form.
 
-That one rejected operation decides for everything connected to it is the
-root of most of what is left:
+That one rejected operation decided for everything connected to it was the
+root of most of what was left:
 
 - A legal value is scalarized because something three operations away is
   not. make_dparser's mask packing emits `llvm.x86.sse.movmsk.ps`; all-active
@@ -194,6 +195,51 @@ a constant lane loads the lanes one by one, as a split load does today
 (`_extract()`) and LLVM's `scalarizeExtractedVectorLoad()` does, so the
 lanes of a loaded vector need no extracts either.
 
+### Unrolling
+
+Which operations go lane by lane is decided per connected graph
+(`_decide()`), but no longer for the graph as a whole. An operation must
+unroll where the policy says so (`operation_action()`), where one of its
+values has a type that is scalarized, or where it touches a split value and
+has no form for pieces (`_must_unroll()`). An operation without a form for
+lanes, a target intrinsic or a volatile access, must stay whole, and so must
+the vector arguments and results of the function. Everything else is free
+to go either way, and goes the cheaper way: as LLVM's DAG combiner turns an
+operation whose operands are built from lanes and whose result is taken
+apart again into scalar operations, an `add` between a division that
+unrolls and the store of its result goes lane by lane too, while a long
+packed chain around one sine stays packed and pays for taking the sine's
+operand apart and putting its result together.
+
+That choice is a partition of the graph's operations and block arguments
+into two sides of least cost, which a minimum cut finds exactly
+(graph/min_cut.py):
+
+- An operation costs one per piece when it stays whole and one per lane
+  when it unrolls. Shuffles and inserts cost nothing as lanes, they only
+  pass lanes on; a load as lanes costs the lanes its readers take, so a
+  load whose lanes are only extracted loads just those.
+- Where a value and its reader take different forms, the reader pays for
+  the conversion per lane: an insert per lane to put lanes together for a
+  reader of vectors, an extract per lane to take a vector apart for one of
+  lanes. The policy prices both (`lane_costs()`; x86 has an insert of a
+  dword lane cost a mask, a shift and an or on SSE2, one `pinsrd` with
+  SSE4.1). A constant-index extract takes the form of what it reads and
+  adds an extract where that stays whole.
+- `<N x i1>` masks that are left after the mask pass have no conversion:
+  their maker and their readers take one form.
+
+Ties go to vectors, so a graph with nothing that must unroll keeps its
+vectors and pieces as before, and one where everything is cheaper as lanes
+comes out as the scalar fallback made it, without inserts or extracts in
+between. A value is made in the form of the operation that defines it
+(`_lanes()`); a reader of the other form converts it, `_get_piece()` with
+`_reassemble()` putting lanes together in front of the definition, where
+every reader can share them, `_get_lane()` with `_extract()` taking a lane
+out in front of the reader. Readers that are not rewritten at all, an
+operation on legal types next to an unrolled one, get the vector put
+together (`_reassemble_for_others()`).
+
 ### Expansions before legalization
 
 As in LLVM, intrinsics the target has no instruction for become other
@@ -237,19 +283,17 @@ existing captures and is checked there. Steps 1 and 2 wait for claude_2's
 vector commits (`5a9df16`, `c94a64a`, `e260b10`, `09c2091` and the
 `expand_vector_intrinsics()` work) to reach main.
 
-1. **Type action interface.** `type_action()` beside `pieces()`, x86's
-   from the existing rules (`_legal_bits()`, `pieces()`); `scalarize()`
-   becomes `operation_action()` returning legal or unroll. No change in
-   output.
-2. **Unroll instead of the graph fallback.** In piece mode an operation
-   the policy rejects is unrolled with the lane cache above, and the graph
-   keeps its other operations. A graph goes to the old fallback only where
-   unrolling has no rule either. The masks pass's `exclude` follows: a mask
-   stays `<N x i1>` only where all its makers and readers unroll. Fixes
-   make_dparser's `movmsk`. Graphs whose every operation unrolls should
-   come out as before; captures that change are checked one by one, a
-   packed operation kept next to an unrolled one being the intended
-   change.
+1. **Type action interface** (done). `type_action()` beside `pieces()`,
+   x86's from the existing rules (`_legal_bits()`, `pieces()`);
+   `scalarize()` became `operation_action()` returning legal or unroll. No
+   change in output.
+2. **Unroll instead of the graph fallback** (done). Operations unroll on
+   their own, their neighbors with them where that is cheaper ("Unrolling"
+   above); the graph keeps its other operations. Fixes make_dparser's
+   `movmsk` (test/x86/vector/vector_unroll.ll). No existing capture
+   changed. The masks pass still keeps the masks of a graph with an
+   operation that has to unroll as `<N x i1>`, their compares and selects
+   then unrolling as well; step 8 takes that apart.
 3. **Target intrinsics.** Legal or error, removed from the fallback.
 4. **Variable lane indices.** `extractelement` and `insertelement` through
    a stack slot. TSVC Searching-dbl and -flt.

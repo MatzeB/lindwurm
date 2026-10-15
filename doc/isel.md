@@ -250,14 +250,15 @@ load and folds it, as it already does for a bare `sext i8` (see
 
 ## Vector legalization
 
-This section describes the pass as it is: one decision per connected
-vector graph. doc/vector_legalization.md has its redesign after LLVM's type
-legalization, per value type and per operation, and the steps there.
+doc/vector_legalization.md has the redesign of this pass after LLVM's type
+legalization, per value type and per operation, and how far its steps got;
+this section describes the pass as it is.
 
 `isel/vector_legalize.py:legalize_vectors()` operates on unscheduled generic
 MIR before scalar type legalization and ABI materialization. A target's
-`VectorLegalizationPolicy` chooses which operations require scalar fallback
-and the legal packed pieces for wide memory. The x86 entry point is
+`VectorLegalizationPolicy` says what each vector type becomes
+(`type_action()`: legal, split into its `pieces()`, or lanes) and which
+operations go lane by lane (`operation_action()`). The x86 entry point is
 `x86/isel/vector_legalize.py:legalize_x86_vectors()`; it also checks features before
 rewrites can remove vector operations. Both codegen drivers run this phase,
 and `--stop-after=legalize_x86_vectors` exposes its result.
@@ -276,9 +277,11 @@ by the values their edges pass; constants join nothing, each user makes its
 own pieces of them. The policy may pick another policy for a graph first
 (`for_component()`): x86 gives a graph wider pieces where all of its
 operations have forms for registers of that width (doc/x86_vectors.md, "YMM
-registers"). A graph with an operation the policy rejects takes the
-scalar fallback, the others keep their packed operations, and those of
-values wider than a legal vector split into the policy's pieces. A split
+registers"). Operations the policy rejects go lane by lane, and so do
+their neighbors where that is cheaper than converting between lanes and
+vectors (`_decide()`, doc/vector_legalization.md, "Unrolling"); the others
+keep their packed operations, and those of values wider than a legal
+vector split into the policy's pieces. A split
 lane-wise operation works on chunks of lanes that lie within one piece of
 every vector operand (`chunk_lanes()`: the smallest first piece among them,
 pieces holding a power of two lanes): a shuffle takes a chunk out of a
@@ -291,7 +294,7 @@ keep the bytes of each piece rewrite piece by piece; a reduction combines
 the pieces lane by lane with its operation and reduces what is left. A split
 load whose lanes are only extracted loads each lane on its own, as the
 scalar fallback would. Operations splitting cannot rewrite (a vector GEP, an
-unknown call) take the scalar fallback for their graph (`_pieces_suffice()`).
+unknown call) go lane by lane (`_must_unroll()`).
 Constants are split lazily. The `Context` dataclass carries
 the policy, layout, piece cache and produced states; module-level functions
 perform the rewrites directly on MIR operations and values. LLVM SSA is never

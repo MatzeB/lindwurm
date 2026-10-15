@@ -1,14 +1,17 @@
 """Legalize fixed vectors in unscheduled generic MIR using a target policy.
 
-Run before scalar type/operation legalization and ABI materialization. Each
-connected vector graph is decided on its own: legal packed operations stay
-intact; a graph with an operation the policy rejects becomes scalar lanes,
-while values wider than the target's vectors split into target-sized pieces,
-lane-wise operations on them working on chunks of lanes that fit one piece of
-every operand (doc/isel.md, "Vector legalization"). Block arguments and
-edges carry the pieces through loops. Loads keep their incoming state and join
-piece outputs; stores and potentially trapping lane operations remain serial.
-The LLVM graph is retained only as provenance and is never modified.
+Run before scalar type/operation legalization and ABI materialization. The
+policy says what each vector type becomes (`type_action()`) and which
+operations go lane by lane (`operation_action()`). Legal packed operations
+stay intact; values wider than the target's vectors split into its pieces,
+lane-wise operations on them working on chunks of lanes that fit one piece
+of every operand; operations the policy rejects go lane by lane, and their
+neighbors with them where that is cheaper than converting between lanes and
+vectors (`_decide()`; doc/vector_legalization.md, doc/isel.md, "Vector
+legalization"). Block arguments and edges carry the pieces or lanes through
+loops. Loads keep their incoming state and join piece outputs; stores and
+potentially trapping lane operations remain serial. The LLVM graph is
+retained only as provenance and is never modified.
 """
 
 from __future__ import annotations
@@ -18,7 +21,16 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from math import gcd
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
+from graph.min_cut import INFINITE, second_side
+from ir.ir import (
+    INVALID_BLOCK,
+    Block,
+    BlockEdgeOperand,
+    Operation,
+    OperationName,
+    OpOperand,
+    Value,
+)
 from ir.mutate import (
     invalidate_operation,
     remove_block_argument,
@@ -212,6 +224,11 @@ class VectorLegalizationPolicy:
         itself for a legal one."""
         raise NotImplementedError
 
+    def lane_costs(self, typ: VectorType) -> tuple[int, int]:
+        """What putting one lane of `typ` into a vector costs, and taking
+        one out, against one for an operation on a lane or a piece."""
+        return 2, 2
+
     def for_component(
         self, component: list[Operation], layout: DataLayout
     ) -> VectorLegalizationPolicy:
@@ -298,31 +315,61 @@ class Context:
     function: MIFunction = field(repr=False)
     policy: VectorLegalizationPolicy
     layout: DataLayout
-    scalar: bool
     parallel_loads: bool
-    cache: dict[tuple[Value, int], Value] = field(default_factory=dict, repr=False)
+    # Operations that go lane by lane, and block arguments that become
+    # their lanes (`_decide()`); everything else keeps its vectors or
+    # their pieces.
+    unrolled: set[Operation] = field(default_factory=set, repr=False)
+    lane_arguments: set[Value] = field(default_factory=set, repr=False)
+    # Parts of a value in its own form, by (value, number, lanes): lanes
+    # where `_lanes()` holds, pieces otherwise; constants take both.
+    cache: dict[tuple[Value, int, bool], Value] = field(
+        default_factory=dict, repr=False
+    )
+    # Lanes put together into a vector for a reader of pieces, by (value,
+    # first lane, lanes).
+    built: dict[tuple[Value, int, int], Value] = field(default_factory=dict, repr=False)
     states: dict[Operation, list[Value]] = field(default_factory=dict, repr=False)
 
 
 def _piece_types(ctx: Context, typ: VectorType) -> tuple[Type, ...]:
     if typ.scalable:
         raise ValueError("Cannot legalize scalable vectors")
-    if ctx.scalar:
-        return (typ.element_type,) * typ.num_elements
     return ctx.policy.pieces(typ, ctx.layout)
 
 
-def _split(ctx: Context, value: Value) -> bool:
+def _part_types(ctx: Context, typ: VectorType, lanes: bool) -> tuple[Type, ...]:
+    if lanes:
+        return (typ.element_type,) * typ.num_elements
+    return _piece_types(ctx, typ)
+
+
+def _lanes(ctx: Context, value: Value) -> bool:
+    """Whether `value` is made as its lanes: a result of an unrolled
+    operation or a block argument that becomes lanes."""
+    owner = value.owner
+    if isinstance(owner, Operation):
+        return owner in ctx.unrolled
+    return value in ctx.lane_arguments
+
+
+def _split_type(ctx: Context, value: Value) -> bool:
+    """Whether `value` has a vector type the policy splits into pieces."""
     if value.type is type_state:
         return False
     typ = g.value_type(value)
     if not isinstance(typ, VectorType):
         return False
-    if ctx.scalar:
-        return True
     if typ.scalable:
         raise ValueError("Cannot legalize scalable vectors")
     return ctx.policy.type_action(typ, ctx.layout) is TypeAction.SPLIT
+
+
+def _split(ctx: Context, value: Value) -> bool:
+    """Whether `value` is made in parts: lanes or pieces."""
+    if value.type is type_state or not isinstance(g.value_type(value), VectorType):
+        return False
+    return _lanes(ctx, value) or _split_type(ctx, value)
 
 
 def _mask_compare(operation: Operation) -> bool:
@@ -334,10 +381,20 @@ def _mask_compare(operation: Operation) -> bool:
 
 
 def _affected(ctx: Context, operation: Operation) -> bool:
-    if not ctx.scalar and _mask_compare(operation):
+    """Whether `operation` is rewritten: it goes lane by lane, touches a
+    vector that splits, or extracts a lane that is made on its own. One
+    that only reads a vector made as lanes reads it put together
+    (`_reassemble()`)."""
+    if operation in ctx.unrolled:
+        return True
+    if operation.name in _CONSTANTS or _mask_compare(operation):
         return False
-    return operation.name not in _CONSTANTS and any(
-        _split(ctx, v)
+    if operation.name is ops.I_ExtractElement and _lanes(
+        ctx, g.data_inputs(operation)[0]
+    ):
+        return True
+    return any(
+        _split_type(ctx, v)
         for v in (
             *[r for r in operation.results if r.type is not type_state],
             *_inputs(operation),
@@ -345,7 +402,9 @@ def _affected(ctx: Context, operation: Operation) -> bool:
     )
 
 
-def _validate(ctx: Context, operation: Operation) -> None:
+def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
+    """Why `operation` cannot be rewritten lane by lane (`lanes`) or on the
+    pieces of its vectors; None where it can."""
     name = operation.name
     if name in (ops.I_Load, ops.I_Store):
         if (
@@ -353,7 +412,7 @@ def _validate(ctx: Context, operation: Operation) -> None:
             or g.attr(operation, "ordering") is not None
             or g.attr(operation, "elementwise", False)
         ):
-            raise ValueError("Cannot split volatile or atomic vector memory")
+            return "Cannot split volatile or atomic vector memory"
         typ = (
             g.value_type(operation.results[0])
             if name is ops.I_Load
@@ -361,18 +420,19 @@ def _validate(ctx: Context, operation: Operation) -> None:
         )
         assert isinstance(typ, VectorType)
         if sum(
-            ctx.layout.store_size(t) for t in _piece_types(ctx, typ)
+            ctx.layout.store_size(t) for t in _part_types(ctx, typ, lanes)
         ) != ctx.layout.store_size(typ):
-            raise ValueError("Cannot scalarize packed vector memory")
+            return "Cannot scalarize packed vector memory"
     elif name in (ops.I_ExtractElement, ops.I_InsertElement):
-        _index(g.data_inputs(operation)[-1])
+        if g.int_constant(g.data_inputs(operation)[-1]) is None:
+            return "Vector indices must be constant"
     elif name is ops.I_ShuffleVector:
         assert g.vector_mask(operation.results[0]) is not None
-    elif (ctx.scalar and name in _LANEWISE | {ops.I_GetElementPtr}) or (
-        not ctx.scalar and _piece_rewritable(ctx, operation)
+    elif (lanes and name in _LANEWISE | {ops.I_GetElementPtr}) or (
+        not lanes and _piece_rewritable(ctx, operation)
     ):
         pass
-    elif ctx.scalar and name is ops.I_Call:
+    elif lanes and name is ops.I_Call:
         target = _call_name(operation)
         args = g.call_arguments(operation)
         if target.startswith("llvm.masked.gather."):
@@ -381,15 +441,15 @@ def _validate(ctx: Context, operation: Operation) -> None:
             if not isinstance(mask, ConstantVector) or not all(
                 isinstance(v, ConstantInt) and v.value == 1 for v in mask.operands
             ):
-                raise ValueError("Cannot scalarize a gather with inactive lanes")
+                return "Cannot scalarize a gather with inactive lanes"
             if g.int_constant(args[1]) is None:
-                raise ValueError("Gather alignment must be constant")
+                return "Gather alignment must be constant"
         elif target.startswith("llvm.vector.reduce."):
             if (
                 target.split(".")[3] not in (*_REDUCTIONS, *_MINMAX_REDUCTIONS)
                 or len(args) != 1
             ):
-                raise ValueError(f"Cannot scalarize vector reduction {target}")
+                return f"Cannot scalarize vector reduction {target}"
         elif lane_intrinsic(target) is not None:
             typ = g.value_type(operation.results[0])
             if (
@@ -401,11 +461,12 @@ def _validate(ctx: Context, operation: Operation) -> None:
                     for arg in args
                 )
             ):
-                raise ValueError(f"Invalid element-wise vector intrinsic {target}")
+                return f"Invalid element-wise vector intrinsic {target}"
         else:
-            raise ValueError(f"Cannot scalarize vector call {target}")
+            return f"Cannot scalarize vector call {target}"
     else:
-        raise ValueError(f"Cannot legalize vector operation {name.name}")
+        return f"Cannot legalize vector operation {name.name}"
+    return None
 
 
 def _constant(anchor: Operation, constant: Constant) -> Value:
@@ -477,34 +538,104 @@ def _load_state(ctx: Context, operation: Operation) -> Value | None:
     return _state_input(operation)
 
 
-def _piece(ctx: Context, value: Value, number: int) -> Value:
+def _get_piece(ctx: Context, value: Value, number: int) -> Value:
+    """Piece `number` of `value` for an operation on pieces: its own piece,
+    or, for a value made as lanes, its lanes put together."""
     typ = g.value_type(value)
-    if not isinstance(typ, VectorType) or not _split(ctx, value):
-        assert number == 0 or ctx.scalar
+    if not isinstance(typ, VectorType):
         return value
-    key = (value, number)
+    if not _lanes(ctx, value):
+        return _piece(ctx, value, number, False)
+    parts = _piece_types(ctx, typ)
+    if not 0 <= number < len(parts):
+        return _constant(_anchor(value), PoisonValue(typ.element_type))
+    start = sum(t.num_elements for t in parts[:number] if isinstance(t, VectorType))
+    part = parts[number]
+    count = part.num_elements if isinstance(part, VectorType) else 1
+    return _reassemble(ctx, value, start, count)
+
+
+def _get_lane(ctx: Context, anchor: Operation, value: Value, number: int) -> Value:
+    """Lane `number` of `value` for an operation that goes lane by lane, in
+    front of `anchor`: the lane itself where the value is made as lanes or
+    is a constant, else taken out of its piece."""
+    typ = g.value_type(value)
+    if not isinstance(typ, VectorType):
+        return value
+    owner = value.owner
+    if _lanes(ctx, value) or (
+        isinstance(owner, Operation) and owner.name in _CONSTANTS
+    ):
+        return _piece(ctx, value, number, True)
+    if not 0 <= number < typ.num_elements:
+        return _constant(anchor, PoisonValue(typ.element_type))
+    return _extract(ctx, anchor, value, number)
+
+
+def _anchor(value: Value) -> Operation:
+    """Where to put what is made from `value` for all of its readers: in
+    front of the operation that defines it, or of its block's first."""
+    owner = value.owner
+    if isinstance(owner, Operation):
+        return owner
+    assert isinstance(owner, Block)
+    return owner.operations[0]
+
+
+def _reassemble(ctx: Context, value: Value, start: int, count: int) -> Value:
+    """Lanes `start` to `start + count` of `value`, which is made as lanes,
+    put together into a vector with `insertelement`."""
+    key = (value, start, count)
+    if key in ctx.built:
+        return ctx.built[key]
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    anchor = _anchor(value)
+    part = VectorType(typ.element_type, count)
+    result = _constant(anchor, PoisonValue(part))
+    for number in range(count):
+        lane = _piece(ctx, value, start + number, True)
+        result = _emit(
+            ctx,
+            anchor,
+            ops.I_InsertElement,
+            part,
+            [result, lane, _integer(anchor, number)],
+        ).results[0]
+    ctx.built[key] = result
+    return result
+
+
+def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
+    """Part `number` of `value`: a lane where `lanes` holds, else a piece.
+    It is made from the operation that defines `value`, in front of it."""
+    typ = g.value_type(value)
+    if not isinstance(typ, VectorType) or (not lanes and not _split(ctx, value)):
+        assert number == 0
+        return value
+    key = (value, number, lanes)
     if key in ctx.cache:
         return ctx.cache[key]
     assert isinstance(value.owner, Operation), (
         "Block argument pieces must be precreated"
     )
     anchor = value.owner
-    if not 0 <= number < len(_piece_types(ctx, typ)):
-        assert ctx.scalar
+    parts = _part_types(ctx, typ, lanes)
+    if not 0 <= number < len(parts):
+        assert lanes
         return _constant(anchor, PoisonValue(typ.element_type))
-    parts = _piece_types(ctx, typ)
     part_type = parts[number]
     offset = sum(ctx.layout.store_size(t) for t in parts[:number])
     start = (
         number
-        if ctx.scalar
+        if lanes
         else sum(t.num_elements for t in parts[:number] if isinstance(t, VectorType))
     )
     source = g.payload(value)
     inputs = g.data_inputs(anchor)
     name = anchor.name
     if isinstance(source, ConstantVector):
-        if ctx.scalar:
+        if lanes:
             element = source.operands[number]
             assert isinstance(element, Constant)
             result = _constant(anchor, element)
@@ -543,16 +674,16 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
             state=_load_state(ctx, anchor),
             align=_alignment(ctx, anchor, offset),
         ).results[0]
-    elif ctx.scalar and name is ops.I_InsertElement:
+    elif lanes and name is ops.I_InsertElement:
         index = _index(inputs[2])
         result = (
             _constant(anchor, PoisonValue(part_type))
             if index >= typ.num_elements
             else inputs[1]
             if number == index
-            else _piece(ctx, inputs[0], number)
+            else _get_lane(ctx, anchor, inputs[0], number)
         )
-    elif ctx.scalar and name is ops.I_ShuffleVector:
+    elif lanes and name is ops.I_ShuffleVector:
         mask = g.vector_mask(anchor.results[0])
         assert mask is not None
         index = mask[number]
@@ -561,21 +692,27 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
         result = (
             _constant(anchor, PoisonValue(part_type))
             if index is None
-            else _piece(
+            else _get_lane(
                 ctx,
+                anchor,
                 inputs[index // source_type.num_elements],
                 index % source_type.num_elements,
             )
         )
-    elif ctx.scalar and name is ops.I_GetElementPtr:
-        result = _gep(ctx, anchor, [_piece(ctx, v, number) for v in inputs], part_type)
+    elif lanes and name is ops.I_GetElementPtr:
+        result = _gep(
+            ctx,
+            anchor,
+            [_get_lane(ctx, anchor, v, number) for v in inputs],
+            part_type,
+        )
     elif (
-        ctx.scalar
+        lanes
         and name is ops.I_Call
         and (lane_name := lane_intrinsic(_call_name(anchor)))
     ):
         result = _lane_call(ctx, anchor, lane_name, part_type, number)
-    elif ctx.scalar and name is ops.I_Call:
+    elif lanes and name is ops.I_Call:
         args = g.call_arguments(anchor)
         align = g.int_constant(args[1])
         assert align is not None
@@ -584,19 +721,19 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
             anchor,
             ops.I_Load,
             part_type,
-            [_piece(ctx, args[0], number)],
+            [_get_lane(ctx, anchor, args[0], number)],
             state=_load_state(ctx, anchor),
             align=align,
         ).results[0]
-    elif ctx.scalar and name is ops.I_BitCast and _regroups(inputs[0], typ):
+    elif lanes and name is ops.I_BitCast and _regroups(inputs[0], typ):
         result = _bitcast_lane(ctx, anchor, inputs[0], typ, number)
-    elif not ctx.scalar and name is ops.I_ShuffleVector:
+    elif not lanes and name is ops.I_ShuffleVector:
         assert isinstance(part_type, VectorType)
         result = _shuffle(ctx, anchor, range(start, start + part_type.num_elements))
-    elif not ctx.scalar and name is ops.I_InsertElement:
+    elif not lanes and name is ops.I_InsertElement:
         assert isinstance(part_type, VectorType)
         index = _index(inputs[2])
-        source_piece = _piece(ctx, inputs[0], number)
+        source_piece = _get_piece(ctx, inputs[0], number)
         result = (
             _emit(
                 ctx,
@@ -608,17 +745,17 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
             if start <= index < start + part_type.num_elements
             else source_piece
         )
-    elif not ctx.scalar and name is ops.I_BitCast and _regroups(inputs[0], typ):
+    elif not lanes and name is ops.I_BitCast and _regroups(inputs[0], typ):
         result = _emit(
-            ctx, anchor, name, part_type, [_piece(ctx, inputs[0], number)]
+            ctx, anchor, name, part_type, [_get_piece(ctx, inputs[0], number)]
         ).results[0]
-    elif not ctx.scalar and (
+    elif not lanes and (
         name in _LANEWISE
         or (name is ops.I_Call and lane_intrinsic(_call_name(anchor)) is not None)
     ):
         assert isinstance(part_type, VectorType)
         result = _chunked(ctx, anchor, start, part_type)
-    elif ctx.scalar and name in _LANEWISE:
+    elif lanes and name in _LANEWISE:
         if any(
             isinstance(t := g.value_type(v), VectorType)
             and t.num_elements != typ.num_elements
@@ -633,7 +770,7 @@ def _piece(ctx: Context, value: Value, number: int) -> Value:
             anchor,
             name,
             part_type,
-            [_piece(ctx, v, number) for v in inputs],
+            [_get_lane(ctx, anchor, v, number) for v in inputs],
             state=state,
         ).results[0]
     else:
@@ -676,7 +813,8 @@ def _subvector(
     ctx: Context, anchor: Operation, value: Value, start: int, lanes: int
 ) -> Value:
     """Lanes `start` to `start + lanes` of `value`, which lie in one of its
-    pieces: that piece, or a shuffle that moves them to the bottom."""
+    pieces: that piece, or a shuffle that moves them to the bottom; for a
+    value made as lanes, those lanes put together."""
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     part = VectorType(typ.element_type, lanes)
@@ -689,10 +827,12 @@ def _subvector(
         return _constant(anchor, ConstantAggregateZero(part))
     if isinstance(source, (UndefValue, PoisonValue)):
         return _constant(anchor, type(source)(part))
+    if _lanes(ctx, value):
+        return _reassemble(ctx, value, start, lanes)
     owner = value.owner
     if isinstance(owner, Operation) and _mask_compare(owner):
         # A compare's mask, made chunk by chunk where its extension reads it.
-        key = (value, -1 - start * 1024 - lanes)
+        key = (value, -1 - start * 1024 - lanes, False)
         if key not in ctx.cache:
             a, b = g.data_inputs(owner)
             ctx.cache[key] = _emit(
@@ -847,7 +987,7 @@ def _bitcast_lane(
         part = _as_integer(
             ctx,
             anchor,
-            _piece(ctx, source, first // source_bits),
+            _get_lane(ctx, anchor, source, first // source_bits),
             IntegerType(source_bits),
         )
         if first % source_bits:
@@ -869,7 +1009,7 @@ def _bitcast_lane(
             part = _as_integer(
                 ctx,
                 anchor,
-                _piece(ctx, source, first // source_bits + index),
+                _get_lane(ctx, anchor, source, first // source_bits + index),
                 IntegerType(source_bits),
             )
             part = _emit(ctx, anchor, ops.I_ZExt, lane_type, [part]).results[0]
@@ -897,7 +1037,7 @@ def _lane_call(
     `name` on that lane of each vector argument, other arguments as they
     are. The call keeps its attributes; a state it threads goes through the
     lanes in turn."""
-    arguments = [_piece(ctx, v, number) for v in g.call_arguments(anchor)]
+    arguments = [_get_lane(ctx, anchor, v, number) for v in g.call_arguments(anchor)]
     return _scalar_call(ctx, anchor, name, typ, arguments, lanewise=True)
 
 
@@ -1004,7 +1144,7 @@ def _lane(
     for index, part_type in enumerate(_piece_types(ctx, typ)):
         assert isinstance(part_type, VectorType)
         if number < part_type.num_elements:
-            return _piece(ctx, value, index), number
+            return _get_piece(ctx, value, index), number
         number -= part_type.num_elements
     raise AssertionError("Invalid vector lane")
 
@@ -1021,21 +1161,23 @@ def _only_extracted(value: Value) -> bool:
 
 
 def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Value:
+    """Lane `number` of `value`, which is made as pieces, taken out of the
+    piece that holds it in front of `anchor`."""
     owner = value.owner
     if (
-        not ctx.scalar
+        _split_type(ctx, value)
         and isinstance(owner, Operation)
         and owner.name is ops.I_Load
         and _only_extracted(value)
     ):
         # A split load whose lanes are only extracted loads them one by one,
-        # as the scalar fallback would: one access each instead of a vector
-        # load and a shift and move per lane.
+        # as unrolling would: one access each instead of a vector load and a
+        # shift and move per lane.
         typ = g.value_type(value)
         assert isinstance(typ, VectorType)
         if not 0 <= number < typ.num_elements:
             return _constant(anchor, PoisonValue(typ.element_type))
-        key = (value, -1 - number)
+        key = (value, -1 - number, True)
         if key not in ctx.cache:
             offset = number * ctx.layout.store_size(typ.element_type)
             ctx.cache[key] = _emit(
@@ -1048,12 +1190,6 @@ def _extract(ctx: Context, anchor: Operation, value: Value, number: int) -> Valu
                 align=_alignment(ctx, owner, offset),
             ).results[0]
         return ctx.cache[key]
-    if ctx.scalar:
-        typ = g.value_type(value)
-        assert isinstance(typ, VectorType)
-        if number >= typ.num_elements:
-            return _constant(anchor, PoisonValue(typ.element_type))
-        return _piece(ctx, value, number)
     piece, index = _lane(ctx, anchor, value, number)
     typ = g.value_type(piece)
     assert isinstance(typ, VectorType)
@@ -1188,6 +1324,7 @@ def _fold_sources(
 def _rewrite(ctx: Context, operation: Operation) -> None:
     name = operation.name
     inputs = g.data_inputs(operation)
+    lanes = operation in ctx.unrolled
     result: Value
     if name is ops.I_Store:
         vector, ptr = inputs
@@ -1196,13 +1333,18 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         state = _state_input(operation)
         assert state is not None
         offset = 0
-        for n, part_type in enumerate(_piece_types(ctx, vector_type)):
+        for n, part_type in enumerate(_part_types(ctx, vector_type, lanes)):
+            part = (
+                _get_lane(ctx, operation, vector, n)
+                if lanes
+                else _get_piece(ctx, vector, n)
+            )
             new = _emit(
                 ctx,
                 operation,
                 name,
                 typ_void,
-                [_piece(ctx, vector, n), _address(ctx, operation, ptr, offset)],
+                [part, _address(ctx, operation, ptr, offset)],
                 state=state,
                 align=_alignment(ctx, operation, offset),
             )
@@ -1211,32 +1353,31 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         return
     typ = g.value_type(operation.results[0])
     if name is ops.I_ExtractElement:
-        result = _extract(ctx, operation, inputs[0], _index(inputs[1]))
+        result = _get_lane(ctx, operation, inputs[0], _index(inputs[1]))
     elif isinstance(typ, VectorType) and _split(ctx, operation.results[0]):
-        # Users take the pieces they need. Operations in the state chain
-        # other than loads make them all, so that each piece keeps its turn.
-        if ctx.scalar or (
-            _state_input(operation) is not None and name is not ops.I_Load
-        ):
-            for n in range(len(_piece_types(ctx, typ))):
-                _piece(ctx, operation.results[0], n)
+        # Users take the parts they need. Unrolled operations, and those in
+        # the state chain other than loads, make them all, so that each
+        # part keeps its turn.
+        if lanes or (_state_input(operation) is not None and name is not ops.I_Load):
+            for n in range(len(_part_types(ctx, typ, lanes))):
+                _piece(ctx, operation.results[0], n, lanes)
         return
-    elif not ctx.scalar and name is ops.I_ShuffleVector:
+    elif not lanes and name is ops.I_ShuffleVector:
         result = _shuffle(ctx, operation)
     elif isinstance(typ, VectorType):
         # A result of one piece from split operands.
-        assert not ctx.scalar
+        assert not lanes
         result = _chunked(ctx, operation, 0, typ)
-    elif name is ops.I_Call and not ctx.scalar:
+    elif name is ops.I_Call and not lanes:
         result = _reduce_pieces(ctx, operation)
     elif name is ops.I_Call:
         vector = g.call_arguments(operation)[0]
         vector_type = g.value_type(vector)
         assert isinstance(vector_type, VectorType)
         kind = _call_name(operation).split(".")[3]
-        result = _piece(ctx, vector, 0)
+        result = _get_lane(ctx, operation, vector, 0)
         for n in range(1, vector_type.num_elements):
-            lane = _piece(ctx, vector, n)
+            lane = _get_lane(ctx, operation, vector, n)
             if kind in _MINMAX_REDUCTIONS:
                 assert isinstance(typ, IntegerType)
                 result = _scalar_call(
@@ -1258,7 +1399,7 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
             raise ValueError("Cannot scalarize this vector-to-scalar bitcast")
         result = _integer(operation, 0, typ.bits)
         for n in range(vt.num_elements):
-            part = _piece(ctx, vector, n)
+            part = _get_lane(ctx, operation, vector, n)
             if vt.element_type != typ:
                 part = _emit(ctx, operation, ops.I_ZExt, typ, [part]).results[0]
             if n:
@@ -1289,7 +1430,7 @@ def _reduce_pieces(ctx: Context, operation: Operation) -> Value:
     kind = name.split(".")[3]
     typ = g.value_type(operation.results[0])
     pieces = [
-        _piece(ctx, vector, n) for n in range(len(_piece_types(ctx, vector_type)))
+        _get_piece(ctx, vector, n) for n in range(len(_piece_types(ctx, vector_type)))
     ]
     first_type = g.value_type(pieces[0])
     whole = [p for p in pieces if g.value_type(p) == first_type]
@@ -1346,26 +1487,35 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
         if argument.owner in (ctx.function.entry(), ctx.function.blocks[-1]):
             raise ValueError("Vector ABI values cannot be scalarized or split")
     for operation in affected:
-        _validate(ctx, operation)
-    # Publish all block argument pieces before following any loop backedge.
+        problem = _problem(ctx, operation, operation in ctx.unrolled)
+        if problem is not None:
+            raise ValueError(problem)
+    # Publish all block argument parts before following any loop backedge.
     for argument in arguments:
         assert isinstance(argument.owner, Block)
         typ = g.value_type(argument)
         assert isinstance(typ, VectorType)
-        for n, part_type in enumerate(_piece_types(ctx, typ)):
-            ctx.cache[argument, n] = argument.owner.add_argument(
+        lanes = argument in ctx.lane_arguments
+        for n, part_type in enumerate(_part_types(ctx, typ, lanes)):
+            ctx.cache[argument, n, lanes] = argument.owner.add_argument(
                 LLVMValueType(part_type)
             )
     for argument in arguments:
         typ = g.value_type(argument)
         assert isinstance(typ, VectorType)
         assert isinstance(argument.owner, Block)
+        lanes = argument in ctx.lane_arguments
         for edge in argument.owner.ins:
             old = edge.operands[argument.number].value
-            for n in range(len(_piece_types(ctx, typ))):
-                edge.add_operand(_piece(ctx, old, n))
+            for n in range(len(_part_types(ctx, typ, lanes))):
+                edge.add_operand(
+                    _get_lane(ctx, edge.source.operations[-1], old, n)
+                    if lanes
+                    else _get_piece(ctx, old, n)
+                )
     for operation in affected:
         _rewrite(ctx, operation)
+    _reassemble_for_others(ctx, affected, arguments)
     for operation in affected:
         states = [r for r in operation.results if r.type is type_state]
         if states:
@@ -1391,7 +1541,7 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
     compares = [
         op
         for op in component
-        if not ctx.scalar
+        if op not in ctx.unrolled
         and _mask_compare(op)
         and not any(r.uses for r in op.results)
         and any(_split(ctx, v) for v in g.data_inputs(op))
@@ -1405,6 +1555,182 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
     for operation in affected:
         invalidate_operation(operation)
     return True
+
+
+def _reassemble_for_others(
+    ctx: Context, affected: list[Operation], arguments: list[Value]
+) -> None:
+    """Give the readers that are not rewritten, operations and edges to
+    arguments that stay whole, the vectors made as lanes put together."""
+    rewritten = set(affected)
+    replaced = set(arguments)
+    values = [
+        *(r for op in affected if op in ctx.unrolled for r in op.results),
+        *(a for a in arguments if a in ctx.lane_arguments),
+    ]
+    for value in values:
+        if (
+            value.type is type_state
+            or not isinstance(g.value_type(value), VectorType)
+            or _split_type(ctx, value)
+        ):
+            continue
+        for use in list(value.uses):
+            if isinstance(use, OpOperand):
+                if use.owner in rewritten:
+                    continue
+            else:
+                assert isinstance(use, BlockEdgeOperand)
+                if use.owner.dest.arguments[use.number] in replaced:
+                    continue
+            use.set(_get_piece(ctx, value, 0))
+
+
+def _must_unroll(ctx: Context, operation: Operation) -> bool:
+    """Whether `operation` has to go lane by lane: the policy unrolls it,
+    or it touches a value that splits and has no form for pieces."""
+    if rejects(ctx.policy, operation, ctx.layout):
+        return True
+    return any(
+        _split_type(ctx, v)
+        for v in (
+            *[r for r in operation.results if r.type is not type_state],
+            *_inputs(operation),
+        )
+    ) and (
+        # A compare's extensions make its pieces (`_subvector()`).
+        not _mask_compare(operation) and _problem(ctx, operation, False) is not None
+    )
+
+
+def _lane_count(operation: Operation) -> int:
+    return max(
+        (
+            t.num_elements
+            for v in (*operation.results, *_inputs(operation))
+            if v.type is not type_state and isinstance(t := g.value_type(v), VectorType)
+        ),
+        default=1,
+    )
+
+
+def _piece_count(ctx: Context, operation: Operation) -> int:
+    return max(
+        (
+            len(_piece_types(ctx, t))
+            for v in (*operation.results, *_inputs(operation))
+            if _split_type(ctx, v) and isinstance(t := g.value_type(v), VectorType)
+        ),
+        default=1,
+    )
+
+
+def _constant_extract(operation: Operation) -> bool:
+    return (
+        operation.name is ops.I_ExtractElement
+        and g.int_constant(g.data_inputs(operation)[1]) is not None
+    )
+
+
+def _lanes_read(user: Operation, lanes: int) -> int:
+    """How many lanes `user` reads of a vector of `lanes` lanes."""
+    return 1 if _constant_extract(user) else lanes
+
+
+def _unrolled_cost(ctx: Context, operation: Operation) -> int:
+    """What `operation` costs lane by lane: one operation per lane, but for
+    shuffles and inserts, which only pass lanes on, and loads, which load
+    the lanes their readers take."""
+    if _problem(ctx, operation, True) is not None:
+        return INFINITE
+    lanes = _lane_count(operation)
+    if operation.name in (ops.I_ShuffleVector, ops.I_InsertElement):
+        return 0
+    if operation.name is ops.I_Load:
+        read = sum(
+            _lanes_read(use.owner, lanes) if isinstance(use, OpOperand) else lanes
+            for use in operation.results[0].uses
+        )
+        return min(lanes, read)
+    return lanes
+
+
+def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) -> None:
+    """Which operations of a graph go lane by lane, and which block
+    arguments become lanes (doc/vector_legalization.md, "Unrolling").
+
+    Those the policy unrolls, and those that touch a split value but have
+    no form for pieces, must. The others go lane by lane where that is
+    cheaper than the inserts and extracts between the forms, as LLVM's DAG
+    combiner scalarizes what is only built from lanes and taken apart again:
+    a partition of least cost (graph/min_cut.py) with one operation per
+    piece or per lane, and the policy's `lane_costs()` for each conversion.
+    Constant-index extracts take the form of what they read; target
+    intrinsics and other operations without lanes stay whole. A graph with
+    nothing to unroll keeps its vectors and pieces."""
+    if not any(_must_unroll(ctx, op) for op in component):
+        return
+    nodes: list[Operation | Value] = [
+        op for op in component if not _constant_extract(op)
+    ]
+    nodes.extend(arguments)
+    number: dict[Operation | Value, int] = {node: n for n, node in enumerate(nodes)}
+    abi = (ctx.function.entry(), ctx.function.blocks[-1])
+    costs: list[tuple[int, int]] = []
+    for node in nodes:
+        if isinstance(node, Operation):
+            packed = INFINITE if _must_unroll(ctx, node) else _piece_count(ctx, node)
+            costs.append((packed, _unrolled_cost(ctx, node)))
+        else:
+            costs.append((0, INFINITE if node.owner in abi else 0))
+    pairs: list[tuple[int, int, int]] = []
+    for n, node in enumerate(nodes):
+        if isinstance(node, Operation):
+            reads = _inputs(node)
+        else:
+            assert isinstance(node.owner, Block)
+            reads = [edge.operands[node.number].value for edge in node.owner.ins]
+        for value in reads:
+            typ = g.value_type(value)
+            if value.type is type_state or not isinstance(typ, VectorType):
+                continue
+            producer = value.owner if isinstance(value.owner, Operation) else value
+            other = number.get(producer)
+            if other is None:
+                continue
+            if typ.element_type == IntegerType(1):
+                insert = extract = INFINITE
+            else:
+                insert, extract = ctx.policy.lane_costs(typ)
+                insert *= typ.num_elements
+                extract *= typ.num_elements
+            # Read whole from lanes: an insert per lane; read as lanes from
+            # a whole vector: an extract per lane.
+            pairs.append((n, other, insert))
+            pairs.append((other, n, extract))
+    # A constant-index extract takes one lane out where what it reads stays
+    # whole.
+    for op in component:
+        if _constant_extract(op):
+            value = g.data_inputs(op)[0]
+            typ = g.value_type(value)
+            assert isinstance(typ, VectorType)
+            producer = value.owner if isinstance(value.owner, Operation) else value
+            other = number.get(producer)
+            if other is not None:
+                packed, unrolled = costs[other]
+                extract = ctx.policy.lane_costs(typ)[1]
+                costs[other] = (min(INFINITE, packed + extract), unrolled)
+    lanes = second_side(costs, pairs)
+    # An operation that can go neither way goes lane by lane, where
+    # `_run()` reports why it cannot.
+    lanes.update(n for n, cost in enumerate(costs) if cost[0] >= INFINITE)
+    for n in lanes:
+        node = nodes[n]
+        if isinstance(node, Operation):
+            ctx.unrolled.add(node)
+        else:
+            ctx.lane_arguments.add(node)
 
 
 def vector_components(
@@ -1486,18 +1812,16 @@ def legalize_vectors(
     *,
     parallel_loads: bool = True,
 ) -> bool:
-    """Apply target vector choices before generic scalar legalization, to
-    each connected vector graph on its own: split into the policy's pieces
-    where every operation of the graph has a form for them, else lane by
-    lane."""
+    """Apply target vector choices before generic scalar legalization:
+    vectors split into the policy's pieces, operations the policy rejects
+    go lane by lane, and so do their neighbors where that is cheaper
+    (`_decide()`)."""
     operations = [op for block in function for op in block]
     changed = False
     for component, arguments in _components(function):
         chosen = policy.for_component(component, layout)
-        scalar = any(rejects(chosen, op, layout) for op in component)
-        ctx = Context(function, chosen, layout, scalar, parallel_loads)
-        if not scalar and not _pieces_suffice(ctx, component):
-            ctx.scalar = True
+        ctx = Context(function, chosen, layout, parallel_loads)
+        _decide(ctx, component, arguments)
         changed |= _run(ctx, component, arguments)
     for operation in operations:
         if (
@@ -1541,13 +1865,3 @@ def _piece_rewritable(ctx: Context, op: Operation) -> bool:
             ctx.layout.store_size(t) for t in _piece_types(ctx, result)
         ]
     return op.name in _PIECE_OPERATIONS
-
-
-def _pieces_suffice(ctx: Context, component: list[Operation]) -> bool:
-    """Whether every operation splitting touches has a form for pieces.
-
-    A wide value can reach an operation the policy accepts at its own width
-    but that splitting cannot rewrite (a vector GEP, a call); the graph is
-    then scalarized, as it would be for an operation the policy rejects.
-    """
-    return all(_piece_rewritable(ctx, op) for op in component if _affected(ctx, op))

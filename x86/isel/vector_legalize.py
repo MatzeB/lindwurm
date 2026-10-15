@@ -525,6 +525,17 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                         return True
         return False
 
+    def lane_costs(self, typ: VectorType) -> tuple[int, int]:
+        """An insert is one instruction where `_cheap_insert()` says so,
+        else a mask, a shift and an or. An extract is one `pextrw`, with
+        SSE4.1 one `pextrb/d/q` or `extractps`, else a shuffle and a move."""
+        if typ.element_type == typ_i1:
+            return 3, 2
+        bits = element_bits(typ)
+        insert = 1 if _cheap_insert(typ, self.features) else 3
+        extract = 1 if bits == 16 or X86Feature.FeatureSSE41 in self.features else 2
+        return insert, extract
+
     def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[Type, ...]:
         if typ.element_type == typ_i1:
             # A compare's mask, which only its extensions read: the pieces
