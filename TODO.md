@@ -110,6 +110,40 @@ Next improvements, with priorities to be checked against real inputs:
    clobbers and x87 control-state effects before checking this module's
    allocation and execution.
 
+## Vector legalization after LLVM's design
+
+`isel/vector_legalize.py` grew without a plan. It splits each connected
+vector graph into the policy's pieces, and where one operation of the graph
+has no form for pieces it takes the whole graph apart lane by lane, legal
+types included. LLVM decides per value type instead (LegalizeTypes:
+legal, promote, widen, split, scalarize), then per operation and type
+(LegalizeVectorOps: legal, custom, expand, libcall), so a legal `<4 x
+float>` stays whole whatever else the function holds. What that costs now:
+
+- A target intrinsic is its instruction or nothing, but the fallback can
+  reach one: mask packing (`isel/vector_masks.py`) reads masks with
+  `movmsk`, and gathers in make_dparser's loop make the fallback take the
+  mask apart ("Cannot scalarize vector call llvm.x86.sse.movmsk.ps").
+- `extractelement` at a variable index (TSVC's Searching-dbl and -flt):
+  LLVM goes through a stack slot (ExpandExtractFromVectorThroughStack).
+- Vectors in aggregates (Bullet: "Cannot legalize vector operation
+  insert_value") and some vector constants (JM/lencod, Prolangs-C/football:
+  "Cannot legalize vector source constant").
+- Vectors built again lane by lane with masks and byte shifts, and `<N x
+  i1>` masks in a pass of their own rather than promoted to the width of
+  what makes them.
+
+The shape to aim for: type actions from the target (with SSE2 the 128-bit
+types legal, with AVX the 256-bit ones, masks promoted, short vectors
+widened, wide ones split); operation actions per type, of which
+scalarizing is one, for that operation only; target intrinsics never taken
+apart; generic expansions ahead of it, as `isel/masked_memory.py` and
+`isel/vector_intrinsics.py` already are (LLVM's ScalarizeMaskedMemIntrin,
+ExpandReductions, SelectionDAGBuilder's cttz.elts); variable lane accesses
+through the stack. References: LegalizeTypes.cpp, LegalizeVectorTypes.cpp,
+LegalizeVectorOps.cpp, TargetLoweringBase::getPreferredVectorAction() and
+X86ISelLowering.cpp's setOperationAction tables.
+
 ## Switch lowering: remaining steps
 
 Scalar switch lowering is implemented in `x86/isel/_isel_switch.py`: comparisons,
