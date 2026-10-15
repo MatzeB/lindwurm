@@ -15,7 +15,6 @@ from isel.vector_legalize import (
     lane_intrinsic,
     legalize_vectors,
     rejects,
-    vector_components,
 )
 from isel.vector_masks import MaskTarget, lower_vector_masks
 from llvm_ir.constants import ConstantInt, ConstantVector
@@ -634,7 +633,7 @@ def legalize_x86_vectors(
         function,
         layout,
         X86MaskTarget(policy.features),
-        exclude=_scalar_graph_values(function, layout, vectors),
+        exclude=_lane_bound_masks(function, layout, vectors),
     )
     return (
         legalize_vectors(function, vectors, layout, parallel_loads=parallel_loads)
@@ -697,26 +696,40 @@ def _step_casts(
         pending.extend((operation, middle))
 
 
-def _has_mask(operation: Operation) -> bool:
-    return any(
-        v.type is not type_state
-        and isinstance(t := g.value_type(v), VectorType)
-        and t.element_type == typ_i1
-        for v in (*operation.results, *g.data_inputs(operation))
+def _is_mask_vector(value: Value) -> bool:
+    return (
+        value.type is not type_state
+        and isinstance(typ := g.value_type(value), VectorType)
+        and typ.element_type == typ_i1
     )
 
 
-def _scalar_graph_values(
+def _lane_bound_masks(
     function: MIFunction, layout: DataLayout, vectors: X86VectorLegalization
 ) -> set[Value]:
-    """The vector values of graphs that take the scalar fallback whatever
-    their masks become: an operation without a mask that the policy
-    rejects. Their masks stay `<N x i1>`; a cmov per lane is cheaper than an
-    integer blend per lane."""
+    """The masks read by an operation whose data results go only to
+    operations that unroll and read no mask: a select under the mask, an
+    extension of it. Their readers go lane by lane then, where a select or
+    a `cmov` per lane beats an integer blend per lane, so the masks stay
+    `<N x i1>`, as `llvm.experimental.cttz.elts` expands to a select whose
+    unsigned maximum is taken lane by lane."""
     excluded: set[Value] = set()
-    for component, arguments in vector_components(function):
-        if any(not _has_mask(op) and rejects(vectors, op, layout) for op in component):
-            excluded.update(arguments)
-            for op in component:
-                excluded.update(op.results)
+    for block in function:
+        for operation in block:
+            masks = [v for v in g.data_inputs(operation) if _is_mask_vector(v)]
+            results = [r for r in operation.results if r.type is not type_state]
+            if not masks or not results or any(_is_mask_vector(r) for r in results):
+                continue
+            uses = [use for r in results for use in r.uses]
+            readers = [use.owner for use in uses if isinstance(use, OpOperand)]
+            if (
+                readers
+                and len(readers) == len(uses)
+                and all(
+                    not any(_is_mask_vector(v) for v in g.data_inputs(reader))
+                    and rejects(vectors, reader, layout)
+                    for reader in readers
+                )
+            ):
+                excluded.update(masks)
     return excluded

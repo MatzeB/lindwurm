@@ -463,15 +463,15 @@ result type:
 
 Masks that are only extracted lane by lane, as masked loads and stores
 expanded into branches read theirs, stay `<N x i1>`: a scalar compare per
-lane is cheaper than a packed one and a shift and move per lane. That is
-decided for each connected vector graph: masks stay `<N x i1>` where the
-graph has an operation without a mask that unrolls, and their compares and
-selects unroll then too, so where another mask of the graph becomes
-integer lanes, such a compare does too, and where one stays, all do. With SSE4.1
-selection makes a blend one `pblendvb`, whose mask goes in XMM0, and with
-AVX one `vpblendvb`, where it sees that the mask's lanes are all ones or all
-zeros (`_is_mask()`: compares, their logic and integer casts, constants of
-such lanes); `pblendvb` reads only each byte's sign bit. The masks of split
+lane is cheaper than a packed one and a shift and move per lane, unless
+another mask of their graph becomes integer lanes. Masks whose selects and
+extensions feed only operations that unroll stay `<N x i1>` too
+(`_lane_bound_masks()`): a select per lane beats an integer blend per lane.
+Each group is decided on its own (doc/vector_legalization.md, step 8).
+With SSE4.1 selection makes a blend one `pblendvb`, whose mask goes in XMM0,
+and with AVX one `vpblendvb`, where it sees that the mask's lanes are all
+ones or all zeros (`_is_mask()`: compares, their logic and integer casts,
+constants of such lanes); `pblendvb` reads only each byte's sign bit. The masks of split
 vectors are split as their compares' operands are.
 
 ## What still takes the scalar fallback

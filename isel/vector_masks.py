@@ -23,15 +23,16 @@ reads one of its masks has an integer form:
   `movmsk` intrinsic (`MaskTarget.movmsk()`) on each 128-bit chunk.
 
 Masks of different widths meet through integer `sext`/`trunc` of the masks.
-`exclude` names masks the caller knows will go lane by lane anyway, where a
-`select` or `cmov` per lane beats an integer blend per lane.
 A select under a constant mask takes the operand where all lanes agree, else
-blends under the mask as an integer constant. Groups with anything else stay
-`<N x i1>` and take the scalar fallback, and with them every group of their
-connected vector graph, which goes lane by lane all the same. So do compares
-whose lanes are only extracted, as those of expanded masked loads and stores,
-where a scalar compare per lane is as cheap, unless another group of their
-graph is rewritten. The pass returns whether it changed the function.
+blends under the mask as an integer constant. Each group is decided on its
+own. Groups with anything else stay `<N x i1>`, as do those with a mask in
+`exclude`, which the caller knows to go lane by lane: there a `select` or
+`cmov` per lane beats an integer blend per lane. So do compares whose
+lanes are only extracted, as those of expanded masked loads and stores: a
+scalar compare per lane is as cheap, unless another group of their graph is
+rewritten, whose compares take the same vectors. Vector legalization
+unrolls what makes or reads a mask left so. The pass returns whether it
+changed the function.
 
 The design follows LLVM's promotion of `<N x i1>` to the compare's result
 type (`getSetCCResultType()`) during type legalization; doc/x86_vectors.md
@@ -329,13 +330,13 @@ def _supported(ctx: _Context, group: list[Value]) -> bool | None:
 
 
 def _lowered_groups(ctx: _Context, excluded: set[Value]) -> list[list[Value]]:
-    """The groups to rewrite, decided per connected vector graph
-    (`vector_components()`): a mask left `<N x i1>` takes its whole graph to
-    the scalar fallback, so a graph with a group that stays (excluded or
-    unsupported) keeps all of its groups. A compare whose lanes are only read
-    one by one, as expanded masked loads and stores read theirs, is better
-    off as a scalar compare per lane, and stays where nothing else in its
-    graph needs integer masks; mask logic makes a packed group worth it."""
+    """The groups to rewrite: those whose every operation has an integer form
+    (`_supported()`) and that have no mask the caller excludes. A compare
+    whose lanes are only read one by one, as expanded masked loads and
+    stores read theirs, is better off as a scalar compare per lane, unless
+    another group of its connected vector graph
+    (`vector_components()`) is rewritten: its operands are vectors then
+    anyway, and a packed compare costs less than taking them apart."""
     graph: dict[Value, int] = {}
     for index, (component, arguments) in enumerate(vector_components(ctx.function)):
         for operation in component:
@@ -344,7 +345,6 @@ def _lowered_groups(ctx: _Context, excluded: set[Value]) -> list[list[Value]]:
         for argument in arguments:
             graph[argument] = index
     decided: list[tuple[list[Value], bool | None, set[int]]] = []
-    stays: set[int] = set()
     packed: set[int] = set()
     for group in _groups(ctx):
         graphs = {graph[value] for value in group if value in graph}
@@ -353,17 +353,13 @@ def _lowered_groups(ctx: _Context, excluded: set[Value]) -> list[list[Value]]:
             if any(value in excluded for value in group)
             else _supported(ctx, group)
         )
-        if supported is False:
-            stays |= graphs
-        elif supported:
+        if supported:
             packed |= graphs
         decided.append((group, supported, graphs))
     return [
         group
         for group, supported, graphs in decided
-        if supported is not False
-        and not graphs & stays
-        and (supported or graphs & packed)
+        if supported or (supported is None and graphs & packed)
     ]
 
 
@@ -801,7 +797,7 @@ def _fold_chunks(
     return folded, per_chunk
 
 
-def _constant_selects(ctx: _Context, excluded: set[Value]) -> bool:
+def _constant_selects(ctx: _Context) -> bool:
     """Selects of data under a constant mask: the operand where every lane
     takes the same, else a blend with the mask as integer constant."""
     changed = False
@@ -810,11 +806,7 @@ def _constant_selects(ctx: _Context, excluded: set[Value]) -> bool:
             if operation.name is not ops.I_Select or not operation.results:
                 continue
             cond, a, b = g.data_inputs(operation)
-            if (
-                not _is_mask(cond)
-                or not _is_constant(cond)
-                or operation.results[0] in excluded
-            ):
+            if not _is_mask(cond) or not _is_constant(cond):
                 continue
             lanes = _constant_mask(cond)
             typ = g.value_type(operation.results[0])
@@ -853,12 +845,10 @@ def lower_vector_masks(
     exclude: set[Value] | None = None,
 ) -> bool:
     """Replace the masks of supported groups by integer masks (see the module
-    documentation). Groups with a mask in `exclude` stay, as do selects
-    whose result is in it."""
-    excluded = exclude or set()
+    documentation). Groups with a mask in `exclude` stay."""
     ctx = _Context(function, layout, target)
-    changed = _constant_selects(ctx, excluded)
-    groups = _lowered_groups(ctx, excluded)
+    changed = _constant_selects(ctx)
+    groups = _lowered_groups(ctx, exclude or set())
     if not groups:
         return changed
     for group in groups:

@@ -156,11 +156,14 @@ promotes by type and converts at each compare; we keep what
 `isel/vector_masks.py` does, which saves those conversions: a mask
 takes the lane width of its compare (`MaskTarget.compare_width()`), and
 masks joined by mask operations agree on one width
-(`isel/vector_masks.py`'s groups). That stays a pre-pass, but a total one:
-every mask is promoted, none is kept as `<N x i1>` for a fallback, and a
-compare whose lanes are only extracted becomes scalar compares by a
-combine (the lane of a compare is the compare of the operands' lanes, as
-LLVM's DAG combiner has it) rather than by a graph decision.
+(`isel/vector_masks.py`'s groups). That stays a pre-pass, deciding each
+group on its own (step 8). A group stays `<N x i1>` where it has an
+operation without an integer form, or where its compares' lanes are only
+extracted and nothing else in the graph is promoted, and where what its
+data readers make goes only to operations that unroll; vector
+legalization unrolls what makes or reads such a mask, which gives scalar
+compares and selects, as LLVM's DAG combiner makes the lane of a compare
+the compare of the operands' lanes.
 
 ### Operation actions
 
@@ -339,10 +342,20 @@ existing captures and is checked there.
    `<7 x float>` into two `<4 x float>` (test/x86/vector/vector_widen.mi).
    Casts between a widened and a split type go lane by lane, and `<N x i1>`
    and the vectors at the function boundary are as before.
-8. **Promotion.** Every mask promoted (the masks pass made total); a
-   compare whose lanes are only extracted becomes scalar compares by a
-   combine; other odd element widths promote, lanes over 64 bits
-   scalarize.
+8. **Promotion** (done for masks). The mask pass decides each group on
+   its own, no longer keeping the masks of a whole graph `<N x i1>` because
+   one of them is or because the graph would have gone lane by lane. Two
+   rules stay, as cost decisions rather than graph decisions: a group of
+   compares whose lanes are only extracted is promoted only beside
+   another promoted group of its graph, whose compares take the same
+   vectors (test/x86/vector/vector_mask_graphs.mi), and a mask whose data
+   readers feed only operations that unroll stays `<N x i1>`
+   (`_lane_bound_masks()`), where a select or `cmov` per lane beats an
+   integer blend per lane: `llvm.experimental.cttz.elts` expands to a
+   select whose unsigned maximum goes lane by lane (cg.cttz_elts.t).
+   Lanes of other integer widths (`<4 x i24>`) still go lane by lane, as
+   scalar legalization then promotes each one; the benchmark IR has none,
+   and lanes over 64 bits scalarize as before.
 9. **YMM as types.** With AVX2 the 256-bit types are legal; an operation
    without a 256-bit form is split into halves (`vextracti128`/
    `vinserti128`) by its action, which replaces `for_component()`. With
