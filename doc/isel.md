@@ -306,15 +306,15 @@ its exact byte range and alignment adjusted for its offset. A split load keeps
 its original incoming state, and a state join replaces its old output. With
 `parallel_loads=False`, the pieces instead form a serial chain. Split stores
 and potentially trapping lane operations always form a serial chain. Reductions
-forward the incoming state; all-active gathers use the same rules as split
-loads. Arbitrary incoming state on an independent load remains arbitrary.
+forward the incoming state. Arbitrary incoming state on an independent load
+remains arbitrary.
 
 The pass currently handles scalar arithmetic, same-lane-count casts,
 comparisons/selects, constant-index lane operations, vector GEPs (directly to
 scalar byte offsets), integer reductions, little-endian vector-to-integer bit
-packing, all-active gathers, and lanes at a variable index, through a
-stack slot. It rejects scalable vectors, vector ABI splitting,
-volatile/atomic splitting, packed-bit memory, inactive gather lanes and
+packing, and lanes at a variable index, through a stack slot. Masked
+memory and gathers are expanded before it. It rejects scalable vectors,
+vector ABI splitting, volatile/atomic splitting, packed-bit memory and
 unsupported vector calls. Scalar legalization then
 assigns carriers and legalizes the newly exposed scalar operations; memory
 widths are derived from their MIR types and piece alignment is preserved.
@@ -894,7 +894,9 @@ lie outside the object, so the expansion may access only the active lanes.
 that lane `i`'s address is lane `i` of their vector of pointers, with the
 call's alignment; clang's vectorizer makes them for conditional indexed
 accesses (espresso, ispell, SPASS, smg2000, CLAMR). A gather of every lane
-stays for vector legalization, which takes it apart into scalar loads.
+loads each lane from the call's incoming state, as the pieces of a split
+load do, and joins their states; ScalarizeMaskedMemIntrin does the same
+where the target has no gather.
 
 Lane `i` of a load or store is at byte `i` times the element's store size,
 its alignment the call's reduced by that offset. The accesses keep the call's metadata, its

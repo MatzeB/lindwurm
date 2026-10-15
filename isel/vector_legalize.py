@@ -463,16 +463,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
     elif lanes and name is ops.I_Call:
         target = _call_name(operation)
         args = g.call_arguments(operation)
-        if target.startswith("llvm.masked.gather."):
-            assert len(args) == 4
-            mask = g.payload(args[2])
-            if not isinstance(mask, ConstantVector) or not all(
-                isinstance(v, ConstantInt) and v.value == 1 for v in mask.operands
-            ):
-                return "Cannot scalarize a gather with inactive lanes"
-            if g.int_constant(args[1]) is None:
-                return "Gather alignment must be constant"
-        elif target.startswith("llvm.vector.reduce."):
+        if target.startswith("llvm.vector.reduce."):
             if (
                 target.split(".")[3] not in (*_REDUCTIONS, *_MINMAX_REDUCTIONS)
                 or len(args) != 1
@@ -748,19 +739,6 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         and (lane_name := lane_intrinsic(_call_name(anchor)))
     ):
         result = _lane_call(ctx, anchor, lane_name, part_type, number)
-    elif lanes and name is ops.I_Call:
-        args = g.call_arguments(anchor)
-        align = g.int_constant(args[1])
-        assert align is not None
-        result = _emit(
-            ctx,
-            anchor,
-            ops.I_Load,
-            part_type,
-            [_get_lane(ctx, anchor, args[0], number)],
-            state=_load_state(ctx, anchor),
-            align=align,
-        ).results[0]
     elif lanes and name is ops.I_BitCast and _regroups(inputs[0], typ):
         result = _bitcast_lane(ctx, anchor, inputs[0], typ, number)
     elif not lanes and name is ops.I_ShuffleVector:
@@ -1775,13 +1753,7 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
         if states:
             assert len(states) == 1
             outputs = ctx.states.get(operation, ())
-            parallel = ctx.parallel_loads and (
-                operation.name is ops.I_Load
-                or (
-                    operation.name is ops.I_Call
-                    and _call_name(operation).startswith("llvm.masked.gather.")
-                )
-            )
+            parallel = ctx.parallel_loads and operation.name is ops.I_Load
             replacement = join_states(
                 operation.block,
                 outputs if parallel else outputs[-1:],

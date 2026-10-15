@@ -16,13 +16,34 @@ func @second_fields {
     %3:llvm<i32> = g.constant [constant="i32 4"]
     %4:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr inbounds nuw (i8, <4 x ptr> getelementptr inbounds nuw ([8 x { i32, i32 }], ptr @table, <4 x i64> zeroinitializer, <4 x i64> <i64 2, i64 3, i64 4, i64 5>), i64 4)"]
     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
-    %g:llvm<<4 x i32>>, %5:state = g.call [function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.gather.v4i32.v4p0, %4, %3, %2, %1, %0
-    %v:llvm<<4 x i32>>, %6:state = g.load [align=4] %in, %5
-    %s:llvm<<4 x i32>> = g.add %g, %v
-    %7:state = g.store [align=4] %s, %out, %6
+    %5:llvm<i32> = g.constant [constant="i32 0"]
+    %6:llvm<ptr> = g.extract_element %4, %5
+    %7:llvm<i32>, %8:state = g.load [align=4] %6, %0
+    %9:llvm<i32> = g.constant [constant="i32 1"]
+    %10:llvm<ptr> = g.extract_element %4, %9
+    %11:llvm<i32>, %12:state = g.load [align=4] %10, %0
+    %13:llvm<i32> = g.constant [constant="i32 2"]
+    %14:llvm<ptr> = g.extract_element %4, %13
+    %15:llvm<i32>, %16:state = g.load [align=4] %14, %0
+    %17:llvm<i32> = g.constant [constant="i32 3"]
+    %18:llvm<ptr> = g.extract_element %4, %17
+    %19:llvm<i32>, %20:state = g.load [align=4] %18, %0
+    %21:llvm<<4 x i32>> = g.poison
+    %22:llvm<i32> = g.constant [constant="i32 0"]
+    %23:llvm<<4 x i32>> = g.insert_element %21, %7, %22
+    %24:llvm<i32> = g.constant [constant="i32 1"]
+    %25:llvm<<4 x i32>> = g.insert_element %23, %11, %24
+    %26:llvm<i32> = g.constant [constant="i32 2"]
+    %27:llvm<<4 x i32>> = g.insert_element %25, %15, %26
+    %28:llvm<i32> = g.constant [constant="i32 3"]
+    %29:llvm<<4 x i32>> = g.insert_element %27, %19, %28
+    %v:llvm<<4 x i32>>, %30:state = g.load [align=4] %in, %32
+    %s:llvm<<4 x i32>> = g.add %29, %v
+    %31:state = g.store [align=4] %s, %out, %30
+    %32:state = g.state_join %8:state, %12:state, %16:state, %20:state
     g.return
-    > ^exit %7
-  ^exit(%8:state):
+    > ^exit %31
+  ^exit(%33:state):
 }
 // ```output
 // func @second_fields {
@@ -36,35 +57,22 @@ func @second_fields {
 //     %7:llvm<i32>, %8:state = g.load [align=4] %2, %0
 //     %9:llvm<i32>, %10:state = g.load [align=4] %3, %0
 //     %11:llvm<i32>, %12:state = g.load [align=4] %4, %0
-//     %13:llvm<i32>, %14:state = g.load [align=4] %in, %41
-//     %15:llvm<i64> = g.constant [constant="i64 4"]
-//     %16:llvm<ptr> = g.ptr_add %in, %15
-//     %17:llvm<i32>, %18:state = g.load [align=4] %16, %41
-//     %19:llvm<i64> = g.constant [constant="i64 8"]
-//     %20:llvm<ptr> = g.ptr_add %in, %19
-//     %21:llvm<i32>, %22:state = g.load [align=4] %20, %41
-//     %23:llvm<i64> = g.constant [constant="i64 12"]
-//     %24:llvm<ptr> = g.ptr_add %in, %23
-//     %25:llvm<i32>, %26:state = g.load [align=4] %24, %41
-//     %27:llvm<i32> = g.add %5, %13
-//     %28:llvm<i32> = g.add %7, %17
-//     %29:llvm<i32> = g.add %9, %21
-//     %30:llvm<i32> = g.add %11, %25
-//     %31:state = g.store [align=4] %27, %out, %42
-//     %32:llvm<i64> = g.constant [constant="i64 4"]
-//     %33:llvm<ptr> = g.ptr_add %out, %32
-//     %34:state = g.store [align=4] %28, %33, %31
-//     %35:llvm<i64> = g.constant [constant="i64 8"]
-//     %36:llvm<ptr> = g.ptr_add %out, %35
-//     %37:state = g.store [align=4] %29, %36, %34
-//     %38:llvm<i64> = g.constant [constant="i64 12"]
-//     %39:llvm<ptr> = g.ptr_add %out, %38
-//     %40:state = g.store [align=4] %30, %39, %37
-//     %41:state = g.state_join %6:state, %8:state, %10:state, %12:state
-//     %42:state = g.state_join %14:state, %18:state, %22:state, %26:state
+//     %13:llvm<<4 x i32>> = g.poison
+//     %14:llvm<i32> = g.constant [constant="i32 0"]
+//     %15:llvm<<4 x i32>> = g.insert_element %13, %5, %14
+//     %16:llvm<i32> = g.constant [constant="i32 1"]
+//     %17:llvm<<4 x i32>> = g.insert_element %15, %7, %16
+//     %18:llvm<i32> = g.constant [constant="i32 2"]
+//     %19:llvm<<4 x i32>> = g.insert_element %17, %9, %18
+//     %20:llvm<i32> = g.constant [constant="i32 3"]
+//     %21:llvm<<4 x i32>> = g.insert_element %19, %11, %20
+//     %v:llvm<<4 x i32>>, %22:state = g.load [align=4] %in, %24
+//     %s:llvm<<4 x i32>> = g.add %21, %v
+//     %23:state = g.store [align=4] %s, %out, %22
+//     %24:state = g.state_join %6:state, %8:state, %10:state, %12:state
 //     g.return
-//     > ^exit %40
-//   ^exit(%43:state):
+//     > ^exit %23
+//   ^exit(%25:state):
 // }
 // ```
 func @addresses {

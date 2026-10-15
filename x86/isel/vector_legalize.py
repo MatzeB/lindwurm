@@ -441,8 +441,6 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 )
                 or ""
             )
-            if name.startswith("llvm.masked.gather."):
-                return True
             if name.startswith("llvm.vector.reduce."):
                 # Integer add/and/or/xor reduce in one register (selection's
                 # `_integer_reduce()`), split vectors after combining pieces.

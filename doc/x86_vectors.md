@@ -55,7 +55,7 @@ memory reads lane by lane and those of unsupported operations, vector GEPs,
 variable shift counts and per-lane counts beyond those above, integer
 division/remainder of qword lanes, by a variable divisor or by different
 constants per lane, and conversions with integer lanes other than i32.
-Min/max and multiply reductions and all-active masked gathers unroll too;
+Min/max and multiply reductions unroll too;
 integer add/and/or/xor reductions stay packed. Wider vectors of packed
 operations split into 128-bit pieces (below). Each such operation goes lane
 by lane on its own, its neighbors with it where that is cheaper than
@@ -555,7 +555,7 @@ until an expansion exists:
 | qword compares without SSE4.1 (equality) or SSE4.2 (order) | fallback | expand: dword compares and shuffles, as LLVM does |
 | vector GEPs | fallback | expand into vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
-| all-active gathers | fallback | expanded before legalization |
+| all-active gathers | expanded before legalization (`expand_masked_memory()`) | as today |
 
 ## Validation and future quality work
 

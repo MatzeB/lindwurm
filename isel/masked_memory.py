@@ -2,11 +2,13 @@
 
 `expand_masked_memory()` runs before vector legalization, for targets without
 masked memory instructions, as LLVM's ScalarizeMaskedMemIntrin does. Each
-`llvm.masked.load`/`llvm.masked.store`, and each `llvm.masked.gather` or
-`llvm.masked.scatter` whose mask is not all ones, becomes ordinary memory
-operations; a gather's or scatter's lanes take their own addresses:
+`llvm.masked.load`/`llvm.masked.store`/`llvm.masked.gather`/
+`llvm.masked.scatter` becomes ordinary memory operations; a gather's or
+scatter's lanes take their own addresses:
 
-- with a mask of all ones, the vector load or store;
+- with a mask of all ones, the vector load or store, or for a gather one
+  load per lane, all from the call's state, as the lanes of a split load
+  are; for a scatter one store per lane;
 - with another constant mask, one scalar access per active lane;
 - with a variable mask, a branch per lane around its scalar access. The block
   splits at the call; what depends on the call moves to the last join, and
@@ -277,6 +279,21 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     block = call.block
     assert block is not INVALID_BLOCK
     state = _state_operand(call).value
+    if all(mask) and lanes.scattered and lanes.stored is None:
+        # A gather of every lane: the lanes are independent of each other.
+        accesses = [
+            lanes.access(block, number, state, call) for number in range(len(mask))
+        ]
+        values: list[Value] = []
+        for _, value in accesses:
+            assert value is not None
+            values.append(value)
+        _finish(
+            call,
+            join_states(block, [after for after, _ in accesses], fallback=state),
+            lanes.vector(block, values, call),
+        )
+        return
     if all(mask) and not lanes.scattered:
         # The whole vector: legalization splits it as any other.
         inputs = [lanes.stored] if lanes.stored is not None else []
@@ -434,8 +451,8 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: _Blocks) -> None:
 
 
 def expand_masked_memory(function: MIFunction, layout: DataLayout) -> bool:
-    """Replace every masked vector load and store, and every gather and
-    scatter that a mask may turn lanes off of, by ordinary accesses."""
+    """Replace every masked vector load and store, gather and scatter by
+    ordinary accesses."""
     calls = [
         op
         for block in function
@@ -457,13 +474,6 @@ def expand_masked_memory(function: MIFunction, layout: DataLayout) -> bool:
         if g.attr(call, "bundles"):
             raise ValueError("Masked memory with operand bundles is not supported")
         mask = _constant_mask(lanes.mask)
-        # Vector legalization takes a gather of every lane apart itself.
-        if (
-            mask is not None
-            and all(mask)
-            and _target(call).startswith("llvm.masked.gather.")
-        ):
-            continue
         expanded = True
         if mask is not None:
             _expand_constant(call, lanes, mask)

@@ -148,7 +148,7 @@ operations around the value. Block arguments, constants and the values
 operations define are legalized by the same table, so an edge always
 passes what the argument expects. Function arguments and results take the
 calling convention's types: a legal vector is passed whole (XMM registers
-for up to 16 bytes, claude_2's `5a9df16`); one that would have to be split
+for up to 16 bytes); one that would have to be split
 or widened at the boundary stays an error until the ABI covers it.
 
 Masks are the one type whose promotion depends on what makes them. LLVM
@@ -246,13 +246,11 @@ As in LLVM, intrinsics the target has no instruction for become other
 vector operations before types are legalized, independent of them:
 
 - `expand_masked_memory()` (`isel/masked_memory.py`): masked loads and
-  stores, and with claude_2's `c94a64a` gathers and scatters with inactive
-  lanes. All-active gathers, which the fallback takes now, move there:
-  one scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin
+  stores, gathers and scatters, all-active gathers included (step 6): one
+  scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin
   does.
-- claude_2's `expand_vector_intrinsics()` (in progress on its branch):
-  ordered `llvm.vector.reduce.fadd`/`fmul` and
-  `llvm.experimental.cttz.elts`.
+- `expand_vector_intrinsics()` (`isel/vector_intrinsics.py`): ordered
+  `llvm.vector.reduce.fadd`/`fmul` and `llvm.experimental.cttz.elts`.
 - Aggregates with vector members: `insertvalue`/`extractvalue` of a
   vector of a legal type need nothing. An illegal one would have to be
   taken apart into its members first, as `ComputeValueVTs()` does (step 5
@@ -281,9 +279,7 @@ Each step keeps the full suite green, ends with one commit, and removes a
 case from the scalar fallback, until the fallback is gone. The tests of a
 step are `.ll` execution checkers next to the vector tests and `.mi`
 captures of `legalize_x86_vectors`; a change in generated code shows in the
-existing captures and is checked there. Steps 1 and 2 wait for claude_2's
-vector commits (`5a9df16`, `c94a64a`, `e260b10`, `09c2091` and the
-`expand_vector_intrinsics()` work) to reach main.
+existing captures and is checked there.
 
 1. **Type action interface** (done). `type_action()` beside `pieces()`,
    x86's from the existing rules (`_legal_bits()`, `pieces()`);
@@ -323,8 +319,10 @@ vector commits (`5a9df16`, `c94a64a`, `e260b10`, `09c2091` and the
    aggregates apart into their members (`ComputeValueVTs()`); doing the
    same on generic MIR, for `insertvalue`, `extractvalue`, aggregate loads,
    stores, block arguments and selects, is the way to support them.
-6. **Gathers.** All-active gathers into `expand_masked_memory()`, with
-   claude_2's work on masked gathers and scatters there.
+6. **Gathers** (done). All-active gathers expand in
+   `expand_masked_memory()` with the other masked accesses: one load per
+   lane from the call's incoming state, their states joined; vector
+   legalization has no gather rule left (test/x86/memory/masked_gather.mi).
 7. **Widening.** Odd lane counts and short vectors widen instead of
    scalarizing: `<3 x float>`, tails other than 32 or 64 bits, `<2 x i8>`;
    loads and stores of the original bytes.

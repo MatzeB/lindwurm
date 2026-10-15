@@ -1,4 +1,7 @@
 // RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+// Operations go lane by lane on their own, and their neighbors with them
+// where that is cheaper (step 2 of doc/vector_legalization.md): the gather
+// make_dparser tests with movmsk, a division, a sine in a packed chain.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
@@ -15,13 +18,34 @@ func @gather_any {
     %4:llvm<i32> = g.constant [constant="i32 4"]
     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
     %p:llvm<<4 x ptr>>, %5:state = g.load [align=8] %pointers, %0
-    %g:llvm<<4 x i32>>, %6:state = g.call [function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.gather.v4i32.v4p0, %p, %4, %3, %2, %5
-    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %g, %1
-    %any:llvm<i1>, %7:state = g.call [function_type=llvm<"i1 (<4 x i1>)">] %llvm.vector.reduce.or.v4i1, %c, %6
+    %6:llvm<i32> = g.constant [constant="i32 0"]
+    %7:llvm<ptr> = g.extract_element %p, %6
+    %8:llvm<i32>, %9:state = g.load [align=4] %7, %5
+    %10:llvm<i32> = g.constant [constant="i32 1"]
+    %11:llvm<ptr> = g.extract_element %p, %10
+    %12:llvm<i32>, %13:state = g.load [align=4] %11, %5
+    %14:llvm<i32> = g.constant [constant="i32 2"]
+    %15:llvm<ptr> = g.extract_element %p, %14
+    %16:llvm<i32>, %17:state = g.load [align=4] %15, %5
+    %18:llvm<i32> = g.constant [constant="i32 3"]
+    %19:llvm<ptr> = g.extract_element %p, %18
+    %20:llvm<i32>, %21:state = g.load [align=4] %19, %5
+    %22:llvm<<4 x i32>> = g.poison
+    %23:llvm<i32> = g.constant [constant="i32 0"]
+    %24:llvm<<4 x i32>> = g.insert_element %22, %8, %23
+    %25:llvm<i32> = g.constant [constant="i32 1"]
+    %26:llvm<<4 x i32>> = g.insert_element %24, %12, %25
+    %27:llvm<i32> = g.constant [constant="i32 2"]
+    %28:llvm<<4 x i32>> = g.insert_element %26, %16, %27
+    %29:llvm<i32> = g.constant [constant="i32 3"]
+    %30:llvm<<4 x i32>> = g.insert_element %28, %20, %29
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %30, %1
+    %any:llvm<i1>, %31:state = g.call [function_type=llvm<"i1 (<4 x i1>)">] %llvm.vector.reduce.or.v4i1, %c, %32
     %r:llvm<i32> = g.zext %any
+    %32:state = g.state_join %9:state, %13:state, %17:state, %21:state
     g.return
-    > ^exit %7, %r
-  ^exit(%8:state, %9:llvm<i32>):
+    > ^exit %31, %r
+  ^exit(%33:state, %34:llvm<i32>):
 }
 // ```output
 // func @gather_any {
@@ -39,10 +63,10 @@ func @gather_any {
 //     %12:llvm<i64> = g.constant [constant="i64 24"]
 //     %13:llvm<ptr> = g.ptr_add %pointers, %12
 //     %14:llvm<ptr>, %15:state = g.load [align=8] %13, %0
-//     %16:llvm<i32>, %17:state = g.load [align=4] %2, %43
-//     %18:llvm<i32>, %19:state = g.load [align=4] %6, %43
-//     %20:llvm<i32>, %21:state = g.load [align=4] %10, %43
-//     %22:llvm<i32>, %23:state = g.load [align=4] %14, %43
+//     %16:llvm<i32>, %17:state = g.load [align=4] %2, %44
+//     %18:llvm<i32>, %19:state = g.load [align=4] %6, %44
+//     %20:llvm<i32>, %21:state = g.load [align=4] %10, %44
+//     %22:llvm<i32>, %23:state = g.load [align=4] %14, %44
 //     %24:llvm<<4 x i32>> = g.poison
 //     %25:llvm<i32> = g.constant [constant="i32 0"]
 //     %26:llvm<<4 x i32>> = g.insert_element %24, %16, %25
@@ -64,10 +88,10 @@ func @gather_any {
 //     %41:llvm<i8> = g.constant [constant="i8 0"]
 //     %42:llvm<i1> = g.icmp [pred=$g.ne] %40, %41
 //     %r:llvm<i32> = g.zext %42
-//     %43:state = g.state_join %3:state, %7:state, %11:state, %15:state
-//     %44:state = g.state_join %17:state, %19:state, %21:state, %23:state
+//     %43:state = g.state_join %17:state, %19:state, %21:state, %23:state
+//     %44:state = g.state_join %3:state, %7:state, %11:state, %15:state
 //     g.return
-//     > ^exit %44, %r
+//     > ^exit %43, %r
 //   ^exit(%45:state, %46:llvm<i32>):
 // }
 // ```

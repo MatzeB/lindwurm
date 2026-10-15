@@ -186,11 +186,22 @@ func @gather_all {
 //     %llvm.masked.gather.v2f64.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f64.v2p0]
 //     %indices:llvm<<2 x i64>>, %4:state = g.load [align=8] %index, %0
 //     %pointers:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<double>] %table, %indices
-//     %values:llvm<<2 x double>>, %5:state = g.call [function_type=llvm<"<2 x double> (<2 x ptr>, i32, <2 x i1>, <2 x double>)">] %llvm.masked.gather.v2f64.v2p0, %pointers, %3, %2, %1, %4
-//     %6:state = g.store [align=8] %values, %out, %5
+//     %5:llvm<i32> = g.constant [constant="i32 0"]
+//     %6:llvm<ptr> = g.extract_element %pointers, %5
+//     %7:llvm<double>, %8:state = g.load [align=8] %6, %4
+//     %9:llvm<i32> = g.constant [constant="i32 1"]
+//     %10:llvm<ptr> = g.extract_element %pointers, %9
+//     %11:llvm<double>, %12:state = g.load [align=8] %10, %4
+//     %13:llvm<<2 x double>> = g.poison
+//     %14:llvm<i32> = g.constant [constant="i32 0"]
+//     %15:llvm<<2 x double>> = g.insert_element %13, %7, %14
+//     %16:llvm<i32> = g.constant [constant="i32 1"]
+//     %17:llvm<<2 x double>> = g.insert_element %15, %11, %16
+//     %18:state = g.store [align=8] %17, %out, %19
+//     %19:state = g.state_join %8:state, %12:state
 //     g.return
-//     > ^exit %6
-//   ^exit(%7:state):
+//     > ^exit %18
+//   ^exit(%20:state):
 // }
 // ```
 func @scatter_nonzero {
