@@ -190,6 +190,8 @@ def _term_node(term: Term, bits: int) -> Node:
             inner = _linear_node(value, None, _integer(value.bits))
         else:
             inner = UnknownNode(value.type, value)
+        inner_bits = type_bits(inner.type)
+        assert inner_bits is not None and inner_bits < term.bits
         extended = ExtendNode(_integer(term.bits), term.signed, inner)
         return _cast_to_bits(extended, bits)
     return _cast_to_bits(UnknownNode(term.type, term), bits)

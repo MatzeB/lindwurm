@@ -921,8 +921,15 @@ class LoopRecurrences:
                     start = self.extend_linear(term.start, signed, bits)
                     step = self.extend_linear(term.step, True, bits)
                     return self.linear(bits, 0, [(Rec(term.header, start, step), 1)])
-            elif isinstance(term, Value) and not isinstance(term.type, PointerType):
+            elif (
+                isinstance(term, Value)
+                and not isinstance(term.type, PointerType)
+                and type_bits(term.type) == linear.bits
+            ):
                 return self.linear(bits, 0, [(Extended(term, signed, bits), 1)])
+        # A wider value in a narrower form stands for its truncation, which
+        # only the form as a whole keeps (JM's decoder: an i64 phi in an i32
+        # form, whose extension to i64 is not the phi).
         return self.linear(bits, 0, [(Extended(linear, signed, bits), 1)])
 
     def rank(self, term: Term | Linear) -> int:

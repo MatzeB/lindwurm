@@ -5,6 +5,7 @@ from io import StringIO
 from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import (
+    Extended,
     LoopRecurrences,
     Recurrences,
     _own_range,
@@ -763,3 +764,27 @@ exit:
     )
     # Nothing narrows a loaded value: the full range, after a bounded search.
     assert _own_range(mask, False) == (0, (1 << 32) - 1)
+
+
+def test_extension_of_a_truncated_wide_value_keeps_the_truncation() -> None:
+    # JM's decoder: an i64 value in an i32 form stands for its truncation;
+    # extending the form again must not give back the i64 value itself.
+    module = parse(
+        StringIO(
+            """
+define i64 @f(i64 %wide) {
+  ret i64 %wide
+}
+"""
+        )
+    )
+    assert module is not None
+    (function,) = module.functions
+    (wide,) = function.arguments
+    manager = LoopRecurrences([])
+    narrow = manager.linear(32, 0, [(wide, 1)])
+    extended = manager.extend_linear(narrow, True, 64)
+    ((term, factor),) = extended.terms
+    assert factor == 1
+    assert isinstance(term, Extended)
+    assert term.value == narrow
