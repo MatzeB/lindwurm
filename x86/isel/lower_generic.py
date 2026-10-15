@@ -26,6 +26,7 @@ from isel.rewrite import as_value, emit_before, input_state, replace_call, repla
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
+    ConstantArray,
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
@@ -312,6 +313,55 @@ def _lower_resume(operation: Operation) -> bool:
     return True
 
 
+def exception_type_ids(function: MIFunction) -> dict[object, int]:
+    """The type ID of each type info the landing pads of `function` catch or
+    filter: its position, from 1, in their first appearance, the landing pads
+    in block order and each one's clauses from the last, as LLVM's
+    addLandingPadInfo() and MachineFunction::getTypeIDFor() number them. The
+    LSDA's type table has to follow this numbering once it is emitted. A
+    catch-all clause catches null, which takes a number too."""
+    ids: dict[object, int] = {}
+    for block in function:
+        for operation in block.operations:
+            if operation.name is not ops.I_LandingPad:
+                continue
+            for clause in reversed(operation.operands):
+                if clause.value.type is type_state:
+                    continue
+                info = g.payload(clause.value)
+                infos = info.operands if isinstance(info, ConstantArray) else (info,)
+                for type_info in infos:
+                    key = (
+                        None
+                        if isinstance(type_info, ConstantPointerNull)
+                        else type_info
+                    )
+                    ids.setdefault(key, len(ids) + 1)
+    return ids
+
+
+def _lower_type_id(operation: Operation, function: MIFunction) -> bool:
+    """`llvm.eh.typeid.for` is the constant type ID of its type info, the
+    selector value a landing pad compares the unwinder's against."""
+    if operation.name is not ops.I_Call:
+        return False
+    target = g.payload(operation.operands[0].value)
+    if not isinstance(target, Function) or not (target.name or "").startswith(
+        "llvm.eh.typeid.for"
+    ):
+        return False
+    (argument,) = g.call_arguments(operation)
+    type_info = g.payload(argument)
+    if isinstance(type_info, ConstantPointerNull):
+        type_info = None
+    ids = exception_type_ids(function)
+    # A type info no landing pad names gets the next number, as in LLVM.
+    number = ids.get(type_info, len(ids) + 1)
+    block = operation.block
+    replace_pure(operation, as_value(block, ConstantInt(IntegerType(32), number)))
+    return True
+
+
 def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
     changed = lower_dynamic_allocas(function, layout)
@@ -327,6 +377,7 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
                     or _lower_call(operation, policy)
                     or _lower_float_helpers(operation)
                     or _lower_resume(operation)
+                    or _lower_type_id(operation, function)
                 ):
                     changed = again = True
     # Expanded constant expressions may have exposed more of them.

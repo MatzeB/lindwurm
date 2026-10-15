@@ -1181,8 +1181,14 @@ this hook.
   invoke's edge. Block layout never removes a landing pad or lets the unwind
   edge fall through, and treats it as taken one time in a million. The
   landingpad's `{ptr, i32}`, phis of it, `insertvalue` and `extractvalue`
-  select member by member; `resume` calls `_Unwind_Resume`. No unwind
-  information is emitted yet, so no landing pad is ever reached (TODO.md).
+  select member by member; `resume` calls `_Unwind_Resume`.
+  `llvm.eh.typeid.for` is the constant type ID its landing pads compare the
+  selector with: the type info's position from 1 among those the function's
+  landing pads name, each one's clauses counted from the last, as LLVM's
+  `addLandingPadInfo()` and `getTypeIDFor()` number them
+  (`exception_type_ids()` in `x86/isel/lower_generic.py`); the LSDA's type
+  table will have to follow that numbering. No unwind information is
+  emitted yet, so no landing pad is ever reached (TODO.md).
 - **Variadic functions**: when a function calls `llvm.va_start`, its entry
   block saves all argument registers into a register save area, and
   `va_start`, `va_copy` and a branch-free `va_arg` (three `cmov`s on the

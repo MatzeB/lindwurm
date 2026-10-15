@@ -666,8 +666,8 @@ is only ever reached once all of the following exist:
   the `DW.ref.<personality>` symbol. In a function that has one, every call
   that may throw needs a call-site entry, with landing pad 0 where there is
   none, or the personality terminates.
-- Action and type tables for `catch` and `filter` clauses, and
-  `llvm.eh.typeid.for` as the constant index into the type table.
+- Action and type tables for `catch` and `filter` clauses, numbered as
+  `exception_type_ids()` numbers the types for `llvm.eh.typeid.for`.
 
 `Shootout-C++/EH/except.cpp` throws on purpose and cannot pass before this.
 wordfreq and spellcheck have landing pads but pass, as nothing throws; of the
