@@ -260,10 +260,12 @@ vector operations before types are legalized, independent of them:
 
 ### Target intrinsics
 
-A call of a target intrinsic (`llvm.x86.*`) is legal or an error, never
-unrolled: unrolling `movmsk` has no meaning. Its operand types must be legal
-after type legalization; `lower_vector_masks()` emits it on 128-bit chunks,
-which are legal by construction.
+A call of a target intrinsic (`llvm.x86.*`, `target_intrinsic()`) is legal
+or an error, never unrolled: unrolling `movmsk` has no meaning. Its vector
+types must be legal, or `_check_target_intrinsics()` reports the illegal
+one; `lower_vector_masks()` emits them on 128-bit chunks, which are legal by
+construction. As an operation without lanes it stays whole in the cut, and
+an operation next to it that unrolls hands it its lanes put together.
 
 ### What goes away
 
@@ -294,7 +296,8 @@ vector commits (`5a9df16`, `c94a64a`, `e260b10`, `09c2091` and the
    changed. The masks pass still keeps the masks of a graph with an
    operation that has to unroll as `<N x i1>`, their compares and selects
    then unrolling as well; step 8 takes that apart.
-3. **Target intrinsics.** Legal or error, removed from the fallback.
+3. **Target intrinsics** (done). Legal or error
+   (test/x86/vector/cg.target_intrinsics.t).
 4. **Variable lane indices.** `extractelement` and `insertelement` through
    a stack slot. TSVC Searching-dbl and -flt.
 5. **Constants and aggregates.** Lane splitting of every constant form

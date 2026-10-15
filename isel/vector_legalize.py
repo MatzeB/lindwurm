@@ -40,6 +40,7 @@ from ir.mutate import (
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.generic_print import type_text
 from isel.rewrite import as_value, insert_before
 from llvm_ir.constants import (
     Constant,
@@ -223,6 +224,12 @@ class VectorLegalizationPolicy:
         """The legal pieces of a type whose action is `SPLIT`, or the type
         itself for a legal one."""
         raise NotImplementedError
+
+    def target_intrinsic(self, name: str) -> bool:
+        """Whether `name` is one of the target's own intrinsics, which
+        selection takes as they are: never unrolled, and only on legal
+        types."""
+        return False
 
     def lane_costs(self, typ: VectorType) -> tuple[int, int]:
         """What putting one lane of `typ` into a vector costs, and taking
@@ -1557,6 +1564,28 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
     return True
 
 
+def _check_target_intrinsics(ctx: Context, component: list[Operation]) -> None:
+    """Target intrinsics stay as they are, on legal vector types only: as in
+    LLVM, there is no rule to take one apart, and their signatures use only
+    types that are legal where the features they need are."""
+    for operation in component:
+        if operation.name is not ops.I_Call:
+            continue
+        name = _call_name(operation)
+        if not ctx.policy.target_intrinsic(name):
+            continue
+        for value in (*operation.results, *g.call_arguments(operation)):
+            typ = g.value_type(value) if value.type is not type_state else None
+            if not isinstance(typ, VectorType):
+                continue
+            if typ.scalable or (
+                ctx.policy.type_action(typ, ctx.layout) is not TypeAction.LEGAL
+            ):
+                raise ValueError(
+                    f"Target intrinsic {name} takes illegal type {type_text(typ)}"
+                )
+
+
 def _reassemble_for_others(
     ctx: Context, affected: list[Operation], arguments: list[Value]
 ) -> None:
@@ -1821,6 +1850,7 @@ def legalize_vectors(
     for component, arguments in _components(function):
         chosen = policy.for_component(component, layout)
         ctx = Context(function, chosen, layout, parallel_loads)
+        _check_target_intrinsics(ctx, component)
         _decide(ctx, component, arguments)
         changed |= _run(ctx, component, arguments)
     for operation in operations:

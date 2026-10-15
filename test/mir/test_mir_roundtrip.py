@@ -32,7 +32,8 @@ TEST_DIR = Path(__file__).parents[1]
 # and `instruction_flags` one that divides: "No ISEL pattern for value UDiv".
 # `vector_ops`, `instruction_types`, `misc_instructions` and `function_headers`
 # are parser tests as well: no vector registers, aggregates or other conventions.
-# `vector_fma_rejected` checks that llvm.fma is refused.
+# `vector_fma_rejected` checks that llvm.fma is refused, and
+# `target_intrinsics_rejected` a target intrinsic on an illegal type.
 UNSUPPORTED = frozenset(
     {
         "address_spaces",
@@ -47,6 +48,7 @@ UNSUPPORTED = frozenset(
         "memory_ops",
         "misc_instructions",
         "queens",
+        "target_intrinsics_rejected",
         "vector_fma_rejected",
         "vector_ops",
     }

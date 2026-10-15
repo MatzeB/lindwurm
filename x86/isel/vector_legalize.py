@@ -525,6 +525,9 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                         return True
         return False
 
+    def target_intrinsic(self, name: str) -> bool:
+        return name.startswith("llvm.x86.")
+
     def lane_costs(self, typ: VectorType) -> tuple[int, int]:
         """An insert is one instruction where `_cheap_insert()` says so,
         else a mask, a shift and an or. An extract is one `pextrw`, with

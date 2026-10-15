@@ -545,7 +545,7 @@ until an expansion exists:
 
 | Operation | Today | Planned action |
 | --- | --- | --- |
-| target intrinsics (`llvm.x86.*`) | fallback, which fails | legal; error on an illegal type |
+| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | as today |
 | element-wise intrinsics but `sqrt`, `fabs`, `fmuladd` | fallback | unroll; SSE4.1 min/max, saturating `padds`/`paddus` legal |
 | min/max/mul reductions | fallback | expand to a shuffle tree |
 | shifts by variable or differing counts (no AVX2) | fallback | unroll; dword and qword counts legal with AVX2 |
