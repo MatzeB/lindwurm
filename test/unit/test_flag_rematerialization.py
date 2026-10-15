@@ -30,7 +30,7 @@ from x86.emit import x86_emit_function
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.frame import x86_layout_frame
 from x86.gen import instructions as ins
-from x86.gen.registers import R_EFLAGS, R_RDI, R_RSI
+from x86.gen.registers import R_EFLAGS, R_RDI, R_RSI, R_XMM0
 from x86.operands import (
     CCODE,
     AddressProperties,
@@ -163,6 +163,52 @@ def test_unfold_preserves_width_address_operands_and_state(
     assert x86_prepare_flag_rematerialization(flags) is None
     trap = _new(block, ins.I_TRAP)
     add_state_op(trap, ins.I_TRAP.OP_state, state)
+    add_state_res(trap, ins.I_TRAP.RES_state)
+    _verify(function)
+
+
+@pytest.mark.parametrize(
+    ("compare", "load"),
+    [
+        ("UCOMISS", "MOVSS"),
+        ("UCOMISD", "MOVSD"),
+        ("VUCOMISS", "VMOVSS"),
+        ("VUCOMISD", "VMOVSD"),
+    ],
+)
+def test_unfold_floating_point_comparison(compare: str, load: str) -> None:
+    # miniAMR's branch on a vucomisd with a loaded operand needed its flags
+    # again behind a clobber in another block.
+    function, block, state, pointer, _ = _base()
+    value = block.add_argument(FixedRegisterResult(R_XMM0))
+    opcode = getattr(ins, f"I_{compare}rm")
+    original = _new(block, opcode)
+    add_state_op(original, opcode.OP_state, state)
+    add_reg_op(original, opcode.OP_src1, value)
+    add_address_op(
+        original,
+        opcode.OP_src2,
+        ConstantAddress(8, RelocationType.ABSOLUTE),
+        pointer,
+        None,
+        1,
+    )
+    add_state_res(original, opcode.RES_state)
+    add_reg_res(original, opcode.RES_EFLAGS)
+    use = _setcc(block, original.results[1])
+    flags = x86_prepare_flag_rematerialization(original.results[1])
+    assert flags is not None
+    loaded, compared = block.operations[:2]
+    assert loaded.name.name == f"{load}rm"
+    assert loaded.operands[0].value is state
+    assert compared.name.name == f"{compare}rr"
+    assert [operand.value for operand in compared.operands] == [
+        value,
+        loaded.results[1],
+    ]
+    assert use.operands[0].value is flags
+    trap = _new(block, ins.I_TRAP)
+    add_state_op(trap, ins.I_TRAP.OP_state, loaded.results[0])
     add_state_res(trap, ins.I_TRAP.RES_state)
     _verify(function)
 

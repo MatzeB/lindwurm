@@ -68,6 +68,12 @@ UNFOLD_COMPARISON: dict[
     ins.I_CMP64mi32: (ins.I_MOV64rm, ins.I_CMP64ri32, True),
     ins.I_TEST64mr: (ins.I_MOV64rm, ins.I_TEST64rr, True),
     ins.I_TEST64mi32: (ins.I_MOV64rm, ins.I_TEST64ri32, True),
+    # Floating-point comparisons with a loaded second operand (miniAMR). The
+    # signaling comis forms, which selection does not make, also read MXCSR.
+    ins.I_UCOMISSrm: (ins.I_MOVSSrm, ins.I_UCOMISSrr, False),
+    ins.I_UCOMISDrm: (ins.I_MOVSDrm, ins.I_UCOMISDrr, False),
+    ins.I_VUCOMISSrm: (ins.I_VMOVSSrm, ins.I_VUCOMISSrr, False),
+    ins.I_VUCOMISDrm: (ins.I_VMOVSDrm, ins.I_VUCOMISDrr, False),
 }
 
 # The same for an instruction updating memory: memory opcode -> (load,

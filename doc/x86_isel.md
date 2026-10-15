@@ -960,8 +960,9 @@ Further rules:
 - Selection currently folds a load into a comparison only if the comparison
   has a single user in its own block. The scheduler can now repair local and
   cross-block conflicts by unfolding the comparison into one ordered load
-  and register comparisons (`x86/flags.py`); the selector's conservative
-  restriction has not yet been relaxed.
+  and register comparisons (`x86/flags.py`), integer ones as well as
+  `ucomiss`/`ucomisd` and their VEX forms (`UNFOLD_COMPARISON`); the
+  selector's conservative restriction has not yet been relaxed.
 - LLVM puts constants on the right, so the forms above never need to swap
   operands; a non-canonical constant on the left swaps them and commutes the
   condition (`CCODE_INVERTED`, which maps a condition to its form for swapped
