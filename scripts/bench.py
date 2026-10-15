@@ -1291,20 +1291,27 @@ def run_with_input(
 def execute(benchmark: Benchmark, exe: Path) -> str:
     """What the test suite compares: stdout, then `exit N` on a line. For a
     MultiSource program, as the suite's timeit writes it: stdout and stderr
-    in one stream, then `exit N` without a newline added before it."""
+    in one file, then `exit N` without a newline added before it."""
     if benchmark.multi_units:
         # Bytes, not text: some write binary data, whose \r\n text mode would
-        # translate. The input file is stdin itself, which a program may seek.
-        with (benchmark.stdin or Path(os.devnull)).open("rb") as stdin:
+        # translate. The input file is stdin itself, which a program may seek,
+        # and the output a file, as timeit makes it: ALAC seeks back in it to
+        # fill in the sizes of its chunks.
+        with (
+            (benchmark.stdin or Path(os.devnull)).open("rb") as stdin,
+            tempfile.TemporaryFile() as stdout,
+        ):
             result = subprocess.run(
                 no_core_command([str(exe), *benchmark.args]),
                 stdin=stdin,
-                stdout=subprocess.PIPE,
+                stdout=stdout,
                 stderr=subprocess.STDOUT,
                 timeout=RUN_TIMEOUT,
                 cwd=benchmark.run_directory,
             )
-        output = result.stdout.decode("utf-8", errors="surrogateescape")
+            stdout.seek(0)
+            data = stdout.read()
+        output = data.decode("utf-8", errors="surrogateescape")
         return output + f"exit {result.returncode}\n"
     result = run_with_input(benchmark, [str(exe), *benchmark.args], capture=True)
     output = result.stdout
@@ -2376,8 +2383,11 @@ def runtime_ignore(directory: str, names: list[str], state: Path) -> list[str]:
 
 
 def isolate_runtime(benchmark: Benchmark, directory: Path, state: Path) -> None:
-    """Give all configurations of this program private writable runtime data."""
+    """Give all configurations of this program private writable runtime data,
+    in a directory of the same name as the suite's: lambda prints the name of
+    the directory it runs in."""
     source = benchmark.run_directory.resolve()
+    directory = directory / source.name
     shutil.copytree(
         source, directory, ignore=functools.partial(runtime_ignore, state=state)
     )

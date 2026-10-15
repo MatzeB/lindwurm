@@ -1121,7 +1121,9 @@ def test_runtime_snapshot_is_private_and_stable(tmp_path: Path) -> None:
     second = bench.Benchmark("second", ll, stdin=data)
     bench.prepare_benchmark(first, state / "first-runtime", state)
     bench.prepare_benchmark(second, state / "second-runtime", state)
-    assert first.stdin == state / "first-runtime/data"
+    # The private copy keeps the suite directory's name, which lambda prints.
+    assert first.stdin == state / "first-runtime/source/data"
+    assert first.run_directory.name == "source"
     key = bench.runtime_key(first, exe, state)
     assert bench.runtime_key(second, exe, state) == key
     (first.run_directory / "output").write_text("output")
@@ -1373,3 +1375,21 @@ def test_tool_output_that_is_not_utf8_is_replaced() -> None:
     ]
     result = bench.run(command)
     assert result.stderr == "got �\n"
+
+
+def test_multisource_output_is_a_file_programs_seek_in(tmp_path: Path) -> None:
+    # ALAC writes its header, the data, and seeks back to fill in the sizes,
+    # as it can in the file the suite's timeit gives it.
+    code = (
+        "import os, sys; out = sys.stdout.buffer; out.write(b'size=?? data'); "
+        "out.flush(); os.lseek(1, 5, os.SEEK_SET); os.write(1, b'12')"
+    )
+    source = tmp_path / "main.c"
+    benchmark = bench.Benchmark(
+        "seeks",
+        source,
+        args=("-c", code),
+        multi_units=(bench.Unit(source, ()),),
+        workdir=tmp_path,
+    )
+    assert bench.execute(benchmark, Path(sys.executable)) == "size=12 dataexit 0\n"
