@@ -256,7 +256,8 @@ vector commits (`5a9df16`, `c94a64a`, `e260b10`, `09c2091` and the
 5. **Constants and aggregates.** Lane splitting of every constant form
    (`ConstantSplat`, vectors of globals; JM/lencod, football reach it only
    in the fallback today), and members of aggregates (Bullet).
-6. **Gathers.** All-active gathers into `expand_masked_memory()`.
+6. **Gathers.** All-active gathers into `expand_masked_memory()`, with
+   claude_2's work on masked gathers and scatters there.
 7. **Widening.** Odd lane counts and short vectors widen instead of
    scalarizing: `<3 x float>`, tails other than 32 or 64 bits, `<2 x i8>`;
    loads and stores of the original bytes.
