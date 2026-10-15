@@ -390,6 +390,13 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     def operation_action(
         self, operation: Operation, layout: DataLayout
     ) -> OperationAction:
+        if (
+            operation.name in (ops.I_ExtractElement, ops.I_InsertElement)
+            and g.int_constant(operation.operands[-1].value) is None
+        ):
+            # Through the stack, as LLVM's x86 lowering leaves them
+            # (LowerEXTRACT_VECTOR_ELT, LowerINSERT_VECTOR_ELT).
+            return OperationAction.STACK
         return (
             OperationAction.UNROLL
             if self._unroll(operation, layout)

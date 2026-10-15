@@ -465,11 +465,6 @@ def test_float_intrinsics(
             " %r = extractelement <4 x double> %v, i32 0",
             "volatile or atomic",
         ),
-        (
-            "%v = load <2 x double>, ptr %a\n"
-            " %r = extractelement <2 x double> %v, i32 %index",
-            "indices must be constant",
-        ),
     ],
 )
 def test_unsupported(source: str, match: str) -> None:

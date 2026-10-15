@@ -298,8 +298,15 @@ vector commits (`5a9df16`, `c94a64a`, `e260b10`, `09c2091` and the
    then unrolling as well; step 8 takes that apart.
 3. **Target intrinsics** (done). Legal or error
    (test/x86/vector/cg.target_intrinsics.t).
-4. **Variable lane indices.** `extractelement` and `insertelement` through
-   a stack slot. TSVC Searching-dbl and -flt.
+4. **Variable lane indices** (done). `extractelement` and `insertelement`
+   through a stack slot (`OperationAction.STACK`, `_stack_extract()`,
+   `_stack_insert()`): the vector stored part by part to a new slot in the
+   entry block, the index clamped to the lanes, with `and` for a power of
+   two and a compare and select otherwise, the lane loaded, or stored and
+   the vector loaded back. The slot's accesses chain from the block's state
+   on their own, as nothing else can reach the slot. The operation works on
+   pieces or lanes, whichever the cut gives the vector. TSVC Searching-dbl
+   and -flt (test/x86/vector/cg.vector_variable_index.t).
 5. **Constants and aggregates.** Lane splitting of every constant form
    (`ConstantSplat`, vectors of globals; JM/lencod, football reach it only
    in the fallback today), and members of aggregates (Bullet).

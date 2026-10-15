@@ -55,6 +55,7 @@ from llvm_ir.constants import (
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.gep import signed_index
+from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import (
     ArrayType,
@@ -203,6 +204,10 @@ class OperationAction(Enum):
     """Selection has a form for it, on pieces where its values split."""
     UNROLL = auto()
     """It goes lane by lane."""
+    STACK = auto()
+    """`extractelement` or `insertelement` at a variable index: the vector
+    goes through a stack slot, the lane at the index clamped to the lanes
+    (`_stack_extract()`, `_stack_insert()`)."""
 
 
 class VectorLegalizationPolicy:
@@ -333,6 +338,10 @@ class Context:
     cache: dict[tuple[Value, int, bool], Value] = field(
         default_factory=dict, repr=False
     )
+    # Lane operations at a variable index that go through a stack slot,
+    # and the parts an insert among them loads back.
+    stacked: set[Operation] = field(default_factory=set, repr=False)
+    stack_parts: dict[Operation, list[Value]] = field(default_factory=dict, repr=False)
     # Lanes put together into a vector for a reader of pieces, by (value,
     # first lane, lanes).
     built: dict[tuple[Value, int, int], Value] = field(default_factory=dict, repr=False)
@@ -392,7 +401,7 @@ def _affected(ctx: Context, operation: Operation) -> bool:
     vector that splits, or extracts a lane that is made on its own. One
     that only reads a vector made as lanes reads it put together
     (`_reassemble()`)."""
-    if operation in ctx.unrolled:
+    if operation in ctx.unrolled or operation in ctx.stacked:
         return True
     if operation.name in _CONSTANTS or _mask_compare(operation):
         return False
@@ -432,7 +441,13 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
             return "Cannot scalarize packed vector memory"
     elif name in (ops.I_ExtractElement, ops.I_InsertElement):
         if g.int_constant(g.data_inputs(operation)[-1]) is None:
-            return "Vector indices must be constant"
+            if operation not in ctx.stacked:
+                return "Vector indices must be constant"
+            typ = g.value_type(g.data_inputs(operation)[0])
+            assert isinstance(typ, VectorType)
+            element = typ.element_type
+            if isinstance(element, IntegerType) and element.bits % 8:
+                return "Cannot index lanes narrower than a byte at a variable index"
     elif name is ops.I_ShuffleVector:
         assert g.vector_mask(operation.results[0]) is not None
     elif (lanes and name in _LANEWISE | {ops.I_GetElementPtr}) or (
@@ -641,7 +656,9 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
     source = g.payload(value)
     inputs = g.data_inputs(anchor)
     name = anchor.name
-    if isinstance(source, ConstantVector):
+    if anchor in ctx.stacked:
+        result = _stack_insert(ctx, anchor, lanes)[number]
+    elif isinstance(source, ConstantVector):
         if lanes:
             element = source.operands[number]
             assert isinstance(element, Constant)
@@ -1359,7 +1376,9 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
             offset += ctx.layout.store_size(part_type)
         return
     typ = g.value_type(operation.results[0])
-    if name is ops.I_ExtractElement:
+    if name is ops.I_ExtractElement and operation in ctx.stacked:
+        result = _stack_extract(ctx, operation, lanes)
+    elif name is ops.I_ExtractElement:
         result = _get_lane(ctx, operation, inputs[0], _index(inputs[1]))
     elif isinstance(typ, VectorType) and _split(ctx, operation.results[0]):
         # Users take the parts they need. Unrolled operations, and those in
@@ -1369,6 +1388,9 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
             for n in range(len(_part_types(ctx, typ, lanes))):
                 _piece(ctx, operation.results[0], n, lanes)
         return
+    elif operation in ctx.stacked:
+        # An insert whose result stays whole.
+        result = _stack_insert(ctx, operation, False)[0]
     elif not lanes and name is ops.I_ShuffleVector:
         result = _shuffle(ctx, operation)
     elif isinstance(typ, VectorType):
@@ -1424,6 +1446,149 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
     else:
         raise ValueError(f"Cannot legalize vector user {name.name}")
     replace_uses_with(operation.results[0], result)
+
+
+def _stack_slot(ctx: Context, typ: VectorType) -> tuple[Value, int]:
+    """A new stack slot for a vector of `typ` in the entry block, and its
+    alignment: the vector's, at most the stack's."""
+    align = ctx.layout.abi_alignment(typ)
+    if ctx.layout.stack_alignment is not None:
+        align = min(align, ctx.layout.stack_alignment)
+    anchor = ctx.function.entry().operations[0]
+    slot = _emit(
+        ctx,
+        anchor,
+        ops.I_Alloca,
+        PointerType(ctx.layout.alloca_address_space),
+        [_integer(anchor, 1)],
+        attributes={"align": align, "allocated_type": typ},
+    ).results[0]
+    return slot, align
+
+
+def _stack_store(
+    ctx: Context, operation: Operation, lanes: bool
+) -> tuple[Value, int, Value, Value]:
+    """Store the vector `operation` indexes into a new stack slot, part by
+    part in the form `lanes` gives, in front of `operation`: the slot, its
+    alignment, the address of the lane at the index, clamped to the lanes as
+    LLVM's `clampDynamicVectorIndex()` does, and the state after the stores.
+    The slot is the operation's alone, so the accesses go in a chain of
+    their own from the block's state."""
+    inputs = g.data_inputs(operation)
+    vector, index = inputs[0], inputs[-1]
+    typ = g.value_type(vector)
+    assert isinstance(typ, VectorType)
+    slot, align = _stack_slot(ctx, typ)
+    state = operation.block.arguments[0]
+    assert state.type is type_state
+    offset = 0
+    for n, part_type in enumerate(_part_types(ctx, typ, lanes)):
+        part = (
+            _get_lane(ctx, operation, vector, n)
+            if lanes
+            else _get_piece(ctx, vector, n)
+        )
+        state = _emit(
+            ctx,
+            operation,
+            ops.I_Store,
+            typ_void,
+            [part, _address(ctx, operation, slot, offset)],
+            state=state,
+            align=gcd(align, offset),
+        ).results[0]
+        offset += ctx.layout.store_size(part_type)
+    index_type = g.value_type(index)
+    assert isinstance(index_type, IntegerType)
+    last = _integer(operation, typ.num_elements - 1, index_type.bits)
+    if typ.num_elements & (typ.num_elements - 1) == 0:
+        index = _emit(ctx, operation, ops.I_And, index_type, [index, last]).results[0]
+    else:
+        below = _emit(
+            ctx,
+            operation,
+            ops.I_ICmp,
+            IntegerType(1),
+            [index, last],
+            attributes={"pred": Predicate.ULT},
+        ).results[0]
+        index = _emit(
+            ctx, operation, ops.I_Select, index_type, [below, index, last]
+        ).results[0]
+    bits = ctx.layout.index_size_bits(ctx.layout.alloca_address_space)
+    if index_type.bits != bits:
+        name = ops.I_ZExt if index_type.bits < bits else ops.I_Trunc
+        index = _emit(ctx, operation, name, IntegerType(bits), [index]).results[0]
+    size = ctx.layout.store_size(typ.element_type)
+    if size != 1:
+        index = _emit(
+            ctx,
+            operation,
+            ops.I_Mul,
+            IntegerType(bits),
+            [index, _integer(operation, size, bits)],
+        ).results[0]
+    address = _emit(
+        ctx, operation, ops.I_PtrAdd, g.value_type(slot), [slot, index]
+    ).results[0]
+    return slot, align, address, state
+
+
+def _stack_extract(ctx: Context, operation: Operation, lanes: bool) -> Value:
+    """An `extractelement` at a variable index: the vector stored to a stack
+    slot, the lane loaded from it (LLVM's
+    `ExpandExtractFromVectorThroughStack()`)."""
+    _, align, address, state = _stack_store(ctx, operation, lanes)
+    typ = g.value_type(operation.results[0])
+    return _emit(
+        ctx,
+        operation,
+        ops.I_Load,
+        typ,
+        [address],
+        state=state,
+        align=gcd(align, ctx.layout.store_size(typ)),
+    ).results[0]
+
+
+def _stack_insert(ctx: Context, operation: Operation, lanes: bool) -> list[Value]:
+    """The parts of an `insertelement` at a variable index: the vector
+    stored to a stack slot, the lane stored over it, and the vector loaded
+    back in the form `lanes` gives (LLVM's
+    `ExpandInsertToVectorThroughStack()`)."""
+    if operation in ctx.stack_parts:
+        return ctx.stack_parts[operation]
+    slot, align, address, state = _stack_store(ctx, operation, lanes)
+    lane = g.data_inputs(operation)[1]
+    state = _emit(
+        ctx,
+        operation,
+        ops.I_Store,
+        typ_void,
+        [lane, address],
+        state=state,
+        align=gcd(align, ctx.layout.store_size(g.value_type(lane))),
+    ).results[0]
+    typ = g.value_type(operation.results[0])
+    assert isinstance(typ, VectorType)
+    parts: list[Value] = []
+    offset = 0
+    for part_type in _part_types(ctx, typ, lanes):
+        parts.append(
+            _emit(
+                ctx,
+                operation,
+                ops.I_Load,
+                part_type,
+                [_address(ctx, operation, slot, offset)],
+                state=state,
+                align=gcd(align, offset),
+            ).results[0]
+        )
+        offset += ctx.layout.store_size(part_type)
+    ctx.stack_parts[operation] = parts
+    return parts
 
 
 def _reduce_pieces(ctx: Context, operation: Operation) -> Value:
@@ -1673,6 +1838,8 @@ def _unrolled_cost(ctx: Context, operation: Operation) -> int:
     if _problem(ctx, operation, True) is not None:
         return INFINITE
     lanes = _lane_count(operation)
+    if operation in ctx.stacked:
+        return 2 * lanes + 1
     if operation.name in (ops.I_ShuffleVector, ops.I_InsertElement):
         return 0
     if operation.name is ops.I_Load:
@@ -1708,7 +1875,12 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
     costs: list[tuple[int, int]] = []
     for node in nodes:
         if isinstance(node, Operation):
-            packed = INFINITE if _must_unroll(ctx, node) else _piece_count(ctx, node)
+            if _must_unroll(ctx, node):
+                packed = INFINITE
+            elif node in ctx.stacked:
+                packed = 2 * _piece_count(ctx, node) + 1
+            else:
+                packed = _piece_count(ctx, node)
             costs.append((packed, _unrolled_cost(ctx, node)))
         else:
             costs.append((0, INFINITE if node.owner in abi else 0))
@@ -1850,6 +2022,12 @@ def legalize_vectors(
     for component, arguments in _components(function):
         chosen = policy.for_component(component, layout)
         ctx = Context(function, chosen, layout, parallel_loads)
+        ctx.stacked = {
+            op
+            for op in component
+            if op.name in (ops.I_ExtractElement, ops.I_InsertElement)
+            and chosen.operation_action(op, layout) is OperationAction.STACK
+        }
         _check_target_intrinsics(ctx, component)
         _decide(ctx, component, arguments)
         changed |= _run(ctx, component, arguments)

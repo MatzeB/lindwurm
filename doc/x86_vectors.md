@@ -90,8 +90,9 @@ MIR operands and leaves the LLVM graph unchanged. Scalar legalization consumes
 the resulting operations and supplies integer/pointer carriers afterward.
 
 Masked loads and stores are expanded before this pass (`doc/isel.md`,
-"Masked memory intrinsics"). Vector ABI splitting, volatile/atomic or
-packed-bit memory, variable lane indices, inactive gathers and other vector
+"Masked memory intrinsics"). Lanes at a variable index go through a stack
+slot (doc/vector_legalization.md, step 4). Vector ABI splitting,
+volatile/atomic or packed-bit memory, inactive gathers and other vector
 intrinsics are rejected.
 
 A bitcast that changes the lane count, or casts a scalar to a vector, puts
@@ -553,7 +554,7 @@ until an expansion exists:
 | conversions to or from integer lanes other than `i32` | fallback | expand through `i32`, unroll the rest |
 | qword compares without SSE4.1 (equality) or SSE4.2 (order) | fallback | expand: dword compares and shuffles, as LLVM does |
 | vector GEPs | fallback | expand into vector `ptr_add` and `mul` |
-| `extractelement`/`insertelement` at a variable index | error | through a stack slot; with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
+| `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
 | all-active gathers | fallback | expanded before legalization |
 
 ## Validation and future quality work

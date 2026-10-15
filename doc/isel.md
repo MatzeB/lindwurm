@@ -312,9 +312,10 @@ loads. Arbitrary incoming state on an independent load remains arbitrary.
 The pass currently handles scalar arithmetic, same-lane-count casts,
 comparisons/selects, constant-index lane operations, vector GEPs (directly to
 scalar byte offsets), integer reductions, little-endian vector-to-integer bit
-packing, and all-active gathers. It rejects scalable vectors, vector ABI
-splitting, volatile/atomic splitting, packed-bit memory, variable lane indices,
-inactive gather lanes and unsupported vector calls. Scalar legalization then
+packing, all-active gathers, and lanes at a variable index, through a
+stack slot. It rejects scalable vectors, vector ABI splitting,
+volatile/atomic splitting, packed-bit memory, inactive gather lanes and
+unsupported vector calls. Scalar legalization then
 assigns carriers and legalizes the newly exposed scalar operations; memory
 widths are derived from their MIR types and piece alignment is preserved.
 
