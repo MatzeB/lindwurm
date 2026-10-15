@@ -334,6 +334,49 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
     return emit_before(value, generic_ops.I_Sub, typ, (flags[0], flags[1]))
 
 
+def expand_byte_funnel_shift(value: Operation) -> Operation | None:
+    """Expand `llvm.fshl.i8`/`llvm.fshr.i8` of two different values, which
+    x86 has no instruction for, as LLVM does: the two bytes side by side in
+    a 32-bit value, shifted by the count modulo 8; a left funnel takes the
+    second byte from the bottom. A rotate, of the same value twice, stays
+    for `rol`/`ror`."""
+    if value.name is not generic_ops.I_Call:
+        return None
+    name = g.attr(value.operands[0].value, "name")
+    if name not in ("llvm.fshl.i8", "llvm.fshr.i8"):
+        return None
+    arguments = g.call_arguments(value)
+    if len(arguments) != 3 or any(
+        g.value_type(argument) != IntegerType(8) for argument in arguments
+    ):
+        raise ValueError(f"Invalid funnel shift intrinsic {name}")
+    first, second, count = arguments
+    if first is second:
+        return None
+    wide = IntegerType(32)
+    high = emit_before(value, generic_ops.I_ZExt, wide, (first,))
+    high = emit_before(value, generic_ops.I_Shl, wide, (high, ConstantInt(wide, 8)))
+    low = emit_before(value, generic_ops.I_ZExt, wide, (second,))
+    both = emit_before(value, generic_ops.I_Or, wide, (high, low))
+    constant = g.int_constant(count)
+    amount: Operation | Constant
+    if constant is not None:
+        amount = ConstantInt(wide, constant & 7)
+    else:
+        amount = emit_before(value, generic_ops.I_ZExt, wide, (count,))
+        amount = emit_before(
+            value, generic_ops.I_And, wide, (amount, ConstantInt(wide, 7))
+        )
+    if name == "llvm.fshl.i8":
+        shifted = emit_before(value, generic_ops.I_Shl, wide, (both, amount))
+        shifted = emit_before(
+            value, generic_ops.I_LShr, wide, (shifted, ConstantInt(wide, 8))
+        )
+    else:
+        shifted = emit_before(value, generic_ops.I_LShr, wide, (both, amount))
+    return emit_before(value, generic_ops.I_Trunc, IntegerType(8), (shifted,))
+
+
 def expand_abs_difference(value: Operation) -> Operation | None:
     """Expand abs(sub nsw a, b) into a signed absolute-difference expression."""
     if value.name is not generic_ops.I_Call:

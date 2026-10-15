@@ -14,6 +14,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.expand import (
     expand_abs_difference,
+    expand_byte_funnel_shift,
     expand_constant_expression,
     expand_fmuladd,
     expand_integer_intrinsic,
@@ -165,6 +166,7 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         expand_minmax,
         expand_abs_difference,
         expand_three_way_compare,
+        expand_byte_funnel_shift,
     ):
         replacement = expand(operation)
         if replacement is not None:

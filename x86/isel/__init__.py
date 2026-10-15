@@ -244,10 +244,18 @@ from ..gen.instructions import (
     I_OR64ri32,
     I_OR64rm,
     I_OR64rr,
+    I_ROL8rCL,
+    I_ROL8ri,
+    I_ROL16rCL,
+    I_ROL16ri,
     I_ROL32rCL,
     I_ROL32ri,
     I_ROL64rCL,
     I_ROL64ri,
+    I_ROR8rCL,
+    I_ROR8ri,
+    I_ROR16rCL,
+    I_ROR16ri,
     I_ROR32rCL,
     I_ROR32ri,
     I_ROR64rCL,
@@ -262,6 +270,8 @@ from ..gen.instructions import (
     I_SHL32ri,
     I_SHL64rCL,
     I_SHL64ri,
+    I_SHLD16rrCL,
+    I_SHLD16rri8,
     I_SHLD32rrCL,
     I_SHLD32rri8,
     I_SHLD64rrCL,
@@ -270,6 +280,8 @@ from ..gen.instructions import (
     I_SHR32ri,
     I_SHR64rCL,
     I_SHR64ri,
+    I_SHRD16rrCL,
+    I_SHRD16rri8,
     I_SHRD32rrCL,
     I_SHRD32rri8,
     I_SHRD64rrCL,
@@ -729,6 +741,21 @@ def _match_binary_load(
     return lhs, match
 
 
+# Per width, the left and the right rotate: by an immediate, and by CL.
+_ROTATES = {
+    8: ((I_ROL8ri, I_ROL8rCL), (I_ROR8ri, I_ROR8rCL)),
+    16: ((I_ROL16ri, I_ROL16rCL), (I_ROR16ri, I_ROR16rCL)),
+    32: ((I_ROL32ri, I_ROL32rCL), (I_ROR32ri, I_ROR32rCL)),
+    64: ((I_ROL64ri, I_ROL64rCL), (I_ROR64ri, I_ROR64rCL)),
+}
+# The same for funnels of two values, SHLD and SHRD.
+_DOUBLE_SHIFTS = {
+    16: ((I_SHLD16rri8, I_SHLD16rrCL), (I_SHRD16rri8, I_SHRD16rrCL)),
+    32: ((I_SHLD32rri8, I_SHLD32rrCL), (I_SHRD32rri8, I_SHRD32rrCL)),
+    64: ((I_SHLD64rri8, I_SHLD64rrCL), (I_SHRD64rri8, I_SHRD64rrCL)),
+}
+
+
 def _isel_funnel_shift(
     ctx: X86ISel,
     source_value: Operation,
@@ -738,28 +765,21 @@ def _isel_funnel_shift(
     *,
     left: bool,
 ) -> Value:
-    """Select `fshl`/`fshr`, using a rotate when both sources are equal."""
+    """Select `fshl`/`fshr`, using a rotate when both sources are equal.
+
+    Every width has a rotate; `shld`/`shrd` exist for 16 bits and up, and
+    an 8-bit funnel of two values was expanded before selection
+    (expand_byte_funnel_shift())."""
     bits = _gpr_bits(source_value.results[0])
-    if bits == 32:
-        if first is second:
-            immediate, variable = (
-                (I_ROL32ri, I_ROL32rCL) if left else (I_ROR32ri, I_ROR32rCL)
-            )
-        else:
-            immediate, variable = (
-                (I_SHLD32rri8, I_SHLD32rrCL) if left else (I_SHRD32rri8, I_SHRD32rrCL)
-            )
-    elif bits == 64:
-        if first is second:
-            immediate, variable = (
-                (I_ROL64ri, I_ROL64rCL) if left else (I_ROR64ri, I_ROR64rCL)
-            )
-        else:
-            immediate, variable = (
-                (I_SHLD64rri8, I_SHLD64rrCL) if left else (I_SHRD64rri8, I_SHRD64rrCL)
-            )
+    rotates = _ROTATES.get(bits)
+    doubles = _DOUBLE_SHIFTS.get(bits)
+    if rotates is None or (first is not second and doubles is None):
+        raise Exception(f"Funnel shift width not supported: i{bits}")
+    if first is second:
+        immediate, variable = rotates[0] if left else rotates[1]
     else:
-        raise Exception("Funnel shift width not supported")
+        assert doubles is not None
+        immediate, variable = doubles[0] if left else doubles[1]
 
     # SHLD shifts its first source left and fills its low bits from the second;
     # SHRD shifts its first source right and fills its high bits from the second.
@@ -767,7 +787,11 @@ def _isel_funnel_shift(
     block = isel_parent(ctx, source_value)
     imm = _match_immediate_simple(count)
     if imm is not None:
-        if first is second and X86Feature.FeatureBMI2 in ctx.policy.features:
+        if (
+            first is second
+            and bits >= 32
+            and X86Feature.FeatureBMI2 in ctx.policy.features
+        ):
             # BMI2 has only a right rotate. Reverse a left rotate's count;
             # unlike ROR/ROL, RORX has no destination tie or flag clobber.
             op = (
@@ -791,7 +815,18 @@ def _isel_funnel_shift(
     else:
         op = variable
         operation = new_mi_operation(op, block)
-        _isel_reg_op(ctx, operation, op.OP_CL, count)
+        if bits == 16 and first is not second:
+            # The count is modulo 16, but SHLD and SHRD take it modulo 32
+            # and leave the result undefined above 16, as llc masks it.
+            mask = new_mi_operation(
+                I_AND32ri, block, I_AND32ri.properties_type(src2=15)
+            )
+            _isel_reg_op(ctx, mask, I_AND32ri.OP_src1, count)
+            masked = add_reg_res(mask, I_AND32ri.RES_dst)
+            add_reg_res(mask, I_AND32ri.RES_EFLAGS)
+            add_reg_op(operation, op.OP_CL, masked)
+        else:
+            _isel_reg_op(ctx, operation, op.OP_CL, count)
         _isel_reg_op(ctx, operation, op.OP_src1, destination)
         if first is not second:
             _isel_reg_op(ctx, operation, op.OP_src2, source)

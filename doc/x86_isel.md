@@ -760,7 +760,13 @@ for one variable, which it does, where llc calls again.
   exposes an independent destination without defining flags. Variable rotates
   and funnels with distinct inputs keep their legacy forms. All BMI2 choices
   use the function's shared subtarget policy, including CPU defaults and
-  explicit feature disables; they do not require AVX or BMI1.
+  explicit feature disables; they do not require AVX or BMI1. Bytes and
+  words rotate with `rolb`/`rorb` and `rolw`/`rorw`; a funnel of two words
+  is `shldw`/`shrdw` with a variable count masked to 15, since those take
+  it modulo 32 and leave the result undefined past 16. A funnel of two
+  bytes, which has no instruction, expands before selection
+  (`expand_byte_funnel_shift()`): both bytes side by side in 32 bits,
+  shifted by the count modulo 8, as llc does.
 - **`select`** is `cmov` on the flags of its condition (see below).
   Scalar floating-point selects driven by a single-use, same-width `fcmp`
   stay in XMM registers through masks, blends, or exact min/max patterns;
