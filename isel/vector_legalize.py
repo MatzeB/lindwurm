@@ -43,12 +43,17 @@ from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.generic_print import type_text
 from isel.rewrite import as_value, insert_before
 from llvm_ir.constants import (
+    BINARY_OPCODES,
+    CAST_OPCODES,
     Constant,
     ConstantAggregateZero,
+    ConstantExpr,
+    ConstantExprOpcode,
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
     ConstantVector,
+    GetElementPtrConstantExpr,
     PoisonValue,
     UndefValue,
 )
@@ -69,6 +74,7 @@ from llvm_ir.types import (
     typ_float,
     typ_void,
 )
+from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.state_join import join_states
@@ -673,16 +679,22 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
                 ),
             )
     elif isinstance(source, ConstantAggregateZero):
-        if isinstance(part_type, VectorType):
-            zero: Constant = ConstantAggregateZero(part_type)
-        elif isinstance(part_type, PointerType):
-            zero = ConstantPointerNull(part_type)
-        elif part_type in (typ_float, typ_double):
-            zero = ConstantFP(part_type, bits=0)
+        result = _constant(anchor, _zero(part_type))
+    elif isinstance(source, ConstantExpr):
+        if lanes:
+            result = _constant(anchor, _constant_lane(source, number))
         else:
-            assert isinstance(part_type, IntegerType)
-            zero = ConstantInt(part_type, 0)
-        result = _constant(anchor, zero)
+            assert isinstance(part_type, VectorType)
+            result = _constant(
+                anchor,
+                ConstantVector(
+                    part_type,
+                    [
+                        _constant_lane(source, start + n)
+                        for n in range(part_type.num_elements)
+                    ],
+                ),
+            )
     elif name in (ops.I_UndefValue, ops.I_PoisonValue):
         result = _constant(
             anchor,
@@ -803,6 +815,69 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
     return result
 
 
+def _zero(typ: Type) -> Constant:
+    """The zero of `typ`, as `zeroinitializer` is of a scalar."""
+    if isinstance(typ, VectorType):
+        return ConstantAggregateZero(typ)
+    if isinstance(typ, PointerType):
+        return ConstantPointerNull(typ)
+    if typ in (typ_float, typ_double):
+        return ConstantFP(typ, bits=0)
+    assert isinstance(typ, IntegerType)
+    return ConstantInt(typ, 0)
+
+
+def _constant_lane(constant: Constant, number: int) -> Constant:
+    """Lane `number` of vector constant `constant`. A constant expression's
+    lane is the expression of its operands' lanes, a scalar operand standing
+    for all lanes: the lane of a GEP of a vector of indices is the GEP of
+    that lane's index."""
+    typ = constant.type
+    assert isinstance(typ, VectorType)
+    element = typ.element_type
+    if isinstance(constant, ConstantVector):
+        lane = constant.operands[number]
+        assert isinstance(lane, Constant)
+        return lane
+    if isinstance(constant, ConstantAggregateZero):
+        return _zero(element)
+    if isinstance(constant, UndefValue):
+        return type(constant)(element)
+    if isinstance(constant, ConstantExpr) and (
+        constant.opcode in CAST_OPCODES | BINARY_OPCODES
+        or constant.opcode is ConstantExprOpcode.GETELEMENTPTR
+    ):
+        operands: list[LLVMValue] = []
+        for operand in constant.operands:
+            assert isinstance(operand, Constant)
+            operand_type = operand.type
+            if isinstance(operand_type, VectorType):
+                if operand_type.num_elements != typ.num_elements:
+                    raise ValueError("Cannot take apart a cast that changes lanes")
+                operand = _constant_lane(operand, number)
+            operands.append(operand)
+        if isinstance(constant, GetElementPtrConstantExpr):
+            return GetElementPtrConstantExpr(
+                type=element,
+                operands=operands,
+                opcode=constant.opcode,
+                nuw=constant.nuw,
+                nsw=constant.nsw,
+                source_element_type=constant.source_element_type,
+                inbounds=constant.inbounds,
+                nusw=constant.nusw,
+                in_range=constant.in_range,
+            )
+        return ConstantExpr(
+            type=element,
+            operands=operands,
+            opcode=constant.opcode,
+            nuw=constant.nuw,
+            nsw=constant.nsw,
+        )
+    raise ValueError(f"Cannot take apart vector constant {type(constant).__name__}")
+
+
 def _regroups(source: Value, typ: VectorType) -> bool:
     """Whether a bitcast of `source` to `typ` puts other bits in a lane than
     the source lane of the same number: lane counts differ, or the source
@@ -851,6 +926,13 @@ def _subvector(
         return _constant(anchor, ConstantAggregateZero(part))
     if isinstance(source, (UndefValue, PoisonValue)):
         return _constant(anchor, type(source)(part))
+    if isinstance(source, ConstantExpr):
+        return _constant(
+            anchor,
+            ConstantVector(
+                part, [_constant_lane(source, start + n) for n in range(lanes)]
+            ),
+        )
     if _lanes(ctx, value):
         return _reassemble(ctx, value, start, lanes)
     owner = value.owner

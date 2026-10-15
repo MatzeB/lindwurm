@@ -254,9 +254,9 @@ vector operations before types are legalized, independent of them:
   ordered `llvm.vector.reduce.fadd`/`fmul` and
   `llvm.experimental.cttz.elts`.
 - Aggregates with vector members: `insertvalue`/`extractvalue` of a
-  vector of a legal type need nothing. An illegal one is taken apart into
-  its members first, as `ComputeValueVTs()` does, where generic
-  simplification has not already folded the pairs away.
+  vector of a legal type need nothing. An illegal one would have to be
+  taken apart into its members first, as `ComputeValueVTs()` does (step 5
+  has the details).
 
 ### Target intrinsics
 
@@ -308,9 +308,21 @@ vector commits (`5a9df16`, `c94a64a`, `e260b10`, `09c2091` and the
    on their own, as nothing else can reach the slot. The operation works on
    pieces or lanes, whichever the cut gives the vector. TSVC Searching-dbl
    and -flt (test/x86/vector/vector_variable_index.mi).
-5. **Constants and aggregates.** Lane splitting of every constant form
-   (`ConstantSplat`, vectors of globals; JM/lencod, football reach it only
-   in the fallback today), and members of aggregates (Bullet).
+5. **Constants and aggregates** (done). A vector constant expression is
+   taken apart lane by lane (`_constant_lane()`): a cast, `add`, `sub`,
+   `xor` or GEP of the lanes of its vector operands, a scalar operand
+   standing for every lane; pieces of it are constant vectors of those
+   lanes. JM/lencod's and football's gathers read the lanes of a GEP of a
+   vector of indices that way (test/x86/vector/vector_constants.mi).
+   Bullet's vectors inside aggregates, `{ <2 x float>, <2 x float> }` and
+   `{ <2 x float>, float }`, are legal and stay whole since step 2: an
+   `insertvalue` or `extractvalue` has no form for lanes, so it keeps its
+   vector, and an operation next to it that unrolls converts. An aggregate
+   with a member that splits or goes lane by lane is still refused; the
+   benchmark IR has none. LLVM never sees one, as SelectionDAGBuilder takes
+   aggregates apart into their members (`ComputeValueVTs()`); doing the
+   same on generic MIR, for `insertvalue`, `extractvalue`, aggregate loads,
+   stores, block arguments and selects, is the way to support them.
 6. **Gathers.** All-active gathers into `expand_masked_memory()`, with
    claude_2's work on masked gathers and scatters there.
 7. **Widening.** Odd lane counts and short vectors widen instead of
