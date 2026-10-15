@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from math import gcd
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
@@ -171,17 +172,44 @@ _REDUCTIONS = {
 }
 
 
+class TypeAction(Enum):
+    """What a vector type becomes (doc/vector_legalization.md)."""
+
+    LEGAL = auto()
+    """The value stays whole."""
+    SPLIT = auto()
+    """The value becomes the policy's pieces (`pieces()`)."""
+    SCALARIZE = auto()
+    """The value becomes its lanes."""
+
+
+class OperationAction(Enum):
+    """What an operation on vectors becomes (doc/vector_legalization.md)."""
+
+    LEGAL = auto()
+    """Selection has a form for it, on pieces where its values split."""
+    UNROLL = auto()
+    """It goes lane by lane."""
+
+
 class VectorLegalizationPolicy:
     """Target choices, separate from the scalar carrier/operation policy."""
 
     __slots__ = ()
 
-    def scalarize(self, operation: Operation, layout: DataLayout) -> bool:
-        """Whether this operation requires the scalar fallback for its graph."""
+    def type_action(self, typ: VectorType, layout: DataLayout) -> TypeAction:
+        """What vector type `typ` becomes, whatever the operations around."""
+        raise NotImplementedError
+
+    def operation_action(
+        self, operation: Operation, layout: DataLayout
+    ) -> OperationAction:
+        """What `operation` becomes, its types being legal or split."""
         raise NotImplementedError
 
     def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[Type, ...]:
-        """Legal packed pieces for ordinary memory/extract/shuffle graphs."""
+        """The legal pieces of a type whose action is `SPLIT`, or the type
+        itself for a legal one."""
         raise NotImplementedError
 
     def for_component(
@@ -196,6 +224,28 @@ class VectorLegalizationPolicy:
 def _inputs(operation: Operation) -> list[Value]:
     inputs = g.data_inputs(operation)
     return inputs[:2] if operation.name is ops.I_ShuffleVector else inputs
+
+
+def rejects(
+    policy: VectorLegalizationPolicy, operation: Operation, layout: DataLayout
+) -> bool:
+    """Whether `operation` goes lane by lane: the policy unrolls it, or one
+    of its vector values has a type that is scalarized. Constants take the
+    form their users need."""
+    if operation.name in _CONSTANTS:
+        return False
+    if policy.operation_action(operation, layout) is OperationAction.UNROLL:
+        return True
+    for value in (*operation.results, *_inputs(operation)):
+        if value.type is type_state:
+            continue
+        typ = g.value_type(value)
+        if isinstance(typ, VectorType):
+            if typ.scalable:
+                raise ValueError("Cannot legalize scalable vectors")
+            if policy.type_action(typ, layout) is TypeAction.SCALARIZE:
+                return True
+    return False
 
 
 def _state_input(operation: Operation) -> Value | None:
@@ -266,7 +316,13 @@ def _split(ctx: Context, value: Value) -> bool:
     if value.type is type_state:
         return False
     typ = g.value_type(value)
-    return isinstance(typ, VectorType) and _piece_types(ctx, typ) != (typ,)
+    if not isinstance(typ, VectorType):
+        return False
+    if ctx.scalar:
+        return True
+    if typ.scalable:
+        raise ValueError("Cannot legalize scalable vectors")
+    return ctx.policy.type_action(typ, ctx.layout) is TypeAction.SPLIT
 
 
 def _mask_compare(operation: Operation) -> bool:
@@ -1438,7 +1494,7 @@ def legalize_vectors(
     changed = False
     for component, arguments in _components(function):
         chosen = policy.for_component(component, layout)
-        scalar = any(chosen.scalarize(op, layout) for op in component)
+        scalar = any(rejects(chosen, op, layout) for op in component)
         ctx = Context(function, chosen, layout, scalar, parallel_loads)
         if not scalar and not _pieces_suffice(ctx, component):
             ctx.scalar = True

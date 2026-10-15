@@ -8,10 +8,13 @@ from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.vector_intrinsics import expand_vector_intrinsics
 from isel.vector_legalize import (
+    OperationAction,
+    TypeAction,
     VectorLegalizationPolicy,
     chunk_lanes,
     lane_intrinsic,
     legalize_vectors,
+    rejects,
     vector_components,
 )
 from isel.vector_masks import MaskTarget, lower_vector_masks
@@ -367,7 +370,33 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     ) -> VectorLegalizationPolicy:
         return _component_policy(self, component, layout)
 
-    def scalarize(self, operation: Operation, layout: DataLayout) -> bool:
+    def type_action(self, typ: VectorType, layout: DataLayout) -> TypeAction:
+        """Vectors of 32, 64 or 128 bits (256 with YMM pieces) of 8- to
+        64-bit lanes are legal, wider ones split where their last piece is
+        such a vector too. `<N x i1>` masks are legal where a compare makes
+        them for its extensions (`operation_action()` rejects the others)."""
+        element = typ.element_type
+        if element == typ_i1:
+            return TypeAction.LEGAL
+        if isinstance(element, IntegerType) and element.bits not in (8, 16, 32, 64):
+            return TypeAction.SCALARIZE
+        bits = element_bits(typ) * typ.num_elements
+        if not _legal_bits(bits % 128 or 128):
+            return TypeAction.SCALARIZE
+        if self.pieces(typ, layout) == (typ,):
+            return TypeAction.LEGAL
+        return TypeAction.SPLIT
+
+    def operation_action(
+        self, operation: Operation, layout: DataLayout
+    ) -> OperationAction:
+        return (
+            OperationAction.UNROLL
+            if self._unroll(operation, layout)
+            else OperationAction.LEGAL
+        )
+
+    def _unroll(self, operation: Operation, layout: DataLayout) -> bool:
         if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
             return False
         # A compare whose mask its sign extensions read, and those
@@ -389,14 +418,11 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 continue
             if shape.scalable:
                 raise ValueError("X86 scalable vectors are not supported")
-            if mask and shape.element_type == typ_i1:
-                continue  # The mask has the lanes of the compare's operands.
-            if isinstance(
-                shape.element_type, IntegerType
-            ) and shape.element_type.bits not in (8, 16, 32, 64):
+            if shape.element_type == typ_i1:
+                if mask:
+                    continue  # The mask has the lanes of the compare's operands.
                 return True
-            bits = element_bits(shape) * shape.num_elements
-            if not _legal_bits(bits % 128 or 128):
+            if self.type_action(shape, layout) is TypeAction.SCALARIZE:
                 return True
             vectors.append(shape)
         if operation.name is ops.I_Call:
@@ -562,7 +588,7 @@ def _component_policy(
     if not wide:
         return policy
     ymm = X86VectorLegalization(policy.features, ymm=True)
-    if any(ymm.scalarize(op, layout) for op in component):
+    if any(rejects(ymm, op, layout) for op in component):
         return policy
     return ymm
 
@@ -667,7 +693,7 @@ def _scalar_graph_values(
     integer blend per lane."""
     excluded: set[Value] = set()
     for component, arguments in vector_components(function):
-        if any(not _has_mask(op) and vectors.scalarize(op, layout) for op in component):
+        if any(not _has_mask(op) and rejects(vectors, op, layout) for op in component):
             excluded.update(arguments)
             for op in component:
                 excluded.update(op.results)
