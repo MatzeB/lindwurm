@@ -63,8 +63,7 @@ Next improvements, with priorities to be checked against real inputs:
    Runtime indices wider than 64 bits need wide-integer selection. GEP flags other than those carried to the scaling
    `mul` are dropped. Fold static alloca addresses into memory operands
    rather than materializing each with a LEA.
-3. Integers wider than 64 bits, and stores of odd widths above 16 bits
-   (`i24`, `i40`). Share the `div` of a quotient and remainder of the same
+3. Integers wider than 64 bits. Share the `div` of a quotient and remainder of the same
    operands, preserving state ordering and fixed-register constraints.
 4. Aggregate arguments, structs returned through memory and the associated
    `byval`/`sret` handling. Other calling conventions are parsed but not

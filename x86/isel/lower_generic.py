@@ -8,6 +8,8 @@ Run after vector legalization and before rewrite_generic_mir.
 
 from __future__ import annotations
 
+from math import gcd
+
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
@@ -437,6 +439,102 @@ def _lower_modf(operation: Operation, function: MIFunction) -> bool:
     return True
 
 
+def _byte_pieces(size: int) -> list[tuple[int, int]]:
+    """`(offset, bytes)` of the power-of-two pieces of `size` bytes, largest
+    first, as LLVM splits a load or store of a size no register access has."""
+    pieces = []
+    offset = 0
+    for piece in (8, 4, 2, 1):
+        while size - offset >= piece:
+            pieces.append((offset, piece))
+            offset += piece
+    return pieces
+
+
+def _piece_address(anchor: Operation, address: Value, offset: int) -> Value:
+    if not offset:
+        return address
+    return emit_before(
+        anchor,
+        ops.I_PtrAdd,
+        g.value_type(address),
+        (address, ConstantInt(IntegerType(64), offset)),
+    ).results[0]
+
+
+def _split_odd_memory(operation: Operation) -> bool:
+    """A load or store of an integer of 3, 5, 6 or 7 bytes, which no x86
+    instruction accesses, as power-of-two pieces in the state chain, little
+    end first, as LLVM legalizes it: a load joins its pieces with zero
+    extensions, shifts and ors, a store shifts its value down for each."""
+    if operation.name is ops.I_Load:
+        typ = g.value_type(operation.results[0])
+    elif operation.name is ops.I_Store:
+        typ = g.value_type(operation.operands[0].value)
+    else:
+        return False
+    if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
+        return False
+    if typ.bits % 8 or not 16 < typ.bits < 64:
+        return False
+    if g.attr(operation, "volatile") or g.attr(operation, "ordering") is not None:
+        raise ValueError(f"Volatile or atomic i{typ.bits} access is not split")
+    align = g.attr(operation, "align") or 1
+    state = input_state(operation)
+    loading = operation.name is ops.I_Load
+    address = operation.operands[0 if loading else 1].value
+    value: Value | Operation | None = None
+    for offset, size in _byte_pieces(typ.bits // 8):
+        piece_type = IntegerType(size * 8)
+        piece_address = _piece_address(operation, address, offset)
+        attributes = {
+            "align": gcd(align, offset) if offset else align,
+            "volatile": False,
+            "ordering": None,
+            "elementwise": False,
+        }
+        if loading:
+            piece = emit_before(
+                operation, ops.I_Load, piece_type, (piece_address,), **attributes
+            )
+            piece.add_operand(state)
+            state = piece.add_result(type_state)
+            part: Value | Operation = emit_before(operation, ops.I_ZExt, typ, (piece,))
+            if offset:
+                part = emit_before(
+                    operation, ops.I_Shl, typ, (part, ConstantInt(typ, offset * 8))
+                )
+            value = (
+                part
+                if value is None
+                else emit_before(operation, ops.I_Or, typ, (value, part))
+            )
+        else:
+            stored: Value | Operation = operation.operands[0].value
+            if offset:
+                stored = emit_before(
+                    operation, ops.I_LShr, typ, (stored, ConstantInt(typ, offset * 8))
+                )
+            stored = emit_before(operation, ops.I_Trunc, piece_type, (stored,))
+            piece = emit_before(
+                operation,
+                ops.I_Store,
+                typ_void,
+                (stored, piece_address),
+                **attributes,
+            )
+            piece.add_operand(state)
+            state = piece.add_result(type_state)
+    for result in operation.results:
+        if result.type is type_state:
+            replace_uses_with(result, state)
+        else:
+            assert value is not None
+            replace_uses_with(result, g.result_value(value))
+    invalidate_operation(operation)
+    return True
+
+
 def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
     changed = lower_dynamic_allocas(function, layout)
@@ -454,6 +552,7 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
                     or _lower_resume(operation)
                     or _lower_type_id(operation, function)
                     or _lower_modf(operation, function)
+                    or _split_odd_memory(operation)
                 ):
                     changed = again = True
     # Expanded constant expressions may have exposed more of them.

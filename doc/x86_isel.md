@@ -372,10 +372,17 @@ their flags only for a `Cmp` of the same operands as a `Sub`
 
 `x86/isel/lower_generic.py:lower_x86_mir()` runs after vector and switch lowering and before
 `rewrite_generic_mir`, ABI planning and scalar legalization. It expands integer
-min/max, unsigned saturating subtract, population count, absolute differences,
-and unfused fmuladd. It also lowers memory/libm calls and unwind resume, expands
-constant expressions and struct/pointer-vector constants, and rounds dynamic
-alloca sizes. All new operations belong to the original MIR CFG.
+min/max, three-way comparisons, saturating arithmetic, population count,
+absolute differences, byte funnel shifts, `is.fpclass` and unfused fmuladd.
+It also lowers memory/libm calls, `modf`, `eh.typeid.for` and unwind resume,
+expands constant expressions and struct/pointer-vector constants, and rounds
+dynamic alloca sizes. A load or store of an integer of 3, 5, 6 or 7 bytes,
+which no instruction accesses, becomes power-of-two pieces in the state
+chain, little end first, as LLVM legalizes it: a load joins them with zero
+extensions, shifts and ors, a store shifts its value down for each
+(`_split_odd_memory()`; paq8p's `i24`, spirit's `i40`). Masks the scalar
+legalization adds around them are redundant where llc has none. All new
+operations belong to the original MIR CFG.
 
 `x86/generic_ops.py` supplies three preparation operations: scalar FloatNeg and
 FloatAbs with explicit mask operands, and FPToUI64 with an explicit 2**63
