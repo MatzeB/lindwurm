@@ -69,7 +69,7 @@ from llvm_ir.types import (
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
-from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FPToUI64
+from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FPToUI64
 from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
 from x86.isel.thread_local import lower_thread_locals
 from x86.policy import X86Policy
@@ -291,6 +291,24 @@ def _lower_float_helpers(operation: Operation) -> bool:
         result = emit_before(
             operation, I_FloatAbs, typ, (arguments[0], ConstantFP(typ, bits))
         )
+    elif operation.name is ops.I_Call and g.attr(
+        operation.operands[0].value, "name"
+    ) in ("llvm.copysign.f32", "llvm.copysign.f64"):
+        arguments = g.call_arguments(operation)
+        if (
+            typ not in (typ_float, typ_double)
+            or len(arguments) != 2
+            or any(g.value_type(argument) is not typ for argument in arguments)
+        ):
+            raise ValueError("Invalid floating-point copysign")
+        sign = 1 << (31 if typ is typ_float else 63)
+        magnitude = emit_before(
+            operation, I_FloatAbs, typ, (arguments[0], ConstantFP(typ, sign - 1))
+        )
+        sign_bit = emit_before(
+            operation, I_FloatSign, typ, (arguments[1], ConstantFP(typ, sign))
+        )
+        result = emit_before(operation, I_FloatOr, typ, (magnitude, sign_bit))
     elif (
         operation.name is ops.I_FPToUI
         and typ == IntegerType(64)

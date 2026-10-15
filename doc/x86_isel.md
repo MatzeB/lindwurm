@@ -787,7 +787,9 @@ for one variable, which it does, where llc calls again.
   integer registers.
 - **Floating point** uses scalar SSE: `addss`/`addsd` and friends with a
   folded right operand, `xorps`/`andps` with a sign mask for `fneg`/`fabs`
-  (which keeps NaN payloads and signed zero), `sqrtss`/`sqrtsd`, and
+  (which keeps NaN payloads and signed zero), for `copysign` an `andps`
+  clearing the magnitude's sign, one keeping the other operand's sign alone,
+  and an `orps` of the two, `sqrtss`/`sqrtsd`, and
   `vfmadd213` for `llvm.fmuladd` only when the function's target features
   include FMA, using the shared subtarget model (including CPU defaults and
   feature implications). A negated factor makes it `vfnmadd213`

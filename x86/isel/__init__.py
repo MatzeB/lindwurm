@@ -244,6 +244,7 @@ from ..gen.instructions import (
     I_OR64ri32,
     I_OR64rm,
     I_OR64rr,
+    I_ORPSrr,
     I_ROL8rCL,
     I_ROL8ri,
     I_ROL16rCL,
@@ -339,6 +340,8 @@ from ..gen.registers import (
 from ..generic_ops import (
     I_FloatAbs,
     I_FloatNeg,
+    I_FloatOr,
+    I_FloatSign,
     I_FPToUI64,
     I_ThreadPointer,
     I_TLSAddress,
@@ -2450,7 +2453,12 @@ def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
 
 def _isel_fp_sign(ctx: X86ISel, instruction: Operation) -> Value:
     value, mask = g.data_inputs(instruction)
-    op = I_ANDPSrr if instruction.name is I_FloatAbs else I_XORPSrr
+    op = {
+        I_FloatAbs: I_ANDPSrr,
+        I_FloatSign: I_ANDPSrr,
+        I_FloatNeg: I_XORPSrr,
+        I_FloatOr: I_ORPSrr,
+    }[instruction.name]
     operation = new_mi_operation(op, isel_parent(ctx, instruction))
     _isel_reg_op(ctx, operation, op.OP_src1, value)
     _isel_reg_op(ctx, operation, op.OP_src2, mask)
@@ -5095,6 +5103,8 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     ARBITRARY: _isel_undef_value,
     I_FloatAbs: _isel_fp_sign,
     I_FloatNeg: _isel_fp_sign,
+    I_FloatOr: _isel_fp_sign,
+    I_FloatSign: _isel_fp_sign,
     I_FPToUI64: _isel_fp_to_u64,
     I_ThreadPointer: _isel_tls.select_thread_pointer,
     I_TLSOffset: _isel_tls.select_tls_offset,

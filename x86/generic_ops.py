@@ -1,8 +1,10 @@
 """x86 preparation operations with explicit generic MIR operands.
 
 These retain scalar floating-point types until selection. FloatNeg/FloatAbs
-carry their bit mask as operand 1. FPToUI64 carries its 2**63 threshold there.
-All three are pure; their constants pass through ordinary legalization.
+carry their bit mask as operand 1, as does FloatSign, which keeps only the
+sign bit; FloatOr joins the bits of its two operands, which a copysign puts
+together. FPToUI64 carries its 2**63 threshold in operand 1. All are pure;
+their constants pass through ordinary legalization.
 
 The thread-local operations are what x86/isel/thread_local.py expands a
 thread-local address into. They take no operands and are pure, the calls
@@ -16,6 +18,8 @@ from ir.ir import OperationName
 
 I_FloatNeg = OperationName("I_X86FloatNeg", namespace="x86", text_name="float_neg")
 I_FloatAbs = OperationName("I_X86FloatAbs", namespace="x86", text_name="float_abs")
+I_FloatSign = OperationName("I_X86FloatSign", namespace="x86", text_name="float_sign")
+I_FloatOr = OperationName("I_X86FloatOr", namespace="x86", text_name="float_or")
 I_FPToUI64 = OperationName("I_X86FPToUI64", namespace="x86", text_name="fptoui64")
 
 # The thread pointer, read from %fs:0; `segment` says that addressing may
