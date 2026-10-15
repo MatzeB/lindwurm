@@ -36,6 +36,35 @@ from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
 
 
+def _shuffle_reduction(operation: Operation, features: X86Feature) -> bool:
+    """Whether `operation` is a multiplication of a power of two integer
+    lanes that one instruction multiplies packed, `pmullw` for words and
+    with SSE4.1 `pmulld` for dwords, which reduces as a tree of packed
+    multiplications (LLVM's shuffle reduction). Other lanes multiply in
+    long sequences, slower than a multiplication per lane; add, and, or and
+    xor reduce in selection, and the other reductions go lane by lane until
+    there are packed min and max."""
+    if operation.name is not ops.I_Call:
+        return False
+    target = _call_target(operation)
+    if not target.startswith("llvm.vector.reduce.mul."):
+        return False
+    arguments = g.call_arguments(operation)
+    if len(arguments) != 1:
+        return False
+    typ = g.value_type(arguments[0])
+    return (
+        isinstance(typ, VectorType)
+        and isinstance(typ.element_type, IntegerType)
+        and (
+            typ.element_type.bits == 16
+            or (typ.element_type.bits == 32 and X86Feature.FeatureSSE41 in features)
+        )
+        and typ.num_elements > 1
+        and typ.num_elements & (typ.num_elements - 1) == 0
+    )
+
+
 def _call_target(operation: Operation) -> str:
     return g.attr(operation.operands[0].value, "name", "") or ""
 
@@ -394,6 +423,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     def operation_action(
         self, operation: Operation, layout: DataLayout
     ) -> OperationAction:
+        if _shuffle_reduction(operation, self.features):
+            return OperationAction.EXPAND
         if (
             operation.name in (ops.I_ExtractElement, ops.I_InsertElement)
             and g.int_constant(operation.operands[-1].value) is None

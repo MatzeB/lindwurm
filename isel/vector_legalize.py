@@ -41,7 +41,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.generic_print import type_text
-from isel.rewrite import as_value, insert_before
+from isel.rewrite import as_value, emit_before, insert_before, replace_pure
 from llvm_ir.constants import (
     BINARY_OPCODES,
     CAST_OPCODES,
@@ -213,6 +213,9 @@ class OperationAction(Enum):
     """Selection has a form for it, on pieces where its values split."""
     UNROLL = auto()
     """It goes lane by lane."""
+    EXPAND = auto()
+    """It becomes other vector operations, which are then legalized
+    themselves (`_expand()`): a reduction a shuffle tree of halves."""
     STACK = auto()
     """`extractelement` or `insertelement` at a variable index: the vector
     goes through a stack slot, the lane at the index clamped to the lanes
@@ -2254,6 +2257,62 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
             ctx.lane_arguments.add(node)
 
 
+def _expand(
+    function: MIFunction, policy: VectorLegalizationPolicy, layout: DataLayout
+) -> bool:
+    """Replace the operations the policy expands by other vector operations;
+    whether there were any."""
+    changed = False
+    for block in function:
+        for operation in list(block.operations):
+            if (
+                operation.name is ops.I_Call
+                and _call_name(operation).startswith("llvm.vector.reduce.")
+                and policy.operation_action(operation, layout) is OperationAction.EXPAND
+            ):
+                replace_pure(operation, _shuffle_reduction(operation))
+                changed = True
+    return changed
+
+
+def _shuffle_reduction(operation: Operation) -> Operation:
+    """An integer reduction of a power of two lanes as a tree of halves, as
+    LLVM's `getShuffleReduction()` builds it: the upper half shuffled onto
+    the lower one and combined with the reduction's operation, until lane 0
+    holds the result. The vectors keep their width; legalization splits or
+    narrows them as any other."""
+    kind = _call_name(operation).split(".")[3]
+    (vector,) = g.call_arguments(operation)
+    typ = g.value_type(vector)
+    assert isinstance(typ, VectorType)
+    lanes = typ.num_elements
+    assert lanes > 1 and lanes & (lanes - 1) == 0
+    index_type = IntegerType(32)
+    value: Value | Operation = vector
+    width = lanes
+    while width > 1:
+        width //= 2
+        mask = ConstantVector(
+            VectorType(index_type, lanes),
+            [
+                ConstantInt(index_type, width + i)
+                if i < width
+                else UndefValue(index_type)
+                for i in range(lanes)
+            ],
+        )
+        upper = emit_before(
+            operation, ops.I_ShuffleVector, typ, (value, PoisonValue(typ), mask)
+        )
+        value = emit_before(operation, _REDUCTIONS[kind], typ, (value, upper))
+    return emit_before(
+        operation,
+        ops.I_ExtractElement,
+        typ.element_type,
+        (value, ConstantInt(IntegerType(64), 0)),
+    )
+
+
 def vector_components(
     function: MIFunction,
 ) -> list[tuple[list[Operation], list[Value]]]:
@@ -2337,8 +2396,8 @@ def legalize_vectors(
     vectors split into the policy's pieces, operations the policy rejects
     go lane by lane, and so do their neighbors where that is cheaper
     (`_decide()`)."""
+    changed = _expand(function, policy, layout)
     operations = [op for block in function for op in block]
-    changed = False
     for component, arguments in _components(function):
         chosen = policy.for_component(component, layout)
         ctx = Context(function, chosen, layout, parallel_loads)

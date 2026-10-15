@@ -373,9 +373,21 @@ existing captures and is checked there.
    LLVM's per-type legality cannot see. Without AVX2 LLVM makes the 256-bit
    types legal as well and splits the integer operations; that can follow
    once selection has those AVX forms.
-10. **Expansions on legal types.** Reductions other than integer
-    add/and/or/xor as shuffle trees, variable shifts, division by different
-    constants, instead of unrolling.
+10. **Expansions on legal types** (done for reductions).
+    `OperationAction.EXPAND` and `_expand()`: a reduction the policy
+    expands becomes a tree of halves before the graphs are formed (LLVM's
+    `getShuffleReduction()`), each step a shuffle of the upper half onto
+    the lower one and the reduction's packed operation, which legalization
+    then splits or narrows as any other. x86 expands products where one
+    instruction multiplies the lanes, `pmullw` for words and with SSE4.1
+    `pmulld` for dwords (test/x86/vector/vector_reduce_mul.mi); bytes and
+    qwords multiply in long sequences, slower than a multiplication per
+    lane, and stay unrolled. The min/max reductions wait for packed min and
+    max in selection (SSE4.1 `pminsd`/`pmaxud` and friends, which LLVM marks
+    legal), and with them the min/max intrinsics; variable shifts without
+    AVX2 (LLVM's shifts by each splat count, blended) and division by
+    differing constants (per-lane magic numbers) are selection work as
+    well and still unroll.
 11. **Removal.** The graph machinery and the scalar mode go; the docs drop
     the fallback.
 

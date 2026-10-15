@@ -55,7 +55,8 @@ memory reads lane by lane and those of unsupported operations, vector GEPs,
 variable shift counts and per-lane counts beyond those above, integer
 division/remainder of qword lanes, by a variable divisor or by different
 constants per lane, and conversions with integer lanes other than i32.
-Min/max and multiply reductions unroll too;
+Min/max reductions and products of bytes and qwords, or of dwords without
+SSE4.1, unroll too (other products expand to a tree of halves);
 integer add/and/or/xor reductions stay packed. Wider vectors of packed
 operations split into 128-bit pieces (below). Each such operation goes lane
 by lane on its own, its neighbors with it where that is cheaper than
@@ -554,7 +555,7 @@ until an expansion exists:
 | --- | --- | --- |
 | target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | as today |
 | element-wise intrinsics but `sqrt`, `fabs`, `fmuladd` | fallback | unroll; SSE4.1 min/max, saturating `padds`/`paddus` legal |
-| min/max/mul reductions | fallback | expand to a shuffle tree |
+| min/max/mul reductions | products of words, and of dwords with SSE4.1, as a shuffle tree; the rest unroll | min/max as a shuffle tree once selection has packed min and max |
 | shifts by variable or differing counts (no AVX2) | fallback | unroll; dword and qword counts legal with AVX2 |
 | division by a variable or by differing constants | fallback | unroll |
 | conversions to or from integer lanes other than `i32` | fallback | expand through `i32`, unroll the rest |

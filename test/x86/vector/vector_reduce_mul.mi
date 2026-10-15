@@ -1,0 +1,122 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+// Products of a power of two lanes that one instruction multiplies packed
+// reduce as a tree of halves (step 10 of doc/vector_legalization.md).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @product_v4i32 {
+  context {
+    source: "declare i32 @product_v4i32(ptr) \"target-cpu\"=\"nehalem\"",
+    policy: {
+      target_cpu: "nehalem",
+      tune_cpu: "nehalem",
+    },
+    declarations: "declare i32 @llvm.vector.reduce.mul.v4i32(<4 x i32>)",
+  }
+  ^entry(%0:state, %p:llvm<ptr>):
+    %llvm.vector.reduce.mul.v4i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v4i32]
+    %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %llvm.vector.reduce.mul.v4i32, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @product_v4i32 {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %llvm.vector.reduce.mul.v4i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v4i32]
+//     %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+//     %2:llvm<<4 x i32>> = g.shuffle_vector %v, %7, %8
+//     %3:llvm<<4 x i32>> = g.mul %v, %2
+//     %4:llvm<<4 x i32>> = g.shuffle_vector %3, %9, %10
+//     %5:llvm<<4 x i32>> = g.mul %3, %4
+//     %6:llvm<i32> = g.extract_element %5, %11
+//     %7:llvm<<4 x i32>> = g.poison
+//     %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
+//     %9:llvm<<4 x i32>> = g.poison
+//     %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
+//     %11:llvm<i64> = g.constant [constant="i64 0"]
+//     g.return
+//     > ^exit %1, %6
+//   ^exit(%12:state, %13:llvm<i32>):
+// }
+// ```
+func @product_v8i32 {
+  context {
+    source: "declare i32 @product_v8i32(ptr) \"target-cpu\"=\"nehalem\"",
+    policy: {
+      target_cpu: "nehalem",
+      tune_cpu: "nehalem",
+    },
+    declarations: "declare i32 @llvm.vector.reduce.mul.v8i32(<8 x i32>)",
+  }
+  ^entry(%0:state, %p:llvm<ptr>):
+    %llvm.vector.reduce.mul.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i32]
+    %v:llvm<<8 x i32>>, %1:state = g.load [align=4] %p, %0
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.mul.v8i32, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @product_v8i32 {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %llvm.vector.reduce.mul.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i32]
+//     %1:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<<4 x i32>>, %6:state = g.load [align=4] %4, %0
+//     %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %8:llvm<<4 x i32>> = g.shuffle_vector %5, %5, %7
+//     %9:llvm<<4 x i32>> = g.mul %1, %8
+//     %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
+//     %11:llvm<<4 x i32>> = g.shuffle_vector %9, %9, %10
+//     %12:llvm<<4 x i32>> = g.mul %9, %11
+//     %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
+//     %14:llvm<<4 x i32>> = g.shuffle_vector %12, %12, %13
+//     %15:llvm<<4 x i32>> = g.mul %12, %14
+//     %16:llvm<i32> = g.constant [constant="i32 0"]
+//     %17:llvm<i32> = g.extract_element %15, %16
+//     %18:state = g.state_join %2:state, %6:state
+//     g.return
+//     > ^exit %18, %17
+//   ^exit(%19:state, %20:llvm<i32>):
+// }
+// ```
+func @product_v8i16 {
+  context {
+    source: "declare i16 @product_v8i16(ptr)",
+    declarations: "declare i16 @llvm.vector.reduce.mul.v8i16(<8 x i16>)",
+  }
+  ^entry(%0:state, %p:llvm<ptr>):
+    %llvm.vector.reduce.mul.v8i16:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i16]
+    %v:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
+    %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (<8 x i16>)">] %llvm.vector.reduce.mul.v8i16, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// func @product_v8i16 {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %llvm.vector.reduce.mul.v8i16:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i16]
+//     %v:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
+//     %2:llvm<<8 x i16>> = g.shuffle_vector %v, %9, %10
+//     %3:llvm<<8 x i16>> = g.mul %v, %2
+//     %4:llvm<<8 x i16>> = g.shuffle_vector %3, %11, %12
+//     %5:llvm<<8 x i16>> = g.mul %3, %4
+//     %6:llvm<<8 x i16>> = g.shuffle_vector %5, %13, %14
+//     %7:llvm<<8 x i16>> = g.mul %5, %6
+//     %8:llvm<i16> = g.extract_element %7, %15
+//     %9:llvm<<8 x i16>> = g.poison
+//     %10:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 4, i32 5, i32 6, i32 7, i32 undef, i32 undef, i32 undef, i32 undef>"]
+//     %11:llvm<<8 x i16>> = g.poison
+//     %12:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+//     %13:llvm<<8 x i16>> = g.poison
+//     %14:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+//     %15:llvm<i64> = g.constant [constant="i64 0"]
+//     g.return
+//     > ^exit %1, %8
+//   ^exit(%16:state, %17:llvm<i16>):
+// }
+// ```
