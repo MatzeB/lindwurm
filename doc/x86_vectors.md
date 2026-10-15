@@ -497,16 +497,17 @@ scalar fallback triggered, in this order of weight:
    which went lane by lane. Packed multiply-high sequences now take one
    divisor in all lanes of bytes, words and dwords (above).
 
-Floating-point `llvm.vector.reduce.fadd` and `fmul`, which take a start
-value, are reduced in lane order from it, right whatever their fast-math
-flags allow; with `reassoc`, adding the halves of a vector first would take
-fewer dependent steps.
-
-Intrinsics that only the fallback takes include
-`llvm.experimental.cttz.elts`, the vectorizer's search for the first lane
-of a compare that holds (Stanford/Puzzle, TSVC's Searching): a chain of
-selects from the last lane to the first. `movmsk` of the packed compare and
-a `bsf` would do it in three instructions.
+Some vector intrinsics expand into other vector operations before any of
+this, as LLVM expands them before type legalization
+(`isel/vector_intrinsics.py`): floating-point `llvm.vector.reduce.fadd`
+and `fmul`, which take a start value, into one `extractelement` and step per
+lane in lane order, as ExpandReductions' ordered reduction does, right
+whatever their fast-math flags allow (with `reassoc`, a tree over the halves
+would take fewer dependent steps); and `llvm.experimental.cttz.elts`, the
+vectorizer's search for the first lane of a compare that holds
+(Stanford/Puzzle, TSVC's Searching), as SelectionDAGBuilder expands it: the
+lanes' numbers counted down from the number of lanes, selected under the
+mask, and their unsigned maximum subtracted from the number of lanes.
 
 Beyond these, quality work on what is packed: SSSE3 `pshufb` and the
 unpack/pack idioms for shuffles (a deinterleave of bytes still goes byte by

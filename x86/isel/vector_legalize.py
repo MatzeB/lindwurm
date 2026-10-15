@@ -6,6 +6,7 @@ from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.vector_intrinsics import expand_vector_intrinsics
 from isel.vector_legalize import (
     VectorLegalizationPolicy,
     chunk_lanes,
@@ -574,8 +575,11 @@ def legalize_x86_vectors(
     parallel_loads: bool = True,
 ) -> bool:
     """Check vector features before rewriting unsupported vector graphs;
-    masks become integer lanes first."""
+    vector intrinsics expand into other vector operations first, as LLVM
+    expands them before type legalization, then masks become integer
+    lanes."""
     require_vector_features(function, policy)
+    expanded = expand_vector_intrinsics(function)
     vectors = X86VectorLegalization(policy.features)
     _step_casts(function, layout, vectors)
     changed = lower_vector_masks(
@@ -587,6 +591,7 @@ def legalize_x86_vectors(
     return (
         legalize_vectors(function, vectors, layout, parallel_loads=parallel_loads)
         or changed
+        or expanded
     )
 
 

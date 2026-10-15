@@ -1,7 +1,8 @@
-`llvm.vector.reduce.fadd` and `fmul` take a start value and are reduced in
-lane order from it (isel/vector_legalize.py), which is right whatever
-fast-math flags the call has: each lane one `addss` or `mulsd`, with its
-load folded.
+`llvm.vector.reduce.fadd` and `fmul` take a start value. They expand before
+vector legalization into one extractelement and step per lane, in lane
+order from the start value, as LLVM's ExpandReductions does for an ordered
+reduction (isel/vector_intrinsics.py), which is right whatever fast-math
+flags the call has.
 
   $ PATH=${TESTDIR}/../../..:$PATH
 
@@ -18,7 +19,9 @@ load folded.
   \taddss\t28(%rdi), %xmm0 (esc)
   \tretq (esc)
   product2:
-  \tmovsd\t.Lconst.product2.f64.3ff0000000000000(%rip), %xmm0 (esc)
-  \tmulsd\t(%rdi), %xmm0 (esc)
-  \tmulsd\t8(%rdi), %xmm0 (esc)
+  \tmovups\t(%rdi), %xmm0 (esc)
+  \tmovaps\t%xmm0, %xmm1 (esc)
+  \tmulsd\t.Lconst.product2.f64.3ff0000000000000(%rip), %xmm1 (esc)
+  \tpsrldq\t$8, %xmm0 (esc)
+  \tmulsd\t%xmm1, %xmm0 (esc)
   \tretq (esc)
