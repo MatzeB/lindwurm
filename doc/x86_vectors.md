@@ -101,7 +101,7 @@ each scalar lane together from the bits of the source lanes it covers
 (`_bitcast_lane()`): a part of one wider lane, shifted down and truncated,
 or several narrower lanes, extended, shifted up and or-ed, little endian;
 floating-point and pointer lanes go through integers of their width.
-Packed lowering of such bitcasts outside the scalar fallback needs more
+Packed lowering of such bitcasts that change the lane count needs more
 legalization, and so does selecting native mask operations.
 
 ## AVX encodings
@@ -447,7 +447,7 @@ result type:
   of a register with itself). Unsigned order flips the sign bit of each lane
   of both operands first, a constant operand at compile time. Comparing
   qwords needs SSE4.1 for equality and SSE4.2 for order; without them the
-  group takes the scalar fallback. Floating-point compares are `cmpps` and
+  group stays `<N x i1>` and its compares go lane by lane. Floating-point compares are `cmpps` and
   `cmppd` with the eight SSE predicates, operands swapped for the other
   orders, `ueq` and `one` from two compares.
 - `and`/`or`/`xor` of masks are the same on the integer masks; a `select`
@@ -480,31 +480,22 @@ ones or all zeros (`_is_mask()`: compares, their logic and integer casts,
 constants of such lanes); `pblendvb` reads only each byte's sign bit. The masks of split
 vectors are split as their compares' operands are.
 
-## What still takes the scalar fallback
+## What still goes lane by lane
+
+Vector legalization takes no graph apart as a whole any more
+(doc/vector_legalization.md); an operation goes lane by lane where the
+policy says so, or where its neighbors do and converting would cost more.
+What the policy unrolls is in the operation table below; the reasons are
+selection's, which has no packed form for them yet.
 
 An inventory of the IR clang writes for the benchmark set with
-`-march=native` (doc/benchmark_log.md, 2026-10-11, has the counts) found the
-scalar fallback triggered, in this order of weight:
-
-1. Wide lane-wise arithmetic, conversions, shuffles and splats of 256- and
-   512-bit vectors: the most common trigger by far, and the cause of
-   sqlite3's vectorized loops running lane by lane. Split into 128-bit
-   pieces now (above).
-2. `<N x i1>` masks: `icmp`/`fcmp` producing them, `select` of data or of
-   masks, mask logic (`xor` with true, `and`, `or`), `zext`/`sext` of masks
-   to integer lanes, `extractelement` of a mask lane, and the mask operands
-   of masked loads, stores and gathers. sqlite3HexToBlob, ValueFromExpr and
-   WhereBegin compare and select under `<32 x i1>` masks; one `cmov` per lane
-   was what the fallback made of each select. Packed now (below).
-3. Variable shift counts, and vector GEPs. Constant per-lane counts, which
-   take the bytes of words apart, and arithmetic shifts of qwords are
-   packed now.
-   Shifts and multiplies of bytes, which uuencode's vectorized loop has,
-   inserts building a vector lane by lane and casts over a factor of four
-   are packed now.
-4. Division of vectors by constants (`URem` and `UDiv` by constants),
-   which went lane by lane. Packed multiply-high sequences now take one
-   divisor in all lanes of bytes, words and dwords (above).
+`-march=native` (doc/benchmark_log.md, 2026-10-11, has the counts) found
+what took the old scalar fallback, in this order of weight: wide lane-wise
+arithmetic, conversions, shuffles and splats of 256- and 512-bit vectors,
+split into pieces now; `<N x i1>` masks, packed compares and blends now
+(above); variable shift counts and vector GEPs, which still unroll; and
+division of vectors by constants, packed multiply-high sequences for one
+divisor in all lanes now.
 
 Some vector intrinsics expand into other vector operations before any of
 this, as LLVM expands them before type legalization
@@ -519,50 +510,45 @@ lanes' numbers counted down from the number of lanes, selected under the
 mask, and their unsigned maximum subtracted from the number of lanes.
 
 Beyond these, quality work on what is packed: SSSE3 `pshufb` and the
-unpack/pack idioms for shuffles (a deinterleave of bytes still goes byte by
-byte), SSE4.1 `pmovsx`/`pmovzx` for extensions and `pmulld`, and YMM
-registers under AVX2 for graphs that move data between the halves.
-
-The redesign in doc/vector_legalization.md replaces this fallback step by
-step with per-type and per-operation actions; the x86 side is the next
-section.
+unpack/pack idioms for shuffles, SSE4.1 `pmovsx`/`pmovzx` for extensions,
+and building a vector from lanes by word pairs and `pinsrw` on SSE2, as
+LLVM's `LowerBUILD_VECTOR` does, where an operation next to an unrolled one
+reads its lanes put together.
 
 ## Type and operation actions
 
-The tables x86 gives the redesigned vector legalization
-(doc/vector_legalization.md). They follow LLVM's X86ISelLowering where it
-applies to what selection does.
+The tables x86 gives vector legalization (doc/vector_legalization.md). They
+follow LLVM's X86ISelLowering where it applies to what selection does.
 
 Types, by width and element:
 
 | Type | Action |
 | --- | --- |
 | 128 bits of `i8`/`i16`/`i32`/`i64`/`float`/`double`/`ptr` | legal (XMM) |
-| 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register, as today; LLVM widens them to 128 bits, which is what selection does in effect |
-| 256 bits with AVX2 | YMM pieces where the graph is cheaper so, operations without a 256-bit form on halves; LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
+| 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register; LLVM widens them to 128 bits, which is what selection does in effect |
+| 256 bits with AVX2 | YMM pieces where the graph is cheaper so, operations without a 256-bit form on halves (`narrow_lanes()`); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
 | wider, or 256 bits without those features | split into the widest legal pieces |
-| a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widen to the next legal width (done) |
-| under 32 bits (`<2 x i8>`, `<2 x i16>`) | widen to 32 bits (done) |
-| `<N x i1>` | promote to the lane width of the compare that makes it |
-| lanes of another integer width (`i24`) | promote to the next of 8, 16, 32, 64 |
-| one lane, or lanes over 64 bits | scalarize |
+| a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widened to the next legal width |
+| under 32 bits (`<2 x i8>`, `<2 x i16>`) | widened to 32 bits |
+| `<N x i1>` | promoted to the lane width of the compare that makes it, by the mask pass |
+| lanes of another integer width (`i24`) | lane by lane, scalar legalization promoting each; LLVM promotes the vector |
+| lanes over 64 bits | scalarized |
 
-Operations on legal types are legal where selection has a packed form:
-what `X86VectorLegalization.scalarize()` accepts today. The others unroll
-until an expansion exists:
+Operations on legal types are legal where selection has a packed form
+(`X86VectorLegalization.operation_action()`). The others:
 
-| Operation | Today | Planned action |
+| Operation | Now | Next |
 | --- | --- | --- |
-| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | as today |
-| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd` | fallback | unroll; SSE4.1 min/max, saturating `padds`/`paddus` legal |
-| min/max/mul reductions | products of words, and of dwords with SSE4.1, as a shuffle tree; the rest unroll | min/max as a shuffle tree once selection has packed min and max |
-| shifts by variable or differing counts (no AVX2) | fallback | unroll; dword and qword counts legal with AVX2 |
-| division by a variable or by differing constants | fallback | unroll |
-| conversions to or from integer lanes other than `i32` | fallback | expand through `i32`, unroll the rest |
-| qword compares without SSE4.1 (equality) or SSE4.2 (order) | fallback | expand: dword compares and shuffles, as LLVM does |
-| vector GEPs | fallback | expand into vector `ptr_add` and `mul` |
+| target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | |
+| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd` | unroll | SSE4.1 min/max, saturating `padds`/`paddus` legal |
+| reductions | add/and/or/xor packed; products of words, and of dwords with SSE4.1, as a shuffle tree; the rest unroll | min/max as a shuffle tree once selection has packed min and max |
+| shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
+| division by a variable or by differing constants | unroll | per-lane magic numbers |
+| conversions to or from integer lanes other than `i32` | unroll | expand through `i32` |
+| qword compares without SSE4.1 (equality) or SSE4.2 (order) | unroll | dword compares and shuffles, as LLVM does |
+| vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
-| all-active gathers | expanded before legalization (`expand_masked_memory()`) | as today |
+| gathers and scatters | expanded before legalization (`expand_masked_memory()`) | |
 
 ## Validation and future quality work
 

@@ -48,7 +48,7 @@ of a `VUCOMISDrm` across a block (DOE-ProxyApps-C/miniAMR). Their 256-bit vector
 now split into 128-bit pieces, or with AVX2 go in YMM registers where every
 operation of their graph keeps to its 128-bit half, and their masks are
 packed compares tested with `movmsk` (doc/x86_vectors.md); what still goes
-lane by lane is listed there, under "What still takes the scalar fallback".
+lane by lane is listed there, under "What still goes lane by lane".
 
 Next improvements, with priorities to be checked against real inputs:
 
@@ -59,7 +59,7 @@ Next improvements, with priorities to be checked against real inputs:
 2. Extend address preparation beyond fixed scalar GEPs (doc/isel.md, "GEP
    preparation"): scalable GEPs, symbolic constant-expression indices,
    address spaces other than 0 and the x86 segments' (256 to 258), and non-64-bit
-   pointer or index layouts. Local fixed vector GEPs have a scalar fallback.
+   pointer or index layouts. Local fixed vector GEPs go lane by lane.
    Runtime indices wider than 64 bits need wide-integer selection. GEP flags other than those carried to the scaling
    `mul` are dropped. Fold static alloca addresses into memory operands
    rather than materializing each with a LEA.
@@ -112,39 +112,31 @@ Next improvements, with priorities to be checked against real inputs:
    clobbers and x87 control-state effects before checking this module's
    allocation and execution.
 
-## Vector legalization after LLVM's design
+## Vector legalization: what is left
 
-`isel/vector_legalize.py` grew without a plan. It splits each connected
-vector graph into the policy's pieces, and where one operation of the graph
-has no form for pieces it takes the whole graph apart lane by lane, legal
-types included. LLVM decides per value type instead (LegalizeTypes:
-legal, promote, widen, split, scalarize), then per operation and type
-(LegalizeVectorOps: legal, custom, expand, libcall), so a legal `<4 x
-float>` stays whole whatever else the function holds. What that costs now:
+`isel/vector_legalize.py` now decides per type and per operation, after
+LLVM's LegalizeTypes and LegalizeVectorOps (doc/vector_legalization.md):
+legal vectors stay whole, operations go lane by lane on their own, short
+and odd vectors widen, lanes at a variable index go through the stack. Left:
 
-- A target intrinsic is its instruction or nothing, but the fallback can
-  reach one: mask packing (`isel/vector_masks.py`) reads masks with
-  `movmsk`, and gathers in make_dparser's loop make the fallback take the
-  mask apart ("Cannot scalarize vector call llvm.x86.sse.movmsk.ps").
-- `extractelement` at a variable index (TSVC's Searching-dbl and -flt):
-  LLVM goes through a stack slot (ExpandExtractFromVectorThroughStack).
-- Vectors in aggregates (Bullet: "Cannot legalize vector operation
-  insert_value") and some vector constants (JM/lencod, Prolangs-C/football:
-  "Cannot legalize vector source constant").
-- Vectors built again lane by lane with masks and byte shifts, and `<N x
-  i1>` masks in a pass of their own rather than promoted to the width of
-  what makes them.
-
-The shape to aim for: type actions from the target (with SSE2 the 128-bit
-types legal, with AVX the 256-bit ones, masks promoted, short vectors
-widened, wide ones split); operation actions per type, of which
-scalarizing is one, for that operation only; target intrinsics never taken
-apart; generic expansions ahead of it, as `isel/masked_memory.py` and
-`isel/vector_intrinsics.py` already are (LLVM's ScalarizeMaskedMemIntrin,
-ExpandReductions, SelectionDAGBuilder's cttz.elts); variable lane accesses
-through the stack. References: LegalizeTypes.cpp, LegalizeVectorTypes.cpp,
-LegalizeVectorOps.cpp, TargetLoweringBase::getPreferredVectorAction() and
-X86ISelLowering.cpp's setOperationAction tables.
+- Aggregates with a vector member that splits, which LLVM never sees as it
+  takes aggregates apart into their members (`ComputeValueVTs()`); the
+  benchmark IR has none.
+- Lanes of odd integer widths (`<4 x i24>`) go lane by lane rather than
+  promoted.
+- Packed min/max in selection (SSE2 `pminsw`/`pmaxub`, SSE4.1 `pminsd` and
+  the rest), which would let the min/max intrinsics and reductions stay
+  packed, the latter as a shuffle tree (`OperationAction.EXPAND`).
+- Variable shifts without AVX2, division by differing constants,
+  conversions of integer lanes other than i32, qword compares without
+  SSE4.1/4.2, vector GEPs: unrolled for want of packed forms.
+- The YMM choice is a rough instruction estimate (`_cost()` in
+  `x86/isel/vector_legalize.py`); a few graphs come out longer with YMM
+  registers than with 128-bit pieces (JM/ldecod's `erc_api`, football's
+  `common`). 256-bit types with AVX alone are not used.
+- Building a vector from lanes, for a packed operation next to an unrolled
+  one, inserts lane by lane; LLVM's `LowerBUILD_VECTOR` joins byte pairs
+  into words and inserts those with `pinsrw` on SSE2.
 
 ## Switch lowering: remaining steps
 
@@ -239,18 +231,16 @@ constant (see doc/x86_isel.md). Not done yet:
   not in the IR passes, so the input keeps the `urem`/`srem` and `icmp`. A
   comparison pattern, in `_isel_icmp_flags()`.
 - **Packed vector division by different divisors**: one constant in every
-  lane is packed (`select_constant_divrem()`); different ones per lane take
-  the scalar fallback. LLVM uses per-lane magic numbers, and for the
+  lane is packed (`select_constant_divrem()`); different ones per lane go
+  lane by lane. LLVM uses per-lane magic numbers, and for the
   different shifts a multiply by a power of two (`pmulhuw` by `2^(16-s)`) or
   a shift per distinct count and blends. Unsigned divisors of at least half
   the range are a compare (`x >= d`) in LLVM; ours run the multiply.
-- **YMM for mixed-width and cross-half graphs**: YMM selection is implemented
-  for eligible lane-wise graphs, broadcasts and integer add/and/or/xor
-  reductions whose vectors are whole 256-bit pieces (doc/x86_vectors.md, "YMM registers").
-  Graphs with other shuffles, reductions, wide movmsk, conversions over a
-  factor of two, or incompatible lane widths still use 128-bit pieces or the
-  scalar fallback. Completing these cases needs the remaining XMM/YMM casts,
-  half extracts/inserts and register-model support described in that section.
+- **YMM for the rest of the cross-half graphs**: lane-wise operations and
+  shuffles without a 256-bit form work on halves (doc/x86_vectors.md, "YMM
+  registers"); graphs with other reductions, wide movmsk, conversions over a
+  factor of two from 256 bits, or incompatible lane widths still use 128-bit
+  pieces.
 
 ## Code placement: what is left
 
@@ -566,7 +556,7 @@ over the suite's own list). The rest, by the first error of our backend:
   2026-09-27 snapshot (vector phis, masks and other element types, vector
   GEPs, inserts and shuffles). Since then, wide vector splitting and eligible
   AVX2 YMM graphs have been added. The remaining vector operations are listed
-  in `doc/x86_vectors.md`, "What still takes the scalar fallback"; rerun the
+  in `doc/x86_vectors.md`, "What still goes lane by lane"; rerun the
   inventory before treating the old program counts as current.
 - Missing intrinsics: `llvm.ctpop`, `llvm.load.relative`, `llvm.usub.sat`,
   `llvm.sadd.sat`, `llvm.ucmp`.

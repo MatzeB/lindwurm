@@ -187,14 +187,13 @@ judged at its chunks, as now (`chunk_lanes()`), so a split `add <8 x i32>`
 is two legal `add <4 x i32>`; an operation unrolled on split operands takes
 its lanes from the pieces, and builds result pieces.
 
-Unrolling keeps each lane's scalar in a cache, as the piece cache does
-today: an `extractelement` of an unrolled operation's lane, or another
-unrolled operation reading it, takes the scalar, and the `insertelement`
-chain is built only for a packed reader and removed when none is left. A
-graph whose every operation unrolls therefore becomes the same lanes the
-scalar fallback makes now, without inserts or extracts in between; a graph
+Unrolling keeps each lane's scalar in a cache, as the piece cache does: an
+`extractelement` of an unrolled operation's lane, or another unrolled
+operation reading it, takes the scalar, and the `insertelement` chain is
+built only for a packed reader. A graph whose every operation unrolls
+therefore becomes lanes without inserts or extracts in between; a graph
 with one unrolled operation pays for that one. A load whose every use takes
-a constant lane loads the lanes one by one, as a split load does today
+a constant lane loads the lanes one by one, as a split load does
 (`_extract()`) and LLVM's `scalarizeExtractedVectorLoad()` does, so the
 lanes of a loaded vector need no extracts either.
 
@@ -233,8 +232,8 @@ into two sides of least cost, which a minimum cut finds exactly
   their maker and their readers take one form.
 
 Ties go to vectors, so a graph with nothing that must unroll keeps its
-vectors and pieces as before, and one where everything is cheaper as lanes
-comes out as the scalar fallback made it, without inserts or extracts in
+vectors and pieces, and one where everything is cheaper as lanes comes out
+as the old scalar fallback made it, without inserts or extracts in
 between. A value is made in the form of the operation that defines it
 (`_lanes()`); a reader of the other form converts it, `_get_piece()` with
 `_reassemble()` putting lanes together in front of the definition, where
@@ -268,21 +267,23 @@ one; `lower_vector_masks()` emits them on 128-bit chunks, which are legal by
 construction. As an operation without lanes it stays whole in the cut, and
 an operation next to it that unrolls hands it its lanes put together.
 
-### What goes away
+### What went away, and what stayed
 
-The graph machinery: `_components()`, the scalar `Context` mode,
-`_pieces_suffice()`, `for_component()`, and `_scalar_graph_values()` in the
-x86 policy. Element-wise intrinsics keep `lane_intrinsic()` for unrolling.
-`_step_casts()` becomes the expansion of an extension or truncation by more
-than a factor of two.
+The scalar `Context` mode, `_pieces_suffice()` and x86's
+`_scalar_graph_values()` are gone. `_components()` stays: a connected
+vector graph is the natural unit of the unrolling decision, which is a
+minimum cut over its operations, and of the YMM choice (step 9), but no
+longer of what goes lane by lane. `for_component()` stays for that choice.
+Element-wise intrinsics keep `lane_intrinsic()` for unrolling, and
+`_step_casts()` the extensions and truncations by more than a factor of
+two that split types would otherwise take in chunks too narrow.
 
 ## Migration
 
 Each step keeps the full suite green, ends with one commit, and removes a
 case from the scalar fallback, until the fallback is gone. The tests of a
-step are `.ll` execution checkers next to the vector tests and `.mi`
-captures of `legalize_x86_vectors`; a change in generated code shows in the
-existing captures and is checked there.
+step are `.mi` captures of `legalize_x86_vectors`; a change in generated
+code shows in the existing captures and is checked there.
 
 1. **Type action interface** (done). `type_action()` beside `pieces()`,
    x86's from the existing rules (`_legal_bits()`, `pieces()`);
@@ -388,10 +389,16 @@ existing captures and is checked there.
     AVX2 (LLVM's shifts by each splat count, blended) and division by
     differing constants (per-lane magic numbers) are selection work as
     well and still unroll.
-11. **Removal.** The graph machinery and the scalar mode go; the docs drop
-    the fallback.
+11. **Removal** (done). The scalar mode went with step 2; the docs and
+    TODO.md no longer speak of a fallback, and "What went away, and what
+    stayed" above says what of the graph machinery is left and why.
 
-After step 2 the order of 3 to 8 is free; each is independent of the
-others. Quality work that follows, not part of the steps: building vectors
-from lanes by word pairs and `pinsrw` on SSE2, and the extract-of-compare
-combine LLVM's DAG combiner does.
+What is left, beyond the notes of the steps: aggregates with members that
+split (step 5), lanes of odd integer widths (step 8), 256-bit types with
+AVX alone and the outliers of the YMM cost estimate (step 9), and what the
+operation table of doc/x86_vectors.md lists as unrolled for want of a
+packed form in selection: min/max, variable shifts, division by differing
+constants, conversions of other integer lanes, qword compares without
+SSE4.1/4.2 and vector GEPs. Quality work besides: building vectors from
+lanes by word pairs and `pinsrw` on SSE2, as LLVM's `LowerBUILD_VECTOR`
+does.

@@ -747,10 +747,10 @@ def legalize_x86_vectors(
     *,
     parallel_loads: bool = True,
 ) -> bool:
-    """Check vector features before rewriting unsupported vector graphs;
-    vector intrinsics expand into other vector operations first, as LLVM
-    expands them before type legalization, then masks become integer
-    lanes."""
+    """Check vector features, then legalize the function's vectors with the
+    x86 policy (doc/vector_legalization.md): vector intrinsics expand into
+    other vector operations first, as LLVM expands them before type
+    legalization, then masks become integer lanes."""
     require_vector_features(function, policy)
     expanded = expand_vector_intrinsics(function)
     vectors = X86VectorLegalization(policy.features)

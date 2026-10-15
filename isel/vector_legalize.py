@@ -2325,8 +2325,9 @@ def _components(function: MIFunction) -> list[tuple[list[Operation], list[Value]
     """The connected vector graphs of `function`: operations joined by the
     vector values they define or read, block arguments by the values their
     edges pass. Constants join nothing, each user takes its own pieces of
-    them. Each graph is legalized on its own, so that one operation that
-    needs the scalar fallback takes only its own graph there."""
+    them. Each graph is legalized on its own: the unrolling decision
+    (`_decide()`) and the policy's choice of pieces (`for_component()`)
+    are made per graph."""
     parent: dict[object, object] = {}
 
     def find(node: object) -> object:
@@ -2421,7 +2422,7 @@ def legalize_vectors(
 
 
 # What splitting into the policy's pieces can rewrite; anything else a split
-# value reaches takes the scalar fallback.
+# value reaches goes lane by lane (`_must_unroll()`).
 _PIECE_OPERATIONS = frozenset(
     (
         ops.I_Load,

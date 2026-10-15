@@ -292,8 +292,8 @@ piece; mafft's `fptrunc` of a `<4 x double>` load to `<4 x float>` converts
 the two halves and puts them together. Shuffles, inserts and bitcasts that
 keep the bytes of each piece rewrite piece by piece; a reduction combines
 the pieces lane by lane with its operation and reduces what is left. A split
-load whose lanes are only extracted loads each lane on its own, as the
-scalar fallback would. Operations splitting cannot rewrite (a vector GEP, an
+load whose lanes are only extracted loads each lane on its own, as
+unrolling would. Operations splitting cannot rewrite (a vector GEP, an
 unknown call) go lane by lane (`_must_unroll()`).
 Constants are split lazily. The `Context` dataclass carries
 the policy, layout, piece cache and produced states; module-level functions
