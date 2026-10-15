@@ -8,13 +8,17 @@ over and over, and a failing test never reported its failure.
 
 from __future__ import annotations
 
-from ir.ir import Operand
+from ir.ir import INVALID_BLOCK, Operand
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 
 LIMIT = 1000
+
+
+def test_invalid_block_repr() -> None:
+    assert repr(INVALID_BLOCK) == "<INVALID_BLOCK>"
 
 
 def _function() -> Function:
@@ -44,8 +48,7 @@ def test_mir_reprs_are_short() -> None:
         == f"<MIFunction {function.name} of {len(function.blocks)} blocks>"
     )
     for block in function.blocks:
-        # id-ok: Checks the address-only diagnostic repr, never a lookup key.
-        assert repr(block) == f"<Block at {id(block):#x}>"
+        assert repr(block) == object.__repr__(block)
         values = [*block.arguments]
         edges = [*block.ins, *block.outs]
         operands: list[Operand] = [
