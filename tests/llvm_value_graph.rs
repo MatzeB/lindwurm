@@ -99,6 +99,44 @@ fn literal_values_and_arithmetic_flags_roundtrip() {
 }
 
 #[test]
+fn compare_select_freeze_and_unreachable_are_structured() {
+    let source = include_str!("fixtures/value_graph_select.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let instructions = module.block(function.blocks()[0]).unwrap().instructions();
+    let compare = instructions[0];
+    assert_eq!(
+        module.instruction_form(compare),
+        Ok(InstructionForm::IntegerCompare)
+    );
+    assert_eq!(
+        module
+            .instruction(compare)
+            .unwrap()
+            .icmp_predicate
+            .unwrap()
+            .as_str(),
+        "slt"
+    );
+    let select = instructions[1];
+    assert_eq!(module.instruction_form(select), Ok(InstructionForm::Select));
+    let condition = module.instruction(select).unwrap().operands()[0];
+    let argument = function.arguments()[0];
+    assert_eq!(
+        module.set_operand(condition, argument),
+        Err(GraphError::TypeMismatch)
+    );
+    let less = module.instruction(compare).unwrap().operands()[0];
+    let wrong = module.add_constant(Type::Integer(64));
+    assert_eq!(
+        module.set_operand(less, wrong),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn values_track_each_operand_use_and_replacement() {
     let mut module = ValueModule::new();
     let function = module.add_function("f");

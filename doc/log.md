@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Structured comparison and selection instructions
+
+- Added typed `icmp` predicates plus graph forms for `icmp`, `select`,
+  `freeze`, and `unreachable`. Their operand types are checked during edits,
+  and the parser and printer use semantic fields and value links.
+- The new fixture and the two earlier graph fixtures match Python's printed
+  output. Full Rust tests, formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Direct value-graph parser
 
 - Reworked `parse_value_module` to read its supported function subset directly

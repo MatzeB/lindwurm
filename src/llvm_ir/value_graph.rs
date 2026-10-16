@@ -1,5 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
-use super::{Opcode, Type};
+use super::{IcmpPredicate, Opcode, Type};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -158,6 +158,7 @@ pub struct GraphInstruction {
     operands: Vec<OperandId>,
     pub result: Option<ValueId>,
     pub integer_flags: IntegerFlags,
+    pub icmp_predicate: Option<IcmpPredicate>,
 }
 
 /// Operand layout of the instruction forms currently accepted by the editable
@@ -171,6 +172,10 @@ pub enum InstructionForm {
     ConditionalBranch,
     Phi,
     IntegerBinary,
+    IntegerCompare,
+    Select,
+    Freeze,
+    Unreachable,
 }
 
 impl InstructionForm {
@@ -185,11 +190,24 @@ impl InstructionForm {
             (Opcode::Br, 1) => Self::Branch,
             (Opcode::Br, 3) => Self::ConditionalBranch,
             (Opcode::Phi, count) if count >= 2 && count % 2 == 0 => Self::Phi,
+            (Opcode::ICmp, 2) => Self::IntegerCompare,
+            (Opcode::Select, 3) => Self::Select,
+            (Opcode::Freeze, 1) => Self::Freeze,
+            (Opcode::Unreachable, 0) => Self::Unreachable,
             (
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
                 2,
             ) => Self::IntegerBinary,
-            (Opcode::Ret | Opcode::Br | Opcode::Phi, _)
+            (
+                Opcode::Ret
+                | Opcode::Br
+                | Opcode::Phi
+                | Opcode::ICmp
+                | Opcode::Select
+                | Opcode::Freeze
+                | Opcode::Unreachable,
+                _,
+            )
             | (
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
                 _,
@@ -199,7 +217,11 @@ impl InstructionForm {
             _ => return Err(GraphError::UnsupportedOpcode),
         };
         match form {
-            Self::ReturnVoid | Self::ReturnValue | Self::Branch | Self::ConditionalBranch
+            Self::ReturnVoid
+            | Self::ReturnValue
+            | Self::Branch
+            | Self::ConditionalBranch
+            | Self::Unreachable
                 if result_type.is_some() =>
             {
                 Err(GraphError::TypeMismatch)
@@ -208,6 +230,10 @@ impl InstructionForm {
             Self::IntegerBinary if !matches!(result_type, Some(Type::Integer(_))) => {
                 Err(GraphError::TypeMismatch)
             }
+            Self::IntegerCompare if result_type != Some(&Type::Integer(1)) => {
+                Err(GraphError::TypeMismatch)
+            }
+            Self::Select | Self::Freeze if result_type.is_none() => Err(GraphError::TypeMismatch),
             _ => Ok(form),
         }
     }
@@ -263,6 +289,7 @@ pub enum GraphError {
     InvalidConstant,
     InvalidFlags,
     InvalidOperandCount,
+    InvalidPredicate,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -503,6 +530,7 @@ impl ValueModule {
             operands,
             result,
             integer_flags: IntegerFlags::default(),
+            icmp_predicate: None,
         }));
         self.blocks[block.slot].instructions.push(id);
         Ok(id)
@@ -526,6 +554,21 @@ impl ValueModule {
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
             .integer_flags = flags;
+        Ok(())
+    }
+
+    pub fn set_icmp_predicate(
+        &mut self,
+        id: InstructionId,
+        predicate: IcmpPredicate,
+    ) -> Result<(), GraphError> {
+        if self.instruction(id)?.opcode != Opcode::ICmp {
+            return Err(GraphError::InvalidPredicate);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .icmp_predicate = Some(predicate);
         Ok(())
     }
 
@@ -560,7 +603,9 @@ impl ValueModule {
             .map(|result| self.value(result).map(|value| &value.ty))
             .transpose()?;
         let expected = match self.instruction_form(operand.owner)? {
-            InstructionForm::ReturnVoid => return Err(GraphError::InvalidOperandCount),
+            InstructionForm::ReturnVoid | InstructionForm::Unreachable => {
+                return Err(GraphError::InvalidOperandCount);
+            }
             InstructionForm::ReturnValue => &self.function(function)?.return_type,
             InstructionForm::Branch => &Type::Label,
             InstructionForm::ConditionalBranch => {
@@ -578,6 +623,29 @@ impl ValueModule {
                 }
             }
             InstructionForm::IntegerBinary => result_type.ok_or(GraphError::TypeMismatch)?,
+            InstructionForm::IntegerCompare => {
+                if !matches!(
+                    candidate.ty,
+                    Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
+                ) {
+                    return Err(GraphError::TypeMismatch);
+                }
+                let other = instruction.operands[1 - operand.index];
+                if let Some(other_value) = self.operand(other)?.value
+                    && self.value(other_value)?.ty != candidate.ty
+                {
+                    return Err(GraphError::TypeMismatch);
+                }
+                &candidate.ty
+            }
+            InstructionForm::Select => {
+                if operand.index == 0 {
+                    &Type::Integer(1)
+                } else {
+                    result_type.ok_or(GraphError::TypeMismatch)?
+                }
+            }
+            InstructionForm::Freeze => result_type.ok_or(GraphError::TypeMismatch)?,
         };
         if candidate.ty != *expected {
             return Err(GraphError::TypeMismatch);
@@ -740,6 +808,11 @@ impl ValueModule {
                 for (index, &id) in block.instructions().iter().enumerate() {
                     let instruction = self.instruction(id)?;
                     let form = self.instruction_form(id)?;
+                    if matches!(form, InstructionForm::IntegerCompare)
+                        != instruction.icmp_predicate.is_some()
+                    {
+                        return Err(GraphError::InvalidPredicate);
+                    }
                     if (instruction.integer_flags.nuw || instruction.integer_flags.nsw)
                         && !matches!(instruction.opcode, Opcode::Add | Opcode::Sub | Opcode::Mul)
                     {

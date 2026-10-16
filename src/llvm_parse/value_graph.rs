@@ -1,6 +1,8 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
-use crate::llvm_ir::{InstructionId, IntegerFlags, Opcode, Type, ValueId, ValueModule, parse_type};
+use crate::llvm_ir::{
+    IcmpPredicate, InstructionId, IntegerFlags, Opcode, Type, ValueId, ValueModule, parse_type,
+};
 use std::collections::{HashMap, HashSet};
 
 fn bare_name(name: &str) -> bool {
@@ -24,6 +26,7 @@ struct ParsedInstruction {
     result_type: Option<Type>,
     operands: Vec<TypedOperand>,
     flags: IntegerFlags,
+    predicate: Option<IcmpPredicate>,
 }
 
 struct PendingInstruction {
@@ -126,7 +129,9 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
     let opcode = Opcode::from(spelling);
     let rest = body[spelling.len()..].trim_start();
     let mut flags = IntegerFlags::default();
+    let mut predicate = None;
     let (result_type, operands) = match opcode {
+        Opcode::Unreachable if rest.is_empty() => (None, Vec::new()),
         Opcode::Ret if rest == "void" => (None, Vec::new()),
         Opcode::Ret => (None, vec![typed_value(rest, line)?]),
         Opcode::Br if rest.starts_with("label ") => {
@@ -162,6 +167,49 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
                 operands.push((Type::Label, block.trim().to_string()));
             }
             (Some(ty), operands)
+        }
+        Opcode::ICmp => {
+            let (spelling, tail) = rest
+                .split_once(char::is_whitespace)
+                .ok_or_else(|| error(line, "expected comparison predicate and operands"))?;
+            predicate = Some(
+                spelling
+                    .parse()
+                    .map_err(|_| error(line, "unknown icmp predicate"))?,
+            );
+            let tail = tail.trim_start();
+            let (ty, consumed) = parse_type(tail).map_err(|err| error(line, err.to_string()))?;
+            if !matches!(
+                ty,
+                Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
+            ) {
+                return Err(error(line, "icmp requires an integer or pointer type"));
+            }
+            let fields = split_top_level(tail[consumed..].trim(), ',');
+            let [left, right] = fields.as_slice() else {
+                return Err(error(line, "expected two comparison operands"));
+            };
+            (
+                Some(Type::Integer(1)),
+                vec![(ty.clone(), left.trim().into()), (ty, right.trim().into())],
+            )
+        }
+        Opcode::Select => {
+            let fields = split_top_level(rest, ',');
+            let [condition, yes, no] = fields.as_slice() else {
+                return Err(error(line, "expected select condition and two values"));
+            };
+            let condition = typed_value(condition.trim(), line)?;
+            let yes = typed_value(yes.trim(), line)?;
+            let no = typed_value(no.trim(), line)?;
+            if condition.0 != Type::Integer(1) || yes.0 != no.0 {
+                return Err(error(line, "select operand types are invalid"));
+            }
+            (Some(yes.0.clone()), vec![condition, yes, no])
+        }
+        Opcode::Freeze => {
+            let value = typed_value(rest, line)?;
+            (Some(value.0.clone()), vec![value])
         }
         Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor => {
             let rest = if matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
@@ -201,6 +249,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
         result_type,
         operands,
         flags,
+        predicate,
     })
 }
 
@@ -273,6 +322,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             graph
                 .set_integer_flags(id, parsed.flags)
                 .map_err(|err| error(line, format!("{err:?}")))?;
+            if let Some(predicate) = parsed.predicate {
+                graph
+                    .set_icmp_predicate(id, predicate)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
             if let Some(name) = parsed.name {
                 let value = graph.instruction(id).unwrap().result.unwrap();
                 if named.insert(name.clone(), value).is_some() {

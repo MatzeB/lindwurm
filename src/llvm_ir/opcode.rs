@@ -123,3 +123,54 @@ impl Opcode {
         matches!(self, Self::UserListOrder | Self::UserListOrderBB)
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IcmpPredicate {
+    Eq,
+    Ne,
+    Ugt,
+    Uge,
+    Ult,
+    Ule,
+    Sgt,
+    Sge,
+    Slt,
+    Sle,
+}
+
+impl IcmpPredicate {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Eq => "eq",
+            Self::Ne => "ne",
+            Self::Ugt => "ugt",
+            Self::Uge => "uge",
+            Self::Ult => "ult",
+            Self::Ule => "ule",
+            Self::Sgt => "sgt",
+            Self::Sge => "sge",
+            Self::Slt => "slt",
+            Self::Sle => "sle",
+        }
+    }
+}
+
+impl std::str::FromStr for IcmpPredicate {
+    type Err = ();
+
+    fn from_str(spelling: &str) -> Result<Self, Self::Err> {
+        match spelling {
+            "eq" => Ok(Self::Eq),
+            "ne" => Ok(Self::Ne),
+            "ugt" => Ok(Self::Ugt),
+            "uge" => Ok(Self::Uge),
+            "ult" => Ok(Self::Ult),
+            "ule" => Ok(Self::Ule),
+            "sgt" => Ok(Self::Sgt),
+            "sge" => Ok(Self::Sge),
+            "slt" => Ok(Self::Slt),
+            "sle" => Ok(Self::Sle),
+            _ => Err(()),
+        }
+    }
+}

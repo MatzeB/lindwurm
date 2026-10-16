@@ -67,6 +67,7 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                     write!(out, "{} = ", spelling(module, result)?).unwrap();
                 }
                 match (&instruction.opcode, operands.as_slice()) {
+                    (Opcode::Unreachable, []) => out.push_str("unreachable"),
                     (Opcode::Ret, []) => out.push_str("ret void"),
                     (Opcode::Ret, [value]) => {
                         write!(
@@ -105,6 +106,41 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             )
                             .unwrap();
                         }
+                    }
+                    (Opcode::ICmp, [left, right]) => {
+                        let predicate = instruction
+                            .icmp_predicate
+                            .ok_or(GraphError::InvalidPredicate)?;
+                        write!(
+                            out,
+                            "icmp {} {} {}, {}",
+                            predicate.as_str(),
+                            module.value(*left)?.ty,
+                            spelling(module, *left)?,
+                            spelling(module, *right)?
+                        )
+                        .unwrap();
+                    }
+                    (Opcode::Select, [condition, yes, no]) => {
+                        write!(
+                            out,
+                            "select i1 {}, {} {}, {} {}",
+                            spelling(module, *condition)?,
+                            module.value(*yes)?.ty,
+                            spelling(module, *yes)?,
+                            module.value(*no)?.ty,
+                            spelling(module, *no)?
+                        )
+                        .unwrap();
+                    }
+                    (Opcode::Freeze, [value]) => {
+                        write!(
+                            out,
+                            "freeze {} {}",
+                            module.value(*value)?.ty,
+                            spelling(module, *value)?
+                        )
+                        .unwrap();
                     }
                     (
                         opcode @ (Opcode::Add

@@ -8,7 +8,7 @@ mod value_graph;
 mod verify;
 
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
-pub use opcode::Opcode;
+pub use opcode::{IcmpPredicate, Opcode};
 pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{
     BlockId, FunctionId, GraphBlock, GraphConstant, GraphError, GraphFunction, GraphInstruction,
