@@ -3940,6 +3940,7 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
 
 fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
     let mut graph = Module::new();
+    graph.defer_type_names();
     let mut lines: VecDeque<_> = value_source_statements(input)?.into();
     let mut function_names = HashSet::new();
     let mut global_names = HashMap::new();
@@ -4789,8 +4790,14 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             .map_err(|err| error(line, format!("{err:?}")))?;
     }
     if verify {
+        graph
+            .bind_type_names()
+            .map_err(|err| error(1, format!("{err:?}")))?;
         graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
     } else {
+        graph
+            .bind_known_type_names()
+            .map_err(|err| error(1, format!("{err:?}")))?;
         graph
             .verify_links()
             .map_err(|err| error(1, format!("{err:?}")))?;

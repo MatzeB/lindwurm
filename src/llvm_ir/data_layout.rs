@@ -1,7 +1,7 @@
 //! Fixed and scalable LLVM type layout, using the module's data layout string.
 use super::syntax::{Item, Module as SyntaxModule};
-use super::{Module, Type};
-use std::collections::{BTreeMap, BTreeSet};
+use super::{Module, NamedTypeId, Type};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,6 +113,7 @@ pub struct DataLayout {
     aggregate_alignment: u64,
     vectors_element_aligned: bool,
     named_structs: BTreeMap<String, Option<Type>>,
+    identified_names: HashMap<NamedTypeId, String>,
 }
 
 impl Default for DataLayout {
@@ -138,6 +139,7 @@ impl Default for DataLayout {
             aggregate_alignment: 1,
             vectors_element_aligned: false,
             named_structs: BTreeMap::new(),
+            identified_names: HashMap::new(),
         }
     }
 }
@@ -177,6 +179,10 @@ impl DataLayout {
                 .unwrap_or(default_specification),
         )?;
         for definition in module.named_types() {
+            layout.identified_names.insert(
+                module.named_type_id(&definition.name).unwrap(),
+                definition.name.clone(),
+            );
             layout
                 .named_structs
                 .insert(definition.name.clone(), definition.body.clone());
@@ -363,11 +369,23 @@ impl DataLayout {
         Ok(self.resolve_named_ref(ty)?.clone())
     }
 
+    fn named_key<'a>(&'a self, ty: &'a Type) -> Result<Option<&'a str>, LayoutError> {
+        match ty {
+            Type::Named(name) => Ok(Some(name)),
+            Type::Identified(id) => self
+                .identified_names
+                .get(id)
+                .map(|name| Some(name.as_str()))
+                .ok_or_else(|| invalid("unknown or foreign identified type")),
+            _ => Ok(None),
+        }
+    }
+
     fn resolve_named_ref<'a>(&'a self, ty: &'a Type) -> Result<&'a Type, LayoutError> {
         let mut current = ty;
         let mut visited = BTreeSet::new();
-        while let Type::Named(name) = current {
-            if !visited.insert(name.as_str()) {
+        while let Some(name) = self.named_key(current)? {
+            if !visited.insert(name) {
                 return Err(invalid("recursive named type"));
             }
             current = self
@@ -494,8 +512,9 @@ impl DataLayout {
                     alignment,
                 ))
             }
-            Type::Named(name) => {
-                if !visiting.insert(name.clone()) {
+            Type::Named(_) | Type::Identified(_) => {
+                let name = self.named_key(ty)?.unwrap();
+                if !visiting.insert(name.to_string()) {
                     return Err(invalid("recursive by-value struct"));
                 }
                 let body = self
@@ -518,8 +537,8 @@ impl DataLayout {
         ty: &Type,
         visiting: &mut BTreeSet<String>,
     ) -> Result<StructLayout<TypeSize>, LayoutError> {
-        if let Type::Named(name) = ty {
-            if !visiting.insert(name.clone()) {
+        if let Some(name) = self.named_key(ty)? {
+            if !visiting.insert(name.to_string()) {
                 return Err(invalid("recursive by-value struct"));
             }
             let body = self

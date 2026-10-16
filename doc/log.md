@@ -1893,3 +1893,46 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   previously known raw incomplete GCOV metadata fixture as the sole failure.
   Reports: /tmp/llparse_assembler_type_formatting.json and
   /tmp/llparse_transforms_type_formatting.json.
+
+## 2026-10-16 — Module-owned named type references
+
+- Added Type::Identified(NamedTypeId). Primary parsed graphs now use declaration
+  identity throughout their stored type annotations instead of copied names.
+  Type::Named remains the unresolved type-reader/syntax compatibility form.
+  named_type_ref returns the module-owned form; equal declaration bodies do not
+  make distinct handles interchangeable, and same-spelled types in different
+  modules remain distinct.
+- Added bind_type and preflighted bind_type_names. Binding walks nested types,
+  values, declaration bodies, signatures, globals/indirect symbols, inline asm,
+  typed attributes/groups, metadata/wrappers, call properties/bundles, memory
+  properties, and GEP constants. Literal interning keys are rebuilt alongside
+  value types. Operand/value handles and use lists remain unchanged. The parser
+  defers binding until operand resolution completes, preserving forward and
+  recursive references; unverified parsing binds known names and retains missing
+  names for diagnosis. Native builder boundaries bind known names immediately,
+  and new declarations resolve earlier staged references.
+- Type queries resolve both reader names and declaration IDs, with cycle sets
+  keyed by identity and ownership errors exposed through TypeQueryError::Handle.
+  Layout snapshots record ID-to-declaration mappings and support bound references
+  independently of later renaming. Opaque refinement still requires rebuilding
+  a layout snapshot when storage changes.
+- Added rename_named_type. It changes the context name after binding references,
+  preserving type identity, literal sharing, graph handles, and layout. Duplicate
+  names, foreign handles, and unresolved references reject before name edits.
+  Primary printing resolves IDs in module context. display_type now returns a
+  Result and rejects foreign handles before formatting; standalone Type::Display
+  uses a diagnostic spelling for IDs without a module, not assembly text.
+- Five new tests cover parsing/binding across annotations, nested forward types,
+  globals/constants, byval attributes, debug metadata, literal interning, failed
+  binding without partial edits, repeated binding, recursive types, renaming,
+  layout snapshots, foreign types in builders/properties/attributes, distinct
+  declarations with identical bodies, and unchanged value/string names.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Native scalar GEP preparation still matches Python on all 250 benchmark files,
+  with zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_type_identity_comparison.txt. Corpus roundtrips remain
+  Assembler 216/216 and Transform 999/1000, with only the known raw incomplete
+  GCOV input failing. Reports: /tmp/llparse_assembler_type_identity.json and
+  /tmp/llparse_transforms_type_identity.json.
+- Type/comdat byte names and distinct numbered type namespaces remain open;
+  this migration does not claim complete LLVM semantic or syntax coverage.

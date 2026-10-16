@@ -35,7 +35,10 @@ pub enum Type {
         fields: Vec<Type>,
         packed: bool,
     },
+    /// Unresolved type-reader spelling; bind with Module::bind_type.
     Named(String),
+    /// Nominal reference owned by a module, independent of its printed name.
+    Identified(super::NamedTypeId),
     Function {
         result: Box<Type>,
         parameters: Vec<Type>,
@@ -525,6 +528,16 @@ impl fmt::Display for TypeDisplay<'_> {
                     .and_then(|module| module.type_definition(name))
                     .map_or(name.as_str(), |definition| definition.name.as_str());
                 write!(f, "%{}", super::names::format_name(name))
+            }
+            Type::Identified(id) => {
+                if let Some(module) = self.module {
+                    let name = &module.named_type(*id).map_err(|_| fmt::Error)?.name;
+                    write!(f, "%{}", super::names::format_name(name))
+                } else {
+                    // A declaration handle has no standalone assembly name.
+                    // Diagnostics remain printable; assembly uses module context.
+                    write!(f, "identified({id:?})")
+                }
             }
             Type::Function {
                 result,

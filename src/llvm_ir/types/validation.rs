@@ -105,6 +105,7 @@ impl Type {
                             | Self::Pointer { .. }
                             | Self::TypedPointer { .. }
                             | Self::Named(_)
+                            | Self::Identified(_)
                     ) {
                         return Err(Error::VectorElement);
                     }

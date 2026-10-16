@@ -1,6 +1,7 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 mod cfg_edits;
 mod operand_views;
+mod type_binding;
 mod type_queries;
 use super::{
     AtomicOrdering, AtomicRmwOperation, CallingConvention, CaptureClause, CaptureComponent,
@@ -574,7 +575,11 @@ impl Constant {
             }
             Self::Aggregate(_) => matches!(
                 ty,
-                Type::Array { .. } | Type::Vector { .. } | Type::Struct { .. } | Type::Named(_)
+                Type::Array { .. }
+                    | Type::Vector { .. }
+                    | Type::Struct { .. }
+                    | Type::Named(_)
+                    | Type::Identified(_)
             ),
             Self::Splat(_) => {
                 matches!(ty, Type::Vector { count, scalable: true, .. } if *count > 0)
@@ -2087,6 +2092,7 @@ pub struct Module {
     comdat_indices: HashMap<String, usize>,
     named_types: Vec<NamedTypeDefinition>,
     type_indices: HashMap<String, usize>,
+    defer_type_binding: bool,
     functions: Vec<Function>,
     globals: Vec<Global>,
     indirect_symbols: Vec<IndirectSymbol>,
@@ -2131,6 +2137,7 @@ impl Module {
             comdat_indices: HashMap::new(),
             named_types: Vec::new(),
             type_indices: HashMap::new(),
+            defer_type_binding: false,
             functions: Vec::new(),
             globals: Vec::new(),
             indirect_symbols: Vec::new(),
@@ -2501,6 +2508,7 @@ impl Module {
         number: u64,
         attributes: Vec<Attribute>,
     ) -> Result<AttributeGroupId, IrError> {
+        let attributes = self.prepare_attributes(attributes)?;
         if attributes.is_empty()
             || attributes
                 .iter()
@@ -2534,6 +2542,7 @@ impl Module {
         global: GlobalId,
         attribute: Attribute,
     ) -> Result<(), IrError> {
+        let attribute = self.prepare_attribute(attribute)?;
         self.global(global)?;
         if !attribute.is_well_formed() {
             return Err(IrError::InvalidAttribute);
@@ -2576,6 +2585,7 @@ impl Module {
         distinct: bool,
         data: MetadataNodeData,
     ) -> Result<MetadataId, IrError> {
+        let data = self.prepare_metadata_data(data)?;
         data.validate_types()?;
         let id = self.metadata_reference(number);
         if self.metadata_nodes[id.slot].data.is_some() {
@@ -2593,6 +2603,7 @@ impl Module {
         distinct: bool,
         data: MetadataNodeData,
     ) -> Result<MetadataId, IrError> {
+        let data = self.prepare_metadata_data(data)?;
         data.validate_types()?;
         let id = MetadataId {
             module: self.id,
@@ -2625,6 +2636,7 @@ impl Module {
         distinct: bool,
         data: MetadataNodeData,
     ) -> Result<(), IrError> {
+        let data = self.prepare_metadata_data(data)?;
         data.validate_types()?;
         self.metadata_node(id)?;
         if self.metadata_nodes[id.slot].number.is_some()
@@ -2824,11 +2836,12 @@ impl Module {
 
     /// Format a type using this module's declaration namespace. References
     /// stay nominal: formatting does not expand recursive struct bodies.
-    pub fn display_type<'a>(&'a self, ty: &'a Type) -> super::TypeDisplay<'a> {
-        super::TypeDisplay {
+    pub fn display_type<'a>(&'a self, ty: &'a Type) -> Result<super::TypeDisplay<'a>, IrError> {
+        self.check_type_structure(ty)?;
+        Ok(super::TypeDisplay {
             ty,
             module: Some(self),
-        }
+        })
     }
 
     /// Spell a declaration handle without constructing a name-based Type.
@@ -2840,10 +2853,10 @@ impl Module {
         Ok(super::types::NamedTypeDisplay(name))
     }
 
-    /// A reference to the declaration's nominal type. Named references currently
-    /// carry the declaration name; the handle used to edit it is module-owned.
+    /// A module-owned nominal reference, independent of its printed name.
     pub fn named_type_ref(&self, id: NamedTypeId) -> Result<Type, IrError> {
-        Ok(Type::Named(self.named_type(id)?.name.clone()))
+        self.named_type(id)?;
+        Ok(Type::Identified(id))
     }
 
     pub fn declare_struct(&mut self, name: impl Into<String>) -> Result<NamedTypeId, IrError> {
@@ -2859,6 +2872,10 @@ impl Module {
         fields: Vec<Type>,
         packed: bool,
     ) -> Result<(), IrError> {
+        let fields = fields
+            .into_iter()
+            .map(|ty| self.prepare_type(ty))
+            .collect::<Result<Vec<_>, _>>()?;
         if self.named_type(id)?.body.is_some() {
             return Err(IrError::InvalidTypeDefinition);
         }
@@ -2874,8 +2891,9 @@ impl Module {
         name: impl Into<String>,
         body: Option<Type>,
     ) -> Result<NamedTypeId, IrError> {
+        let body = body.map(|ty| self.prepare_type(ty)).transpose()?;
         if let Some(ty) = &body {
-            ty.validate().map_err(|_| IrError::InvalidType)?;
+            self.check_type_structure(ty)?;
         }
         let name = name.into();
         if self.type_indices.contains_key(&name) {
@@ -2892,6 +2910,12 @@ impl Module {
             slot: index,
         };
         self.items.push(ModuleItem::TypeDefinition(id));
+        if !self.defer_type_binding {
+            // New declarations resolve any earlier staged references. Every
+            // type handle was checked before storage; unknown names may remain.
+            self.bind_known_type_names()
+                .expect("stored type handles are module-owned");
+        }
         Ok(id)
     }
 
@@ -2931,7 +2955,7 @@ impl Module {
         let ty = Type::Pointer {
             address_space: properties.address_space,
         };
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        self.check_type_structure(&ty)?;
         if self.value(value)?.ty != ty && !self.value(value)?.uses.is_empty() {
             return Err(IrError::LiveUses);
         }
@@ -2946,7 +2970,8 @@ impl Module {
         kind: FunctionDataKind,
         ty: Type,
     ) -> Result<OperandId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        self.check_type_structure(&ty)?;
         if self
             .function(function)?
             .data
@@ -2976,6 +3001,7 @@ impl Module {
         function: FunctionId,
         attributes: Vec<Attribute>,
     ) -> Result<(), IrError> {
+        let attributes = self.prepare_attributes(attributes)?;
         self.function(function)?;
         if attributes
             .iter()
@@ -2992,6 +3018,7 @@ impl Module {
         function: FunctionId,
         attributes: Vec<Attribute>,
     ) -> Result<(), IrError> {
+        let attributes = self.prepare_attributes(attributes)?;
         self.function(function)?;
         if attributes
             .iter()
@@ -3009,6 +3036,7 @@ impl Module {
         index: usize,
         attributes: Vec<Attribute>,
     ) -> Result<(), IrError> {
+        let attributes = self.prepare_attributes(attributes)?;
         self.function(function)?;
         if attributes
             .iter()
@@ -3179,7 +3207,8 @@ impl Module {
         address_space: u32,
         properties: InlineAsmProperties,
     ) -> Result<InlineAsmId, IrError> {
-        function_type.validate().map_err(|_| IrError::InvalidType)?;
+        let function_type = self.prepare_type(function_type)?;
+        self.check_type_structure(&function_type)?;
         Type::Pointer { address_space }
             .validate()
             .map_err(|_| IrError::InvalidType)?;
@@ -3233,8 +3262,10 @@ impl Module {
         target_type: Type,
         properties: IndirectSymbolProperties,
     ) -> Result<IndirectSymbolId, IrError> {
-        value_type.validate().map_err(|_| IrError::InvalidType)?;
-        target_type.validate().map_err(|_| IrError::InvalidType)?;
+        let value_type = self.prepare_type(value_type)?;
+        let target_type = self.prepare_type(target_type)?;
+        self.check_type_structure(&value_type)?;
+        self.check_type_structure(&target_type)?;
         if !matches!(target_type, Type::Pointer { .. })
             || kind == IndirectSymbolKind::IFunc && properties.thread_local.is_some()
         {
@@ -3518,6 +3549,7 @@ impl Module {
         name: impl Into<super::ValueName>,
         return_type: Type,
     ) -> Result<FunctionId, IrError> {
+        let return_type = self.prepare_type(return_type)?;
         self.add_function_signature(name, return_type, false, false)
     }
 
@@ -3528,7 +3560,8 @@ impl Module {
         variadic: bool,
         declaration: bool,
     ) -> Result<FunctionId, IrError> {
-        return_type.validate().map_err(|_| IrError::InvalidType)?;
+        let return_type = self.prepare_type(return_type)?;
+        self.check_type_structure(&return_type)?;
         if !return_type.is_valid_return_type() {
             return Err(IrError::InvalidType);
         }
@@ -3568,6 +3601,7 @@ impl Module {
         name: super::ValueName,
         return_type: Type,
     ) -> Result<FunctionId, IrError> {
+        let return_type = self.prepare_type(return_type)?;
         let function = self.add_function_signature(name, return_type, false, true)?;
         self.items.pop();
         let position = self
@@ -3603,6 +3637,7 @@ impl Module {
         value_type: Type,
         constant: bool,
     ) -> Result<GlobalId, IrError> {
+        let value_type = self.prepare_type(value_type)?;
         self.add_global_with_properties(
             name,
             value_type,
@@ -3618,6 +3653,7 @@ impl Module {
         value_type: Type,
         constant: bool,
     ) -> Result<GlobalId, IrError> {
+        let value_type = self.prepare_type(value_type)?;
         self.add_global_with_properties(
             name,
             value_type,
@@ -3635,7 +3671,8 @@ impl Module {
         definition: bool,
         properties: GlobalProperties,
     ) -> Result<GlobalId, IrError> {
-        value_type.validate().map_err(|_| IrError::InvalidType)?;
+        let value_type = self.prepare_type(value_type)?;
+        self.check_type_structure(&value_type)?;
         if matches!(
             value_type,
             Type::Void
@@ -3764,6 +3801,7 @@ impl Module {
 
     /// Return the shared undef constant, rejecting invalid or non-value types.
     pub fn add_constant(&mut self, ty: Type) -> Result<ValueId, IrError> {
+        let ty = self.prepare_type(ty)?;
         self.add_constant_value(ty, Constant::Undef)
     }
 
@@ -3771,7 +3809,8 @@ impl Module {
     /// Integer values wrap to their bit width; scalar zero and i1 spellings
     /// normalize before interning. Constants with operands use separate builders.
     pub fn add_constant_value(&mut self, ty: Type, constant: Constant) -> Result<ValueId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        self.check_type_structure(&ty)?;
         if !self.constant_fits_type(&constant, &ty) {
             return Err(IrError::InvalidConstant);
         }
@@ -3810,7 +3849,7 @@ impl Module {
         if constant.fits_type(ty) {
             return true;
         }
-        if !matches!(ty, Type::Named(_)) {
+        if !matches!(ty, Type::Named(_) | Type::Identified(_)) {
             return false;
         }
         self.resolve_named_type(ty)
@@ -3818,7 +3857,8 @@ impl Module {
     }
 
     pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        self.check_type_structure(&ty)?;
         let constant = Constant::parse(&ty, text).ok_or(IrError::InvalidConstant)?;
         self.add_constant_value(ty, constant)
     }
@@ -3967,7 +4007,8 @@ impl Module {
     /// Repeat a scalar over a vector. Fixed vectors use ordinary aggregate
     /// element slots; scalable vectors retain one linked scalar operand.
     pub fn add_splat_constant(&mut self, ty: Type, element: ValueId) -> Result<ValueId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        self.check_type_structure(&ty)?;
         let resolved = self
             .resolve_named_type(&ty)
             .map_err(|_| IrError::InvalidConstant)?;
@@ -4014,7 +4055,8 @@ impl Module {
         ty: Type,
         elements: Vec<ValueId>,
     ) -> Result<ValueId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        self.check_type_structure(&ty)?;
         let expected = self.aggregate_element_types(&ty, elements.len())?;
         for (&element, ty) in elements.iter().zip(&expected) {
             if self.value(element)?.ty != *ty {
@@ -4057,7 +4099,10 @@ impl Module {
         properties: GepProperties,
         values: Vec<ValueId>,
     ) -> Result<ValueId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        let mut properties = properties;
+        properties.source_element_type = self.prepare_type(properties.source_element_type)?;
+        self.check_type_structure(&ty)?;
         properties
             .source_element_type
             .validate()
@@ -4133,7 +4178,8 @@ impl Module {
         opcode: Opcode,
         values: Vec<ValueId>,
     ) -> Result<ValueId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        self.check_type_structure(&ty)?;
         self.check_vector_constant_operands(&ty, opcode.clone(), &values)?;
         for &value in &values {
             if self.value_function(value)?.is_some() {
@@ -4341,7 +4387,8 @@ impl Module {
         opcode: Opcode,
         source: ValueId,
     ) -> Result<ValueId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        self.check_type_structure(&ty)?;
         let source_type = &self.value(source)?.ty;
         if self.value_function(source)?.is_some() {
             return Err(IrError::CrossFunction);
@@ -4383,6 +4430,7 @@ impl Module {
         flags: IntegerFlags,
         values: [ValueId; 2],
     ) -> Result<ValueId, IrError> {
+        let ty = self.prepare_type(ty)?;
         if !integer_type(&ty)
             || !matches!(
                 opcode,
@@ -4679,7 +4727,8 @@ impl Module {
         ty: Type,
         name: Option<super::ValueName>,
     ) -> Result<ValueId, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+        let ty = self.prepare_type(ty)?;
+        self.check_type_structure(&ty)?;
         if !ty.is_first_class() {
             return Err(IrError::InvalidType);
         }
@@ -4724,6 +4773,9 @@ impl Module {
         result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, IrError> {
+        let result = result
+            .map(|(ty, name)| self.prepare_type(ty).map(|ty| (ty, name)))
+            .transpose()?;
         self.block(block)?;
         let position = self.block(block)?.instructions.len();
         self.insert_instruction_at(block, position, opcode, result, operand_count)
@@ -4739,6 +4791,9 @@ impl Module {
         result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, IrError> {
+        let result = result
+            .map(|(ty, name)| self.prepare_type(ty).map(|ty| (ty, name)))
+            .transpose()?;
         let block = self.instruction(anchor)?.parent;
         let position = self
             .block(block)?
@@ -5091,8 +5146,11 @@ impl Module {
         result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, IrError> {
+        let result = result
+            .map(|(ty, name)| self.prepare_type(ty).map(|ty| (ty, name)))
+            .transpose()?;
         if let Some((ty, _)) = &result {
-            ty.validate().map_err(|_| IrError::InvalidType)?;
+            self.check_type_structure(ty)?;
             self.check_instruction_result_type(&opcode, ty)?;
         }
         InstructionForm::for_signature(&opcode, result.as_ref().map(|(ty, _)| ty), operand_count)?;
@@ -5805,6 +5863,8 @@ impl Module {
         id: InstructionId,
         properties: GepProperties,
     ) -> Result<(), IrError> {
+        let mut properties = properties;
+        properties.source_element_type = self.prepare_type(properties.source_element_type)?;
         properties
             .source_element_type
             .validate()
@@ -5839,6 +5899,8 @@ impl Module {
         properties: GepProperties,
         values: &[ValueId],
     ) -> Result<(), IrError> {
+        let mut properties = properties;
+        properties.source_element_type = self.prepare_type(properties.source_element_type)?;
         let instruction = self.instruction(id)?;
         if instruction.opcode != Opcode::GetElementPtr || properties.inrange.is_some() {
             return Err(IrError::InvalidGep);
@@ -5917,6 +5979,8 @@ impl Module {
         id: InstructionId,
         properties: AllocaProperties,
     ) -> Result<(), IrError> {
+        let mut properties = properties;
+        properties.allocated_type = self.prepare_type(properties.allocated_type)?;
         properties
             .allocated_type
             .validate()
@@ -6182,6 +6246,7 @@ impl Module {
         id: InstructionId,
         properties: CallProperties,
     ) -> Result<(), IrError> {
+        let properties = self.prepare_call_properties(properties)?;
         let instruction = self.instruction(id)?;
         self.check_call_properties(instruction, &properties)?;
         if !matches!(
@@ -6263,7 +6328,7 @@ impl Module {
             .input_types()
             .chain(properties.function_type.iter())
         {
-            ty.validate().map_err(|_| IrError::InvalidType)?;
+            self.check_type_structure(ty)?;
         }
         let input_count = properties.input_types().count() + 1;
         if properties
@@ -6936,7 +7001,7 @@ impl Module {
 
     fn resolve_named_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, IrError> {
         ty = self.resolve_type(ty).map_err(|_| IrError::InvalidGep)?;
-        if matches!(ty, Type::Named(_)) {
+        if matches!(ty, Type::Named(_) | Type::Identified(_)) {
             return Err(IrError::InvalidGep);
         }
         Ok(ty)

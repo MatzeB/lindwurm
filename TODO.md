@@ -78,9 +78,12 @@ The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
 - [ ] Complete instruction, constant, function, attribute-placement, and
   intrinsic-specific semantic checks. Structural types, sizedness, SSA/CFG,
   and many per-opcode rules are checked, but verification is not complete.
-- [ ] Replace name-based references in `Type::Named` with module-owned type
-  identity; named declaration handles and opaque-struct refinement exist, but
-  references still store names. Type and comdat names also need byte identity.
+- [x] Bind named references in the primary graph to module-owned type identity,
+  with opaque-struct refinement, context-aware printing, and renaming that
+  preserves identity. `Type::Named` remains for unresolved reader input and the
+  syntax compatibility model.
+- [ ] Support byte-valued type/comdat names and distinguish named versus
+  numbered type namespaces throughout reading and printing.
 - [ ] Extend named operand views and checked graph editing operations beyond
   the currently supported common instructions and CFG transformations.
 - [ ] Migrate the remaining strength-reduction pipeline from `syntax` to the

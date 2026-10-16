@@ -141,25 +141,41 @@ declarations remain valid. Complete type-use and attribute placement
 verification remain ongoing work.
 
 Named declarations have stable, module-checked `NamedTypeId` handles.
-`Module::display_type` formats a type with the module's declaration namespace,
+`Type::Identified(NamedTypeId)` references them by identity, independent of
+printed names. The primary parser binds all type annotations to these handles
+after operand resolution. Native builders bind known reader-style names at
+their boundaries, including nested types, properties, and attributes; a newly
+declared type also resolves earlier staged references. `Type::Named` remains
+the unresolved type-reader and syntax compatibility form. `bind_type` binds a
+standalone type, and `bind_type_names` binds stored annotations after a
+preflight, rebuilding literal interning keys without changing value/operand
+handles. Unverified parsing binds known names while retaining missing names
+for diagnosis; verified parsing requires every name to resolve.
+
+`Module::display_type` checks ownership and returns a formatter with the module's declaration namespace,
 and `display_named_type` formats a checked declaration handle directly. The
 primary printer uses these interfaces throughout type definitions, signatures,
 constants, typed attributes, metadata, and instructions. Nested formatting
 retains that context and keeps named references nominal rather than expanding
-their bodies. Standalone `Type::Display` remains available for the type reader
-and the syntax compatibility model. This prepares printing for type identity
-references; `Type::Named` still stores names for now.
+their bodies. Standalone `Type::Display` remains available for unbound reader
+types and the syntax compatibility model. For an identified handle without a
+module it produces a diagnostic spelling, not LLVM assembly; use
+`module.display_type(&ty)?` for assembly.
 
 `declare_struct` creates an opaque declaration; `named_type_ref` gives its
-`Type::Named` reference, and `define_struct_body` fills it once with packed or
+`Type::Identified` reference, and `define_struct_body` fills it once with packed or
 unpacked fields. Referenced declarations must exist but may remain opaque,
 allowing mutual recursion and staged construction. Failed fills preserve the
 declaration, and neither a successful fill nor arena growth changes its handle
 or module item position. Module queries read the current body immediately.
 `DataLayout::for_module` captures a snapshot of type bodies; rebuild it after
 filling a body. Completed transformations must verify their type uses, since
-refinement changes sizedness. Type references still carry names; the checked
-handles currently identify declarations and body edits.
+refinement changes sizedness. `rename_named_type` updates the context name
+without changing type identity, value/operand handles, or layout. It binds
+stored references first and rejects duplicate names, foreign handles, or
+unresolved references before editing the name. Layout snapshots resolve type
+handles independently of subsequent name changes. Type names still use UTF-8
+strings; byte-valued and numbered type namespaces remain future work.
 
 `DataLayout::type_size_in_bits`, `type_store_size`, and `type_alloc_size`
 return `TypeSize::Fixed(n)` or `TypeSize::Scalable(n)`; the latter means

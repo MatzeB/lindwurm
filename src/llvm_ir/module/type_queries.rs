@@ -1,4 +1,6 @@
-use super::{Attribute, Instruction, IrError, Module, Opcode, Type};
+use super::{
+    Attribute, Instruction, IrError, Module, NamedTypeDefinition, NamedTypeId, Opcode, Type,
+};
 use crate::llvm_ir::TypeValidationError;
 use std::collections::HashSet;
 use std::fmt;
@@ -8,6 +10,7 @@ pub enum TypeQueryError {
     InvalidType(TypeValidationError),
     UnknownName(String),
     AliasCycle(String),
+    Handle(IrError),
 }
 
 impl From<TypeValidationError> for TypeQueryError {
@@ -22,6 +25,7 @@ impl fmt::Display for TypeQueryError {
             Self::InvalidType(error) => error.fmt(f),
             Self::UnknownName(name) => write!(f, "unknown type %{name}"),
             Self::AliasCycle(name) => write!(f, "cyclic type alias %{name}"),
+            Self::Handle(error) => error.fmt(f),
         }
     }
 }
@@ -37,7 +41,7 @@ pub enum TypeSizeKind {
 
 enum TypeVisit<'a> {
     Type(&'a Type, usize),
-    LeaveAlias(&'a str, usize),
+    LeaveAlias(NamedTypeId, usize),
 }
 
 impl Module {
@@ -145,19 +149,33 @@ impl Module {
     /// changing nominal type identity in the module.
     pub fn resolve_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, TypeQueryError> {
         let mut seen = HashSet::new();
-        while let Type::Named(name) = ty {
-            if !seen.insert(name.as_str()) {
-                return Err(TypeQueryError::AliasCycle(name.clone()));
+        while let Some((id, definition)) = self.type_declaration(ty)? {
+            if !seen.insert(id) {
+                return Err(TypeQueryError::AliasCycle(definition.name.clone()));
             }
-            let definition = self
-                .type_definition(name)
-                .ok_or_else(|| TypeQueryError::UnknownName(name.clone()))?;
             let Some(body) = &definition.body else {
                 return Ok(ty);
             };
             ty = body;
         }
         Ok(ty)
+    }
+
+    pub(super) fn type_declaration(
+        &self,
+        ty: &Type,
+    ) -> Result<Option<(NamedTypeId, &NamedTypeDefinition)>, TypeQueryError> {
+        let id = match ty {
+            Type::Identified(id) => *id,
+            Type::Named(name) => self
+                .named_type_id(name)
+                .ok_or_else(|| TypeQueryError::UnknownName(name.clone()))?,
+            _ => return Ok(None),
+        };
+        Ok(Some((
+            id,
+            self.named_type(id).map_err(TypeQueryError::Handle)?,
+        )))
     }
 
     /// Validate contained types after resolving aliases. Opaque declarations
@@ -172,25 +190,25 @@ impl Module {
         while let Some(visit) = pending.pop() {
             let (ty, depth) = match visit {
                 TypeVisit::Type(ty, depth) => (ty, depth),
-                TypeVisit::LeaveAlias(name, depth) => {
-                    active_aliases.remove(&(name, depth));
+                TypeVisit::LeaveAlias(id, depth) => {
+                    active_aliases.remove(&(id, depth));
                     continue;
                 }
             };
-            if let Type::Named(name) = ty {
+            if let Some((id, definition)) = self.type_declaration(ty)? {
                 let resolved = self.resolve_type(ty)?;
-                if active_aliases.contains(&(name.as_str(), depth)) {
-                    return Err(TypeQueryError::AliasCycle(name.clone()));
+                if active_aliases.contains(&(id, depth)) {
+                    return Err(TypeQueryError::AliasCycle(definition.name.clone()));
                 }
-                if !seen.insert(name.as_str()) {
+                if !seen.insert(id) {
                     continue;
                 }
-                if !matches!(resolved, Type::Named(_)) {
+                if !matches!(resolved, Type::Named(_) | Type::Identified(_)) {
                     resolved.validate()?;
                     let nominal = matches!(resolved, Type::Struct { .. });
                     if !nominal {
-                        active_aliases.insert((name.as_str(), depth));
-                        pending.push(TypeVisit::LeaveAlias(name, depth));
+                        active_aliases.insert((id, depth));
+                        pending.push(TypeVisit::LeaveAlias(id, depth));
                     }
                     pending.push(TypeVisit::Type(resolved, depth + usize::from(nominal)));
                 }
@@ -284,13 +302,16 @@ impl Module {
         let mut pending = vec![ty];
         let mut seen = HashSet::new();
         while let Some(ty) = pending.pop() {
-            match ty {
-                Type::Named(name) if seen.insert(name.as_str()) => {
+            if let Some((id, _)) = self.type_declaration(ty)? {
+                if seen.insert(id) {
                     let resolved = self.resolve_type(ty)?;
-                    if !matches!(resolved, Type::Named(_)) {
+                    if !matches!(resolved, Type::Named(_) | Type::Identified(_)) {
                         pending.push(resolved);
                     }
                 }
+                continue;
+            }
+            match ty {
                 Type::Vector { scalable: true, .. } => return Ok(true),
                 Type::TargetExt { .. }
                     if matches!(
@@ -311,24 +332,21 @@ impl Module {
     fn type_size_kind_inner<'a>(
         &'a self,
         ty: &'a Type,
-        active: &mut HashSet<&'a str>,
+        active: &mut HashSet<NamedTypeId>,
     ) -> Result<TypeSizeKind, TypeQueryError> {
         use TypeSizeKind::*;
-        Ok(match ty {
-            Type::Named(name) => {
-                if !active.insert(name.as_str()) {
-                    return Ok(Unsized);
-                }
-                let definition = self
-                    .type_definition(name)
-                    .ok_or_else(|| TypeQueryError::UnknownName(name.clone()))?;
-                let result = match &definition.body {
-                    Some(body) => self.type_size_kind_inner(body, active)?,
-                    None => Unsized,
-                };
-                active.remove(name.as_str());
-                result
+        if let Some((id, definition)) = self.type_declaration(ty)? {
+            if !active.insert(id) {
+                return Ok(Unsized);
             }
+            let result = match &definition.body {
+                Some(body) => self.type_size_kind_inner(body, active)?,
+                None => Unsized,
+            };
+            active.remove(&id);
+            return Ok(result);
+        }
+        Ok(match ty {
             Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. } => {
                 Unsized
             }
