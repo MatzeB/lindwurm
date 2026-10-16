@@ -6,6 +6,213 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn block_splits_keep_exception_edges_and_musttail_sequences_intact() {
+    let source = include_str!("fixtures/value_graph_landingpad.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (function, data) = module
+        .functions()
+        .find(|(_, data)| !data.declaration)
+        .unwrap();
+    let entry = data.blocks()[0];
+    let normal = data.blocks()[1];
+    let exception = data.blocks()[2];
+    let invoke = module.block(entry).unwrap().instructions()[0];
+    let landingpad = module.block(exception).unwrap().instructions()[0];
+    let resume = module.block(exception).unwrap().instructions()[1];
+    let continuation = module.split_block_before(invoke, None).unwrap();
+    assert_eq!(module.predecessors(normal).unwrap(), [continuation]);
+    assert_eq!(module.predecessors(exception).unwrap(), [continuation]);
+    let before = llvm_print::print_value_module(&module).unwrap();
+    let count = module.function(function).unwrap().blocks().len();
+    assert_eq!(
+        module.split_block_before(landingpad, None),
+        Err(GraphError::InvalidBlockSplit)
+    );
+    assert_eq!(module.function(function).unwrap().blocks().len(), count);
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), before);
+    let resume_block = module.split_block_before(resume, None).unwrap();
+    assert_eq!(module.instruction(landingpad).unwrap().parent, exception);
+    assert_eq!(module.instruction(resume).unwrap().parent, resume_block);
+    assert_eq!(module.verify(), Ok(()));
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+
+    let mut module = llvm_parse::parse_value_module("declare i32 @callee(i32)\ndefine i32 @caller(i32 %x) {\nentry:\n  %r = musttail call i32 @callee(i32 %x)\n  ret i32 %r\n}\n").unwrap();
+    let (_, data) = module.functions().nth(1).unwrap();
+    let block = data.blocks()[0];
+    let instructions = module.block(block).unwrap().instructions().to_vec();
+    let before = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(
+        module.split_block_before(instructions[1], None),
+        Err(GraphError::InvalidBlockSplit)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), before);
+    let target = module.split_block_before(instructions[0], None).unwrap();
+    assert_eq!(module.block(target).unwrap().instructions(), instructions);
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
+fn splitting_an_unterminated_block_fails_before_allocating_anything() {
+    let mut module = llvm_parse::parse_value_module_unverified(
+        "define i32 @unfinished(i32 %x) {\nentry:\n  %r = add i32 %x, 1\n}\n",
+    )
+    .unwrap();
+    let (function, data) = module.functions().next().unwrap();
+    let block = data.blocks()[0];
+    let instruction = module.block(block).unwrap().instructions()[0];
+    let before = llvm_print::print_value_module_unverified(&module).unwrap();
+    assert_eq!(
+        module.split_block_before(instruction, None),
+        Err(GraphError::InvalidBlockSplit)
+    );
+    assert_eq!(module.function(function).unwrap().blocks(), &[block]);
+    assert_eq!(
+        llvm_print::print_value_module_unverified(&module).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn splitting_blocks_preserves_handles_records_and_repeated_phi_edges() {
+    use llparse::llvm_ir::BlockItem;
+    let source = "define i32 @f(i32 %x, i32 %tag) {\nentry:\n  %first = add i32 %x, 1\n  #dbg_label(!0, !1)\n  %sum = mul i32 %first, 2\n  #dbg_label(!0, !1)\n  switch i32 %tag, label %join [ i32 0, label %join ]\njoin:\n  %result = phi i32 [ %sum, %entry ], [ %sum, %entry ]\n  ret i32 %result\n}\n!0 = !{!\"label\"}\n!1 = !{!\"location\"}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (function, data) = module.functions().next().unwrap();
+    let entry = data.blocks()[0];
+    let join = data.blocks()[1];
+    let instructions = module.block(entry).unwrap().instructions().to_vec();
+    let items = module.block(entry).unwrap().items().to_vec();
+    let BlockItem::DebugRecord(before) = items[1] else {
+        panic!()
+    };
+    let BlockItem::DebugRecord(after) = items[3] else {
+        panic!()
+    };
+    let sum = instructions[1];
+    let result = module.instruction(sum).unwrap().result.unwrap();
+    let operands = module.instruction(sum).unwrap().operands().to_vec();
+    let uses = module.value(result).unwrap().uses().to_vec();
+    let phi = module.block(join).unwrap().instructions()[0];
+    let phi_slots = module.instruction(phi).unwrap().operands().to_vec();
+    let continuation = module.split_block_before(sum, None).unwrap();
+    assert_eq!(
+        module.function(function).unwrap().blocks(),
+        &[entry, continuation, join]
+    );
+    assert_eq!(module.instruction(sum).unwrap().parent, continuation);
+    assert_eq!(module.instruction(sum).unwrap().result, Some(result));
+    assert_eq!(module.instruction(sum).unwrap().operands(), operands);
+    assert_eq!(module.value(result).unwrap().uses(), uses);
+    assert_eq!(module.instruction(phi).unwrap().operands(), phi_slots);
+    for index in [1, 3] {
+        assert_eq!(
+            module.operand(phi_slots[index]).unwrap().value,
+            Some(module.block(continuation).unwrap().value)
+        );
+    }
+    assert_eq!(module.successors(entry).unwrap(), [continuation]);
+    assert_eq!(module.successors(continuation).unwrap(), [join, join]);
+    assert_eq!(
+        module.predecessors(join).unwrap(),
+        [continuation, continuation]
+    );
+    assert_eq!(module.debug_record(before).unwrap().parent, entry);
+    assert_eq!(module.debug_record(after).unwrap().parent, continuation);
+    assert_eq!(
+        module.block(continuation).unwrap().items(),
+        &[
+            BlockItem::Instruction(sum),
+            BlockItem::DebugRecord(after),
+            BlockItem::Instruction(instructions[2])
+        ]
+    );
+    assert_eq!(module.verify(), Ok(()));
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+}
+
+#[test]
+fn block_splits_redirect_loop_phi_backedges_and_reject_phi_anchors() {
+    let source = "define i32 @loop(i32 %x) {\nentry:\n  br label %loop\nloop:\n  %value = phi i32 [ %x, %entry ], [ %next, %loop ]\n  %next = add i32 %value, 1\n  %done = icmp eq i32 %next, 10\n  br i1 %done, label %exit, label %loop\nexit:\n  ret i32 %next\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (function, data) = module.functions().next().unwrap();
+    let entry = data.blocks()[0];
+    let loop_block = data.blocks()[1];
+    let phi = module.block(loop_block).unwrap().instructions()[0];
+    let next = module.block(loop_block).unwrap().instructions()[1];
+    let continuation = module
+        .split_block_before(next, Some("latch".into()))
+        .unwrap();
+    assert_eq!(
+        module.predecessors(loop_block).unwrap(),
+        [entry, continuation]
+    );
+    let slot = module.instruction(phi).unwrap().operands()[3];
+    assert_eq!(
+        module.operand(slot).unwrap().value,
+        Some(module.block(continuation).unwrap().value)
+    );
+    assert_eq!(module.verify(), Ok(()));
+    let before = llvm_print::print_value_module(&module).unwrap();
+    let count = module.function(function).unwrap().blocks().len();
+    assert_eq!(
+        module.split_block_before(phi, None),
+        Err(GraphError::InvalidBlockSplit)
+    );
+    assert_eq!(module.function(function).unwrap().blocks().len(), count);
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), before);
+}
+
+#[test]
+fn instruction_moves_preserve_operands_and_reject_cross_function_mutations() {
+    let source = "define i32 @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  br label %body\nbody:\n  #dbg_label(!0, !1)\n  %b = mul i32 %a, 2\n  ret i32 %b\n}\n!0 = !{!\"label\"}\n!1 = !{!\"location\"}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, data) = module.functions().next().unwrap();
+    let entry = data.blocks()[0];
+    let body = data.blocks()[1];
+    let a = module.block(entry).unwrap().instructions()[0];
+    let branch = module.block(entry).unwrap().instructions()[1];
+    let b = module.block(body).unwrap().instructions()[0];
+    let ret = module.block(body).unwrap().instructions()[1];
+    let operands = module.instruction(b).unwrap().operands().to_vec();
+    let a_value = module.instruction(a).unwrap().result.unwrap();
+    let uses = module.value(a_value).unwrap().uses().to_vec();
+    module.move_instruction_before(b, branch).unwrap();
+    assert_eq!(module.block(entry).unwrap().instructions(), &[a, b, branch]);
+    assert_eq!(module.instruction(b).unwrap().parent, entry);
+    assert_eq!(module.instruction(b).unwrap().operands(), operands);
+    assert_eq!(module.value(a_value).unwrap().uses(), uses);
+    assert_eq!(module.verify(), Ok(()));
+    module.move_instruction_before(b, b).unwrap();
+    module.move_instruction_to_end(b, body).unwrap();
+    module.move_instruction_to_end(ret, body).unwrap();
+    assert_eq!(module.verify(), Ok(()));
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let other = module.add_function("other");
+    let other_block = module.append_block(other, None).unwrap();
+    let other_ret = module
+        .append_instruction(other_block, Opcode::Ret, None, 0)
+        .unwrap();
+    let before = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(
+        module.move_instruction_before(b, other_ret),
+        Err(GraphError::CrossFunction)
+    );
+    let mut foreign = ValueModule::new();
+    let foreign_function = foreign.add_function("foreign");
+    let foreign_block = foreign.append_block(foreign_function, None).unwrap();
+    assert_eq!(
+        module.move_instruction_to_end(b, foreign_block),
+        Err(GraphError::ForeignHandle)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), before);
+}
+
+#[test]
 fn printer_derives_slots_after_names_are_removed_and_instructions_change() {
     let source = "declare i32 @callee(i32)\ndefine i32 @f(i32 %x) {\nentry:\n  %call = call i32 @callee(i32 %x)\n  %sum = add i32 %call, 1\n  ret i32 %sum\n}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

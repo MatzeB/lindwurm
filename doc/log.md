@@ -1061,3 +1061,16 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   parser fixtures pass stable roundtrips through the unverified inspection API.
 - Replaying the 250-file benchmark report still passes 250/250 verified stable
   roundtrips after the naming and numbering changes.
+
+## 2026-10-16 — Instruction movement and CFG block splitting
+
+- Added instruction movement before an anchor or to a block's end, preserving
+  instruction/result/operand identity and reverse uses. Cross-function and
+  foreign-handle moves are rejected before mutation. Low-level moves can create
+  temporary SSA/placement violations while a transformation is in progress.
+- Added block splitting with stable suffix handles, ordered debug-record
+  movement, a new branch, function-order insertion, and successor PHI repair.
+  Repeated switch edges and self-loop PHI backedges retain their multiplicity.
+- Splitting rejects PHI/pad anchors, unterminated blocks, and boundaries that
+  separate musttail calls from returns. Tests also split invoke blocks and
+  landingpad continuation blocks, checking verification and printer roundtrips.

@@ -47,6 +47,14 @@ phi values are checked on their incoming edges. Cross-block uses inside
 unreachable regions still need a precise policy.
 Basic block targets and phi incoming blocks are operands as well, so CFG
 edits cannot silently leave label references stale.
+Instruction movement preserves result/operand handles and reverse uses, and
+stays within one function. These low-level moves may temporarily violate SSA
+or instruction placement; a completed transformation must verify the module.
+Block splitting moves the suffix, including ordered debug records and the
+terminator, into a new block immediately after the original. It inserts a
+branch and rewrites successor PHI predecessor slots, including repeated CFG
+edges and self-loop backedges. PHI/pad anchors, unterminated blocks, and split
+points within musttail return sequences are rejected before mutation.
 `switch` uses a linked condition and default target followed by linked
 case-value/target pairs. Successor queries preserve repeated edges, which the
 phi verifier needs when multiple switch arms reach the same block.

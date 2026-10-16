@@ -1892,6 +1892,7 @@ pub enum GraphError {
     InvalidDebugRecord,
     InvalidUseListOrder,
     InvalidSummary,
+    InvalidBlockSplit,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -4148,6 +4149,209 @@ impl ValueModule {
             .position(|&id| id == anchor)
             .ok_or(GraphError::BrokenLink)?;
         self.insert_instruction_at(block, position, opcode, result, operand_count)
+    }
+
+    /// Move an existing instruction without changing its result or operand
+    /// handles. Movement stays within a function. The caller is responsible
+    /// for restoring SSA dominance and terminator/PHI placement before verify.
+    /// Debug records remain at their existing positions.
+    pub fn move_instruction_before(
+        &mut self,
+        instruction: InstructionId,
+        anchor: InstructionId,
+    ) -> Result<(), GraphError> {
+        let target = self.instruction(anchor)?.parent;
+        self.move_instruction_at(instruction, target, Some(anchor))
+    }
+
+    pub fn move_instruction_to_end(
+        &mut self,
+        instruction: InstructionId,
+        target: BlockId,
+    ) -> Result<(), GraphError> {
+        self.move_instruction_at(instruction, target, None)
+    }
+
+    fn move_instruction_at(
+        &mut self,
+        instruction: InstructionId,
+        target: BlockId,
+        anchor: Option<InstructionId>,
+    ) -> Result<(), GraphError> {
+        let source = self.instruction(instruction)?.parent;
+        if self.block(source)?.parent != self.block(target)?.parent {
+            return Err(GraphError::CrossFunction);
+        }
+        let source_index = self
+            .block(source)?
+            .instructions
+            .iter()
+            .position(|&id| id == instruction)
+            .ok_or(GraphError::BrokenLink)?;
+        let source_item = self
+            .block(source)?
+            .items
+            .iter()
+            .position(|&item| item == BlockItem::Instruction(instruction))
+            .ok_or(GraphError::BrokenLink)?;
+        if let Some(anchor) = anchor {
+            if !self.block(target)?.instructions.contains(&anchor)
+                || !self
+                    .block(target)?
+                    .items
+                    .contains(&BlockItem::Instruction(anchor))
+            {
+                return Err(GraphError::BrokenLink);
+            }
+            if instruction == anchor {
+                return Ok(());
+            }
+        }
+        self.blocks[source.slot].instructions.remove(source_index);
+        self.blocks[source.slot].items.remove(source_item);
+        let block = &mut self.blocks[target.slot];
+        let index = anchor.map_or(block.instructions.len(), |anchor| {
+            block
+                .instructions
+                .iter()
+                .position(|&id| id == anchor)
+                .unwrap()
+        });
+        let item = anchor.map_or(block.items.len(), |anchor| {
+            block
+                .items
+                .iter()
+                .position(|&item| item == BlockItem::Instruction(anchor))
+                .unwrap()
+        });
+        block.instructions.insert(index, instruction);
+        block
+            .items
+            .insert(item, BlockItem::Instruction(instruction));
+        self.instructions[instruction.slot].as_mut().unwrap().parent = target;
+        Ok(())
+    }
+
+    /// Split a terminated block before an instruction, inserting a
+    /// branch and a new block immediately after the original.
+    /// The suffix (including debug records and the terminator) retains its
+    /// handles. Every successor PHI edge from the original block is redirected
+    /// to the new block, including repeated edges and self-loop backedges.
+    /// Splitting before a PHI/exception pad or within a musttail return
+    /// sequence is rejected.
+    pub fn split_block_before(
+        &mut self,
+        anchor: InstructionId,
+        name: Option<super::ValueName>,
+    ) -> Result<BlockId, GraphError> {
+        let instruction = self.instruction(anchor)?;
+        if matches!(
+            instruction.opcode,
+            Opcode::Phi
+                | Opcode::LandingPad
+                | Opcode::CatchPad
+                | Opcode::CleanupPad
+                | Opcode::CatchSwitch
+        ) {
+            return Err(GraphError::InvalidBlockSplit);
+        }
+        let source = instruction.parent;
+        let block = self.block(source)?;
+        let function = block.parent;
+        let source_value = block.value;
+        let index = block
+            .instructions
+            .iter()
+            .position(|&id| id == anchor)
+            .ok_or(GraphError::BrokenLink)?;
+        let item_index = block
+            .items
+            .iter()
+            .position(|&item| item == BlockItem::Instruction(anchor))
+            .ok_or(GraphError::BrokenLink)?;
+        let block_index = self
+            .function(function)?
+            .blocks
+            .iter()
+            .position(|&id| id == source)
+            .ok_or(GraphError::BrokenLink)?;
+        let item_instructions: Vec<_> = block
+            .items
+            .iter()
+            .filter_map(|item| match *item {
+                BlockItem::Instruction(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        if item_instructions != block.instructions {
+            return Err(GraphError::BrokenLink);
+        }
+        for (position, &id) in block.instructions.iter().enumerate() {
+            let instruction = self.instruction(id)?;
+            if instruction.parent != source {
+                return Err(GraphError::BrokenLink);
+            }
+            if position < index
+                && instruction
+                    .call_properties()
+                    .is_some_and(|properties| properties.tail_kind == TailCallKind::MustTail)
+            {
+                return Err(GraphError::InvalidBlockSplit);
+            }
+            if instruction.opcode.is_terminator() != (position + 1 == block.instructions.len()) {
+                return Err(GraphError::InvalidBlockSplit);
+            }
+        }
+        for item in &block.items {
+            if let BlockItem::DebugRecord(id) = *item
+                && self.debug_record(id)?.parent != source
+            {
+                return Err(GraphError::BrokenLink);
+            }
+        }
+        let mut phi_labels = Vec::new();
+        let mut seen = HashSet::new();
+        for successor in self.successors(source)? {
+            if !seen.insert(successor) {
+                continue;
+            }
+            for &id in self.block(successor)?.instructions() {
+                let phi = self.instruction(id)?;
+                if phi.opcode != Opcode::Phi {
+                    break;
+                }
+                for &slot in phi.operands.iter().skip(1).step_by(2) {
+                    if self.operand(slot)?.value == Some(source_value) {
+                        self.check_operand_assignment(slot, source_value)?;
+                        phi_labels.push(slot);
+                    }
+                }
+            }
+        }
+        let target = self.append_block(function, name)?;
+        self.functions[function.slot].blocks.pop();
+        self.functions[function.slot]
+            .blocks
+            .insert(block_index + 1, target);
+        let instructions = self.blocks[source.slot].instructions.split_off(index);
+        let items = self.blocks[source.slot].items.split_off(item_index);
+        for &id in &instructions {
+            self.instructions[id.slot].as_mut().unwrap().parent = target;
+        }
+        for item in &items {
+            if let BlockItem::DebugRecord(id) = *item {
+                self.debug_records[id.slot].as_mut().unwrap().parent = target;
+            }
+        }
+        self.blocks[target.slot].instructions = instructions;
+        self.blocks[target.slot].items = items;
+        let branch = self.append_instruction(source, Opcode::Br, None, 1)?;
+        let target_value = self.block(target)?.value;
+        self.set_operand(self.instruction(branch)?.operands[0], target_value)?;
+        for slot in phi_labels {
+            self.set_operand(slot, target_value)?;
+        }
+        Ok(target)
     }
 
     fn insert_instruction_at(
