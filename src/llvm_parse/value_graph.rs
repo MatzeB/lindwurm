@@ -2,8 +2,8 @@
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
     AllocaProperties, CallProperties, CastFlags, GepProperties, GraphConstant, IcmpPredicate,
-    InstructionId, IntegerFlags, IntegerValue, MemoryProperties, Opcode, Type, ValueId,
-    ValueModule, parse_type,
+    IcmpProperties, InstructionId, IntegerFlags, IntegerValue, MemoryProperties, Opcode, Type,
+    ValueId, ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -89,7 +89,7 @@ struct ParsedInstruction {
     operands: Vec<TypedOperand>,
     flags: IntegerFlags,
     cast_flags: CastFlags,
-    predicate: Option<IcmpPredicate>,
+    icmp_properties: Option<IcmpProperties>,
     gep_properties: Option<GepProperties>,
     aggregate_indices: Option<Vec<u64>>,
     memory_properties: Option<MemoryProperties>,
@@ -725,7 +725,7 @@ fn parse_instruction(
     let rest = body[spelling.len()..].trim_start();
     let mut flags = IntegerFlags::default();
     let mut cast_flags = CastFlags::default();
-    let mut predicate = None;
+    let mut icmp_properties = None;
     let mut gep_properties = None;
     let mut aggregate_indices = None;
     let mut memory_properties = None;
@@ -826,28 +826,50 @@ fn parse_instruction(
             (Some(ty), operands)
         }
         Opcode::ICmp => {
+            let (samesign, rest) = if let Some(tail) = rest.strip_prefix("samesign ") {
+                (true, tail)
+            } else {
+                (false, rest)
+            };
             let (spelling, tail) = rest
                 .split_once(char::is_whitespace)
                 .ok_or_else(|| error(line, "expected comparison predicate and operands"))?;
-            predicate = Some(
-                spelling
-                    .parse()
-                    .map_err(|_| error(line, "unknown icmp predicate"))?,
-            );
+            let predicate = spelling
+                .parse::<IcmpPredicate>()
+                .map_err(|_| error(line, "unknown icmp predicate"))?;
+            icmp_properties = Some(IcmpProperties {
+                predicate,
+                samesign,
+            });
             let tail = tail.trim_start();
             let (ty, consumed) = parse_type(tail).map_err(|err| error(line, err.to_string()))?;
-            if !matches!(
-                ty,
-                Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
-            ) {
-                return Err(error(line, "icmp requires an integer or pointer type"));
-            }
+            let result = match &ty {
+                Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. } => {
+                    Type::Integer(1)
+                }
+                Type::Vector {
+                    count,
+                    scalable,
+                    element,
+                } if matches!(
+                    element.as_ref(),
+                    Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
+                ) =>
+                {
+                    Type::Vector {
+                        count: *count,
+                        scalable: *scalable,
+                        element: Box::new(Type::Integer(1)),
+                    }
+                }
+                _ => return Err(error(line, "icmp requires integer or pointer operands")),
+            };
             let fields = split_top_level(tail[consumed..].trim(), ',');
             let [left, right] = fields.as_slice() else {
                 return Err(error(line, "expected two comparison operands"));
             };
             (
-                Some(Type::Integer(1)),
+                Some(result),
                 vec![(ty.clone(), left.trim().into()), (ty, right.trim().into())],
             )
         }
@@ -859,7 +881,10 @@ fn parse_instruction(
             let condition = typed_value(condition.trim(), line)?;
             let yes = typed_value(yes.trim(), line)?;
             let no = typed_value(no.trim(), line)?;
-            if condition.0 != Type::Integer(1) || yes.0 != no.0 {
+            let vector_condition = matches!((&condition.0, &yes.0),
+                (Type::Vector { count: a, scalable: sa, element }, Type::Vector { count: b, scalable: sb, .. })
+                    if a == b && sa == sb && **element == Type::Integer(1));
+            if !(condition.0 == Type::Integer(1) || vector_condition) || yes.0 != no.0 {
                 return Err(error(line, "select operand types are invalid"));
             }
             (Some(yes.0.clone()), vec![condition, yes, no])
@@ -1242,7 +1267,7 @@ fn parse_instruction(
         operands,
         flags,
         cast_flags,
-        predicate,
+        icmp_properties,
         gep_properties,
         aggregate_indices,
         memory_properties,
@@ -1432,9 +1457,9 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .set_cast_flags(id, parsed.cast_flags)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
-            if let Some(predicate) = parsed.predicate {
+            if let Some(properties) = parsed.icmp_properties {
                 graph
-                    .set_icmp_predicate(id, predicate)
+                    .set_icmp_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             if let Some(properties) = parsed.gep_properties {

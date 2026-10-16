@@ -299,7 +299,7 @@ pub enum InstructionData {
     Plain,
     IntegerArithmetic(IntegerFlags),
     Cast(CastFlags),
-    IntegerCompare(Option<IcmpPredicate>),
+    IntegerCompare(Option<IcmpProperties>),
     GetElementPtr(Option<GepProperties>),
     AggregateIndices(Option<Vec<u64>>),
     Alloca(Option<AllocaProperties>),
@@ -319,6 +319,43 @@ pub struct CastFlags {
     pub nsw: bool,
     pub nneg: bool,
     pub nonnull: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IcmpProperties {
+    pub predicate: IcmpPredicate,
+    pub samesign: bool,
+}
+
+fn comparison_result_type(operand: &Type) -> Option<Type> {
+    let integer_or_pointer = |ty: &Type| {
+        matches!(
+            ty,
+            Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
+        )
+    };
+    match operand {
+        ty if integer_or_pointer(ty) => Some(Type::Integer(1)),
+        Type::Vector {
+            count,
+            scalable,
+            element,
+        } if integer_or_pointer(element) => Some(Type::Vector {
+            count: *count,
+            scalable: *scalable,
+            element: Box::new(Type::Integer(1)),
+        }),
+        _ => None,
+    }
+}
+
+fn valid_select_condition(condition: &Type, result: &Type) -> bool {
+    if *condition == Type::Integer(1) {
+        return true;
+    }
+    matches!((condition, result),
+        (Type::Vector { count: a, scalable: sa, element }, Type::Vector { count: b, scalable: sb, .. })
+        if a == b && sa == sb && **element == Type::Integer(1))
 }
 
 fn valid_cast_flags(opcode: &Opcode, flags: CastFlags) -> bool {
@@ -527,7 +564,10 @@ impl InstructionForm {
             Self::IntegerBinary if !result_type.is_some_and(integer_type) => {
                 Err(GraphError::TypeMismatch)
             }
-            Self::IntegerCompare if result_type != Some(&Type::Integer(1)) => {
+            Self::IntegerCompare if !result_type.is_some_and(|ty| {
+                *ty == Type::Integer(1)
+                    || matches!(ty, Type::Vector { element, .. } if **element == Type::Integer(1))
+            }) => {
                 Err(GraphError::TypeMismatch)
             }
             Self::Select
@@ -593,8 +633,13 @@ impl GraphInstruction {
     }
 
     pub fn icmp_predicate(&self) -> Option<IcmpPredicate> {
+        self.icmp_properties()
+            .map(|properties| properties.predicate)
+    }
+
+    pub fn icmp_properties(&self) -> Option<IcmpProperties> {
         match self.data {
-            InstructionData::IntegerCompare(predicate) => predicate,
+            InstructionData::IntegerCompare(properties) => properties,
             _ => None,
         }
     }
@@ -1697,10 +1742,32 @@ impl ValueModule {
         if self.instruction(id)?.opcode != Opcode::ICmp {
             return Err(GraphError::InvalidPredicate);
         }
+        let samesign = self
+            .instruction(id)?
+            .icmp_properties()
+            .is_some_and(|properties| properties.samesign);
         self.instructions[id.slot]
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
-            .data = InstructionData::IntegerCompare(Some(predicate));
+            .data = InstructionData::IntegerCompare(Some(IcmpProperties {
+            predicate,
+            samesign,
+        }));
+        Ok(())
+    }
+
+    pub fn set_icmp_properties(
+        &mut self,
+        id: InstructionId,
+        properties: IcmpProperties,
+    ) -> Result<(), GraphError> {
+        if self.instruction(id)?.opcode != Opcode::ICmp {
+            return Err(GraphError::InvalidPredicate);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::IntegerCompare(Some(properties));
         Ok(())
     }
 
@@ -2022,10 +2089,7 @@ impl ValueModule {
             }
             InstructionForm::IntegerBinary => result_type.ok_or(GraphError::TypeMismatch)?,
             InstructionForm::IntegerCompare => {
-                if !matches!(
-                    candidate.ty,
-                    Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
-                ) {
+                if comparison_result_type(&candidate.ty).as_ref() != result_type {
                     return Err(GraphError::TypeMismatch);
                 }
                 let other = instruction.operands[1 - operand.index];
@@ -2038,7 +2102,13 @@ impl ValueModule {
             }
             InstructionForm::Select => {
                 if operand.index == 0 {
-                    &Type::Integer(1)
+                    if !valid_select_condition(
+                        &candidate.ty,
+                        result_type.ok_or(GraphError::TypeMismatch)?,
+                    ) {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    &candidate.ty
                 } else {
                     result_type.ok_or(GraphError::TypeMismatch)?
                 }

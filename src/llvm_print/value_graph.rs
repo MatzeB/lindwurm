@@ -316,13 +316,17 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         }
                     }
                     (Opcode::ICmp, [left, right]) => {
-                        let predicate = instruction
-                            .icmp_predicate()
+                        let properties = instruction
+                            .icmp_properties()
                             .ok_or(GraphError::InvalidPredicate)?;
+                        out.push_str("icmp ");
+                        if properties.samesign {
+                            out.push_str("samesign ");
+                        }
                         write!(
                             out,
-                            "icmp {} {} {}, {}",
-                            predicate.as_str(),
+                            "{} {} {}, {}",
+                            properties.predicate.as_str(),
                             module.value(*left)?.ty,
                             spelling(module, *left)?,
                             spelling(module, *right)?
@@ -332,7 +336,8 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                     (Opcode::Select, [condition, yes, no]) => {
                         write!(
                             out,
-                            "select i1 {}, {} {}, {} {}",
+                            "select {} {}, {} {}, {} {}",
+                            module.value(*condition)?.ty,
                             spelling(module, *condition)?,
                             module.value(*yes)?.ty,
                             spelling(module, *yes)?,

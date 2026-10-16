@@ -551,3 +551,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   point width conversions. The graph validates operand/result types and flags
   during mutation. Integer and floating point cast fixtures match Python
   llparse's canonical output.
+
+## 2026-10-15 — Vector integer comparisons and selection
+
+- Integer comparisons now support vector integer and pointer operands, with
+  scalar or vector `i1` results derived from operand shape. `samesign` is a
+  typed comparison property that survives predicate changes.
+- Vector `select` checks its condition lane count and shape. A fixture for
+  vector comparison, selection, and `samesign` matches Python llparse's
+  canonical output.

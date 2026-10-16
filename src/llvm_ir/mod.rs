@@ -13,9 +13,9 @@ pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{
     AllocaProperties, BlockId, CallProperties, CastFlags, FunctionId, GepProperties, GlobalId,
     GraphBlock, GraphConstant, GraphError, GraphFunction, GraphGlobal, GraphInstruction,
-    InstructionData, InstructionForm, InstructionId, IntegerFlags, IntegerValue, MemoryProperties,
-    NamedTypeDefinition, Operand, OperandId, OperandOwner, Value, ValueId, ValueKind, ValueModule,
-    ValueModuleItem,
+    IcmpProperties, InstructionData, InstructionForm, InstructionId, IntegerFlags, IntegerValue,
+    MemoryProperties, NamedTypeDefinition, Operand, OperandId, OperandOwner, Value, ValueId,
+    ValueKind, ValueModule, ValueModuleItem,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

@@ -74,6 +74,9 @@ replacing a global updates nested constant expressions in the printed IR.
 Integer binary instructions share a typed operand contract for scalar and
 vector integers. Wrap, exactness, and disjointness flags are checked against
 the opcodes that permit them.
+Integer comparisons derive scalar or vector `i1` results from their operand
+shape and keep the predicate and `samesign` property as typed data. Vector
+select checks that its condition lanes match the selected values.
 Scalar constant casts also own a linked source operand. The graph validates
 their source and destination types on construction and replacement, and
 rejects cycles between constants before a mutation can make printing recurse.

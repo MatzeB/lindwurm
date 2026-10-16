@@ -1029,6 +1029,64 @@ fn float_casts_link_operands_and_validate_types() {
 }
 
 #[test]
+fn vector_icmp_and_select_use_typed_lanes() {
+    let source = include_str!("fixtures/value_graph_vector_icmp.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, vector_function) = module.functions().next().unwrap();
+    let vector_block = vector_function.blocks()[0];
+    let compare = module.block(vector_block).unwrap().instructions()[0];
+    let select = module.block(vector_block).unwrap().instructions()[1];
+    let compare_result = module.instruction(compare).unwrap().result.unwrap();
+    assert_eq!(
+        module.value(compare_result).unwrap().ty,
+        Type::Vector {
+            count: 4,
+            scalable: false,
+            element: Box::new(Type::Integer(1))
+        }
+    );
+    let data_value = vector_function.arguments()[0];
+    let condition_slot = module.instruction(select).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(condition_slot, data_value),
+        Err(GraphError::TypeMismatch)
+    );
+    let (_, scalar_function) = module.functions().nth(1).unwrap();
+    let scalar_compare = module
+        .block(scalar_function.blocks()[0])
+        .unwrap()
+        .instructions()[0];
+    assert!(
+        module
+            .instruction(scalar_compare)
+            .unwrap()
+            .icmp_properties()
+            .unwrap()
+            .samesign
+    );
+    module
+        .set_icmp_predicate(scalar_compare, llparse::llvm_ir::IcmpPredicate::Eq)
+        .unwrap();
+    assert!(
+        module
+            .instruction(scalar_compare)
+            .unwrap()
+            .icmp_properties()
+            .unwrap()
+            .samesign
+    );
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("icmp samesign eq i32"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let wrong_lanes = source.replace("select <4 x i1> %less", "select <2 x i1> %less");
+    assert!(llvm_parse::parse_value_module(&wrong_lanes).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();
