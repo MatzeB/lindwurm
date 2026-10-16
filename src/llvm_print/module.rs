@@ -684,7 +684,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             }
             ModuleItem::SourceFilename => {
                 let value = module.source_filename().ok_or(IrError::BrokenLink)?;
-                writeln!(out, "source_filename = {}", format_llvm_string(value)).unwrap();
+                writeln!(out, "source_filename = {}", format_llvm_bytes(value)).unwrap();
                 continue;
             }
             ModuleItem::TargetDataLayout => {
@@ -694,12 +694,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             }
             ModuleItem::TargetTriple => {
                 let value = module.target_triple().ok_or(IrError::BrokenLink)?;
-                writeln!(out, "target triple = {}", format_llvm_string(value)).unwrap();
+                writeln!(out, "target triple = {}", format_llvm_bytes(value)).unwrap();
                 continue;
             }
             ModuleItem::ModuleAsm(index) => {
                 let value = module.module_asm().get(*index).ok_or(IrError::BrokenLink)?;
-                writeln!(out, "module asm {}", format_llvm_string(value)).unwrap();
+                writeln!(out, "module asm {}", format_llvm_bytes(value)).unwrap();
                 continue;
             }
             ModuleItem::Comdat(index) => {
@@ -812,13 +812,18 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                     write!(out, " {}", spelling(context, value)?).unwrap();
                 }
                 if let Some(section) = &properties.section {
-                    write!(out, ", section {}", format_llvm_string(section)).unwrap();
+                    write!(out, ", section {}", format_llvm_bytes(section)).unwrap();
                 }
                 if let Some(partition) = &properties.partition {
-                    write!(out, ", partition {}", format_llvm_string(partition)).unwrap();
+                    write!(out, ", partition {}", format_llvm_bytes(partition)).unwrap();
                 }
                 if let Some(code_model) = &properties.code_model {
-                    write!(out, ", code_model {}", format_llvm_string(code_model)).unwrap();
+                    write!(
+                        out,
+                        ", code_model {}",
+                        format_llvm_string(code_model.as_str())
+                    )
+                    .unwrap();
                 }
                 if let Some(index) = properties.comdat {
                     let comdat = module.named_comdat(index)?;
@@ -913,7 +918,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 }
                 out.push_str(&spelling(context, target)?);
                 if let Some(partition) = &properties.partition {
-                    write!(out, ", partition {}", format_llvm_string(partition)).unwrap();
+                    write!(out, ", partition {}", format_llvm_bytes(partition)).unwrap();
                 }
                 for attachment in symbol.metadata() {
                     write!(
@@ -1018,10 +1023,10 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             write!(out, " #{}", module.attribute_group(group)?.number).unwrap();
         }
         if let Some(section) = &properties.section {
-            write!(out, " section {}", format_llvm_string(section)).unwrap();
+            write!(out, " section {}", format_llvm_bytes(section)).unwrap();
         }
         if let Some(partition) = &properties.partition {
-            write!(out, " partition {}", format_llvm_string(partition)).unwrap();
+            write!(out, " partition {}", format_llvm_bytes(partition)).unwrap();
         }
         if let Some(index) = properties.comdat {
             let comdat = module.named_comdat(index)?;
@@ -1039,7 +1044,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             write!(out, " align {alignment}").unwrap();
         }
         if let Some(gc) = &properties.gc {
-            write!(out, " gc {}", format_llvm_string(gc)).unwrap();
+            write!(out, " gc {}", format_llvm_bytes(gc)).unwrap();
         }
         for data in function.data() {
             let value = module

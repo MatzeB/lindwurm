@@ -412,6 +412,16 @@ ordered top-level items preserve their placement relative to functions.
 The editable module also owns ordered source filename, target data layout,
 target triple, module assembly, and typed comdat declarations. Data layout
 analyses can construct `DataLayout` directly from the editable module.
+Source filenames, target triples, and module assembly store decoded LLVM
+string bytes. `source_filename` and `target_triple` return optional byte
+slices, their setters take `Vec<u8>`, and `module_asm` exposes ordered byte
+vectors. Function/global sections and partitions, function GC names, and
+alias/ifunc partitions likewise use `Option<Vec<u8>>`. LLVM escapes preserve
+non-UTF-8 and NUL payloads through parsing, native edits, and printing.
+The data-layout specification is text consumed by `DataLayout`.
+Global `code_model` uses `Option<CodeModel>` with the five LLVM IR variants
+`Tiny`, `Small`, `Kernel`, `Medium`, and `Large`; spelling is handled by the
+parser and printer. An absent model leaves the choice unspecified.
 Global variables carry typed linkage, visibility, DLL storage, TLS mode,
 unnamed address, address space, placement, comdat, and sanitizer properties.
 The graph validates property edits against declaration rules and the global
@@ -429,6 +439,10 @@ string, integer, or type entries; string attribute names and values are bytes.
 Aliases and ifuncs are distinct tagged values. Each owns a checked pointer
 target operand, so target replacement and reverse-use queries work like they
 do for global initializers and instruction operands.
+`set_indirect_symbol_properties` edits alias/ifunc properties while retaining
+the value and target operand handles. Construction, editing, and verification
+share linkage and ifunc TLS checks; rejected edits preserve the old properties
+and links.
 Vector GEP constant expressions use the same linked operand and shape rules as
 GEP instructions. Vector splat syntax expands to a linked aggregate constant.
 Vector lane constant expressions, symbol modifiers, and pointer authentication

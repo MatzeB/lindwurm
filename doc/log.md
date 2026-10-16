@@ -2004,3 +2004,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   216/216 and Transform 999/1000, with the known raw incomplete GCOV input as
   the sole failure. Reports: /tmp/llparse_assembler_comdats.json and
   /tmp/llparse_transforms_comdats.json.
+
+## 2026-10-16 — Byte-valued literal properties and typed global code models
+
+- Removed UTF-8-only storage/decoding from source filenames, target triples,
+  module assembly, function/global sections and partitions, function GC names,
+  and alias/ifunc partitions. These fields now store decoded byte vectors;
+  getters/setters expose bytes and printing uses LLVM byte escapes. NULs in
+  string payloads remain distinct from forbidden NULs in identifier names.
+  Data layout and restricted attribute spellings keep their grammar decoders.
+- Replaced GlobalProperties.code_model strings with Option<CodeModel>, using
+  LLVM IR's Tiny/Small/Kernel/Medium/Large variants. Parsing accepts escaped
+  spellings of these names, printing canonicalizes them, and native construction
+  cannot insert an arbitrary unsupported model string.
+- Added set_indirect_symbol_properties so native passes can edit partition and
+  other alias/ifunc properties while retaining value/target handles. Linkage
+  and ifunc TLS checks are shared by construction, editing, and verification.
+- Four new tests and a fixture cover exact bytes across module/symbol fields,
+  non-UTF-8 and NUL payloads, native property edits, stable graph handles and
+  directive positions, enum code models and omitted defaults, escaped model
+  spellings, invalid models, and rejected indirect-symbol edits/foreign handles.
+- The new fixture matches Python roundtrip behavior. LLVM's string handling
+  and accepted code models were checked against local LLLexer::ReadString and
+  LLParser property readers/parseOptionalCodeModel; no LLVM binary was executed.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus roundtrips remain Assembler 216/216 and Transform 999/1000, with only
+  the known raw incomplete GCOV input failing. Reports:
+  /tmp/llparse_assembler_byte_properties.json and
+  /tmp/llparse_transforms_byte_properties.json.

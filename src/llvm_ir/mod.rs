@@ -45,7 +45,7 @@ pub(crate) use module::valid_alignment;
 pub use module::{
     AllocaProperties, AsmDialect, AtomicAccess, AtomicRmwProperties, Attribute, AttributeGroup,
     AttributeGroupId, Block, BlockId, BlockItem, BranchOperands, CallOperands, CallProperties,
-    CastFlags, CastProperties, CatchSwitchProperties, CmpXchgProperties, ComdatId,
+    CastFlags, CastProperties, CatchSwitchProperties, CmpXchgProperties, CodeModel, ComdatId,
     ComdatSelectionKind, Constant, ConstantPredicate, DebugRecord, DebugRecordId, DllStorage,
     FastMathFlags, FcmpProperties, FenceProperties, Function, FunctionData, FunctionDataKind,
     FunctionId, FunctionProperties, GepInRange, GepOperands, GepProperties, Global, GlobalId,

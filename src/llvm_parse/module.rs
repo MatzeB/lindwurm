@@ -1457,7 +1457,7 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
                 let quoted = tokens
                     .get(index)
                     .ok_or_else(|| error(line, "missing function string property"))?;
-                let value = decode_llvm_string(quoted)
+                let value = decode_llvm_bytes(quoted)
                     .ok_or_else(|| error(line, "invalid function string property"))?;
                 index += 1;
                 match token {
@@ -1814,7 +1814,7 @@ fn parse_indirect_symbol(
         let field = field.trim();
         if let Some(value) = field.strip_prefix("partition ") {
             properties.partition = Some(
-                decode_llvm_string(value)
+                decode_llvm_bytes(value)
                     .ok_or_else(|| error(line, "invalid indirect symbol partition"))?,
             );
         } else if let Some(attachment) = attachment_field(field) {
@@ -1965,22 +1965,20 @@ fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal,
             alignment = parse_memory_alignment(Some(&field), line)?;
         } else if let Some(value) = field.strip_prefix("section ") {
             properties.section = Some(
-                decode_llvm_string(value).ok_or_else(|| error(line, "invalid global section"))?,
+                decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid global section"))?,
             );
         } else if let Some(value) = field.strip_prefix("partition ") {
             properties.partition = Some(
-                decode_llvm_string(value).ok_or_else(|| error(line, "invalid global partition"))?,
+                decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid global partition"))?,
             );
         } else if let Some(value) = field.strip_prefix("code_model ") {
             let value = decode_llvm_string(value)
                 .ok_or_else(|| error(line, "invalid global code model"))?;
-            if !matches!(
-                value.as_str(),
-                "tiny" | "small" | "kernel" | "medium" | "large"
-            ) {
-                return Err(error(line, "invalid global code model"));
-            }
-            properties.code_model = Some(value);
+            properties.code_model = Some(
+                value
+                    .parse()
+                    .map_err(|_| error(line, "invalid global code model"))?,
+            );
         } else if keyword_prefix(field).0 == "comdat" {
             comdat = Some(parse_comdat_membership(
                 keyword_prefix(field).1,
@@ -4000,7 +3998,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
         };
         if let Some(value) = text.strip_prefix("source_filename = ") {
             graph.set_source_filename(
-                decode_llvm_string(value).ok_or_else(|| error(line, "invalid source filename"))?,
+                decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid source filename"))?,
             );
             continue;
         }
@@ -4013,13 +4011,13 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
         }
         if let Some(value) = text.strip_prefix("target triple = ") {
             graph.set_target_triple(
-                decode_llvm_string(value).ok_or_else(|| error(line, "invalid target triple"))?,
+                decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid target triple"))?,
             );
             continue;
         }
         if let Some(value) = text.strip_prefix("module asm ") {
             graph.add_module_asm(
-                decode_llvm_string(value).ok_or_else(|| error(line, "invalid module asm"))?,
+                decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid module asm"))?,
             );
             continue;
         }

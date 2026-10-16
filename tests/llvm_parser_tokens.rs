@@ -50,8 +50,8 @@ fn numeric_attributes_end_before_adjacent_value_names() {
 fn repeated_module_properties_keep_the_last_assignment() {
     let source = "source_filename = \"old\"\ntarget triple = \"old\"\ntarget datalayout = \"e-P1\"\nsource_filename = \"new\"\ntarget triple = \"new\"\ntarget datalayout = \"e-P3\"\ndeclare void @f()\n";
     let module = llvm_parse::parse(source).unwrap();
-    assert_eq!(module.source_filename(), Some("new"));
-    assert_eq!(module.target_triple(), Some("new"));
+    assert_eq!(module.source_filename(), Some(b"new".as_slice()));
+    assert_eq!(module.target_triple(), Some(b"new".as_slice()));
     assert_eq!(module.target_data_layout(), Some("e-P3"));
     assert_eq!(
         module

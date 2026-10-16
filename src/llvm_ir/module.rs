@@ -1676,11 +1676,11 @@ pub struct FunctionProperties {
     pub dso_local: bool,
     pub unnamed_addr: UnnamedAddr,
     pub address_space: u32,
-    pub section: Option<String>,
-    pub partition: Option<String>,
+    pub section: Option<Vec<u8>>,
+    pub partition: Option<Vec<u8>>,
     pub comdat: Option<ComdatId>,
     pub alignment: Option<u64>,
-    pub gc: Option<String>,
+    pub gc: Option<Vec<u8>>,
 }
 
 impl FunctionProperties {
@@ -1756,7 +1756,7 @@ pub struct IndirectSymbolProperties {
     pub dso_local: bool,
     pub unnamed_addr: UnnamedAddr,
     pub thread_local: Option<ThreadLocalMode>,
-    pub partition: Option<String>,
+    pub partition: Option<Vec<u8>>,
 }
 
 #[derive(Debug)]
@@ -1903,6 +1903,40 @@ impl GlobalSanitizer {
     }
 }
 
+/// The code models accepted by LLVM IR's global code_model property.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CodeModel {
+    Tiny,
+    Small,
+    Kernel,
+    Medium,
+    Large,
+}
+impl CodeModel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tiny => "tiny",
+            Self::Small => "small",
+            Self::Kernel => "kernel",
+            Self::Medium => "medium",
+            Self::Large => "large",
+        }
+    }
+}
+impl std::str::FromStr for CodeModel {
+    type Err = ();
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(match value {
+            "tiny" => Self::Tiny,
+            "small" => Self::Small,
+            "kernel" => Self::Kernel,
+            "medium" => Self::Medium,
+            "large" => Self::Large,
+            _ => return Err(()),
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalProperties {
     pub linkage: Linkage,
@@ -1913,9 +1947,9 @@ pub struct GlobalProperties {
     pub unnamed_addr: UnnamedAddr,
     pub address_space: u32,
     pub externally_initialized: bool,
-    pub section: Option<String>,
-    pub partition: Option<String>,
-    pub code_model: Option<String>,
+    pub section: Option<Vec<u8>>,
+    pub partition: Option<Vec<u8>>,
+    pub code_model: Option<CodeModel>,
     pub comdat: Option<ComdatId>,
     pub sanitizers: Vec<GlobalSanitizer>,
 }
@@ -2088,10 +2122,10 @@ impl std::error::Error for IrError {}
 pub struct Module {
     id: u64,
     items: Vec<ModuleItem>,
-    source_filename: Option<String>,
+    source_filename: Option<Vec<u8>>,
     target_data_layout: Option<String>,
-    target_triple: Option<String>,
-    module_asm: Vec<String>,
+    target_triple: Option<Vec<u8>>,
+    module_asm: Vec<Vec<u8>>,
     comdats: Vec<NamedComdat>,
     comdat_indices: HashMap<ComdatName, ComdatId>,
     named_types: Vec<NamedTypeDefinition>,
@@ -2741,7 +2775,7 @@ impl Module {
         Ok(())
     }
 
-    pub fn source_filename(&self) -> Option<&str> {
+    pub fn source_filename(&self) -> Option<&[u8]> {
         self.source_filename.as_deref()
     }
 
@@ -2749,15 +2783,15 @@ impl Module {
         self.target_data_layout.as_deref()
     }
 
-    pub fn target_triple(&self) -> Option<&str> {
+    pub fn target_triple(&self) -> Option<&[u8]> {
         self.target_triple.as_deref()
     }
 
-    pub fn module_asm(&self) -> &[String] {
+    pub fn module_asm(&self) -> &[Vec<u8>] {
         &self.module_asm
     }
 
-    pub fn set_source_filename(&mut self, value: String) {
+    pub fn set_source_filename(&mut self, value: Vec<u8>) {
         if self.source_filename.is_none() {
             self.items.push(ModuleItem::SourceFilename);
         }
@@ -2771,14 +2805,14 @@ impl Module {
         self.target_data_layout = Some(value);
     }
 
-    pub fn set_target_triple(&mut self, value: String) {
+    pub fn set_target_triple(&mut self, value: Vec<u8>) {
         if self.target_triple.is_none() {
             self.items.push(ModuleItem::TargetTriple);
         }
         self.target_triple = Some(value);
     }
 
-    pub fn add_module_asm(&mut self, value: String) {
+    pub fn add_module_asm(&mut self, value: Vec<u8>) {
         let index = self.module_asm.len();
         self.module_asm.push(value);
         self.items.push(ModuleItem::ModuleAsm(index));
@@ -3240,24 +3274,10 @@ impl Module {
         let target_type = self.prepare_type(target_type)?;
         self.check_type_structure(&value_type)?;
         self.check_type_structure(&target_type)?;
-        if !matches!(target_type, Type::Pointer { .. })
-            || kind == IndirectSymbolKind::IFunc && properties.thread_local.is_some()
-        {
+        if !matches!(target_type, Type::Pointer { .. }) {
             return Err(IrError::InvalidIndirectSymbol);
         }
-        if !matches!(
-            properties.linkage,
-            Linkage::External
-                | Linkage::Private
-                | Linkage::Internal
-                | Linkage::Weak
-                | Linkage::WeakOdr
-                | Linkage::LinkOnce
-                | Linkage::LinkOnceOdr
-                | Linkage::AvailableExternally
-        ) {
-            return Err(IrError::InvalidIndirectSymbol);
-        }
+        self.check_indirect_symbol_properties(kind, &properties)?;
         let id = IndirectSymbolId {
             module: self.id,
             slot: self.indirect_symbols.len(),
@@ -3286,6 +3306,41 @@ impl Module {
         });
         self.items.push(ModuleItem::IndirectSymbol(id));
         Ok(id)
+    }
+
+    /// Edit alias/ifunc properties without changing its value or target slot.
+    pub fn set_indirect_symbol_properties(
+        &mut self,
+        id: IndirectSymbolId,
+        properties: IndirectSymbolProperties,
+    ) -> Result<(), IrError> {
+        self.check_indirect_symbol_properties(self.indirect_symbol(id)?.kind, &properties)?;
+        self.indirect_symbols[id.slot].properties = properties;
+        Ok(())
+    }
+
+    fn check_indirect_symbol_properties(
+        &self,
+        kind: IndirectSymbolKind,
+        properties: &IndirectSymbolProperties,
+    ) -> Result<(), IrError> {
+        if kind == IndirectSymbolKind::IFunc && properties.thread_local.is_some() {
+            return Err(IrError::InvalidIndirectSymbol);
+        }
+        if !matches!(
+            properties.linkage,
+            Linkage::External
+                | Linkage::Private
+                | Linkage::Internal
+                | Linkage::Weak
+                | Linkage::WeakOdr
+                | Linkage::LinkOnce
+                | Linkage::LinkOnceOdr
+                | Linkage::AvailableExternally
+        ) {
+            return Err(IrError::InvalidIndirectSymbol);
+        }
+        Ok(())
     }
 
     pub fn attach_indirect_symbol_metadata(
@@ -8530,6 +8585,7 @@ impl Module {
             }
         }
         for (_, symbol) in self.indirect_symbols() {
+            self.check_indirect_symbol_properties(symbol.kind, &symbol.properties)?;
             if !matches!(self.value(symbol.value)?.kind, ValueKind::IndirectSymbol(_))
                 || symbol.kind == IndirectSymbolKind::IFunc
                     && symbol.properties.thread_local.is_some()
