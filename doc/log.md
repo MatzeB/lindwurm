@@ -2095,3 +2095,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   known incomplete raw GCOV input as the only failure. Reports:
   /tmp/llparse_assembler_numeric_attributes.json and
   /tmp/llparse_transforms_numeric_attributes.json.
+
+## 2026-10-16 — Attribute positions, signature checks, and shared-group edits
+
+- Added AttributePosition and AttributeKind::supports_position, using local
+  Attributes.td's function/return/parameter rules plus supported modern and
+  legacy forms. Native function, return, parameter, call, and global edits now
+  validate placement and value-type compatibility through shared checks.
+  Integer range widths must match scalar/vector element types; nofpclass
+  accepts floating scalars/vectors and nested arrays, resolving named aliases.
+- Added common ABI, extension, and memory-attribute conflict checks, including
+  sret/inreg compatibility and alwaysinline/noinline conflicts across inline
+  attributes and referenced groups. Allocation-size indices must identify
+  scalar integer fixed parameters; calls use their own signatures rather than
+  the callee declaration, and variadic operands do not become fixed parameters.
+  Reader staging allows missing aliases/groups and incomplete signatures;
+  final verification checks resolved attributes and complete signatures.
+- Defining/extending an existing or forward-referenced group validates all
+  affected functions, calls, and globals before changing the group or module
+  order. Attaching groups and replacing inline attributes also preflight
+  combined attributes. Rejected edits leave prior contents and graph links.
+- Added Module::function_attributes, call_attributes, and global_attributes
+  for analyses/passes to collect inline and group-provided entries without
+  silently losing unresolved groups. Queries preserve ordering and duplicates
+  and fail when a referenced group has no definition.
+- Nine tests and a fixture cover positions, scalar/vector/array shapes, range
+  widths (including native Byte bit widths), forward aliases, native edit
+  rollback, multiple shared-group consumers, call/global group checks, fixed
+  variadic signatures, conflicts, and resolved attribute queries. The new
+  fixture matches Python's roundtrip output.
+- Checked LLVM's local attribute declarations, LLParser, typeIncompatible, and
+  verifier rules; no LLVM binary ran. Function-alignment attribute spellings
+  retain their reader compatibility exception; normalizing those into the
+  alignment property remains unfinished. Intrinsic-only restrictions,
+  signature-wide parameter rules, and remaining dependencies/conflicts still
+  need implementation; this does not complete LLVM semantic verification.
+- Full Rust tests and Clippy across all targets passed; the final Byte-width
+  correction also passes the targeted attribute tests. Formatting and diff
+  checks pass. Corpus roundtrips remain Assembler 216/216 and Transform
+  999/1000, with only the known incomplete raw GCOV input failing. Reports:
+  /tmp/llparse_assembler_attribute_placement.json and
+  /tmp/llparse_transforms_attribute_placement.json.
+  Native scalar GEP output matches Python on all 250 benchmark files, with
+  zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_attribute_placement_comparison.txt.

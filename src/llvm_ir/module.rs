@@ -1,14 +1,15 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
+mod attribute_validation;
 mod cfg_edits;
 mod comdats;
 mod operand_views;
 mod type_binding;
 mod type_queries;
 use super::{
-    AtomicOrdering, AtomicRmwOperation, AttributeForm, AttributeKind, CallingConvention,
-    CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate, IcmpPredicate,
-    InitializationRange, MemoryEffects, MetadataName, Opcode, SummaryDefinition, SummaryEntry,
-    SummaryKind, SummaryValue, Type, TypeName, parse_floating_bits,
+    AtomicOrdering, AtomicRmwOperation, AttributeForm, AttributeKind, AttributePosition,
+    CallingConvention, CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate,
+    IcmpPredicate, InitializationRange, MemoryEffects, MetadataName, Opcode, SummaryDefinition,
+    SummaryEntry, SummaryKind, SummaryValue, Type, TypeName, parse_floating_bits,
 };
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
@@ -2600,13 +2601,22 @@ impl Module {
         {
             return Err(IrError::InvalidAttribute);
         }
-        let id = self.attribute_group_reference(number);
-        if let Some(existing) = self.attribute_groups[id.slot].attributes.as_mut() {
-            existing.extend(attributes);
-        } else {
-            self.attribute_groups[id.slot].attributes = Some(attributes);
-            self.items.push(ModuleItem::AttributeGroup(id));
+        if let Some(&id) = self.attribute_group_numbers.get(&number) {
+            let mut proposed = self.attribute_groups[id.slot]
+                .attributes
+                .clone()
+                .unwrap_or_default();
+            proposed.extend(attributes);
+            self.check_attribute_group_uses(id, &proposed)?;
+            if self.attribute_groups[id.slot].attributes.is_none() {
+                self.items.push(ModuleItem::AttributeGroup(id));
+            }
+            self.attribute_groups[id.slot].attributes = Some(proposed);
+            return Ok(id);
         }
+        let id = self.attribute_group_reference(number);
+        self.attribute_groups[id.slot].attributes = Some(attributes);
+        self.items.push(ModuleItem::AttributeGroup(id));
         Ok(id)
     }
 
@@ -2615,8 +2625,10 @@ impl Module {
         global: GlobalId,
         group: AttributeGroupId,
     ) -> Result<(), IrError> {
-        self.global(global)?;
-        self.attribute_group(group)?;
+        let data = self.global(global)?;
+        let mut groups = data.attribute_groups.clone();
+        groups.push(group);
+        self.check_function_attribute_set(&data.attributes, &groups, None, false, None)?;
         self.globals[global.slot].attribute_groups.push(group);
         Ok(())
     }
@@ -2627,11 +2639,11 @@ impl Module {
         attribute: Attribute,
     ) -> Result<(), IrError> {
         let attribute = self.prepare_attribute(attribute)?;
-        self.global(global)?;
-        if !attribute.is_well_formed() {
-            return Err(IrError::InvalidAttribute);
-        }
-        self.globals[global.slot].attributes.push(attribute);
+        let data = self.global(global)?;
+        let mut attributes = data.attributes.clone();
+        attributes.push(attribute);
+        self.check_function_attribute_set(&attributes, &data.attribute_groups, None, false, None)?;
+        self.globals[global.slot].attributes = attributes;
         Ok(())
     }
 
@@ -3056,13 +3068,15 @@ impl Module {
         attributes: Vec<Attribute>,
     ) -> Result<(), IrError> {
         let attributes = self.prepare_attributes(attributes)?;
-        self.function(function)?;
-        if attributes
-            .iter()
-            .any(|attribute| !attribute.is_well_formed())
-        {
-            return Err(IrError::InvalidAttribute);
-        }
+        let data = self.function(function)?;
+        let parameters = self.function_parameter_types(function)?;
+        self.check_function_attribute_set(
+            &attributes,
+            &data.attribute_groups,
+            (!self.defer_type_binding).then_some(parameters.as_slice()),
+            true,
+            None,
+        )?;
         self.functions[function.slot].attributes = attributes;
         Ok(())
     }
@@ -3073,13 +3087,8 @@ impl Module {
         attributes: Vec<Attribute>,
     ) -> Result<(), IrError> {
         let attributes = self.prepare_attributes(attributes)?;
-        self.function(function)?;
-        if attributes
-            .iter()
-            .any(|attribute| !attribute.is_well_formed())
-        {
-            return Err(IrError::InvalidAttribute);
-        }
+        let data = self.function(function)?;
+        self.check_value_attributes(&attributes, AttributePosition::Return, &data.return_type)?;
         self.functions[function.slot].return_attributes = attributes;
         Ok(())
     }
@@ -3091,13 +3100,13 @@ impl Module {
         attributes: Vec<Attribute>,
     ) -> Result<(), IrError> {
         let attributes = self.prepare_attributes(attributes)?;
-        self.function(function)?;
-        if attributes
-            .iter()
-            .any(|attribute| !attribute.is_well_formed())
-        {
-            return Err(IrError::InvalidAttribute);
-        }
+        let data = self.function(function)?;
+        let argument = *data.arguments.get(index).ok_or(IrError::InvalidHandle)?;
+        self.check_value_attributes(
+            &attributes,
+            AttributePosition::Parameter,
+            &self.value(argument)?.ty,
+        )?;
         let entry = self.functions[function.slot]
             .argument_attributes
             .get_mut(index)
@@ -3111,8 +3120,17 @@ impl Module {
         function: FunctionId,
         group: AttributeGroupId,
     ) -> Result<(), IrError> {
-        self.function(function)?;
-        self.attribute_group(group)?;
+        let data = self.function(function)?;
+        let mut groups = data.attribute_groups.clone();
+        groups.push(group);
+        let parameters = self.function_parameter_types(function)?;
+        self.check_function_attribute_set(
+            &data.attributes,
+            &groups,
+            (!self.defer_type_binding).then_some(parameters.as_slice()),
+            true,
+            None,
+        )?;
         self.functions[function.slot].attribute_groups.push(group);
         Ok(())
     }
@@ -6427,6 +6445,7 @@ impl Module {
         {
             return Err(IrError::InvalidCall);
         }
+        self.check_call_attributes(properties, None)?;
         if properties.tail_kind == TailCallKind::MustTail {
             let caller = self.function(self.block(instruction.parent)?.parent)?;
             if caller.calling_convention != properties.calling_convention {
@@ -8289,6 +8308,7 @@ impl Module {
             self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
         }
         self.verify_type_annotations()?;
+        self.check_attribute_uses(None)?;
         for entry in &self.summaries {
             self.check_summary_definition(
                 entry.definition.as_ref().ok_or(IrError::InvalidSummary)?,

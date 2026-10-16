@@ -452,8 +452,29 @@ expected payload category. Checked module setters reject mismatched categories
 before replacing existing attributes. Legacy bare `byval`, `sret`, and `inalloca`
 and old memory-effect flags remain explicit supported forms. Unknown bare
 attribute names are errors; extensions must use quoted string attributes.
-These checks do not yet cover complete placement, mutual exclusion, allocation
-index validation against a function signature, or all type-specific rules.
+`AttributeKind::supports_position(AttributePosition)` exposes the allowed
+function, return, and parameter locations. Native setters and verification check
+these locations, value-type compatibility, integer range widths, and common
+ABI/memory/extension conflicts. Legacy function memory spellings remain valid.
+LLVM's historical function-alignment attribute spelling is also accepted for
+functions, though normalization into the separate alignment property remains
+unfinished. Intrinsic-specific placement, signature-wide parameter rules, and
+some mutual-exclusion/dependency rules remain incomplete.
+
+`AllocationSize` indices are checked against scalar integer parameters. Call
+checks use the call's fixed signature, independently of the callee declaration;
+variadic arguments do not count as fixed parameters. Native builders should add
+parameters before setting signature-dependent function attributes. The reader
+checks allocation indices after the full function signature has been built.
+Unknown type aliases can be staged, but verification checks the resolved type.
+
+`Module::function_attributes`, `call_attributes`, and `global_attributes` collect
+inline entries followed by entries from referenced groups, preserving order and
+duplicates. These queries fail for unresolved groups, so analyses cannot mistake
+an incomplete definition for an empty attribute set. Return and argument
+attributes remain separate signature properties. Defining or extending a used
+group validates every affected consumer before changing its contents; rejected
+definitions, extensions, attachments, and inline edits preserve the old graph.
 Aliases and ifuncs are distinct tagged values. Each owns a checked pointer
 target operand, so target replacement and reverse-use queries work like they
 do for global initializers and instruction operands.
@@ -487,8 +508,8 @@ ifunc, while `no_cfi` accepts global values.
 Return attributes, per-argument attributes, and call attributes are separate
 properties. Modern memory effects, pointer capture components, initialization
 intervals, allocation kinds, and integer ranges have typed payloads. Structural
-checks cover these payloads; complete attribute placement/type verification
-remains future work.
+checks cover these payloads and their basic signature positions/types;
+intrinsic-specific and complete signature-wide verification remain future work.
 Inline assembly is a tagged value with a function type and structured flags;
 its users are ordinary call operand slots.
 Operand bundles describe byte-valued tags and typed input ranges in the call's
