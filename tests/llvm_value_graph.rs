@@ -880,6 +880,23 @@ fn blockaddress_constants_link_functions_and_blocks() {
 }
 
 #[test]
+fn implicit_blocks_and_unnamed_values_receive_canonical_numbers() {
+    let source = include_str!("fixtures/value_graph_implicit_numbering.ll");
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("define i32 @gaps(i32 %a) {\n0:\n  %1 = add i32 %a, 1\n  br label %2\n2:\n  %3 = mul i32 %1, %1"));
+    assert!(printed.contains("define i32 @implicit(ptr %p) {\n0:\n  %1 = call i32 @callee(i32 1)\n  %2 = load i32, ptr %p\n  %3 = add i32 %1, %2"));
+    assert!(
+        printed
+            .contains("define i32 @unnamed_arguments(i32 %0, i32 %1) {\n2:\n  %3 = add i32 %0, %1")
+    );
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

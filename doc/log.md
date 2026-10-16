@@ -523,3 +523,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Global tables and instruction operands resolve forward block references
   after function parsing. The fixture matches Python llparse's canonical
   output and tests both replacement and rejected cross-function links.
+
+## 2026-10-15 — Implicit blocks and unnamed values
+
+- The editable parser now creates an entry block when a function starts with
+  an instruction, accepts unnamed arguments and result-producing instructions,
+  and resolves their numeric source references.
+- Numeric names are canonicalized after linking. A fixture with explicit gaps
+  and omitted result names, plus Python's original `simple.ll` and
+  `numbering.ll`, match Python llparse's canonical output.
+- In the 14 original parser `.ll` fixtures, seven previously failed immediately
+  because they lacked explicit entry labels; none now fail for that reason.

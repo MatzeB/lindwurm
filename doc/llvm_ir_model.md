@@ -61,6 +61,10 @@ blocks, arguments, and instruction results first; resolve operands second. This
 handles forward references and loop phis without placeholder names. Constants
 and constant expressions become value nodes in the module arena, including
 their own operands and uses.
+The parser assigns source IDs to implicit entry blocks, unnamed arguments,
+and unnamed instruction results. After all references resolve, it numbers
+those values canonically for printing. Explicit numeric gaps therefore do not
+become part of value identity or survive as formatting constraints.
 
 The editable model must print from opcode properties and linked operands.
 Instruction-specific data now uses a typed enum; GEP source types and flags

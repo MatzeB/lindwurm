@@ -13,6 +13,64 @@ fn bare_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-'))
 }
 
+fn local_source_name(name: Option<String>, next_number: &mut u64) -> String {
+    match name {
+        Some(name) if !name.bytes().all(|byte| byte.is_ascii_digit()) => name,
+        Some(name) => {
+            *next_number += 1;
+            name
+        }
+        None => {
+            let name = next_number.to_string();
+            *next_number += 1;
+            name
+        }
+    }
+}
+
+fn canonicalize_numeric_names(graph: &mut ValueModule) -> Result<(), crate::llvm_ir::GraphError> {
+    let functions: Vec<_> = graph.functions().map(|(id, _)| id).collect();
+    for function in functions {
+        let (arguments, blocks) = {
+            let function = graph.function(function)?;
+            (function.arguments().to_vec(), function.blocks().to_vec())
+        };
+        let mut number = 0_u64;
+        for value in arguments {
+            if graph
+                .name(value)?
+                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+            {
+                graph.set_name(value, Some(number.to_string()))?;
+                number += 1;
+            }
+        }
+        for block in blocks {
+            let block = graph.block(block)?;
+            let value = block.value;
+            let instructions = block.instructions().to_vec();
+            if graph
+                .name(value)?
+                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+            {
+                graph.set_name(value, Some(number.to_string()))?;
+                number += 1;
+            }
+            for instruction in instructions {
+                if let Some(result) = graph.instruction(instruction)?.result
+                    && graph
+                        .name(result)?
+                        .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+                {
+                    graph.set_name(result, Some(number.to_string()))?;
+                    number += 1;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 type TypedOperand = (Type, String);
 
 struct ParsedHeader {
@@ -118,7 +176,7 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
                     return Err(error(line, "unsupported parameter name"));
                 }
                 Some(name.to_string())
-            } else if declaration && rest.is_empty() {
+            } else if rest.is_empty() {
                 None
             } else {
                 return Err(error(line, "expected named parameter"));
@@ -1115,7 +1173,7 @@ fn parse_instruction(
         }
         _ => return Err(error(line, format!("unsupported value opcode: {spelling}"))),
     };
-    if name.is_some() != result_type.is_some() {
+    if name.is_some() && result_type.is_none() {
         return Err(error(line, "instruction result does not match its opcode"));
     }
     if operands.iter().any(|(_, value)| value.is_empty()) {
@@ -1222,7 +1280,13 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         let symbol_name = graph.name(function_value).unwrap().unwrap().to_string();
         global_names.insert(symbol_name, function_value);
         let mut named: HashMap<String, ValueId> = HashMap::new();
+        let mut next_number = 0_u64;
         for (ty, name) in parameters {
+            let name = if declaration {
+                name
+            } else {
+                Some(local_source_name(name, &mut next_number))
+            };
             let value = graph
                 .add_argument(function, ty, name.clone())
                 .map_err(|err| error(line, format!("{err:?}")))?;
@@ -1252,17 +1316,31 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 if !bare_name(label) {
                     return Err(error(line, "unsupported block name"));
                 }
+                let source_name = local_source_name(Some(label.to_string()), &mut next_number);
                 let block = graph
-                    .append_block(function, Some(label.to_string()))
+                    .append_block(function, Some(source_name.clone()))
                     .map_err(|err| error(line, format!("{err:?}")))?;
                 let value = graph.block(block).unwrap().value;
-                if named.insert(label.to_string(), value).is_some() {
+                if named.insert(source_name, value).is_some() {
                     return Err(error(line, format!("duplicate local %{label}")));
                 }
                 current_block = Some(block);
                 continue;
             }
-            let block = current_block.ok_or_else(|| error(line, "instruction has no block"))?;
+            let block = if let Some(block) = current_block {
+                block
+            } else {
+                let name = local_source_name(None, &mut next_number);
+                let block = graph
+                    .append_block(function, Some(name.clone()))
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+                let value = graph.block(block).unwrap().value;
+                if named.insert(name.clone(), value).is_some() {
+                    return Err(error(line, format!("duplicate local %{name}")));
+                }
+                current_block = Some(block);
+                block
+            };
             let mut instruction_text = text.to_string();
             if text.starts_with("switch ") && !text.contains(']') {
                 for (_, continuation) in lines.by_ref() {
@@ -1275,9 +1353,14 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 }
             }
             let parsed = parse_instruction(&instruction_text, line, &graph)?;
+            let result_source_name = parsed
+                .result_type
+                .as_ref()
+                .map(|_| local_source_name(parsed.name.clone(), &mut next_number));
             let result = parsed
                 .result_type
-                .zip(parsed.name.as_ref().cloned())
+                .clone()
+                .zip(result_source_name.as_ref().cloned())
                 .map(|(ty, name)| (ty, Some(name)));
             let id = graph
                 .append_instruction(block, parsed.opcode, result, parsed.operands.len())
@@ -1317,7 +1400,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .set_call_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
-            if let Some(name) = parsed.name {
+            if let Some(name) = result_source_name {
                 let value = graph.instruction(id).unwrap().result.unwrap();
                 if named.insert(name.clone(), value).is_some() {
                     return Err(error(line, format!("duplicate local %{name}")));
@@ -1379,5 +1462,6 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         }
     }
     graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
+    canonicalize_numeric_names(&mut graph).map_err(|err| error(1, format!("{err:?}")))?;
     Ok(graph)
 }
