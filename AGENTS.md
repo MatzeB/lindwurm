@@ -53,6 +53,7 @@ shaped the way they are, and what is left:
 | `doc/x86_vectors.md` | Fixed SSE2 vectors, wide memory legalization, benchmark priorities, and the remaining vector work |
 | `doc/vector_legalization.md` | Vector legalization by type and operation actions after LLVM's LegalizeTypes: the design, the unrolling decision, the steps that replaced the per-graph scalar fallback, what is left |
 | `doc/x86_emit.md` | x86 assembly emission: ELF and Mach-O from the target triple, the format descriptor, global data (layout, relocations, sections, linkage), cross-target `llpc` |
+| `doc/x86_unwind.md` | Unwind information: which functions get tables, keeping callee-saved values recoverable on paths without a return, CFI rows from the final code, the LSDA, Mach-O, and the plan |
 | `doc/x86_cmov_conversion.md` | Turning cmov groups of innermost loops into branches: the critical path model, profitability, the rewrite, LLVM differences |
 | `doc/x86_macro_fusion.md` | CPU-tuned adjacent flag/branch scheduling, pressure limits, and preserving pairs through select lowering and edge moves |
 | `doc/x86_flags.md` | x86 condition codes: negation versus inversion, the floating-point conditions after `ucomis` and those that need two tests |

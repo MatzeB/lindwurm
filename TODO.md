@@ -671,36 +671,15 @@ provide their backend lowering.
 
 No `.cfi_*` directives, `.eh_frame` or exception tables are emitted, so an
 exception cannot unwind through any function we compile: the unwinder finds
-no frame description and calls `std::terminate`. Code for `invoke`,
-`landingpad` and `resume` can be selected without this, but a landing pad
-is only ever reached once all of the following exist:
-
-- Callee-saved values have to stay recoverable at every call that may throw,
-  not only up to the returns. The allocator treats them as dead on paths
-  that end without a return, so a landing pad ending in `resume`
-  (`_Unwind_Resume`) or a call to `__cxa_throw` may overwrite RBX and
-  friends, which the unwinder has to hand back to the caller.
-- CFI for every function, not only those with landing pads. RSP is constant
-  in the body but for shrink-wrapping (`doc/x86_isel.md`), which moves the
-  frame's setup and teardown into the middle of a function: the CFA rows
-  have to follow them, per block. Callee-saved registers are harder. They
-  are SSA values the allocator keeps in any register or slot, so every call
-  site needs rows saying where the caller's value of each one is right now
-  (`.cfi_offset` / `.cfi_register`); synchronous unwinding only needs them
-  at return addresses. A pushed register is the easy case: its slot holds
-  the caller's value from the push to the pops, so one `.cfi_offset` after
-  the push covers the body.
-- The LSDA in `.gcc_except_table` with `.cfi_personality` / `.cfi_lsda` and
-  the `DW.ref.<personality>` symbol. In a function that has one, every call
-  that may throw needs a call-site entry, with landing pad 0 where there is
-  none, or the personality terminates.
-- Action and type tables for `catch` and `filter` clauses, numbered as
-  `exception_type_ids()` numbers the types for `llvm.eh.typeid.for`.
+no frame description and calls `std::terminate`. doc/x86_unwind.md has the
+design and a plan in six steps: CFA rows, keeping callee-saved values
+recoverable on paths without a return, callee-saved register rows, the LSDA,
+Mach-O, and size.
 
 `Shootout-C++/EH/except.cpp` throws on purpose and cannot pass before this.
 wordfreq and spellcheck have landing pads but pass, as nothing throws; of the
 other SingleSource programs with catch clauses, spirit, stepanov_container
-and reversefile do not compile yet for vectors, and need checking after.
+and reversefile need checking after.
 
 ## `poison` and `undef`: what is left
 

@@ -1,0 +1,403 @@
+# x86 unwind information
+
+An exception, a debugger, a profiler or `backtrace()` walks the stack by the
+unwind information of each frame on it: for every instruction of a function,
+where the caller's stack pointer (the CFA, canonical frame address), return
+address and callee-saved registers are. A function with landing pads adds
+what the C++ personality routine reads: which calls may land where, and what
+each landing pad catches. On ELF both are DWARF call frame information in
+`.eh_frame`, written by the assembler from `.cfi_*` directives, and a
+language-specific data area (LSDA) in `.gcc_except_table`.
+
+The backend emits none of this yet. The unwinder finds no frame description
+for any function we compile and calls `std::terminate`, which is why
+`Shootout-C++/EH/except` fails while llc passes it: its `blowup()` calls
+`__cxa_throw` and is a frame the exception must pass. This document is the
+design, and its plan, for emitting it. ELF comes first; Mach-O as far as it
+is cheap.
+
+## What LLVM does
+
+**Which functions get tables.** `AsmPrinter::getFunctionCFISectionType()`
+puts a function's frame description into `.eh_frame` when
+`Function::needsUnwindTableEntry()` holds: it has `uwtable`, or it lacks
+`nounwind`, or it has a personality. Otherwise it gets one in `.debug_frame`
+when the module has debug information, and none at all without. Clang marks
+every function for x86-64 Linux `uwtable` (asynchronous tables are the
+default), so in practice every function gets CFI. `uwtable(sync)` makes no
+difference to llc's x86 output for ELF: both emit precise rows in the
+epilogues too (checked with llc 21 on a function with two calls and two
+returns; the outputs are identical). For Darwin llc writes no epilogue rows,
+since compact unwind describes the prologue only.
+
+**Callee-saved registers on paths that do not return.** LLVM's generic
+`determineCalleeSaves()` skips saving callee-saved registers in a function
+that is `noreturn` and `nounwind` and lacks `uwtable`, but only where the
+target's `enableCalleeSaveSkip()` allows it, and x86 does not: llc saves RBX
+even in
+
+```llvm
+define void @nr(i64 %a) noreturn nounwind {
+  call void @g(i64 %a)
+  call void @g(i64 %a)
+  call void @h(i64 %a)   ; noreturn nounwind
+  unreachable }
+```
+
+and with `uwtable` describes the save with `.cfi_offset %rbx, -16`. LLVM's
+prologue saves every callee-saved register the function writes, once, for all
+paths, so the question of a path that ends without a return does not arise.
+
+**Rows.** llc writes `.cfi_def_cfa_offset` after each push and stack
+adjustment, the `.cfi_offset` of all pushed registers after the last push,
+`.cfi_def_cfa_offset` again after each pop and `add` of an epilogue, and,
+with a frame pointer, `.cfi_def_cfa_register %rbp` after `movq %rsp, %rbp`
+and `.cfi_def_cfa %rsp, 8` after the final pop. A pop gets no `.cfi_restore`:
+the rule keeps pointing at the slot, which still holds the value. After an
+epilogue in the middle of a function, its CFI fixup pass
+(`CFIFixup.cpp`) re-establishes the body's state at the next block: a plain
+`.cfi_def_cfa_offset` where only pops and an `add` preceded it,
+`.cfi_remember_state`/`.cfi_restore_state` where more differs.
+
+**Personality and LSDA.** A function gets `.cfi_personality` and
+`.cfi_lsda` only if it has landing pads (`DwarfCFIException`; the Itanium
+personalities do nothing without invokes). The LSDA (`EHStreamer`) is a
+header, a call-site table, an action table and a type table:
+
+- Header: LPStart omitted (`0xff`), the type table's encoding and the
+  offset to its end, the call-site encoding (`uleb128`) and table length.
+- Call sites, in address order: start and length of a range relative to the
+  function's start, the landing pad (0 for none) and the action (0 for
+  none, else one plus the byte offset of the first action record). Each
+  invoke's call gets a range between labels around it. Where a call that may
+  throw lies between invoke ranges, a range with landing pad 0 covers the
+  gap, up to the end of the function after the last one: a call the table
+  does not cover makes the personality terminate.
+- Actions: per landing pad a chain of records, each a `sleb128` filter (a
+  positive type index for a catch, a negative byte offset into the
+  exception specification table for a filter, 0 for a cleanup) and a
+  `sleb128` self-relative offset to the next record (0 ends the chain).
+  Landing pads whose type ID lists share a suffix share its records
+  (`computeActionsTable()`). A landing pad that only cleans up has action 0.
+- Types: the type infos in reverse order of their IDs, ending at the base
+  that the header's offset names; a catch-all's null is a 0 entry. Filters
+  follow the base as `uleb128` type ID lists, each ended by 0.
+
+Type IDs number the type infos by first appearance, landing pads in order
+and each one's clauses from the last, as `exception_type_ids()` in
+`x86/isel/lower_generic.py` already does for `llvm.eh.typeid.for`.
+
+**Encodings.** For position-independent code on x86-64 ELF, which is what we
+generate: `.cfi_personality 155, DW.ref.__gxx_personality_v0` (indirect,
+pc-relative, sdata4), where `DW.ref.<personality>` is a hidden weak 8-byte
+object holding the personality's address in a comdat section
+`.data.DW.ref.<personality>`; `.cfi_lsda 27, .Lexception<N>` (pc-relative
+sdata4); type entries with encoding 155 as well, each a pc-relative
+reference to a private stub `.L<typeinfo>.DW.stub: .quad <typeinfo>` in
+`.data`. The LSDA itself is `GCC_except_table<N>:` in
+`.section .gcc_except_table,"a",@progbits`, aligned to 4.
+
+**Mach-O.** The same directives, but `.cfi_personality 155,
+___gxx_personality_v0` names the personality itself (the assembler makes the
+GOT reference), `.cfi_lsda 16, Lexception<N>`, type entries
+`.long __ZTI…@GOTPCREL+4`, and the LSDA in `__TEXT,__gcc_except_tab`. The
+assembler turns a function's CFI into a compact unwind entry where it can and
+falls back to the DWARF description where it cannot.
+
+## How our frames differ
+
+LLVM's frames are fixed between prologue and epilogue: the prologue saves
+each callee-saved register to one slot, RSP changes only there and in
+the epilogues, and the CFI is a handful of rows written by frame lowering.
+Ours are not:
+
+- **Callee-saved registers are SSA values** (doc/x86_isel.md, "Pushing
+  callee-saved registers"). The caller's value of RBX arrives as an entry
+  argument and the allocator keeps it wherever is cheapest: in RBX, copied
+  into another callee-saved register, spilled to a slot and reloaded, or
+  pushed by the prologue. Its location changes along the function, and
+  differs between paths.
+- **They die where no return follows.** A path that ends in `unreachable`
+  (x86 `TRAP`, after `__cxa_throw`, `_Unwind_Resume`, `abort` or `exit`)
+  has no edge to the exit, so nothing keeps the caller's values alive on it,
+  and the allocator hands their registers to other values. `blowup()` keeps
+  its argument in RBX across `__cxa_allocate_exception` without saving RBX
+  at all: unwinding through it would hand its caller a clobbered RBX even
+  with perfect CFI.
+- **The frame moves.** Shrink-wrapping (x86/prologue_epilogue.py) sets the
+  frame up in a block other than the entry and tears it down where control
+  leaves the region it dominates, so blocks without a frame follow blocks
+  with one. Tail duplication copies epilogues into predecessors after frame
+  lowering, so epilogues sit in the middle of the layout. Late combine turns
+  an 8-byte adjustment into a push of an arbitrary register and a pop into
+  a dead one. A dynamic alloca moves RSP by a size only known at run time;
+  such a function has a frame pointer, saved by a `mov` to the top of the
+  frame after the `sub` rather than by a push.
+
+What stays simple: RSP is constant within the body apart from dynamic
+allocas, calls never move it (arguments are stored, not pushed), and every
+change of RSP is one of a few instructions whose effect is known.
+
+## Which functions get tables
+
+As LLVM: a function gets CFI in `.eh_frame` if it has `uwtable` (of either
+kind), lacks `nounwind`, or has a personality. We emit no debug information,
+so the others get none, and `.debug_frame` is not needed. `llvm2mir` records
+the decision on the `MIFunction` (`unwind_table`), where the passes below
+read it and `.mi` tests can set it. `uwtable` then leaves `_KNOWN_GAPS` in
+x86/policy.py.
+
+Rows are precise at every instruction, whichever kind `uwtable` asks for, as
+llc does on ELF: a profiler or debugger interrupting the function anywhere
+reads correct values, and it costs only `.eh_frame` bytes. Mach-O gets the
+same rows (see "Mach-O").
+
+## Keeping the caller's values recoverable
+
+In a function with tables, the caller's value of every callee-saved register
+must be recoverable at every point: in a register or in a stack slot. Paths
+that return already guarantee it, as the value flows to the return's fixed
+register operand. For the others, every `NORETURN` terminator (`TRAP`) of
+such a function takes the caller's values as operands too: the entry
+arguments, which SSA construction during selection maps to whichever value
+holds the caller's value on that path, as it does for the returns'
+operands (`isel_add_callee_save_return_operands()`).
+
+These operands must not force the values back into their registers, as the
+returns' fixed-register operands do. A reload in front of `ud2` after
+`__cxa_throw` is dead code, and for a function pushing six registers it
+would be six of them on every path to `abort()` or `__assert_fail()`. So
+the operands get a new constraint, **recoverable**: a use for liveness, so
+the value survives up to here, but satisfied by whatever location the value
+has. The allocator neither reloads for it nor counts it as a near use
+(spilling such a value first is the right choice); afterwards the operand
+names the value's register copy or, if it is only in a slot, the slot's
+contents value (doc/stack_coloring.md), and verification accepts either.
+`--check-regalloc` checks it like any other use, against the location the
+operand names. Prologue lowering keeps what these operands read, and
+`remove_unused()` in x86/callee_saves.py counts them as needed.
+
+This is LLVM's rule per path rather than per function. Where LLVM saves a
+register once in the prologue for every path, we keep its caller's value on
+the paths that need it, which costs nothing on paths where it stays in its
+register anyway. Functions without tables keep today's behavior: their
+values may die on paths without a return, as LLVM's generic rule allows for
+`noreturn nounwind` functions without `uwtable`. Nothing can observe it,
+since nothing can unwind them.
+
+Rejected alternatives:
+
+- Fixed-register operands on `TRAP`, as on returns: correct, but the reloads
+  above.
+- Saving every callee-saved register the allocated function writes at its
+  entry, after allocation, as LLVM does: it stores on paths where the value
+  never leaves its register, and duplicates slots the allocator already
+  made.
+
+Selection adds the operands in their own step, which makes their cost
+visible on its own: the allocator then saves RBX where `blowup()` reused it,
+as llc's push does.
+
+## The CFI pass
+
+`x86_insert_cfi` runs after `x86_break_false_dependencies`, the last pass
+before emission, on the final instruction order: blocks are laid out and
+nothing moves afterwards. It inserts `CFI` pseudo-operations, which print in
+MIR (`x.cfi [def_cfa_offset=16]`, `x.cfi [offset=x.rbx, -16]`, ...), take
+no operands and thread no state, so that `.mi` tests show the rows; the
+emitter writes them as directives. A function without tables gets none.
+
+### Rows
+
+A directive after instruction I describes the frame from the next
+instruction on; the row in effect at I has to describe the state before I.
+At a call it also has to describe the state after it: an unwinder looks up
+a caller's frame at the return address minus one (libgcc's
+`uw_frame_state_for()` executes rows up to, not including, the return
+address), which lies in the call. Nothing a call does changes the CFA or
+the caller's values' locations as long as only locations that survive the
+call are named, so the rule is: **at a call, name only locations the call
+preserves**, a callee-saved register or a stack slot, never a register the
+call clobbers that still holds the value as an argument.
+
+### The CFA
+
+The CFA is the stack pointer before the call that entered the function, so
+at entry `CFA = RSP + 8`, which is the CIE's initial row. Every RSP value in
+the MIR has a known offset from the CFA, computed forward along the SSA
+definitions of RSP:
+
+| Definition | Offset from the CFA |
+|---|---|
+| entry argument | -8 |
+| `PUSH64r` | operand - 8 |
+| `POP64r` | operand + 8 |
+| `SUB64ri32` / `ADD64ri32` of RSP | operand ∓ immediate |
+| `LEA64r` from RBP (dynamic-stack epilogue) | RBP's offset + displacement |
+| copy into RSP of a computed value (dynamic alloca) | unknown |
+| block argument | the edges' values agree, or unknown |
+
+The row names `RSP + -offset` (`.cfi_def_cfa_offset`) where the offset is
+known. Where it is not, after a dynamic alloca, it names RBP, which the
+frame pointer setup made `CFA - 16` (`.cfi_def_cfa %rbp, 16`), and switches
+back to RSP once the epilogue's `lea` makes its offset known again, before
+the frame pointer is restored. A function with a frame pointer but no
+dynamic allocas keeps the CFA on RSP, which is as valid as LLVM's switch to
+RBP and needs no directive.
+
+### Where the caller's values are
+
+A forward data flow over the final code finds, for each callee-saved
+register R, the set of locations holding the caller's value of R before
+each instruction. A location is a register or a frame slot named by its
+offset from the CFA, which covers pushes, spill slots, the frame pointer's
+save slot and slots addressed through RBP alike.
+
+- At entry: R itself.
+- An instruction writing a register or a slot removes it from every set;
+  a call removes the registers it clobbers. A copy, store, reload, push or
+  pop that moves the caller's value adds its destination.
+- Where paths meet: the intersection.
+
+This tracks what the locations physically hold rather than what SSA
+liveness says, so it needs no bookkeeping from earlier passes and also
+serves as a check of them. Frame slots are written only by stores the code
+shows, since spill slots and the locals sharing their offsets are accessed
+directly, never through a pointer.
+
+Each row names one location per register: `.cfi_restore R` when it is R
+itself (the CIE's rule, which unwinders take as "unchanged"),
+`.cfi_register R, S` for another register S, `.cfi_offset R, -n` for a
+slot. The choice keeps the current location while it stays valid, to keep
+rows few, and otherwise prefers a slot over a register, as slots change
+least. At a call the set is first narrowed to the locations the call
+preserves. If the set is empty at an instruction that may throw (a call,
+an invoke) in a function with tables, the pass raises an error: the
+allocator broke the guarantee of the previous section. Elsewhere an empty set
+cannot occur with that guarantee in place; the pass asserts it.
+
+### Block boundaries
+
+Rows follow addresses, not the CFG. At the top of each block the pass
+chooses the block's entry state: the CFA, on which all predecessors agree,
+and for each register a location from the intersection, preferring the one
+in effect at the end of the block before it in the layout. It writes the
+difference from that block's final row: the CFA, and each register's rule. After a
+mid-function epilogue this is what llc's CFI fixup writes. Using
+`.cfi_remember_state`/`.cfi_restore_state` instead where it saves bytes is a
+later refinement, as is merging redundant directives.
+
+## Emission
+
+`x86_emit_function()` writes `.cfi_startproc` after the function's label
+and `.cfi_endproc` after its last instruction for a function with tables,
+and each `CFI` operation as its directive. The assembler builds the CIE and
+FDEs; no `.cfi_sections` is needed.
+
+## The LSDA
+
+**What it needs from earlier.** Each landing pad block (one per invoke, see
+x86/isel/_isel_eh.py) records the clauses of the `landingpad` it leads to,
+in `MIBlockProperties`: catch type infos, filter lists and the cleanup flag,
+as globals or null. MIR prints and parses them on the block
+(`landing_pad(catch @_ZTI12Lo_exception, cleanup)`). The function records
+its personality and its type ID numbering, computed once by
+`exception_type_ids()` before selection and used by both `llvm.eh.typeid.for`
+and the LSDA, so the two cannot disagree.
+
+**Call sites.** The emitter labels each invoke's call before and after, as
+llc does. The call-site table lists each invoke's range with its landing pad
+and action, merging adjacent ranges with the same pad and action, and covers
+every gap between them, and the rest of the function, with landing pad 0.
+This differs from llc, which leaves out gaps without a call that may throw:
+we do not carry `nounwind` on calls, and an entry for a gap without one only
+costs a few bytes, while a missing entry for one that may throw terminates
+the program.
+
+**Actions and types** follow `computeActionsTable()` and
+`emitTypeInfos()`, so that the bytes after the call-site table match llc's
+for the same landing pads.
+
+**Symbols and sections** as llc writes them (see "What LLVM does"):
+`DW.ref.<personality>` and the type info stubs are module-level data, written
+once by the module writer after the functions.
+
+## Mach-O
+
+The CFI pass is the same, and the emitter writes the same directives, with
+the encodings, symbol names and section of "What LLVM does". Our rows in the
+middle of functions keep the assembler from building compact unwind entries
+for many functions, which then use DWARF descriptions in `__eh_frame`; that
+costs size but not correctness. Leaving out the epilogue rows, as llc does
+for Darwin, would not help: our callee-saved values move in the body.
+
+## Testing
+
+- `.mi` tests of `x86_insert_cfi` cover the cases above, each with the rows
+  the pass inserts: pushes, a shrink-wrapped frame, an epilogue in the middle
+  after tail duplication, the push and pop from late combine, a frame pointer
+  with a dynamic alloca, a caller's value in another register, spilled
+  without a push, and moving between them.
+- `.mi` tests of selection and allocation show the recoverable operands on
+  `TRAP` and the allocator keeping the caller's values there.
+- The emitted directives and LSDAs are checked by `.t` assembly tests, the
+  emitter being outside the `.mi` stages. During development, the row table
+  that `llvm-dwarfdump --eh-frame` decodes is compared with llc's for
+  functions where both compilers generate the same frame; the LSDA's action
+  and type tables are compared byte for byte.
+- A runtime `.t`, guarded like the vector division oracle (x86-64 Linux,
+  and a C++ runtime to link with), compiles `.ll` modules with `cg_test.py`
+  and runs them: a catcher keeping values in all callee-saved registers
+  across a call into our frames, which overwrite all callee-saved registers
+  and throw through `__cxa_throw`, and checks the catcher's values
+  afterwards. Before our LSDAs exist, the catcher's module is compiled by
+  clang from `.ll`; afterwards everything is ours, with catch, catch-all,
+  cleanup with `_Unwind_Resume`, and rethrow.
+- The suite programs with exceptions: `Shootout-C++/EH/except`, `spirit`,
+  `stepanov_container`, `reversefile`, `wordfreq`, `spellcheck`, and the
+  whole benchmark set for regressions, with static instruction counts to
+  show what keeping the caller's values costs.
+
+## Plan
+
+Each step leaves the suite green and is committed on its own.
+
+1. **CFA rows.** The `unwind_table` decision, the `CFI` pseudo-operation
+   and its MIR spelling, `x86_insert_cfi` with the CFA rows and block
+   boundary reconciliation, `.cfi_startproc`/`.cfi_endproc` and the
+   directives in the emitter. `.mi` tests of the pass; the `.t` assembly
+   outputs gain the directives (most test inputs lack `nounwind`, so they
+   get tables, as with llc). Check: the row tables of a sample of functions
+   against llc's.
+2. **Recoverable callee-saved values.** The recoverable operand constraint:
+   selection adds it to `TRAP` in functions with tables, the allocator,
+   verifier, regalloc checker, printer and parser handle it, prologue
+   lowering keeps what it reads. `.mi` tests of selection and allocation,
+   with `blowup()` reduced. Check: the benchmark set still passes, and the
+   static instruction counts show the cost.
+3. **Callee-saved register rows.** The location data flow, the rows and the
+   error at calls that may throw. `.mi` tests of each location kind; the
+   first runtime test, through our frames into a catcher compiled by clang.
+   `uwtable` leaves `_KNOWN_GAPS`.
+4. **LSDA.** Landing pad clauses on pad blocks, personality and type
+   numbering on the function, call-site, action and type tables, `DW.ref`
+   and the type info stubs. `.mi` tests of the clause data; `.t` tests of the
+   tables; the runtime test with everything compiled by us.
+   `Shootout-C++/EH/except` passes and joins scripts/benchmarks.toml.
+5. **Mach-O.** Encodings, symbol names and sections, by `.t` assembly tests
+   with a Darwin triple; the assembler accepting the output is the check.
+6. **Size.** `.cfi_remember_state`/`.cfi_restore_state` and fewer redundant
+   rows where they make `.eh_frame` smaller, measured against llc's in
+   doc/benchmark_log.md.
+
+## Open questions
+
+- How the allocator represents a recoverable use whose value is only in a
+  slot is decided in step 2; if naming the contents value proves awkward,
+  the operand can be dropped after allocation and the CFI pass's data flow
+  serve as the only check.
+- Functions in comdats are only made `.weak` today (doc/x86_emit.md); once
+  they go into section groups, their LSDAs need to go into the group's
+  `.gcc_except_table.<name>` as llc does.
+- Personalities other than the Itanium C++ one (`__gcc_personality_v0` for C
+  cleanups, Rust's) use the same tables; only their names differ.
