@@ -975,3 +975,21 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   the complete LLVM fast-math-flags fixture now passes too.
 - The Assembler use-list fixture gets through source-ID resolution but still
   fails strict use-list validation: composite constants are not yet shared.
+
+## 2026-10-16 — Multiline input and Python comparison
+
+- The graph reader assembles lexical continuations for module declarations,
+  constants, metadata, function headers, instructions, and debug records.
+  Physical starting lines remain available for errors; comments are removed
+  outside strings, and quoted string contents remain intact. The IR continues
+  to store typed data and links, with no retained statement text.
+- Specialized metadata fields accept a colon without a following space, and
+  numbered/named metadata definitions accept flexible spacing around `=`.
+- Eight recent LLVM cases (skipped IDs, fast math, five debug metadata cases,
+  and memory attributes) parse in Python and match after Python canonicalizes
+  Rust's printed output. These were Rust parser gaps, not newly found Python
+  parser bugs. Existing invalid exception/use-list fixtures expose a separate
+  semantic verification difference.
+- Replaying the same 200 Assembler inputs improves verified stable roundtrips
+  from 116 to 129; many remaining inputs are deliberately invalid LLVM tests.
+  Full Rust tests, formatting, and Clippy pass.

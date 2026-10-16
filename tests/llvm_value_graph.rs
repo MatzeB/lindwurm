@@ -6,6 +6,31 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn multiline_statements_build_linked_ir_and_keep_source_error_locations() {
+    let source = "@g = global [2 x i32] [\n  i32 1, ; comment\n  i32 2\n]\ndeclare i32 @callee(\n  i32 noundef\n)\n  memory(none)\ndefine i32 @f(\n  i32 %x\n) {\nentry:\n  %y = call i32 @callee(\n    i32 %x\n  ), !dbg !0\n  ret i32 %y\n}\n!named=!{\n  !0\n}\n!0=distinct !DILocation(\n  line:1, column: 2,\n  scope: !1\n)\n!1 = distinct !DISubprogram(name: \"colon:and;semicolon\")\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().nth(1).unwrap();
+    let call = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let slot = module.instruction(call).unwrap().operands()[1];
+    assert_eq!(
+        module.operand(slot).unwrap().value,
+        Some(function.arguments()[0])
+    );
+    let three = module.add_literal_constant(Type::Integer(32), "3").unwrap();
+    module.set_operand(slot, three).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("call i32 @callee(i32 3), !dbg !0"));
+    assert!(printed.contains("memory(none)"));
+    assert!(printed.contains("line: 1, column: 2"));
+    let reparsed = llvm_parse::parse_value_module(&printed).unwrap();
+    assert_eq!(llvm_print::print_value_module(&reparsed).unwrap(), printed);
+    let error =
+        llvm_parse::parse_value_module("\n; comment\n!0 = !DILocation(\n  line: 1\n").unwrap_err();
+    assert_eq!(error.line, 3);
+    assert!(error.message.contains("unterminated"));
+}
+
+#[test]
 fn numeric_gaps_advance_implicit_ids_and_terminators_start_implicit_blocks() {
     let source = "define i32 @f(i32 %10, i32) {\n  %20 = add i32 %10, %11\n  add i32 %20, 1\n  br label %30\n30:\n  ret i32 %21\n  ret i32 0\n}\n";
     let module = llvm_parse::parse_value_module(source).unwrap();

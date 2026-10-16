@@ -1027,8 +1027,14 @@ fn parse_metadata_data(
     if !fields.trim().is_empty() {
         for field in split_top_level(fields, ',') {
             let field = field.trim();
-            let (name, value) = if let Some((name, value)) = field.split_once(": ") {
-                (Some(name.to_string()), value)
+            let (name, value) = if let Some((name, value)) =
+                field.split_once(':').filter(|(name, _)| {
+                    !name.is_empty()
+                        && name
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                }) {
+                (Some(name.trim().to_string()), value.trim_start())
             } else {
                 (None, field)
             };
@@ -3615,9 +3621,84 @@ pub fn parse_value_module_unverified(input: &str) -> Result<ValueModule, ParseEr
     parse_value_module_impl(input, false)
 }
 
+/// Assemble lexical continuations while keeping physical source locations.
+/// The resulting strings are parser input only; the value graph stores no
+/// statement text. Function bodies continue to expose individual instructions.
+fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseError> {
+    fn module_item_start(text: &str) -> bool {
+        matches!(
+            text.as_bytes().first(),
+            Some(b'@' | b'%' | b'!' | b'$' | b'^')
+        ) || [
+            "declare ",
+            "define ",
+            "attributes ",
+            "source_filename",
+            "target ",
+            "module asm ",
+            "uselistorder ",
+            "uselistorder_bb ",
+            "global ",
+            "constant ",
+        ]
+        .iter()
+        .any(|prefix| text.starts_with(prefix))
+    }
+    let mut lines = input.lines().enumerate().peekable();
+    let mut statements = Vec::new();
+    while let Some((index, source)) = lines.next() {
+        let mut text = strip_comment(source).trim().to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let definition = text.starts_with("define ");
+        let declaration = text.starts_with("declare ");
+        loop {
+            let quoted = super::quote_open(&text);
+            let incomplete = if definition {
+                !super::header_has_body_start(&text)
+                    && super::split_inline_function(&text).is_none()
+            } else {
+                text != "}"
+                    && (super::delimiter_depth(&text) > 0
+                        || quoted
+                        || text.ends_with(',')
+                        || text.ends_with('='))
+            };
+            let continued_declaration = declaration
+                && lines.peek().is_some_and(|(_, next)| {
+                    let next = strip_comment(next).trim();
+                    next.is_empty() || !module_item_start(next)
+                });
+            if !incomplete && !continued_declaration {
+                break;
+            }
+            let Some((_, continuation)) = lines.next() else {
+                return Err(error(index + 1, "unterminated LLVM statement"));
+            };
+            if quoted {
+                text.push('\n');
+                text.push_str(continuation);
+            } else {
+                let continuation = strip_comment(continuation).trim();
+                if !continuation.is_empty() {
+                    text.push(' ');
+                    text.push_str(continuation);
+                }
+            }
+        }
+        statements.push((index, text));
+    }
+    Ok(statements)
+}
+
 fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, ParseError> {
     let mut graph = ValueModule::new();
-    let mut lines = input.lines().enumerate().peekable();
+    let statements = value_source_statements(input)?;
+    let mut lines = statements
+        .iter()
+        .map(|(index, source)| (*index, source.as_str()))
+        .peekable();
     let mut function_names = HashSet::new();
     let mut global_names = HashMap::new();
     let mut pending_functions = Vec::new();
@@ -3634,12 +3715,14 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         }
         if let Some(after) = text.strip_prefix('^') {
             let (number, body) = after
-                .split_once(" = ")
+                .split_once('=')
                 .ok_or_else(|| error(line, "invalid summary definition"))?;
             let number = number
+                .trim()
                 .parse::<u64>()
                 .map_err(|_| error(line, "invalid summary number"))?;
             let (kind, value) = body
+                .trim()
                 .split_once(':')
                 .ok_or_else(|| error(line, "missing summary kind"))?;
             let kind = kind
@@ -3748,8 +3831,9 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         }
         if let Some(after) = text.strip_prefix('!') {
             let (name, body) = after
-                .split_once(" = ")
+                .split_once('=')
                 .ok_or_else(|| error(line, "invalid metadata definition"))?;
+            let (name, body) = (name.trim(), body.trim());
             if let Ok(number) = name.parse::<u64>() {
                 let owner = graph.metadata_reference(number);
                 let (distinct, body) = if let Some(body) = body.strip_prefix("distinct ") {
