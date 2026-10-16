@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Simple affine recurrence analysis
+
+- Added a reusable analysis for self-latching integer phis with constant
+  add/sub steps at i8, i16, i32, and i64 widths. It records the header,
+  preheader, start, update value, and stride without changing the IR.
+- The countdown rewrite now checks this recurrence before applying its
+  narrower output pattern. Focused tests and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Python unit-source comparison
 
 - Added a reproducible driver that extracts 18 inline LLVM programs from

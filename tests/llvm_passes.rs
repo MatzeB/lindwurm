@@ -1,7 +1,7 @@
 use llparse::llvm_ir::DataLayout;
 use llparse::llvm_passes::{
-    StrengthReduceError, replace_all_local_uses, x86_strength_reduce,
-    x86_strength_reduce_with_layout,
+    AffineRecurrence, StrengthReduceError, replace_all_local_uses, simple_affine_recurrences,
+    x86_strength_reduce, x86_strength_reduce_with_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -215,4 +215,29 @@ fn self_loop_with_shared_exit_gets_dedicated_exit() {
     assert!(printed.contains("body.loopexit:\n  br label %exit"));
     assert!(printed.contains("br i1 %c, label %body, label %body.loopexit"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn recognizes_integer_affine_recurrences() {
+    let module =
+        llvm_parse::parse(include_str!("fixtures/strength_reduce_countdown_i32.ll")).unwrap();
+    let function = module.function("f").unwrap();
+    assert_eq!(
+        simple_affine_recurrences(function),
+        vec![AffineRecurrence {
+            header: "loop".into(),
+            preheader: "entry".into(),
+            phi: "i".into(),
+            update: "i.next".into(),
+            bits: 32,
+            start: "0".into(),
+            step: 1,
+        }]
+    );
+    let source = "define void @f(i64 %n) {\nentry:\n  br label %loop\nloop:\n  %i = phi i64 [%n, %entry], [%next, %loop]\n  %next = sub nsw i64 %i, 3\n  br label %loop\n}\n";
+    let module = llvm_parse::parse(source).unwrap();
+    assert_eq!(
+        simple_affine_recurrences(module.function("f").unwrap())[0].step,
+        -3
+    );
 }

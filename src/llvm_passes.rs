@@ -11,6 +11,8 @@ mod gep;
 use gep::lower_simple_scalar_geps;
 mod loop_simplify;
 use loop_simplify::simplify_self_loop_exit;
+mod recurrence;
+pub use recurrence::{AffineRecurrence, simple_affine_recurrences};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrengthReduceError {
@@ -180,6 +182,19 @@ fn rewrite_simple_countdown(function: &mut Function) -> bool {
     let Some((counter, incoming)) = phi_incomings(&phi.text, &ty) else {
         return false;
     };
+    if !simple_affine_recurrences(function)
+        .iter()
+        .any(|recurrence| {
+            recurrence.header == loop_name
+                && recurrence.preheader == entry_name
+                && recurrence.phi == counter
+                && recurrence.bits == bits
+                && recurrence.start == "0"
+                && recurrence.step == 1
+        })
+    {
+        return false;
+    }
     let Some(next_name) = next.result.as_deref() else {
         return false;
     };
