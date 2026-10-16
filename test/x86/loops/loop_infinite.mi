@@ -25,7 +25,7 @@ func @forever {
 //     > ^loop %0, %1
 //   ^loop(%10:state, %11:x.gr64):
 //     %12:state, %13:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %9:state
-//     x.LOOP_INFINITE [probabilities=(0x7fffffff, 0x00000001)]
+//     x.LOOP_INFINITE [probabilities=(0x7ff80000, 0x00080000)]
 //     > ^loop %12, %13
 //     > ^loop.never %12
 //   ^loop.never(%14:state):
@@ -76,7 +76,7 @@ func @branchy {
 //     > ^other.loopexit %12
 //     > ^other %12
 //   ^other.loopexit(%14:state):
-//     x.LOOP_INFINITE [probabilities=(0x7fffffff, 0x00000001)]
+//     x.LOOP_INFINITE [probabilities=(0x7ff80000, 0x00080000)]
 //     > ^head %14, %13
 //     > ^other.loopexit.never %14
 //   ^other.preheader(%15:state):
@@ -133,7 +133,7 @@ func @conditional_only {
 //     > ^other_head
 //     > ^other %13, %14
 //   ^other_head:
-//     x.LOOP_INFINITE [probabilities=(0x7fffffff, 0x00000001)]
+//     x.LOOP_INFINITE [probabilities=(0x7ff80000, 0x00080000)]
 //     > ^head %13, %14
 //     > ^other_head.never %13
 //   ^head(%15:state, %16:x.gr64):

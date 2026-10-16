@@ -146,6 +146,10 @@ I_LOOP_INFINITE = mioperation_name(
     control_flow=ControlFlowShape.ALWAYS,
 )
 
-# What the never-taken edge gets of 2^31: the least that is not zero, which
-# keeps block frequencies of what lies behind it nonzero.
-NEVER_PROBABILITY = 1
+# The iterations per entry that block frequencies give an infinite loop:
+# hot, but not so hot that the body outweighs the rest of the program, as a
+# probability near 0 would make it (doc/infinite_loops.md).
+INFINITE_LOOP_SCALE = 4096
+# What the never-taken edge gets, as a numerator over 2^31 like every
+# successor probability: 1 in INFINITE_LOOP_SCALE.
+NEVER_PROBABILITY = (1 << 31) // INFINITE_LOOP_SCALE

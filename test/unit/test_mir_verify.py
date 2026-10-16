@@ -77,6 +77,44 @@ def test_control_flow_edge_count(
         ]
 
 
+def _always_function(*, extra: bool = False, second_in: bool = False) -> MIFunction:
+    """An ALWAYS terminator whose never-taken edge leads to a trap."""
+    function = MIFunction(container=None)
+    source, dest, never, exit_block = (Block(parent=function) for _ in range(4))
+    for block, name in zip(
+        (source, dest, never, exit_block),
+        ("source", "dest", "never", "exit"),
+        strict=False,
+    ):
+        set_value_name(block, name)
+    function.blocks.extend((source, dest, never, exit_block))
+    _operation(source, ControlFlowShape.ALWAYS)
+    source.add_successor(dest)
+    source.add_successor(never)
+    if second_in:
+        _operation(dest, ControlFlowShape.JUMP)
+        dest.add_successor(never)
+    else:
+        _operation(dest, ControlFlowShape.EXIT)
+        dest.add_successor(exit_block)
+    if extra:
+        _operation(never, ControlFlowShape.NONE)
+    _operation(never, ControlFlowShape.NORETURN)
+    return function
+
+
+def test_never_taken_edge_leads_to_a_lone_trap() -> None:
+    assert not _errors(_always_function())
+    assert _errors(_always_function(extra=True)) == [
+        "Block ^source: Operation ALWAYS: the never-taken ALWAYS edge must lead "
+        "to a block holding a trap and nothing else"
+    ]
+    assert _errors(_always_function(second_in=True)) == [
+        "Block ^source: Operation ALWAYS: the never-taken ALWAYS edge must be "
+        "its target's only edge in"
+    ]
+
+
 def test_exit_edge_must_target_function_exit() -> None:
     function = _function(ControlFlowShape.EXIT, 0)
     function.entry().add_successor(function.blocks[1])

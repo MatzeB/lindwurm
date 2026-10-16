@@ -74,6 +74,7 @@ from .mistack import FRAME_SETUP, ReferencesFrame
 from .mistate import StateType
 from .stack_model import StackContentsType, StackModel
 from .state_join import STATE_JOIN
+from .traits import UNSCHEDULED
 from .verify_registers import assigned_register, check_register_lifetimes
 
 
@@ -628,6 +629,31 @@ def _check_control_flow(
                 ctx.error("INVOKE needs a normal successor, then a landing pad")
         elif any(landing_pads):
             ctx.error(f"{shape.name} edge must not target a landing pad")
+        if shape is ControlFlowShape.ALWAYS:
+            _check_never_taken(ctx, block.outs[1].dest)
+
+
+def _check_never_taken(ctx: MIVerifyContext, block: Block) -> None:
+    """What the never-taken edge of an ALWAYS terminator leads to: a block of
+    its own, holding nothing but a trap, which keeps values alive and does
+    nothing else (doc/infinite_loops.md). Nothing may move there, as it
+    never runs."""
+    if len(block.ins) != 1:
+        ctx.error("the never-taken ALWAYS edge must be its target's only edge in")
+    operations = [
+        operation
+        for operation in block.operations
+        if not operation.has_trait(UNSCHEDULED)
+    ]
+    name = operations[0].name if len(operations) == 1 else None
+    if not (
+        isinstance(name, MIOperationName)
+        and name.control_flow is ControlFlowShape.NORETURN
+    ):
+        ctx.error(
+            "the never-taken ALWAYS edge must lead to a block holding a trap "
+            "and nothing else"
+        )
 
 
 def _check_successor_probabilities(ctx: MIVerifyContext, block: Block) -> None:
