@@ -1,12 +1,14 @@
 //! LLVM passes ported from the first stage of `cg_test.py`.
 use crate::graph::loops::compute_loopinfo;
-use crate::llvm_ir::{Function, Instruction, Type, ValueRef, verify_function};
+use crate::llvm_ir::{DataLayout, Function, Instruction, Type, ValueRef, verify_function};
 use crate::llvm_parse::parse_instruction;
 use std::collections::HashMap;
 use std::fmt;
 
 mod mutate;
 pub use mutate::replace_all_local_uses;
+mod gep;
+use gep::lower_simple_scalar_geps;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrengthReduceError {
@@ -31,6 +33,13 @@ impl std::error::Error for StrengthReduceError {}
 /// count-up recurrence that Python replaces with a countdown. Other loop
 /// shapes fail explicitly until their transformations are ported.
 pub fn x86_strength_reduce(function: &mut Function) -> Result<bool, StrengthReduceError> {
+    x86_strength_reduce_with_layout(function, &DataLayout::default())
+}
+
+pub fn x86_strength_reduce_with_layout(
+    function: &mut Function,
+    layout: &DataLayout,
+) -> Result<bool, StrengthReduceError> {
     verify_function(function)
         .map_err(|error| StrengthReduceError::InvalidFunction(error.to_string()))?;
     if has_reachable_loop(function) {
@@ -42,9 +51,46 @@ pub fn x86_strength_reduce(function: &mut Function) -> Result<bool, StrengthRedu
         if is_simple_countdown(function) {
             return Ok(false);
         }
+        if is_simple_noninduction_loop(function) {
+            let mut rewritten = function.clone();
+            if let Ok(changed) = lower_simple_scalar_geps(&mut rewritten, layout) {
+                verify_function(&rewritten)
+                    .map_err(|error| StrengthReduceError::InvalidFunction(error.to_string()))?;
+                *function = rewritten;
+                return Ok(changed);
+            }
+        }
         return Err(StrengthReduceError::LoopUnsupported(function.name.clone()));
     }
     Ok(false)
+}
+
+fn is_simple_noninduction_loop(function: &Function) -> bool {
+    let [entry, loop_block, exit] = function.blocks.as_slice() else {
+        return false;
+    };
+    let (Some(loop_name), Some(exit_name)) = (loop_block.label.as_deref(), exit.label.as_deref())
+    else {
+        return false;
+    };
+    let Some(branch) = loop_block.instructions.last() else {
+        return false;
+    };
+    let Some(condition) = branch.references.first() else {
+        return false;
+    };
+    let ValueRef::Local(condition) = condition else {
+        return false;
+    };
+    entry.instructions.len() == 1
+        && entry.instructions[0].text == format!("br label %{loop_name}")
+        && loop_block
+            .instructions
+            .iter()
+            .all(|instruction| instruction.opcode != "phi")
+        && branch.text == format!("br i1 %{condition}, label %{exit_name}, label %{loop_name}")
+        && exit.instructions.len() == 1
+        && exit.instructions[0].text == "ret void"
 }
 
 fn single_global(instruction: &Instruction) -> Option<&str> {

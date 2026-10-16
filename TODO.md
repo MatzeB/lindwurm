@@ -64,9 +64,9 @@ The new standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trip
 `.ll` text but does not feed MIR yet. Its next steps are:
 
 - [ ] Port the loop transformations in the first `cg_test.py` stage,
-  `x86_strength_reduce`. The loop-free boundary, one count-up-to-countdown
-  rewrite, and Python comparison driver are in place; other reachable loops
-  currently return an unsupported error.
+  `x86_strength_reduce`. The loop-free boundary, a count-up-to-countdown
+  rewrite, basic scalar GEP preparation, and Python comparison driver are in
+  place; other reachable loops currently return an unsupported error.
 
 - [ ] Replace retained instruction text with structured opcode variants and
   operand roles, with SSA use lists and safe mutation/printing.

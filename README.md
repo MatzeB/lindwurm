@@ -162,9 +162,10 @@ read are counted separately.
 
 `llvm_passes::x86_strength_reduce` is the first stage of Python's `cg_test.py`
 pipeline. It accepts loop-free functions and rewrites a simple count-up loop
-into a countdown. Other reachable loops report an unsupported error while
-their rewrites are ported. This part does not need generated x86 registers or
-instruction definitions.
+into a countdown. In a simple loop without induction phis, it also lowers
+one-index scalar GEPs to byte offsets. Other reachable loops report an
+unsupported error while their rewrites are ported. This part does not need
+generated x86 registers or instruction definitions.
 
 Compare the supported stage against Python llparse with:
 

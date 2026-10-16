@@ -3,6 +3,17 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Scalar GEP preparation in simple loops
+
+- Added data-layout-aware lowering of simple, scalar, one-index GEPs to byte
+  offsets. Variable indices emit a `gep.prep.N` multiply when the element
+  stride exceeds one; already prepared byte GEPs remain unchanged.
+- In a three-block loop without induction phis, the first codegen stage now
+  runs that preparation. Python and Rust matched on the new fixture and the
+  previous corpus: 126 matches out of 196 files, with 70 more complex loops
+  still unsupported and zero mismatches.
+- Focused Rust tests, formatting, and Clippy passed inside `nix develop`.
+
 ## 2026-10-15 — Countdown with multiple users
 
 - Extended the first countdown rewrite to handle multiple calls that consume

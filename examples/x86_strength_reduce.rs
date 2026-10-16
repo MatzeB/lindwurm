@@ -1,5 +1,5 @@
 //! Run the supported portion of cg_test.py's first stage on an LLVM module.
-use llparse::llvm_ir::Item;
+use llparse::llvm_ir::{DataLayout, Item};
 use llparse::{llvm_parse, llvm_passes, llvm_print};
 use std::{env, fs, process};
 
@@ -16,14 +16,20 @@ fn main() {
         eprintln!("{path}: {error}");
         process::exit(1);
     });
+    let layout = DataLayout::for_module(&module).unwrap_or_else(|error| {
+        eprintln!("{path}: {error}");
+        process::exit(1);
+    });
     for item in &mut module.items {
         if let Item::Function(function) = item
             && !function.declaration
         {
-            llvm_passes::x86_strength_reduce(function).unwrap_or_else(|error| {
-                eprintln!("{path}: {error}");
-                process::exit(1);
-            });
+            llvm_passes::x86_strength_reduce_with_layout(function, &layout).unwrap_or_else(
+                |error| {
+                    eprintln!("{path}: {error}");
+                    process::exit(1);
+                },
+            );
         }
     }
     let printed = llvm_print::print_module(&module);

@@ -1,4 +1,8 @@
-use llparse::llvm_passes::{StrengthReduceError, replace_all_local_uses, x86_strength_reduce};
+use llparse::llvm_ir::DataLayout;
+use llparse::llvm_passes::{
+    StrengthReduceError, replace_all_local_uses, x86_strength_reduce,
+    x86_strength_reduce_with_layout,
+};
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
@@ -116,5 +120,29 @@ fn local_use_rewrite_is_token_aware_and_atomic() {
     assert!(printed.contains("%ab = add i64 %z, 3"));
     assert!(printed.contains("literal %a"));
     assert!(printed.contains("ret i64 %z"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn simple_scalar_gep_is_prepared_inside_loop() {
+    let source = include_str!("fixtures/strength_reduce_gep_loop.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    assert_eq!(
+        x86_strength_reduce_with_layout(function, &layout),
+        Ok(false)
+    );
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%gep.prep.0 = mul i64 %i, 4"));
+    assert!(printed.contains("%a = getelementptr i8, ptr %p, i64 %gep.prep.0"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
 }
