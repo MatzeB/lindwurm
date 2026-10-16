@@ -122,8 +122,9 @@ signatures, basic blocks, typed `Opcode` values, result types, references and CF
 successors. `DataLayout` provides fixed type sizes, ABI alignment, pointer
 widths, and struct offsets. `verify_module()` checks basic structural rules.
 `ValueModule` is the new editable value graph: it owns typed values, operand
-slots and reverse uses, with checked operand mutation. Syntax-to-graph
-resolution and pass migration are in progress; see
+slots and reverse uses, with checked operand mutation. `parse_value_module`
+resolves a small function subset into that graph, and `print_value_module`
+prints from the links. Wider syntax coverage and pass migration are in progress; see
 [LLVM IR value model](doc/llvm_ir_model.md).
 
 ```rust

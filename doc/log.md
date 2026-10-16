@@ -3,6 +3,22 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — First value-based LLVM parse and print path
+
+- Added `parse_value_module` for named-operand functions using `ret`, `br`,
+  `phi`, and basic integer arithmetic. It allocates all definitions before
+  resolving operands, including forward phi links.
+- Added `print_value_module`, which emits these instructions from typed
+  opcode and `ValueId` operands. RAUW changes the printed phi and return
+  without any textual rewrite. Unsupported forms fail during conversion.
+- Added graph verification for complete operands, result/operand types,
+  terminator placement, and reciprocal links. Focused tests include a
+  backedge roundtrip and invalid operand rejection.
+- The value-based example matched Python's canonical output on the new loop
+  fixture, including a forward phi use.
+- This is a narrow path through the existing broad syntax parser. Constant
+  values, declarations, metadata, and most opcodes still need graph forms.
+
 ## 2026-10-15 — LLVM value graph foundation
 
 - Documented the migration from the source-retaining syntax model to a

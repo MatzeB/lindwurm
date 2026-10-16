@@ -84,6 +84,7 @@ impl GraphBlock {
 pub struct GraphFunction {
     pub name: String,
     pub value: ValueId,
+    pub return_type: Type,
     arguments: Vec<ValueId>,
     blocks: Vec<BlockId>,
 }
@@ -106,6 +107,8 @@ pub enum GraphError {
     CrossFunction,
     LiveUses,
     BrokenLink,
+    MissingName,
+    UnsupportedOpcode,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -151,6 +154,18 @@ impl ValueModule {
         self.functions.get(id.slot).ok_or(GraphError::InvalidHandle)
     }
 
+    pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &GraphFunction)> {
+        self.functions.iter().enumerate().map(|(slot, function)| {
+            (
+                FunctionId {
+                    module: self.id,
+                    slot,
+                },
+                function,
+            )
+        })
+    }
+
     pub fn block(&self, id: BlockId) -> Result<&GraphBlock, GraphError> {
         self.check(id.module)?;
         self.blocks.get(id.slot).ok_or(GraphError::InvalidHandle)
@@ -192,6 +207,14 @@ impl ValueModule {
     }
 
     pub fn add_function(&mut self, name: impl Into<String>) -> FunctionId {
+        self.add_function_with_type(name, Type::Void)
+    }
+
+    pub fn add_function_with_type(
+        &mut self,
+        name: impl Into<String>,
+        return_type: Type,
+    ) -> FunctionId {
         let name = name.into();
         let id = FunctionId {
             module: self.id,
@@ -205,6 +228,7 @@ impl ValueModule {
         self.functions.push(GraphFunction {
             name,
             value,
+            return_type,
             arguments: Vec::new(),
             blocks: Vec::new(),
         });
@@ -419,6 +443,81 @@ impl ValueModule {
                     != 1
             {
                 return Err(GraphError::BrokenLink);
+            }
+        }
+        Ok(())
+    }
+
+    /// Check complete operand links and the supported opcode contracts.
+    pub fn verify(&self) -> Result<(), GraphError> {
+        self.verify_links()?;
+        for (function_id, function) in self.functions() {
+            for &block_id in function.blocks() {
+                let block = self.block(block_id)?;
+                if block.parent != function_id {
+                    return Err(GraphError::BrokenLink);
+                }
+                let Some(&last) = block.instructions().last() else {
+                    return Err(GraphError::BrokenLink);
+                };
+                if !self.instruction(last)?.opcode.is_terminator() {
+                    return Err(GraphError::BrokenLink);
+                }
+                for (index, &id) in block.instructions().iter().enumerate() {
+                    let instruction = self.instruction(id)?;
+                    if instruction.parent != block_id
+                        || (instruction.opcode.is_terminator()
+                            && index + 1 != block.instructions().len())
+                    {
+                        return Err(GraphError::BrokenLink);
+                    }
+                    let operands: Vec<_> = instruction
+                        .operands()
+                        .iter()
+                        .map(|&id| {
+                            self.value(self.operand(id)?.value.ok_or(GraphError::BrokenLink)?)
+                        })
+                        .collect::<Result<_, _>>()?;
+                    let result_type = instruction
+                        .result
+                        .map(|id| self.value(id))
+                        .transpose()?
+                        .map(|value| &value.ty);
+                    match (&instruction.opcode, operands.as_slice(), result_type) {
+                        (Opcode::Ret, [], None) if function.return_type == Type::Void => {}
+                        (Opcode::Ret, [value], None) if value.ty == function.return_type => {}
+                        (Opcode::Br, [target], None)
+                            if target.ty == Type::Label
+                                && matches!(target.kind, ValueKind::Block(_)) => {}
+                        (Opcode::Br, [condition, yes, no], None)
+                            if condition.ty == Type::Integer(1)
+                                && yes.ty == Type::Label
+                                && no.ty == Type::Label
+                                && matches!(yes.kind, ValueKind::Block(_))
+                                && matches!(no.kind, ValueKind::Block(_)) => {}
+                        (Opcode::Phi, incoming, Some(ty))
+                            if !incoming.is_empty()
+                                && incoming.len() % 2 == 0
+                                && incoming.chunks_exact(2).all(|pair| {
+                                    pair[0].ty == *ty
+                                        && pair[1].ty == Type::Label
+                                        && matches!(pair[1].kind, ValueKind::Block(_))
+                                }) => {}
+                        (
+                            Opcode::Add
+                            | Opcode::Sub
+                            | Opcode::Mul
+                            | Opcode::And
+                            | Opcode::Or
+                            | Opcode::Xor,
+                            [left, right],
+                            Some(ty),
+                        ) if matches!(ty, Type::Integer(_))
+                            && left.ty == *ty
+                            && right.ty == *ty => {}
+                        _ => return Err(GraphError::TypeMismatch),
+                    }
+                }
             }
         }
         Ok(())

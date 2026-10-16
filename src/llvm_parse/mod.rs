@@ -1,12 +1,14 @@
 //! Parser for textual LLVM IR. The model exposes types, declarations, blocks,
 //! opcodes and references while retaining each construct's source spelling.
 mod constants;
+mod value_graph;
 use crate::llvm_ir::{
     BasicBlock, Function, Global, GlobalKind, Instruction, Item, Module, Opcode, Parameter, Type,
     TypeDefinition, ValueRef, parse_type,
 };
 pub use constants::{constant_type, parse_constant};
 use std::fmt;
+pub use value_graph::parse_value_module;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {

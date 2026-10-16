@@ -57,7 +57,8 @@ preserves broad `.ll` roundtrips while keeping the pass model trustworthy.
 1. Add the module-owned arenas and mutation/verification API with tests for
    repeated uses, forward links, RAUW, erasure, and cross-module handles.
 2. Resolve a small opcode subset from syntax IR into the arena, and print it
-   back through operand links. Compare Python on those functions.
+   back through operand links. The first `ret`/`br`/`phi`/arithmetic slice is
+   implemented; extend coverage and compare Python on representative functions.
 3. Expand opcode properties and constant graphs. Move passes onto arena
    operations; remove text-based use rewrites as each pass migrates.
 4. Retire the old name-only `ValueRef` model once editable conversion covers

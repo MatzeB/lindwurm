@@ -1,4 +1,49 @@
 use llparse::llvm_ir::{GraphError, Opcode, Type, ValueKind, ValueModule};
+use llparse::{llvm_parse, llvm_print};
+
+#[test]
+fn parsed_values_print_from_links_after_replacement() {
+    let source = include_str!("fixtures/value_graph_loop.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(module.verify(), Ok(()));
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (function_id, _) = module.functions().next().unwrap();
+    let function = module.function(function_id).unwrap();
+    let seed = function.arguments()[0];
+    let loop_block = function.blocks()[1];
+    let update = module.block(loop_block).unwrap().instructions()[1];
+    let next = module.instruction(update).unwrap().result.unwrap();
+    assert_eq!(module.value(next).unwrap().uses().len(), 2);
+    module.replace_all_uses(next, seed).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("%i = phi i64 [ %seed, %entry ], [ %seed, %loop ]"));
+    assert!(printed.contains("ret i64 %seed"));
+    assert_eq!(module.verify_links(), Ok(()));
+    assert_eq!(module.verify(), Ok(()));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
+fn value_parser_rejects_unresolved_or_mistyped_operands() {
+    let unresolved = "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, 1\n  ret i32 %y\n}\n";
+    assert!(llvm_parse::parse_value_module(unresolved).is_err());
+    let wrong_type = "define i32 @f(i1 %condition) {\nentry:\n  ret i32 %condition\n}\n";
+    assert!(llvm_parse::parse_value_module(wrong_type).is_err());
+
+    let valid = "define i32 @f(i32 %x, i1 %condition) {\nentry:\n  ret i32 %x\n}\n";
+    let mut module = llvm_parse::parse_value_module(valid).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let wrong = function.arguments()[1];
+    let block = function.blocks()[0];
+    let ret = module.block(block).unwrap().instructions()[0];
+    let operand = module.instruction(ret).unwrap().operands()[0];
+    module.set_operand(operand, wrong).unwrap();
+    assert_eq!(module.verify(), Err(GraphError::TypeMismatch));
+    assert_eq!(
+        llvm_print::print_value_module(&module),
+        Err(GraphError::TypeMismatch)
+    );
+}
 
 #[test]
 fn values_track_each_operand_use_and_replacement() {

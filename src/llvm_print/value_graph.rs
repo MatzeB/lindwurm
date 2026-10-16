@@ -1,0 +1,122 @@
+//! LLVM text generated from linked values rather than retained instruction text.
+use crate::llvm_ir::{GraphError, Opcode, ValueId, ValueKind, ValueModule};
+use std::fmt::Write;
+
+fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
+    let value = module.value(id)?;
+    let name = value.name.as_deref().ok_or(GraphError::MissingName)?;
+    let sigil = match value.kind {
+        ValueKind::Global | ValueKind::Function(_) => '@',
+        ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
+        ValueKind::Constant | ValueKind::Erased => return Err(GraphError::UnsupportedOpcode),
+    };
+    Ok(format!("{sigil}{name}"))
+}
+
+/// Print the structured opcode subset using the current operand links.
+pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
+    module.verify()?;
+    let mut out = String::new();
+    for (_, function) in module.functions() {
+        write!(out, "define {} @{}(", function.return_type, function.name).unwrap();
+        for (index, &argument) in function.arguments().iter().enumerate() {
+            if index != 0 {
+                out.push_str(", ");
+            }
+            write!(
+                out,
+                "{} {}",
+                module.value(argument)?.ty,
+                spelling(module, argument)?
+            )
+            .unwrap();
+        }
+        out.push_str(") {\n");
+        for &block_id in function.blocks() {
+            let block = module.block(block_id)?;
+            writeln!(
+                out,
+                "{}:",
+                block.name.as_deref().ok_or(GraphError::MissingName)?
+            )
+            .unwrap();
+            for &instruction_id in block.instructions() {
+                let instruction = module.instruction(instruction_id)?;
+                let operands: Vec<_> = instruction
+                    .operands()
+                    .iter()
+                    .map(|&id| module.operand(id)?.value.ok_or(GraphError::BrokenLink))
+                    .collect::<Result<_, _>>()?;
+                out.push_str("  ");
+                if let Some(result) = instruction.result {
+                    write!(out, "{} = ", spelling(module, result)?).unwrap();
+                }
+                match (&instruction.opcode, operands.as_slice()) {
+                    (Opcode::Ret, []) => out.push_str("ret void"),
+                    (Opcode::Ret, [value]) => {
+                        write!(
+                            out,
+                            "ret {} {}",
+                            module.value(*value)?.ty,
+                            spelling(module, *value)?
+                        )
+                        .unwrap();
+                    }
+                    (Opcode::Br, [target]) => {
+                        write!(out, "br label {}", spelling(module, *target)?).unwrap();
+                    }
+                    (Opcode::Br, [condition, yes, no]) => {
+                        write!(
+                            out,
+                            "br i1 {}, label {}, label {}",
+                            spelling(module, *condition)?,
+                            spelling(module, *yes)?,
+                            spelling(module, *no)?
+                        )
+                        .unwrap();
+                    }
+                    (Opcode::Phi, incoming) if incoming.len() >= 2 && incoming.len() % 2 == 0 => {
+                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        write!(out, "phi {} ", module.value(result)?.ty).unwrap();
+                        for (index, pair) in incoming.chunks_exact(2).enumerate() {
+                            if index != 0 {
+                                out.push_str(", ");
+                            }
+                            write!(
+                                out,
+                                "[ {}, {} ]",
+                                spelling(module, pair[0])?,
+                                spelling(module, pair[1])?
+                            )
+                            .unwrap();
+                        }
+                    }
+                    (
+                        opcode @ (Opcode::Add
+                        | Opcode::Sub
+                        | Opcode::Mul
+                        | Opcode::And
+                        | Opcode::Or
+                        | Opcode::Xor),
+                        [left, right],
+                    ) => {
+                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        write!(
+                            out,
+                            "{} {} {}, {}",
+                            opcode.as_str(),
+                            module.value(result)?.ty,
+                            spelling(module, *left)?,
+                            spelling(module, *right)?
+                        )
+                        .unwrap();
+                    }
+                    _ => return Err(GraphError::UnsupportedOpcode),
+                }
+                out.push('\n');
+            }
+        }
+        out.push_str("}\n");
+    }
+    Ok(out)
+}
