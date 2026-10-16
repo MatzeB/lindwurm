@@ -1139,6 +1139,15 @@ code_size = "small"
 timed = false
 suite_settings = true
 
+# Linpack prints to stderr, which only the suite's run collects, and its
+# reference needs the suite's -ffp-contract=off: fused multiply-adds change
+# the residual, with llc as with us.
+[[benchmark]]
+path = "Linpack/linpack-pc.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
 [[benchmark]]
 path = "Misc-C++/oopack_v1p8.cpp"
 code_size = "small"
