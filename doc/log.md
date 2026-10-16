@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Python unit-source comparison
+
+- Added a reproducible driver that extracts 18 inline LLVM programs from
+  Python's strength-reduction unit tests and compares the first codegen-stage
+  output through the existing Rust/Python harness.
+- Two programs match; 16 remain unsupported, including 13 that Python changes
+  and three that it leaves unchanged. There are no accepted-output mismatches.
+
 ## 2026-10-15 — Countdown integer widths
 
 - Extended the matched countdown recurrence from i64 to i8, i16, and i32;
