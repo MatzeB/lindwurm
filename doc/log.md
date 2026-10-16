@@ -2519,3 +2519,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   raw failures include templates and additional cases still to inspect; this
   count is an investigation baseline, not a full coverage claim. Report:
   /tmp/llparse_llvm_fresh_2000.json. No external checkout was modified.
+## 2026-10-16 — Reusable SSA availability queries and callbr dominance
+
+- Added Module::dominance_info and ControlFlowGraph::dominance_info, returning
+  a module-borrowed DominanceInfo with one dominator tree, instruction positions,
+  and cached invoke edge dominance. value_dominates_use checks a candidate at
+  an existing instruction operand without modifying/filling the slot or checking
+  type compatibility. PHIs use incoming predecessor locations, including their
+  label slots. Foreign/cross-function handles are rejected; non-instruction
+  operand owners return InvalidDominanceUse. Empty functions have no tree.
+- The verifier now shares this analysis with transformations. Unreachable-use
+  and PHI-edge semantics are retained. Invoke normal-edge dominance uses
+  predecessor/tree checks, with duplicate edges, dominated backedges, and dead
+  predecessors handled explicitly, replacing repeated edge-removal searches.
+  Non-final terminators are rejected; ordinary body slots may remain staged.
+- Fixed a Rust gap: callbr results use ordinary instruction/block dominance and
+  are available on indirect edges, rather than sharing invoke's normal-edge-only
+  rule. Confirmed local Dominators.cpp's value/use implementation and positive
+  GVNHoist/hoist-call.ll test. The local LangRef prose still says fallthrough-only;
+  this change follows implementation and executable test expectations instead.
+  No LLVM binary was run, and the original checkouts remain unchanged.
+- Six tests plus a fixture cover callbr indirect/default/parallel edges and edge
+  splitting; bypass paths that remain invalid; candidate queries on individual
+  PHI edges and unfilled slots; self uses, scopes, and owner errors; and invoke
+  dominated backedges/unreachable predecessors. An independent edge-removal
+  reachability definition matches cached invoke availability on all eight block
+  probe locations in each of 64 generated CFGs, including unreachable definitions.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  The fresh LLVM sample improves 1970/2000 to 1971/2000, fixing hoist-call.ll;
+  the previous sample remains 1477/1500, with no newly failing files in either.
+  The fixed input and new fixture both match Python canonical roundtrips.
+  Reports: /tmp/llparse_llvm_dominance_queries_2000.json,
+  /tmp/llparse_llvm_dominance_queries_1500.json,
+  /tmp/llparse_dominance_queries_python.log. Other raw failures, including the
+  separately identified landingpad filter restriction, remain to be addressed.

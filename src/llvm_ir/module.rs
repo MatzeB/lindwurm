@@ -4,6 +4,7 @@ mod cfg_edits;
 mod cfg_queries;
 mod comdats;
 mod construction;
+mod dominance_queries;
 mod operand_views;
 mod rewrites;
 mod signature_attributes;
@@ -18,6 +19,7 @@ use super::{
 };
 use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;
+pub use dominance_queries::DominanceInfo;
 use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
@@ -2173,6 +2175,7 @@ pub enum IrError {
     InvalidPredicate,
     InvalidPhi,
     NonDominatingUse,
+    InvalidDominanceUse,
     InvalidGep,
     InvalidAggregateIndex,
     InvalidShuffleMask,
@@ -5650,84 +5653,16 @@ impl Module {
     }
 
     fn verify_dominance(&self, cfg: &ControlFlowGraph<'_>) -> Result<(), IrError> {
-        let function = cfg.function();
-        let Some(tree) = cfg.dominator_tree() else {
-            return Ok(());
-        };
-        let mut bypass_reachability: HashMap<InstructionId, HashSet<BlockId>> = HashMap::new();
-        for &block_id in self.function(function)?.blocks() {
-            let block = self.block(block_id)?;
-            let positions: HashMap<_, _> = block
-                .instructions()
-                .iter()
-                .enumerate()
-                .map(|(position, &id)| (id, position))
-                .collect();
-            for (use_position, &user_id) in block.instructions().iter().enumerate() {
-                let user = self.instruction(user_id)?;
-                for (index, &slot) in user.operands().iter().enumerate() {
-                    if user.opcode == Opcode::Phi && index % 2 == 1 {
+        let dominance = cfg.dominance_info()?;
+        for &block in cfg.blocks() {
+            for &user in self.block(block)?.instructions() {
+                let instruction = self.instruction(user)?;
+                for (index, &slot) in instruction.operands().iter().enumerate() {
+                    if instruction.opcode == Opcode::Phi && index % 2 == 1 {
                         continue;
                     }
                     let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
-                    let ValueKind::Instruction(producer_id) = self.value(value)?.kind else {
-                        continue;
-                    };
-                    let producer_block = self.instruction(producer_id)?.parent;
-                    let use_block = if user.opcode == Opcode::Phi {
-                        let incoming = self
-                            .operand(user.operands()[index + 1])?
-                            .value
-                            .ok_or(IrError::BrokenLink)?;
-                        let ValueKind::Block(predecessor) = self.value(incoming)?.kind else {
-                            return Err(IrError::InvalidPhi);
-                        };
-                        predecessor
-                    } else {
-                        block_id
-                    };
-                    // LLVM treats every definition as dominating an unreachable
-                    // use, including self/forward uses. For PHIs, reachability
-                    // belongs to the incoming predecessor, not the PHI's block.
-                    if !tree.is_reachable(use_block) {
-                        continue;
-                    }
-                    if !tree.is_reachable(producer_block) {
-                        return Err(IrError::NonDominatingUse);
-                    }
-                    if matches!(
-                        self.instruction(producer_id)?.opcode,
-                        Opcode::Invoke | Opcode::CallBr
-                    ) {
-                        let normal = *cfg
-                            .successors(producer_block)?
-                            .first()
-                            .ok_or(IrError::InvalidCall)?;
-                        if user.opcode == Opcode::Phi && use_block == producer_block {
-                            if block_id != normal {
-                                return Err(IrError::NonDominatingUse);
-                            }
-                        } else {
-                            if let std::collections::hash_map::Entry::Vacant(entry) =
-                                bypass_reachability.entry(producer_id)
-                            {
-                                entry.insert(cfg.reachable_without_edge(producer_block, 0)?);
-                            }
-                            if bypass_reachability[&producer_id].contains(&use_block) {
-                                return Err(IrError::NonDominatingUse);
-                            }
-                        }
-                        continue;
-                    }
-                    if producer_block == use_block {
-                        if user.opcode != Opcode::Phi
-                            && positions
-                                .get(&producer_id)
-                                .is_none_or(|&position| position >= use_position)
-                        {
-                            return Err(IrError::NonDominatingUse);
-                        }
-                    } else if !tree.dominates(producer_block, use_block) {
+                    if !dominance.value_dominates_use(value, slot)? {
                         return Err(IrError::NonDominatingUse);
                     }
                 }

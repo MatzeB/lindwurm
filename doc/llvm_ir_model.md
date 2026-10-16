@@ -103,6 +103,26 @@ predecessors by scanning the entire function separately for every block.
 The first block may not have predecessors, including edges from unreachable
 blocks; the check follows function order/identity rather than debug names.
 
+`Module::dominance_info(function)` and `ControlFlowGraph::dominance_info()`
+build a reusable, immutable `DominanceInfo` view with a borrowed module, one
+dominator tree, instruction positions, and cached invoke normal-edge dominance.
+`value_dominates_use(candidate, slot)` checks candidate availability without
+changing the slot or requiring it to be filled. Type compatibility remains a
+separate operand-assignment check. PHIs use their incoming predecessor; label
+slots denote the same incoming-edge location. Non-instruction operand owners
+return `InvalidDominanceUse`; foreign/cross-function handles are rejected.
+
+Unreachable uses permit self/forward references; unreachable definitions cannot
+feed reachable uses. `invoke` results exist only along their normal edge;
+`callbr` results are available along all outgoing edges and use ordinary
+instruction dominance, following LLVM's implementation and tests. Invoke edge
+dominance uses predecessor/tree checks, including parallel edges and dominated
+backedges, rather than repeating graph reachability searches. Terminators must
+be in final positions, but ordinary body slots may remain staged. The verifier
+uses the same value-availability queries as transformations. The underlying
+tree is available through `DominanceInfo::dominator_tree()`; empty functions
+have no tree. Module borrowing prevents edits while an analysis view is live.
+
 ### Named operand roles
 
 Common instruction views expose roles without repeating operand offsets:
@@ -684,7 +704,8 @@ bad sizes. Changing the module data layout remains a staged operation; semantic
 verification rechecks atomic pointer widths against the new layout.
 Call terminator destinations, funclet parents, handler blocks, and unwind
 destinations are operand links. Verification checks normal-edge availability
-for invoke/callbr results and funclet parent tags and nesting. The default
+for invoke results, ordinary dominance for callbr results, and funclet parent
+tags and nesting. The default
 parser and printer verify semantics; explicit unverified entry points support
 inspection of linked intermediate modules that fail the semantic verifier.
 Blocks expose an ordered item sequence for instructions and distinct debug

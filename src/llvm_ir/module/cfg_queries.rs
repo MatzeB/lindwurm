@@ -9,7 +9,7 @@ use std::fmt;
 /// The borrow prevents mutation while the view is in use. Terminator targets
 /// must be linked; other instructions and inputs may still be under construction.
 pub struct ControlFlowGraph<'a> {
-    module: &'a Module,
+    pub(super) module: &'a Module,
     function: FunctionId,
     blocks: &'a [BlockId],
     successors: HashMap<BlockId, Vec<BlockId>>,
