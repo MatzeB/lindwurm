@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Value graph insertion and CFG edges
+
+- Added insertion before an instruction, so passes can add values before a
+  terminator without changing existing instruction or value handles.
+- Added successor and predecessor queries from linked branch operands.
+  Verification now checks that phis appear first in a block and that their
+  incoming blocks match predecessor edges, including duplicate edges.
+- Added mutation and invalid-phi tests. Full Rust tests, formatting, and
+  Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Structured comparison and selection instructions
 
 - Added typed `icmp` predicates plus graph forms for `icmp`, `select`,

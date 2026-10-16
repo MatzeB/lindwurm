@@ -137,6 +137,72 @@ fn compare_select_freeze_and_unreachable_are_structured() {
 }
 
 #[test]
+fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
+    let source = include_str!("fixtures/value_graph_loop.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let [entry, loop_block, exit] = function.blocks() else {
+        panic!("expected three blocks")
+    };
+    let (entry, loop_block, exit) = (*entry, *loop_block, *exit);
+    assert_eq!(module.successors(entry).unwrap(), vec![loop_block]);
+    assert_eq!(
+        module.successors(loop_block).unwrap(),
+        vec![loop_block, exit]
+    );
+    assert_eq!(
+        module.predecessors(loop_block).unwrap(),
+        vec![entry, loop_block]
+    );
+    let seed = module
+        .function(module.block(entry).unwrap().parent)
+        .unwrap()
+        .arguments()[0];
+    let ret = module.block(exit).unwrap().instructions()[0];
+    let added = module
+        .insert_instruction_before(
+            ret,
+            Opcode::Add,
+            Some((Type::Integer(64), Some("extra".into()))),
+            2,
+        )
+        .unwrap();
+    let slots = module.instruction(added).unwrap().operands().to_vec();
+    module.set_operand(slots[0], seed).unwrap();
+    module.set_operand(slots[1], seed).unwrap();
+    let result = module.instruction(added).unwrap().result.unwrap();
+    let ret_slot = module.instruction(ret).unwrap().operands()[0];
+    module.set_operand(ret_slot, result).unwrap();
+    assert_eq!(module.block(exit).unwrap().instructions(), &[added, ret]);
+    assert_eq!(module.verify(), Ok(()));
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("  %extra = add i64 %seed, %seed\n  ret i64 %extra"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+}
+
+#[test]
+fn phi_incomings_must_match_predecessor_edges() {
+    let source = include_str!("fixtures/value_graph_loop.ll");
+    let changed = source.replace("[ %seed, %entry ]", "[ %seed, %loop ]");
+    assert!(llvm_parse::parse_value_module(&changed).is_err());
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let [entry, _, exit] = function.blocks() else {
+        panic!("expected three blocks")
+    };
+    let (entry, exit) = (*entry, *exit);
+    let branch = module.block(entry).unwrap().instructions()[0];
+    let target = module.instruction(branch).unwrap().operands()[0];
+    module
+        .set_operand(target, module.block(exit).unwrap().value)
+        .unwrap();
+    assert_eq!(module.verify(), Err(GraphError::InvalidPhi));
+}
+
+#[test]
 fn values_track_each_operand_use_and_replacement() {
     let mut module = ValueModule::new();
     let function = module.add_function("f");

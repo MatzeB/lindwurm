@@ -290,6 +290,7 @@ pub enum GraphError {
     InvalidFlags,
     InvalidOperandCount,
     InvalidPredicate,
+    InvalidPhi,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -504,6 +505,38 @@ impl ValueModule {
         operand_count: usize,
     ) -> Result<InstructionId, GraphError> {
         self.block(block)?;
+        let position = self.block(block)?.instructions.len();
+        self.insert_instruction_at(block, position, opcode, result, operand_count)
+    }
+
+    /// Insert immediately before an existing instruction, including a block
+    /// terminator. The new result and operand handles stay stable as other
+    /// instructions are inserted or erased.
+    pub fn insert_instruction_before(
+        &mut self,
+        anchor: InstructionId,
+        opcode: Opcode,
+        result: Option<(Type, Option<String>)>,
+        operand_count: usize,
+    ) -> Result<InstructionId, GraphError> {
+        let block = self.instruction(anchor)?.parent;
+        let position = self
+            .block(block)?
+            .instructions
+            .iter()
+            .position(|&id| id == anchor)
+            .ok_or(GraphError::BrokenLink)?;
+        self.insert_instruction_at(block, position, opcode, result, operand_count)
+    }
+
+    fn insert_instruction_at(
+        &mut self,
+        block: BlockId,
+        position: usize,
+        opcode: Opcode,
+        result: Option<(Type, Option<String>)>,
+        operand_count: usize,
+    ) -> Result<InstructionId, GraphError> {
         InstructionForm::for_signature(&opcode, result.as_ref().map(|(ty, _)| ty), operand_count)?;
         let id = InstructionId {
             module: self.id,
@@ -532,8 +565,51 @@ impl ValueModule {
             integer_flags: IntegerFlags::default(),
             icmp_predicate: None,
         }));
-        self.blocks[block.slot].instructions.push(id);
+        self.blocks[block.slot].instructions.insert(position, id);
         Ok(id)
+    }
+
+    /// Successor edges in terminator operand order. Duplicate targets remain
+    /// duplicate edges, which matters for phi incoming multiplicity.
+    pub fn successors(&self, block: BlockId) -> Result<Vec<BlockId>, GraphError> {
+        let block = self.block(block)?;
+        let terminator = *block.instructions.last().ok_or(GraphError::BrokenLink)?;
+        let instruction = self.instruction(terminator)?;
+        let indices: &[usize] = match self.instruction_form(terminator)? {
+            InstructionForm::Branch => &[0],
+            InstructionForm::ConditionalBranch => &[1, 2],
+            InstructionForm::ReturnVoid
+            | InstructionForm::ReturnValue
+            | InstructionForm::Unreachable => &[],
+            _ => return Err(GraphError::BrokenLink),
+        };
+        let mut targets = Vec::with_capacity(indices.len());
+        for &index in indices {
+            let operand = self.operand(instruction.operands[index])?;
+            let value = self.value(operand.value.ok_or(GraphError::BrokenLink)?)?;
+            let ValueKind::Block(target) = value.kind else {
+                return Err(GraphError::TypeMismatch);
+            };
+            if self.block(target)?.parent != block.parent {
+                return Err(GraphError::CrossFunction);
+            }
+            targets.push(target);
+        }
+        Ok(targets)
+    }
+
+    /// Predecessor edges in function block order, preserving repeated edges.
+    pub fn predecessors(&self, block: BlockId) -> Result<Vec<BlockId>, GraphError> {
+        let function = self.block(block)?.parent;
+        let mut predecessors = Vec::new();
+        for &candidate in self.function(function)?.blocks() {
+            for target in self.successors(candidate)? {
+                if target == block {
+                    predecessors.push(candidate);
+                }
+            }
+        }
+        Ok(predecessors)
     }
 
     pub fn set_integer_flags(
@@ -834,6 +910,35 @@ impl ValueModule {
                             operand,
                             self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
                         )?;
+                    }
+                }
+            }
+            for &block_id in function.blocks() {
+                let block = self.block(block_id)?;
+                let mut incoming_edges = HashMap::<BlockId, usize>::new();
+                for predecessor in self.predecessors(block_id)? {
+                    *incoming_edges.entry(predecessor).or_default() += 1;
+                }
+                let mut past_phis = false;
+                for &id in block.instructions() {
+                    let instruction = self.instruction(id)?;
+                    if instruction.opcode != Opcode::Phi {
+                        past_phis = true;
+                        continue;
+                    }
+                    if past_phis {
+                        return Err(GraphError::InvalidPhi);
+                    }
+                    let mut incoming = HashMap::<BlockId, usize>::new();
+                    for pair in instruction.operands().chunks_exact(2) {
+                        let value = self.operand(pair[1])?.value.ok_or(GraphError::BrokenLink)?;
+                        let ValueKind::Block(predecessor) = self.value(value)?.kind else {
+                            return Err(GraphError::InvalidPhi);
+                        };
+                        *incoming.entry(predecessor).or_default() += 1;
+                    }
+                    if incoming != incoming_edges {
+                        return Err(GraphError::InvalidPhi);
                     }
                 }
             }
