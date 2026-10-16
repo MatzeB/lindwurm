@@ -6,9 +6,9 @@ use crate::llvm_ir::{
     FcmpProperties, FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties,
     GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
     IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue,
-    Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId,
-    SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule,
-    Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
+    Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandBundle,
+    OperandId, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId,
+    ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
     parse_type_with_address_spaces, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
@@ -186,6 +186,7 @@ struct ParsedInstruction {
     memory_properties: Option<MemoryProperties>,
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
+    call_attribute_groups: Vec<u64>,
     metadata: Vec<(String, String)>,
 }
 
@@ -2106,6 +2107,7 @@ fn parse_instruction(
     let mut memory_properties = None;
     let mut alloca_properties = None;
     let mut call_properties = None;
+    let mut call_attribute_groups = Vec::new();
     let (result_type, operands) = match opcode {
         Opcode::Unreachable if rest.is_empty() => (None, Vec::new()),
         Opcode::Ret if rest == "void" => (None, Vec::new()),
@@ -2663,9 +2665,22 @@ fn parse_instruction(
             }
             let close = closing_delimiter(tail, open, b'(', b')')
                 .ok_or_else(|| error(line, "unclosed call argument list"))?;
-            if !tail[close + 1..].trim().is_empty() {
-                return Err(error(line, "unsupported call suffix"));
+            let suffix = attribute_tokens(tail[close + 1..].trim(), line)?;
+            let bundle_start = suffix
+                .iter()
+                .position(|token| token.starts_with('['))
+                .unwrap_or(suffix.len());
+            if bundle_start < suffix.len() && bundle_start + 1 != suffix.len() {
+                return Err(error(line, "unexpected text after operand bundles"));
             }
+            let mut attributes = Vec::new();
+            parse_attribute_suffix(
+                &suffix[..bundle_start].join(" "),
+                line,
+                &mut call_attribute_groups,
+                &mut attributes,
+                spaces,
+            )?;
             let mut operands = vec![(Type::Pointer { address_space }, callee.to_string())];
             let contents = tail[open + 1..close].trim();
             let mut forward_varargs = false;
@@ -2682,15 +2697,51 @@ fn parse_instruction(
                     operands.push(typed_value(field.trim(), line)?);
                 }
             }
+            let argument_types = operands.iter().skip(1).map(|(ty, _)| ty.clone()).collect();
+            let mut operand_bundles = Vec::new();
+            if let Some(bundle_list) = suffix.get(bundle_start) {
+                let contents = bundle_list
+                    .strip_prefix('[')
+                    .and_then(|text| text.strip_suffix(']'))
+                    .ok_or_else(|| error(line, "invalid operand bundle list"))?
+                    .trim();
+                if !contents.is_empty() {
+                    for bundle in split_top_level(contents, ',') {
+                        let bundle = bundle.trim();
+                        let end = quoted_name_end(bundle)
+                            .ok_or_else(|| error(line, "expected operand bundle tag"))?;
+                        let tag = decode_llvm_bytes(&bundle[..end])
+                            .ok_or_else(|| error(line, "invalid operand bundle tag"))?;
+                        let inputs = bundle[end..]
+                            .trim()
+                            .strip_prefix('(')
+                            .and_then(|text| text.strip_suffix(')'))
+                            .ok_or_else(|| error(line, "expected operand bundle inputs"))?
+                            .trim();
+                        let mut input_types = Vec::new();
+                        if !inputs.is_empty() {
+                            for input in split_top_level(inputs, ',') {
+                                let operand = typed_value(input.trim(), line)?;
+                                input_types.push(operand.0.clone());
+                                operands.push(operand);
+                            }
+                        }
+                        operand_bundles.push(OperandBundle { tag, input_types });
+                    }
+                }
+            }
             call_properties = Some(CallProperties {
                 return_type: return_type.clone(),
-                argument_types: operands.iter().skip(1).map(|(ty, _)| ty.clone()).collect(),
+                argument_types,
                 fast_math: parsed_fast,
                 tail_kind,
                 calling_convention,
                 address_space,
                 function_type,
                 forward_varargs,
+                operand_bundles,
+                attributes,
+                attribute_groups: Vec::new(),
             });
             (
                 if return_type == Type::Void {
@@ -2757,6 +2808,7 @@ fn parse_instruction(
         memory_properties,
         alloca_properties,
         call_properties,
+        call_attribute_groups,
         metadata,
     })
 }
@@ -3218,7 +3270,12 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .set_alloca_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
-            if let Some(properties) = parsed.call_properties {
+            if let Some(mut properties) = parsed.call_properties {
+                for number in parsed.call_attribute_groups {
+                    properties
+                        .attribute_groups
+                        .push(graph.attribute_group_reference(number));
+                }
                 graph
                     .set_call_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;

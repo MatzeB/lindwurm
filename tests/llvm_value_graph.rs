@@ -6,6 +6,40 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn operand_bundles_share_instruction_use_and_mutation_rules() {
+    let source = "declare void @plain()\ndefine void @f(i32 %x, ptr %p) {\nentry:\n  call void @plain() nounwind #0 [ \"deopt\"(i32 %x, ptr %p), \"empty\"() ]\n  ret void\n}\nattributes #0 = { nounwind }\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().nth(1).unwrap();
+    let x = function.arguments()[0];
+    let p = function.arguments()[1];
+    let call = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let inputs = module
+        .instruction(call)
+        .unwrap()
+        .bundle_inputs(0)
+        .unwrap()
+        .to_vec();
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(module.value(x).unwrap().uses(), &[inputs[0]]);
+    assert_eq!(
+        module.set_operand(inputs[0], p),
+        Err(GraphError::TypeMismatch)
+    );
+    module.erase_instruction(call).unwrap();
+    assert!(module.value(x).unwrap().uses().is_empty());
+    assert!(module.value(p).unwrap().uses().is_empty());
+    assert_eq!(module.verify(), Ok(()));
+    let invalid = "declare void @plain()\ndefine void @f(i32 %x) {\nentry:\n  call void @plain() [ \"deopt\"(i32 %later) ]\n  %later = add i32 %x, 1\n  ret void\n}\n";
+    assert!(
+        llvm_parse::parse_value_module(invalid)
+            .unwrap_err()
+            .message
+            .contains("NonDominatingUse")
+    );
+}
+
+#[test]
 fn calling_conventions_are_shared_numeric_properties() {
     let source = "declare fastcc i32 @target(i32)\ndeclare riscv_vls_cc(256) void @vector()\ndefine fastcc i32 @caller(i32 %x, ptr %fp) {\nentry:\n  %result = call fastcc i32 @target(i32 %x)\n  call cc 1023 void %fp()\n  ret i32 %result\n}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

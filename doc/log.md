@@ -771,3 +771,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Call parsing finds the argument list outside quoted names and assembly
   strings. Replacing an assembly target checks the call signature.
 - The original calls fixture now reaches operand bundles at line 37.
+
+## 2026-10-15 — Linked operand bundles
+
+- Call properties describe byte-valued bundle tags and typed inputs; bundle
+  inputs occupy ordinary instruction operand slots. Bundle values therefore
+  participate in use lists, replacement, erasure, scope, and dominance checks.
+- Calls also carry editable attributes and shared attribute group links.
+  The original call fixture now reaches metadata bundle inputs at line 40.

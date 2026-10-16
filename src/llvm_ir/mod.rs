@@ -29,8 +29,8 @@ pub use value_graph::{
     InlineAsmProperties, InstructionData, InstructionForm, InstructionId, IntegerFlags,
     IntegerValue, Linkage, MemoryProperties, MetadataAttachment, MetadataId, MetadataNode,
     MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand,
-    OperandId, OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode, UnnamedAddr, Value,
-    ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
+    OperandBundle, OperandId, OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode,
+    UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

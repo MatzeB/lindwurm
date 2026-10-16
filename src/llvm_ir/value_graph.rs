@@ -477,6 +477,11 @@ impl GraphInstruction {
     pub fn metadata(&self) -> &[MetadataAttachment] {
         &self.metadata
     }
+
+    pub fn bundle_inputs(&self, index: usize) -> Option<&[OperandId]> {
+        self.operands
+            .get(self.call_properties()?.bundle_operand_range(index)?)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -506,6 +511,36 @@ pub struct CallProperties {
     pub address_space: u32,
     pub function_type: Option<Type>,
     pub forward_varargs: bool,
+    pub operand_bundles: Vec<OperandBundle>,
+    pub attributes: Vec<Attribute>,
+    pub attribute_groups: Vec<AttributeGroupId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OperandBundle {
+    pub tag: Vec<u8>,
+    pub input_types: Vec<Type>,
+}
+
+impl CallProperties {
+    pub fn input_types(&self) -> impl Iterator<Item = &Type> {
+        self.argument_types.iter().chain(
+            self.operand_bundles
+                .iter()
+                .flat_map(|bundle| bundle.input_types.iter()),
+        )
+    }
+
+    pub fn bundle_operand_range(&self, index: usize) -> Option<std::ops::Range<usize>> {
+        let bundle = self.operand_bundles.get(index)?;
+        let start = 1
+            + self.argument_types.len()
+            + self.operand_bundles[..index]
+                .iter()
+                .map(|bundle| bundle.input_types.len())
+                .sum::<usize>();
+        Some(start..start + bundle.input_types.len())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3655,7 +3690,7 @@ impl ValueModule {
         let instruction = self.instruction(id)?;
         self.check_call_properties(instruction, &properties)?;
         if instruction.opcode != Opcode::Call
-            || instruction.operands.len() != properties.argument_types.len() + 1
+            || instruction.operands.len() != properties.input_types().count() + 1
         {
             return Err(GraphError::InvalidCall);
         }
@@ -3677,9 +3712,14 @@ impl ValueModule {
         if let Some(callee) = self.operand(instruction.operands[0])?.value {
             self.check_call_target(callee, &properties)?;
         }
-        for (index, &slot) in instruction.operands.iter().skip(1).enumerate() {
+        for (&slot, expected) in instruction
+            .operands
+            .iter()
+            .skip(1)
+            .zip(properties.input_types())
+        {
             if let Some(value) = self.operand(slot)?.value
-                && self.value(value)?.ty != properties.argument_types[index]
+                && &self.value(value)?.ty != expected
             {
                 return Err(GraphError::TypeMismatch);
             }
@@ -3713,6 +3753,12 @@ impl ValueModule {
         instruction: &GraphInstruction,
         properties: &CallProperties,
     ) -> Result<(), GraphError> {
+        if instruction.operands.len() != properties.input_types().count() + 1 {
+            return Err(GraphError::InvalidCall);
+        }
+        for &group in &properties.attribute_groups {
+            self.attribute_group(group)?;
+        }
         if let Some(function_type) = &properties.function_type {
             let Type::Function {
                 result,
@@ -4186,8 +4232,8 @@ impl ValueModule {
                         .call_properties()
                         .ok_or(GraphError::InvalidCall)?;
                     properties
-                        .argument_types
-                        .get(operand.index - 1)
+                        .input_types()
+                        .nth(operand.index - 1)
                         .ok_or(GraphError::InvalidCall)?
                 }
             }

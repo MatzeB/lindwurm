@@ -1133,6 +1133,9 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         let properties = instruction
                             .call_properties()
                             .ok_or(GraphError::InvalidCall)?;
+                        let arguments = arguments
+                            .get(..properties.argument_types.len())
+                            .ok_or(GraphError::InvalidCall)?;
                         if properties.tail_kind != crate::llvm_ir::TailCallKind::None {
                             out.push_str(properties.tail_kind.as_str());
                             out.push(' ');
@@ -1174,6 +1177,44 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             out.push_str("...");
                         }
                         out.push(')');
+                        for attribute in &properties.attributes {
+                            write!(out, " {}", print_attribute(attribute, false)).unwrap();
+                        }
+                        for &group in &properties.attribute_groups {
+                            write!(out, " #{}", module.attribute_group(group)?.number).unwrap();
+                        }
+                        if !properties.operand_bundles.is_empty() {
+                            out.push_str(" [ ");
+                            for (index, bundle) in properties.operand_bundles.iter().enumerate() {
+                                if index != 0 {
+                                    out.push_str(", ");
+                                }
+                                write!(out, "{}(", format_llvm_bytes(&bundle.tag)).unwrap();
+                                for (index, &slot) in instruction
+                                    .bundle_inputs(index)
+                                    .ok_or(GraphError::InvalidCall)?
+                                    .iter()
+                                    .enumerate()
+                                {
+                                    if index != 0 {
+                                        out.push_str(", ");
+                                    }
+                                    let value = module
+                                        .operand(slot)?
+                                        .value
+                                        .ok_or(GraphError::BrokenLink)?;
+                                    write!(
+                                        out,
+                                        "{} {}",
+                                        module.value(value)?.ty,
+                                        spelling(module, value)?
+                                    )
+                                    .unwrap();
+                                }
+                                out.push(')');
+                            }
+                            out.push_str(" ]");
+                        }
                     }
                     (
                         opcode @ (Opcode::Add
