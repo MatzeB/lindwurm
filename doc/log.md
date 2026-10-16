@@ -1169,3 +1169,18 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   escape into reachable code.
 - Both original LLVM unreachable-use fixtures pass verified stable roundtrips
   and match Python. Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Shared block addresses and program address spaces
+
+- Repeated blockaddress construction now reuses an existing value by following
+  the block's reverse uses. This keeps use counts accurate without a cache that
+  could become stale after operand replacement. Shared constants have shared
+  operand edits; stable handles are preserved if edits converge two constants.
+- Block addresses derive their pointer address space from the function, with
+  matching checks in parsing, verification, and operand replacement. The parser
+  also accepts whitespace before their argument list.
+- Tests cover shared global initializers, nonzero program address spaces,
+  replacement, reuse after edits, and rejection of address-space mismatches.
+  LLVM's uselistorder_bb fixture passes and matches Python. The positive audit
+  now passes 210/216; report: /tmp/llparse_assembler_blockaddresses.json.
+- Full Rust tests, formatting, and Clippy pass.

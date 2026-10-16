@@ -1984,13 +1984,11 @@ fn resolve_constant(
         }
         return Ok(value);
     }
-    if let Some(contents) = spelling
-        .strip_prefix("blockaddress(")
-        .and_then(|text| text.strip_suffix(')'))
-    {
-        if ty != (Type::Pointer { address_space: 0 }) {
-            return Err(error(line, "blockaddress requires ptr type"));
-        }
+    if keyword == "blockaddress" {
+        let contents = arguments
+            .strip_prefix('(')
+            .and_then(|text| text.strip_suffix(')'))
+            .ok_or_else(|| error(line, "expected blockaddress argument list"))?;
         let fields = split_top_level(contents, ',');
         let [function_name, block_name] = fields.as_slice() else {
             return Err(error(line, "expected function and block in blockaddress"));
@@ -2013,6 +2011,9 @@ fn resolve_constant(
         else {
             return Err(error(line, "blockaddress target is not a function"));
         };
+        if graph.value(function_value).unwrap().ty != ty {
+            return Err(error(line, "blockaddress address space mismatch"));
+        }
         let block = graph
             .function(function)
             .unwrap()

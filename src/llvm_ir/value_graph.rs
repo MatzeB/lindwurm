@@ -532,7 +532,7 @@ impl GraphConstant {
                 matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. })
             }
             Self::PtrAuth(_) => *ty == Type::Pointer { address_space: 0 },
-            Self::BlockAddress(_) => *ty == Type::Pointer { address_space: 0 },
+            Self::BlockAddress(_) => matches!(ty, Type::Pointer { .. }),
         }
     }
 
@@ -4072,11 +4072,22 @@ impl ValueModule {
             return Err(GraphError::InvalidBlockAddress);
         }
         let block_value = target.value;
-        let id = self.add_value(
-            Type::Pointer { address_space: 0 },
-            None,
-            ValueKind::Constant,
-        );
+        // Search the block's reverse uses so repeated block addresses share
+        // identity without a cache that could become stale after operand edits.
+        for &slot in self.value(block_value)?.uses() {
+            let OperandOwner::Constant(owner) = self.operand(slot)?.owner else {
+                continue;
+            };
+            if let Some(GraphConstant::BlockAddress([function_slot, block_slot])) =
+                &self.value(owner)?.constant
+                && *block_slot == slot
+                && self.operand(*function_slot)?.value == Some(function_value)
+            {
+                return Ok(owner);
+            }
+        }
+        let ty = self.value(function_value)?.ty.clone();
+        let id = self.add_value(ty, None, ValueKind::Constant);
         let operands = [0, 1].map(|index| {
             let slot = OperandId {
                 module: self.id,
@@ -6649,6 +6660,9 @@ impl ValueModule {
                             _ => return Err(GraphError::InvalidBlockAddress),
                         }
                     };
+                    if self.value(self.function(function)?.value)?.ty != constant.ty {
+                        return Err(GraphError::TypeMismatch);
+                    }
                     if operand.index == 0 {
                         if let Some(block_value) = self.operand(operands[1])?.value {
                             let ValueKind::Block(block) = self.value(block_value)?.kind else {

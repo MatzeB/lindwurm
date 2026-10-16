@@ -3498,6 +3498,65 @@ fn indirect_branch_destinations_are_linked_cfg_edges() {
 }
 
 #[test]
+fn blockaddresses_share_identity_and_follow_function_address_spaces() {
+    let source = "@a = global ptr addrspace(5) blockaddress (@f, %one)\n@b = global ptr addrspace(5) blockaddress(@f, %one)\ndefine void @f() addrspace(5) {\nentry:\n  br label %one\none:\n  br label %two\ntwo:\n  ret void\n}\ndeclare void @other()\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (function, f) = module.functions().next().unwrap();
+    let one = f.blocks()[1];
+    let two = f.blocks()[2];
+    let constants: Vec<_> = module
+        .globals()
+        .map(|(_, g)| {
+            module
+                .operand(g.initializer.unwrap())
+                .unwrap()
+                .value
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(constants[0], constants[1]);
+    let constant = constants[0];
+    assert_eq!(module.value(constant).unwrap().uses().len(), 2);
+    assert_eq!(
+        module.value(constant).unwrap().ty,
+        Type::Pointer { address_space: 5 }
+    );
+    assert_eq!(
+        module.add_block_address_constant(function, one),
+        Ok(constant)
+    );
+    let GraphConstant::BlockAddress([function_slot, block_slot]) =
+        *module.value(constant).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!()
+    };
+    let other = module.functions().nth(1).unwrap().1.value;
+    assert_eq!(
+        module.set_operand(function_slot, other),
+        Err(GraphError::TypeMismatch)
+    );
+    let two_value = module.block(two).unwrap().value;
+    module.set_operand(block_slot, two_value).unwrap();
+    assert_eq!(
+        module.add_block_address_constant(function, two),
+        Ok(constant)
+    );
+    assert_ne!(
+        module.add_block_address_constant(function, one).unwrap(),
+        constant
+    );
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("@a = global ptr addrspace(5) blockaddress(@f, %two)"));
+    assert!(output.contains("@b = global ptr addrspace(5) blockaddress(@f, %two)"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+    let wrong_space = source.replace("@a = global ptr addrspace(5)", "@a = global ptr");
+    assert!(llvm_parse::parse_value_module(&wrong_space).is_err());
+}
+
+#[test]
 fn blockaddress_constants_link_functions_and_blocks() {
     let source = include_str!("fixtures/value_graph_blockaddress.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();
@@ -3536,7 +3595,7 @@ fn blockaddress_constants_link_functions_and_blocks() {
         module.set_operand(block_slot, foreign_block),
         Err(GraphError::InvalidBlockAddress)
     );
-    assert_eq!(module.value(left_value).unwrap().uses().len(), 3);
+    assert_eq!(module.value(left_value).unwrap().uses().len(), 2);
     module.replace_all_uses(left_value, right_value).unwrap();
     let printed = llvm_print::print_value_module(&module).unwrap();
     assert!(
