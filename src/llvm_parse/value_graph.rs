@@ -261,6 +261,14 @@ fn resolve_constant(
     if let Some((keyword, rest)) = spelling.split_once(' ')
         && matches!(
             Opcode::from(keyword),
+            Opcode::Add | Opcode::Sub | Opcode::Xor
+        )
+    {
+        return resolve_binary_constant(graph, symbols, ty, Opcode::from(keyword), rest, line);
+    }
+    if let Some((keyword, rest)) = spelling.split_once(' ')
+        && matches!(
+            Opcode::from(keyword),
             Opcode::Trunc
                 | Opcode::BitCast
                 | Opcode::AddrSpaceCast
@@ -454,6 +462,65 @@ fn resolve_gep_constant(
             },
             operands,
         )
+        .map_err(|err| error(line, format!("{err:?}")))
+}
+
+fn resolve_binary_constant(
+    graph: &mut ValueModule,
+    symbols: &HashMap<String, ValueId>,
+    ty: Type,
+    opcode: Opcode,
+    mut rest: &str,
+    line: usize,
+) -> Result<ValueId, ParseError> {
+    let mut flags = IntegerFlags::default();
+    loop {
+        if let Some(tail) = rest.strip_prefix("nuw ") {
+            if flags.nuw {
+                return Err(error(line, "duplicate nuw flag"));
+            }
+            flags.nuw = true;
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("nsw ") {
+            if flags.nsw {
+                return Err(error(line, "duplicate nsw flag"));
+            }
+            flags.nsw = true;
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+    let contents = rest
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+        .ok_or_else(|| error(line, "expected parenthesized binary operands"))?;
+    let fields = split_top_level(contents, ',');
+    let [left, right] = fields.as_slice() else {
+        return Err(error(line, "expected two binary operands"));
+    };
+    let mut values = Vec::new();
+    for field in [left, right] {
+        let field = field.trim();
+        let (source_type, consumed) =
+            parse_type(field).map_err(|err| error(line, err.to_string()))?;
+        if source_type != ty {
+            return Err(error(line, "binary operand type mismatch"));
+        }
+        let spelling = field[consumed..].trim();
+        if spelling.is_empty() {
+            return Err(error(line, "missing binary operand"));
+        }
+        values.push(resolve_constant(
+            graph,
+            symbols,
+            source_type,
+            spelling,
+            line,
+        )?);
+    }
+    graph
+        .add_binary_constant(ty, opcode, flags, [values[0], values[1]])
         .map_err(|err| error(line, format!("{err:?}")))
 }
 

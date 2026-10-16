@@ -138,6 +138,11 @@ pub enum GraphConstant {
         opcode: Opcode,
         operand: OperandId,
     },
+    Binary {
+        opcode: Opcode,
+        flags: IntegerFlags,
+        operands: [OperandId; 2],
+    },
 }
 
 impl GraphConstant {
@@ -155,6 +160,7 @@ impl GraphConstant {
                 if *count == bytes.len() as u64 && matches!(**element, Type::Integer(8) | Type::Byte(8))),
             Self::GetElementPtr { .. } => matches!(ty, Type::Pointer { .. }),
             Self::Cast { .. } => true,
+            Self::Binary { .. } => matches!(ty, Type::Integer(_)),
         }
     }
 
@@ -216,6 +222,7 @@ impl GraphConstant {
             }
             Self::GetElementPtr { .. } => None,
             Self::Cast { .. } => None,
+            Self::Binary { .. } => None,
         }
     }
 }
@@ -827,6 +834,7 @@ impl ValueModule {
             GraphConstant::Aggregate(_)
                 | GraphConstant::GetElementPtr { .. }
                 | GraphConstant::Cast { .. }
+                | GraphConstant::Binary { .. }
         ) {
             return Err(GraphError::InvalidConstant);
         }
@@ -960,6 +968,51 @@ impl ValueModule {
         Ok(id)
     }
 
+    pub fn add_binary_constant(
+        &mut self,
+        ty: Type,
+        opcode: Opcode,
+        flags: IntegerFlags,
+        values: [ValueId; 2],
+    ) -> Result<ValueId, GraphError> {
+        if !matches!(ty, Type::Integer(_))
+            || !matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Xor)
+            || (opcode == Opcode::Xor && flags != IntegerFlags::default())
+        {
+            return Err(GraphError::InvalidConstant);
+        }
+        for &value in &values {
+            if self.value(value)?.ty != ty {
+                return Err(GraphError::TypeMismatch);
+            }
+            if self.value_function(value)?.is_some() {
+                return Err(GraphError::CrossFunction);
+            }
+        }
+        let id = self.add_value(ty, None, ValueKind::Constant);
+        let operands = [0, 1].map(|index| {
+            let slot = OperandId {
+                module: self.id,
+                slot: self.operands.len(),
+            };
+            self.operands.push(Some(Operand {
+                owner: OperandOwner::Constant(id),
+                index,
+                value: None,
+            }));
+            slot
+        });
+        self.values[id.slot].constant = Some(GraphConstant::Binary {
+            opcode,
+            flags,
+            operands,
+        });
+        for (slot, value) in operands.into_iter().zip(values) {
+            self.set_operand(slot, value)?;
+        }
+        Ok(id)
+    }
+
     fn valid_constant_cast(opcode: &Opcode, source: &Type, dest: &Type) -> bool {
         let pointer = |ty: &Type| matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. });
         match opcode {
@@ -993,6 +1046,7 @@ impl ValueModule {
                 Some(GraphConstant::Aggregate(slots)) => slots,
                 Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
                 Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
+                Some(GraphConstant::Binary { operands, .. }) => operands,
                 _ => &[],
             };
             for &slot in slots {
@@ -1720,6 +1774,14 @@ impl ValueModule {
                             return Err(GraphError::InvalidConstant);
                         }
                     }
+                    Some(GraphConstant::Binary { operands, .. }) => {
+                        if operands.get(operand.index) != Some(&id) {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        if candidate.ty != constant.ty {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                    }
                     _ => return Err(GraphError::InvalidConstant),
                 }
                 Ok(())
@@ -1935,6 +1997,7 @@ impl ValueModule {
                         Some(GraphConstant::Aggregate(slots)) => slots,
                         Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
                         Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
+                        Some(GraphConstant::Binary { operands, .. }) => operands,
                         _ => return Err(GraphError::BrokenLink),
                     };
                     if slots.get(operand.index) != Some(&id) {
@@ -2028,6 +2091,31 @@ impl ValueModule {
                         .value
                         .ok_or(GraphError::BrokenLink)?,
                 )?;
+            }
+            if let Some(GraphConstant::Binary {
+                opcode,
+                flags,
+                operands,
+            }) = &value.constant
+            {
+                if !matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Xor)
+                    || (*opcode == Opcode::Xor && *flags != IntegerFlags::default())
+                {
+                    return Err(GraphError::InvalidConstant);
+                }
+                let owner = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                for &operand in operands {
+                    if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                    self.check_operand_assignment(
+                        operand,
+                        self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
+                    )?;
+                }
             }
         }
         for (_, global) in self.globals() {

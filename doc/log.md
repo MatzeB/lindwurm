@@ -455,3 +455,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Nested casts update when a referenced value is replaced.
 - Shared constant operand mutation now rejects cycles. The cast fixture matches
   Python llparse's canonical output; full Rust tests and Clippy pass in Nix.
+
+## 2026-10-15 — Linked scalar binary constant expressions
+
+- Added `add`, `sub`, and `xor` constant expressions with two operand slots and
+  typed `nuw`/`nsw` flags. Construction, replacement, and verification check
+  operand types and reject flags on `xor`.
+- Nested cast and binary expressions in the fixture match Python llparse's
+  canonical output. The full Rust test suite and Clippy pass in Nix.

@@ -4,3 +4,6 @@
 @pointer = global ptr inttoptr (i64 4096 to ptr)
 @small = global i32 trunc (i64 ptrtoint (ptr @number to i64) to i32)
 @space = global ptr addrspacecast (ptr addrspace(1) null to ptr)
+@sum = global i64 add (i64 ptrtoint (ptr @number to i64), i64 8)
+@difference = global i64 sub nuw nsw (i64 ptrtoint (ptr @number to i64), i64 ptrtoint (ptr @other to i64))
+@inverted = global i64 xor (i64 ptrtoint (ptr @number to i64), i64 -1)
