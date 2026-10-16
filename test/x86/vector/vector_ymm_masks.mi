@@ -1,0 +1,388 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+// A <32 x i1> mask cast from a 256-bit vector, read lane by lane by the
+// cttz.elts expansion, in a graph that weighs YMM registers (7zip).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @first_clear {
+  context {
+    source: "declare i64 @first_clear(ptr) \"target-cpu\"=\"haswell\"",
+    policy: {
+      target_cpu: "haswell",
+      tune_cpu: "haswell",
+    },
+    declarations: "declare i64 @llvm.experimental.cttz.elts.i64.v32i1(<32 x i1>, i1)",
+  }
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %llvm.experimental.cttz.elts.i64.v32i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v32i1]
+    %2:llvm<<32 x i1>> = g.constant [constant="<32 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %v:llvm<<32 x i8>>, %3:state = g.load [align=1] %p, %0
+    %m:llvm<<32 x i1>> = g.trunc %v
+    %n:llvm<<32 x i1>> = g.xor %m, %2
+    %r:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (<32 x i1>, i1)">] %llvm.experimental.cttz.elts.i64.v32i1, %n, %1, %3
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// func @first_clear {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %llvm.experimental.cttz.elts.i64.v32i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v32i1]
+//     %1:llvm<i1> = g.constant [constant="i1 true"]
+//     %2:llvm<i1> = g.constant [constant="i1 true"]
+//     %3:llvm<i1> = g.constant [constant="i1 true"]
+//     %4:llvm<i1> = g.constant [constant="i1 true"]
+//     %5:llvm<i1> = g.constant [constant="i1 true"]
+//     %6:llvm<i1> = g.constant [constant="i1 true"]
+//     %7:llvm<i1> = g.constant [constant="i1 true"]
+//     %8:llvm<i1> = g.constant [constant="i1 true"]
+//     %9:llvm<i1> = g.constant [constant="i1 true"]
+//     %10:llvm<i1> = g.constant [constant="i1 true"]
+//     %11:llvm<i1> = g.constant [constant="i1 true"]
+//     %12:llvm<i1> = g.constant [constant="i1 true"]
+//     %13:llvm<i1> = g.constant [constant="i1 true"]
+//     %14:llvm<i1> = g.constant [constant="i1 true"]
+//     %15:llvm<i1> = g.constant [constant="i1 true"]
+//     %16:llvm<i1> = g.constant [constant="i1 true"]
+//     %17:llvm<i1> = g.constant [constant="i1 true"]
+//     %18:llvm<i1> = g.constant [constant="i1 true"]
+//     %19:llvm<i1> = g.constant [constant="i1 true"]
+//     %20:llvm<i1> = g.constant [constant="i1 true"]
+//     %21:llvm<i1> = g.constant [constant="i1 true"]
+//     %22:llvm<i1> = g.constant [constant="i1 true"]
+//     %23:llvm<i1> = g.constant [constant="i1 true"]
+//     %24:llvm<i1> = g.constant [constant="i1 true"]
+//     %25:llvm<i1> = g.constant [constant="i1 true"]
+//     %26:llvm<i1> = g.constant [constant="i1 true"]
+//     %27:llvm<i1> = g.constant [constant="i1 true"]
+//     %28:llvm<i1> = g.constant [constant="i1 true"]
+//     %29:llvm<i1> = g.constant [constant="i1 true"]
+//     %30:llvm<i1> = g.constant [constant="i1 true"]
+//     %31:llvm<i1> = g.constant [constant="i1 true"]
+//     %32:llvm<i1> = g.constant [constant="i1 true"]
+//     %33:llvm<i8>, %34:state = g.load [align=1] %p, %0
+//     %35:llvm<i64> = g.constant [constant="i64 1"]
+//     %36:llvm<ptr> = g.ptr_add %p, %35
+//     %37:llvm<i8>, %38:state = g.load [align=1] %36, %0
+//     %39:llvm<i64> = g.constant [constant="i64 2"]
+//     %40:llvm<ptr> = g.ptr_add %p, %39
+//     %41:llvm<i8>, %42:state = g.load [align=1] %40, %0
+//     %43:llvm<i64> = g.constant [constant="i64 3"]
+//     %44:llvm<ptr> = g.ptr_add %p, %43
+//     %45:llvm<i8>, %46:state = g.load [align=1] %44, %0
+//     %47:llvm<i64> = g.constant [constant="i64 4"]
+//     %48:llvm<ptr> = g.ptr_add %p, %47
+//     %49:llvm<i8>, %50:state = g.load [align=1] %48, %0
+//     %51:llvm<i64> = g.constant [constant="i64 5"]
+//     %52:llvm<ptr> = g.ptr_add %p, %51
+//     %53:llvm<i8>, %54:state = g.load [align=1] %52, %0
+//     %55:llvm<i64> = g.constant [constant="i64 6"]
+//     %56:llvm<ptr> = g.ptr_add %p, %55
+//     %57:llvm<i8>, %58:state = g.load [align=1] %56, %0
+//     %59:llvm<i64> = g.constant [constant="i64 7"]
+//     %60:llvm<ptr> = g.ptr_add %p, %59
+//     %61:llvm<i8>, %62:state = g.load [align=1] %60, %0
+//     %63:llvm<i64> = g.constant [constant="i64 8"]
+//     %64:llvm<ptr> = g.ptr_add %p, %63
+//     %65:llvm<i8>, %66:state = g.load [align=1] %64, %0
+//     %67:llvm<i64> = g.constant [constant="i64 9"]
+//     %68:llvm<ptr> = g.ptr_add %p, %67
+//     %69:llvm<i8>, %70:state = g.load [align=1] %68, %0
+//     %71:llvm<i64> = g.constant [constant="i64 10"]
+//     %72:llvm<ptr> = g.ptr_add %p, %71
+//     %73:llvm<i8>, %74:state = g.load [align=1] %72, %0
+//     %75:llvm<i64> = g.constant [constant="i64 11"]
+//     %76:llvm<ptr> = g.ptr_add %p, %75
+//     %77:llvm<i8>, %78:state = g.load [align=1] %76, %0
+//     %79:llvm<i64> = g.constant [constant="i64 12"]
+//     %80:llvm<ptr> = g.ptr_add %p, %79
+//     %81:llvm<i8>, %82:state = g.load [align=1] %80, %0
+//     %83:llvm<i64> = g.constant [constant="i64 13"]
+//     %84:llvm<ptr> = g.ptr_add %p, %83
+//     %85:llvm<i8>, %86:state = g.load [align=1] %84, %0
+//     %87:llvm<i64> = g.constant [constant="i64 14"]
+//     %88:llvm<ptr> = g.ptr_add %p, %87
+//     %89:llvm<i8>, %90:state = g.load [align=1] %88, %0
+//     %91:llvm<i64> = g.constant [constant="i64 15"]
+//     %92:llvm<ptr> = g.ptr_add %p, %91
+//     %93:llvm<i8>, %94:state = g.load [align=1] %92, %0
+//     %95:llvm<i64> = g.constant [constant="i64 16"]
+//     %96:llvm<ptr> = g.ptr_add %p, %95
+//     %97:llvm<i8>, %98:state = g.load [align=1] %96, %0
+//     %99:llvm<i64> = g.constant [constant="i64 17"]
+//     %100:llvm<ptr> = g.ptr_add %p, %99
+//     %101:llvm<i8>, %102:state = g.load [align=1] %100, %0
+//     %103:llvm<i64> = g.constant [constant="i64 18"]
+//     %104:llvm<ptr> = g.ptr_add %p, %103
+//     %105:llvm<i8>, %106:state = g.load [align=1] %104, %0
+//     %107:llvm<i64> = g.constant [constant="i64 19"]
+//     %108:llvm<ptr> = g.ptr_add %p, %107
+//     %109:llvm<i8>, %110:state = g.load [align=1] %108, %0
+//     %111:llvm<i64> = g.constant [constant="i64 20"]
+//     %112:llvm<ptr> = g.ptr_add %p, %111
+//     %113:llvm<i8>, %114:state = g.load [align=1] %112, %0
+//     %115:llvm<i64> = g.constant [constant="i64 21"]
+//     %116:llvm<ptr> = g.ptr_add %p, %115
+//     %117:llvm<i8>, %118:state = g.load [align=1] %116, %0
+//     %119:llvm<i64> = g.constant [constant="i64 22"]
+//     %120:llvm<ptr> = g.ptr_add %p, %119
+//     %121:llvm<i8>, %122:state = g.load [align=1] %120, %0
+//     %123:llvm<i64> = g.constant [constant="i64 23"]
+//     %124:llvm<ptr> = g.ptr_add %p, %123
+//     %125:llvm<i8>, %126:state = g.load [align=1] %124, %0
+//     %127:llvm<i64> = g.constant [constant="i64 24"]
+//     %128:llvm<ptr> = g.ptr_add %p, %127
+//     %129:llvm<i8>, %130:state = g.load [align=1] %128, %0
+//     %131:llvm<i64> = g.constant [constant="i64 25"]
+//     %132:llvm<ptr> = g.ptr_add %p, %131
+//     %133:llvm<i8>, %134:state = g.load [align=1] %132, %0
+//     %135:llvm<i64> = g.constant [constant="i64 26"]
+//     %136:llvm<ptr> = g.ptr_add %p, %135
+//     %137:llvm<i8>, %138:state = g.load [align=1] %136, %0
+//     %139:llvm<i64> = g.constant [constant="i64 27"]
+//     %140:llvm<ptr> = g.ptr_add %p, %139
+//     %141:llvm<i8>, %142:state = g.load [align=1] %140, %0
+//     %143:llvm<i64> = g.constant [constant="i64 28"]
+//     %144:llvm<ptr> = g.ptr_add %p, %143
+//     %145:llvm<i8>, %146:state = g.load [align=1] %144, %0
+//     %147:llvm<i64> = g.constant [constant="i64 29"]
+//     %148:llvm<ptr> = g.ptr_add %p, %147
+//     %149:llvm<i8>, %150:state = g.load [align=1] %148, %0
+//     %151:llvm<i64> = g.constant [constant="i64 30"]
+//     %152:llvm<ptr> = g.ptr_add %p, %151
+//     %153:llvm<i8>, %154:state = g.load [align=1] %152, %0
+//     %155:llvm<i64> = g.constant [constant="i64 31"]
+//     %156:llvm<ptr> = g.ptr_add %p, %155
+//     %157:llvm<i8>, %158:state = g.load [align=1] %156, %0
+//     %159:llvm<i1> = g.trunc %33
+//     %160:llvm<i1> = g.trunc %37
+//     %161:llvm<i1> = g.trunc %41
+//     %162:llvm<i1> = g.trunc %45
+//     %163:llvm<i1> = g.trunc %49
+//     %164:llvm<i1> = g.trunc %53
+//     %165:llvm<i1> = g.trunc %57
+//     %166:llvm<i1> = g.trunc %61
+//     %167:llvm<i1> = g.trunc %65
+//     %168:llvm<i1> = g.trunc %69
+//     %169:llvm<i1> = g.trunc %73
+//     %170:llvm<i1> = g.trunc %77
+//     %171:llvm<i1> = g.trunc %81
+//     %172:llvm<i1> = g.trunc %85
+//     %173:llvm<i1> = g.trunc %89
+//     %174:llvm<i1> = g.trunc %93
+//     %175:llvm<i1> = g.trunc %97
+//     %176:llvm<i1> = g.trunc %101
+//     %177:llvm<i1> = g.trunc %105
+//     %178:llvm<i1> = g.trunc %109
+//     %179:llvm<i1> = g.trunc %113
+//     %180:llvm<i1> = g.trunc %117
+//     %181:llvm<i1> = g.trunc %121
+//     %182:llvm<i1> = g.trunc %125
+//     %183:llvm<i1> = g.trunc %129
+//     %184:llvm<i1> = g.trunc %133
+//     %185:llvm<i1> = g.trunc %137
+//     %186:llvm<i1> = g.trunc %141
+//     %187:llvm<i1> = g.trunc %145
+//     %188:llvm<i1> = g.trunc %149
+//     %189:llvm<i1> = g.trunc %153
+//     %190:llvm<i1> = g.trunc %157
+//     %191:llvm<i1> = g.xor %159, %1
+//     %192:llvm<i1> = g.xor %160, %2
+//     %193:llvm<i1> = g.xor %161, %3
+//     %194:llvm<i1> = g.xor %162, %4
+//     %195:llvm<i1> = g.xor %163, %5
+//     %196:llvm<i1> = g.xor %164, %6
+//     %197:llvm<i1> = g.xor %165, %7
+//     %198:llvm<i1> = g.xor %166, %8
+//     %199:llvm<i1> = g.xor %167, %9
+//     %200:llvm<i1> = g.xor %168, %10
+//     %201:llvm<i1> = g.xor %169, %11
+//     %202:llvm<i1> = g.xor %170, %12
+//     %203:llvm<i1> = g.xor %171, %13
+//     %204:llvm<i1> = g.xor %172, %14
+//     %205:llvm<i1> = g.xor %173, %15
+//     %206:llvm<i1> = g.xor %174, %16
+//     %207:llvm<i1> = g.xor %175, %17
+//     %208:llvm<i1> = g.xor %176, %18
+//     %209:llvm<i1> = g.xor %177, %19
+//     %210:llvm<i1> = g.xor %178, %20
+//     %211:llvm<i1> = g.xor %179, %21
+//     %212:llvm<i1> = g.xor %180, %22
+//     %213:llvm<i1> = g.xor %181, %23
+//     %214:llvm<i1> = g.xor %182, %24
+//     %215:llvm<i1> = g.xor %183, %25
+//     %216:llvm<i1> = g.xor %184, %26
+//     %217:llvm<i1> = g.xor %185, %27
+//     %218:llvm<i1> = g.xor %186, %28
+//     %219:llvm<i1> = g.xor %187, %29
+//     %220:llvm<i1> = g.xor %188, %30
+//     %221:llvm<i1> = g.xor %189, %31
+//     %222:llvm<i1> = g.xor %190, %32
+//     %223:llvm<i64> = g.select %191, %318, %350
+//     %224:llvm<i64> = g.select %192, %319, %351
+//     %225:llvm<i64> = g.select %193, %320, %352
+//     %226:llvm<i64> = g.select %194, %321, %353
+//     %227:llvm<i64> = g.select %195, %322, %354
+//     %228:llvm<i64> = g.select %196, %323, %355
+//     %229:llvm<i64> = g.select %197, %324, %356
+//     %230:llvm<i64> = g.select %198, %325, %357
+//     %231:llvm<i64> = g.select %199, %326, %358
+//     %232:llvm<i64> = g.select %200, %327, %359
+//     %233:llvm<i64> = g.select %201, %328, %360
+//     %234:llvm<i64> = g.select %202, %329, %361
+//     %235:llvm<i64> = g.select %203, %330, %362
+//     %236:llvm<i64> = g.select %204, %331, %363
+//     %237:llvm<i64> = g.select %205, %332, %364
+//     %238:llvm<i64> = g.select %206, %333, %365
+//     %239:llvm<i64> = g.select %207, %334, %366
+//     %240:llvm<i64> = g.select %208, %335, %367
+//     %241:llvm<i64> = g.select %209, %336, %368
+//     %242:llvm<i64> = g.select %210, %337, %369
+//     %243:llvm<i64> = g.select %211, %338, %370
+//     %244:llvm<i64> = g.select %212, %339, %371
+//     %245:llvm<i64> = g.select %213, %340, %372
+//     %246:llvm<i64> = g.select %214, %341, %373
+//     %247:llvm<i64> = g.select %215, %342, %374
+//     %248:llvm<i64> = g.select %216, %343, %375
+//     %249:llvm<i64> = g.select %217, %344, %376
+//     %250:llvm<i64> = g.select %218, %345, %377
+//     %251:llvm<i64> = g.select %219, %346, %378
+//     %252:llvm<i64> = g.select %220, %347, %379
+//     %253:llvm<i64> = g.select %221, %348, %380
+//     %254:llvm<i64> = g.select %222, %349, %381
+//     %255:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %256:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %255, %223, %224
+//     %257:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %258:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %257, %256, %225
+//     %259:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %260:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %259, %258, %226
+//     %261:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %262:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %261, %260, %227
+//     %263:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %264:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %263, %262, %228
+//     %265:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %266:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %265, %264, %229
+//     %267:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %268:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %267, %266, %230
+//     %269:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %270:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %269, %268, %231
+//     %271:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %272:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %271, %270, %232
+//     %273:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %274:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %273, %272, %233
+//     %275:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %276:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %275, %274, %234
+//     %277:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %278:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %277, %276, %235
+//     %279:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %280:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %279, %278, %236
+//     %281:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %282:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %281, %280, %237
+//     %283:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %284:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %283, %282, %238
+//     %285:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %286:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %285, %284, %239
+//     %287:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %288:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %287, %286, %240
+//     %289:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %290:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %289, %288, %241
+//     %291:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %292:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %291, %290, %242
+//     %293:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %294:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %293, %292, %243
+//     %295:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %296:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %295, %294, %244
+//     %297:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %298:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %297, %296, %245
+//     %299:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %300:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %299, %298, %246
+//     %301:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %302:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %301, %300, %247
+//     %303:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %304:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %303, %302, %248
+//     %305:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %306:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %305, %304, %249
+//     %307:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %308:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %307, %306, %250
+//     %309:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %310:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %309, %308, %251
+//     %311:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %312:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %311, %310, %252
+//     %313:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %314:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %313, %312, %253
+//     %315:llvm<ptr> = g.global [@llvm.umax.i64]
+//     %316:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %315, %314, %254
+//     %317:llvm<i64> = g.sub %383, %316
+//     %318:llvm<i64> = g.constant [constant="i64 32"]
+//     %319:llvm<i64> = g.constant [constant="i64 31"]
+//     %320:llvm<i64> = g.constant [constant="i64 30"]
+//     %321:llvm<i64> = g.constant [constant="i64 29"]
+//     %322:llvm<i64> = g.constant [constant="i64 28"]
+//     %323:llvm<i64> = g.constant [constant="i64 27"]
+//     %324:llvm<i64> = g.constant [constant="i64 26"]
+//     %325:llvm<i64> = g.constant [constant="i64 25"]
+//     %326:llvm<i64> = g.constant [constant="i64 24"]
+//     %327:llvm<i64> = g.constant [constant="i64 23"]
+//     %328:llvm<i64> = g.constant [constant="i64 22"]
+//     %329:llvm<i64> = g.constant [constant="i64 21"]
+//     %330:llvm<i64> = g.constant [constant="i64 20"]
+//     %331:llvm<i64> = g.constant [constant="i64 19"]
+//     %332:llvm<i64> = g.constant [constant="i64 18"]
+//     %333:llvm<i64> = g.constant [constant="i64 17"]
+//     %334:llvm<i64> = g.constant [constant="i64 16"]
+//     %335:llvm<i64> = g.constant [constant="i64 15"]
+//     %336:llvm<i64> = g.constant [constant="i64 14"]
+//     %337:llvm<i64> = g.constant [constant="i64 13"]
+//     %338:llvm<i64> = g.constant [constant="i64 12"]
+//     %339:llvm<i64> = g.constant [constant="i64 11"]
+//     %340:llvm<i64> = g.constant [constant="i64 10"]
+//     %341:llvm<i64> = g.constant [constant="i64 9"]
+//     %342:llvm<i64> = g.constant [constant="i64 8"]
+//     %343:llvm<i64> = g.constant [constant="i64 7"]
+//     %344:llvm<i64> = g.constant [constant="i64 6"]
+//     %345:llvm<i64> = g.constant [constant="i64 5"]
+//     %346:llvm<i64> = g.constant [constant="i64 4"]
+//     %347:llvm<i64> = g.constant [constant="i64 3"]
+//     %348:llvm<i64> = g.constant [constant="i64 2"]
+//     %349:llvm<i64> = g.constant [constant="i64 1"]
+//     %350:llvm<i64> = g.constant [constant="i64 0"]
+//     %351:llvm<i64> = g.constant [constant="i64 0"]
+//     %352:llvm<i64> = g.constant [constant="i64 0"]
+//     %353:llvm<i64> = g.constant [constant="i64 0"]
+//     %354:llvm<i64> = g.constant [constant="i64 0"]
+//     %355:llvm<i64> = g.constant [constant="i64 0"]
+//     %356:llvm<i64> = g.constant [constant="i64 0"]
+//     %357:llvm<i64> = g.constant [constant="i64 0"]
+//     %358:llvm<i64> = g.constant [constant="i64 0"]
+//     %359:llvm<i64> = g.constant [constant="i64 0"]
+//     %360:llvm<i64> = g.constant [constant="i64 0"]
+//     %361:llvm<i64> = g.constant [constant="i64 0"]
+//     %362:llvm<i64> = g.constant [constant="i64 0"]
+//     %363:llvm<i64> = g.constant [constant="i64 0"]
+//     %364:llvm<i64> = g.constant [constant="i64 0"]
+//     %365:llvm<i64> = g.constant [constant="i64 0"]
+//     %366:llvm<i64> = g.constant [constant="i64 0"]
+//     %367:llvm<i64> = g.constant [constant="i64 0"]
+//     %368:llvm<i64> = g.constant [constant="i64 0"]
+//     %369:llvm<i64> = g.constant [constant="i64 0"]
+//     %370:llvm<i64> = g.constant [constant="i64 0"]
+//     %371:llvm<i64> = g.constant [constant="i64 0"]
+//     %372:llvm<i64> = g.constant [constant="i64 0"]
+//     %373:llvm<i64> = g.constant [constant="i64 0"]
+//     %374:llvm<i64> = g.constant [constant="i64 0"]
+//     %375:llvm<i64> = g.constant [constant="i64 0"]
+//     %376:llvm<i64> = g.constant [constant="i64 0"]
+//     %377:llvm<i64> = g.constant [constant="i64 0"]
+//     %378:llvm<i64> = g.constant [constant="i64 0"]
+//     %379:llvm<i64> = g.constant [constant="i64 0"]
+//     %380:llvm<i64> = g.constant [constant="i64 0"]
+//     %381:llvm<i64> = g.constant [constant="i64 0"]
+//     %382:llvm<ptr> = g.global [@llvm.vector.reduce.umax.v32i64]
+//     %383:llvm<i64> = g.constant [constant="i64 32"]
+//     %384:state = g.state_join %34:state, %38:state, %42:state, %46:state, %50:state, %54:state, %58:state, %62:state, %66:state, %70:state, %74:state, %78:state, %82:state, %86:state, %90:state, %94:state, %98:state, %102:state, %106:state, %110:state, %114:state, %118:state, %122:state, %126:state, %130:state, %134:state, %138:state, %142:state, %146:state, %150:state, %154:state, %158:state
+//     g.return
+//     > ^exit %384, %317
+//   ^exit(%385:state, %386:llvm<i64>):
+// }
+// ```

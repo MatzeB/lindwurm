@@ -246,7 +246,10 @@ def _ymm_conversion(operation: Operation) -> bool:
     result = g.value_type(operation.results[0])
     if not isinstance(source, VectorType) or not isinstance(result, VectorType):
         return False
-    if source.element_type == typ_i1 or source.num_elements != result.num_elements:
+    if (
+        typ_i1 in (source.element_type, result.element_type)
+        or source.num_elements != result.num_elements
+    ):
         return False
     name = operation.name
     narrow, wide = sorted((source, result), key=element_bits)
