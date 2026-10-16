@@ -1687,6 +1687,7 @@ fn metadata_arguments_link_forward_values_without_ssa_dominance() {
     let later = module.instruction(instructions[1]).unwrap().result.unwrap();
     assert_eq!(module.operand(operand).unwrap().value, Some(later));
     assert_eq!(module.value(later).unwrap().uses().len(), 2);
+    assert_eq!(module.ordinary_uses(later).unwrap().len(), 1);
     let other = module.add_function_signature("other", Type::Void, false, true);
     let foreign_local = module.add_argument(other, Type::Integer(32), None).unwrap();
     assert_eq!(
@@ -3218,6 +3219,158 @@ fn gep_constant_expressions_are_linked_and_mutable() {
 }
 
 #[test]
+fn shared_constants_keep_structural_identity_and_use_lists() {
+    // LLVM Assembler/uselistorder.ll exercises a constant used by an alias,
+    // an instruction, and a use-list directive that must resolve to that value.
+    let source = include_str!("fixtures/value_graph_shared_constants.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, first_function) = module.functions().next().unwrap();
+    let loop_block = module.block(first_function.blocks()[1]).unwrap().value;
+    assert_eq!(module.value(loop_block).unwrap().uses().len(), 3);
+    assert_eq!(module.ordinary_uses(loop_block).unwrap().len(), 2);
+    let (_, alias) = module.indirect_symbols().next().unwrap();
+    let constant = module.operand(alias.target).unwrap().value.unwrap();
+    let (_, function) = module.functions().nth(1).unwrap();
+    let load = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let pointer = module.instruction(load).unwrap().operands()[0];
+    assert_eq!(module.operand(pointer).unwrap().value, Some(constant));
+    assert_eq!(module.value(constant).unwrap().uses().len(), 2);
+    let GraphConstant::GetElementPtr {
+        properties,
+        operands,
+    } = module.value(constant).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!()
+    };
+    let properties = properties.clone();
+    let slots = operands.clone();
+    let values: Vec<_> = slots
+        .iter()
+        .map(|&slot| module.operand(slot).unwrap().value.unwrap())
+        .collect();
+    let base_uses = module.value(values[0]).unwrap().uses().to_vec();
+    assert_eq!(
+        module.add_gep_constant(
+            Type::Pointer { address_space: 0 },
+            properties.clone(),
+            values.clone()
+        ),
+        Ok(constant)
+    );
+    assert_eq!(module.value(values[0]).unwrap().uses(), base_uses);
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("uselistorder ptr getelementptr"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+
+    // An incomplete constant cannot be reused. Restoring its input keeps both
+    // handles valid even though they now have identical structure.
+    module.clear_operand(slots[1]).unwrap();
+    let replacement = module
+        .add_gep_constant(
+            Type::Pointer { address_space: 0 },
+            properties,
+            values.clone(),
+        )
+        .unwrap();
+    assert_ne!(replacement, constant);
+    module.set_operand(slots[1], values[1]).unwrap();
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
+fn use_list_directives_exclude_debug_references_without_losing_graph_links() {
+    let source = include_str!("fixtures/value_graph_debug_records.ll")
+        .replace("\n}\n", "\n  uselistorder i32 %x, { 1, 0 }\n}\n");
+    let mut module = llvm_parse::parse_value_module(&source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let x = function.arguments()[0];
+    let order = function.use_list_orders()[0];
+    assert!(module.value(x).unwrap().uses().len() > 2);
+    let uses = module.ordinary_uses(x).unwrap();
+    assert_eq!(uses.len(), 2);
+    assert!(module.use_list_order_is_active(order).unwrap());
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("uselistorder i32 %x, { 1, 0 }"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+    let replacement = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    module.replace_all_uses(x, replacement).unwrap();
+    assert!(module.value(x).unwrap().uses().is_empty());
+    assert!(!module.use_list_order_is_active(order).unwrap());
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("#dbg_value(!DIArgList(i32 7,"));
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
+fn composite_constant_reuse_respects_types_opcodes_flags_and_predicates() {
+    let cases = [
+        ("[2 x ptr]", "[ptr @g, ptr @h]"),
+        ("{}", "{}"),
+        ("<vscale x 2 x ptr>", "splat (ptr @g)"),
+        ("ptr", "getelementptr (i32, ptr @g, i64 1)"),
+        ("ptr", "getelementptr inbounds (i32, ptr @g, i64 1)"),
+        ("i64", "ptrtoint (ptr @g to i64)"),
+        ("i32", "ptrtoint (ptr @g to i32)"),
+        ("i64", "add (i64 ptrtoint (ptr @g to i64), i64 1)"),
+        ("i64", "add nuw (i64 ptrtoint (ptr @g to i64), i64 1)"),
+        ("i64", "sub (i64 ptrtoint (ptr @g to i64), i64 1)"),
+        ("i1", "icmp eq (ptr @g, ptr @h)"),
+        ("i1", "icmp ne (ptr @g, ptr @h)"),
+        ("ptr", "extractelement (<2 x ptr> <ptr @g, ptr @h>, i32 0)"),
+        ("ptr", "no_cfi @target"),
+        ("ptr", "dso_local_equivalent @target"),
+        ("ptr", "ptrauth (ptr @target, i32 0)"),
+    ];
+    let mut source = String::from("@g = global i32 1\n@h = global i32 2\ndeclare void @target()\n");
+    for (index, (ty, expression)) in cases.iter().enumerate() {
+        source.push_str(&format!(
+            "@c{index}a = global {ty} {expression}\n@c{index}b = global {ty} {expression}\n"
+        ));
+    }
+    let module = llvm_parse::parse_value_module(&source).unwrap();
+    let constants: Vec<_> = module
+        .globals()
+        .skip(2)
+        .map(|(_, global)| {
+            module
+                .operand(global.initializer.unwrap())
+                .unwrap()
+                .value
+                .unwrap()
+        })
+        .collect();
+    for pair in constants.chunks_exact(2) {
+        assert_eq!(pair[0], pair[1]);
+        assert_eq!(
+            module
+                .value(pair[0])
+                .unwrap()
+                .uses()
+                .iter()
+                .filter(|&&slot| matches!(
+                    module.operand(slot).unwrap().owner,
+                    llparse::llvm_ir::OperandOwner::Global(_)
+                ))
+                .count(),
+            2
+        );
+    }
+    let distinct: std::collections::HashSet<_> = constants.iter().copied().collect();
+    assert_eq!(distinct.len(), cases.len());
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+}
+
+#[test]
 fn cast_constant_expressions_are_linked_and_type_checked() {
     let source = include_str!("fixtures/value_graph_constexpr_cast.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();
@@ -3225,7 +3378,8 @@ fn cast_constant_expressions_are_linked_and_type_checked() {
     let globals: Vec<_> = module.globals().collect();
     let number = globals[0].1.value;
     let other = globals[1].1.value;
-    assert_eq!(module.value(number).unwrap().uses().len(), 5);
+    // All occurrences share the same ptrtoint constant, which alone uses @number.
+    assert_eq!(module.value(number).unwrap().uses().len(), 1);
     module.replace_all_uses(number, other).unwrap();
     let printed = llvm_print::print_value_module(&module).unwrap();
     assert_eq!(printed.matches("ptr @other to i64").count(), 6);

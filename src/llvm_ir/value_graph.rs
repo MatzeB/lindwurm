@@ -2234,6 +2234,28 @@ impl ValueModule {
         }
     }
 
+    /// LLVM User operands, excluding metadata/debug references and PHI incoming
+    /// block links. Value::uses includes all of these auxiliary graph links so
+    /// transformations can find and replace every reference.
+    pub fn ordinary_uses(&self, value: ValueId) -> Result<Vec<OperandId>, GraphError> {
+        let mut uses = Vec::new();
+        for &slot in self.value(value)?.uses() {
+            let operand = self.operand(slot)?;
+            match operand.owner {
+                OperandOwner::Metadata(_)
+                | OperandOwner::MetadataAsValue(_)
+                | OperandOwner::DebugRecord(_) => continue,
+                OperandOwner::Instruction(id)
+                    if self.instruction(id)?.opcode == Opcode::Phi && operand.index % 2 == 1 =>
+                {
+                    continue;
+                }
+                _ => uses.push(slot),
+            }
+        }
+        Ok(uses)
+    }
+
     pub fn set_use_list_target(
         &mut self,
         id: UseListOrderId,
@@ -2271,17 +2293,22 @@ impl ValueModule {
         if matches!(target, UseListTarget::Block(_)) && order.scope.is_some() {
             return Err(GraphError::InvalidUseListOrder);
         }
-        if Self::valid_use_list_indices(&order.indices)
-            && order.indices.len() == self.value(value)?.uses.len()
-        {
+        let ordinary = self.ordinary_uses(value)?;
+        if Self::valid_use_list_indices(&order.indices) && order.indices.len() == ordinary.len() {
             let mut ranked: Vec<_> = order
                 .indices
                 .iter()
                 .copied()
-                .zip(self.value(value)?.uses.iter().copied())
+                .zip(ordinary.iter().copied())
                 .collect();
             ranked.sort_by_key(|&(rank, _)| rank);
-            self.values[value.slot].uses = ranked.into_iter().map(|(_, operand)| operand).collect();
+            let mut reordered = ranked.into_iter().map(|(_, operand)| operand);
+            let ordinary: HashSet<_> = ordinary.into_iter().collect();
+            for slot in &mut self.values[value.slot].uses {
+                if ordinary.contains(slot) {
+                    *slot = reordered.next().unwrap();
+                }
+            }
         }
         let uses = self.value(value)?.uses.clone();
         for slot in previous {
@@ -3565,6 +3592,65 @@ impl ValueModule {
         self.add_constant_value(ty, constant)
     }
 
+    /// Find a structurally identical operand-bearing constant. Reverse uses
+    /// provide an index that stays current across edits, including RAUW and
+    /// temporary operand disconnection. Choose the least used input to bound
+    /// searches involving common constants such as integer zero.
+    fn find_operand_constant(
+        &self,
+        ty: &Type,
+        values: &[ValueId],
+        same_properties: impl Fn(&GraphConstant) -> bool,
+    ) -> Result<Option<ValueId>, GraphError> {
+        let matches = |id| -> Result<bool, GraphError> {
+            let candidate = self.value(id)?;
+            let Some(constant) = &candidate.constant else {
+                return Ok(false);
+            };
+            if candidate.ty != *ty || !same_properties(constant) {
+                return Ok(false);
+            }
+            let slots = constant.operands();
+            if slots.len() != values.len() {
+                return Ok(false);
+            }
+            for (&slot, &value) in slots.iter().zip(values) {
+                if self.operand(slot)?.value != Some(value) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        };
+        let mut least_used: Option<&[OperandId]> = None;
+        for &value in values {
+            let uses = self.value(value)?.uses();
+            if least_used.is_none_or(|previous| uses.len() < previous.len()) {
+                least_used = Some(uses);
+            }
+        }
+        if let Some(uses) = least_used {
+            for &slot in uses {
+                if let OperandOwner::Constant(owner) = self.operand(slot)?.owner
+                    && matches(owner)?
+                {
+                    return Ok(Some(owner));
+                }
+            }
+        } else {
+            // Empty aggregates have no input whose reverse uses can index them.
+            for (slot, value) in self.values.iter().enumerate() {
+                let id = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                if value.kind == ValueKind::Constant && matches(id)? {
+                    return Ok(Some(id));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Repeat a scalar over a vector. Fixed vectors use ordinary aggregate
     /// element slots; scalable vectors retain one linked scalar operand.
     pub fn add_splat_constant(
@@ -3592,6 +3678,11 @@ impl ValueModule {
         if !scalable {
             let count = usize::try_from(*count).map_err(|_| GraphError::InvalidConstant)?;
             return self.add_aggregate_constant(ty, vec![element; count]);
+        }
+        if let Some(id) = self.find_operand_constant(&ty, &[element], |constant| {
+            matches!(constant, GraphConstant::Splat(_))
+        })? {
+            return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operand = OperandId {
@@ -3621,6 +3712,11 @@ impl ValueModule {
             if self.value_function(element)?.is_some() {
                 return Err(GraphError::CrossFunction);
             }
+        }
+        if let Some(id) = self.find_operand_constant(&ty, &elements, |constant| {
+            matches!(constant, GraphConstant::Aggregate(_))
+        })? {
+            return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let slots: Vec<_> = (0..elements.len())
@@ -3688,6 +3784,9 @@ impl ValueModule {
             return Err(GraphError::TypeMismatch);
         }
         self.check_gep_path_values(&properties, &values[1..])?;
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, GraphConstant::GetElementPtr { properties: existing, .. } if *existing == properties))? {
+            return Ok(id);
+        }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let slots: Vec<_> = (0..values.len())
             .map(|index| {
@@ -3724,6 +3823,9 @@ impl ValueModule {
             if self.value_function(value)?.is_some() {
                 return Err(GraphError::CrossFunction);
             }
+        }
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, GraphConstant::VectorOperation { opcode: existing, .. } if *existing == opcode))? {
+            return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operands: Vec<_> = values
@@ -3826,6 +3928,9 @@ impl ValueModule {
             return Err(GraphError::InvalidConstant);
         }
         let ty = self.value(target)?.ty.clone();
+        if let Some(id) = self.find_operand_constant(&ty, &[target], |constant| matches!(constant, GraphConstant::SymbolModifier { kind: existing, .. } if *existing == kind))? {
+            return Ok(id);
+        }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operand = OperandId {
             module: self.id,
@@ -3862,11 +3967,13 @@ impl ValueModule {
 
     pub fn add_ptrauth_constant(&mut self, values: Vec<ValueId>) -> Result<ValueId, GraphError> {
         self.check_ptrauth_operands(&values)?;
-        let id = self.add_value(
-            Type::Pointer { address_space: 0 },
-            None,
-            ValueKind::Constant,
-        );
+        let ty = Type::Pointer { address_space: 0 };
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| {
+            matches!(constant, GraphConstant::PtrAuth(_))
+        })? {
+            return Ok(id);
+        }
+        let id = self.add_value(ty, None, ValueKind::Constant);
         let operands: Vec<_> = values
             .iter()
             .enumerate()
@@ -3934,6 +4041,9 @@ impl ValueModule {
         {
             return Err(GraphError::InvalidConstant);
         }
+        if let Some(id) = self.find_operand_constant(&ty, &[source], |constant| matches!(constant, GraphConstant::Cast { opcode: existing, .. } if *existing == opcode))? {
+            return Ok(id);
+        }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operand = OperandId {
             module: self.id,
@@ -3972,6 +4082,9 @@ impl ValueModule {
             if self.value_function(value)?.is_some() {
                 return Err(GraphError::CrossFunction);
             }
+        }
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, GraphConstant::Binary { opcode: existing_opcode, flags: existing_flags, .. } if *existing_opcode == opcode && *existing_flags == flags))? {
+            return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operands = [0, 1].map(|index| {
@@ -4012,6 +4125,9 @@ impl ValueModule {
             if self.value_function(value)?.is_some() {
                 return Err(GraphError::CrossFunction);
             }
+        }
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, GraphConstant::Compare { predicate: existing, .. } if *existing == predicate))? {
+            return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operands = [0, 1].map(|index| {
@@ -4072,21 +4188,14 @@ impl ValueModule {
             return Err(GraphError::InvalidBlockAddress);
         }
         let block_value = target.value;
-        // Search the block's reverse uses so repeated block addresses share
-        // identity without a cache that could become stale after operand edits.
-        for &slot in self.value(block_value)?.uses() {
-            let OperandOwner::Constant(owner) = self.operand(slot)?.owner else {
-                continue;
-            };
-            if let Some(GraphConstant::BlockAddress([function_slot, block_slot])) =
-                &self.value(owner)?.constant
-                && *block_slot == slot
-                && self.operand(*function_slot)?.value == Some(function_value)
-            {
-                return Ok(owner);
-            }
-        }
         let ty = self.value(function_value)?.ty.clone();
+        if let Some(id) =
+            self.find_operand_constant(&ty, &[function_value, block_value], |constant| {
+                matches!(constant, GraphConstant::BlockAddress(_))
+            })?
+        {
+            return Ok(id);
+        }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operands = [0, 1].map(|index| {
             let slot = OperandId {
@@ -7247,11 +7356,14 @@ impl ValueModule {
                 module: self.id,
                 slot,
             };
-            if self.use_list_order_is_active(id)?
-                && (!Self::valid_use_list_indices(&order.indices)
-                    || order.indices.len() != order.uses.len())
-            {
-                return Err(GraphError::InvalidUseListOrder);
+            if self.use_list_order_is_active(id)? {
+                let target = order.target.ok_or(GraphError::InvalidUseListOrder)?;
+                let value = self.use_list_target_value(target)?;
+                if !Self::valid_use_list_indices(&order.indices)
+                    || order.indices.len() != self.ordinary_uses(value)?.len()
+                {
+                    return Err(GraphError::InvalidUseListOrder);
+                }
             }
         }
         for record in self.debug_records.iter().flatten() {

@@ -1184,3 +1184,26 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   LLVM's uselistorder_bb fixture passes and matches Python. The positive audit
   now passes 210/216; report: /tmp/llparse_assembler_blockaddresses.json.
 - Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Structural reuse of operand-bearing constants
+
+- Composite builders now reuse constants with matching types, properties, and
+  input handles: aggregates, splats, GEPs, casts, binary/comparison/vector
+  expressions, symbol modifiers, pointer authentication, and block addresses.
+  Lookup follows the least used input's reverse uses instead of a cache that
+  could become stale after edits. Empty aggregates use a value scan.
+- Shared inputs have shared edits. If edits make two existing constants
+  identical, both handles remain valid; automatic merging and general constant
+  folding remain future work. Incomplete constants are not reused.
+- Added ordinary_uses to distinguish LLVM User operands from auxiliary PHI
+  predecessor and metadata/debug links. Use-list directives permute and count
+  ordinary uses; all graph links remain available to RAUW and CFG edits.
+- The full LLVM uselistorder fixture now passes and matches Python. Tests cover
+  shared users, property/type distinctions, empty aggregates, disconnection and
+  restoration, and debug references excluded from permutations but retained by
+  replacement. The positive audit passes 211/216; report:
+  /tmp/llparse_assembler_shared_constants.json.
+- All 250 benchmark files still pass verified stable roundtrips with DCE
+  enabled (zero removals in these optimized inputs). Report:
+  /tmp/llparse_graph_shared_constants_250_dce.json. Full Rust tests, formatting,
+  and Clippy pass, including 112 graph tests.

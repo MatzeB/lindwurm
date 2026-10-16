@@ -49,9 +49,9 @@ inputs are an intermediate state and must be filled or their owners erased
 before semantic verification.
 The current verifier checks both sides of every link, ownership, opcode
 operand counts and types, phi/predecessor consistency, and SSA dominance for
-reachable uses. Same-block uses also require the definition to come first;
-phi values are checked on their incoming edges. Cross-block uses inside
-unreachable regions still need a precise policy.
+reachable uses. Reachable same-block uses require the definition to come first;
+phi values are checked on their incoming edges. Every definition dominates an
+unreachable use, including self and forward uses, following LLVM's policy.
 Basic block targets and phi incoming blocks are operands as well, so CFG
 edits cannot silently leave label references stale.
 Instruction movement preserves result/operand handles and reverse uses, and
@@ -219,15 +219,23 @@ records, alongside the instruction sequence used by analyses. Debug-record
 arguments are linked metadata values, and their insertion and erasure maintain
 ordinary reverse uses without becoming executable CFG instructions.
 Use-list directives are typed formatting hints with value or block handles and
-permutation indices. They reorder existing use slots without creating uses.
+permutation indices. They reorder existing ordinary use slots without creating
+uses. `ordinary_uses` excludes PHI predecessor labels and metadata/debug
+references, matching LLVM User operands; `Value::uses` retains all graph links
+for transformations. Auxiliary links keep their positions during permutation.
 A use snapshot detects changed uses. Operand, ordering, erasure, and metadata
 attachment edits also discard the original hints conservatively: an arena
 constant can keep its operands after losing its last printed user, so the
 target's arena use list alone cannot prove a permutation remains printable.
 Renaming preserves the hints.
 Immutable operand-free constants share value identity by type and normalized
-payload within a module. Composite constants currently retain distinct values
-and editable operands; uniquing them must account for changes to those links.
+payload within a module. Composite builders reuse existing values with the same
+type, properties, and input handles. The least used input's reverse uses index
+the lookup, so operand edits cannot leave a stale cache. Empty aggregates have
+no inputs and use a value scan. Editing a shared constant affects every user.
+Edits that make two existing constants identical preserve both stable handles;
+the module does not automatically merge them. Constant folding and complete
+normalization of equivalent spellings remain separate work.
 ThinLTO summaries have module-owned handles and typed entry kinds. Nested
 field trees carry integers, byte strings, keywords, tuples, and linked summary
 references, including forward and recursive references. Edits validate handle
