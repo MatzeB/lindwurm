@@ -55,23 +55,35 @@ first phase. In particular, the reader rejects x86 imports and register syntax;
 frame parsing does not handle pushed registers.
 
 The MIR reader consumes `.mi`, not `.ll`, and its carrier source types remain
-opaque spellings. The standalone LLVM frontend has a semantic type model, but
-arbitrary-precision constant arithmetic and bit-exact float parsing/validation
-still require additional work; retaining source spellings does not supply
-those semantics.
+opaque spellings. The primary LLVM frontend has a module-owned value graph,
+arbitrary-precision integer normalization, and exact floating-point bit
+representations. Its current interfaces and limits are documented in
+[doc/llvm_ir_model.md](doc/llvm_ir_model.md).
 
-The new standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
-`.ll` text but does not feed MIR yet. Its next steps are:
+The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
+`.ll` text but does not feed MIR yet. LLVM work includes:
 
 - [ ] Port the loop transformations in the first `cg_test.py` stage,
   `x86_strength_reduce`. The loop-free boundary, a count-up-to-countdown
   rewrite, basic scalar GEP preparation, and Python comparison driver are in
   place; other reachable loops currently return an unsupported error.
 
-- [ ] Replace retained instruction text with structured opcode variants and
-  operand roles, with SSA use lists and safe mutation/printing.
-- [ ] Port the Python parser's instruction and constant type checks, including
-  exact wide integer normalization and bit-exact floating point formats.
-- [ ] Model attributes, metadata, global properties, and debug records as
-  editable data rather than retained text.
+- [x] Replace retained instruction text in the primary LLVM model with typed
+  opcodes/properties, linked operands, reciprocal use lists, and graph printing.
+  The earlier model remains under `syntax` while existing passes migrate.
+- [x] Normalize wide integers exactly and represent floating constants by exact
+  bits, with parsing and printing for LLVM floating formats.
+- [x] Model attributes, metadata, global properties, and debug records as
+  editable data in the primary model.
+- [ ] Complete instruction, constant, function, attribute-placement, and
+  intrinsic-specific semantic checks. Structural types, sizedness, SSA/CFG,
+  and many per-opcode rules are checked, but verification is not complete.
+- [ ] Replace name-based references in `Type::Named` with module-owned type
+  identity; named declaration handles and opaque-struct refinement exist, but
+  references still store names. Type and comdat names also need byte identity.
+- [ ] Extend named operand views and checked graph editing operations beyond
+  the currently supported common instructions and CFG transformations.
+- [ ] Migrate the remaining strength-reduction pipeline from `syntax` to the
+  primary graph. Scalar GEP lowering and dead-code elimination already use it;
+  the remaining loop transformations and their analyses still need migration.
 - [ ] Integrate LLVM functions and globals with the Rust MIR transfer path.

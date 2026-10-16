@@ -112,6 +112,15 @@ return `Result`;
 `add_function`, which creates a void signature, remains infallible. This is
 structural validation, not complete verification of type uses or named types.
 
+Instruction construction also checks result kinds before allocating: a present
+result must have first-class type (`void` is represented by no result handle),
+metadata results are restricted to call/invoke, and PHIs/selects cannot return
+tokens. Instruction form queries and verification recheck the same rules after
+resolving known aliases. Unknown named types remain available during staged
+construction, but verification requires their definitions; defining an alias
+later cannot bypass the result-kind rules. Aggregate values and `freeze token`
+remain supported, as do token results of intrinsics and exception pads.
+
 `Module::resolve_type` inspects a named body's outer type and reports missing
 names or cyclic aliases. Opaque declarations remain `Named`; resolving a body
 does not change nominal identity in the module. `Module::validate_type` checks

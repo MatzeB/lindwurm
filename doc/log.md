@@ -1836,3 +1836,33 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   the version completed by its RUN command also roundtrips successfully.
   Reports: /tmp/llparse_assembler_operand_views.json and
   /tmp/llparse_transforms_operand_views.json.
+
+## 2026-10-16 — Instruction result-kind validation
+
+- Closed a shared frontend validation gap: minimal token-valued PHIs and
+  selects were accepted and roundtripped by both Rust and Python. The local
+  LLVM Verifier.cpp and Instructions.cpp explicitly reject these operations;
+  test/Verifier/token1-without-asserts.ll and token2.ll provide corresponding
+  negative tests. Python was checked through compare_llvm_roundtrip.py before
+  the fix (all three probes, including the legal freeze-token control, matched).
+  The original Python checkout was not modified; no LLVM binary was executed.
+- Instruction signatures now require every present result to have first-class
+  type, restrict metadata results to call/invoke, and forbid token results for
+  PHI/select. Void instructions use no result handle. Construction rejects
+  invalid kinds before allocation; instruction form queries and verification
+  apply the same rules through resolved aliases. Forward type references remain
+  constructible and are checked again once their definitions become available.
+- Five tests cover frontend rejection, builder insertion/append failures
+  without block/name changes, known and later-defined aliases, aggregate
+  PHIs/selects/freezes, freeze token, token-returning intrinsics, and funclet
+  token results. The two local LLVM negative tests now fail as expected while
+  the freeze-token control still roundtrips.
+- Updated stale LLVM TODO entries to record the primary graph, exact integer/
+  float constants, and editable annotations already implemented, while retaining
+  remaining semantic verification, type identity, operand API, and pass
+  migration work. This does not claim full LLVM IR coverage.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Positive corpus results remain Assembler 216/216 and Transform 999/1000,
+  with only the known raw incomplete GCOV input failing. Reports:
+  /tmp/llparse_assembler_result_types.json and
+  /tmp/llparse_transforms_result_types.json.

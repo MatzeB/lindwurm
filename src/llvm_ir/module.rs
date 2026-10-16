@@ -680,6 +680,12 @@ fn integer_type(ty: &Type) -> bool {
     }
 }
 
+fn valid_instruction_result_type(opcode: &Opcode, ty: &Type) -> bool {
+    ty.is_first_class()
+        && (*ty != Type::Metadata || matches!(opcode, Opcode::Call | Opcode::Invoke))
+        && (*ty != Type::Token || !matches!(opcode, Opcode::Phi | Opcode::Select))
+}
+
 fn valid_integer_flags(opcode: &Opcode, flags: IntegerFlags) -> bool {
     match opcode {
         Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl => !flags.exact && !flags.disjoint,
@@ -1165,6 +1171,9 @@ impl InstructionForm {
         result_type: Option<&Type>,
         operand_count: usize,
     ) -> Result<Self, IrError> {
+        if result_type.is_some_and(|ty| !valid_instruction_result_type(opcode, ty)) {
+            return Err(IrError::TypeMismatch);
+        }
         let form = match (opcode, operand_count) {
             (Opcode::Ret, 0) => Self::ReturnVoid,
             (Opcode::Ret, 1) => Self::ReturnValue,
@@ -5066,6 +5075,7 @@ impl Module {
     ) -> Result<InstructionId, IrError> {
         if let Some((ty, _)) = &result {
             ty.validate().map_err(|_| IrError::InvalidType)?;
+            self.check_instruction_result_type(&opcode, ty)?;
         }
         InstructionForm::for_signature(&opcode, result.as_ref().map(|(ty, _)| ty), operand_count)?;
         let id = InstructionId {
@@ -6368,7 +6378,24 @@ impl Module {
             .result
             .map(|result| self.value(result).map(|value| &value.ty))
             .transpose()?;
+        if let Some(ty) = result_type {
+            self.check_instruction_result_type(&instruction.opcode, ty)?;
+        }
         InstructionForm::for_signature(&instruction.opcode, result_type, instruction.operands.len())
+    }
+
+    fn check_instruction_result_type(&self, opcode: &Opcode, ty: &Type) -> Result<(), IrError> {
+        let resolved = match self.resolve_type(ty) {
+            Ok(resolved) => resolved,
+            // Forward references remain available for staged construction.
+            // Module verification requires every referenced name to resolve.
+            Err(TypeQueryError::UnknownName(_)) => ty,
+            Err(_) => return Err(IrError::InvalidType),
+        };
+        if !valid_instruction_result_type(opcode, resolved) {
+            return Err(IrError::TypeMismatch);
+        }
+        Ok(())
     }
 
     fn switch_case_integer(&self, value: ValueId) -> Result<IntegerValue, IrError> {
