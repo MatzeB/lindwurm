@@ -1,4 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
+mod type_queries;
 use super::{
     AtomicOrdering, AtomicRmwOperation, CallingConvention, CaptureClause, CaptureComponent,
     DebugRecordKind, FcmpPredicate, IcmpPredicate, InitializationRange, MemoryEffects,
@@ -10,6 +11,7 @@ use num_bigint::{BigInt, BigUint};
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
+pub use type_queries::{TypeQueryError, TypeSizeKind};
 
 static NEXT_MODULE: AtomicU64 = AtomicU64::new(1);
 
@@ -1990,6 +1992,7 @@ pub enum IrError {
     InvalidHandle,
     TypeMismatch,
     InvalidType,
+    UnsizedType,
     CrossFunction,
     LiveUses,
     BrokenLink,
@@ -6688,15 +6691,9 @@ impl Module {
     }
 
     fn resolve_named_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, IrError> {
-        let mut seen = HashSet::new();
-        while let Type::Named(name) = ty {
-            if !seen.insert(name.as_str()) {
-                return Err(IrError::InvalidGep);
-            }
-            ty = self
-                .type_definition(name)
-                .and_then(|definition| definition.body.as_ref())
-                .ok_or(IrError::InvalidGep)?;
+        ty = self.resolve_type(ty).map_err(|_| IrError::InvalidGep)?;
+        if matches!(ty, Type::Named(_)) {
+            return Err(IrError::InvalidGep);
         }
         Ok(ty)
     }
@@ -7875,8 +7872,9 @@ impl Module {
                     .flat_map(|function| function.data.iter().map(|data| &data.ty)),
             )
         {
-            ty.validate().map_err(|_| IrError::InvalidType)?;
+            self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
         }
+        self.verify_type_annotations()?;
         for entry in &self.summaries {
             self.check_summary_definition(
                 entry.definition.as_ref().ok_or(IrError::InvalidSummary)?,
@@ -7971,7 +7969,7 @@ impl Module {
                             .ok_or(IrError::InvalidMetadata)?;
                     }
                     MetadataValue::TypedValue { operand, ty } => {
-                        ty.validate().map_err(|_| IrError::InvalidType)?;
+                        self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
                         self.check_operand_assignment(
                             *operand,
                             self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
@@ -7990,6 +7988,23 @@ impl Module {
             }
         }
         for global in &self.globals {
+            let ty = self
+                .resolve_type(&global.value_type)
+                .map_err(|_| IrError::InvalidType)?;
+            if matches!(
+                ty,
+                Type::Void
+                    | Type::Label
+                    | Type::Metadata
+                    | Type::Token
+                    | Type::Function { .. }
+                    | Type::X86Amx
+            ) || self
+                .contains_scalable_type(&global.value_type)
+                .map_err(|_| IrError::InvalidType)?
+            {
+                return Err(IrError::InvalidType);
+            }
             for attachment in &global.metadata {
                 self.metadata_node(attachment.node)?
                     .data
@@ -8006,6 +8021,14 @@ impl Module {
             }
         }
         for (slot, value) in self.values.iter().enumerate() {
+            if value.kind == ValueKind::Constant {
+                let ty = self
+                    .resolve_type(&value.ty)
+                    .map_err(|_| IrError::InvalidType)?;
+                if !ty.is_first_class() || matches!(ty, Type::Label) {
+                    return Err(IrError::InvalidConstant);
+                }
+            }
             if value.kind == ValueKind::Constant
                 && !value
                     .constant
@@ -8057,6 +8080,13 @@ impl Module {
                     )?;
                 }
                 self.verify_gep_path(properties, operands)?;
+                if operands.len() > 1
+                    && !self
+                        .is_type_sized(&properties.source_element_type)
+                        .map_err(|_| IrError::InvalidType)?
+                {
+                    return Err(IrError::UnsizedType);
+                }
             }
             if let Some(Constant::Cast { operand, .. } | Constant::Splat(operand)) = &value.constant
             {
@@ -8201,6 +8231,22 @@ impl Module {
             )?;
         }
         for (function_id, function) in self.functions() {
+            if !self
+                .resolve_type(&function.return_type)
+                .map_err(|_| IrError::InvalidType)?
+                .is_valid_return_type()
+            {
+                return Err(IrError::InvalidType);
+            }
+            for &argument in function.arguments() {
+                if !self
+                    .resolve_type(&self.value(argument)?.ty)
+                    .map_err(|_| IrError::InvalidType)?
+                    .is_first_class()
+                {
+                    return Err(IrError::InvalidType);
+                }
+            }
             if self.value(function.value)?.ty
                 != (Type::Pointer {
                     address_space: function.properties.address_space,
@@ -8270,6 +8316,7 @@ impl Module {
                 for (index, &id) in block.instructions().iter().enumerate() {
                     let instruction = self.instruction(id)?;
                     let form = self.instruction_form(id)?;
+                    self.verify_instruction_sizedness(instruction)?;
                     match (&instruction.opcode, instruction.data()) {
                         (
                             Opcode::Add

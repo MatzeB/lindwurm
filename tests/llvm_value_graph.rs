@@ -3787,12 +3787,20 @@ fn composite_constant_reuse_respects_types_opcodes_flags_and_predicates() {
     ];
     let mut source = String::from("@g = global i32 1\n@h = global i32 2\ndeclare void @target()\n");
     for (index, (ty, expression)) in cases.iter().enumerate() {
-        source.push_str(&format!(
-            "@c{index}a = global {ty} {expression}\n@c{index}b = global {ty} {expression}\n"
-        ));
+        if ty.starts_with("<vscale") {
+            for suffix in ["a", "b"] {
+                source.push_str(&format!(
+                    "define {ty} @c{index}{suffix}() {{\nentry:\n  ret {ty} {expression}\n}}\n"
+                ));
+            }
+        } else {
+            source.push_str(&format!(
+                "@c{index}a = global {ty} {expression}\n@c{index}b = global {ty} {expression}\n"
+            ));
+        }
     }
     let module = llvm_parse::parse_module(&source).unwrap();
-    let constants: Vec<_> = module
+    let mut constants: Vec<_> = module
         .globals()
         .skip(2)
         .map(|(_, global)| {
@@ -3803,6 +3811,19 @@ fn composite_constant_reuse_respects_types_opcodes_flags_and_predicates() {
                 .unwrap()
         })
         .collect();
+    constants.extend(
+        module
+            .functions()
+            .filter(|(_, function)| !function.declaration)
+            .map(|(_, function)| {
+                let ret = module.block(function.blocks()[0]).unwrap().instructions()[0];
+                module
+                    .operand(module.instruction(ret).unwrap().operands()[0])
+                    .unwrap()
+                    .value
+                    .unwrap()
+            }),
+    );
     for pair in constants.chunks_exact(2) {
         assert_eq!(pair[0], pair[1]);
         assert_eq!(
@@ -3814,6 +3835,7 @@ fn composite_constant_reuse_respects_types_opcodes_flags_and_predicates() {
                 .filter(|&&slot| matches!(
                     module.operand(slot).unwrap().owner,
                     llparse::llvm_ir::OperandOwner::Global(_)
+                        | llparse::llvm_ir::OperandOwner::Instruction(_)
                 ))
                 .count(),
             2

@@ -83,6 +83,25 @@ return `Result`;
 `add_function`, which creates a void signature, remains infallible. This is
 structural validation, not complete verification of type uses or named types.
 
+`Module::resolve_type` inspects a named body's outer type and reports missing
+names or cyclic aliases. Opaque declarations remain `Named`; resolving a body
+does not change nominal identity in the module. `Module::validate_type` checks
+contained-type kinds after alias resolution and permits recursive identified
+structs while rejecting cycles made only of non-struct aliases.
+`type_size_kind` returns `Fixed`, `Scalable`, or `Unsized`, and `is_type_sized`
+accepts either sized category. This needs no data layout and does not imply a
+numeric byte size fits in the layout calculator. Homogeneous structs of identical
+scalable vectors are sized; mixed or nested structs containing scalable data
+are unsized. `contains_scalable_type` examines storage aggregates without
+looking through pointers. Target extension sizedness follows the local LLVM
+layout rules for `spirv.*` and `aarch64.svcount`; other extensions have an
+unsized void layout.
+Module verification checks named references and typed annotations, rejects
+unsized alloca/load/store/GEP uses, and rejects scalable global storage and
+GEP instructions targeting structs containing scalable vectors. Opaque global/function
+declarations remain valid. Complete type-use and attribute placement
+verification remain ongoing work.
+
 Instruction movement preserves result/operand handles and reverse uses, and
 stays within one function. These low-level moves may temporarily violate SSA
 or instruction placement; a completed transformation must verify the module.

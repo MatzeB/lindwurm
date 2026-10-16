@@ -1620,3 +1620,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   the known incomplete GCOV input as the sole raw failure. Reports:
   /tmp/llparse_assembler_type_validation.json and
   /tmp/llparse_transforms_type_validation.json.
+
+## 2026-10-16 — Named type queries and sizedness verification
+
+- Added Module::resolve_type and validate_type with detailed TypeQueryError
+  results. Queries distinguish opaque declarations, unknown names, cyclic
+  aliases, and invalid contained types revealed by aliases. Recursive identified
+  structs are valid; recursion through non-struct aliases without a nominal
+  struct boundary is rejected. Queries do not mutate names or type identity.
+- Added TypeSizeKind (Fixed/Scalable/Unsized), type_size_kind, is_type_sized, and
+  contains_scalable_type. Sizedness is independent of fixed byte-layout support
+  or overflow. Homogeneous scalable-vector structs are sized; mixed/nested
+  scalable structs, opaque types, and by-value recursive structs are unsized.
+  Storage queries stop at pointers. Target extension classification follows the
+  local LLVM Type.cpp layout rules, including spirv.* and aarch64.svcount.
+- Module verification now resolves stored type references and typed annotations,
+  checks sized byval/byref/inalloca/preallocated payloads, rejects unsized memory
+  operations, and enforces scalable-global and scalable-struct GEP restrictions.
+  Opaque declarations and supported scalable memory operations remain valid.
+- Corrected an older constant-interning test that stored scalable vectors in
+  globals. Its scalable cases now use two function returns; it still checks
+  shared identity and both executable users while retaining the other global
+  cases.
+- Five new tests cover resolution, aliases hiding invalid type kinds, recursive
+  graphs, unknown references, fixed/scalable/unsized distinctions, layout overflow,
+  opaque declarations, memory uses, and typed attribute payloads.
+- Full Rust tests, formatting, Clippy, and roundtrip example build pass. The
+  selected audits remain 216/216 Assembler and 999/1,000 raw Transform fixtures.
+  Reports: /tmp/llparse_assembler_type_queries.json and
+  /tmp/llparse_transforms_type_queries.json.
+- Rust rejects seven original LLVM Verifier fixtures annotated to fail for
+  unsized/scalable struct alloca/load/store/GEP operations. A valid homogeneous
+  scalable-memory example in /tmp/llparse_homogeneous_scalable_memory.ll also
+  roundtrips and matches Python. LLVM binaries were not executed; rules were
+  checked against the local Type.cpp, LLParser.cpp, and Verifier.cpp sources.

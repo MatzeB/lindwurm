@@ -1,0 +1,383 @@
+use super::{Attribute, Instruction, IrError, Module, Opcode, Type};
+use crate::llvm_ir::TypeValidationError;
+use std::collections::HashSet;
+use std::fmt;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypeQueryError {
+    InvalidType(TypeValidationError),
+    UnknownName(String),
+    AliasCycle(String),
+}
+
+impl From<TypeValidationError> for TypeQueryError {
+    fn from(error: TypeValidationError) -> Self {
+        Self::InvalidType(error)
+    }
+}
+
+impl fmt::Display for TypeQueryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidType(error) => error.fmt(f),
+            Self::UnknownName(name) => write!(f, "unknown type %{name}"),
+            Self::AliasCycle(name) => write!(f, "cyclic type alias %{name}"),
+        }
+    }
+}
+impl std::error::Error for TypeQueryError {}
+
+/// Size classification independent of data layout and of numeric size overflow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypeSizeKind {
+    Unsized,
+    Fixed,
+    Scalable,
+}
+
+enum TypeVisit<'a> {
+    Type(&'a Type, usize),
+    LeaveAlias(&'a str, usize),
+}
+
+impl Module {
+    pub(super) fn verify_type_annotations(&self) -> Result<(), IrError> {
+        let mut attributes = Vec::new();
+        for group in &self.attribute_groups {
+            attributes.extend(group.attributes.iter().flatten());
+        }
+        for global in &self.globals {
+            attributes.extend(&global.attributes);
+        }
+        for function in &self.functions {
+            attributes.extend(&function.attributes);
+            attributes.extend(&function.return_attributes);
+            attributes.extend(function.argument_attributes.iter().flatten());
+        }
+        for instruction in self.instructions.iter().flatten() {
+            if let Some(properties) = instruction.call_properties() {
+                attributes.extend(&properties.attributes);
+                attributes.extend(&properties.return_attributes);
+                attributes.extend(properties.argument_attributes.iter().flatten());
+                for ty in properties
+                    .input_types()
+                    .chain(properties.function_type.iter())
+                {
+                    self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
+                }
+            }
+        }
+        for attribute in attributes {
+            if let Attribute::Type { name, ty } = attribute {
+                self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
+                if matches!(
+                    name.as_str(),
+                    "byval" | "byref" | "inalloca" | "preallocated"
+                ) && !self.is_type_sized(ty).map_err(|_| IrError::InvalidType)?
+                {
+                    return Err(IrError::UnsizedType);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn verify_instruction_sizedness(
+        &self,
+        instruction: &Instruction,
+    ) -> Result<(), IrError> {
+        let ty = match instruction.opcode {
+            Opcode::Alloca => {
+                &instruction
+                    .alloca_properties()
+                    .ok_or(IrError::InvalidAlloca)?
+                    .allocated_type
+            }
+            Opcode::GetElementPtr => {
+                &instruction
+                    .gep_properties()
+                    .ok_or(IrError::InvalidGep)?
+                    .source_element_type
+            }
+            Opcode::Load => {
+                &self
+                    .value(instruction.result.ok_or(IrError::TypeMismatch)?)?
+                    .ty
+            }
+            Opcode::Store => {
+                &self
+                    .value(
+                        self.operand(instruction.operands[0])?
+                            .value
+                            .ok_or(IrError::BrokenLink)?,
+                    )?
+                    .ty
+            }
+            _ => return Ok(()),
+        };
+        if !self.is_type_sized(ty).map_err(|_| IrError::InvalidType)? {
+            return Err(IrError::UnsizedType);
+        }
+        if instruction.opcode == Opcode::GetElementPtr
+            && matches!(
+                self.resolve_type(ty).map_err(|_| IrError::InvalidType)?,
+                Type::Struct { .. }
+            )
+            && self
+                .contains_scalable_type(ty)
+                .map_err(|_| IrError::InvalidType)?
+        {
+            return Err(IrError::InvalidGep);
+        }
+        Ok(())
+    }
+
+    /// Resolve the outer named references. An opaque identified type remains
+    /// Named; a struct body is inspected without expanding its fields or
+    /// changing nominal type identity in the module.
+    pub fn resolve_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, TypeQueryError> {
+        let mut seen = HashSet::new();
+        while let Type::Named(name) = ty {
+            if !seen.insert(name.as_str()) {
+                return Err(TypeQueryError::AliasCycle(name.clone()));
+            }
+            let definition = self
+                .type_definition(name)
+                .ok_or_else(|| TypeQueryError::UnknownName(name.clone()))?;
+            let Some(body) = &definition.body else {
+                return Ok(ty);
+            };
+            ty = body;
+        }
+        Ok(ty)
+    }
+
+    /// Validate contained types after resolving aliases. Opaque declarations
+    /// and recursive identified structs are permitted; missing names and pure
+    /// alias cycles are errors. This does not require the type to be sized.
+    pub fn validate_type(&self, ty: &Type) -> Result<(), TypeQueryError> {
+        use TypeValidationError as Error;
+        ty.validate()?;
+        let mut pending = vec![TypeVisit::Type(ty, 0)];
+        let mut seen = HashSet::new();
+        let mut active_aliases = HashSet::new();
+        while let Some(visit) = pending.pop() {
+            let (ty, depth) = match visit {
+                TypeVisit::Type(ty, depth) => (ty, depth),
+                TypeVisit::LeaveAlias(name, depth) => {
+                    active_aliases.remove(&(name, depth));
+                    continue;
+                }
+            };
+            if let Type::Named(name) = ty {
+                let resolved = self.resolve_type(ty)?;
+                if active_aliases.contains(&(name.as_str(), depth)) {
+                    return Err(TypeQueryError::AliasCycle(name.clone()));
+                }
+                if !seen.insert(name.as_str()) {
+                    continue;
+                }
+                if !matches!(resolved, Type::Named(_)) {
+                    resolved.validate()?;
+                    let nominal = matches!(resolved, Type::Struct { .. });
+                    if !nominal {
+                        active_aliases.insert((name.as_str(), depth));
+                        pending.push(TypeVisit::LeaveAlias(name, depth));
+                    }
+                    pending.push(TypeVisit::Type(resolved, depth + usize::from(nominal)));
+                }
+                continue;
+            }
+            match ty {
+                Type::Vector { element, .. } => {
+                    let element_type = self.resolve_type(element)?;
+                    if !matches!(
+                        element_type,
+                        Type::Integer(_)
+                            | Type::Byte(_)
+                            | Type::Half
+                            | Type::BFloat
+                            | Type::Float
+                            | Type::Double
+                            | Type::X86Fp80
+                            | Type::Fp128
+                            | Type::PpcFp128
+                            | Type::Pointer { .. }
+                            | Type::TypedPointer { .. }
+                    ) {
+                        return Err(Error::VectorElement.into());
+                    }
+                    pending.push(TypeVisit::Type(element, depth));
+                }
+                Type::Array { element, .. } => {
+                    if !valid_struct_element(self.resolve_type(element)?)
+                        || matches!(self.resolve_type(element)?, Type::X86Amx)
+                    {
+                        return Err(Error::ArrayElement.into());
+                    }
+                    pending.push(TypeVisit::Type(element, depth));
+                }
+                Type::Struct { fields, .. } => {
+                    for (index, field) in fields.iter().enumerate() {
+                        if !valid_struct_element(self.resolve_type(field)?) {
+                            return Err(Error::StructElement(index).into());
+                        }
+                        pending.push(TypeVisit::Type(field, depth));
+                    }
+                }
+                Type::TypedPointer { pointee, .. } => {
+                    if matches!(
+                        self.resolve_type(pointee)?,
+                        Type::Void | Type::Label | Type::Metadata | Type::Token | Type::X86Amx
+                    ) {
+                        return Err(Error::PointerElement.into());
+                    }
+                    pending.push(TypeVisit::Type(pointee, depth));
+                }
+                Type::Function {
+                    result, parameters, ..
+                } => {
+                    if !self.resolve_type(result)?.is_valid_return_type() {
+                        return Err(Error::FunctionResult.into());
+                    }
+                    pending.push(TypeVisit::Type(result, depth));
+                    for (index, parameter) in parameters.iter().enumerate() {
+                        if !self.resolve_type(parameter)?.is_first_class() {
+                            return Err(Error::FunctionArgument(index).into());
+                        }
+                        pending.push(TypeVisit::Type(parameter, depth));
+                    }
+                }
+                Type::TargetExt {
+                    type_parameters, ..
+                } => pending.extend(type_parameters.iter().map(|ty| TypeVisit::Type(ty, depth))),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub fn type_size_kind(&self, ty: &Type) -> Result<TypeSizeKind, TypeQueryError> {
+        self.validate_type(ty)?;
+        self.type_size_kind_inner(ty, &mut HashSet::new())
+    }
+
+    /// Scalable vectors and homogeneous structs of them are sized, even though
+    /// they have no fixed byte size. Opaque and recursive by-value types are not.
+    pub fn is_type_sized(&self, ty: &Type) -> Result<bool, TypeQueryError> {
+        Ok(self.type_size_kind(ty)? != TypeSizeKind::Unsized)
+    }
+
+    /// Look through storage aggregates and named bodies, but not pointers or
+    /// function signatures. Unlike sizedness, this is true for mixed unsized
+    /// structs containing scalable data as well.
+    pub fn contains_scalable_type(&self, ty: &Type) -> Result<bool, TypeQueryError> {
+        self.validate_type(ty)?;
+        let mut pending = vec![ty];
+        let mut seen = HashSet::new();
+        while let Some(ty) = pending.pop() {
+            match ty {
+                Type::Named(name) if seen.insert(name.as_str()) => {
+                    let resolved = self.resolve_type(ty)?;
+                    if !matches!(resolved, Type::Named(_)) {
+                        pending.push(resolved);
+                    }
+                }
+                Type::Vector { scalable: true, .. } => return Ok(true),
+                Type::TargetExt { name, .. } if name == b"aarch64.svcount" => return Ok(true),
+                Type::Array { element, .. } => pending.push(element),
+                Type::Struct { fields, .. } => pending.extend(fields),
+                _ => {}
+            }
+        }
+        Ok(false)
+    }
+
+    fn type_size_kind_inner<'a>(
+        &'a self,
+        ty: &'a Type,
+        active: &mut HashSet<&'a str>,
+    ) -> Result<TypeSizeKind, TypeQueryError> {
+        use TypeSizeKind::*;
+        Ok(match ty {
+            Type::Named(name) => {
+                if !active.insert(name.as_str()) {
+                    return Ok(Unsized);
+                }
+                let definition = self
+                    .type_definition(name)
+                    .ok_or_else(|| TypeQueryError::UnknownName(name.clone()))?;
+                let result = match &definition.body {
+                    Some(body) => self.type_size_kind_inner(body, active)?,
+                    None => Unsized,
+                };
+                active.remove(name.as_str());
+                result
+            }
+            Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. } => {
+                Unsized
+            }
+            Type::Array { element, .. } => self.type_size_kind_inner(element, active)?,
+            Type::Vector { scalable, .. } => {
+                if *scalable {
+                    Scalable
+                } else {
+                    Fixed
+                }
+            }
+            Type::Struct { fields, .. } => {
+                if self.homogeneous_scalable_vectors(fields)? {
+                    return Ok(Scalable);
+                }
+                for field in fields {
+                    if self.type_size_kind_inner(field, active)? != Fixed {
+                        return Ok(Unsized);
+                    }
+                }
+                Fixed
+            }
+            // These layout rules mirror the target extension information in
+            // the local LLVM Type.cpp. Unknown extensions have a void layout.
+            Type::TargetExt { name, .. } if name.starts_with(b"spirv.") => Fixed,
+            Type::TargetExt { name, .. } if name == b"aarch64.svcount" => Scalable,
+            Type::TargetExt { .. } => Unsized,
+            _ => Fixed,
+        })
+    }
+
+    fn homogeneous_scalable_vectors(&self, fields: &[Type]) -> Result<bool, TypeQueryError> {
+        let Some(first) = fields.first() else {
+            return Ok(false);
+        };
+        let Type::Vector {
+            count,
+            scalable: true,
+            element,
+        } = self.resolve_type(first)?
+        else {
+            return Ok(false);
+        };
+        let element = self.resolve_type(element)?;
+        for field in &fields[1..] {
+            let Type::Vector {
+                count: other_count,
+                scalable: true,
+                element: other_element,
+            } = self.resolve_type(field)?
+            else {
+                return Ok(false);
+            };
+            if count != other_count || element != self.resolve_type(other_element)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn valid_struct_element(ty: &Type) -> bool {
+    !matches!(
+        ty,
+        Type::Void | Type::Label | Type::Metadata | Type::Function { .. } | Type::Token
+    )
+}
