@@ -6,6 +6,139 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn comparison_constants_link_operands_and_validate_predicate_edits() {
+    use llparse::llvm_ir::{ConstantPredicate, IcmpPredicate};
+    let source = include_str!("fixtures/value_graph_compare_constants.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module
+        .globals()
+        .map(|(_, global)| (global.value, global.initializer))
+        .collect();
+    let comparison = module
+        .operand(globals[2].1.unwrap())
+        .unwrap()
+        .value
+        .unwrap();
+    let constant = module.value(comparison).unwrap().constant.as_ref().unwrap();
+    let operands = constant.operands().to_vec();
+    assert_eq!(
+        module.operand(operands[0]).unwrap().value,
+        Some(globals[0].0)
+    );
+    assert_eq!(
+        module.operand(operands[1]).unwrap().value,
+        Some(globals[1].0)
+    );
+    module
+        .set_constant_comparison_predicate(
+            comparison,
+            ConstantPredicate::Integer(IcmpPredicate::Ne),
+        )
+        .unwrap();
+    assert_eq!(
+        module.set_constant_comparison_predicate(
+            comparison,
+            ConstantPredicate::Floating(FcmpPredicate::Oeq)
+        ),
+        Err(GraphError::TypeMismatch)
+    );
+    let wrong = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    assert_eq!(
+        module.set_operand(operands[0], wrong),
+        Err(GraphError::TypeMismatch)
+    );
+    let before = module.value(globals[0].0).unwrap().uses().len();
+    module.replace_all_uses(globals[0].0, globals[1].0).unwrap();
+    assert!(before >= 2);
+    assert!(module.value(globals[0].0).unwrap().uses().is_empty());
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("icmp ne (ptr @right, ptr @right)"));
+    assert!(printed.contains("ptrtoint (ptr @right to i64)"));
+    assert_eq!(module.verify(), Ok(()));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+
+    let truth = module
+        .add_literal_constant(Type::Integer(1), "true")
+        .unwrap();
+    let boolean = module
+        .add_compare_constant(
+            ConstantPredicate::Integer(IcmpPredicate::Eq),
+            [truth, truth],
+        )
+        .unwrap();
+    let slot = module
+        .value(boolean)
+        .unwrap()
+        .constant
+        .as_ref()
+        .unwrap()
+        .operands()[0];
+    assert_eq!(
+        module.set_operand(slot, boolean),
+        Err(GraphError::InvalidConstant)
+    );
+    assert_eq!(module.operand(slot).unwrap().value, Some(truth));
+    let float = module.add_literal_constant(Type::Double, "1.0").unwrap();
+    assert_eq!(
+        module.add_compare_constant(
+            ConstantPredicate::Integer(IcmpPredicate::Eq),
+            [float, float]
+        ),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(
+        module.add_compare_constant(
+            ConstantPredicate::Floating(FcmpPredicate::Oeq),
+            [wrong, wrong]
+        ),
+        Err(GraphError::TypeMismatch)
+    );
+    let other = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    assert_eq!(
+        module.add_compare_constant(
+            ConstantPredicate::Integer(IcmpPredicate::Eq),
+            [wrong, other]
+        ),
+        Err(GraphError::TypeMismatch)
+    );
+    let mut foreign = ValueModule::new();
+    let foreign_value = foreign
+        .add_literal_constant(Type::Integer(32), "1")
+        .unwrap();
+    assert_eq!(
+        module.add_compare_constant(
+            ConstantPredicate::Integer(IcmpPredicate::Eq),
+            [wrong, foreign_value]
+        ),
+        Err(GraphError::ForeignHandle)
+    );
+    let local_function = module.add_function("local");
+    let local = module
+        .add_argument(local_function, Type::Integer(32), Some("x".into()))
+        .unwrap();
+    assert_eq!(
+        module.add_compare_constant(
+            ConstantPredicate::Integer(IcmpPredicate::Eq),
+            [local, local]
+        ),
+        Err(GraphError::CrossFunction)
+    );
+}
+
+#[test]
+fn constant_expression_keyword_parentheses_need_no_space() {
+    let source = "@x = external global i8\n@p = global ptr addrspace(1) addrspacecast(ptr @x to ptr addrspace(1))\n@g = global ptr getelementptr(i8, ptr @x, i64 1)\n@i = global i64 ptrtoint(ptr @x to i64)\n@m = global i32 mul(i32 2, i32 3)\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("addrspacecast (ptr @x"));
+    assert!(printed.contains("getelementptr (i8"));
+    assert!(printed.contains("mul (i32 2, i32 3)"));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+    assert!(llvm_parse::parse_value_module("@bad = global i32 icmp eq (i32 1, i32 2)\n").is_err());
+}
+
+#[test]
 fn multiline_statements_build_linked_ir_and_keep_source_error_locations() {
     let source = "@g = global [2 x i32] [\n  i32 1, ; comment\n  i32 2\n]\ndeclare i32 @callee(\n  i32 noundef\n)\n  memory(none)\ndefine i32 @f(\n  i32 %x\n) {\nentry:\n  %y = call i32 @callee(\n    i32 %x\n  ), !dbg !0\n  ret i32 %y\n}\n!named=!{\n  !0\n}\n!0=distinct !DILocation(\n  line:1, column: 2,\n  scope: !1\n)\n!1 = distinct !DISubprogram(name: \"colon:and;semicolon\")\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

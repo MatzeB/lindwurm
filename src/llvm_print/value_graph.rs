@@ -353,6 +353,28 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
             output.push(')');
             return Ok(output);
         }
+        if let GraphConstant::Compare {
+            predicate,
+            operands,
+        } = constant
+        {
+            let mut output = format!("{} {} (", predicate.opcode().as_str(), predicate.as_str());
+            for (index, &slot) in operands.iter().enumerate() {
+                if index != 0 {
+                    output.push_str(", ");
+                }
+                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                write!(
+                    output,
+                    "{} {}",
+                    module.value(child)?.ty,
+                    spelling(module, child)?
+                )
+                .unwrap();
+            }
+            output.push(')');
+            return Ok(output);
+        }
         if let GraphConstant::Cast { opcode, operand } = constant {
             let child = module
                 .operand(*operand)?

@@ -993,3 +993,17 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Replaying the same 200 Assembler inputs improves verified stable roundtrips
   from 116 to 129; many remaining inputs are deliberately invalid LLVM tests.
   Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Linked comparison and vector binary constants
+
+- Comparison constants use typed integer/floating predicates and linked
+  operands. Builders infer scalar/vector boolean result types; mutation checks
+  reject incompatible types, foreign/local values, and constant cycles.
+- Integer binary constants now cover vectors, multiplication, and shifts with
+  opcode-appropriate flags. Constants expose a common operand accessor used
+  by graph traversal and reciprocal-link verification.
+- Keyword/parenthesis spacing is flexible for cast, binary, vector, and GEP
+  expressions. Five additional LLVM Assembler fixtures pass verified stable
+  roundtrips. Python matches ConstantExprFoldCast; it deliberately rejects the
+  other four because they contain removed constant-expression forms. This is
+  compatibility with the local older LLVM checkout, not a Python parser bug.

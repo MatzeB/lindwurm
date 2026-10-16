@@ -399,6 +399,10 @@ pub enum GraphConstant {
         flags: IntegerFlags,
         operands: [OperandId; 2],
     },
+    Compare {
+        predicate: ConstantPredicate,
+        operands: [OperandId; 2],
+    },
     VectorOperation {
         opcode: Opcode,
         operands: Vec<OperandId>,
@@ -409,6 +413,35 @@ pub enum GraphConstant {
     },
     PtrAuth(Vec<OperandId>),
     BlockAddress([OperandId; 2]),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ConstantPredicate {
+    Integer(IcmpPredicate),
+    Floating(FcmpPredicate),
+}
+
+impl ConstantPredicate {
+    pub fn opcode(self) -> Opcode {
+        match self {
+            Self::Integer(_) => Opcode::ICmp,
+            Self::Floating(_) => Opcode::FCmp,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Integer(predicate) => predicate.as_str(),
+            Self::Floating(predicate) => predicate.as_str(),
+        }
+    }
+
+    pub fn result_type(self, operand: &Type) -> Option<Type> {
+        match self {
+            Self::Integer(_) => comparison_result_type(operand),
+            Self::Floating(_) => float_comparison_result_type(operand),
+        }
+    }
 }
 
 /// Constants without operand slots are immutable and can share value identity.
@@ -443,6 +476,23 @@ impl LiteralConstantKey {
 }
 
 impl GraphConstant {
+    /// Ordered operand slots owned by this constant, with no synthetic uses.
+    pub fn operands(&self) -> &[OperandId] {
+        match self {
+            Self::Aggregate(operands)
+            | Self::GetElementPtr { operands, .. }
+            | Self::VectorOperation { operands, .. }
+            | Self::PtrAuth(operands) => operands,
+            Self::Cast { operand, .. } | Self::SymbolModifier { operand, .. } => {
+                std::slice::from_ref(operand)
+            }
+            Self::Binary { operands, .. }
+            | Self::Compare { operands, .. }
+            | Self::BlockAddress(operands) => operands,
+            _ => &[],
+        }
+    }
+
     pub fn fits_type(&self, ty: &Type) -> bool {
         match self {
             Self::Integer(_) => matches!(ty, Type::Integer(_) | Type::Byte(_)),
@@ -459,7 +509,8 @@ impl GraphConstant {
                 if *count == bytes.len() as u64 && matches!(**element, Type::Integer(8) | Type::Byte(8))),
             Self::GetElementPtr { .. } => gep_pointer_shape(ty).is_some(),
             Self::Cast { .. } => true,
-            Self::Binary { .. } => matches!(ty, Type::Integer(_)),
+            Self::Binary { .. } => integer_type(ty),
+            Self::Compare { .. } => comparison_result_type(ty).as_ref() == Some(ty),
             Self::VectorOperation { .. } => true,
             Self::SymbolModifier { .. } | Self::PtrAuth(_) => {
                 *ty == Type::Pointer { address_space: 0 }
@@ -529,6 +580,7 @@ impl GraphConstant {
             Self::GetElementPtr { .. } => None,
             Self::Cast { .. } => None,
             Self::Binary { .. } => None,
+            Self::Compare { .. } => None,
             Self::VectorOperation { .. } => None,
             Self::SymbolModifier { .. } | Self::PtrAuth(_) => None,
             Self::BlockAddress(_) => None,
@@ -3722,11 +3774,12 @@ impl ValueModule {
         flags: IntegerFlags,
         values: [ValueId; 2],
     ) -> Result<ValueId, GraphError> {
-        if !matches!(ty, Type::Integer(_))
-            || !matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Xor)
-            || flags.exact
-            || flags.disjoint
-            || (opcode == Opcode::Xor && flags != IntegerFlags::default())
+        if !integer_type(&ty)
+            || !matches!(
+                opcode,
+                Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::Xor
+            )
+            || !valid_integer_flags(&opcode, flags)
         {
             return Err(GraphError::InvalidConstant);
         }
@@ -3760,6 +3813,70 @@ impl ValueModule {
             self.set_operand(slot, value)?;
         }
         Ok(id)
+    }
+
+    pub fn add_compare_constant(
+        &mut self,
+        predicate: ConstantPredicate,
+        values: [ValueId; 2],
+    ) -> Result<ValueId, GraphError> {
+        let ty = predicate
+            .result_type(&self.value(values[0])?.ty)
+            .ok_or(GraphError::TypeMismatch)?;
+        if self.value(values[0])?.ty != self.value(values[1])?.ty {
+            return Err(GraphError::TypeMismatch);
+        }
+        for value in values {
+            if self.value_function(value)?.is_some() {
+                return Err(GraphError::CrossFunction);
+            }
+        }
+        let id = self.add_value(ty, None, ValueKind::Constant);
+        let operands = [0, 1].map(|index| {
+            let slot = OperandId {
+                module: self.id,
+                slot: self.operands.len(),
+            };
+            self.operands.push(Some(Operand {
+                owner: OperandOwner::Constant(id),
+                index,
+                value: None,
+            }));
+            slot
+        });
+        self.values[id.slot].constant = Some(GraphConstant::Compare {
+            predicate,
+            operands,
+        });
+        for (slot, value) in operands.into_iter().zip(values) {
+            self.set_operand(slot, value)?;
+        }
+        Ok(id)
+    }
+
+    pub fn set_constant_comparison_predicate(
+        &mut self,
+        id: ValueId,
+        predicate: ConstantPredicate,
+    ) -> Result<(), GraphError> {
+        let value = self.value(id)?;
+        let Some(GraphConstant::Compare { operands, .. }) = value.constant.as_ref() else {
+            return Err(GraphError::InvalidConstant);
+        };
+        let operand = self
+            .operand(operands[0])?
+            .value
+            .ok_or(GraphError::BrokenLink)?;
+        if predicate.result_type(&self.value(operand)?.ty).as_ref() != Some(&value.ty) {
+            return Err(GraphError::TypeMismatch);
+        }
+        if let Some(GraphConstant::Compare {
+            predicate: stored, ..
+        }) = self.values[id.slot].constant.as_mut()
+        {
+            *stored = predicate;
+        }
+        Ok(())
     }
 
     pub fn add_block_address_constant(
@@ -3902,19 +4019,11 @@ impl ValueModule {
             if !seen.insert(value) {
                 continue;
             }
-            let slots: &[OperandId] = match self.value(value)?.constant.as_ref() {
-                Some(GraphConstant::Aggregate(slots)) => slots,
-                Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
-                Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
-                Some(GraphConstant::Binary { operands, .. }) => operands,
-                Some(GraphConstant::VectorOperation { operands, .. }) => operands,
-                Some(GraphConstant::SymbolModifier { operand, .. }) => {
-                    std::slice::from_ref(operand)
-                }
-                Some(GraphConstant::PtrAuth(operands)) => operands,
-                Some(GraphConstant::BlockAddress(operands)) => operands,
-                _ => &[],
-            };
+            let slots = self
+                .value(value)?
+                .constant
+                .as_ref()
+                .map_or(&[][..], GraphConstant::operands);
             for &slot in slots {
                 if let Some(child) = self.operand(slot)?.value {
                     pending.push(child);
@@ -6269,6 +6378,25 @@ impl ValueModule {
                             return Err(GraphError::TypeMismatch);
                         }
                     }
+                    Some(GraphConstant::Compare {
+                        predicate,
+                        operands,
+                    }) => {
+                        if operands.get(operand.index) != Some(&id) {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        if predicate.result_type(&candidate.ty).as_ref() != Some(&constant.ty) {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                        for &other in operands {
+                            if other != id
+                                && let Some(value) = self.operand(other)?.value
+                                && self.value(value)?.ty != candidate.ty
+                            {
+                                return Err(GraphError::TypeMismatch);
+                            }
+                        }
+                    }
                     _ => return Err(GraphError::InvalidConstant),
                 }
                 Ok(())
@@ -6562,19 +6690,12 @@ impl ValueModule {
                     }
                 }
                 OperandOwner::Constant(owner) => {
-                    let slots = match &self.value(owner)?.constant {
-                        Some(GraphConstant::Aggregate(slots)) => slots,
-                        Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
-                        Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
-                        Some(GraphConstant::Binary { operands, .. }) => operands,
-                        Some(GraphConstant::VectorOperation { operands, .. }) => operands,
-                        Some(GraphConstant::SymbolModifier { operand, .. }) => {
-                            std::slice::from_ref(operand)
-                        }
-                        Some(GraphConstant::PtrAuth(operands)) => operands,
-                        Some(GraphConstant::BlockAddress(operands)) => operands,
-                        _ => return Err(GraphError::BrokenLink),
-                    };
+                    let slots = self
+                        .value(owner)?
+                        .constant
+                        .as_ref()
+                        .ok_or(GraphError::BrokenLink)?
+                        .operands();
                     if slots.get(operand.index) != Some(&id) {
                         return Err(GraphError::BrokenLink);
                     }
@@ -6851,10 +6972,12 @@ impl ValueModule {
                 operands,
             }) = &value.constant
             {
-                if !matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Xor)
-                    || flags.exact
-                    || flags.disjoint
-                    || (*opcode == Opcode::Xor && *flags != IntegerFlags::default())
+                if !integer_type(&value.ty)
+                    || !matches!(
+                        opcode,
+                        Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::Xor
+                    )
+                    || !valid_integer_flags(opcode, *flags)
                 {
                     return Err(GraphError::InvalidConstant);
                 }
@@ -6872,7 +6995,10 @@ impl ValueModule {
                     )?;
                 }
             }
-            if let Some(GraphConstant::BlockAddress(operands)) = &value.constant {
+            if let Some(
+                GraphConstant::BlockAddress(operands) | GraphConstant::Compare { operands, .. },
+            ) = &value.constant
+            {
                 let owner = ValueId {
                     module: self.id,
                     slot,

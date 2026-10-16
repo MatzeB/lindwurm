@@ -3,16 +3,17 @@ use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment
 use crate::llvm_ir::{
     AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
-    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, DataLayout, DebugRecordId,
-    DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, FenceProperties,
-    FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer,
-    GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties,
-    InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue, LandingPadClause,
-    LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataName,
-    MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId, SummaryField, SummaryKind,
-    SummaryValue, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr,
-    UseListOrderId, UseListTarget, ValueId, ValueModule, Visibility, decode_llvm_bytes,
-    decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
+    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, ConstantPredicate, DataLayout,
+    DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties,
+    FenceProperties, FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties,
+    GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
+    IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue,
+    LandingPadClause, LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData,
+    MetadataId, MetadataName, MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId,
+    SummaryField, SummaryKind, SummaryValue, SymbolModifierKind, TailCallKind, ThreadLocalMode,
+    Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueModule, Visibility,
+    decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces,
+    quoted_name_end,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
@@ -1975,6 +1976,12 @@ fn resolve_constant(
     let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
     let typed_value = |text: &str, line: usize| typed_value_with_address_spaces(text, line, spaces);
     let spelling = spelling.trim();
+    let opcode_end = spelling
+        .find(|ch: char| ch.is_whitespace() || ch == '(')
+        .unwrap_or(spelling.len());
+    let keyword = &spelling[..opcode_end];
+    let arguments = spelling[opcode_end..].trim_start();
+    let opcode = Opcode::from(keyword);
     if let Some(name) = spelling.strip_prefix('@') {
         let name = parsed_name(name, line, "global", false)?;
         let value = *symbols
@@ -2029,7 +2036,7 @@ fn resolve_constant(
             .add_block_address_constant(function, block)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if spelling.starts_with("getelementptr ") {
+    if opcode == Opcode::GetElementPtr {
         return resolve_gep_constant(graph, symbols, ty, spelling, line);
     }
     for (prefix, kind) in [
@@ -2071,12 +2078,10 @@ fn resolve_constant(
             .add_ptrauth_constant(values)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if let Some((name, arguments)) = spelling.split_once(' ')
-        && matches!(
-            Opcode::from(name),
-            Opcode::ExtractElement | Opcode::InsertElement | Opcode::ShuffleVector
-        )
-    {
+    if matches!(
+        opcode,
+        Opcode::ExtractElement | Opcode::InsertElement | Opcode::ShuffleVector
+    ) {
         let contents = arguments
             .trim()
             .strip_prefix('(')
@@ -2094,30 +2099,68 @@ fn resolve_constant(
             )?);
         }
         return graph
-            .add_vector_operation_constant(ty, Opcode::from(name), operands)
+            .add_vector_operation_constant(ty, opcode, operands)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if let Some((keyword, rest)) = spelling.split_once(' ')
-        && matches!(
-            Opcode::from(keyword),
-            Opcode::Add | Opcode::Sub | Opcode::Xor
-        )
-    {
-        return resolve_binary_constant(graph, symbols, ty, Opcode::from(keyword), rest, line);
+    if matches!(
+        opcode,
+        Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::Xor
+    ) {
+        return resolve_binary_constant(graph, symbols, ty, opcode, arguments, line);
     }
-    if let Some((keyword, rest)) = spelling.split_once(' ')
-        && matches!(
-            Opcode::from(keyword),
-            Opcode::Trunc
-                | Opcode::BitCast
-                | Opcode::AddrSpaceCast
-                | Opcode::IntToPtr
-                | Opcode::PtrToInt
-                | Opcode::PtrToAddr
-        )
-    {
-        let contents = rest
-            .trim()
+    if matches!(opcode, Opcode::ICmp | Opcode::FCmp) {
+        let open = arguments
+            .find('(')
+            .ok_or_else(|| error(line, "expected comparison constant operands"))?;
+        let predicate_text = arguments[..open].trim();
+        let predicate = if opcode == Opcode::ICmp {
+            ConstantPredicate::Integer(
+                predicate_text
+                    .parse()
+                    .map_err(|_| error(line, "invalid integer comparison predicate"))?,
+            )
+        } else {
+            ConstantPredicate::Floating(
+                predicate_text
+                    .parse()
+                    .map_err(|_| error(line, "invalid floating comparison predicate"))?,
+            )
+        };
+        let contents = arguments[open + 1..]
+            .strip_suffix(')')
+            .ok_or_else(|| error(line, "unclosed comparison constant"))?;
+        let fields = split_top_level(contents, ',');
+        let [left, right] = fields.as_slice() else {
+            return Err(error(line, "expected two comparison constant operands"));
+        };
+        let mut operands = Vec::new();
+        for field in [left, right] {
+            let (operand_type, spelling) = typed_value(field.trim(), line)?;
+            if predicate.result_type(&operand_type).as_ref() != Some(&ty) {
+                return Err(error(line, "comparison constant result type mismatch"));
+            }
+            operands.push(resolve_constant(
+                graph,
+                symbols,
+                operand_type,
+                &spelling,
+                line,
+            )?);
+        }
+        return graph
+            .add_compare_constant(predicate, [operands[0], operands[1]])
+            .map_err(|err| error(line, format!("{err:?}")));
+    }
+    if matches!(
+        opcode,
+        Opcode::Trunc
+            | Opcode::BitCast
+            | Opcode::AddrSpaceCast
+            | Opcode::IntToPtr
+            | Opcode::PtrToInt
+            | Opcode::PtrToAddr
+    ) {
+        let contents = arguments
             .strip_prefix('(')
             .and_then(|rest| rest.strip_suffix(')'))
             .ok_or_else(|| error(line, "expected parenthesized cast operand"))?;
@@ -2137,7 +2180,7 @@ fn resolve_constant(
         }
         let value = resolve_constant(graph, symbols, source_type, source, line)?;
         return graph
-            .add_cast_constant(ty, Opcode::from(keyword), value)
+            .add_cast_constant(ty, opcode, value)
             .map_err(|err| error(line, format!("{err:?}")));
     }
     if let Some(constant) = GraphConstant::parse(&ty, spelling) {
@@ -2262,8 +2305,9 @@ fn resolve_gep_constant(
     let spaces = module_address_spaces(graph, line)?;
     let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
     let rest = spelling
-        .strip_prefix("getelementptr ")
-        .ok_or_else(|| error(line, "expected getelementptr constant"))?;
+        .strip_prefix("getelementptr")
+        .ok_or_else(|| error(line, "expected getelementptr constant"))?
+        .trim_start();
     let (inbounds, nusw, nuw, mut rest) = parse_gep_flags(rest, line)?;
     let mut inrange_range = None;
     if let Some(tail) = rest.strip_prefix("inrange(") {

@@ -105,6 +105,14 @@ instruction and constant expressions. Pointer bitcasts require matching
 address spaces and pointer lane counts.
 Scalar integer `add`, `sub`, and `xor` constant expressions likewise own two
 linked operands. Their wrap flags are typed properties checked by the graph.
+Integer binary constants also support vector lanes, multiplication, and shifts.
+Comparison constants have typed integer/floating predicates, inferred boolean
+result shapes, and two ordinary operand slots. Predicate and operand edits
+check operand types and preserve reverse uses and acyclicity. All constants
+expose a common ordered operand accessor for traversal and link verification.
+Some comparison and arithmetic constant expressions are retained for older
+LLVM input versions; Python explicitly rejects forms removed from its target
+version. Acceptance here does not imply compatibility with every LLVM release.
 The same scalar cast type checks now apply to instruction operands, including
 when a pass changes an operand after parsing.
 Integer and floating point conversions also use the cast form, including
