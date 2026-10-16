@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TextIO, TypeVar, cast
 
 from ir.ir import (
@@ -30,6 +31,7 @@ from mir.mifunction import (
     block_alignment,
 )
 from mir.mioperation import (
+    MI_CLOBBERS,
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -59,6 +61,16 @@ from .gen.instructions import (
     I_TLSCall_64,
 )
 from .gen.registers import X86SubReg
+from .lsda import (
+    CallSite,
+    LSDAPlan,
+    ModuleExceptions,
+    is_invoke,
+    lsda_plan,
+    personality_reference,
+    write_lsda,
+    write_module_exception_data,
+)
 from .operands import (
     CCODE,
     CCODE_ASMNAME,
@@ -251,6 +263,14 @@ class _EmitContext:
     jump_table_numbers: dict[MIJumpTable, int] = field(default_factory=dict)
     # The `.cfi_*` directives of a function with unwind tables.
     cfi: CFIRows | None = None
+    # A function with an exception table: its call sites so far, where the
+    # stretch of code after the last one started and whether it holds a
+    # call that may throw (x86/lsda.py).
+    lsda: LSDAPlan | None = None
+    call_sites: list[CallSite] = field(default_factory=list)
+    gap_start: str = ""
+    gap_has_call: bool = False
+    labels: int = 0
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -646,6 +666,7 @@ def _emit_operation(
         _emit_conditional(ctx, condition, targets[0], targets[1], next_block)
         return
 
+    invoke_begin = _begin_call_site(ctx, operation)
     out.write("\t")
     template = (
         operation_name.asmstring
@@ -687,6 +708,8 @@ def _emit_operation(
 
     out.write(asmstring)
     out.write("\n")
+    if invoke_begin is not None:
+        _end_call_site(ctx, operation, invoke_begin)
 
     # An invoke continues at its normal successor; nothing jumps to the
     # landing pad, the unwinder lands there.
@@ -698,6 +721,43 @@ def _emit_operation(
         false_target = targets[1]
         if false_target is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, false_target)}\n")
+
+
+def _call_site_label(ctx: _EmitContext) -> str:
+    ctx.labels += 1
+    label = ctx.format.private_label(f"eh{ctx.function_number}_{ctx.labels}")
+    ctx.out.write(f"{label}:\n")
+    return label
+
+
+def _begin_call_site(ctx: _EmitContext, operation: Operation) -> str | None:
+    """Label the start of an invoke's call; note a call that may throw
+    between invokes."""
+    if ctx.lsda is None:
+        return None
+    if not is_invoke(operation):
+        if operation.has_trait(MI_CLOBBERS):
+            ctx.gap_has_call = True
+        return None
+    begin = _call_site_label(ctx)
+    if ctx.gap_has_call:
+        ctx.call_sites.append(CallSite(ctx.gap_start, begin, None, 0))
+    return begin
+
+
+def _end_call_site(ctx: _EmitContext, operation: Operation, begin: str) -> None:
+    lsda = ctx.lsda
+    assert lsda is not None
+    end = _call_site_label(ctx)
+    pad = operation.block.outs[1].dest
+    action = lsda.action.get(pad)
+    ctx.call_sites.append(
+        CallSite(
+            begin, end, None if action is None else _block_label(ctx, pad), action or 0
+        )
+    )
+    ctx.gap_start = end
+    ctx.gap_has_call = False
 
 
 def _emit_conditional(
@@ -795,6 +855,26 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
     return referenced
 
 
+def x86_emit_exception_data(
+    out: TextIO,
+    module: ModuleExceptions,
+    symbol_names: Mapping[str, str] | None = None,
+    *,
+    object_format: ObjectFormat = ObjectFormat.ELF,
+) -> None:
+    """What the exception tables of a module's functions refer to through
+    indirections: the personality references and the type info stubs,
+    once per module (x86/lsda.py)."""
+    format = _assembly_format(object_format)
+    names = symbol_names or {}
+    write_module_exception_data(
+        out,
+        module,
+        symbol=lambda name: names.get(name, f"{format.global_prefix}{name}"),
+        private_label=format.private_label,
+    )
+
+
 def x86_emit_function(
     out: TextIO,
     name: str,
@@ -809,13 +889,17 @@ def x86_emit_function(
     avx: bool = False,
     rtlib_use_got: bool = False,
     unwind_table: bool = False,
+    module_exceptions: ModuleExceptions | None = None,
     footer: bool = True,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
     `avx` says whether the function may use VEX encodings (`V_SET0`),
     `rtlib_use_got` whether it calls runtime functions through the GOT,
     `unwind_table` whether it has a frame description, whose rows
-    `cfi_rows()` reads off the MIR (doc/x86_unwind.md).
+    `cfi_rows()` reads off the MIR (doc/x86_unwind.md), and with landing
+    pads an exception table, whose indirections `module_exceptions` collects
+    for the module writer (write_module_exception_data()); without one they
+    follow the function.
     By default, include the object-format footer so standalone ELF assembly
     declares a non-executable stack. Module writers may pass `footer=False`
     and emit one footer after all functions and globals instead.
@@ -833,8 +917,21 @@ def x86_emit_function(
         symbol_names = {}
     emitted_name = symbol_names.get(name, format.symbol_name(name, linkage))
     _begin_function(out, emitted_name, linkage, alignment, format, visibility)
+    lsda = lsda_plan(function) if unwind_table else None
+    function_begin = format.private_label(f"func_begin{function_number}")
+    if lsda is not None:
+        out.write(f"{function_begin}:\n")
     if unwind_table:
         out.write("\t.cfi_startproc\n")
+    if lsda is not None:
+        personality = symbol_names.get(
+            lsda.exceptions.personality,
+            f"{format.global_prefix}{lsda.exceptions.personality}",
+        )
+        out.write(
+            f"\t.cfi_personality 155, {personality_reference(personality)}\n"
+            f"\t.cfi_lsda 27, {format.private_label(f'exception{function_number}')}\n"
+        )
 
     layout = function.blocks[:-1]
     referenced_blocks = _referenced_blocks(layout)
@@ -855,6 +952,8 @@ def x86_emit_function(
         name,
         {table: index for index, (_, table) in enumerate(tables)},
         cfi_rows(function) if unwind_table else None,
+        lsda,
+        gap_start=function_begin,
     )
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
@@ -862,9 +961,33 @@ def x86_emit_function(
 
     end_label = format.private_label(f"func_end{function_number}")
     out.write(f"{end_label}:\n")
+    if lsda is not None and ctx.gap_has_call:
+        ctx.call_sites.append(CallSite(ctx.gap_start, end_label, None, 0))
     out.write(format.function_size.format(name=emitted_name, end_label=end_label))
     if unwind_table:
         out.write("\t.cfi_endproc\n")
+    if lsda is not None:
+        own_module = module_exceptions is None
+        module = ModuleExceptions() if module_exceptions is None else module_exceptions
+        module.personalities.add(lsda.exceptions.personality)
+        write_lsda(
+            out,
+            lsda,
+            ctx.call_sites,
+            number=function_number,
+            function_begin=function_begin,
+            symbol=partial(_symbol_name, ctx),
+            private_label=format.private_label,
+            section='.section\t.gcc_except_table,"a",@progbits',
+            module=module,
+        )
+        if own_module:
+            write_module_exception_data(
+                out,
+                module,
+                symbol=partial(_symbol_name, ctx),
+                private_label=format.private_label,
+            )
     if tables:
         out.write(f"{format.constant_section}\n")
         for index, (dispatch, table) in enumerate(tables):

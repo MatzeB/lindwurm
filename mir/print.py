@@ -20,6 +20,7 @@ from ir.print import PrintContext, print_block, print_operation
 from target.registers import Register, RegisterClass
 
 from .data import format_data
+from .exceptions import ClauseKind, LandingPadActions
 from .jump_table import jump_tables
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
@@ -29,6 +30,7 @@ from .mifunction import (
     get_value_name,
     has_no_edge_hoist,
     is_landing_pad,
+    landing_pad_actions,
     prepare_value_names,
 )
 from .mioperation import (
@@ -174,6 +176,23 @@ def format_successor_probabilities(operation: Operation) -> str | None:
     return f"probabilities=({numerators})"
 
 
+def _type_info(name: str | None) -> str:
+    return "null" if name is None else f"@{format_name(name)}"
+
+
+def format_landing_pad_actions(actions: LandingPadActions) -> str:
+    """`cleanup, catch @_ZTIi, catch null, filter [@_ZTIc]`."""
+    parts = ["cleanup"] if actions.cleanup else []
+    for clause in actions.clauses:
+        if clause.kind is ClauseKind.CATCH:
+            (type_info,) = clause.type_infos
+            parts.append(f"catch {_type_info(type_info)}")
+        else:
+            infos = ", ".join(_type_info(info) for info in clause.type_infos)
+            parts.append(f"filter [{infos}]")
+    return ", ".join(parts)
+
+
 def print_block_attributes(out: PrintContext, block: Block) -> None:
     """`align=16` after the block arguments, when layout aligned the block, and
     `landing_pad` for an unwind target, and `no_edge_hoist` for deliberately
@@ -183,6 +202,9 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
         out.write(f" align={alignment}")
     if is_landing_pad(block):
         out.write(" landing_pad")
+        actions = landing_pad_actions(block)
+        if actions is not None:
+            out.write(f"({format_landing_pad_actions(actions)})")
     if has_no_edge_hoist(block):
         out.write(" no_edge_hoist")
 

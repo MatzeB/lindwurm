@@ -36,6 +36,7 @@ from llvm_print.print import (
     print_struct_type_name,
 )
 from mir.data import DataValue, data_string
+from mir.exceptions import FunctionExceptions
 from mir.mifunction import MIFunction, prepare_value_names
 from mir.mioperation import MIOperationName
 from mir.mistate import StateType
@@ -62,6 +63,25 @@ def _list(data: dict[str, DataValue], key: str) -> list[str]:
     if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
         raise ValueError(f"context '{key}' must be a string array")
     return [v for v in value if isinstance(v, str)]
+
+
+def _read_exceptions(value: DataValue) -> FunctionExceptions | None:
+    """`{personality: "...", type_infos: ["...", null]}`, the function's
+    exception table facts (mir/exceptions.py)."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("context 'exceptions' must be an object")
+    personality = value.get("personality")
+    infos = value.get("type_infos", [])
+    if not isinstance(personality, str) or not isinstance(infos, list):
+        raise ValueError("context 'exceptions' needs a personality and type infos")
+    if any(info is not None and not isinstance(info, str) for info in infos):
+        raise ValueError("context 'exceptions' type infos are symbols or null")
+    return FunctionExceptions(
+        personality,
+        tuple(info for info in infos if info is None or isinstance(info, str)),
+    )
 
 
 def _signature(source: Function) -> Function:
@@ -271,6 +291,11 @@ def capture_context(
         metadata["defined_values"] = list[DataValue](
             sorted(str(v) for v in function.defined_values)
         )
+    if function.exceptions is not None:
+        metadata["exceptions"] = {
+            "personality": function.exceptions.personality,
+            "type_infos": list[DataValue](function.exceptions.type_infos),
+        }
     if function.constant_pool:
         out = StringIO()
         for constant in function.constant_pool:
@@ -333,6 +358,7 @@ def restore_context(function: MIFunction) -> None:
         function.defined_values = {
             values[name] for name in _list(metadata, "defined_values")
         }
+        function.exceptions = _read_exceptions(metadata.get("exceptions"))
         for block in function:
             for operation in block:
                 if operation.name is ops.I_Global and operation.results:

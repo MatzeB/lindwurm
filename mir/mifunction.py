@@ -18,6 +18,7 @@ from .data import DataValue
 from .target import MIRTarget
 
 if TYPE_CHECKING:
+    from .exceptions import FunctionExceptions, LandingPadActions
     from .jump_table import MIJumpTable
     from .mistack import StackObject
 
@@ -66,6 +67,9 @@ class MIBlockProperties:
     # throws. Its register arguments arrive in fixed registers, set by the
     # unwinder: the edge feeds them ARBITRARY values, which transfer nothing.
     landing_pad: bool = False
+    # What the `landingpad` the unwinder lands for catches, for the LSDA
+    # (mir/exceptions.py); None where nothing says.
+    actions: LandingPadActions | None = None
     # Preparation deliberately made this computation conditional. Do not
     # undo that choice by speculating its instructions in edge-move hoisting.
     no_edge_hoist: bool = False
@@ -98,13 +102,21 @@ def is_landing_pad(block: Block) -> bool:
     return isinstance(properties, MIBlockProperties) and properties.landing_pad
 
 
-def set_landing_pad(block: Block) -> None:
+def set_landing_pad(block: Block, actions: LandingPadActions | None = None) -> None:
     properties = block.properties
     if properties is None:
         properties = MIBlockProperties()
         block.properties = properties
     assert isinstance(properties, MIBlockProperties)
     properties.landing_pad = True
+    properties.actions = actions
+
+
+def landing_pad_actions(block: Block) -> LandingPadActions | None:
+    properties = block.properties
+    if not isinstance(properties, MIBlockProperties):
+        return None
+    return properties.actions
 
 
 def successor_probabilities(block: Block) -> tuple[int, ...] | None:
@@ -171,6 +183,9 @@ class MIFunction(Region):
     defined_values: set[Value] = field(init=False, default_factory=set, repr=False)
     # The source-signature ABI classification, before body types are legalized.
     abi_plan: object = field(init=False, default=None, repr=False)
+    # The personality and type infos of a function with landing pads, for
+    # its exception table (mir/exceptions.py); selection sets it.
+    exceptions: FunctionExceptions | None = field(init=False, default=None, repr=False)
 
     # Optional standalone dump context. Target readers interpret these values;
     # ordinary diagnostic dumps leave it empty.

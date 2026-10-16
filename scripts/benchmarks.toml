@@ -712,6 +712,12 @@ code_size = "small"
 timed = false
 suite_settings = true
 
+# Throws and catches on purpose (doc/x86_unwind.md).
+[[benchmark]]
+path = "Shootout-C++/EH/except.cpp"
+code_size = "small"
+timed = false
+
 [[benchmark]]
 path = "Misc/dt.c"
 code_size = "small"

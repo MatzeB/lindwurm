@@ -82,7 +82,7 @@ func @lea_flags {
 //     x.JCC_1 [$x.not_equal] %28:x.eflags
 //     > ^exit.0 %29
 //     > ^loop %29
-//   ^lpad.pad(%32:state) landing_pad:
+//   ^lpad.pad(%32:state) landing_pad(cleanup):
 //     x.JMP_1
 //     > ^lpad %32
 //   ^exit.0(%33:state):

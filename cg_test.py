@@ -82,7 +82,12 @@ from scheduler.edge_moves import hoist_edge_moves
 from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
-from x86.emit import name_unnamed_globals, x86_emit_function, x86_symbol_names
+from x86.emit import (
+    name_unnamed_globals,
+    x86_emit_exception_data,
+    x86_emit_function,
+    x86_symbol_names,
+)
 from x86.emit_data import DEFAULT_DATA_LAYOUT, x86_emit_globals
 from x86.false_dependencies import x86_break_false_dependencies
 from x86.frame import x86_layout_frame
@@ -97,6 +102,7 @@ from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.memops import memory_lowering_policy
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
+from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.macro_fusion import X86MacroFusion
 from x86.mir_context import capture_context
 from x86.parse import parse_mir
@@ -163,6 +169,8 @@ class CGContext:
     run_passes: tuple[str, ...] | None = None
     # Analyses whose notes go with the printed MIR (mir/notes.py).
     print_analyses: tuple[str, ...] = ()
+    # What the module's exception tables refer to, written at its end.
+    module_exceptions: ModuleExceptions | None = None
     start_before: str | None = None
     start_after: str | None = None
     check_regalloc: bool = False
@@ -725,6 +733,7 @@ def cg_function(
         avx=X86Feature.FeatureAVX in policy.features,
         rtlib_use_got=policy.rtlib_use_got,
         unwind_table=policy.unwind_table,
+        module_exceptions=ctx.module_exceptions,
         footer=footer,
     )
     if constant_pool:
@@ -924,6 +933,7 @@ def _pass_name_argument(value: str) -> str:
 # Analyses `--print-analysis` runs on MIR it prints, by name.
 ANALYSES: dict[str, Analysis] = {
     "x86.unwind.cfi_rows": cfi_notes,
+    "x86.lsda.exception_table": exception_table_notes,
 }
 
 
@@ -1398,6 +1408,7 @@ def main(argv: list[str] | None = None) -> None:
             symbol_names,
             object_format,
             capture=args.capture,
+            module_exceptions=ModuleExceptions(),
             run_passes=args.run_pass,
             print_analyses=args.print_analysis or (),
             start_before=args.start_before,
@@ -1475,6 +1486,13 @@ def main(argv: list[str] | None = None) -> None:
             and args.stop_before is None
             and args.run_pass is None
         ):
+            if cg_context.module_exceptions is not None:
+                x86_emit_exception_data(
+                    asm_out,
+                    cg_context.module_exceptions,
+                    symbol_names,
+                    object_format=object_format,
+                )
             x86_emit_globals(
                 asm_out,
                 module_globals,

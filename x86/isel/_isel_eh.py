@@ -35,9 +35,22 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.isel import isel_block, isel_map_value
 from isel.legalize import legalize_type
+from llvm_ir.globals import GlobalValue
+from llvm_ir.instructions import LandingPadClause as LLVMClause
 from llvm_ir.types import PointerType, StructType
 from llvm_ir.types import Type as LLVMType
-from mir.mifunction import get_value_name, set_landing_pad, set_value_name
+from mir.exceptions import (
+    ClauseKind,
+    FunctionExceptions,
+    LandingPadActions,
+    LandingPadClause,
+)
+from mir.mifunction import (
+    MIFunction,
+    get_value_name,
+    set_landing_pad,
+    set_value_name,
+)
 from mir.mioperation import FixedRegisterResult, RegisterClassResult, new_mi_operation
 from mir.mistate import type_state
 
@@ -46,6 +59,11 @@ from ..gen import instructions as insn
 from ..gen.registers import CLS_GR64, R_RAX, R_RDX
 from .isel_context import X86ISel
 from .legalize import X86_SCALAR_LEGALIZATION
+from .lower_generic import (
+    clause_type_infos,
+    exception_type_ids,
+    landing_pad_clauses,
+)
 
 
 def struct_members(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
@@ -166,6 +184,45 @@ def landing_block_arguments(ctx: X86ISel, source_block: Block) -> tuple[Value, .
     return parts
 
 
+def _symbol(type_info: object) -> str | None:
+    if type_info is None:
+        return None
+    if not isinstance(type_info, GlobalValue):
+        raise Exception(f"a landing pad clause names {type_info!r}")
+    return type_info.name
+
+
+def landing_pad_actions(landing_pad: Operation) -> LandingPadActions:
+    """What a generic `landing_pad` catches, for the exception table."""
+    clauses = tuple(
+        LandingPadClause(
+            ClauseKind.CATCH if kind is LLVMClause.CATCH else ClauseKind.FILTER,
+            tuple(_symbol(info) for info in clause_type_infos(value)),
+        )
+        for kind, value in landing_pad_clauses(landing_pad)
+    )
+    return LandingPadActions(bool(g.attr(landing_pad, "cleanup")), clauses)
+
+
+def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
+    """The personality and type infos of a generic function with landing
+    pads, numbered as `llvm.eh.typeid.for` was (exception_type_ids()); None
+    without a personality to name, as for MIR captured before selection,
+    whose context keeps only the function's declaration."""
+    if not any(
+        operation.name is generic_ops.I_LandingPad
+        for block in function
+        for operation in block.operations
+    ):
+        return None
+    personality = g.source_function(function).personality
+    if not isinstance(personality, GlobalValue):
+        return None
+    ids = exception_type_ids(function)
+    infos = sorted(ids, key=ids.__getitem__)
+    return FunctionExceptions(personality.name, tuple(_symbol(i) for i in infos))
+
+
 def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     """The call as terminator, its normal edge and its landing pad."""
     known = ctx.state_map.get(llvm_invoke)
@@ -227,7 +284,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     pad = Block(parent=ctx.function)
     set_value_name(pad, f"{get_value_name(unwind)}.pad")
     ctx.function.blocks.insert(-1, pad)
-    set_landing_pad(pad)
+    set_landing_pad(pad, landing_pad_actions(unwind.operations[0]))
     pad_state = pad.add_argument(type_state)
     exception = pad.add_argument(FixedRegisterResult(R_RAX))
     selector = pad.add_argument(FixedRegisterResult(R_RDX))

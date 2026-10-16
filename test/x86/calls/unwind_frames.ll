@@ -1,8 +1,9 @@
 ; Frames an exception unwinds through (doc/x86_unwind.md): each middle
 ; function keeps more values across a call that throws than there are
 ; caller-saved registers, so it uses the callee-saved ones, and the unwinder
-; has to restore its caller's from the rows. unwind_frames_check.ll catches
-; the exceptions and checks its own values in callee-saved registers.
+; has to restore its caller's from the rows; middle_cleanup also runs a
+; cleanup and resumes. unwind_frames_check.ll catches the exceptions and
+; checks its own values in callee-saved registers.
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
@@ -10,6 +11,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @_ZTIi = external constant ptr
 @m = global [8 x i64] [i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 8]
 @sink = global i64 0
+@cleanups = global i64 0
 
 declare ptr @__cxa_allocate_exception(i64)
 declare void @__cxa_throw(ptr, ptr, ptr)
@@ -121,3 +123,22 @@ loop:
   br label %loop
 }
 
+
+; A cleanup on the way: counts itself and carries on unwinding.
+declare i32 @__gxx_personality_v0(...)
+define void @middle_cleanup(i64 %s) personality ptr @__gxx_personality_v0 {
+entry:
+  %v0 = load volatile i64, ptr @m
+  invoke void @thrower(i64 %s)
+          to label %done unwind label %cleanup
+done:
+  store volatile i64 %v0, ptr @sink
+  ret void
+cleanup:
+  %pad = landingpad { ptr, i32 }
+          cleanup
+  %n = load volatile i64, ptr @cleanups
+  %n1 = add i64 %n, 1
+  store volatile i64 %n1, ptr @cleanups
+  resume { ptr, i32 } %pad
+}

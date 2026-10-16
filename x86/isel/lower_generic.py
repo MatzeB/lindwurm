@@ -346,30 +346,52 @@ def _lower_resume(operation: Operation) -> bool:
     return True
 
 
+def clause_type_infos(value: Value) -> tuple[object, ...]:
+    """The type infos a `landingpad` clause names: a catch's one, a filter's
+    array of them, empty for `zeroinitializer` of none; None for null,
+    which scalar legalization may have made an integer 0."""
+    if g.int_constant(value) == 0:
+        return (None,)
+    info = g.payload(value)
+    if isinstance(info, ConstantArray):
+        infos: tuple[object, ...] = tuple(info.operands)
+    elif isinstance(info, ConstantAggregateZero):
+        length = getattr(info.type, "num_elements", 0)
+        infos = (None,) * length
+    else:
+        infos = (info,)
+    return tuple(
+        None if isinstance(type_info, ConstantPointerNull) else type_info
+        for type_info in infos
+    )
+
+
+def landing_pad_clauses(landing_pad: Operation) -> list[tuple[object, Value]]:
+    """The clause kinds of a generic `landing_pad` with their values."""
+    values = [
+        operand.value
+        for operand in landing_pad.operands
+        if operand.value.type is not type_state
+    ]
+    return list(zip(g.attr(landing_pad, "clauses"), values, strict=True))
+
+
 def exception_type_ids(function: MIFunction) -> dict[object, int]:
     """The type ID of each type info the landing pads of `function` catch or
     filter: its position, from 1, in their first appearance, the landing pads
     in block order and each one's clauses from the last, as LLVM's
     addLandingPadInfo() and MachineFunction::getTypeIDFor() number them. The
-    LSDA's type table has to follow this numbering once it is emitted. A
-    catch-all clause catches null, which takes a number too."""
+    LSDA's type table follows this numbering (mir/exceptions.py), which
+    selection computes again on the same landing pads. A catch-all clause
+    catches null, which takes a number too."""
     ids: dict[object, int] = {}
     for block in function:
         for operation in block.operations:
             if operation.name is not ops.I_LandingPad:
                 continue
-            for clause in reversed(operation.operands):
-                if clause.value.type is type_state:
-                    continue
-                info = g.payload(clause.value)
-                infos = info.operands if isinstance(info, ConstantArray) else (info,)
-                for type_info in infos:
-                    key = (
-                        None
-                        if isinstance(type_info, ConstantPointerNull)
-                        else type_info
-                    )
-                    ids.setdefault(key, len(ids) + 1)
+            for _kind, value in reversed(landing_pad_clauses(operation)):
+                for type_info in clause_type_infos(value):
+                    ids.setdefault(type_info, len(ids) + 1)
     return ids
 
 

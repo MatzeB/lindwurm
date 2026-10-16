@@ -5315,6 +5315,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.name = ir_function.name
     ctx.previous_effect = previous_effects(graph)
     function = _select_function(ctx)
+    function.exceptions = _isel_eh.function_exceptions(ir_function)
     remove_unused_block_arguments(function)
     function.constant_pool = list(graph.constant_pool)
     prune_constant_pool(function)

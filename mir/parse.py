@@ -21,6 +21,7 @@ from isel.generic_symbols import UNQUALIFIED_SYMBOLS
 from target.registers import Register
 
 from .data import parse_data
+from .exceptions import ClauseKind, LandingPadActions, LandingPadClause
 from .jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
@@ -51,10 +52,12 @@ from .scan import (
     EQUAL,
     GREATER,
     LBRACE,
+    LBRACKET,
     LPAREN,
     NEWLINE,
     PERCENT,
     RBRACE,
+    RBRACKET,
     RPAREN,
     Name,
     Number,
@@ -455,6 +458,36 @@ class Parser:
         self.dialect_state = {}
         return function
 
+    def _type_info(self) -> str | None:
+        if self.maybe_name("null"):
+            return None
+        self.expect(AT)
+        return self.expect_name("a type info symbol")
+
+    def _landing_pad_actions(self) -> LandingPadActions:
+        """`cleanup, catch @_ZTIi, catch null, filter [@_ZTIc])` after
+        `landing_pad(`, the inverse of format_landing_pad_actions()."""
+        cleanup = False
+        clauses: list[LandingPadClause] = []
+        while not self.maybe(RPAREN):
+            if clauses or cleanup:
+                self.expect(COMMA)
+            if self.maybe_name("cleanup"):
+                cleanup = True
+            elif self.maybe_name("catch"):
+                clauses.append(LandingPadClause(ClauseKind.CATCH, (self._type_info(),)))
+            elif self.maybe_name("filter"):
+                self.expect(LBRACKET)
+                infos: list[str | None] = []
+                while not self.maybe(RBRACKET):
+                    if infos:
+                        self.expect(COMMA)
+                    infos.append(self._type_info())
+                clauses.append(LandingPadClause(ClauseKind.FILTER, tuple(infos)))
+            else:
+                raise self.fail("expected 'cleanup', 'catch' or 'filter'")
+        return LandingPadActions(cleanup, tuple(clauses))
+
     def _parse_function(self) -> MIFunction:
         if not self.maybe_name("func"):
             raise self.fail(f"expected 'func', got '{self.token.text}'")
@@ -627,7 +660,9 @@ class Parser:
                 raise self.fail(f"block alignment {alignment} is not a power of 2")
             set_block_alignment(block, alignment)
         if self.maybe_name("landing_pad"):
-            set_landing_pad(block)
+            set_landing_pad(
+                block, self._landing_pad_actions() if self.maybe(LPAREN) else None
+            )
         if self.maybe_name("no_edge_hoist"):
             set_no_edge_hoist(block)
 

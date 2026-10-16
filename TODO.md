@@ -672,10 +672,11 @@ provide their backend lowering.
 Functions with unwind tables get complete frame descriptions: the CFA and
 where the caller's values of the callee-saved registers are, kept alive by
 the traps (`TRAP_KEEP`) and the never-taken ways out of infinite loops
-(`LOOP_INFINITE`). Exceptions unwind through our frames; no exception
-tables are emitted yet, so our functions cannot catch them or run cleanups.
-doc/x86_unwind.md has the design and the remaining steps: the LSDA, Mach-O,
-and size. The trap behind a `LOOP_INFINITE` is emitted although nothing
+(`LOOP_INFINITE`). Functions with landing pads get exception tables, so
+exceptions are thrown, caught and cleaned up after in code we compile.
+doc/x86_unwind.md has the design and the remaining steps: Mach-O, and size.
+MIR captured before selection lacks the personality, so a function compiled
+from such a capture gets no exception table; the context could carry it. The trap behind a `LOOP_INFINITE` is emitted although nothing
 reaches it: two bytes each, to drop together with the rows' size work.
 
 `TRAP_KEEP` is worth revisiting:
@@ -694,10 +695,9 @@ reaches it: two bytes each, to drop together with the rows' size work.
   rather than a special opcode with a target fold, once a second user
   appears.
 
-`Shootout-C++/EH/except.cpp` throws on purpose and cannot pass before this.
-wordfreq and spellcheck have landing pads but pass, as nothing throws; of the
-other SingleSource programs with catch clauses, spirit, stepanov_container
-and reversefile need checking after.
+`Shootout-C++/EH/except.cpp`, which throws on purpose, passes. Of the other
+programs with catch clauses, spirit, stepanov_container and reversefile
+need checking with programs that throw.
 
 ## `poison` and `undef`: what is left
 

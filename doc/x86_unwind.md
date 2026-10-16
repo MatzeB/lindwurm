@@ -339,29 +339,48 @@ is needed.
 
 **What it needs from earlier.** Each landing pad block (one per invoke, see
 x86/isel/_isel_eh.py) records the clauses of the `landingpad` it leads to,
-in `MIBlockProperties`: catch type infos, filter lists and the cleanup flag,
-as globals or null. MIR prints and parses them on the block
-(`landing_pad(catch @_ZTI12Lo_exception, cleanup)`). The function records
-its personality and its type ID numbering, computed once by
-`exception_type_ids()` before selection and used by both `llvm.eh.typeid.for`
-and the LSDA, so the two cannot disagree.
+in `MIBlockProperties.actions` (mir/exceptions.py): catch type infos,
+filter lists and the cleanup flag, by symbol, null for a catch-all. MIR
+prints and parses them on the block
+(`landing_pad(cleanup, catch @_ZTIi, catch null, filter [@_ZTIc])`). The
+function records its personality and its type infos in the order of their
+type IDs (`MIFunction.exceptions`, in a capture's context as
+`exceptions`): selection numbers them with `exception_type_ids()`, as
+lowering numbered them for `llvm.eh.typeid.for`, on the same landing pads,
+so the selectors the personality hands the landing pads are the ones they
+compare with. A function without a personality to name, as in MIR
+captured before selection, whose context keeps only the declaration, gets
+no exception table.
 
 **Call sites.** The emitter labels each invoke's call before and after, as
-llc does. The call-site table lists each invoke's range with its landing pad
-and action, merging adjacent ranges with the same pad and action, and covers
-every gap between them, and the rest of the function, with landing pad 0.
-This differs from llc, which leaves out gaps without a call that may throw:
-we do not carry `nounwind` on calls, and an entry for a gap without one only
-costs a few bytes, while a missing entry for one that may throw terminates
-the program.
+llc does, and starts the function with `.Lfunc_begin<N>`. The call-site
+table lists each invoke's range with its landing pad and action, and, where
+a stretch of code between invokes or after the last one holds a call, that
+stretch with landing pad 0. llc leaves out stretches whose calls are all
+`nounwind`; we do not carry `nounwind` on calls, and an entry for such a
+stretch only costs a few bytes, while a missing entry for a call that does
+throw would make the personality terminate. Each invoke has a landing pad
+block of its own, so no two entries share a landing pad to be merged.
 
-**Actions and types** follow `computeActionsTable()` and
-`emitTypeInfos()`, so that the bytes after the call-site table match llc's
-for the same landing pads.
+**Actions and types** follow LLVM's `computeActionsTable()`, `getFilterIDFor()`
+and `emitTypeInfos()` (`action_table()` in mir/exceptions.py): a cleanup
+with clauses gets type ID 0 first, the clauses follow from the last, the
+landing pads are visited sorted by their type IDs and share the records of
+a common start. The action records, type table and exception
+specifications match llc's byte for byte for the same landing pads
+(`exception_table.ll`).
 
 **Symbols and sections** as llc writes them (see "What LLVM does"):
-`DW.ref.<personality>` and the type info stubs are module-level data, written
-once by the module writer after the functions.
+`DW.ref.<personality>` and the type info stubs `.L<typeinfo>.DW.stub` are
+module-level data, which the functions collect in a `ModuleExceptions` and
+the module writer emits once after them (x86/lsda.py).
+
+**Tests.** `--print-analysis=x86.lsda.exception_table` prints the parts of
+the table that do not depend on addresses next to what they describe: the
+types, filters and action records on the entry block, each landing pad's
+action on it, the landing pad of each invoke on the invoke
+(`exception_table.mi`). The emitted tables show in the `.t` assembly of
+functions with landing pads, and `cg.unwind_frames.t` runs them.
 
 ## Mach-O
 
