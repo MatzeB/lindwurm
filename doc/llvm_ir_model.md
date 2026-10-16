@@ -645,6 +645,16 @@ monotonic/acquire/seq_cst, including an ordering stronger than success.
 returns an ordering at least as strong as both outcomes (or `None` for an
 invalid pair), without altering either stored ordering. The underlying
 `AtomicOrdering::cmpxchg_merged_ordering` also works without an instruction.
+Atomic loads/stores, cmpxchg, and RMWs require an access size of at least eight
+bits and a power of two. `Module::atomic_access_size_bits(ty, elementwise)`
+exposes the shared type/size check for analyses and transformations; additional
+opcode-specific operation/type restrictions still apply. Pointer value widths
+come from the current data layout and the accessed value's address space,
+independently of the address space of the memory address. The already supported
+elementwise extension validates each scalar element rather than total vector
+width. Property edits, instruction rewrites, and store value replacements reject
+bad sizes. Changing the module data layout remains a staged operation; semantic
+verification rechecks atomic pointer widths against the new layout.
 Call terminator destinations, funclet parents, handler blocks, and unwind
 destinations are operand links. Verification checks normal-edge availability
 for invoke/callbr results and funclet parent tags and nesting. The default

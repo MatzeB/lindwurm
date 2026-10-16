@@ -6191,6 +6191,27 @@ impl Module {
         }
     }
 
+    /// Validate an atomic access type and return its scalar access size in bits.
+    /// Elementwise operations require a vector and check its element type.
+    /// Pointer sizes use this module's current data layout and address space.
+    pub fn atomic_access_size_bits(&self, ty: &Type, elementwise: bool) -> Result<u64, IrError> {
+        let ty = self.bind_type(ty)?;
+        let element = Self::atomic_element_type(&ty, elementwise).ok_or(IrError::InvalidAtomic)?;
+        let bits = match element {
+            Type::Integer(bits) | Type::Byte(bits) => u64::from(*bits),
+            Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
+                super::DataLayout::new(self.target_data_layout().unwrap_or_default())
+                    .and_then(|layout| layout.pointer_size_bits(*address_space))
+                    .map_err(|_| IrError::InvalidAtomic)?
+            }
+            ty => u64::from(float_width(ty).ok_or(IrError::InvalidAtomic)?),
+        };
+        if bits < 8 || !bits.is_power_of_two() {
+            return Err(IrError::InvalidAtomic);
+        }
+        Ok(bits)
+    }
+
     fn check_memory_properties(
         &self,
         instruction: &Instruction,
@@ -6217,18 +6238,7 @@ impl Module {
                 self.operand(instruction.operands[0])?.value
             };
             if let Some(value) = value {
-                let element = Self::atomic_element_type(&self.value(value)?.ty, access.elementwise)
-                    .ok_or(IrError::InvalidAtomic)?;
-                if !matches!(
-                    element,
-                    Type::Integer(_)
-                        | Type::Byte(_)
-                        | Type::Pointer { .. }
-                        | Type::TypedPointer { .. }
-                ) && !float_type(element)
-                {
-                    return Err(IrError::InvalidAtomic);
-                }
+                self.atomic_access_size_bits(&self.value(value)?.ty, access.elementwise)?;
             }
         }
         Ok(())
@@ -6280,10 +6290,23 @@ impl Module {
             return Err(IrError::InvalidAtomic);
         }
         let result = self.value(instruction.result.ok_or(IrError::TypeMismatch)?)?;
-        if !matches!(&result.ty, Type::Struct { fields, packed: false } if fields.len() == 2 && fields[1] == Type::Integer(1) && matches!(fields[0], Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }))
+        let Type::Struct {
+            fields,
+            packed: false,
+        } = &result.ty
+        else {
+            return Err(IrError::TypeMismatch);
+        };
+        if fields.len() != 2
+            || fields[1] != Type::Integer(1)
+            || !matches!(
+                fields[0],
+                Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
+            )
         {
             return Err(IrError::TypeMismatch);
         }
+        self.atomic_access_size_bits(&fields[0], false)?;
         Ok(())
     }
 
@@ -6328,6 +6351,7 @@ impl Module {
         if !valid {
             return Err(IrError::TypeMismatch);
         }
+        self.atomic_access_size_bits(ty, properties.atomic.elementwise)?;
         Ok(())
     }
 
@@ -7002,18 +7026,7 @@ impl Module {
                         .memory_properties()
                         .and_then(|properties| properties.atomic)
                     {
-                        let element = Self::atomic_element_type(&candidate.ty, atomic.elementwise)
-                            .ok_or(IrError::InvalidAtomic)?;
-                        if !matches!(
-                            element,
-                            Type::Integer(_)
-                                | Type::Byte(_)
-                                | Type::Pointer { .. }
-                                | Type::TypedPointer { .. }
-                        ) && !float_type(element)
-                        {
-                            return Err(IrError::InvalidAtomic);
-                        }
+                        self.atomic_access_size_bits(&candidate.ty, atomic.elementwise)?;
                     }
                     if matches!(
                         candidate.ty,

@@ -2424,3 +2424,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_cmpxchg_1500.json and /tmp/llparse_cmpxchg_python.log.
   The original Python checkout was unchanged; no LLVM binary ran. Remaining
   raw corpus failures and broader IR/verification gaps are still ongoing work.
+## 2026-10-16 — Atomic access size queries and validation
+
+- Added Module::atomic_access_size_bits for analyses and transformations and
+  reused it in load/store, cmpxchg, RMW, and store-operand validation. Atomic
+  scalar accesses must have at least eight bits and a power-of-two bit width,
+  following local LLVM Verifier::checkAtomicMemAccessSize. Opcode-specific
+  type/operation restrictions remain checked separately. This closes acceptance
+  of invalid i1/i24/x86_fp80 atomics; floating storage padding does not make an
+  80-bit access valid.
+- Pointer values use their own address space's pointer width from the current
+  module data layout, independently of the memory address's pointer width.
+  Known aliases bind before queries and foreign handles are rejected. Existing
+  elementwise support checks each scalar element and retains fixed/scalable
+  vector support. Layout changes remain staged; verification rechecks sizes.
+- Five tests cover integer and floating widths across all atomic families,
+  pointer address spaces/defaults/layout changes, elementwise vector shape and
+  scalar widths, aliases/foreign/aggregate types, and rejected property edits,
+  rewrites, and store operand changes without changing properties or links.
+- Confirmed the original Python reader accepts and reprints invalid i1, i24,
+  and x86_fp80 atomic loads. This is a shared validation gap, rather than a
+  valid-input compatibility difference. The Python checkout was not changed,
+  and no LLVM binary ran.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus replays have no regressions: fresh LLVM sample 1474/1500, Assembler
+  216/216, Transform 999/1000 (known incomplete raw GCOV input). Reports:
+  /tmp/llparse_llvm_atomic_sizes_1500.json,
+  /tmp/llparse_assembler_atomic_sizes.json,
+  /tmp/llparse_transforms_atomic_sizes.json. Broader IR and verifier coverage
+  remains ongoing work.
