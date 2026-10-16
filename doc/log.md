@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Byte string constants
+
+- Added structured LLVM `c"..."` byte strings for fixed arrays of `i8` or
+  `b8`, including two-digit hex escapes and nested aggregate elements.
+- Parsing checks array length; printing emits canonical byte escapes from
+  stored bytes. The string fixture matches Python's output, and full Rust
+  tests, formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Aggregate constants with element uses
 
 - Added `zeroinitializer` and array, vector, struct, packed struct, and nested

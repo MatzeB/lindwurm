@@ -465,6 +465,27 @@ fn aggregate_constants_keep_element_uses_and_print_recursively() {
 }
 
 #[test]
+fn byte_string_constants_decode_and_print_llvm_escapes() {
+    let source = include_str!("fixtures/value_graph_strings.ll");
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module.globals().collect();
+    let escaped = module
+        .operand(globals[1].1.initializer.unwrap())
+        .unwrap()
+        .value
+        .unwrap();
+    assert_eq!(
+        module.value(escaped).unwrap().constant,
+        Some(GraphConstant::ByteString(vec![b'"', b'\\', b'\n', 0]))
+    );
+    let bad_length = source.replace("[6 x i8] c\"hello\\00\"", "[5 x i8] c\"hello\\00\"");
+    assert!(llvm_parse::parse_value_module(&bad_length).is_err());
+    let bad_escape = source.replace("\\0A", "\\GG");
+    assert!(llvm_parse::parse_value_module(&bad_escape).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

@@ -101,6 +101,7 @@ pub enum GraphConstant {
     Poison,
     ZeroInitializer,
     Aggregate(Vec<OperandId>),
+    ByteString(Vec<u8>),
 }
 
 impl GraphConstant {
@@ -114,10 +115,32 @@ impl GraphConstant {
                 ty,
                 Type::Array { .. } | Type::Vector { .. } | Type::Struct { .. } | Type::Named(_)
             ),
+            Self::ByteString(bytes) => matches!(ty, Type::Array { count, element }
+                if *count == bytes.len() as u64 && matches!(**element, Type::Integer(8) | Type::Byte(8))),
         }
     }
 
     pub fn parse(ty: &Type, text: &str) -> Option<Self> {
+        if let Some(body) = text
+            .strip_prefix("c\"")
+            .and_then(|text| text.strip_suffix('"'))
+        {
+            let mut bytes = Vec::new();
+            let mut input = body.as_bytes().iter().copied();
+            while let Some(byte) = input.next() {
+                if byte == b'\\' {
+                    let hi = (input.next()? as char).to_digit(16)?;
+                    let lo = (input.next()? as char).to_digit(16)?;
+                    bytes.push(((hi << 4) | lo) as u8);
+                } else if byte == b'"' {
+                    return None;
+                } else {
+                    bytes.push(byte);
+                }
+            }
+            let constant = Self::ByteString(bytes);
+            return constant.fits_type(ty).then_some(constant);
+        }
         match (ty, text) {
             (_, "undef") => Some(Self::Undef),
             (_, "poison") => Some(Self::Poison),
@@ -140,6 +163,19 @@ impl GraphConstant {
             Self::Poison => Some("poison".into()),
             Self::ZeroInitializer => Some("zeroinitializer".into()),
             Self::Aggregate(_) => None,
+            Self::ByteString(bytes) => {
+                let mut spelling = String::from("c\"");
+                for &byte in bytes {
+                    if (0x20..=0x7e).contains(&byte) && byte != b'"' && byte != b'\\' {
+                        spelling.push(byte as char);
+                    } else {
+                        use std::fmt::Write;
+                        write!(spelling, "\\{byte:02X}").unwrap();
+                    }
+                }
+                spelling.push('"');
+                Some(spelling)
+            }
         }
     }
 }
