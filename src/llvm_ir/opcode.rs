@@ -139,6 +139,37 @@ pub enum IcmpPredicate {
 }
 
 impl IcmpPredicate {
+    /// Predicate for the logical complement, preserving signedness.
+    pub const fn inverse(self) -> Self {
+        match self {
+            Self::Eq => Self::Ne,
+            Self::Ne => Self::Eq,
+            Self::Ugt => Self::Ule,
+            Self::Ule => Self::Ugt,
+            Self::Uge => Self::Ult,
+            Self::Ult => Self::Uge,
+            Self::Sgt => Self::Sle,
+            Self::Sle => Self::Sgt,
+            Self::Sge => Self::Slt,
+            Self::Slt => Self::Sge,
+        }
+    }
+
+    /// Equivalent predicate when the left and right inputs are exchanged.
+    pub const fn swapped(self) -> Self {
+        match self {
+            Self::Eq | Self::Ne => self,
+            Self::Ugt => Self::Ult,
+            Self::Ult => Self::Ugt,
+            Self::Uge => Self::Ule,
+            Self::Ule => Self::Uge,
+            Self::Sgt => Self::Slt,
+            Self::Slt => Self::Sgt,
+            Self::Sge => Self::Sle,
+            Self::Sle => Self::Sge,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Eq => "eq",
@@ -196,6 +227,49 @@ pub enum FcmpPredicate {
 }
 
 impl FcmpPredicate {
+    /// Logical complement, including unordered (NaN) outcomes.
+    pub const fn inverse(self) -> Self {
+        match self {
+            Self::False => Self::True,
+            Self::True => Self::False,
+            Self::Oeq => Self::Une,
+            Self::Une => Self::Oeq,
+            Self::Ogt => Self::Ule,
+            Self::Ule => Self::Ogt,
+            Self::Oge => Self::Ult,
+            Self::Ult => Self::Oge,
+            Self::Olt => Self::Uge,
+            Self::Uge => Self::Olt,
+            Self::Ole => Self::Ugt,
+            Self::Ugt => Self::Ole,
+            Self::One => Self::Ueq,
+            Self::Ueq => Self::One,
+            Self::Ord => Self::Uno,
+            Self::Uno => Self::Ord,
+        }
+    }
+
+    pub const fn swapped(self) -> Self {
+        match self {
+            Self::Ogt => Self::Olt,
+            Self::Olt => Self::Ogt,
+            Self::Oge => Self::Ole,
+            Self::Ole => Self::Oge,
+            Self::Ugt => Self::Ult,
+            Self::Ult => Self::Ugt,
+            Self::Uge => Self::Ule,
+            Self::Ule => Self::Uge,
+            Self::False
+            | Self::True
+            | Self::Oeq
+            | Self::One
+            | Self::Ord
+            | Self::Uno
+            | Self::Ueq
+            | Self::Une => self,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::False => "false",

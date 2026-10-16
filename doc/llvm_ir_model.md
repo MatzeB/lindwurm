@@ -233,6 +233,15 @@ the opcodes that permit them.
 Integer comparisons derive scalar or vector `i1` results from their operand
 shape and keep the predicate and `samesign` property as typed data. Vector
 select checks that its condition lanes match the selected values.
+Integer and floating predicate enums provide `inverse` and `swapped` operations;
+floating inversion includes unordered NaN outcomes. ConstantPredicate delegates
+these operations for functional constant rebuilding. `swap_comparison_operands`
+exchanges linked inputs and updates the predicate to preserve the condition;
+`invert_comparison` complements the condition seen by existing result users.
+Both retain flags, metadata, result identity, and operand slot identity. The
+common fast-math getter/setter supports fcmp, and `set_fcmp_predicate` preserves
+its flags. During construction, supply a predicate before setting fcmp flags,
+or initialize both through FcmpProperties.
 Floating arithmetic and comparisons use linked operands with scalar or vector
 floating types. Fast math flags and the `fcmp` predicate are typed properties;
 comparison result lanes follow the operand shape.

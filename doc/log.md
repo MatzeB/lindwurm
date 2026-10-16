@@ -1733,3 +1733,28 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full scalar GEP preparation output still matches Python on all 250 benchmark
   files, with zero mismatches, unsupported inputs, or failures. Report:
   /tmp/llparse_geps_atomic_edits_comparison.txt.
+
+## 2026-10-16 — Typed comparison algebra and native edits
+
+- Added inverse and swapped operations for every integer and floating comparison
+  predicate, plus delegation on ConstantPredicate. Floating inversion switches
+  ordered/unordered relations as required for NaN outcomes; false/true and
+  ord/uno predicates are covered. Maps were checked against local LLVM
+  CmpInst::getInversePredicate/getSwappedPredicate in Instructions.cpp.
+- Added invert_comparison and swap_comparison_operands. Inversion complements
+  the condition seen by existing result users. Swapping preserves the condition
+  by updating both inputs and the predicate; result/operand handles, flags, and
+  metadata remain stable. Operand reassignment uses the existing transaction.
+  Missing predicates/inputs and wrong instruction kinds fail without edits.
+- Fixed the common fast-math getter/setter to include fcmp, which previously
+  required accessing full FcmpProperties. Added a symmetric fcmp predicate
+  getter/setter; setting a predicate preserves flags. Uninitialized fcmp flags
+  require an explicit predicate rather than synthesizing one.
+- Six tests evaluate all byte-value pairs for every integer predicate and all
+  floating outcome classes using NaNs, infinities, signed zero, and ordered
+  values. Native tests cover flags, metadata, use-list directives, operand and
+  result identity, incomplete construction, rejected operations, identical
+  inputs, constant rebuilding without changing old users, and roundtrips.
+- Full Rust tests, formatting, and Clippy pass. Existing batch operand edits
+  already support changing both comparison input types, so no separate property
+  transaction was necessary for comparisons.

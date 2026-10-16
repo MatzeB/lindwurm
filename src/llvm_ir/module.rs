@@ -472,6 +472,20 @@ pub enum ConstantPredicate {
 }
 
 impl ConstantPredicate {
+    pub const fn inverse(self) -> Self {
+        match self {
+            Self::Integer(predicate) => Self::Integer(predicate.inverse()),
+            Self::Floating(predicate) => Self::Floating(predicate.inverse()),
+        }
+    }
+
+    pub const fn swapped(self) -> Self {
+        match self {
+            Self::Integer(predicate) => Self::Integer(predicate.swapped()),
+            Self::Floating(predicate) => Self::Floating(predicate.swapped()),
+        }
+    }
+
     pub fn opcode(self) -> Opcode {
         match self {
             Self::Integer(_) => Opcode::ICmp,
@@ -1526,6 +1540,7 @@ impl Instruction {
             | InstructionData::Phi(flags) => Some(flags),
             InstructionData::Cast(properties) => Some(properties.fast_math),
             InstructionData::Call(Some(ref properties)) => Some(properties.fast_math),
+            InstructionData::FloatingCompare(Some(properties)) => Some(properties.flags),
             _ => None,
         }
     }
@@ -1535,6 +1550,11 @@ impl Instruction {
             InstructionData::FloatingCompare(properties) => properties,
             _ => None,
         }
+    }
+
+    pub fn fcmp_predicate(&self) -> Option<FcmpPredicate> {
+        self.fcmp_properties()
+            .map(|properties| properties.predicate)
     }
 
     pub fn gep_properties(&self) -> Option<&GepProperties> {
@@ -5596,6 +5616,13 @@ impl Module {
     ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         let data = match instruction.opcode {
+            Opcode::FCmp => {
+                let mut properties = instruction
+                    .fcmp_properties()
+                    .ok_or(IrError::InvalidPredicate)?;
+                properties.flags = flags;
+                InstructionData::FloatingCompare(Some(properties))
+            }
             Opcode::FNeg
             | Opcode::FAdd
             | Opcode::FSub
@@ -5661,6 +5688,76 @@ impl Module {
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::FloatingCompare(Some(properties));
+        Ok(())
+    }
+
+    pub fn set_fcmp_predicate(
+        &mut self,
+        id: InstructionId,
+        predicate: FcmpPredicate,
+    ) -> Result<(), IrError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode != Opcode::FCmp {
+            return Err(IrError::InvalidPredicate);
+        }
+        let flags = instruction
+            .fcmp_properties()
+            .map(|properties| properties.flags)
+            .unwrap_or_default();
+        self.set_fcmp_properties(id, FcmpProperties { predicate, flags })
+    }
+
+    /// Complement a comparison's predicate. Existing users keep the same result
+    /// handle and observe the complemented condition. Other properties survive.
+    pub fn invert_comparison(&mut self, id: InstructionId) -> Result<(), IrError> {
+        let instruction = self.instruction(id)?;
+        let data = match instruction.opcode {
+            Opcode::ICmp => {
+                let mut properties = instruction
+                    .icmp_properties()
+                    .ok_or(IrError::InvalidPredicate)?;
+                properties.predicate = properties.predicate.inverse();
+                InstructionData::IntegerCompare(Some(properties))
+            }
+            Opcode::FCmp => {
+                let mut properties = instruction
+                    .fcmp_properties()
+                    .ok_or(IrError::InvalidPredicate)?;
+                properties.predicate = properties.predicate.inverse();
+                InstructionData::FloatingCompare(Some(properties))
+            }
+            _ => return Err(IrError::InvalidPredicate),
+        };
+        self.instructions[id.slot].as_mut().unwrap().data = data;
+        Ok(())
+    }
+
+    /// Exchange comparison inputs and swap its predicate to preserve the
+    /// condition. Result/operand handles, flags, and metadata remain stable.
+    pub fn swap_comparison_operands(&mut self, id: InstructionId) -> Result<(), IrError> {
+        let instruction = self.instruction(id)?;
+        let data = match instruction.opcode {
+            Opcode::ICmp => {
+                let mut properties = instruction
+                    .icmp_properties()
+                    .ok_or(IrError::InvalidPredicate)?;
+                properties.predicate = properties.predicate.swapped();
+                InstructionData::IntegerCompare(Some(properties))
+            }
+            Opcode::FCmp => {
+                let mut properties = instruction
+                    .fcmp_properties()
+                    .ok_or(IrError::InvalidPredicate)?;
+                properties.predicate = properties.predicate.swapped();
+                InstructionData::FloatingCompare(Some(properties))
+            }
+            _ => return Err(IrError::InvalidPredicate),
+        };
+        let slots = [instruction.operands[0], instruction.operands[1]];
+        let left = self.operand(slots[0])?.value.ok_or(IrError::BrokenLink)?;
+        let right = self.operand(slots[1])?.value.ok_or(IrError::BrokenLink)?;
+        self.set_operands(&[(slots[0], right), (slots[1], left)])?;
+        self.instructions[id.slot].as_mut().unwrap().data = data;
         Ok(())
     }
 
