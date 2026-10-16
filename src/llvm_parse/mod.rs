@@ -610,8 +610,12 @@ fn parse_function_header(
         }
         let (ty, consumed) =
             parse_type(field).map_err(|e| error(line, format!("parameter: {e}")))?;
-        let name = find_sigil(field, b'%', consumed)
-            .and_then(|p| sigil_name(field, p).map(|(name, _)| name));
+        let name = field[consumed..]
+            .rmatch_indices('%')
+            .find_map(|(offset, _)| {
+                let (name, end) = sigil_name(field, consumed + offset)?;
+                field[end..].trim().is_empty().then_some(name)
+            });
         parameters.push(Parameter {
             name,
             ty,

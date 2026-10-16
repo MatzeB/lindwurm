@@ -48,6 +48,7 @@ done:
   %y = add nsw i32 %x, 1
   ret i32 %y
 }
+
 !llvm.module.flags = !{!0}
 !0 = !{i32 1, !"PIC Level", i32 2}
 "#;
@@ -71,6 +72,16 @@ done:
     assert_eq!(functions[1].uses_of("x").len(), 1);
     let printed = llvm_print::print_module(&module);
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn named_type_in_parameter_attribute_is_not_a_parameter_name() {
+    let source = "%struct.Entry = type { i64 }\ndefine void @f(ptr byval(%struct.Entry) align 8 %0, ptr byval(%struct.Entry) align 8 %1) {\nentry:\n  ret void\n}\n";
+    let module = llvm_parse::parse(source).unwrap();
+    verify_module(&module).unwrap();
+    let function = module.function("f").unwrap();
+    assert_eq!(function.parameters[0].name.as_deref(), Some("0"));
+    assert_eq!(function.parameters[1].name.as_deref(), Some("1"));
 }
 
 #[test]

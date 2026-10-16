@@ -241,3 +241,23 @@ fn recognizes_integer_affine_recurrences() {
         -3
     );
 }
+
+#[test]
+fn scaled_store_address_uses_a_shift() {
+    let source = include_str!("fixtures/strength_reduce_scaled_address.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%lsr.shl = shl i64 %i, 2"));
+    assert!(printed.contains("%scevgep = getelementptr i8, ptr %p, i64 %lsr.shl"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}

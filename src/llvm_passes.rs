@@ -13,6 +13,8 @@ mod loop_simplify;
 use loop_simplify::simplify_self_loop_exit;
 mod recurrence;
 pub use recurrence::{AffineRecurrence, simple_affine_recurrences};
+mod scaled_address;
+use scaled_address::rewrite_scaled_address_loop;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrengthReduceError {
@@ -54,6 +56,15 @@ pub fn x86_strength_reduce_with_layout(
         }
         if is_simple_countdown(function) {
             return Ok(false);
+        }
+        let mut rewritten = function.clone();
+        if lower_simple_scalar_geps(&mut rewritten, layout).is_ok()
+            && rewrite_scaled_address_loop(&mut rewritten)
+        {
+            verify_function(&rewritten)
+                .map_err(|error| StrengthReduceError::InvalidFunction(error.to_string()))?;
+            *function = rewritten;
+            return Ok(true);
         }
         if is_simple_noninduction_loop(function) {
             let mut rewritten = function.clone();

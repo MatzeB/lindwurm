@@ -3,6 +3,21 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Scaled store addresses and benchmark corpus
+
+- Added the x86 LSR form for a simple count-up loop storing through a
+  2-, 4-, or 8-byte scaled address. The stage replaces the prepared multiply
+  with a shift and byte GEP, and orders the exit comparison like Python.
+  Dedicated i16, i32, and i64 examples match the Python pass.
+- Fixed parameter parsing for `byval(%named.type)` so the type name is not
+  mistaken for an SSA parameter. This removed two Rust errors in the new
+  `~/llparse_bench_state` corpus.
+- Added deterministic file sampling and size limits to the comparison driver.
+  A 500-file sample (files at most 50 KB) found 151 matches, 346 explicitly
+  unsupported loop modules, three rejected by Python, and no Rust failures or
+  accepted-output mismatches. Python changed 341 of the unsupported modules.
+- Full Rust tests, formatting, and Clippy passed inside `nix develop`.
+
 ## 2026-10-15 — Per-function strength-reduction comparison
 
 - Added function selection to the Rust stage runner and `--per-function` to

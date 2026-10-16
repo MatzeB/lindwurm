@@ -20,6 +20,8 @@ def main() -> int:
     options.add_argument("paths", nargs="+", type=Path)
     options.add_argument("--per-function", action="store_true")
     options.add_argument("--max-functions", type=int, metavar="N", help="check at most N definitions per file in per-function mode")
+    options.add_argument("--sample-files", type=int, metavar="N", help="sample N evenly spaced files from the sorted input")
+    options.add_argument("--max-bytes", type=int, metavar="N", help="skip files larger than N bytes before sampling")
     options.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
     options.add_argument(
         "--rust-binary",
@@ -61,6 +63,15 @@ def main() -> int:
     files = sorted(
         {file for path in args.paths for file in (path.rglob("*.ll") if path.is_dir() else [path])}
     )
+    if args.max_bytes is not None:
+        files = [file for file in files if file.stat().st_size <= args.max_bytes]
+    if args.sample_files is not None and len(files) > args.sample_files:
+        if args.sample_files < 1:
+            options.error("--sample-files must be positive")
+        if args.sample_files == 1:
+            files = [files[0]]
+        else:
+            files = [files[i * (len(files) - 1) // (args.sample_files - 1)] for i in range(args.sample_files)]
     counts = {"matched": 0, "mismatched": 0, "rust_unsupported": 0, "unsupported_changed": 0, "unsupported_unchanged": 0, "rust_failed": 0, "python_unsupported": 0}
     checked = 0
     for path in files:
