@@ -403,6 +403,28 @@ all decompositions before mutation and verify the completed module. Repeating
 the pass leaves its canonical byte GEPs unchanged. Unreachable zero-offset GEP
 cycles are broken with undef before erasure.
 
+### Array constant forms
+
+`Module::array_constant_form(value)` classifies an array through its current
+operand links without changing handles, slots, interning, or reverse uses.
+`ArrayConstantForm` distinguishes ordinary `Elements`, packed scalar `Data`,
+`Zero`, `Undef`, `Poison`, and `Unevaluated` expressions. Empty and uniformly
+zero/undef/poison aggregates are recognized through nested arrays, structs,
+vectors, and splats; byte strings and LLVM's supported scalar data element
+widths are handled as well. Positive floating zero is distinct from negative
+zero. Shared subgraphs are memoized and walked iteratively. Non-array roots,
+non-constant values, foreign handles, and unfilled literal aggregate slots
+produce explicit errors.
+
+Landingpad filters use this classification: ordinary element arrays and zero
+aggregates are permitted regardless of element type, while known packed data,
+undef, and poison forms are rejected, following LLVM's constant/verifier rules.
+Dependent constant-user validation applies the same check after element edits,
+so an invalid class transition rolls back the operand transaction. Expressions
+remain accepted as unevaluated aggregate inputs; this query does not predict
+folding of arbitrary constant expressions, and the filter verifier does not
+prove their eventual folded class. That remains a constant-evaluation gap.
+
 ### Complete instruction construction
 
 `append_instruction_with_operands(block, opcode, result, data, values)` and

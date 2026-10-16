@@ -3,6 +3,7 @@ mod attribute_validation;
 mod cfg_edits;
 mod cfg_queries;
 mod comdats;
+mod constant_queries;
 mod construction;
 mod dominance_queries;
 mod operand_views;
@@ -19,6 +20,7 @@ use super::{
 };
 use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;
+pub use constant_queries::ArrayConstantForm;
 pub use dominance_queries::DominanceInfo;
 use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
@@ -6944,15 +6946,15 @@ impl Module {
                         }
                     }
                     LandingPadClause::Filter => {
-                        let ty = self
-                            .resolve_named_type(&candidate.ty)
+                        let form = self
+                            .array_constant_form(value)
                             .map_err(|_| IrError::InvalidException)?;
-                        if !matches!(ty, Type::Array { element, .. } if matches!(element.as_ref(), Type::Pointer { .. } | Type::TypedPointer { .. }))
-                            || !matches!(
-                                candidate.constant,
-                                Some(Constant::Aggregate(_) | Constant::ZeroInitializer)
-                            )
-                        {
+                        if !matches!(
+                            form,
+                            ArrayConstantForm::Elements
+                                | ArrayConstantForm::Zero
+                                | ArrayConstantForm::Unevaluated
+                        ) {
                             return Err(IrError::InvalidException);
                         }
                     }

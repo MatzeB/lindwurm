@@ -2553,3 +2553,40 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_dominance_queries_1500.json,
   /tmp/llparse_dominance_queries_python.log. Other raw failures, including the
   separately identified landingpad filter restriction, remain to be addressed.
+## 2026-10-16 — Array constant forms and landingpad filters
+
+- Added Module::array_constant_form and the bounded ArrayConstantForm enum:
+  Elements, Data, Zero, Undef, Poison, Unevaluated. Classification reads current
+  operand links without changing values, slots, interning, or uses. An iterative,
+  memoized graph walk recognizes empty/uniform literal aggregates through nested
+  arrays, structs, vectors, and splats. Byte strings, positive versus negative
+  floating zero, and LLVM's supported scalar data element widths are handled.
+  Non-array/non-constant roots, foreign handles, and missing links are errors.
+- Removed the incorrect pointer-element restriction from landingpad filters.
+  Ordinary constant arrays and zero aggregates are valid regardless of element
+  type; known packed-data/undef/poison forms are rejected. This follows local
+  LLVM LandingPadInst::isFilter, Verifier::visitLandingPadInst, and the constant
+  array/struct/vector/data construction rules in Constants.cpp. The graph stays
+  editable even when its literal form corresponds to a folded LLVM constant.
+- The existing dependent constant-user checks revalidate filters after edits.
+  Direct and nested edits that produce an invalid filter form roll back links
+  and reverse-use order. Expressions remain explicitly Unevaluated: the query
+  does not perform arbitrary constant-expression folding, and verification does
+  not prove the eventual folded class of expression-containing arrays. This is
+  a remaining constant-evaluation gap, not a complete LLVM constant evaluator.
+- Five tests plus a fixture cover 21 literal/filter cases, non-pointer elements,
+  nested zero/undef folding, packed numeric/byte data, negative zero, ownership,
+  aliases, staged missing links, expression limits, and native transactional
+  edits, including transitive users through nested constants.
+- Full Rust tests, focused boundary tests, formatting, Clippy across all targets,
+  and diff checks pass. Fresh LLVM sample improves 1971/2000 to 1972/2000 by
+  fixing Transforms/InstCombine/select.ll; the earlier sample stays 1477/1500,
+  with no newly failing files. Reports: /tmp/llparse_llvm_array_forms_2000.json
+  and /tmp/llparse_llvm_array_forms_1500.json.
+- The new multi-filter fixture matches Python canonical roundtrips. Python
+  cannot parse the full original select.ll because it rejects an unrelated
+  legacy icmp constant expression at line 1499. Confirmed Python also accepts
+  and prints invalid packed-data, undef, and poison filter operands; the new
+  checks address shared validation gaps there. Report:
+  /tmp/llparse_array_forms_python.log. External checkouts were unchanged and no
+  LLVM binary ran. Broader IR coverage and constant evaluation remain ongoing.
