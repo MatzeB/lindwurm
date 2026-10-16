@@ -6,6 +6,102 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn batch_erasure_preserves_external_debug_uses_until_explicit_replacement() {
+    let source = "define void @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  #dbg_value(i32 %a, !0, !DIExpression(), !1)\n  ret void\n}\n!0 = !{!\"variable\"}\n!1 = !{!\"location\"}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let x = function.arguments()[0];
+    let instruction = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let result = module.instruction(instruction).unwrap().result.unwrap();
+    assert_eq!(
+        module.erase_instructions(&[instruction]),
+        Err(GraphError::LiveUses)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    module.replace_all_uses(result, x).unwrap();
+    module.erase_instructions(&[instruction]).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("#dbg_value(i32 %x,"));
+    assert!(!printed.contains("add i32"));
+    assert_eq!(module.verify(), Ok(()));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
+fn batch_erasure_tears_down_dead_phi_cycles_and_stale_use_hints() {
+    let source = "define void @cycle() {\nentry:\n  br label %loop\nloop:\n  %a = phi i32 [ 0, %entry ], [ %b, %loop ]\n  %b = add i32 %a, %a\n  br label %loop\n  uselistorder i32 %a, { 1, 0 }\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let loop_block = function.blocks()[1];
+    let order = function.use_list_orders()[0];
+    let instructions = module.block(loop_block).unwrap().instructions().to_vec();
+    let a = instructions[0];
+    let b = instructions[1];
+    let a_value = module.instruction(a).unwrap().result.unwrap();
+    let slots = module.instruction(a).unwrap().operands().to_vec();
+    assert_eq!(module.erase_instruction(a), Err(GraphError::LiveUses));
+    let before = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(module.erase_instructions(&[a]), Err(GraphError::LiveUses));
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), before);
+    let mut foreign = ValueModule::new();
+    let other = foreign.add_function("other");
+    let block = foreign.append_block(other, None).unwrap();
+    let foreign_instruction = foreign
+        .append_instruction(block, Opcode::Ret, None, 0)
+        .unwrap();
+    assert_eq!(
+        module.erase_instructions(&[a, foreign_instruction]),
+        Err(GraphError::ForeignHandle)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), before);
+    module.erase_instructions(&[a, b, a]).unwrap();
+    assert_eq!(
+        module.block(loop_block).unwrap().instructions(),
+        &[instructions[2]]
+    );
+    assert!(matches!(
+        module.value(a_value),
+        Err(GraphError::InvalidHandle)
+    ));
+    assert_eq!(
+        module.clear_operand(slots[0]),
+        Err(GraphError::InvalidHandle)
+    );
+    assert!(!module.use_list_order_is_active(order).unwrap());
+    assert_eq!(module.verify(), Ok(()));
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(!printed.contains("phi "));
+    assert!(!printed.contains("uselistorder"));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
+fn explicit_operand_disconnection_preserves_slots_and_reverse_uses() {
+    let source = "define i32 @f(i32 %x) {\nentry:\n  %sum = add i32 %x, %x\n  ret i32 %sum\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let x = function.arguments()[0];
+    let sum = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let slots = module.instruction(sum).unwrap().operands().to_vec();
+    let owner = module.operand(slots[0]).unwrap().owner;
+    assert_eq!(module.clear_operand(slots[0]).unwrap(), Some(x));
+    assert_eq!(module.clear_operand(slots[0]).unwrap(), None);
+    assert_eq!(module.operand(slots[0]).unwrap().owner, owner);
+    assert_eq!(module.value(x).unwrap().uses(), &[slots[1]]);
+    assert_eq!(module.verify_links(), Ok(()));
+    assert!(module.verify().is_err());
+    module.drop_instruction_references(sum).unwrap();
+    assert!(module.value(x).unwrap().uses().is_empty());
+    assert_eq!(module.instruction(sum).unwrap().operands(), slots);
+    assert_eq!(module.erase_instruction(sum), Err(GraphError::LiveUses));
+    for slot in slots {
+        module.set_operand(slot, x).unwrap();
+    }
+    assert_eq!(module.verify(), Ok(()));
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+}
+
+#[test]
 fn block_splits_keep_exception_edges_and_musttail_sequences_intact() {
     let source = include_str!("fixtures/value_graph_landingpad.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

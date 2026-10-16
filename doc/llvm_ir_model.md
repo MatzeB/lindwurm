@@ -40,6 +40,13 @@ instructions. `set_operand` removes the old reverse
 use, changes the slot, and registers the new reverse use. `replace_all_uses`
 does the same for every slot and checks type compatibility. Erasing an
 instruction requires its result to have no uses and disconnects its operands.
+`clear_operand` disconnects one input while retaining its slot; an instruction
+can also drop all input references for teardown. Batch instruction erasure
+first rejects every result use outside the selected set, then disconnects the
+set and erases it. This permits dead SSA cycles without leaving dangling
+reverse uses, while protecting external executable and debug uses. Cleared
+inputs are an intermediate state and must be filled or their owners erased
+before semantic verification.
 The current verifier checks both sides of every link, ownership, opcode
 operand counts and types, phi/predecessor consistency, and SSA dominance for
 reachable uses. Same-block uses also require the definition to come first;

@@ -6653,6 +6653,60 @@ impl ValueModule {
         Ok(())
     }
 
+    /// Disconnect an operand while retaining its slot and owner. This is a
+    /// construction/teardown operation: links remain reciprocal, but semantic
+    /// verification requires the slot to be filled or its owner erased.
+    pub fn clear_operand(&mut self, id: OperandId) -> Result<Option<ValueId>, GraphError> {
+        let previous = self.operand(id)?.value;
+        if let Some(value) = previous {
+            self.value(value)?;
+            self.values[value.slot].uses.retain(|&slot| slot != id);
+            self.operands[id.slot].as_mut().unwrap().value = None;
+        }
+        Ok(previous)
+    }
+
+    /// Disconnect an instruction's inputs without changing any handles.
+    pub fn drop_instruction_references(&mut self, id: InstructionId) -> Result<(), GraphError> {
+        let slots = self.instruction(id)?.operands.clone();
+        for slot in slots {
+            self.clear_operand(slot)?;
+        }
+        Ok(())
+    }
+
+    /// Erase a set of instructions, including mutually dependent SSA cycles.
+    /// Every result use must be owned by an instruction in the set. Repeated
+    /// IDs are ignored, and validation precedes all mutation. CFG/PHI repair
+    /// beyond the erased operand links remains the transformation's job.
+    pub fn erase_instructions(&mut self, ids: &[InstructionId]) -> Result<(), GraphError> {
+        let mut selected = HashSet::new();
+        let mut ordered = Vec::new();
+        for &id in ids {
+            self.instruction(id)?;
+            if selected.insert(id) {
+                ordered.push(id);
+            }
+        }
+        for &id in &ordered {
+            if let Some(result) = self.instruction(id)?.result {
+                for &slot in self.value(result)?.uses() {
+                    if !matches!(self.operand(slot)?.owner, OperandOwner::Instruction(user) if selected.contains(&user))
+                    {
+                        return Err(GraphError::LiveUses);
+                    }
+                }
+            }
+        }
+        for &id in &ordered {
+            self.drop_instruction_references(id)?;
+        }
+        for id in ordered {
+            self.erase_instruction(id)?;
+        }
+        Ok(())
+    }
+
     /// Add a phi incoming value and predecessor as two linked operand slots.
     pub fn append_phi_incoming(
         &mut self,

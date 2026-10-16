@@ -1074,3 +1074,18 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Splitting rejects PHI/pad anchors, unterminated blocks, and boundaries that
   separate musttail calls from returns. Tests also split invoke blocks and
   landingpad continuation blocks, checking verification and printer roundtrips.
+
+## 2026-10-16 — Operand disconnection and cyclic instruction teardown
+
+- Added explicit input disconnection that retains slot identity and updates
+  reverse uses, plus instruction-wide input dropping for teardown. Link
+  verification supports this intermediate state; semantic verification still
+  requires complete operands.
+- Batch instruction erasure validates handles and every external result use
+  before mutation, disconnects internal edges, then tombstones instructions and
+  results. It supports dead PHI/add cycles and repeated IDs, and leaves CFG
+  repair to the transformation when terminators or live-edge PHIs are erased.
+- Tests cover failed erasure without changes, foreign handles, stale use-order
+  hints, operand restoration, and external debug references. Debug uses must
+  be explicitly replaced before their producer can be erased. Full Rust tests,
+  formatting, and Clippy pass.
