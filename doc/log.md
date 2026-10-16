@@ -542,3 +542,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   checked against the opcodes that permit them.
 - A fixture covering scalar and vector operations matches Python llparse's
   canonical output; mutation tests reject invalid opcode/flag combinations.
+
+## 2026-10-15 — Integer and floating point cast flags
+
+- Added typed `trunc` wrap flags, `zext nneg`, and `addrspacecast nonnull`,
+  plus integer widening and lane matched vector casts.
+- Added floating point to integer, integer to floating point, and floating
+  point width conversions. The graph validates operand/result types and flags
+  during mutation. Integer and floating point cast fixtures match Python
+  llparse's canonical output.

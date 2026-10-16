@@ -953,6 +953,82 @@ fn integer_binary_families_and_flags_are_typed() {
 }
 
 #[test]
+fn integer_cast_flags_and_vector_widths_are_checked() {
+    let source = include_str!("fixtures/value_graph_integer_casts.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let block = function.blocks()[0];
+    let instructions = module.block(block).unwrap().instructions().to_vec();
+    assert!(
+        module
+            .instruction(instructions[0])
+            .unwrap()
+            .cast_flags()
+            .unwrap()
+            .nuw
+    );
+    assert!(
+        module
+            .instruction(instructions[2])
+            .unwrap()
+            .cast_flags()
+            .unwrap()
+            .nneg
+    );
+    let mut flags = module
+        .instruction(instructions[2])
+        .unwrap()
+        .cast_flags()
+        .unwrap();
+    flags.nsw = true;
+    assert_eq!(
+        module.set_cast_flags(instructions[2], flags),
+        Err(GraphError::InvalidFlags)
+    );
+    assert!(
+        module
+            .instruction(instructions[2])
+            .unwrap()
+            .cast_flags()
+            .unwrap()
+            .nneg
+    );
+    let invalid_width = source.replace(
+        "trunc <2 x i64> %wide to <2 x i32>",
+        "trunc <2 x i64> %wide to <3 x i32>",
+    );
+    assert!(llvm_parse::parse_value_module(&invalid_width).is_err());
+}
+
+#[test]
+fn float_casts_link_operands_and_validate_types() {
+    let source = include_str!("fixtures/value_graph_float_casts.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let integer = function.arguments()[0];
+    let float = function.arguments()[1];
+    let first = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    assert!(
+        module
+            .instruction(first)
+            .unwrap()
+            .cast_flags()
+            .unwrap()
+            .nneg
+    );
+    let slot = module.instruction(first).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(slot, float),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.operand(slot).unwrap().value, Some(integer));
+    let invalid = source.replace("fpext float %f to double", "fpext float %f to half");
+    assert!(llvm_parse::parse_value_module(&invalid).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

@@ -81,6 +81,9 @@ Scalar integer `add`, `sub`, and `xor` constant expressions likewise own two
 linked operands. Their wrap flags are typed properties checked by the graph.
 The same scalar cast type checks now apply to instruction operands, including
 when a pass changes an operand after parsing.
+Integer and floating point conversions also use the cast form, including
+lane matched vectors. Cast flags are stored separately from integer arithmetic
+flags and checked against the cast opcode.
 `extractvalue` and `insertvalue` store their array/struct index paths as typed
 instruction data. Their aggregate and inserted values are operand links; path
 validation resolves named types and checks the selected member type.

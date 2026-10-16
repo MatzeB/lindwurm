@@ -1,8 +1,9 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AllocaProperties, CallProperties, GepProperties, GraphConstant, IcmpPredicate, InstructionId,
-    IntegerFlags, IntegerValue, MemoryProperties, Opcode, Type, ValueId, ValueModule, parse_type,
+    AllocaProperties, CallProperties, CastFlags, GepProperties, GraphConstant, IcmpPredicate,
+    InstructionId, IntegerFlags, IntegerValue, MemoryProperties, Opcode, Type, ValueId,
+    ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -87,6 +88,7 @@ struct ParsedInstruction {
     result_type: Option<Type>,
     operands: Vec<TypedOperand>,
     flags: IntegerFlags,
+    cast_flags: CastFlags,
     predicate: Option<IcmpPredicate>,
     gep_properties: Option<GepProperties>,
     aggregate_indices: Option<Vec<u64>>,
@@ -223,6 +225,28 @@ fn parse_flags(mut rest: &str, line: usize) -> Result<(IntegerFlags, &str), Pars
         } else {
             return Ok((flags, rest));
         }
+    }
+}
+
+fn parse_cast_flags(mut rest: &str, line: usize) -> Result<(CastFlags, &str), ParseError> {
+    let mut flags = CastFlags::default();
+    loop {
+        let (field, tail) = match rest.split_once(' ') {
+            Some(fields) => fields,
+            None => return Ok((flags, rest)),
+        };
+        let flag = match field {
+            "nuw" => &mut flags.nuw,
+            "nsw" => &mut flags.nsw,
+            "nneg" => &mut flags.nneg,
+            "nonnull" => &mut flags.nonnull,
+            _ => return Ok((flags, rest)),
+        };
+        if *flag {
+            return Err(error(line, "duplicate cast flag"));
+        }
+        *flag = true;
+        rest = tail;
     }
 }
 
@@ -700,6 +724,7 @@ fn parse_instruction(
     let opcode = Opcode::from(spelling);
     let rest = body[spelling.len()..].trim_start();
     let mut flags = IntegerFlags::default();
+    let mut cast_flags = CastFlags::default();
     let mut predicate = None;
     let mut gep_properties = None;
     let mut aggregate_indices = None;
@@ -950,11 +975,21 @@ fn parse_instruction(
             (Some(result), operands)
         }
         Opcode::Trunc
+        | Opcode::ZExt
+        | Opcode::SExt
+        | Opcode::FPTrunc
+        | Opcode::FPExt
+        | Opcode::FPToUI
+        | Opcode::FPToSI
+        | Opcode::UIToFP
+        | Opcode::SIToFP
         | Opcode::IntToPtr
         | Opcode::PtrToInt
         | Opcode::PtrToAddr
         | Opcode::BitCast
         | Opcode::AddrSpaceCast => {
+            let (parsed, rest) = parse_cast_flags(rest, line)?;
+            cast_flags = parsed;
             let (source, destination) = rest
                 .rsplit_once(" to ")
                 .ok_or_else(|| error(line, "expected cast destination"))?;
@@ -1206,6 +1241,7 @@ fn parse_instruction(
         result_type,
         operands,
         flags,
+        cast_flags,
         predicate,
         gep_properties,
         aggregate_indices,
@@ -1389,6 +1425,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             if parsed.flags != IntegerFlags::default() {
                 graph
                     .set_integer_flags(id, parsed.flags)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if parsed.cast_flags != CastFlags::default() {
+                graph
+                    .set_cast_flags(id, parsed.cast_flags)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             if let Some(predicate) = parsed.predicate {

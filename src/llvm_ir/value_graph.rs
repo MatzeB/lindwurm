@@ -298,6 +298,7 @@ pub struct GraphInstruction {
 pub enum InstructionData {
     Plain,
     IntegerArithmetic(IntegerFlags),
+    Cast(CastFlags),
     IntegerCompare(Option<IcmpPredicate>),
     GetElementPtr(Option<GepProperties>),
     AggregateIndices(Option<Vec<u64>>),
@@ -310,6 +311,34 @@ pub enum InstructionData {
 pub struct CallProperties {
     pub return_type: Type,
     pub argument_types: Vec<Type>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CastFlags {
+    pub nuw: bool,
+    pub nsw: bool,
+    pub nneg: bool,
+    pub nonnull: bool,
+}
+
+fn valid_cast_flags(opcode: &Opcode, flags: CastFlags) -> bool {
+    match opcode {
+        Opcode::Trunc => !flags.nneg && !flags.nonnull,
+        Opcode::ZExt | Opcode::UIToFP => !flags.nuw && !flags.nsw && !flags.nonnull,
+        Opcode::AddrSpaceCast => !flags.nuw && !flags.nsw && !flags.nneg,
+        _ => flags == CastFlags::default(),
+    }
+}
+
+fn float_width(ty: &Type) -> Option<u32> {
+    match ty {
+        Type::Half | Type::BFloat => Some(16),
+        Type::Float => Some(32),
+        Type::Double => Some(64),
+        Type::X86Fp80 => Some(80),
+        Type::Fp128 | Type::PpcFp128 => Some(128),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -393,6 +422,14 @@ impl InstructionForm {
             (Opcode::Alloca, 0 | 1) => Self::Alloca,
             (
                 Opcode::Trunc
+                | Opcode::ZExt
+                | Opcode::SExt
+                | Opcode::FPTrunc
+                | Opcode::FPExt
+                | Opcode::FPToUI
+                | Opcode::FPToSI
+                | Opcode::UIToFP
+                | Opcode::SIToFP
                 | Opcode::IntToPtr
                 | Opcode::PtrToInt
                 | Opcode::PtrToAddr
@@ -437,6 +474,14 @@ impl InstructionForm {
                 | Opcode::ShuffleVector
                 | Opcode::Alloca
                 | Opcode::Trunc
+                | Opcode::ZExt
+                | Opcode::SExt
+                | Opcode::FPTrunc
+                | Opcode::FPExt
+                | Opcode::FPToUI
+                | Opcode::FPToSI
+                | Opcode::UIToFP
+                | Opcode::SIToFP
                 | Opcode::IntToPtr
                 | Opcode::PtrToInt
                 | Opcode::PtrToAddr
@@ -536,6 +581,13 @@ impl GraphInstruction {
     pub fn integer_flags(&self) -> Option<IntegerFlags> {
         match self.data {
             InstructionData::IntegerArithmetic(flags) => Some(flags),
+            _ => None,
+        }
+    }
+
+    pub fn cast_flags(&self) -> Option<CastFlags> {
+        match self.data {
+            InstructionData::Cast(flags) => Some(flags),
             _ => None,
         }
     }
@@ -1085,7 +1137,16 @@ impl ValueModule {
         if self.value_function(source)?.is_some() {
             return Err(GraphError::CrossFunction);
         }
-        if !Self::valid_cast_types(&opcode, source_type, &ty) {
+        if !matches!(
+            opcode,
+            Opcode::Trunc
+                | Opcode::BitCast
+                | Opcode::AddrSpaceCast
+                | Opcode::IntToPtr
+                | Opcode::PtrToInt
+                | Opcode::PtrToAddr
+        ) || !Self::valid_cast_types(&opcode, source_type, &ty)
+        {
             return Err(GraphError::InvalidConstant);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -1185,10 +1246,43 @@ impl ValueModule {
     }
 
     fn valid_cast_types(opcode: &Opcode, source: &Type, dest: &Type) -> bool {
+        if let (
+            Type::Vector {
+                count: source_count,
+                scalable: source_scalable,
+                element: source_element,
+            },
+            Type::Vector {
+                count: dest_count,
+                scalable: dest_scalable,
+                element: dest_element,
+            },
+        ) = (source, dest)
+        {
+            if source_count != dest_count || source_scalable != dest_scalable {
+                return false;
+            }
+            return Self::valid_cast_types(opcode, source_element, dest_element);
+        }
         let pointer = |ty: &Type| matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. });
         match opcode {
             Opcode::Trunc => {
                 matches!((source, dest), (Type::Integer(a), Type::Integer(b)) if a > b)
+            }
+            Opcode::ZExt | Opcode::SExt => {
+                matches!((source, dest), (Type::Integer(a), Type::Integer(b)) if a < b)
+            }
+            Opcode::FPTrunc => float_width(source)
+                .zip(float_width(dest))
+                .is_some_and(|(a, b)| a > b),
+            Opcode::FPExt => float_width(source)
+                .zip(float_width(dest))
+                .is_some_and(|(a, b)| a < b),
+            Opcode::FPToUI | Opcode::FPToSI => {
+                float_width(source).is_some() && matches!(dest, Type::Integer(_))
+            }
+            Opcode::UIToFP | Opcode::SIToFP => {
+                matches!(source, Type::Integer(_)) && float_width(dest).is_some()
             }
             Opcode::IntToPtr => matches!(source, Type::Integer(_)) && pointer(dest),
             Opcode::PtrToInt | Opcode::PtrToAddr => {
@@ -1355,6 +1449,20 @@ impl ValueModule {
             | Opcode::LShr
             | Opcode::AShr
             | Opcode::Or => InstructionData::IntegerArithmetic(IntegerFlags::default()),
+            Opcode::Trunc
+            | Opcode::ZExt
+            | Opcode::SExt
+            | Opcode::FPTrunc
+            | Opcode::FPExt
+            | Opcode::FPToUI
+            | Opcode::FPToSI
+            | Opcode::UIToFP
+            | Opcode::SIToFP
+            | Opcode::IntToPtr
+            | Opcode::PtrToInt
+            | Opcode::PtrToAddr
+            | Opcode::BitCast
+            | Opcode::AddrSpaceCast => InstructionData::Cast(CastFlags::default()),
             Opcode::ICmp => InstructionData::IntegerCompare(None),
             Opcode::GetElementPtr => InstructionData::GetElementPtr(None),
             Opcode::ExtractValue | Opcode::InsertValue => InstructionData::AggregateIndices(None),
@@ -1560,6 +1668,24 @@ impl ValueModule {
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?;
         instruction.data = InstructionData::IntegerArithmetic(flags);
+        Ok(())
+    }
+
+    pub fn set_cast_flags(
+        &mut self,
+        id: InstructionId,
+        flags: CastFlags,
+    ) -> Result<(), GraphError> {
+        let instruction = self.instruction(id)?;
+        if self.instruction_form(id)? != InstructionForm::Cast
+            || !valid_cast_flags(&instruction.opcode, flags)
+        {
+            return Err(GraphError::InvalidFlags);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::Cast(flags);
         Ok(())
     }
 
@@ -2796,6 +2922,40 @@ impl ValueModule {
                             InstructionData::IntegerArithmetic(flags),
                         ) if valid_integer_flags(&instruction.opcode, *flags) => {}
                         (Opcode::ICmp, InstructionData::IntegerCompare(Some(_))) => {}
+                        (
+                            Opcode::Trunc
+                            | Opcode::ZExt
+                            | Opcode::SExt
+                            | Opcode::FPTrunc
+                            | Opcode::FPExt
+                            | Opcode::FPToUI
+                            | Opcode::FPToSI
+                            | Opcode::UIToFP
+                            | Opcode::SIToFP
+                            | Opcode::IntToPtr
+                            | Opcode::PtrToInt
+                            | Opcode::PtrToAddr
+                            | Opcode::BitCast
+                            | Opcode::AddrSpaceCast,
+                            InstructionData::Cast(flags),
+                        ) if valid_cast_flags(&instruction.opcode, *flags) => {}
+                        (
+                            Opcode::Trunc
+                            | Opcode::ZExt
+                            | Opcode::SExt
+                            | Opcode::FPTrunc
+                            | Opcode::FPExt
+                            | Opcode::FPToUI
+                            | Opcode::FPToSI
+                            | Opcode::UIToFP
+                            | Opcode::SIToFP
+                            | Opcode::IntToPtr
+                            | Opcode::PtrToInt
+                            | Opcode::PtrToAddr
+                            | Opcode::BitCast
+                            | Opcode::AddrSpaceCast,
+                            _,
+                        ) => return Err(GraphError::InvalidFlags),
                         (Opcode::ICmp, _) => return Err(GraphError::InvalidPredicate),
                         (
                             Opcode::GetElementPtr,

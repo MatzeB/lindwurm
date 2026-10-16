@@ -405,6 +405,14 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                     }
                     (
                         Opcode::Trunc
+                        | Opcode::ZExt
+                        | Opcode::SExt
+                        | Opcode::FPTrunc
+                        | Opcode::FPExt
+                        | Opcode::FPToUI
+                        | Opcode::FPToSI
+                        | Opcode::UIToFP
+                        | Opcode::SIToFP
                         | Opcode::IntToPtr
                         | Opcode::PtrToInt
                         | Opcode::PtrToAddr
@@ -413,10 +421,23 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         [value],
                     ) => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        out.push_str(instruction.opcode.as_str());
+                        let flags = instruction.cast_flags().ok_or(GraphError::InvalidFlags)?;
+                        if flags.nuw {
+                            out.push_str(" nuw");
+                        }
+                        if flags.nsw {
+                            out.push_str(" nsw");
+                        }
+                        if flags.nneg {
+                            out.push_str(" nneg");
+                        }
+                        if flags.nonnull {
+                            out.push_str(" nonnull");
+                        }
                         write!(
                             out,
-                            "{} {} {} to {}",
-                            instruction.opcode.as_str(),
+                            " {} {} to {}",
                             module.value(*value)?.ty,
                             spelling(module, *value)?,
                             module.value(result)?.ty

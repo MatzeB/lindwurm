@@ -11,9 +11,9 @@ pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use opcode::{IcmpPredicate, Opcode};
 pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{
-    AllocaProperties, BlockId, CallProperties, FunctionId, GepProperties, GlobalId, GraphBlock,
-    GraphConstant, GraphError, GraphFunction, GraphGlobal, GraphInstruction, InstructionData,
-    InstructionForm, InstructionId, IntegerFlags, IntegerValue, MemoryProperties,
+    AllocaProperties, BlockId, CallProperties, CastFlags, FunctionId, GepProperties, GlobalId,
+    GraphBlock, GraphConstant, GraphError, GraphFunction, GraphGlobal, GraphInstruction,
+    InstructionData, InstructionForm, InstructionId, IntegerFlags, IntegerValue, MemoryProperties,
     NamedTypeDefinition, Operand, OperandId, OperandOwner, Value, ValueId, ValueKind, ValueModule,
     ValueModuleItem,
 };
