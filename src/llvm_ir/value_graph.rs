@@ -540,6 +540,7 @@ pub enum InstructionData {
     Fence(Option<FenceProperties>),
     CmpXchg(Option<CmpXchgProperties>),
     AtomicRmw(Option<AtomicRmwProperties>),
+    LandingPad(Option<LandingPadProperties>),
     Call(Option<CallProperties>),
 }
 
@@ -815,6 +816,27 @@ pub struct AtomicRmwProperties {
     pub alignment: Option<u32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LandingPadClause {
+    Catch,
+    Filter,
+}
+
+impl LandingPadClause {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Catch => "catch",
+            Self::Filter => "filter",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LandingPadProperties {
+    pub cleanup: bool,
+    pub clauses: Vec<LandingPadClause>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AllocaProperties {
     pub allocated_type: Type,
@@ -872,6 +894,8 @@ pub enum InstructionForm {
     Call,
     Invoke,
     CallBr,
+    LandingPad,
+    Resume,
 }
 
 impl InstructionForm {
@@ -927,6 +951,8 @@ impl InstructionForm {
             (Opcode::Call, count) if count >= 1 => Self::Call,
             (Opcode::Invoke, count) if count >= 3 => Self::Invoke,
             (Opcode::CallBr, count) if count >= 2 => Self::CallBr,
+            (Opcode::LandingPad, _) => Self::LandingPad,
+            (Opcode::Resume, 1) => Self::Resume,
             (
                 Opcode::Add
                 | Opcode::Sub
@@ -958,6 +984,7 @@ impl InstructionForm {
                 | Opcode::Select
                 | Opcode::Freeze
                 | Opcode::VAArg
+                | Opcode::Resume
                 | Opcode::ExtractValue
                 | Opcode::InsertValue
                 | Opcode::ExtractElement
@@ -1024,6 +1051,7 @@ impl InstructionForm {
             | Self::Switch
             | Self::IndirectBranch
             | Self::Unreachable
+            | Self::Resume
                 if result_type.is_some() =>
             {
                 Err(GraphError::TypeMismatch)
@@ -1081,6 +1109,7 @@ impl InstructionForm {
             Self::Store | Self::Fence if result_type.is_some() => Err(GraphError::TypeMismatch),
             Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == Type::Integer(1)) => Err(GraphError::TypeMismatch),
             Self::AtomicRmw if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::LandingPad if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(GraphError::TypeMismatch),
             Self::VAArg if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(GraphError::TypeMismatch),
             _ => Ok(form),
         }
@@ -1116,6 +1145,14 @@ impl GraphInstruction {
 
     pub fn data(&self) -> &InstructionData {
         &self.data
+    }
+
+    pub fn landing_pad_properties(&self) -> Option<&LandingPadProperties> {
+        if let InstructionData::LandingPad(ref properties) = self.data {
+            properties.as_ref()
+        } else {
+            None
+        }
     }
 
     pub fn integer_flags(&self) -> Option<IntegerFlags> {
@@ -1622,6 +1659,7 @@ pub enum GraphError {
     InvalidIndirectSymbol,
     InvalidFunctionProperties,
     InvalidAtomic,
+    InvalidException,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -3491,6 +3529,7 @@ impl ValueModule {
             Opcode::Fence => InstructionData::Fence(None),
             Opcode::CmpXchg => InstructionData::CmpXchg(None),
             Opcode::AtomicRmw => InstructionData::AtomicRmw(None),
+            Opcode::LandingPad => InstructionData::LandingPad(None),
             Opcode::Call | Opcode::Invoke | Opcode::CallBr => InstructionData::Call(None),
             _ => InstructionData::Plain,
         };
@@ -3555,6 +3594,7 @@ impl ValueModule {
             InstructionForm::ReturnVoid
             | InstructionForm::ReturnValue
             | InstructionForm::Unreachable => &[],
+            InstructionForm::Resume => &[],
             _ => return Err(GraphError::BrokenLink),
         };
         let mut targets = Vec::with_capacity(indices.len());
@@ -3641,6 +3681,52 @@ impl ValueModule {
             }
         }
         Ok(seen)
+    }
+
+    fn verify_landing_pads(&self, function: FunctionId) -> Result<(), GraphError> {
+        let owner = self.function(function)?;
+        let mut exception_type = None;
+        for &block in owner.blocks() {
+            let instructions = self.block(block)?.instructions();
+            for (index, &id) in instructions.iter().enumerate() {
+                let instruction = self.instruction(id)?;
+                let ty = match instruction.opcode {
+                    Opcode::LandingPad => {
+                        if instructions[..index].iter().any(|&previous| {
+                            self.instruction(previous)
+                                .is_ok_and(|previous| previous.opcode != Opcode::Phi)
+                        }) {
+                            return Err(GraphError::InvalidException);
+                        }
+                        &self
+                            .value(instruction.result.ok_or(GraphError::InvalidException)?)?
+                            .ty
+                    }
+                    Opcode::Resume => {
+                        &self
+                            .value(
+                                self.operand(instruction.operands[0])?
+                                    .value
+                                    .ok_or(GraphError::BrokenLink)?,
+                            )?
+                            .ty
+                    }
+                    _ => continue,
+                };
+                if !owner
+                    .data()
+                    .iter()
+                    .any(|data| data.kind == FunctionDataKind::Personality)
+                {
+                    return Err(GraphError::InvalidException);
+                }
+                if exception_type.is_some_and(|existing| existing != ty) {
+                    return Err(GraphError::TypeMismatch);
+                }
+                exception_type = Some(ty);
+            }
+        }
+        Ok(())
     }
 
     fn verify_dominance(&self, function: FunctionId) -> Result<(), GraphError> {
@@ -3996,6 +4082,25 @@ impl ValueModule {
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
             .data = InstructionData::Alloca(Some(properties));
+        Ok(())
+    }
+
+    pub fn set_landing_pad_properties(
+        &mut self,
+        id: InstructionId,
+        properties: LandingPadProperties,
+    ) -> Result<(), GraphError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode != Opcode::LandingPad {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        if properties.clauses.len() != instruction.operands.len()
+            || !properties.cleanup && properties.clauses.is_empty()
+        {
+            return Err(GraphError::InvalidException);
+        }
+        self.instructions[id.slot].as_mut().unwrap().data =
+            InstructionData::LandingPad(Some(properties));
         Ok(())
     }
 
@@ -4681,6 +4786,46 @@ impl ValueModule {
                     }
                     &candidate.ty
                 }
+            }
+            InstructionForm::Resume => &candidate.ty,
+            InstructionForm::LandingPad => {
+                let properties = instruction
+                    .landing_pad_properties()
+                    .ok_or(GraphError::InvalidException)?;
+                match properties
+                    .clauses
+                    .get(operand.index)
+                    .ok_or(GraphError::BrokenLink)?
+                {
+                    LandingPadClause::Catch => {
+                        if !matches!(
+                            candidate.ty,
+                            Type::Pointer { .. } | Type::TypedPointer { .. }
+                        ) || !matches!(
+                            candidate.kind,
+                            ValueKind::Constant
+                                | ValueKind::Global(_)
+                                | ValueKind::Function(_)
+                                | ValueKind::IndirectSymbol(_)
+                        ) {
+                            return Err(GraphError::InvalidException);
+                        }
+                    }
+                    LandingPadClause::Filter => {
+                        let ty = self
+                            .resolve_named_type(&candidate.ty)
+                            .map_err(|_| GraphError::InvalidException)?;
+                        if !matches!(ty, Type::Array { element, .. } if matches!(element.as_ref(), Type::Pointer { .. } | Type::TypedPointer { .. }))
+                            || !matches!(
+                                candidate.constant,
+                                Some(GraphConstant::Aggregate(_) | GraphConstant::ZeroInitializer)
+                            )
+                        {
+                            return Err(GraphError::InvalidException);
+                        }
+                    }
+                }
+                &candidate.ty
             }
             InstructionForm::VAArg => {
                 if !matches!(
@@ -6188,6 +6333,14 @@ impl ValueModule {
                         (Opcode::Call | Opcode::Invoke | Opcode::CallBr, _) => {
                             return Err(GraphError::InvalidCall);
                         }
+                        (Opcode::LandingPad, InstructionData::LandingPad(Some(properties))) => {
+                            if properties.clauses.len() != instruction.operands.len()
+                                || !properties.cleanup && properties.clauses.is_empty()
+                            {
+                                return Err(GraphError::InvalidException);
+                            }
+                        }
+                        (Opcode::LandingPad, _) => return Err(GraphError::InvalidException),
                         (_, InstructionData::Plain) => {}
                         (_, InstructionData::IntegerArithmetic(_)) => {
                             return Err(GraphError::InvalidFlags);
@@ -6242,6 +6395,7 @@ impl ValueModule {
                     }
                 }
             }
+            self.verify_landing_pads(function_id)?;
             self.verify_dominance(function_id)?;
         }
         Ok(())

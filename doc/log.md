@@ -825,3 +825,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Calling-convention equality is enforced for musttail caller/call pairs, as
   in LLVM's verifier, rather than rejecting ordinary calls whose convention
   differs from a declaration.
+
+## 2026-10-15 — Landingpads and exception resumption
+
+- Landingpads store typed cleanup and catch/filter clause properties, with
+  each clause constant linked through an operand slot. Resume values are linked
+  ordinary operands. Both parse and print multiline exception syntax.
+- Verification checks clause types and constant requirements, personality
+  presence, landingpad placement, and consistent exception-value types within
+  a function. The original exception fixture now reaches catchswitch at line 42.

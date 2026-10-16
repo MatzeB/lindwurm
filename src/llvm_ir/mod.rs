@@ -29,12 +29,12 @@ pub use value_graph::{
     GlobalSanitizer, GraphBlock, GraphConstant, GraphError, GraphFunction, GraphGlobal,
     GraphIndirectSymbol, GraphInstruction, IcmpProperties, IndirectSymbolId, IndirectSymbolKind,
     IndirectSymbolProperties, InlineAsm, InlineAsmId, InlineAsmProperties, InstructionData,
-    InstructionForm, InstructionId, IntegerFlags, IntegerValue, Linkage, MemoryProperties,
-    MetadataAsValue, MetadataAsValueData, MetadataAsValueId, MetadataAttachment, MetadataId,
-    MetadataNode, MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition,
-    Operand, OperandBundle, OperandId, OperandOwner, SymbolModifierKind, SyncScopeId, TailCallKind,
-    ThreadLocalMode, UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem,
-    Visibility,
+    InstructionForm, InstructionId, IntegerFlags, IntegerValue, LandingPadClause,
+    LandingPadProperties, Linkage, MemoryProperties, MetadataAsValue, MetadataAsValueData,
+    MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode, MetadataNodeData,
+    MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand, OperandBundle,
+    OperandId, OperandOwner, SymbolModifierKind, SyncScopeId, TailCallKind, ThreadLocalMode,
+    UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

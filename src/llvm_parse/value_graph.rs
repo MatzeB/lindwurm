@@ -7,10 +7,11 @@ use crate::llvm_ir::{
     FcmpProperties, FenceProperties, FunctionDataKind, FunctionProperties, GepProperties,
     GlobalProperties, GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties,
     IndirectSymbolKind, IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags,
-    IntegerValue, Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataNodeData,
-    MetadataValue, Opcode, OperandBundle, OperandId, SymbolModifierKind, TailCallKind,
-    ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes,
-    decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
+    IntegerValue, LandingPadClause, LandingPadProperties, Linkage, MemoryProperties,
+    MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandBundle,
+    OperandId, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId,
+    ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
+    parse_type_with_address_spaces, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -189,6 +190,7 @@ struct ParsedInstruction {
     cmpxchg_properties: Option<CmpXchgProperties>,
     atomic_rmw_properties: Option<AtomicRmwProperties>,
     sync_scope: Option<Vec<u8>>,
+    landing_pad_properties: Option<LandingPadProperties>,
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
     call_attribute_groups: Vec<u64>,
@@ -2209,6 +2211,7 @@ fn parse_instruction(
     let mut gep_properties = None;
     let mut aggregate_indices = None;
     let mut memory_properties = None;
+    let mut landing_pad_properties = None;
     let mut fence_properties = None;
     let mut cmpxchg_properties = None;
     let mut atomic_rmw_properties = None;
@@ -2707,6 +2710,41 @@ fn parse_instruction(
                 (None, vec![value, pointer])
             }
         }
+        Opcode::Resume => (None, vec![typed_value(rest, line)?]),
+        Opcode::LandingPad => {
+            let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+            let tokens = attribute_tokens(rest[consumed..].trim(), line)?;
+            let mut cleanup = false;
+            let mut clauses = Vec::new();
+            let mut operands = Vec::new();
+            let mut index = 0;
+            while index < tokens.len() {
+                let kind = match tokens[index] {
+                    "cleanup" => {
+                        if cleanup {
+                            return Err(error(line, "duplicate landingpad cleanup"));
+                        }
+                        cleanup = true;
+                        index += 1;
+                        continue;
+                    }
+                    "catch" => LandingPadClause::Catch,
+                    "filter" => LandingPadClause::Filter,
+                    _ => return Err(error(line, "expected landingpad cleanup or clause")),
+                };
+                index += 1;
+                let begin = index;
+                while index < tokens.len()
+                    && !matches!(tokens[index], "cleanup" | "catch" | "filter")
+                {
+                    index += 1;
+                }
+                operands.push(typed_value(&tokens[begin..index].join(" "), line)?);
+                clauses.push(kind);
+            }
+            landing_pad_properties = Some(LandingPadProperties { cleanup, clauses });
+            (Some(ty), operands)
+        }
         Opcode::VAArg => {
             let fields = split_top_level(rest, ',');
             let [pointer, result] = fields.as_slice() else {
@@ -3117,6 +3155,7 @@ fn parse_instruction(
         cmpxchg_properties,
         atomic_rmw_properties,
         sync_scope,
+        landing_pad_properties,
         alloca_properties,
         call_properties,
         call_attribute_groups,
@@ -3505,6 +3544,16 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             };
             let mut instruction_text = text.to_string();
             let body = text.split_once(" = ").map_or(text, |(_, body)| body);
+            if body.starts_with("landingpad ") {
+                while lines.peek().is_some_and(|(_, source)| {
+                    let tail = strip_comment(source).trim();
+                    tail == "cleanup" || tail.starts_with("catch ") || tail.starts_with("filter ")
+                }) {
+                    let (_, continuation) = lines.next().unwrap();
+                    instruction_text.push(' ');
+                    instruction_text.push_str(strip_comment(continuation).trim());
+                }
+            }
             if body.starts_with("invoke ") || body.starts_with("callbr ") {
                 while lines.peek().is_some_and(|(_, source)| {
                     let tail = strip_comment(source).trim();
@@ -3583,6 +3632,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             let sync_scope = parsed.sync_scope.map(|name| graph.intern_sync_scope(name));
+            if let Some(properties) = parsed.landing_pad_properties {
+                graph
+                    .set_landing_pad_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
             if let Some(mut properties) = parsed.memory_properties {
                 if let Some(atomic) = &mut properties.atomic {
                     atomic.sync_scope = sync_scope;

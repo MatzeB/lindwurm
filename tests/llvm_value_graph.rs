@@ -6,6 +6,44 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn landingpads_link_clauses_and_check_exception_value_types() {
+    let source = include_str!("fixtures/value_graph_landingpad.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().nth(2).unwrap();
+    let local = function.arguments()[0];
+    let landing = module.block(function.blocks()[2]).unwrap().instructions()[0];
+    let slot = module.instruction(landing).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(slot, local),
+        Err(GraphError::InvalidException)
+    );
+    let globals: Vec<_> = module.globals().map(|(_, global)| global.value).collect();
+    assert_eq!(module.value(globals[0]).unwrap().uses().len(), 2);
+    module.replace_all_uses(globals[0], globals[1]).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("catch ptr @replacement")
+    );
+    assert_eq!(module.verify(), Ok(()));
+    assert!(
+        llvm_parse::parse_value_module(&source.replace(" personality ptr @personality", ""))
+            .unwrap_err()
+            .message
+            .contains("InvalidException")
+    );
+    assert!(
+        llvm_parse::parse_value_module(
+            &source.replace("resume { ptr, i32 } %caught", "resume i32 7")
+        )
+        .unwrap_err()
+        .message
+        .contains("TypeMismatch")
+    );
+}
+
+#[test]
 fn call_terminators_link_cfg_edges_and_limit_result_availability() {
     let source = include_str!("fixtures/value_graph_call_terminators.ll");
     let module = llvm_parse::parse_value_module(source).unwrap();

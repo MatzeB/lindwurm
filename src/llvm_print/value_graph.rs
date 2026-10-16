@@ -1198,6 +1198,35 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             write!(out, ", align {align}").unwrap();
                         }
                     }
+                    (Opcode::Resume, [value]) => {
+                        write!(
+                            out,
+                            "resume {} {}",
+                            module.value(*value)?.ty,
+                            spelling(module, *value)?
+                        )
+                        .unwrap();
+                    }
+                    (Opcode::LandingPad, clauses) => {
+                        let result = instruction.result.ok_or(GraphError::InvalidException)?;
+                        let properties = instruction
+                            .landing_pad_properties()
+                            .ok_or(GraphError::InvalidException)?;
+                        write!(out, "landingpad {}", module.value(result)?.ty).unwrap();
+                        if properties.cleanup {
+                            out.push_str("\n          cleanup");
+                        }
+                        for (kind, &value) in properties.clauses.iter().zip(clauses) {
+                            write!(
+                                out,
+                                "\n          {} {} {}",
+                                kind.as_str(),
+                                module.value(value)?.ty,
+                                spelling(module, value)?
+                            )
+                            .unwrap();
+                        }
+                    }
                     (Opcode::VAArg, [pointer]) => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
                         write!(
