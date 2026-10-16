@@ -1089,3 +1089,27 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   hints, operand restoration, and external debug references. Debug uses must
   be explicitly replaced before their producer can be erased. Full Rust tests,
   formatting, and Clippy pass.
+
+## 2026-10-16 — Graph-based dead-code elimination
+
+- Added a conservative removal query over typed instruction opcodes/properties
+  and a graph DCE pass for one function or an entire module. Liveness follows
+  operand handles, metadata wrappers, and cyclic metadata attachments. Calls,
+  synchronization, volatile memory, exception pads, and CFG terminators remain
+  roots; unused ordinary loads and pure computations can be removed.
+- Dead SSA cycles are erased through the batch API. Debug-record-only uses
+  become undef, while live call metadata retains its referenced computations.
+  Both pass boundaries verify the module.
+- A regression exposed stale use permutations after a constant expression's
+  last printed user was erased. Arena operands can outlive printed references.
+  Operand/order/erasure and metadata-root edits now discard original use-order
+  hints conservatively; renaming and no-op operand assignment retain them.
+- The graph roundtrip example and corpus driver support `--dce` for running the
+  transformation before verified stable roundtrips.
+- All 250 benchmark inputs pass with DCE enabled (these optimized inputs remove
+  no instructions). All six LLVM DCE fixtures also pass, removing three pure
+  instructions in total. Reports are `/tmp/llparse_graph_250_dce.json` and
+  `/tmp/llparse_graph_llvm_dce.json`. Unit tests separately exercise dead cycles,
+  ordinary/volatile/atomic loads, debug replacements, and exception structure.
+- Full Rust tests, formatting, and Clippy pass; the additional instruction-order
+  hint regression also passes.

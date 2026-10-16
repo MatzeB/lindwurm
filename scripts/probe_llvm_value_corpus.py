@@ -26,6 +26,7 @@ def main() -> int:
     options.add_argument("--seed", type=int, default=42)
     options.add_argument("--unique-name", action="store_true", help="Select at most one file per basename")
     options.add_argument("--timeout", type=float, default=30)
+    options.add_argument("--dce", action="store_true", help="Run graph dead-code elimination before roundtripping")
     options.add_argument("--report", type=Path, required=True)
     args = options.parse_args()
     if args.max_files < 1 or args.max_bytes < 1 or args.timeout <= 0:
@@ -50,8 +51,11 @@ def main() -> int:
     results = []
     for index, path in enumerate(selected, 1):
         try:
-            result = subprocess.run([str(binary), str(path)], capture_output=True, text=True, timeout=args.timeout)
+            command = [str(binary), *(["--dce"] if args.dce else []), str(path)]
+            result = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
             row = {"path": str(path), "ok": result.returncode == 0, "error": result.stderr.strip()}
+            if args.dce and row["ok"]:
+                row["removed"] = int(re.search(r"dce removed=(\d+)", result.stdout)[1])
         except subprocess.TimeoutExpired:
             row = {"path": str(path), "ok": False, "error": "timeout"}
         results.append(row)
@@ -59,9 +63,11 @@ def main() -> int:
             print(f"progress {index}/{len(selected)}", flush=True)
     passed = sum(row["ok"] for row in results)
     report = {"seed": args.seed, "max_bytes": args.max_bytes, "unique_name": args.unique_name,
-              "binary": str(binary), "passed": passed, "total": len(results), "results": results}
+              "binary": str(binary), "dce": args.dce, "passed": passed, "total": len(results), "results": results}
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(f"verified stable roundtrips: {passed}/{len(results)}")
+    if args.dce:
+        print(f"instructions removed: {sum(row.get('removed', 0) for row in results)}")
     failures = collections.Counter()
     for row in results:
         if not row["ok"]:

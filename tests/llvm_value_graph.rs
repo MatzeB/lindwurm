@@ -6,6 +6,31 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn instruction_order_edits_discard_use_permutations_without_changing_uses() {
+    let source = "define void @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  %b = mul i32 %x, 2\n  ret void\n  uselistorder i32 %x, { 1, 0 }\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let x = function.arguments()[0];
+    let order = function.use_list_orders()[0];
+    let instructions = module
+        .block(function.blocks()[0])
+        .unwrap()
+        .instructions()
+        .to_vec();
+    let uses = module.value(x).unwrap().uses().to_vec();
+    module.set_operand(uses[0], x).unwrap();
+    assert!(module.use_list_order_is_active(order).unwrap());
+    module
+        .move_instruction_before(instructions[1], instructions[0])
+        .unwrap();
+    assert_eq!(module.value(x).unwrap().uses(), uses);
+    assert!(!module.use_list_order_is_active(order).unwrap());
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(!output.contains("uselistorder"));
+    assert!(llvm_parse::parse_value_module(&output).is_ok());
+}
+
+#[test]
 fn batch_erasure_preserves_external_debug_uses_until_explicit_replacement() {
     let source = "define void @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  #dbg_value(i32 %a, !0, !DIExpression(), !1)\n  ret void\n}\n!0 = !{!\"variable\"}\n!1 = !{!\"location\"}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

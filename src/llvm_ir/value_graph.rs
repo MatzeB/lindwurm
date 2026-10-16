@@ -51,6 +51,7 @@ pub struct UseListOrder {
     pub target: Option<UseListTarget>,
     pub indices: Vec<u32>,
     uses: Vec<OperandId>,
+    discarded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1300,6 +1301,64 @@ impl InstructionForm {
 }
 
 impl GraphInstruction {
+    /// Conservative removal eligibility when the result has no semantic uses.
+    /// Calls, synchronization, volatile memory, exception pads, and control
+    /// flow require preservation. Ordinary unused loads may be removed.
+    pub fn is_removable_if_unused(&self) -> bool {
+        match self.opcode {
+            Opcode::FNeg
+            | Opcode::Add
+            | Opcode::FAdd
+            | Opcode::Sub
+            | Opcode::FSub
+            | Opcode::Mul
+            | Opcode::FMul
+            | Opcode::UDiv
+            | Opcode::SDiv
+            | Opcode::FDiv
+            | Opcode::URem
+            | Opcode::SRem
+            | Opcode::FRem
+            | Opcode::Shl
+            | Opcode::LShr
+            | Opcode::AShr
+            | Opcode::And
+            | Opcode::Or
+            | Opcode::Xor
+            | Opcode::Alloca
+            | Opcode::GetElementPtr
+            | Opcode::PtrAdd
+            | Opcode::Trunc
+            | Opcode::ZExt
+            | Opcode::SExt
+            | Opcode::FPTrunc
+            | Opcode::FPExt
+            | Opcode::FPToUI
+            | Opcode::FPToSI
+            | Opcode::UIToFP
+            | Opcode::SIToFP
+            | Opcode::PtrToInt
+            | Opcode::IntToPtr
+            | Opcode::BitCast
+            | Opcode::AddrSpaceCast
+            | Opcode::PtrToAddr
+            | Opcode::ICmp
+            | Opcode::FCmp
+            | Opcode::Phi
+            | Opcode::Select
+            | Opcode::Freeze
+            | Opcode::ExtractElement
+            | Opcode::InsertElement
+            | Opcode::ShuffleVector
+            | Opcode::ExtractValue
+            | Opcode::InsertValue => true,
+            Opcode::Load => self
+                .memory_properties()
+                .is_some_and(|properties| !properties.volatile && properties.atomic.is_none()),
+            _ => false,
+        }
+    }
+
     pub fn operands(&self) -> &[OperandId] {
         &self.operands
     }
@@ -2131,6 +2190,7 @@ impl ValueModule {
             target: None,
             indices,
             uses: Vec::new(),
+            discarded: false,
         });
         if let Some(scope) = scope {
             self.functions[scope.slot].use_list_orders.push(id);
@@ -2223,11 +2283,25 @@ impl ValueModule {
         let Some(target) = order.target else {
             return Err(GraphError::InvalidUseListOrder);
         };
+        if order.discarded {
+            return Ok(false);
+        }
         Ok(self
             .use_list_target_value(target)
             .ok()
             .and_then(|value| self.value(value).ok())
             .is_some_and(|value| value.uses == order.uses))
+    }
+
+    /// Use-order directives describe the original assembly traversal. Operand,
+    /// ordering, and root-visibility edits can invalidate them transitively
+    /// even when a target's arena use list itself has not changed.
+    fn discard_use_list_orders(&mut self) {
+        for order in &mut self.use_list_orders {
+            if order.target.is_some() {
+                order.discarded = true;
+            }
+        }
     }
 
     pub fn intern_sync_scope(&mut self, name: Vec<u8>) -> SyncScopeId {
@@ -2358,6 +2432,7 @@ impl ValueModule {
         if self.metadata_nodes[id.slot].data.is_some() {
             return Err(GraphError::InvalidMetadata);
         }
+        self.discard_use_list_orders();
         self.metadata_nodes[id.slot].distinct = distinct;
         self.metadata_nodes[id.slot].data = Some(data);
         self.items.push(ValueModuleItem::Metadata(id));
@@ -2423,6 +2498,7 @@ impl ValueModule {
             self.check_metadata_attachment_scope(operand, None)?;
         }
         let index = self.named_metadata.len();
+        self.discard_use_list_orders();
         self.named_metadata.push(NamedMetadata { name, operands });
         self.items.push(ValueModuleItem::NamedMetadata(index));
         Ok(())
@@ -2458,6 +2534,7 @@ impl ValueModule {
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, None)?;
         self.global(global)?;
+        self.discard_use_list_orders();
         self.globals[global.slot]
             .metadata
             .push(MetadataAttachment { kind, node });
@@ -2484,6 +2561,7 @@ impl ValueModule {
         {
             return Err(GraphError::InvalidMetadata);
         }
+        self.discard_use_list_orders();
         self.instructions[instruction.slot]
             .as_mut()
             .unwrap()
@@ -2749,6 +2827,7 @@ impl ValueModule {
         self.function(function)?;
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, Some(function))?;
+        self.discard_use_list_orders();
         self.functions[function.slot]
             .metadata
             .push(MetadataAttachment { kind, node });
@@ -2866,6 +2945,7 @@ impl ValueModule {
                     .retain(|&use_id| use_id != operand);
             }
         }
+        self.discard_use_list_orders();
         self.metadata_values[id.slot] = None;
         self.values[value.slot].kind = ValueKind::Erased;
         Ok(())
@@ -3001,6 +3081,7 @@ impl ValueModule {
         if self.indirect_symbol(symbol)?.kind != IndirectSymbolKind::IFunc {
             return Err(GraphError::InvalidMetadata);
         }
+        self.discard_use_list_orders();
         self.indirect_symbols[symbol.slot]
             .metadata
             .push(MetadataAttachment { kind, node });
@@ -3084,6 +3165,7 @@ impl ValueModule {
         let record = self.debug_record(id)?;
         let parent = record.parent;
         let operands = record.operands.clone();
+        self.discard_use_list_orders();
         for slot in operands {
             if let Some(value) = self.operands[slot.slot]
                 .take()
@@ -4207,6 +4289,7 @@ impl ValueModule {
                 return Ok(());
             }
         }
+        self.discard_use_list_orders();
         self.blocks[source.slot].instructions.remove(source_index);
         self.blocks[source.slot].items.remove(source_item);
         let block = &mut self.blocks[target.slot];
@@ -6640,6 +6723,7 @@ impl ValueModule {
         if old.value == Some(value) {
             return Ok(());
         }
+        self.discard_use_list_orders();
         if let Some(previous) = old.value {
             self.values[previous.slot]
                 .uses
@@ -6660,6 +6744,7 @@ impl ValueModule {
         let previous = self.operand(id)?.value;
         if let Some(value) = previous {
             self.value(value)?;
+            self.discard_use_list_orders();
             self.values[value.slot].uses.retain(|&slot| slot != id);
             self.operands[id.slot].as_mut().unwrap().value = None;
         }
@@ -6832,6 +6917,7 @@ impl ValueModule {
         }
         let block = instruction.parent;
         let operands = instruction.operands.clone();
+        self.discard_use_list_orders();
         for operand in operands {
             if let Some(value) = self.operands[operand.slot]
                 .take()

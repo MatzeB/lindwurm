@@ -211,8 +211,11 @@ arguments are linked metadata values, and their insertion and erasure maintain
 ordinary reverse uses without becoming executable CFG instructions.
 Use-list directives are typed formatting hints with value or block handles and
 permutation indices. They reorder existing use slots without creating uses.
-A use snapshot deactivates a hint after transformations change the use list,
-so printing does not retain stale permutations.
+A use snapshot detects changed uses. Operand, ordering, erasure, and metadata
+attachment edits also discard the original hints conservatively: an arena
+constant can keep its operands after losing its last printed user, so the
+target's arena use list alone cannot prove a permutation remains printable.
+Renaming preserves the hints.
 Immutable operand-free constants share value identity by type and normalized
 payload within a module. Composite constants currently retain distinct values
 and editable operands; uniquing them must account for changes to those links.
@@ -239,6 +242,13 @@ preserves broad `.ll` roundtrips while keeping the pass model trustworthy.
    operations; remove text-based use rewrites as each pass migrates.
 4. Retire the old name-only `ValueRef` model once editable conversion covers
    the required corpus.
+
+The graph pass namespace (`llvm_passes::value_graph`) now contains dead-code
+elimination over operand handles. It follows live inputs and metadata, retains
+effectful and structural instructions, removes dead SSA cycles, and replaces
+debug-only references to dead results with undef. Removal eligibility is a
+typed opcode/property query; calls are retained conservatively. Module-wide
+execution verifies the module once at each pass boundary.
 
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for

@@ -1,4 +1,5 @@
 //! LLVM passes ported from the first stage of `cg_test.py`.
+pub mod value_graph;
 use crate::graph::loops::compute_loopinfo;
 use crate::llvm_ir::{DataLayout, Function, Instruction, Opcode, Type, ValueRef, verify_function};
 use crate::llvm_parse::parse_instruction;
