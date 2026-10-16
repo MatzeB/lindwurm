@@ -13,6 +13,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_MODULE: AtomicU64 = AtomicU64::new(1);
 
+/// LLVM permits instruction and global alignment through 2^32 bytes.
+pub const MAX_ALIGNMENT: u64 = 1 << 32;
+
+pub(crate) fn valid_alignment(value: u64) -> bool {
+    value.is_power_of_two() && value <= MAX_ALIGNMENT
+}
+
 macro_rules! handle {
     ($name:ident) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -948,7 +955,7 @@ fn float_width(ty: &Type) -> Option<u32> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MemoryProperties {
     pub volatile: bool,
-    pub alignment: Option<u32>,
+    pub alignment: Option<u64>,
     pub atomic: Option<AtomicAccess>,
 }
 
@@ -972,7 +979,7 @@ pub struct CmpXchgProperties {
     pub success: AtomicOrdering,
     pub failure: AtomicOrdering,
     pub sync_scope: Option<SyncScopeId>,
-    pub alignment: Option<u32>,
+    pub alignment: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -980,7 +987,7 @@ pub struct AtomicRmwProperties {
     pub operation: AtomicRmwOperation,
     pub volatile: bool,
     pub atomic: AtomicAccess,
-    pub alignment: Option<u32>,
+    pub alignment: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1014,7 +1021,7 @@ pub struct AllocaProperties {
     pub allocated_type: Type,
     pub inalloca: bool,
     pub swifterror: bool,
-    pub alignment: Option<u32>,
+    pub alignment: Option<u64>,
     pub address_space: u32,
 }
 
@@ -1573,7 +1580,7 @@ pub struct FunctionProperties {
     pub section: Option<String>,
     pub partition: Option<String>,
     pub comdat: Option<usize>,
-    pub alignment: Option<u32>,
+    pub alignment: Option<u64>,
     pub gc: Option<String>,
 }
 
@@ -1614,7 +1621,7 @@ pub struct GraphGlobal {
     pub value_type: Type,
     pub constant: bool,
     pub initializer: Option<OperandId>,
-    pub alignment: Option<u32>,
+    pub alignment: Option<u64>,
     properties: GlobalProperties,
     metadata: Vec<MetadataAttachment>,
     attribute_groups: Vec<AttributeGroupId>,
@@ -2703,7 +2710,7 @@ impl ValueModule {
         let value = self.function(id)?.value;
         if properties
             .alignment
-            .is_some_and(|align| !align.is_power_of_two())
+            .is_some_and(|align| !valid_alignment(align))
         {
             return Err(GraphError::InvalidAlignment);
         }
@@ -3484,9 +3491,9 @@ impl ValueModule {
     pub fn set_global_alignment(
         &mut self,
         id: GlobalId,
-        alignment: Option<u32>,
+        alignment: Option<u64>,
     ) -> Result<(), GraphError> {
-        if alignment.is_some_and(|align| !align.is_power_of_two()) {
+        if alignment.is_some_and(|align| !valid_alignment(align)) {
             return Err(GraphError::InvalidAlignment);
         }
         self.global(id)?;
@@ -5196,7 +5203,7 @@ impl ValueModule {
         if instruction.opcode != Opcode::Alloca
             || properties
                 .alignment
-                .is_some_and(|align| !align.is_power_of_two())
+                .is_some_and(|align| !valid_alignment(align))
             || properties.inalloca && properties.swifterror
             || matches!(
                 properties.allocated_type,
@@ -5278,12 +5285,12 @@ impl ValueModule {
     fn check_atomic_scope_alignment(
         &self,
         scope: Option<SyncScopeId>,
-        alignment: Option<u32>,
+        alignment: Option<u64>,
     ) -> Result<(), GraphError> {
         if let Some(scope) = scope {
             self.sync_scope(scope)?;
         }
-        if alignment.is_some_and(|align| !align.is_power_of_two()) {
+        if alignment.is_some_and(|align| !valid_alignment(align)) {
             return Err(GraphError::InvalidAlignment);
         }
         Ok(())
@@ -7503,7 +7510,7 @@ impl ValueModule {
             }
             if global
                 .alignment
-                .is_some_and(|align| !align.is_power_of_two())
+                .is_some_and(|align| !valid_alignment(align))
             {
                 return Err(GraphError::InvalidAlignment);
             }
@@ -7539,7 +7546,7 @@ impl ValueModule {
             if function
                 .properties
                 .alignment
-                .is_some_and(|align| !align.is_power_of_two())
+                .is_some_and(|align| !valid_alignment(align))
             {
                 return Err(GraphError::InvalidAlignment);
             }
@@ -7737,7 +7744,7 @@ impl ValueModule {
                         (Opcode::Alloca, InstructionData::Alloca(Some(properties))) => {
                             if properties
                                 .alignment
-                                .is_some_and(|align| !align.is_power_of_two())
+                                .is_some_and(|align| !valid_alignment(align))
                                 || properties.inalloca && properties.swifterror
                                 || matches!(
                                     properties.allocated_type,

@@ -6,6 +6,79 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn alignments_cover_the_full_llvm_range_and_reject_larger_powers_of_two() {
+    use llparse::llvm_ir::MAX_ALIGNMENT;
+    let source = "@g = global i32 0, align 4294967296\ndefine i32 @f(ptr %p) align 4294967296 {\nentry:\n  %memory = alloca i32, align 4294967296\n  %load = load i32, ptr %p, align 4294967296\n  %atomic = atomicrmw add ptr %p, i32 1 seq_cst, align 4294967296\n  %cmp = cmpxchg ptr %p, i32 0, i32 1 seq_cst acquire, align 4294967296\n  store i32 %load, ptr %memory, align 4294967296\n  ret i32 %atomic\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let global = module.globals().next().unwrap().0;
+    let (function, data) = module.functions().next().unwrap();
+    let instructions = module
+        .block(data.blocks()[0])
+        .unwrap()
+        .instructions()
+        .to_vec();
+    assert_eq!(data.properties().alignment, Some(MAX_ALIGNMENT));
+    let mut function_properties = data.properties().clone();
+    function_properties.alignment = Some(MAX_ALIGNMENT * 2);
+    assert_eq!(
+        module.set_function_properties(function, function_properties),
+        Err(GraphError::InvalidAlignment)
+    );
+    assert_eq!(
+        module.set_global_alignment(global, Some(MAX_ALIGNMENT * 2)),
+        Err(GraphError::InvalidAlignment)
+    );
+    let mut alloca = module
+        .instruction(instructions[0])
+        .unwrap()
+        .alloca_properties()
+        .unwrap()
+        .clone();
+    assert_eq!(alloca.alignment, Some(MAX_ALIGNMENT));
+    alloca.alignment = Some(MAX_ALIGNMENT * 2);
+    assert_eq!(
+        module.set_alloca_properties(instructions[0], alloca),
+        Err(GraphError::InvalidAlloca)
+    );
+    let mut load = module
+        .instruction(instructions[1])
+        .unwrap()
+        .memory_properties()
+        .unwrap();
+    assert_eq!(load.alignment, Some(MAX_ALIGNMENT));
+    load.alignment = Some(MAX_ALIGNMENT * 2);
+    assert_eq!(
+        module.set_memory_properties(instructions[1], load),
+        Err(GraphError::InvalidAlignment)
+    );
+    let mut atomic = module
+        .instruction(instructions[2])
+        .unwrap()
+        .atomic_rmw_properties()
+        .unwrap();
+    assert_eq!(atomic.alignment, Some(MAX_ALIGNMENT));
+    atomic.alignment = Some(MAX_ALIGNMENT * 2);
+    assert_eq!(
+        module.set_atomic_rmw_properties(instructions[2], atomic),
+        Err(GraphError::InvalidAlignment)
+    );
+    let mut cmp = module
+        .instruction(instructions[3])
+        .unwrap()
+        .cmpxchg_properties()
+        .unwrap();
+    assert_eq!(cmp.alignment, Some(MAX_ALIGNMENT));
+    cmp.alignment = Some(MAX_ALIGNMENT * 2);
+    assert_eq!(
+        module.set_cmpxchg_properties(instructions[3], cmp),
+        Err(GraphError::InvalidAlignment)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    assert!(llvm_parse::parse_value_module(&source.replace("4294967296", "8589934592")).is_err());
+}
+
+#[test]
 fn scalable_splats_link_scalar_values_and_reject_cycles_or_wrong_types() {
     let source = "@g = external global i32\n@h = external global i32\ndefine <vscale x 4 x ptr> @f() {\nentry:\n  ret <vscale x 4 x ptr> splat (ptr @g)\n}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

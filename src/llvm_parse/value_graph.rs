@@ -495,7 +495,7 @@ struct ParsedGlobal {
     ty: Type,
     constant: bool,
     initializer: Option<String>,
-    alignment: Option<u32>,
+    alignment: Option<u64>,
     properties: GlobalProperties,
     metadata: Vec<(MetadataName, String)>,
     attribute_groups: Vec<u64>,
@@ -1394,7 +1394,7 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
                     .ok_or_else(|| error(line, "missing function alignment"))?;
                 properties.alignment = Some(
                     value
-                        .parse::<u32>()
+                        .parse::<u64>()
                         .map_err(|_| error(line, "invalid function alignment"))?,
                 );
                 index += 1;
@@ -1632,16 +1632,16 @@ fn parse_gep_flags(mut rest: &str, line: usize) -> Result<(bool, bool, bool, &st
     }
 }
 
-fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u32>, ParseError> {
+fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u64>, ParseError> {
     let Some(field) = field else { return Ok(None) };
     let number = field
         .trim()
         .strip_prefix("align ")
         .ok_or_else(|| error(line, "expected memory alignment"))?;
     let alignment = number
-        .parse::<u32>()
+        .parse::<u64>()
         .map_err(|_| error(line, "invalid memory alignment"))?;
-    if !alignment.is_power_of_two() {
+    if !crate::llvm_ir::valid_alignment(alignment) {
         return Err(error(line, "invalid memory alignment"));
     }
     Ok(Some(alignment))

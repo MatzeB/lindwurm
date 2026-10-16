@@ -30,6 +30,8 @@ pub use names::{
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use summary::{SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue};
 pub use types::{AddressSpaces, Type, TypeError, parse_type, parse_type_with_address_spaces};
+pub use value_graph::MAX_ALIGNMENT;
+pub(crate) use value_graph::valid_alignment;
 pub use value_graph::{
     AllocaProperties, AsmDialect, AtomicAccess, AtomicRmwProperties, Attribute, AttributeGroup,
     AttributeGroupId, BlockId, BlockItem, CallProperties, CastFlags, CastProperties,

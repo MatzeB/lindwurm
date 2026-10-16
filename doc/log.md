@@ -1129,3 +1129,13 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   consumers. The full LLVM constant-splat fixture now passes.
 - Tests cover pointer splats, RAUW, invalid edits, cycles, and scalable shuffle
   masks. Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Complete LLVM alignment width
+
+- Widened global, function, alloca, ordinary memory, and atomic alignment fields
+  to u64. LLVM's maximum supported alignment is 2^32 bytes, which does not fit
+  in the previous u32 fields. Parser, mutation APIs, and verifier share checks
+  for powers of two up to the explicit MAX_ALIGNMENT bound.
+- The LLVM align-inst fixture now passes verified stable roundtrip and matches
+  Python. Tests cover every property family at the maximum and reject the next
+  larger power of two without mutating existing IR.
