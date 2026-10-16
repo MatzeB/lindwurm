@@ -669,12 +669,14 @@ provide their backend lowering.
 
 ## Unwind information
 
-Functions with unwind tables get CFA rows, and their traps keep the
-caller's values of the callee-saved registers (`TRAP_KEEP`), but the rows do
-not yet say where those values are and no exception tables are emitted, so an
-exception still cannot unwind through our functions. doc/x86_unwind.md has
-the design and the remaining steps: callee-saved register rows, the LSDA,
-Mach-O, and size.
+Functions with unwind tables get complete frame descriptions: the CFA and
+where the caller's values of the callee-saved registers are, kept alive by
+the traps (`TRAP_KEEP`) and the never-taken ways out of infinite loops
+(`LOOP_INFINITE`). Exceptions unwind through our frames; no exception
+tables are emitted yet, so our functions cannot catch them or run cleanups.
+doc/x86_unwind.md has the design and the remaining steps: the LSDA, Mach-O,
+and size. The trap behind a `LOOP_INFINITE` is emitted although nothing
+reaches it: two bytes each, to drop together with the rows' size work.
 
 `TRAP_KEEP` is worth revisiting:
 

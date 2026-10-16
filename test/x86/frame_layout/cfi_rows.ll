@@ -1,5 +1,7 @@
-; The CFA rows that the emitter reads off the final MIR (cfi_rows() in
-; x86/unwind.py, doc/x86_unwind.md), captured for cfa_rows.mi.
+; The call frame information that the emitter reads off the final MIR
+; (cfi_rows() in x86/unwind.py, doc/x86_unwind.md): the CFA, and where the
+; caller's values of the callee-saved registers are. Captured for
+; cfi_rows.mi.
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
@@ -41,6 +43,45 @@ define void @vla(i64 %n) {
   %p = alloca i64, i64 %n
   call void @use(ptr %p)
   ret void
+}
+
+; Callee-saved registers pushed, described from the push on, and back in
+; their registers after the pops.
+define i64 @pushes(i64 %a, i64 %b) {
+  %x = call i64 @g(i64 %a)
+  %y = call i64 @g(i64 %b)
+  %s = add i64 %x, %a
+  %t = add i64 %s, %b
+  %u = add i64 %t, %y
+  %z = call i64 @g(i64 %u)
+  %r = add i64 %z, %x
+  ret i64 %r
+}
+
+; Kept for the trap after a call that may throw: RBX stays saved.
+declare void @fail(i64) noreturn
+define i64 @kept(i64 %a) {
+  %x = call i64 @g(i64 %a)
+  %c = icmp eq i64 %x, 0
+  br i1 %c, label %bad, label %good
+bad:
+  call void @fail(i64 %a)
+  unreachable
+good:
+  %y = call i64 @g(i64 %x)
+  %r = add i64 %y, %a
+  ret i64 %r
+}
+
+; An infinite loop gets a way out that is never taken (LOOP_INFINITE), so
+; the value it keeps in a callee-saved register cannot take the caller's.
+define void @forever(i64 %a) {
+entry:
+  br label %loop
+loop:
+  %x = phi i64 [ %a, %entry ], [ %y, %loop ]
+  %y = call i64 @g(i64 %x)
+  br label %loop
 }
 
 ; No tables: nounwind and no uwtable.

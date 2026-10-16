@@ -194,6 +194,7 @@ its @DTPOFF in it; @lib_ie asks for initial exec.
   \t.cfi_startproc (esc)
   \tpushq\t%rbx (esc)
   \t.cfi_def_cfa_offset 16 (esc)
+  \t.cfi_offset %rbx, -16 (esc)
   \tsubq\t$16, %rsp (esc)
   \t.cfi_def_cfa_offset 32 (esc)
   \tmovq\t%rdi, (%rsp) (esc)
@@ -230,6 +231,7 @@ its @DTPOFF in it; @lib_ie asks for initial exec.
   \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 8 (esc)
+  \t.cfi_restore %rbx (esc)
   \tretq (esc)
   .Lfunc_end0:
 
@@ -535,6 +537,7 @@ general dynamic sequence drops a data16 to stay at 16 bytes.
   \t.cfi_startproc (esc)
   \tpushq\t%rbx (esc)
   \t.cfi_def_cfa_offset 16 (esc)
+  \t.cfi_offset %rbx, -16 (esc)
   \tdata16 (esc)
   \tleaq\tgd@TLSGD(%rip), %rdi (esc)
   \tdata16 (esc)
@@ -547,6 +550,7 @@ general dynamic sequence drops a data16 to stay at 16 bytes.
   \tmovq\t%rbx, %rax (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 8 (esc)
+  \t.cfi_restore %rbx (esc)
   \tretq (esc)
   .Lfunc_end0:
 

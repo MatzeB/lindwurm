@@ -285,24 +285,31 @@ save slot and slots addressed through RBP alike.
 - An instruction writing a register or a slot removes it from every set;
   a call removes the registers it clobbers. A copy, store, reload, push or
   pop that moves the caller's value adds its destination.
+- A slot that ends up below RSP is removed: a signal handler's frame may
+  overwrite it. Where RSP's distance from the CFA is unknown, after a
+  dynamic alloca, RSP is below the whole frame.
 - Where paths meet: the intersection.
 
 This tracks what the locations physically hold rather than what SSA
 liveness says, so it needs no bookkeeping from earlier passes and also
 serves as a check of them. Frame slots are written only by stores the code
-shows, since spill slots and the locals sharing their offsets are accessed
-directly, never through a pointer.
+shows: a store relative to RSP, or to RBP where it is the frame pointer, at
+a constant distance. Spill slots and the locals sharing their offsets are
+accessed only that way (x86/stack_ssa.py); a store through any other
+pointer, RBP holding an ordinary pointer included, or with an index, as
+into an array on the stack, cannot reach them.
 
 Each row names one location per register: `.cfi_restore R` when it is R
 itself (the CIE's rule, which unwinders take as "unchanged"),
 `.cfi_register R, S` for another register S, `.cfi_offset R, -n` for a
-slot. The choice keeps the current location while it stays valid, to keep
-rows few, and otherwise prefers a slot over a register, as slots change
-least. At a call the set is first narrowed to the locations the call
-preserves. If the set is empty at an instruction that may throw (a call,
-an invoke) in a function with tables, the analysis raises an error: the
-allocator broke the guarantee of the previous section. Elsewhere an empty set
-cannot occur with that guarantee in place; the analysis asserts it.
+slot. A slot comes first, as slots change least and as it is what llc names
+after its pushes, then R itself, then another register, keeping the current
+location among equals, to keep rows few. The row at an instruction picks
+from the locations valid both before and after it where there are any, and
+at a call only from those: an unwinder reads the caller's frame at the
+call, and only what the call preserves survives it. An empty set at a call
+is an error: the allocator broke the guarantee of the previous section.
+Elsewhere the row says `.cfi_undefined`.
 
 ### Block boundaries
 

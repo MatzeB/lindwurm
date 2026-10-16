@@ -21,6 +21,7 @@ edge, and the rare edge's constant stays out of the loop header.
   \tje\t.LBB0_7 (esc)
   \tpushq\t%r15 (esc)
   \t.cfi_def_cfa_offset 16 (esc)
+  \t.cfi_offset %r15, -16 (esc)
   \tmovq\t%rsi, %rax (esc)
   \tmovq\t%rdi, %r15 (esc)
   \t.p2align\t4 (esc)
@@ -40,6 +41,7 @@ edge, and the rare edge's constant stays out of the loop header.
   \tincl\t%eax (esc)
   \tpopq\t%r15 (esc)
   \t.cfi_def_cfa_offset 8 (esc)
+  \t.cfi_restore %r15 (esc)
   \tretq (esc)
   .LBB0_7:
   \tleal\t1(%rsi), %eax (esc)

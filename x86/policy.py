@@ -150,6 +150,8 @@ _HANDLED = frozenset(
         "optsize",
         "minsize",
         "no-jump-tables",
+        # Unwind tables (doc/x86_unwind.md), whichever kind it asks for.
+        "uwtable",
     )
 )
 # Function attributes that are facts about the function or permissions to
@@ -191,13 +193,7 @@ _NO_EFFECT = frozenset(
 )
 # Accepted although we do not honor them, because every function clang
 # compiles for Linux carries them. Each is a gap to close.
-_KNOWN_GAPS = frozenset(
-    (
-        # No unwind tables are emitted: an exception cannot unwind through
-        # our frames, and debuggers cannot walk them.
-        "uwtable",
-    )
-)
+_KNOWN_GAPS: frozenset[str] = frozenset()
 
 
 def check_attributes(function: Function) -> None:

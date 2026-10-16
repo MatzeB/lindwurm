@@ -3,44 +3,64 @@
 `cfi_rows()` reads a laid-out function as the emitter is about to write it
 and says which `.cfi_*` directives go where: at the top of a block whose
 description differs from where the block before it in the layout left off,
-and after each instruction that changes the description. It needs nothing
-but the MIR, which no earlier pass has to prepare for it; that the MIR
-suffices is part of what it shows. The emitter calls it for a function with
-unwind tables.
+and after each instruction behind which it changes. It needs nothing but the
+MIR, which no earlier pass has to prepare for it; that the MIR suffices is
+part of what it shows. The emitter calls it for a function with unwind
+tables.
 
-The description so far is the CFA: the stack pointer before the call that
-entered the function. A forward data flow over the blocks follows how far
-RSP, and RBP where a frame pointer is set up, are from it, through the
-instructions that move them. The CFA is described relative to RSP where its
-distance is known, and relative to RBP after a dynamic alloca, where only
-the frame pointer's is.
+A row describes the frame before an instruction: the CFA, the stack pointer
+before the call that entered the function, and where the caller's value of
+each callee-saved register is. Forward data flows over the blocks find both.
+One follows how far RSP, and RBP where a frame pointer is set up, are from
+the CFA, through the instructions that move them; the CFA is described
+relative to RSP where its distance is known, and relative to RBP after a
+dynamic alloca, where only the frame pointer's is. The other follows which
+registers and frame slots, named by their offset from the CFA, hold each
+caller's value: what copies, stores, reloads, pushes and pops move, what
+writes and call clobbers destroy, a slot left below RSP lost too, and where
+paths meet, what all of them agree on.
+
+Each row names one location per register, a slot in preference, then the
+register itself, then another register, keeping the location it named
+before while that stays valid. The row at an instruction has to hold after
+it as well where possible, and at a call it must: an unwinder reads a
+caller's frame at the call, so only what the call preserves will do. The
+traps and loops that keep the caller's values (x86/trap.py) leave every
+call some location; none at a call is an error.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
+from functools import partial
 
 from graph.dfs import postorder
-from ir.ir import TERMINATOR, Block, Operation, successor_blocks
+from ir.ir import TERMINATOR, Block, Operation, Value, successor_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
+from mir.mioperation import MI_CLOBBERS, MIOperationName, clobbered_register_units
 from mir.notes import Notes
 from mir.registers import assigned_register
 from mir.traits import UNSCHEDULED
 from target.registers import Register
 
-from .combine import operand_value
+from .callee_saves import PUSH_ORDER
+from .combine import operand_value, result
 from .gen.instructions import (
     I_ADD64ri32,
     I_LEA64r,
+    I_MOV64mr,
+    I_MOV64rm,
     I_MOV64rr,
     I_POP64r,
     I_PUSH64r,
     I_SUB64ri32,
 )
-from .gen.registers import R_RBP, R_RSP
-from .operands import AddressProperties
+from .gen.registers import CLS_GR64, R_RBP, R_RSP
+from .operands import AddressOperand, AddressProperties
 from .policy import function_policy
+from .traits import MAY_STORE
 
 
 class CFIKind(Enum):
@@ -50,6 +70,17 @@ class CFIKind(Enum):
     DEF_CFA_OFFSET = "def_cfa_offset"
     # CFA = register + the CFA's offset.
     DEF_CFA_REGISTER = "def_cfa_register"
+    # The caller's value of register is at CFA + offset.
+    OFFSET = "offset"
+    # The caller's value of register is in register `other`.
+    REGISTER = "register"
+    # The caller's value of register is in itself, the CIE's rule.
+    RESTORE = "restore"
+    # The caller's value of register is lost.
+    UNDEFINED = "undefined"
+
+
+_WITH_OFFSET = frozenset((CFIKind.DEF_CFA, CFIKind.DEF_CFA_OFFSET, CFIKind.OFFSET))
 
 
 @dataclass(slots=True, frozen=True)
@@ -57,12 +88,15 @@ class CFIDirective:
     kind: CFIKind
     register: Register | None = None
     offset: int = 0
+    other: Register | None = None
 
     def assembly(self) -> str:
-        arguments: list[str] = []
-        if self.register is not None:
-            arguments.append(f"%{self.register.asmname}")
-        if self.kind is not CFIKind.DEF_CFA_REGISTER:
+        arguments = [
+            f"%{register.asmname}"
+            for register in (self.register, self.other)
+            if register is not None
+        ]
+        if self.kind in _WITH_OFFSET:
             arguments.append(f"{self.offset:d}")
         return f".cfi_{self.kind.value} {', '.join(arguments)}"
 
@@ -77,6 +111,12 @@ class CFIRows:
 
 # The return address the call pushed: on entry RSP is 8 below the CFA.
 _ENTRY_OFFSET = -8
+_SLOT = 8
+
+# Where a caller's value is: a full 64-bit register, or the 8-byte frame slot
+# at this offset from the CFA.
+type Location = Register | int
+type Locations = tuple[frozenset[Location], ...]
 
 
 @dataclass(slots=True, frozen=True)
@@ -89,15 +129,27 @@ class _Frame:
 
 
 @dataclass(slots=True, frozen=True)
+class _State:
+    frame: _Frame
+    # For each register of PUSH_ORDER, where its caller's value is.
+    locations: Locations
+
+
+@dataclass(slots=True, frozen=True)
 class _Row:
-    """The CFA rule: CFA = register + offset."""
+    """The CFA rule, CFA = register + offset, and for each register of
+    PUSH_ORDER the location named for its caller's value, None for none."""
 
     register: Register
     offset: int
+    saved: tuple[Location | None, ...]
 
 
-_ENTRY = _Frame(_ENTRY_OFFSET, None)
-_INITIAL_ROW = _Row(R_RSP, -_ENTRY_OFFSET)
+_ENTRY = _State(
+    _Frame(_ENTRY_OFFSET, None),
+    tuple(frozenset((register,)) for register in PUSH_ORDER),
+)
+_INITIAL_ROW = _Row(R_RSP, -_ENTRY_OFFSET, tuple(PUSH_ORDER))
 
 
 def _defines(operation: Operation, register: Register) -> bool:
@@ -116,9 +168,9 @@ def _defined_offset(operation: Operation, frame: _Frame) -> int | None:
     """How far the RSP or RBP `operation` defines is from the CFA."""
     name = operation.name
     if name is I_PUSH64r:
-        return None if frame.rsp is None else frame.rsp - 8
+        return None if frame.rsp is None else frame.rsp - _SLOT
     if name is I_POP64r:
-        return None if frame.rsp is None else frame.rsp + 8
+        return None if frame.rsp is None else frame.rsp + _SLOT
     if name in (I_ADD64ri32, I_SUB64ri32):
         source = _offset_of(
             assigned_register(operand_value(operation, I_ADD64ri32.OP_src1)), frame
@@ -128,26 +180,13 @@ def _defined_offset(operation: Operation, frame: _Frame) -> int | None:
         size = operation.properties.src2
         return source + size if name is I_ADD64ri32 else source - size
     if name is I_LEA64r:
-        address = operation.properties.src
-        assert isinstance(address, AddressProperties)
-        if (
-            address.base < 0
-            or address.index >= 0
-            or address.address is None
-            or address.address.symbol_or_stackaddress is not None
-        ):
-            return None
-        source = _offset_of(
-            assigned_register(operation.operands[address.base].value), frame
-        )
-        return None if source is None else source + address.address.offset
+        return _slot(operation, "src", frame)
     if name is I_MOV64rr:
         return _offset_of(assigned_register(operation.operands[0].value), frame)
     return None
 
 
-def _step(operation: Operation, frame: _Frame) -> _Frame:
-    """The frame after `operation`."""
+def _step_frame(operation: Operation, frame: _Frame) -> _Frame:
     rsp, rbp = frame.rsp, frame.rbp
     if _defines(operation, R_RSP):
         rsp = _defined_offset(operation, frame)
@@ -157,73 +196,289 @@ def _step(operation: Operation, frame: _Frame) -> _Frame:
     return _Frame(rsp, rbp)
 
 
-def _meet(a: _Frame, b: _Frame) -> _Frame:
-    return _Frame(a.rsp if a.rsp == b.rsp else None, a.rbp if a.rbp == b.rbp else None)
+def _slot(operation: Operation, name: str, frame: _Frame) -> int | None:
+    """The offset from the CFA that the address `name` of `operation` names,
+    if it is a constant distance from RSP or RBP and that one's is known."""
+    address = getattr(operation.properties, name)
+    assert isinstance(address, AddressProperties)
+    if (
+        address.base < 0
+        or address.index >= 0
+        or address.segment is not None
+        or address.address is None
+        or address.address.symbol_or_stackaddress is not None
+    ):
+        return None
+    base = _offset_of(assigned_register(operation.operands[address.base].value), frame)
+    return None if base is None else base + address.address.offset
 
 
-def _frames_at_entry(function: MIFunction) -> dict[Block, _Frame]:
-    """The frame at the top of each block reachable from the entry."""
+def _register(value_register: Register | None) -> Register | None:
+    """A full 64-bit general purpose register, which can hold a caller's
+    value; None for anything else."""
+    return value_register if value_register in CLS_GR64 else None
+
+
+def _whole(value: Value) -> Register | None:
+    """The full register `value` is in, if it is in one."""
+    constraint = value.type
+    if getattr(constraint, "subregister_index", None) is not None:
+        return None
+    return _register(assigned_register(value))
+
+
+def _written(
+    operation: Operation, frame: _Frame
+) -> tuple[int, list[tuple[int, int]] | None]:
+    """The register units `operation` writes, and the frame byte ranges it
+    stores to, as offsets from the CFA: None where it stores relative to RSP
+    at an unknown distance. A store through any other pointer, or
+    with an index, cannot reach a slot holding a caller's value: those
+    slots never escape, and only direct accesses share their offsets
+    (x86/stack_ssa.py)."""
+    units = 0
+    for value in operation.results:
+        register = assigned_register(value)
+        if register is not None:
+            units |= register.register_units
+    if operation.has_trait(MI_CLOBBERS):
+        units |= clobbered_register_units(operation)
+    name = operation.name
+    if name is I_PUSH64r:
+        if frame.rsp is None:
+            return units, None
+        return units, [(frame.rsp - _SLOT, frame.rsp)]
+    ranges: list[tuple[int, int]] = []
+    if not operation.has_trait(MAY_STORE) or not isinstance(name, MIOperationName):
+        return units, ranges
+    for spec in name.operands_results:
+        if not isinstance(spec, AddressOperand) or spec.name is None:
+            continue
+        address = getattr(operation.properties, spec.name)
+        assert isinstance(address, AddressProperties)
+        base = (
+            None
+            if address.base < 0
+            else assigned_register(operation.operands[address.base].value)
+        )
+        if address.index >= 0 or not (
+            base is R_RSP or (base is R_RBP and frame.rbp is not None)
+        ):
+            # Through a pointer or into an array: neither reaches a slot
+            # holding a caller's value, which only direct accesses use. RBP
+            # is a pointer like any other unless it is the frame pointer.
+            continue
+        start = _slot(operation, spec.name, frame)
+        if start is None:
+            return units, None
+        ranges.append((start, start + max(spec.size // 8, 1)))
+    return units, ranges
+
+
+def _kept(
+    location: Location,
+    units: int,
+    ranges: list[tuple[int, int]] | None,
+    rsp: int | None,
+) -> bool:
+    if isinstance(location, Register):
+        return not location.register_units & units
+    if ranges is None:
+        return False
+    if any(start < location + _SLOT and location < end for start, end in ranges):
+        return False
+    # Below RSP, a signal handler's frame may overwrite it. Where RSP's
+    # distance is unknown, a dynamic alloca has moved it below the frame.
+    return rsp is None or location >= rsp
+
+
+def _copied(
+    operation: Operation, frame: _Frame, locations: frozenset[Location]
+) -> set[Location]:
+    """Where `operation` copies a caller's value held in `locations`."""
+    name = operation.name
+    if name is I_MOV64rr:
+        source = _whole(operation.operands[0].value)
+        destination = _register(assigned_register(operation.results[0]))
+        if source in locations and destination is not None:
+            return {destination}
+    elif name is I_PUSH64r:
+        if _whole(operand_value(operation, I_PUSH64r.OP_reg)) in locations and (
+            frame.rsp is not None
+        ):
+            return {frame.rsp - _SLOT}
+    elif name is I_POP64r:
+        destination = _register(assigned_register(result(operation, I_POP64r.RES_reg)))
+        if frame.rsp in locations and destination is not None:
+            return {destination}
+    elif name is I_MOV64mr:
+        if _whole(operand_value(operation, I_MOV64mr.OP_src)) in locations:
+            slot = _slot(operation, "dst", frame)
+            if slot is not None:
+                return {slot}
+    elif name is I_MOV64rm:
+        slot = _slot(operation, "src", frame)
+        destination = _register(assigned_register(result(operation, I_MOV64rm.RES_dst)))
+        if slot is not None and slot in locations and destination is not None:
+            return {destination}
+    return set()
+
+
+def _step(operation: Operation, state: _State) -> _State:
+    """The state after `operation`."""
+    frame = state.frame
+    after = _step_frame(operation, frame)
+    units, ranges = _written(operation, frame)
+    locations: list[frozenset[Location]] = []
+    for held in state.locations:
+        kept = {
+            location for location in held if _kept(location, units, ranges, after.rsp)
+        }
+        locations.append(frozenset(kept | _copied(operation, frame, held)))
+    return _State(after, tuple(locations))
+
+
+def _meet(a: _State, b: _State) -> _State:
+    return _State(
+        _Frame(
+            a.frame.rsp if a.frame.rsp == b.frame.rsp else None,
+            a.frame.rbp if a.frame.rbp == b.frame.rbp else None,
+        ),
+        tuple(x & y for x, y in zip(a.locations, b.locations, strict=True)),
+    )
+
+
+def _states_at_entry(function: MIFunction) -> dict[Block, _State]:
+    """The state at the top of each block reachable from the entry."""
     order = list(reversed(postorder((function.entry(),), successor_blocks)))
-    at_entry: dict[Block, _Frame] = {function.entry(): _ENTRY}
+    at_entry: dict[Block, _State] = {function.entry(): _ENTRY}
     changed = True
     while changed:
         changed = False
         for block in order:
-            frame = at_entry.get(block)
-            if frame is None:
+            state = at_entry.get(block)
+            if state is None:
                 continue
-            for operation in block.operations:
-                frame = _step(operation, frame)
+            for operation in _instructions(block):
+                state = _step(operation, state)
             for successor in successor_blocks(block):
                 known = at_entry.get(successor)
-                merged = frame if known is None else _meet(known, frame)
+                merged = state if known is None else _meet(known, state)
                 if merged != known:
                     at_entry[successor] = merged
                     changed = True
     return at_entry
 
 
-def _row(frame: _Frame, function: MIFunction) -> _Row:
+def _instructions(block: Block) -> Iterable[Operation]:
+    return (op for op in block.operations if not op.has_trait(UNSCHEDULED))
+
+
+def _rank(
+    location: Location, register: Register, current: Location | None
+) -> tuple[int, int, int, str]:
+    """A slot first, then the register itself, then another register; the
+    current one first among equals."""
+    if isinstance(location, int):
+        return (0, location != current, location, "")
+    kind = 1 if location is register else 2
+    return (kind, location is not current, 0, location.name)
+
+
+def _choose(
+    register: Register, candidates: frozenset[Location], current: Location | None
+) -> Location | None:
+    """The location to name for `register`'s caller's value."""
+    if not candidates:
+        return None
+    return min(candidates, key=partial(_rank, register=register, current=current))
+
+
+def _row(
+    state: _State, after: _State | None, call: bool, current: _Row, function: MIFunction
+) -> _Row:
+    frame = state.frame
     if frame.rsp is not None:
-        return _Row(R_RSP, -frame.rsp)
-    if frame.rbp is not None:
-        return _Row(R_RBP, -frame.rbp)
-    raise ValueError(f"@{function.name}: the CFA is neither RSP- nor RBP-relative here")
+        register, offset = R_RSP, -frame.rsp
+    elif frame.rbp is not None:
+        register, offset = R_RBP, -frame.rbp
+    else:
+        raise ValueError(
+            f"@{function.name}: the CFA is neither RSP- nor RBP-relative here"
+        )
+    saved: list[Location | None] = []
+    for index, register_saved in enumerate(PUSH_ORDER):
+        held = state.locations[index]
+        both = held if after is None else held & after.locations[index]
+        candidates = both if both or call else held
+        location = _choose(register_saved, candidates, current.saved[index])
+        if location is None and call:
+            raise ValueError(
+                f"@{function.name}: the caller's {register_saved.name} is lost "
+                "at a call"
+            )
+        saved.append(location)
+    return _Row(register, offset, tuple(saved))
 
 
-def _directive(old: _Row, new: _Row) -> CFIDirective:
-    if old.register is new.register:
-        return CFIDirective(CFIKind.DEF_CFA_OFFSET, offset=new.offset)
-    if old.offset == new.offset:
-        return CFIDirective(CFIKind.DEF_CFA_REGISTER, new.register)
-    return CFIDirective(CFIKind.DEF_CFA, new.register, new.offset)
+def _directives(old: _Row, new: _Row) -> list[CFIDirective]:
+    directives: list[CFIDirective] = []
+    if old.register is not new.register or old.offset != new.offset:
+        if old.register is new.register:
+            directives.append(CFIDirective(CFIKind.DEF_CFA_OFFSET, offset=new.offset))
+        elif old.offset == new.offset:
+            directives.append(CFIDirective(CFIKind.DEF_CFA_REGISTER, new.register))
+        else:
+            directives.append(CFIDirective(CFIKind.DEF_CFA, new.register, new.offset))
+    for register, before, location in zip(
+        PUSH_ORDER, old.saved, new.saved, strict=True
+    ):
+        if location == before:
+            continue
+        if location is None:
+            directives.append(CFIDirective(CFIKind.UNDEFINED, register))
+        elif isinstance(location, int):
+            directives.append(CFIDirective(CFIKind.OFFSET, register, location))
+        elif location is register:
+            directives.append(CFIDirective(CFIKind.RESTORE, register))
+        else:
+            directives.append(CFIDirective(CFIKind.REGISTER, register, other=location))
+    return directives
 
 
 def cfi_rows(function: MIFunction) -> CFIRows:
-    """The CFA rows of a laid-out function, in its block order: rows follow
+    """The rows of a laid-out function, in its block order: rows follow
     addresses, so each block is reconciled with the one before it."""
     assert function.has_property(BLOCKS_LAYOUTED)
     rows = CFIRows()
-    at_entry = _frames_at_entry(function)
+    at_entry = _states_at_entry(function)
     emitted = _INITIAL_ROW
     for block in function.blocks[:-1]:
-        frame = at_entry.get(block)
-        if frame is None:
+        state = at_entry.get(block)
+        if state is None:
             continue
-        row = _row(frame, function)
-        if row != emitted:
-            rows.at_top[block] = [_directive(emitted, row)]
-            emitted = row
-        for operation in block.operations:
-            if operation.has_trait(UNSCHEDULED):
-                continue
-            frame = _step(operation, frame)
-            if operation.has_trait(TERMINATOR):
+        previous: Operation | None = None
+        for operation in _instructions(block):
+            after = _step(operation, state)
+            terminator = operation.has_trait(TERMINATOR)
+            row = _row(
+                state,
+                None if terminator else after,
+                operation.has_trait(MI_CLOBBERS),
+                emitted,
+                function,
+            )
+            if row != emitted:
+                directives = _directives(emitted, row)
+                if previous is None:
+                    rows.at_top[block] = directives
+                else:
+                    rows.after[previous] = directives
+                emitted = row
+            state = after
+            previous = operation
+            if terminator:
                 break
-            after = _row(frame, function)
-            if after != emitted:
-                rows.after[operation] = [_directive(emitted, after)]
-                emitted = after
     return rows
 
 

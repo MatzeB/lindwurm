@@ -20,8 +20,10 @@ value flow through all of these joins.
   \t.cfi_startproc (esc)
   \tpushq\t%rbp (esc)
   \t.cfi_def_cfa_offset 16 (esc)
+  \t.cfi_offset %rbp, -16 (esc)
   \tpushq\t%rbx (esc)
   \t.cfi_def_cfa_offset 24 (esc)
+  \t.cfi_offset %rbx, -24 (esc)
   \tsubq\t$24, %rsp (esc)
   \t.cfi_def_cfa_offset 48 (esc)
   \txorl\t%eax, %eax (esc)
@@ -40,6 +42,7 @@ value flow through all of these joins.
   \tmovq\t%rax, %rcx (esc)
   .LBB0_4:
   \tmovq\t%r14, (%rsp) (esc)
+  \t.cfi_offset %r14, -48 (esc)
   \tmovslq\t%ecx, %rdx (esc)
   \tleaq\t(,%rdx,4), %rdi (esc)
   \tmovq\t%rcx, 8(%rsp) (esc)
@@ -116,13 +119,16 @@ value flow through all of these joins.
   \tcallq\tprintf@PLT (esc)
   \tmovq\t(%rsp), %r14 (esc)
   .LBB0_18:
+  \t.cfi_restore %r14 (esc)
   \txorl\t%eax, %eax (esc)
   \taddq\t$24, %rsp (esc)
   \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 16 (esc)
+  \t.cfi_restore %rbx (esc)
   \tpopq\t%rbp (esc)
   \t.cfi_def_cfa_offset 8 (esc)
+  \t.cfi_restore %rbp (esc)
   \tretq (esc)
   .Lfunc_end0:
 
