@@ -385,11 +385,17 @@ functions with landing pads, and `cg.unwind_frames.t` runs them.
 ## Mach-O
 
 The rows are the same, and the emitter writes the same directives, with
-the encodings, symbol names and section of "What LLVM does". Our rows in the
-middle of functions keep the assembler from building compact unwind entries
-for many functions, which then use DWARF descriptions in `__eh_frame`; that
-costs size but not correctness. Leaving out the epilogue rows, as llc does
-for Darwin, would not help: our callee-saved values move in the body.
+the encodings, symbol names and section of "What LLVM does", which the
+assembly format descriptor in x86/emit.py holds (`lsda_section`,
+`lsda_encoding`, `eh_stubs`): `.cfi_personality 155` names the personality
+itself and the assembler makes its GOT entry, `.cfi_lsda 16`, type infos
+as `@GOTPCREL+4` references, the table in `__TEXT,__gcc_except_tab`, and
+no DW.ref or stubs. llvm-mc assembles it into compact unwind entries where
+it can and DWARF descriptions in `__eh_frame` where it cannot; our rows in
+the middle of functions make that the more frequent case, which costs size
+but not correctness. Leaving out the epilogue rows, as llc does for
+Darwin, would not help: our callee-saved values move in the body.
+`cg.invoke.t` shows the spelling.
 
 ## Testing
 
@@ -449,8 +455,8 @@ Each step leaves the suite green and is committed on its own.
    everything compiled by us.
    `Shootout-C++/EH/except` passes and joins scripts/benchmarks.toml.
 5. **Mach-O.** Encodings, symbol names and sections, shown by extending an
-   existing Darwin assembly `.t` rather than a new one; the assembler
-   accepting the output is the check.
+   existing assembly `.t` rather than a new one; the assembler accepting the
+   output is the check.
 6. **Size.** `.cfi_remember_state`/`.cfi_restore_state` and fewer redundant
    rows where they make `.eh_frame` smaller, measured against llc's in
    doc/benchmark_log.md.

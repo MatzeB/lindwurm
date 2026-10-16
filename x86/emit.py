@@ -129,6 +129,13 @@ class _AssemblyFormat:
     # Darwin's thread-local variables: each has a descriptor that code calls
     # through, and its image under another name. ELF has `.tdata`/`.tbss`.
     thread_local_descriptors: bool
+    # Exception tables (x86/lsda.py): their section, the encoding of the
+    # `.cfi_lsda` reference, and whether the personality and type infos are
+    # reached through DW.ref and stubs of the module's own, as on ELF, or
+    # through the GOT, which Mach-O's assembler sets up.
+    lsda_section: str
+    lsda_encoding: int
+    eh_stubs: bool
 
     def private_label(self, name: str) -> str:
         """Name a temporary label omitted from the object symbol table."""
@@ -180,6 +187,9 @@ _ASSEMBLY_FORMATS = {
         destructors='.section\t.fini_array,"aw",@fini_array',
         destructors_priority='.section\t.fini_array.{priority:05d},"aw",@fini_array',
         thread_local_descriptors=False,
+        lsda_section='.section\t.gcc_except_table,"a",@progbits',
+        lsda_encoding=0x1B,
+        eh_stubs=True,
     ),
     ObjectFormat.MACHO: _AssemblyFormat(
         global_prefix="_",
@@ -205,6 +215,9 @@ _ASSEMBLY_FORMATS = {
         destructors=None,
         destructors_priority=None,
         thread_local_descriptors=True,
+        lsda_section=".section\t__TEXT,__gcc_except_tab",
+        lsda_encoding=0x10,
+        eh_stubs=False,
     ),
 }
 
@@ -866,6 +879,8 @@ def x86_emit_exception_data(
     indirections: the personality references and the type info stubs,
     once per module (x86/lsda.py)."""
     format = _assembly_format(object_format)
+    if not format.eh_stubs:
+        return
     names = symbol_names or {}
     write_module_exception_data(
         out,
@@ -928,9 +943,12 @@ def x86_emit_function(
             lsda.exceptions.personality,
             f"{format.global_prefix}{lsda.exceptions.personality}",
         )
+        if format.eh_stubs:
+            personality = personality_reference(personality)
+        exception_label = format.private_label(f"exception{function_number}")
         out.write(
-            f"\t.cfi_personality 155, {personality_reference(personality)}\n"
-            f"\t.cfi_lsda 27, {format.private_label(f'exception{function_number}')}\n"
+            f"\t.cfi_personality 155, {personality}\n"
+            f"\t.cfi_lsda {format.lsda_encoding}, {exception_label}\n"
         )
 
     layout = function.blocks[:-1]
@@ -978,10 +996,11 @@ def x86_emit_function(
             function_begin=function_begin,
             symbol=partial(_symbol_name, ctx),
             private_label=format.private_label,
-            section='.section\t.gcc_except_table,"a",@progbits',
+            section=format.lsda_section,
             module=module,
+            stubs=format.eh_stubs,
         )
-        if own_module:
+        if own_module and format.eh_stubs:
             write_module_exception_data(
                 out,
                 module,

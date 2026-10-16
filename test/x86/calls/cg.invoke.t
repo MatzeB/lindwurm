@@ -128,3 +128,17 @@ Keep: landing-pad allocation, cleanup restoration and resume emission.
   DW.ref.__gxx_personality_v0:
   \t.quad\t__gxx_personality_v0 (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
+
+The exception table's spelling on Mach-O (doc/x86_unwind.md): the
+personality and the type infos through the GOT, no DW.ref and no stubs,
+and the table in __TEXT,__gcc_except_tab.
+
+  $ cg_test.py --object-format=macho ${TESTDIR}/exception_table.ll | grep -E 'cfi_personality|cfi_lsda|except|GOTPCREL|DW\.'
+  \t.cfi_personality 155, ___gxx_personality_v0 (esc)
+  \t.cfi_lsda 16, Lexception0 (esc)
+  .section\t__TEXT,__gcc_except_tab (esc)
+  GCC_except_table0:
+  Lexception0:
+  \t.long\t__ZTId@GOTPCREL+4 (esc)
+  \t.long\t__ZTIi@GOTPCREL+4 (esc)
+  \t.long\t__ZTIc@GOTPCREL+4 (esc)

@@ -674,10 +674,12 @@ where the caller's values of the callee-saved registers are, kept alive by
 the traps (`TRAP_KEEP`) and the never-taken ways out of infinite loops
 (`LOOP_INFINITE`). Functions with landing pads get exception tables, so
 exceptions are thrown, caught and cleaned up after in code we compile.
-doc/x86_unwind.md has the design and the remaining steps: Mach-O, and size.
-MIR captured before selection lacks the personality, so a function compiled
-from such a capture gets no exception table; the context could carry it. The trap behind a `LOOP_INFINITE` is emitted although nothing
-reaches it: two bytes each, to drop together with the rows' size work.
+doc/x86_unwind.md has the design; ELF and Mach-O are done, the size of the
+tables is left (step 6). MIR captured before selection lacks the
+personality, so a function compiled from such a capture gets no exception
+table; the context could carry it. The trap behind a `LOOP_INFINITE` is
+emitted although nothing reaches it: two bytes each, to drop together with
+the rows' size work.
 
 `TRAP_KEEP` is worth revisiting:
 

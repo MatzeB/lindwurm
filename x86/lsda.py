@@ -8,11 +8,13 @@ the action records, types and exception specifications of
 entry without a landing pad, as a call the table does not cover would make
 the personality terminate.
 
-Encodings are those of position-independent code, as LLVM's for x86-64:
-the personality through `DW.ref.<personality>`, a hidden weak pointer in a
-comdat section, and the type infos through private stubs holding their
-addresses, both pc-relative. The module writer emits those once
-(`ModuleExceptions`, `write_module_exception_data()`).
+Encodings are those of position-independent code, as LLVM's for x86-64.
+On ELF the personality is reached through `DW.ref.<personality>`, a hidden
+weak pointer in a comdat section, and the type infos through private stubs
+holding their addresses, both pc-relative; the module writer emits those
+once (`ModuleExceptions`, `write_module_exception_data()`). On Mach-O the
+assembler makes the personality's GOT entry, and the type infos are
+`@GOTPCREL+4` references, in `__TEXT,__gcc_except_tab`.
 """
 
 from __future__ import annotations
@@ -109,6 +111,7 @@ def write_lsda(
     private_label: Callable[[str], str],
     section: str,
     module: ModuleExceptions,
+    stubs: bool = True,
 ) -> None:
     """The LSDA `.Lexception<number>` of a function whose code starts at the
     label `function_begin`."""
@@ -149,6 +152,9 @@ def write_lsda(
     for info in reversed(infos):
         if info is None:
             out.write("\t.long\t0\n")
+            continue
+        if not stubs:
+            out.write(f"\t.long\t{symbol(info)}@GOTPCREL+4\n")
             continue
         module.type_infos.add(info)
         out.write(f"\t.long\t{stub_name(symbol(info), private_label)}-.\n")
