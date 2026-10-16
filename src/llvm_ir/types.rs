@@ -1,0 +1,443 @@
+use std::fmt;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Type {
+    Void,
+    Label,
+    Metadata,
+    Token,
+    X86Amx,
+    X86Mmx,
+    Integer(u32),
+    Byte(u32),
+    Half,
+    BFloat,
+    Float,
+    Double,
+    X86Fp80,
+    Fp128,
+    PpcFp128,
+    Pointer {
+        address_space: u32,
+    },
+    Array {
+        count: u64,
+        element: Box<Type>,
+    },
+    Vector {
+        count: u64,
+        scalable: bool,
+        element: Box<Type>,
+    },
+    Struct {
+        fields: Vec<Type>,
+        packed: bool,
+    },
+    Named(String),
+    Function {
+        result: Box<Type>,
+        parameters: Vec<Type>,
+        variadic: bool,
+    },
+    TargetExt {
+        name: String,
+        type_parameters: Vec<Type>,
+        int_parameters: Vec<i64>,
+    },
+    /// Older LLVM's typed pointer syntax.
+    TypedPointer {
+        pointee: Box<Type>,
+        address_space: u32,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeError {
+    pub offset: usize,
+    pub message: String,
+}
+
+impl fmt::Display for TypeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} at byte {}", self.message, self.offset)
+    }
+}
+impl std::error::Error for TypeError {}
+
+/// Parse one LLVM type at the start of `input`, returning its byte length.
+pub fn parse_type(input: &str) -> Result<(Type, usize), TypeError> {
+    let mut parser = Parser { input, pos: 0 };
+    parser.ws();
+    let ty = parser.ty()?;
+    Ok((ty, parser.pos))
+}
+
+struct Parser<'a> {
+    input: &'a str,
+    pos: usize,
+}
+
+impl Parser<'_> {
+    fn rest(&self) -> &str {
+        &self.input[self.pos..]
+    }
+    fn ws(&mut self) {
+        while self.rest().starts_with(char::is_whitespace) {
+            self.pos += self.rest().chars().next().unwrap().len_utf8();
+        }
+    }
+    fn eat(&mut self, s: &str) -> bool {
+        self.ws();
+        if self.rest().starts_with(s) {
+            self.pos += s.len();
+            true
+        } else {
+            false
+        }
+    }
+    fn require(&mut self, s: &str) -> Result<(), TypeError> {
+        if self.eat(s) {
+            Ok(())
+        } else {
+            Err(self.error(format!("expected {s}")))
+        }
+    }
+    fn error(&self, message: String) -> TypeError {
+        TypeError {
+            offset: self.pos,
+            message,
+        }
+    }
+    fn number(&mut self) -> Result<u64, TypeError> {
+        self.ws();
+        let n = self.rest().bytes().take_while(u8::is_ascii_digit).count();
+        if n == 0 {
+            return Err(self.error("expected number".into()));
+        }
+        let value = self.rest()[..n]
+            .parse()
+            .map_err(|_| self.error("number out of range".into()))?;
+        self.pos += n;
+        Ok(value)
+    }
+    fn word(&mut self) -> String {
+        self.ws();
+        let n = self
+            .rest()
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'.' | b'$' | b'-'))
+            .count();
+        let word = self.rest()[..n].to_string();
+        self.pos += n;
+        word
+    }
+    fn quoted(&mut self) -> Result<String, TypeError> {
+        self.require("\"")?;
+        let start = self.pos;
+        let bytes = self.input.as_bytes();
+        while self.pos < bytes.len() {
+            match bytes[self.pos] {
+                b'"' => {
+                    let value = self.input[start..self.pos].to_string();
+                    self.pos += 1;
+                    return Ok(value);
+                }
+                _ => self.pos += 1,
+            }
+        }
+        Err(self.error("unterminated quoted name".into()))
+    }
+    fn named(&mut self) -> Result<String, TypeError> {
+        self.require("%")?;
+        if self.rest().starts_with('"') {
+            self.quoted()
+        } else {
+            let word = self.word();
+            if word.is_empty() {
+                Err(self.error("expected type name".into()))
+            } else {
+                Ok(word)
+            }
+        }
+    }
+    fn address_space(&mut self) -> Result<u32, TypeError> {
+        let old = self.pos;
+        if !self.eat("addrspace(") {
+            return Ok(0);
+        }
+        let n = self.number()?;
+        self.require(")")?;
+        u32::try_from(n).map_err(|_| {
+            self.pos = old;
+            self.error("address space out of range".into())
+        })
+    }
+    fn ty(&mut self) -> Result<Type, TypeError> {
+        self.ws();
+        let mut ty = if self.eat("<{") {
+            let fields = self.fields("}")?;
+            self.require(">")?;
+            Type::Struct {
+                fields,
+                packed: true,
+            }
+        } else if self.eat("{") {
+            Type::Struct {
+                fields: self.fields("}")?,
+                packed: false,
+            }
+        } else if self.eat("[") {
+            let count = self.number()?;
+            self.require("x")?;
+            let element = Box::new(self.ty()?);
+            self.require("]")?;
+            Type::Array { count, element }
+        } else if self.eat("<") {
+            let scalable = self.eat("vscale");
+            if scalable {
+                self.require("x")?;
+            }
+            let count = self.number()?;
+            self.require("x")?;
+            let element = Box::new(self.ty()?);
+            self.require(">")?;
+            Type::Vector {
+                count,
+                scalable,
+                element,
+            }
+        } else if self.rest().starts_with('%') {
+            Type::Named(self.named()?)
+        } else {
+            let word = self.word();
+            match word.as_str() {
+                "void" => Type::Void,
+                "label" => Type::Label,
+                "metadata" => Type::Metadata,
+                "token" => Type::Token,
+                "x86_amx" => Type::X86Amx,
+                "x86_mmx" => Type::X86Mmx,
+                "half" => Type::Half,
+                "bfloat" => Type::BFloat,
+                "float" => Type::Float,
+                "double" => Type::Double,
+                "x86_fp80" => Type::X86Fp80,
+                "fp128" => Type::Fp128,
+                "ppc_fp128" => Type::PpcFp128,
+                "ptr" => Type::Pointer {
+                    address_space: self.address_space()?,
+                },
+                "target" => self.target_ext()?,
+                _ if word.len() > 1
+                    && word.starts_with('i')
+                    && word[1..].bytes().all(|b| b.is_ascii_digit()) =>
+                {
+                    let bits = word[1..]
+                        .parse()
+                        .map_err(|_| self.error("integer width out of range".into()))?;
+                    if bits == 0 {
+                        return Err(self.error("integer width must be positive".into()));
+                    }
+                    Type::Integer(bits)
+                }
+                _ if word.len() > 1
+                    && word.starts_with('b')
+                    && word[1..].bytes().all(|b| b.is_ascii_digit()) =>
+                {
+                    let bits = word[1..]
+                        .parse()
+                        .map_err(|_| self.error("byte width out of range".into()))?;
+                    if bits == 0 {
+                        return Err(self.error("byte width must be positive".into()));
+                    }
+                    Type::Byte(bits)
+                }
+                _ => return Err(self.error(format!("unknown type {word:?}"))),
+            }
+        };
+        loop {
+            let old = self.pos;
+            if self.eat("(") {
+                let mut parameters = Vec::new();
+                let mut variadic = false;
+                if !self.eat(")") {
+                    loop {
+                        if self.eat("...") {
+                            variadic = true;
+                            self.require(")")?;
+                            break;
+                        }
+                        parameters.push(self.ty()?);
+                        if self.eat(")") {
+                            break;
+                        }
+                        self.require(",")?;
+                    }
+                }
+                ty = Type::Function {
+                    result: Box::new(ty),
+                    parameters,
+                    variadic,
+                };
+            } else {
+                let address_space = self.address_space()?;
+                if self.eat("*") {
+                    ty = Type::TypedPointer {
+                        pointee: Box::new(ty),
+                        address_space,
+                    };
+                } else {
+                    self.pos = old;
+                    break;
+                }
+            }
+        }
+        Ok(ty)
+    }
+    fn fields(&mut self, end: &str) -> Result<Vec<Type>, TypeError> {
+        let mut fields = Vec::new();
+        if self.eat(end) {
+            return Ok(fields);
+        }
+        loop {
+            fields.push(self.ty()?);
+            if self.eat(end) {
+                break;
+            }
+            self.require(",")?;
+        }
+        Ok(fields)
+    }
+    fn target_ext(&mut self) -> Result<Type, TypeError> {
+        self.require("(")?;
+        let name = self.quoted()?;
+        let mut type_parameters = Vec::new();
+        let mut int_parameters = Vec::new();
+        while self.eat(",") {
+            self.ws();
+            if self
+                .rest()
+                .starts_with(|c: char| c.is_ascii_digit() || c == '-')
+            {
+                let sign = if self.eat("-") { -1 } else { 1 };
+                let number = self.number()?;
+                let number = i64::try_from(number)
+                    .map_err(|_| self.error("target integer out of range".into()))?;
+                int_parameters.push(sign * number);
+            } else {
+                type_parameters.push(self.ty()?);
+            }
+        }
+        self.require(")")?;
+        Ok(Type::TargetExt {
+            name,
+            type_parameters,
+            int_parameters,
+        })
+    }
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Void => f.write_str("void"),
+            Self::Label => f.write_str("label"),
+            Self::Metadata => f.write_str("metadata"),
+            Self::Token => f.write_str("token"),
+            Self::X86Amx => f.write_str("x86_amx"),
+            Self::X86Mmx => f.write_str("x86_mmx"),
+            Self::Integer(n) => write!(f, "i{n}"),
+            Self::Byte(n) => write!(f, "b{n}"),
+            Self::Half => f.write_str("half"),
+            Self::BFloat => f.write_str("bfloat"),
+            Self::Float => f.write_str("float"),
+            Self::Double => f.write_str("double"),
+            Self::X86Fp80 => f.write_str("x86_fp80"),
+            Self::Fp128 => f.write_str("fp128"),
+            Self::PpcFp128 => f.write_str("ppc_fp128"),
+            Self::Pointer { address_space } => {
+                if *address_space == 0 {
+                    f.write_str("ptr")
+                } else {
+                    write!(f, "ptr addrspace({address_space})")
+                }
+            }
+            Self::Array { count, element } => write!(f, "[{count} x {element}]"),
+            Self::Vector {
+                count,
+                scalable,
+                element,
+            } => {
+                if *scalable {
+                    write!(f, "<vscale x {count} x {element}>")
+                } else {
+                    write!(f, "<{count} x {element}>")
+                }
+            }
+            Self::Struct { fields, packed } => {
+                f.write_str(if *packed { "<{ " } else { "{ " })?;
+                for (i, field) in fields.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{field}")?;
+                }
+                f.write_str(if *packed { " }>" } else { " }" })
+            }
+            Self::Named(name) => {
+                if name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$' | b'-'))
+                {
+                    write!(f, "%{name}")
+                } else {
+                    write!(f, "%\"{name}\"")
+                }
+            }
+            Self::Function {
+                result,
+                parameters,
+                variadic,
+            } => {
+                write!(f, "{result}(")?;
+                for (i, ty) in parameters.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{ty}")?;
+                }
+                if *variadic {
+                    if !parameters.is_empty() {
+                        f.write_str(", ")?;
+                    }
+                    f.write_str("...")?;
+                }
+                f.write_str(")")
+            }
+            Self::TypedPointer {
+                pointee,
+                address_space,
+            } => {
+                if *address_space == 0 {
+                    write!(f, "{pointee}*")
+                } else {
+                    write!(f, "{pointee} addrspace({address_space})*")
+                }
+            }
+            Self::TargetExt {
+                name,
+                type_parameters,
+                int_parameters,
+            } => {
+                write!(f, "target(\"{name}\"")?;
+                for ty in type_parameters {
+                    write!(f, ", {ty}")?;
+                }
+                for n in int_parameters {
+                    write!(f, ", {n}")?;
+                }
+                f.write_str(")")
+            }
+        }
+    }
+}

@@ -54,8 +54,19 @@ Register allocation, scheduling, and the x86 backend remain excluded from the
 first phase. In particular, the reader rejects x86 imports and register syntax;
 frame parsing does not handle pushed registers.
 
-LLVM frontend support is separate work: the reader consumes `.mi`, not `.ll`.
-LLVM types and carrier source types are currently opaque spellings. A semantic
-LLVM type model, arbitrary-precision constant arithmetic, and bit-exact float
-parsing/validation would require additional implementation; retaining their
-text does not supply those semantics.
+The MIR reader consumes `.mi`, not `.ll`, and its carrier source types remain
+opaque spellings. The standalone LLVM frontend has a semantic type model, but
+arbitrary-precision constant arithmetic and bit-exact float parsing/validation
+still require additional work; retaining source spellings does not supply
+those semantics.
+
+The new standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
+`.ll` text but does not feed MIR yet. Its next steps are:
+
+- [ ] Replace retained instruction text with structured opcode variants and
+  operand roles, with SSA use lists and safe mutation/printing.
+- [ ] Port the Python parser's instruction and constant type checks, including
+  exact wide integer normalization and bit-exact floating point formats.
+- [ ] Model attributes, metadata, global properties, and debug records as
+  editable data rather than retained text.
+- [ ] Integrate LLVM functions and globals with the Rust MIR transfer path.

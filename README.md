@@ -111,3 +111,48 @@ Tests cover mutations and ownership, nested regions, SSA merges and sealing,
 MIR round trips and errors, dead cycles, 10,000-node graph traversals, all
 four-node directed graphs for dominance against a vertex-removal oracle,
 minimum cuts against exhaustive partitions, and demand placement budgets/scopes.
+
+## LLVM IR frontend
+
+`llvm_ir`, `llvm_parse`, and `llvm_print` provide a Rust representation and
+round-trip path for textual `.ll` files. The representation exposes recursive
+LLVM types, module declarations, globals and typed constants, function
+signatures, basic blocks, instruction opcodes, result types, references and CFG
+successors. `DataLayout` provides fixed type sizes, ABI alignment, pointer
+widths, and struct offsets. `verify_module()` checks basic structural rules.
+
+```rust
+use llparse::{llvm_ir::verify_module, llvm_parse, llvm_print};
+
+let module = llvm_parse::parse("define i32 @id(i32 %x) {\n  ret i32 %x\n}\n")?;
+verify_module(&module)?;
+let text = llvm_print::print_module(&module);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The printer retains source spellings for instructions and declarations, so
+parse/print is stable across syntax that has no structured Rust instruction
+variant yet. This is a reader and round-trip foundation: changing typed fields
+alone does not rewrite their stored text. Instruction-specific semantic checks,
+full metadata and attribute objects, and mutable SSA use-def links remain to
+be ported before it can replace the Python frontend for optimization passes.
+
+Run the corpus driver inside the Nix shell with one or more `.ll` paths:
+
+```sh
+cargo run --example llvm_roundtrip -- path/to/input.ll
+cargo run --example llvm_roundtrip -- --print path/to/input.ll
+```
+
+To compare printed Rust output against the original Python llparse printer,
+run the corpus comparison with the original project's Python environment:
+
+```sh
+nix develop path:. -c cargo build --example llvm_roundtrip
+~/dev/llparse/.venv/bin/python scripts/compare_llvm_roundtrip.py --require-python ~/dev/llparse/test
+~/dev/llparse/.venv/bin/python scripts/compare_llvm_roundtrip.py ~/dev/llvm-project/llvm/test
+```
+
+The comparison checks Rust parse/print/parse stability and compares Python's
+canonical output for the input and Rust output. Files the Python parser cannot
+read are counted separately.
