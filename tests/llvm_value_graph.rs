@@ -6,6 +6,74 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn calls_accept_linked_constant_callees_and_symbol_wrappers() {
+    let source = "declare i32 @target(i32)\n@alias = alias i32 (i32), ptr @target\ndefine i32 @f(i32 %x) {\nentry:\n  %a = call i32 dso_local_equivalent @alias(i32 %x)\n  %b = call i32 no_cfi @target(i32 %a)\n  %c = call i32 inttoptr (i64 1234 to ptr)(i32 %b)\n  ret i32 %c\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let alias = module.indirect_symbols().next().unwrap().1.value;
+    let target = module.functions().next().unwrap().1.value;
+    let (_, function) = module.functions().nth(1).unwrap();
+    let call = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let wrapper = module
+        .operand(module.instruction(call).unwrap().operands()[0])
+        .unwrap()
+        .value
+        .unwrap();
+    let GraphConstant::SymbolModifier { operand, .. } =
+        module.value(wrapper).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(module.operand(*operand).unwrap().value, Some(alias));
+    module.replace_all_uses(alias, target).unwrap();
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("call i32 dso_local_equivalent @target(i32 %x)"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+    assert!(
+        llvm_parse::parse_value_module(
+            "define void @bad(i32 %x) {\nentry:\n  call void %x()\n  ret void\n}\n"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn symbol_modifiers_preserve_target_address_spaces_and_global_kinds() {
+    use llparse::llvm_ir::SymbolModifierKind;
+    let source = "@data = addrspace(3) global i32 1\n@wrapped = global ptr addrspace(3) no_cfi @data\ndeclare void @target() addrspace(3)\ndefine void @f() {\nentry:\n  call addrspace(3) void dso_local_equivalent @target()\n  ret void\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let global = module.globals().next().unwrap().1.value;
+    assert_eq!(
+        module.add_symbol_modifier_constant(SymbolModifierKind::DsoLocalEquivalent, global),
+        Err(GraphError::InvalidConstant)
+    );
+    let constant = module
+        .add_symbol_modifier_constant(SymbolModifierKind::NoCfi, global)
+        .unwrap();
+    assert_eq!(
+        module.value(constant).unwrap().ty,
+        Type::Pointer { address_space: 3 }
+    );
+    let other = module.add_global_declaration("other", Type::Integer(32), false);
+    let slot = module
+        .value(constant)
+        .unwrap()
+        .constant
+        .as_ref()
+        .unwrap()
+        .operands()[0];
+    assert_eq!(
+        module.set_operand(slot, module.global(other).unwrap().value),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn alignments_cover_the_full_llvm_range_and_reject_larger_powers_of_two() {
     use llparse::llvm_ir::MAX_ALIGNMENT;
     let source = "@g = global i32 0, align 4294967296\ndefine i32 @f(ptr %p) align 4294967296 {\nentry:\n  %memory = alloca i32, align 4294967296\n  %load = load i32, ptr %p, align 4294967296\n  %atomic = atomicrmw add ptr %p, i32 1 seq_cst, align 4294967296\n  %cmp = cmpxchg ptr %p, i32 0, i32 1 seq_cst acquire, align 4294967296\n  store i32 %load, ptr %memory, align 4294967296\n  ret i32 %atomic\n}\n";
@@ -2962,12 +3030,16 @@ fn direct_indirect_and_variadic_calls_use_linked_callees() {
     assert_eq!(module.instruction_form(direct), Ok(InstructionForm::Call));
     assert_eq!(module.value(later).unwrap().uses(), &[target]);
     assert_eq!(module.value(format).unwrap().uses().len(), 1);
-    assert_eq!(
-        module.set_operand(target, format),
-        Err(GraphError::InvalidCall)
+    module.set_operand(target, format).unwrap();
+    assert_eq!(module.operand(target).unwrap().value, Some(format));
+    assert!(module.value(later).unwrap().uses().is_empty());
+    assert_eq!(module.value(format).unwrap().uses().len(), 2);
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("%direct = call i32 @format(i32 %value)")
     );
-    assert_eq!(module.operand(target).unwrap().value, Some(later));
-    assert_eq!(module.value(later).unwrap().uses(), &[target]);
+    assert_eq!(module.verify(), Ok(()));
     module.set_operand(target, callback).unwrap();
     let printed = llvm_print::print_value_module(&module).unwrap();
     assert!(printed.contains("%direct = call i32 %callback(i32 %value)"));
@@ -2976,13 +3048,32 @@ fn direct_indirect_and_variadic_calls_use_linked_callees() {
         llvm_parse::parse_value_module(&printed).unwrap().verify(),
         Ok(())
     );
-    let wrong_signature = source.replace("@later(i32)", "@later(i64)");
+    let different_declaration = source.replace("@later(i32)", "@later(i64)");
+    assert_eq!(
+        llvm_parse::parse_value_module(&different_declaration)
+            .unwrap()
+            .verify(),
+        Ok(())
+    );
+    let wrong_signature = source.replace("call i32 @later", "call i32 (i64) @later");
     assert!(
         llvm_parse::parse_value_module(&wrong_signature)
             .unwrap_err()
             .message
-            .contains("InvalidCall")
+            .contains("TypeMismatch")
     );
+}
+
+#[test]
+fn calls_own_their_return_and_parameter_types_independently_of_declarations() {
+    let source = "declare i64 @target(i64, i64)\ndefine void @f() {\nentry:\n  call void @target()\n  %a = call i32 @target(i32 1)\n  ret void\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let wrong_address_space = source.replace(
+        "declare i64 @target(i64, i64)",
+        "declare i64 @target(i64, i64) addrspace(3)",
+    );
+    assert!(llvm_parse::parse_value_module(&wrong_address_space).is_err());
 }
 
 #[test]

@@ -528,9 +528,10 @@ impl GraphConstant {
             Self::Binary { .. } => integer_type(ty),
             Self::Compare { .. } => comparison_result_type(ty).as_ref() == Some(ty),
             Self::VectorOperation { .. } => true,
-            Self::SymbolModifier { .. } | Self::PtrAuth(_) => {
-                *ty == Type::Pointer { address_space: 0 }
+            Self::SymbolModifier { .. } => {
+                matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. })
             }
+            Self::PtrAuth(_) => *ty == Type::Pointer { address_space: 0 },
             Self::BlockAddress(_) => *ty == Type::Pointer { address_space: 0 },
         }
     }
@@ -3821,14 +3822,11 @@ impl ValueModule {
         kind: SymbolModifierKind,
         target: ValueId,
     ) -> Result<ValueId, GraphError> {
-        if !matches!(self.value(target)?.kind, ValueKind::Function(_)) {
+        if !self.valid_symbol_modifier_target(kind, target)? {
             return Err(GraphError::InvalidConstant);
         }
-        let id = self.add_value(
-            Type::Pointer { address_space: 0 },
-            None,
-            ValueKind::Constant,
-        );
+        let ty = self.value(target)?.ty.clone();
+        let id = self.add_value(ty, None, ValueKind::Constant);
         let operand = OperandId {
             module: self.id,
             slot: self.operands.len(),
@@ -3841,6 +3839,25 @@ impl ValueModule {
         self.values[id.slot].constant = Some(GraphConstant::SymbolModifier { kind, operand });
         self.set_operand(operand, target)?;
         Ok(id)
+    }
+
+    fn valid_symbol_modifier_target(
+        &self,
+        kind: SymbolModifierKind,
+        target: ValueId,
+    ) -> Result<bool, GraphError> {
+        Ok(match self.value(target)?.kind {
+            ValueKind::Function(_) => true,
+            ValueKind::Global(_) => kind == SymbolModifierKind::NoCfi,
+            ValueKind::IndirectSymbol(symbol) => {
+                kind == SymbolModifierKind::NoCfi
+                    || matches!(
+                        self.indirect_symbol(symbol)?.value_type,
+                        Type::Function { .. }
+                    )
+            }
+            _ => false,
+        })
     }
 
     pub fn add_ptrauth_constant(&mut self, values: Vec<ValueId>) -> Result<ValueId, GraphError> {
@@ -5624,21 +5641,9 @@ impl ValueModule {
                 return Err(GraphError::InvalidCall);
             }
         }
-        if let ValueKind::Function(function_id) = self.value(callee)?.kind {
-            let function = self.function(function_id)?;
-            let fixed = function.arguments.len();
-            if properties.return_type != function.return_type
-                || properties.argument_types.len() < fixed
-                || (!function.variadic && properties.argument_types.len() != fixed)
-            {
-                return Err(GraphError::InvalidCall);
-            }
-            for (index, &argument) in function.arguments.iter().enumerate() {
-                if properties.argument_types[index] != self.value(argument)?.ty {
-                    return Err(GraphError::InvalidCall);
-                }
-            }
-        }
+        // Opaque pointers do not carry the declaration's prototype. The call
+        // site owns its signature, checked by check_call_properties, even when
+        // its callee happens to be a Function with a different prototype.
         Ok(())
     }
 
@@ -6750,11 +6755,17 @@ impl ValueModule {
                             )?;
                         }
                     }
-                    Some(GraphConstant::SymbolModifier { operand: slot, .. }) => {
+                    Some(GraphConstant::SymbolModifier {
+                        kind,
+                        operand: slot,
+                    }) => {
                         if operand.index != 0 || *slot != id {
                             return Err(GraphError::BrokenLink);
                         }
-                        if !matches!(candidate.kind, ValueKind::Function(_)) {
+                        if candidate.ty != constant.ty {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                        if !self.valid_symbol_modifier_target(*kind, value)? {
                             return Err(GraphError::InvalidConstant);
                         }
                     }

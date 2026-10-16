@@ -1139,3 +1139,21 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The LLVM align-inst fixture now passes verified stable roundtrip and matches
   Python. Tests cover every property family at the maximum and reject the next
   larger power of two without mutating existing IR.
+
+## 2026-10-16 — Constant callees and independent call signatures
+
+- Call operands now resolve pointer constants, including casts and symbol
+  modifiers. Argument-list parsing distinguishes a callee expression's
+  parentheses from the following call arguments.
+- Symbol modifiers retain their target's address space. Function aliases and
+  ifuncs are valid dso_local_equivalent targets; no_cfi also accepts data globals.
+  Checked operand replacement preserves these constraints and reverse uses.
+- Removed declaration-prototype matching for ordinary opaque-pointer calls.
+  Each call owns its signature; argument checks against that signature and
+  callee address-space checks remain. The local LLVM verifier and its
+  opaque-ptr-struct-types fixture confirm this distinction.
+- Both dso_local_equivalent and opaque-ptr-struct-types now pass verified stable
+  roundtrips and match Python's canonical output. The original positive audit
+  improves from 203/216 to 207/216 after this and the splat/alignment fixes;
+  the replay report is /tmp/llparse_assembler_calls.json.
+- Full Rust tests (including 107 graph tests), formatting, and Clippy pass.

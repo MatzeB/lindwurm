@@ -189,6 +189,11 @@ are checked when linking calls. Symbolic address spaces resolve through an
 explicit type parsing context. Undeclared LLVM intrinsics acquire linked
 declarations inferred from their call signatures.
 Explicit call signatures and variadic forwarding are typed call properties.
+Each call owns its signature independently of the callee's declaration, as
+required by opaque pointers. Callee operands may reference pointer constants,
+including casts and symbol modifiers. Symbol modifiers preserve the target's
+address space; `dso_local_equivalent` requires a function, function alias, or
+ifunc, while `no_cfi` accepts global values.
 Return attributes, per-argument attributes, and call attributes are separate
 properties. Modern memory effects, pointer capture components, initialization
 intervals, allocation kinds, and integer ranges have typed payloads. Structural

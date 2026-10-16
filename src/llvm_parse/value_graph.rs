@@ -2042,7 +2042,7 @@ fn resolve_constant(
         ("no_cfi ", SymbolModifierKind::NoCfi),
     ] {
         if let Some(target) = spelling.strip_prefix(prefix) {
-            if ty != (Type::Pointer { address_space: 0 }) {
+            if !matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }) {
                 return Err(error(line, "symbol modifier requires ptr type"));
             }
             let value = resolve_constant(graph, symbols, ty, target, line)?;
@@ -2524,14 +2524,25 @@ fn parse_atomic_suffix(
 
 fn call_argument_start(text: &str) -> Option<usize> {
     let mut quoted = false;
+    let mut first = None;
     for (index, ch) in text.char_indices() {
         if ch == '"' {
             quoted = !quoted;
         } else if ch == '(' && !quoted {
-            return Some(index);
+            first = Some(index);
+            break;
         }
     }
-    None
+    let mut open = first?;
+    loop {
+        let close = closing_delimiter(text, open, b'(', b')')?;
+        let tail = text[close + 1..].trim_start();
+        if tail.starts_with('(') {
+            open = text.len() - tail.len();
+        } else {
+            return Some(open);
+        }
+    }
 }
 
 fn parse_inline_asm(text: &str, line: usize) -> Result<InlineAsmProperties, ParseError> {
@@ -3451,8 +3462,8 @@ fn parse_instruction(
             let open = call_argument_start(tail)
                 .ok_or_else(|| error(line, "expected call argument list"))?;
             let callee = tail[..open].trim();
-            if !callee.starts_with('@') && !callee.starts_with('%') && !callee.starts_with("asm ") {
-                return Err(error(line, "expected named call target"));
+            if callee.is_empty() {
+                return Err(error(line, "expected call target"));
             }
             let close = closing_delimiter(tail, open, b'(', b')')
                 .ok_or_else(|| error(line, "unclosed call argument list"))?;
