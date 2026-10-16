@@ -65,7 +65,7 @@ impl Module {
         self.resolved_attributes(&global.attributes, &global.attribute_groups)
     }
 
-    fn attribute_type<'a>(&'a self, ty: &'a Type) -> Result<Option<&'a Type>, IrError> {
+    pub(super) fn attribute_type<'a>(&'a self, ty: &'a Type) -> Result<Option<&'a Type>, IrError> {
         match self.resolve_type(ty) {
             Ok(ty) => Ok(Some(ty)),
             // Native builders and the reader may stage unresolved aliases.
@@ -291,6 +291,7 @@ impl Module {
                 .ok_or(IrError::InvalidCall)?;
             self.check_value_attributes(attributes, AttributePosition::Parameter, ty)?;
         }
+        self.check_call_signature_attributes(properties, None)?;
         Ok(())
     }
 
@@ -322,6 +323,7 @@ impl Module {
         for (id, function) in self.functions() {
             if replacement.is_none_or(|(id, _)| function.attribute_groups.contains(&id)) {
                 let parameters = self.function_parameter_types(id)?;
+                self.check_function_signature_attributes(id, None)?;
                 self.check_function_attribute_set(
                     &function.attributes,
                     &function.attribute_groups,

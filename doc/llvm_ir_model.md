@@ -458,8 +458,20 @@ these locations, value-type compatibility, integer range widths, and common
 ABI/memory/extension conflicts. Legacy function memory spellings remain valid.
 LLVM's historical function-alignment attribute spelling is also accepted for
 functions, though normalization into the separate alignment property remains
-unfinished. Intrinsic-specific placement, signature-wide parameter rules, and
-some mutual-exclusion/dependency rules remain incomplete.
+unfinished. Signature checks enforce unique `nest` and `returned` parameters,
+unique fixed `sret`/Swift parameters, the first-or-second position for `sret`,
+void function returns with `sret`, and the last-parameter position for
+`inalloca`. Native argument edits and argument appends preflight these rules;
+the reader checks full signatures after construction. Variadic calls check
+fixed and trailing operands separately, including GC statepoint's special
+allowance for variadic `sret`. Callee operand assignment/replacement rechecks
+that allowance before editing links.
+
+`returned` compares type identity or LLVM's lossless vector/MMX/AMX type forms,
+resolving aliases while retaining identified struct identity and scalable-vector
+shape. Equal bit widths alone do not make different scalar types compatible.
+Intrinsic-specific placement and remaining dependency/conflict checks are
+still incomplete.
 
 `AllocationSize` indices are checked against scalar integer parameters. Call
 checks use the call's fixed signature, independently of the callee declaration;

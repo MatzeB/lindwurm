@@ -3,6 +3,7 @@ mod attribute_validation;
 mod cfg_edits;
 mod comdats;
 mod operand_views;
+mod signature_attributes;
 mod type_binding;
 mod type_queries;
 use super::{
@@ -16,6 +17,7 @@ use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, PhiIncoming, SwitchCase, SwitchOperands,
 };
+use signature_attributes::SignatureAttributeContext;
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -3107,6 +3109,7 @@ impl Module {
             AttributePosition::Parameter,
             &self.value(argument)?.ty,
         )?;
+        self.check_function_signature_attributes(function, Some((index, &attributes)))?;
         let entry = self.functions[function.slot]
             .argument_attributes
             .get_mut(index)
@@ -4826,6 +4829,20 @@ impl Module {
             return Err(IrError::InvalidType);
         }
         let index = self.function(function)?.arguments.len();
+        if !self.defer_type_binding {
+            let data = self.function(function)?;
+            let mut parameters = self.function_parameter_types(function)?;
+            parameters.push(&ty);
+            let mut attributes: Vec<_> =
+                data.argument_attributes.iter().map(Vec::as_slice).collect();
+            attributes.push(&[]);
+            self.check_parameter_attribute_signature(
+                &data.return_type,
+                &parameters,
+                &attributes,
+                SignatureAttributeContext::Function,
+            )?;
+        }
         let value = self.add_value(ty, name, ValueKind::Argument { function, index });
         self.functions[function.slot].arguments.push(value);
         self.functions[function.slot]
@@ -6526,6 +6543,15 @@ impl Module {
                 return Err(IrError::InvalidCall);
             }
         }
+        let statepoint = matches!(self.value(callee)?.kind, ValueKind::Function(_))
+            && self
+                .value_name(callee)?
+                .and_then(super::ValueName::as_bytes)
+                .is_some_and(|name| {
+                    name == b"llvm.experimental.gc.statepoint"
+                        || name.starts_with(b"llvm.experimental.gc.statepoint.")
+                });
+        self.check_call_signature_attributes(properties, Some(statepoint))?;
         // Opaque pointers do not carry the declaration's prototype. The call
         // site owns its signature, checked by check_call_properties, even when
         // its callee happens to be a Function with a different prototype.

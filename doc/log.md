@@ -2139,3 +2139,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Native scalar GEP output matches Python on all 250 benchmark files, with
   zero mismatches, unsupported inputs, or failures. Report:
   /tmp/llparse_geps_attribute_placement_comparison.txt.
+
+## 2026-10-16 — Signature-wide parameter attribute constraints
+
+- Added shared checks for unique nest/returned parameters and unique fixed
+  sret/swiftself/swiftasync/swifterror parameters. Fixed sret parameters must
+  occur first or second, functions with sret must return void, and inalloca
+  must be last in its fixed or variadic parameter segment, matching LLVM's
+  separate checks for these segments.
+- Returned parameters use LLVM's lossless type compatibility rather than
+  ordinary bitcast legality: identical types, equal primitive-width vector
+  forms with matching scalability, and the fixed-vector MMX/AMX cases. Named
+  aliases resolve without treating different identified structs with equal
+  bodies as identical. Deferred aliases receive final verification checks.
+- Function argument-attribute replacements preflight the entire signature.
+  Native argument appends also preflight before allocating a value, preventing
+  an append from silently invalidating an earlier inalloca parameter. Reader
+  construction still stages incomplete signatures until final verification.
+- Call property edits check signature constraints across fixed and variadic
+  arguments. Variadic sret is rejected once the callee is linked, except for
+  direct llvm.experimental.gc.statepoint calls whose variadic operands describe
+  a wrapped call. Callee assignment and replacement recheck that exception
+  before changing operand links/use lists. Full statepoint/intrinsic semantics
+  remain future work, including validating the wrapped call itself.
+- Seven tests and a fixture cover invalid declarations, returned scalar/vector/
+  scalable/MMX/AMX forms, nominal identity/renaming, forward aliases, rejected
+  native attribute edits and argument appends, fixed versus variadic positions,
+  and statepoint callee replacement rollback. The valid fixture matches Python.
+  Rules were checked against local LLVM Verifier.cpp and
+  Type::canLosslesslyBitCastTo; no LLVM binary ran.
+- Full Rust tests and Clippy across all targets pass; the final additional
+  alias/variadic cases pass their targeted tests. Formatting and diff checks
+  pass. Corpus roundtrips remain Assembler 216/216 and Transform 999/1000,
+  with only the known incomplete raw GCOV input failing. Reports:
+  /tmp/llparse_assembler_signature_attributes.json and
+  /tmp/llparse_transforms_signature_attributes.json.
+  Native scalar GEP output matches Python on all 250 benchmark files, with
+  zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_signature_attributes_comparison.txt.
