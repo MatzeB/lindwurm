@@ -506,3 +506,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   the existing phi verifier accepts the matching incoming multiplicity.
 - The switch fixture matches Python llparse's canonical output. Full Rust
   tests, formatting, and Clippy pass in Nix.
+
+## 2026-10-15 — Linked indirect branches
+
+- Added `indirectbr` with a linked pointer address and linked destination
+  labels. CFG queries include all destinations, including repeated edges; the
+  graph rejects targets from another function.
+- A fixture with populated and empty destination lists matches Python
+  llparse's canonical output.

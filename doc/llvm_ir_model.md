@@ -46,6 +46,8 @@ edits cannot silently leave label references stale.
 `switch` uses a linked condition and default target followed by linked
 case-value/target pairs. Successor queries preserve repeated edges, which the
 phi verifier needs when multiple switch arms reach the same block.
+`indirectbr` links its pointer address and destination labels; successor
+queries include each destination in operand order, including repeated labels.
 
 ## Parsing and printing
 

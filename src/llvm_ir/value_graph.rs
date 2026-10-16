@@ -324,6 +324,7 @@ pub enum InstructionForm {
     Branch,
     ConditionalBranch,
     Switch,
+    IndirectBranch,
     Phi,
     IntegerBinary,
     IntegerCompare,
@@ -355,6 +356,7 @@ impl InstructionForm {
             (Opcode::Br, 1) => Self::Branch,
             (Opcode::Br, 3) => Self::ConditionalBranch,
             (Opcode::Switch, count) if count >= 2 && count % 2 == 0 => Self::Switch,
+            (Opcode::IndirectBr, count) if count >= 1 => Self::IndirectBranch,
             (Opcode::Phi, count) if count >= 2 && count % 2 == 0 => Self::Phi,
             (Opcode::ICmp, 2) => Self::IntegerCompare,
             (Opcode::Select, 3) => Self::Select,
@@ -387,6 +389,7 @@ impl InstructionForm {
                 Opcode::Ret
                 | Opcode::Br
                 | Opcode::Switch
+                | Opcode::IndirectBr
                 | Opcode::Phi
                 | Opcode::ICmp
                 | Opcode::Select
@@ -421,6 +424,7 @@ impl InstructionForm {
             | Self::Branch
             | Self::ConditionalBranch
             | Self::Switch
+            | Self::IndirectBranch
             | Self::Unreachable
                 if result_type.is_some() =>
             {
@@ -1301,6 +1305,21 @@ impl ValueModule {
                 }
                 return Ok(targets);
             }
+            InstructionForm::IndirectBranch => {
+                let mut targets = Vec::new();
+                for &slot in instruction.operands.iter().skip(1) {
+                    let operand = self.operand(slot)?;
+                    let value = self.value(operand.value.ok_or(GraphError::BrokenLink)?)?;
+                    let ValueKind::Block(target) = value.kind else {
+                        return Err(GraphError::TypeMismatch);
+                    };
+                    if self.block(target)?.parent != block.parent {
+                        return Err(GraphError::CrossFunction);
+                    }
+                    targets.push(target);
+                }
+                return Ok(targets);
+            }
             InstructionForm::ReturnVoid
             | InstructionForm::ReturnValue
             | InstructionForm::Unreachable => &[],
@@ -1748,6 +1767,19 @@ impl ValueModule {
                         }
                     }
                     condition_type.unwrap_or(&candidate.ty)
+                }
+            }
+            InstructionForm::IndirectBranch => {
+                if operand.index == 0 {
+                    if !matches!(
+                        candidate.ty,
+                        Type::Pointer { .. } | Type::TypedPointer { .. }
+                    ) {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    &candidate.ty
+                } else {
+                    &Type::Label
                 }
             }
             InstructionForm::Phi => {

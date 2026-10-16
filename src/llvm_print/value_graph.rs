@@ -268,6 +268,22 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         }
                         out.push_str("  ]");
                     }
+                    (Opcode::IndirectBr, [address, targets @ ..]) => {
+                        write!(
+                            out,
+                            "indirectbr {} {}, [",
+                            module.value(*address)?.ty,
+                            spelling(module, *address)?
+                        )
+                        .unwrap();
+                        for (index, &target) in targets.iter().enumerate() {
+                            if index != 0 {
+                                out.push_str(", ");
+                            }
+                            write!(out, "label {}", spelling(module, target)?).unwrap();
+                        }
+                        out.push(']');
+                    }
                     (Opcode::Phi, incoming) if incoming.len() >= 2 && incoming.len() % 2 == 0 => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
                         write!(out, "phi {} ", module.value(result)?.ty).unwrap();

@@ -792,6 +792,37 @@ fn switch_cases_are_linked_cfg_edges() {
 }
 
 #[test]
+fn indirect_branch_destinations_are_linked_cfg_edges() {
+    let source = include_str!("fixtures/value_graph_indirectbr.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let [entry, zero, one] = function.blocks() else {
+        panic!("expected three blocks")
+    };
+    let (entry, zero, one) = (*entry, *zero, *one);
+    assert_eq!(module.successors(entry).unwrap(), vec![zero, one]);
+    let (_, empty) = module.functions().nth(1).unwrap();
+    assert!(module.successors(empty.blocks()[0]).unwrap().is_empty());
+    let foreign = module.block(empty.blocks()[0]).unwrap().value;
+    let branch = module.block(entry).unwrap().instructions()[0];
+    let target_slot = module.instruction(branch).unwrap().operands()[1];
+    assert_eq!(
+        module.set_operand(target_slot, foreign),
+        Err(GraphError::CrossFunction)
+    );
+    let one_value = module.block(one).unwrap().value;
+    module.set_operand(target_slot, one_value).unwrap();
+    assert_eq!(module.successors(entry).unwrap(), vec![one, one]);
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("indirectbr ptr %address, [label %one, label %one]"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

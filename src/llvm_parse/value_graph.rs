@@ -646,6 +646,31 @@ fn parse_instruction(
             operands.extend(cases);
             (None, operands)
         }
+        Opcode::IndirectBr => {
+            let (address, targets) = rest
+                .split_once(',')
+                .ok_or_else(|| error(line, "expected indirectbr destinations"))?;
+            let address = typed_value(address.trim(), line)?;
+            if !matches!(address.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
+                return Err(error(line, "indirectbr address must be a pointer"));
+            }
+            let contents = targets
+                .trim()
+                .strip_prefix('[')
+                .and_then(|text| text.strip_suffix(']'))
+                .ok_or_else(|| error(line, "expected bracketed indirectbr destinations"))?;
+            let mut operands = vec![address];
+            if !contents.trim().is_empty() {
+                for target in split_top_level(contents, ',') {
+                    let target = typed_value(target.trim(), line)?;
+                    if target.0 != Type::Label {
+                        return Err(error(line, "indirectbr destination must be a label"));
+                    }
+                    operands.push(target);
+                }
+            }
+            (None, operands)
+        }
         Opcode::Phi => {
             let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
             let mut operands = Vec::new();
