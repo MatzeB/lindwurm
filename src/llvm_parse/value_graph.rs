@@ -1,7 +1,8 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    IcmpPredicate, InstructionId, IntegerFlags, Opcode, Type, ValueId, ValueModule, parse_type,
+    GepProperties, IcmpPredicate, InstructionId, IntegerFlags, Opcode, Type, ValueId, ValueModule,
+    parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -27,6 +28,7 @@ struct ParsedInstruction {
     operands: Vec<TypedOperand>,
     flags: IntegerFlags,
     predicate: Option<IcmpPredicate>,
+    gep_properties: Option<GepProperties>,
 }
 
 struct PendingInstruction {
@@ -130,6 +132,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
     let rest = body[spelling.len()..].trim_start();
     let mut flags = IntegerFlags::default();
     let mut predicate = None;
+    let mut gep_properties = None;
     let (result_type, operands) = match opcode {
         Opcode::Unreachable if rest.is_empty() => (None, Vec::new()),
         Opcode::Ret if rest == "void" => (None, Vec::new()),
@@ -211,6 +214,52 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
             let value = typed_value(rest, line)?;
             (Some(value.0.clone()), vec![value])
         }
+        Opcode::GetElementPtr => {
+            let (inbounds, tail) = if let Some(tail) = rest.strip_prefix("inbounds ") {
+                (true, tail)
+            } else {
+                (false, rest)
+            };
+            let fields = split_top_level(tail, ',');
+            let [source, base, indices @ ..] = fields.as_slice() else {
+                return Err(error(line, "expected GEP source type and base pointer"));
+            };
+            let source = source.trim();
+            let (source_element_type, consumed) =
+                parse_type(source).map_err(|err| error(line, err.to_string()))?;
+            if !source[consumed..].trim().is_empty() {
+                return Err(error(line, "unexpected text after GEP source type"));
+            }
+            let base = typed_value(base.trim(), line)?;
+            if !matches!(base.0, Type::Pointer { .. }) {
+                return Err(error(line, "GEP base must be an opaque pointer"));
+            }
+            let result_type = base.0.clone();
+            let mut operands = vec![base];
+            let mut inrange_index = None;
+            for (index, field) in indices.iter().enumerate() {
+                let field = field.trim();
+                let field = if let Some(tail) = field.strip_prefix("inrange ") {
+                    if inrange_index.replace(index).is_some() {
+                        return Err(error(line, "duplicate GEP inrange index"));
+                    }
+                    tail
+                } else {
+                    field
+                };
+                let operand = typed_value(field, line)?;
+                if !matches!(operand.0, Type::Integer(_)) {
+                    return Err(error(line, "GEP index must be an integer"));
+                }
+                operands.push(operand);
+            }
+            gep_properties = Some(GepProperties {
+                source_element_type,
+                inbounds,
+                inrange_index,
+            });
+            (Some(result_type), operands)
+        }
         Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor => {
             let rest = if matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
                 let (parsed, tail) = parse_flags(rest, line)?;
@@ -250,6 +299,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
         operands,
         flags,
         predicate,
+        gep_properties,
     })
 }
 
@@ -327,6 +377,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             if let Some(predicate) = parsed.predicate {
                 graph
                     .set_icmp_predicate(id, predicate)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if let Some(properties) = parsed.gep_properties {
+                graph
+                    .set_gep_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             if let Some(name) = parsed.name {

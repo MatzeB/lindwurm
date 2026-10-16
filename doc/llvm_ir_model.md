@@ -53,6 +53,8 @@ and constant expressions become value nodes in the module arena, including
 their own operands and uses.
 
 The editable model must print from opcode properties and linked operands.
+Instruction-specific data now uses a typed enum; GEP source types and flags
+are stored there, while base pointers and indices are operand links.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

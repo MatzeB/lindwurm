@@ -66,6 +66,15 @@ impl IntegerValue {
         }
         Some(Self { negative, limbs })
     }
+
+    pub fn to_usize(&self) -> Option<usize> {
+        if self.negative {
+            return None;
+        }
+        self.limbs.iter().rev().try_fold(0usize, |value, &limb| {
+            value.checked_mul(1_000_000_000)?.checked_add(limb as usize)
+        })
+    }
 }
 
 impl std::fmt::Display for IntegerValue {
@@ -166,6 +175,15 @@ pub enum InstructionData {
     Plain,
     IntegerArithmetic(IntegerFlags),
     IntegerCompare(Option<IcmpPredicate>),
+    GetElementPtr(Option<GepProperties>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GepProperties {
+    pub source_element_type: Type,
+    pub inbounds: bool,
+    /// Zero-based position among the GEP indices, when present.
+    pub inrange_index: Option<usize>,
 }
 
 /// Operand layout of the instruction forms currently accepted by the editable
@@ -183,6 +201,7 @@ pub enum InstructionForm {
     Select,
     Freeze,
     Unreachable,
+    GetElementPtr,
 }
 
 impl InstructionForm {
@@ -201,6 +220,7 @@ impl InstructionForm {
             (Opcode::Select, 3) => Self::Select,
             (Opcode::Freeze, 1) => Self::Freeze,
             (Opcode::Unreachable, 0) => Self::Unreachable,
+            (Opcode::GetElementPtr, count) if count >= 1 => Self::GetElementPtr,
             (
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
                 2,
@@ -218,7 +238,8 @@ impl InstructionForm {
             | (
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
                 _,
-            ) => {
+            )
+            | (Opcode::GetElementPtr, _) => {
                 return Err(GraphError::InvalidOperandCount);
             }
             _ => return Err(GraphError::UnsupportedOpcode),
@@ -241,6 +262,9 @@ impl InstructionForm {
                 Err(GraphError::TypeMismatch)
             }
             Self::Select | Self::Freeze if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::GetElementPtr if !matches!(result_type, Some(Type::Pointer { .. })) => {
+                Err(GraphError::TypeMismatch)
+            }
             _ => Ok(form),
         }
     }
@@ -265,6 +289,13 @@ impl GraphInstruction {
     pub fn icmp_predicate(&self) -> Option<IcmpPredicate> {
         match self.data {
             InstructionData::IntegerCompare(predicate) => predicate,
+            _ => None,
+        }
+    }
+
+    pub fn gep_properties(&self) -> Option<&GepProperties> {
+        match &self.data {
+            InstructionData::GetElementPtr(properties) => properties.as_ref(),
             _ => None,
         }
     }
@@ -317,6 +348,7 @@ pub enum GraphError {
     InvalidPredicate,
     InvalidPhi,
     NonDominatingUse,
+    InvalidGep,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -588,6 +620,7 @@ impl ValueModule {
                 InstructionData::IntegerArithmetic(IntegerFlags::default())
             }
             Opcode::ICmp => InstructionData::IntegerCompare(None),
+            Opcode::GetElementPtr => InstructionData::GetElementPtr(None),
             _ => InstructionData::Plain,
         };
         self.instructions.push(Some(GraphInstruction {
@@ -763,6 +796,26 @@ impl ValueModule {
         Ok(())
     }
 
+    pub fn set_gep_properties(
+        &mut self,
+        id: InstructionId,
+        properties: GepProperties,
+    ) -> Result<(), GraphError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode != Opcode::GetElementPtr
+            || properties
+                .inrange_index
+                .is_some_and(|index| index >= instruction.operands.len() - 1)
+        {
+            return Err(GraphError::InvalidGep);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::GetElementPtr(Some(properties));
+        Ok(())
+    }
+
     fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, GraphError> {
         Ok(match self.value(id)?.kind {
             ValueKind::Erased => return Err(GraphError::InvalidHandle),
@@ -837,12 +890,49 @@ impl ValueModule {
                 }
             }
             InstructionForm::Freeze => result_type.ok_or(GraphError::TypeMismatch)?,
+            InstructionForm::GetElementPtr => {
+                if operand.index == 0 {
+                    result_type.ok_or(GraphError::TypeMismatch)?
+                } else {
+                    if !matches!(candidate.ty, Type::Integer(_)) {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    &candidate.ty
+                }
+            }
         };
         if candidate.ty != *expected {
             return Err(GraphError::TypeMismatch);
         }
         if *expected == Type::Label && !matches!(candidate.kind, ValueKind::Block(_)) {
             return Err(GraphError::TypeMismatch);
+        }
+        Ok(())
+    }
+
+    fn verify_gep_path(&self, instruction: &GraphInstruction) -> Result<(), GraphError> {
+        let properties = instruction.gep_properties().ok_or(GraphError::InvalidGep)?;
+        let mut current = &properties.source_element_type;
+        for &slot in instruction.operands.iter().skip(2) {
+            let value = self.value(self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?)?;
+            current = match current {
+                Type::Array { element, .. } | Type::Vector { element, .. } => element,
+                Type::Struct { fields, .. } => {
+                    if value.ty != Type::Integer(32) {
+                        return Err(GraphError::InvalidGep);
+                    }
+                    let Some(GraphConstant::Integer(index)) = &value.constant else {
+                        return Err(GraphError::InvalidGep);
+                    };
+                    fields
+                        .get(index.to_usize().ok_or(GraphError::InvalidGep)?)
+                        .ok_or(GraphError::InvalidGep)?
+                }
+                // Named type definitions will be resolved when represented
+                // by the editable module.
+                Type::Named(_) => break,
+                _ => return Err(GraphError::InvalidGep),
+            };
         }
         Ok(())
     }
@@ -1006,6 +1096,19 @@ impl ValueModule {
                         ) => {}
                         (Opcode::ICmp, InstructionData::IntegerCompare(Some(_))) => {}
                         (Opcode::ICmp, _) => return Err(GraphError::InvalidPredicate),
+                        (
+                            Opcode::GetElementPtr,
+                            InstructionData::GetElementPtr(Some(properties)),
+                        ) => {
+                            if properties
+                                .inrange_index
+                                .is_some_and(|index| index >= instruction.operands.len() - 1)
+                            {
+                                return Err(GraphError::InvalidGep);
+                            }
+                            self.verify_gep_path(instruction)?;
+                        }
+                        (Opcode::GetElementPtr, _) => return Err(GraphError::InvalidGep),
                         (_, InstructionData::Plain) => {}
                         (_, InstructionData::IntegerArithmetic(_)) => {
                             return Err(GraphError::InvalidFlags);

@@ -137,6 +137,102 @@ fn compare_select_freeze_and_unreachable_are_structured() {
 }
 
 #[test]
+fn gep_source_type_flags_and_indices_are_structured() {
+    let source = include_str!("fixtures/value_graph_gep.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let arguments = function.arguments().to_vec();
+    let instructions = module.block(function.blocks()[0]).unwrap().instructions();
+    let row = instructions[0];
+    let same = instructions[1];
+    assert_eq!(
+        module.instruction_form(row),
+        Ok(InstructionForm::GetElementPtr)
+    );
+    let properties = module.instruction(row).unwrap().gep_properties().unwrap();
+    assert_eq!(
+        properties.source_element_type,
+        Type::Array {
+            count: 4,
+            element: Box::new(Type::Integer(32))
+        }
+    );
+    assert!(properties.inbounds);
+    assert_eq!(
+        module
+            .instruction(same)
+            .unwrap()
+            .gep_properties()
+            .unwrap()
+            .inrange_index,
+        None
+    );
+    let row_index = module.instruction(row).unwrap().operands()[2];
+    let base = module.instruction(row).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(row_index, arguments[0]),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(
+        module.set_operand(base, arguments[1]),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.verify(), Ok(()));
+    let one = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    module.set_operand(row_index, one).unwrap();
+    let changed = llvm_print::print_value_module(&module).unwrap();
+    assert!(changed.contains("ptr %base, i64 0, i64 1"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&changed).unwrap().verify(),
+        Ok(())
+    );
+    let inrange = source.replace("ptr %row, i32 0", "ptr %row, inrange i32 0");
+    let parsed_inrange = llvm_parse::parse_value_module(&inrange).unwrap();
+    assert_eq!(
+        llvm_print::print_value_module(&parsed_inrange).unwrap(),
+        inrange
+    );
+}
+
+#[test]
+fn gep_struct_indices_must_select_constant_i32_fields() {
+    let valid = "define ptr @field(ptr %base) {\nentry:\n  %field = getelementptr { i32, i8 }, ptr %base, i64 0, i32 1\n  ret ptr %field\n}\n";
+    let graph = llvm_parse::parse_value_module(valid).unwrap();
+    assert_eq!(graph.verify(), Ok(()));
+    let nonconstant = valid
+        .replace("i32 1", "i32 %index")
+        .replace("ptr %base)", "ptr %base, i32 %index)");
+    assert!(
+        llvm_parse::parse_value_module(&nonconstant)
+            .unwrap_err()
+            .message
+            .contains("InvalidGep")
+    );
+    let out_of_range = valid.replace("i32 1", "i32 2");
+    assert!(
+        llvm_parse::parse_value_module(&out_of_range)
+            .unwrap_err()
+            .message
+            .contains("InvalidGep")
+    );
+    let wrong_width = valid.replace("i32 1", "i64 1");
+    assert!(
+        llvm_parse::parse_value_module(&wrong_width)
+            .unwrap_err()
+            .message
+            .contains("InvalidGep")
+    );
+    let extra_scalar_index = valid.replace("i32 1", "i32 1, i64 0");
+    assert!(
+        llvm_parse::parse_value_module(&extra_scalar_index)
+            .unwrap_err()
+            .message
+            .contains("InvalidGep")
+    );
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

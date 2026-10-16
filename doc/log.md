@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Structured GEP instructions
+
+- Added editable `getelementptr` with a typed source element type, `inbounds`,
+  optional `inrange` index, base pointer, and linked index operands.
+- The verifier checks pointer and integer operand types plus array, vector,
+  and literal struct index paths. Named struct resolution is still pending.
+- Four value-graph fixtures match Python's canonical output; the graph GEP
+  fixture also roundtrips after operand mutation. Full Rust tests, formatting,
+  and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Typed instruction payloads
 
 - Replaced unrelated optional instruction fields with one `InstructionData`

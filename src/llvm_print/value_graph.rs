@@ -142,6 +142,35 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         )
                         .unwrap();
                     }
+                    (Opcode::GetElementPtr, [base, indices @ ..]) => {
+                        let properties =
+                            instruction.gep_properties().ok_or(GraphError::InvalidGep)?;
+                        out.push_str("getelementptr ");
+                        if properties.inbounds {
+                            out.push_str("inbounds ");
+                        }
+                        write!(
+                            out,
+                            "{}, {} {}",
+                            properties.source_element_type,
+                            module.value(*base)?.ty,
+                            spelling(module, *base)?
+                        )
+                        .unwrap();
+                        for (index, &value) in indices.iter().enumerate() {
+                            out.push_str(", ");
+                            if properties.inrange_index == Some(index) {
+                                out.push_str("inrange ");
+                            }
+                            write!(
+                                out,
+                                "{} {}",
+                                module.value(value)?.ty,
+                                spelling(module, value)?
+                            )
+                            .unwrap();
+                        }
+                    }
                     (
                         opcode @ (Opcode::Add
                         | Opcode::Sub
