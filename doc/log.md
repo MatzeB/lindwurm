@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Countdown with multiple users
+
+- Extended the first countdown rewrite to handle multiple calls that consume
+  the distance value. The pass uses the local-use mutation helper, updates all
+  consumers, and remains idempotent on its output.
+- Python and Rust matched on both countdown fixtures and all 193 original
+  `.ll` files: 125 matches, 70 unsupported loops, zero mismatches.
+
 ## 2026-10-15 — LLVM local-use mutation
 
 - Added a token-aware, atomic local SSA use rewrite for LLVM instructions.

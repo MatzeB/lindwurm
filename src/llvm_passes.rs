@@ -101,7 +101,7 @@ fn rewrite_simple_countdown(function: &mut Function) -> bool {
             .any(|name| matches!(*name, "lsr.iv" | "lsr.iv.next"))
         || entry.instructions.len() != 1
         || entry.instructions[0].text != format!("br label %{loop_name}")
-        || loop_block.instructions.len() != 6
+        || loop_block.instructions.len() < 6
         || exit.instructions.len() != 1
         || exit.instructions[0].text != "ret void"
         || function.instructions().any(|instruction| {
@@ -113,9 +113,14 @@ fn rewrite_simple_countdown(function: &mut Function) -> bool {
     {
         return false;
     }
-    let [phi, distance, call, next, stop, branch] = loop_block.instructions.as_slice() else {
-        return false;
-    };
+    let instructions = loop_block.instructions.as_slice();
+    let (phi, distance) = (&instructions[0], &instructions[1]);
+    let calls = &instructions[2..instructions.len() - 3];
+    let (next, stop, branch) = (
+        &instructions[instructions.len() - 3],
+        &instructions[instructions.len() - 2],
+        &instructions[instructions.len() - 1],
+    );
     let Some((counter, incoming)) = phi_incomings(&phi.text) else {
         return false;
     };
@@ -136,29 +141,46 @@ fn rewrite_simple_countdown(function: &mut Function) -> bool {
     if !valid_incoming {
         return false;
     }
-    let (Some(distance_name), Some(stop_name), Some(callee)) = (
-        distance.result.as_deref(),
-        stop.result.as_deref(),
-        single_global(call),
-    ) else {
+    let (Some(distance_name), Some(stop_name)) =
+        (distance.result.as_deref(), stop.result.as_deref())
+    else {
         return false;
     };
+    if calls.is_empty()
+        || calls.iter().any(|call| {
+            let Some(callee) = single_global(call) else {
+                return true;
+            };
+            call.text != format!("call void @{callee}(i64 %{distance_name})")
+        })
+    {
+        return false;
+    }
     if distance.text != format!("%{distance_name} = sub i64 %{limit}, %{counter}")
-        || call.text != format!("call void @{callee}(i64 %{distance_name})")
         || next.text != format!("%{next_name} = add i64 %{counter}, 1")
         || stop.text != format!("%{stop_name} = icmp eq i64 %{next_name}, %{limit}")
         || branch.text != format!("br i1 %{stop_name}, label %{exit_name}, label %{loop_name}")
     {
         return false;
     }
+    let mut rewritten = function.clone();
+    if replace_all_local_uses(&mut rewritten, distance_name, "%lsr.iv").is_err() {
+        return false;
+    }
+    let rewritten_calls = rewritten.blocks[1].instructions[2..instructions.len() - 3].to_vec();
     let new_instructions = [
-        format!("%lsr.iv = phi i64 [%lsr.iv.next, %{loop_name}], [%{limit}, %{entry_name}]"),
-        format!("call void @{callee}(i64 %lsr.iv)"),
-        "%lsr.iv.next = add i64 %lsr.iv, -1".to_string(),
-        format!("%{stop_name} = icmp eq i64 %lsr.iv.next, 0"),
-        branch.text.clone(),
+        parsed(&format!(
+            "%lsr.iv = phi i64 [%lsr.iv.next, %{loop_name}], [%{limit}, %{entry_name}]"
+        )),
+        parsed("%lsr.iv.next = add i64 %lsr.iv, -1"),
+        parsed(&format!("%{stop_name} = icmp eq i64 %lsr.iv.next, 0")),
+        parsed(&branch.text),
     ];
-    function.blocks[1].instructions = new_instructions.iter().map(|text| parsed(text)).collect();
+    let mut body = vec![new_instructions[0].clone()];
+    body.extend(rewritten_calls);
+    body.extend(new_instructions[1..].iter().cloned());
+    rewritten.blocks[1].instructions = body;
+    *function = rewritten;
     true
 }
 
@@ -180,13 +202,18 @@ fn is_simple_countdown(function: &Function) -> bool {
     else {
         return false;
     };
-    let [phi, call, next, stop, branch] = loop_block.instructions.as_slice() else {
+    if loop_block.instructions.len() < 5 {
         return false;
-    };
+    }
+    let instructions = loop_block.instructions.as_slice();
+    let phi = &instructions[0];
+    let calls = &instructions[1..instructions.len() - 3];
+    let (next, stop, branch) = (
+        &instructions[instructions.len() - 3],
+        &instructions[instructions.len() - 2],
+        &instructions[instructions.len() - 1],
+    );
     let Some(stop_name) = stop.result.as_deref() else {
-        return false;
-    };
-    let Some(callee) = single_global(call) else {
         return false;
     };
     function.parameters.len() == 1
@@ -197,7 +224,11 @@ fn is_simple_countdown(function: &Function) -> bool {
         && exit.instructions[0].text == "ret void"
         && phi.text
             == format!("%lsr.iv = phi i64 [%lsr.iv.next, %{loop_name}], [%{limit}, %{entry_name}]")
-        && call.text == format!("call void @{callee}(i64 %lsr.iv)")
+        && !calls.is_empty()
+        && calls.iter().all(|call| {
+            single_global(call)
+                .is_some_and(|callee| call.text == format!("call void @{callee}(i64 %lsr.iv)"))
+        })
         && next.text == "%lsr.iv.next = add i64 %lsr.iv, -1"
         && stop.text == format!("%{stop_name} = icmp eq i64 %lsr.iv.next, 0")
         && branch.text == format!("br i1 %{stop_name}, label %{exit_name}, label %{loop_name}")
