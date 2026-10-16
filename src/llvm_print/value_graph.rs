@@ -8,6 +8,37 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let value = module.value(id)?;
     if value.kind == ValueKind::Constant {
         let constant = value.constant.as_ref().ok_or(GraphError::InvalidConstant)?;
+        if let GraphConstant::GetElementPtr {
+            properties,
+            operands,
+        } = constant
+        {
+            let mut output = String::from("getelementptr");
+            if properties.inbounds {
+                output.push_str(" inbounds");
+            } else if properties.nusw {
+                output.push_str(" nusw");
+            }
+            if properties.nuw {
+                output.push_str(" nuw");
+            }
+            if let Some((start, end)) = &properties.inrange_range {
+                write!(output, " inrange({start}, {end})").unwrap();
+            }
+            write!(output, " ({}", properties.source_element_type).unwrap();
+            for &slot in operands {
+                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                write!(
+                    output,
+                    ", {} {}",
+                    module.value(child)?.ty,
+                    spelling(module, child)?
+                )
+                .unwrap();
+            }
+            output.push(')');
+            return Ok(output);
+        }
         if let GraphConstant::Aggregate(elements) = constant {
             let mut ty = &value.ty;
             while let Type::Named(name) = ty {

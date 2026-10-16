@@ -2,7 +2,7 @@
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
     CallProperties, GepProperties, GraphConstant, IcmpPredicate, InstructionId, IntegerFlags,
-    MemoryProperties, Opcode, Type, ValueId, ValueModule, parse_type,
+    IntegerValue, MemoryProperties, Opcode, Type, ValueId, ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -255,6 +255,9 @@ fn resolve_constant(
         }
         return Ok(value);
     }
+    if spelling.starts_with("getelementptr ") {
+        return resolve_gep_constant(graph, symbols, ty, spelling, line);
+    }
     if let Some(constant) = GraphConstant::parse(&ty, spelling) {
         return graph
             .add_constant_value(ty, constant)
@@ -339,6 +342,83 @@ fn resolve_constant(
     }
     graph
         .add_aggregate_constant(ty, elements)
+        .map_err(|err| error(line, format!("{err:?}")))
+}
+
+fn resolve_gep_constant(
+    graph: &mut ValueModule,
+    symbols: &HashMap<String, ValueId>,
+    ty: Type,
+    spelling: &str,
+    line: usize,
+) -> Result<ValueId, ParseError> {
+    let rest = spelling
+        .strip_prefix("getelementptr ")
+        .ok_or_else(|| error(line, "expected getelementptr constant"))?;
+    let (inbounds, nusw, nuw, mut rest) = parse_gep_flags(rest, line)?;
+    let mut inrange_range = None;
+    if let Some(tail) = rest.strip_prefix("inrange(") {
+        let close = tail
+            .find(')')
+            .ok_or_else(|| error(line, "unclosed GEP inrange"))?;
+        let fields = split_top_level(&tail[..close], ',');
+        let [start, end] = fields.as_slice() else {
+            return Err(error(line, "expected GEP inrange bounds"));
+        };
+        let start = IntegerValue::from_decimal(start.trim())
+            .ok_or_else(|| error(line, "invalid GEP inrange start"))?;
+        let end = IntegerValue::from_decimal(end.trim())
+            .ok_or_else(|| error(line, "invalid GEP inrange end"))?;
+        if start >= end {
+            return Err(error(line, "GEP inrange end must exceed start"));
+        }
+        inrange_range = Some((start, end));
+        rest = tail[close + 1..].trim_start();
+    }
+    let contents = rest
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+        .ok_or_else(|| error(line, "expected parenthesized GEP operands"))?;
+    let fields = split_top_level(contents, ',');
+    if fields.len() < 2 {
+        return Err(error(line, "expected GEP source type and base"));
+    }
+    let source = fields[0].trim();
+    let (source_element_type, consumed) =
+        parse_type(source).map_err(|err| error(line, err.to_string()))?;
+    if !source[consumed..].trim().is_empty() {
+        return Err(error(line, "unexpected text after GEP source type"));
+    }
+    let mut operands = Vec::new();
+    for field in fields.iter().skip(1) {
+        let field = field.trim();
+        let (operand_type, consumed) =
+            parse_type(field).map_err(|err| error(line, err.to_string()))?;
+        let value_text = field[consumed..].trim();
+        if value_text.is_empty() {
+            return Err(error(line, "missing GEP operand"));
+        }
+        operands.push(resolve_constant(
+            graph,
+            symbols,
+            operand_type,
+            value_text,
+            line,
+        )?);
+    }
+    graph
+        .add_gep_constant(
+            ty,
+            GepProperties {
+                source_element_type,
+                inbounds,
+                nusw,
+                nuw,
+                inrange_index: None,
+                inrange_range,
+            },
+            operands,
+        )
         .map_err(|err| error(line, format!("{err:?}")))
 }
 

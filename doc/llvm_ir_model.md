@@ -31,7 +31,7 @@ InstructionId -> Instruction { opcode, parent: BlockId, operands, result }
 ```
 
 The module is the only writer of links. Global initializers and aggregate
-constant elements use the same operand and reverse-use mechanism as
+constant elements and GEP constant expressions use the same operand and reverse-use mechanism as
 instructions. `set_operand` removes the old reverse
 use, changes the slot, and registers the new reverse use. `replace_all_uses`
 does the same for every slot and checks type compatibility. Erasing an
@@ -56,7 +56,9 @@ their own operands and uses.
 
 The editable model must print from opcode properties and linked operands.
 Instruction-specific data now uses a typed enum; GEP source types and flags
-are stored there, while base pointers and indices are operand links.
+are stored there, while base pointers and indices are operand links. GEP
+constant expressions share those typed properties and linked operands, so
+replacing a global updates nested constant expressions in the printed IR.
 Named type definitions are module-owned and resolved during GEP path checks;
 ordered top-level items preserve their placement relative to functions.
 Original spelling may be retained as formatting hints, but changing an

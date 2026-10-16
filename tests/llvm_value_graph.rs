@@ -502,6 +502,41 @@ fn byte_string_constants_decode_and_print_llvm_escapes() {
 }
 
 #[test]
+fn gep_constant_expressions_are_linked_and_mutable() {
+    let source = include_str!("fixtures/value_graph_constexpr_gep.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module.globals().collect();
+    let array = globals[0].1.value;
+    let other = globals[1].1.value;
+    let pointer = module
+        .operand(globals[2].1.initializer.unwrap())
+        .unwrap()
+        .value
+        .unwrap();
+    let GraphConstant::GetElementPtr {
+        operands,
+        properties,
+    } = module.value(pointer).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!("expected GEP constant")
+    };
+    assert!(properties.inbounds);
+    assert_eq!(module.operand(operands[0]).unwrap().value, Some(array));
+    assert_eq!(module.value(array).unwrap().uses().len(), 3);
+    module.replace_all_uses(array, other).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("ptr @other, i64 0, i64 2)"));
+    assert_eq!(module.value(array).unwrap().uses().len(), 0);
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let invalid_range = source.replace("inrange(-8, 16)", "inrange(16, -8)");
+    assert!(llvm_parse::parse_value_module(&invalid_range).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

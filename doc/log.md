@@ -437,3 +437,13 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Operand replacement now checks the opcode's expected type and block role
   before changing use lists. The verifier uses the same contract.
 - Full Rust tests, formatting, and Clippy passed inside `nix develop`.
+
+## 2026-10-15 — Linked GEP constant expressions
+
+- GEP constant expressions now own operand slots and reciprocal uses, including
+  nested constant expressions. Their source type, wrap flags, and `inrange`
+  bounds are typed properties. Operand replacement checks the GEP path before
+  changing links.
+- The value parser and printer handle these expressions through the graph. A
+  fixture covering nested GEPs, flags, and `inrange` matches Python llparse's
+  canonical output. Full Rust tests and Clippy passed inside `nix develop`.

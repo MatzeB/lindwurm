@@ -130,6 +130,10 @@ pub enum GraphConstant {
     ZeroInitializer,
     Aggregate(Vec<OperandId>),
     ByteString(Vec<u8>),
+    GetElementPtr {
+        properties: GepProperties,
+        operands: Vec<OperandId>,
+    },
 }
 
 impl GraphConstant {
@@ -145,6 +149,7 @@ impl GraphConstant {
             ),
             Self::ByteString(bytes) => matches!(ty, Type::Array { count, element }
                 if *count == bytes.len() as u64 && matches!(**element, Type::Integer(8) | Type::Byte(8))),
+            Self::GetElementPtr { .. } => matches!(ty, Type::Pointer { .. }),
         }
     }
 
@@ -204,6 +209,7 @@ impl GraphConstant {
                 spelling.push('"');
                 Some(spelling)
             }
+            Self::GetElementPtr { .. } => None,
         }
     }
 }
@@ -810,6 +816,12 @@ impl ValueModule {
         ty: Type,
         constant: GraphConstant,
     ) -> Result<ValueId, GraphError> {
+        if matches!(
+            constant,
+            GraphConstant::Aggregate(_) | GraphConstant::GetElementPtr { .. }
+        ) {
+            return Err(GraphError::InvalidConstant);
+        }
         if !constant.fits_type(&ty) {
             return Err(GraphError::InvalidConstant);
         }
@@ -855,6 +867,59 @@ impl ValueModule {
         self.values[id.slot].constant = Some(GraphConstant::Aggregate(slots.clone()));
         for (slot, element) in slots.into_iter().zip(elements) {
             self.set_operand(slot, element)?;
+        }
+        Ok(id)
+    }
+
+    pub fn add_gep_constant(
+        &mut self,
+        ty: Type,
+        properties: GepProperties,
+        values: Vec<ValueId>,
+    ) -> Result<ValueId, GraphError> {
+        if !matches!(ty, Type::Pointer { .. })
+            || values.is_empty()
+            || properties.inrange_index.is_some()
+            || properties
+                .inrange_range
+                .as_ref()
+                .is_some_and(|(start, end)| start >= end)
+        {
+            return Err(GraphError::InvalidGep);
+        }
+        for (index, &value) in values.iter().enumerate() {
+            let candidate = self.value(value)?;
+            if (index == 0 && candidate.ty != ty)
+                || (index > 0 && !matches!(candidate.ty, Type::Integer(_)))
+            {
+                return Err(GraphError::TypeMismatch);
+            }
+            if self.value_function(value)?.is_some() {
+                return Err(GraphError::CrossFunction);
+            }
+        }
+        self.check_gep_path_values(&properties, &values[1..])?;
+        let id = self.add_value(ty, None, ValueKind::Constant);
+        let slots: Vec<_> = (0..values.len())
+            .map(|index| {
+                let slot = OperandId {
+                    module: self.id,
+                    slot: self.operands.len(),
+                };
+                self.operands.push(Some(Operand {
+                    owner: OperandOwner::Constant(id),
+                    index,
+                    value: None,
+                }));
+                slot
+            })
+            .collect();
+        self.values[id.slot].constant = Some(GraphConstant::GetElementPtr {
+            properties,
+            operands: slots.clone(),
+        });
+        for (slot, value) in slots.into_iter().zip(values) {
+            self.set_operand(slot, value)?;
         }
         Ok(id)
     }
@@ -1451,11 +1516,14 @@ impl ValueModule {
         Ok(ty)
     }
 
-    fn verify_gep_path(&self, instruction: &GraphInstruction) -> Result<(), GraphError> {
-        let properties = instruction.gep_properties().ok_or(GraphError::InvalidGep)?;
+    fn check_gep_path_values(
+        &self,
+        properties: &GepProperties,
+        indices: &[ValueId],
+    ) -> Result<(), GraphError> {
         let mut current = self.resolve_named_type(&properties.source_element_type)?;
-        for &slot in instruction.operands.iter().skip(2) {
-            let value = self.value(self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?)?;
+        for &index in indices.iter().skip(1) {
+            let value = self.value(index)?;
             current = match current {
                 Type::Array { element, .. } | Type::Vector { element, .. } => element,
                 Type::Struct { fields, .. } => {
@@ -1474,6 +1542,19 @@ impl ValueModule {
             current = self.resolve_named_type(current)?;
         }
         Ok(())
+    }
+
+    fn verify_gep_path(
+        &self,
+        properties: &GepProperties,
+        operands: &[OperandId],
+    ) -> Result<(), GraphError> {
+        let indices = operands
+            .iter()
+            .skip(1)
+            .map(|&slot| self.operand(slot)?.value.ok_or(GraphError::BrokenLink))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.check_gep_path_values(properties, &indices)
     }
 
     fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
@@ -1508,15 +1589,44 @@ impl ValueModule {
                     return Err(GraphError::CrossFunction);
                 }
                 let constant = self.value(owner)?;
-                let Some(GraphConstant::Aggregate(slots)) = &constant.constant else {
-                    return Err(GraphError::InvalidConstant);
-                };
-                if slots.get(operand.index) != Some(&id) {
-                    return Err(GraphError::BrokenLink);
-                }
-                let types = self.aggregate_element_types(&constant.ty, slots.len())?;
-                if candidate.ty != types[operand.index] {
-                    return Err(GraphError::TypeMismatch);
+                match &constant.constant {
+                    Some(GraphConstant::Aggregate(slots)) => {
+                        if slots.get(operand.index) != Some(&id) {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        let types = self.aggregate_element_types(&constant.ty, slots.len())?;
+                        if candidate.ty != types[operand.index] {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                    }
+                    Some(GraphConstant::GetElementPtr {
+                        properties,
+                        operands,
+                    }) => {
+                        if operands.get(operand.index) != Some(&id) {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        if (operand.index == 0 && candidate.ty != constant.ty)
+                            || (operand.index > 0 && !matches!(candidate.ty, Type::Integer(_)))
+                        {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                        let indices = operands
+                            .iter()
+                            .skip(1)
+                            .map(|&slot| {
+                                if slot == id {
+                                    Ok(Some(value))
+                                } else {
+                                    Ok(self.operand(slot)?.value)
+                                }
+                            })
+                            .collect::<Result<Option<Vec<_>>, GraphError>>()?;
+                        if let Some(indices) = indices {
+                            self.check_gep_path_values(properties, &indices)?;
+                        }
+                    }
+                    _ => return Err(GraphError::InvalidConstant),
                 }
                 Ok(())
             }
@@ -1727,8 +1837,10 @@ impl ValueModule {
                     }
                 }
                 OperandOwner::Constant(owner) => {
-                    let Some(GraphConstant::Aggregate(slots)) = &self.value(owner)?.constant else {
-                        return Err(GraphError::BrokenLink);
+                    let slots = match &self.value(owner)?.constant {
+                        Some(GraphConstant::Aggregate(slots)) => slots,
+                        Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
+                        _ => return Err(GraphError::BrokenLink),
                     };
                     if slots.get(operand.index) != Some(&id) {
                         return Err(GraphError::BrokenLink);
@@ -1777,6 +1889,35 @@ impl ValueModule {
                         self.operand(element)?.value.ok_or(GraphError::BrokenLink)?,
                     )?;
                 }
+            }
+            if let Some(GraphConstant::GetElementPtr {
+                properties,
+                operands,
+            }) = &value.constant
+            {
+                if properties.inrange_index.is_some()
+                    || properties
+                        .inrange_range
+                        .as_ref()
+                        .is_some_and(|(start, end)| start >= end)
+                    || operands.is_empty()
+                {
+                    return Err(GraphError::InvalidGep);
+                }
+                let owner = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                for &operand in operands {
+                    if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                    self.check_operand_assignment(
+                        operand,
+                        self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
+                    )?;
+                }
+                self.verify_gep_path(properties, operands)?;
             }
         }
         for (_, global) in self.globals() {
@@ -1835,7 +1976,7 @@ impl ValueModule {
                             {
                                 return Err(GraphError::InvalidGep);
                             }
-                            self.verify_gep_path(instruction)?;
+                            self.verify_gep_path(properties, instruction.operands())?;
                         }
                         (Opcode::GetElementPtr, _) => return Err(GraphError::InvalidGep),
                         (Opcode::Load | Opcode::Store, InstructionData::Memory(properties)) => {
