@@ -3127,6 +3127,11 @@ impl ValueModule {
         Ok(self.names.get(&id))
     }
 
+    pub(crate) fn discard_source_numbers(&mut self) {
+        self.names
+            .retain(|_, name| matches!(name, super::ValueName::Named(_)));
+    }
+
     pub fn set_name(&mut self, id: ValueId, name: Option<String>) -> Result<(), GraphError> {
         self.set_value_name(id, name.map(Into::into))
     }
@@ -3137,7 +3142,7 @@ impl ValueModule {
         name: Option<super::ValueName>,
     ) -> Result<(), GraphError> {
         self.value(id)?;
-        if let Some(name) = name {
+        if let Some(name) = name.filter(|name| name.as_bytes() != Some(&[][..])) {
             self.names.insert(id, name);
         } else {
             self.names.remove(&id);
@@ -3164,7 +3169,7 @@ impl ValueModule {
             constant: None,
             uses: Vec::new(),
         });
-        if let Some(name) = name {
+        if let Some(name) = name.filter(|name| name.as_bytes() != Some(&[][..])) {
             self.names.insert(id, name);
         }
         id

@@ -6,6 +6,59 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn printer_derives_slots_after_names_are_removed_and_instructions_change() {
+    let source = "declare i32 @callee(i32)\ndefine i32 @f(i32 %x) {\nentry:\n  %call = call i32 @callee(i32 %x)\n  %sum = add i32 %call, 1\n  ret i32 %sum\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let functions: Vec<_> = module
+        .functions()
+        .map(|(id, data)| (id, data.value))
+        .collect();
+    let data = module.function(functions[1].0).unwrap();
+    let x = data.arguments()[0];
+    let block = data.blocks()[0];
+    let instructions = module.block(block).unwrap().instructions().to_vec();
+    let call_result = module.instruction(instructions[0]).unwrap().result.unwrap();
+    let sum_result = module.instruction(instructions[1]).unwrap().result.unwrap();
+    for value in [
+        functions[0].1,
+        functions[1].1,
+        x,
+        module.block(block).unwrap().value,
+        call_result,
+        sum_result,
+    ] {
+        module.set_name(value, None).unwrap();
+    }
+    let inserted = module
+        .insert_instruction_before(
+            instructions[0],
+            Opcode::Add,
+            Some((Type::Integer(32), None)),
+            2,
+        )
+        .unwrap();
+    let result = module.instruction(inserted).unwrap().result.unwrap();
+    let slots = module.instruction(inserted).unwrap().operands().to_vec();
+    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    module.set_operand(slots[0], x).unwrap();
+    module.set_operand(slots[1], two).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("declare i32 @0(i32)\ndefine i32 @1(i32 %0) {\n1:\n  %2 = add i32 %0, 2\n  %3 = call i32 @0(i32 %0)\n  %4 = add i32 %3, 1\n  ret i32 %4"));
+    assert_eq!(module.value_name(result).unwrap(), None);
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+    module.erase_instruction(inserted).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("%2 = call i32 @0(i32 %0)\n  %3 = add i32 %2, 1\n  ret i32 %3"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+}
+
+#[test]
 fn numeric_names_and_slots_have_distinct_identity_and_byte_names_roundtrip() {
     use llparse::llvm_ir::ValueName;
     let source = "@0 = external global i32\n@\"0\" = external global i32\n@ref = global ptr @\"0\"\n@\"\\FE\" = global i32 1\ndeclare i32 @\"\\FF\"(i32)\ndefine i32 @f(i32 %0, i32 %\"0\") {\nentry:\n  %\"\\FD\" = call i32 @\"\\FF\"(i32 %\"0\")\n  %1 = add i32 %0, %\"\\FD\"\n  ret i32 %1\n}\n";

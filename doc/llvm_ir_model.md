@@ -16,7 +16,11 @@ needed, and a handle from another module is rejected.
 Every entity usable as an operand has a `ValueId`: globals, functions,
 arguments, basic blocks, instruction results, and constants. The value stores
 its type, a `ValueKind` tag, and reverse uses. A separate module-owned map
-assigns optional printed names to value handles. The tag
+assigns optional byte-valued debug names to value handles. Quoted numeric
+names are distinct from numeric source slots. Source slots are discarded once
+references resolve; the printer derives fresh slots in a temporary context.
+Removing a name, inserting an unnamed instruction, or erasing an instruction
+therefore needs no stored-number repair. The tag
 lets a pass distinguish an argument, block, instruction result, constant, or
 global without interpreting the printed name. Void instructions
 have an `InstructionId` and no result value. An instruction stores ordered
@@ -66,12 +70,17 @@ handles forward references and loop phis without placeholder names. Constants
 and constant expressions become value nodes in the module arena, including
 their own operands and uses.
 The parser assigns source IDs to implicit entry blocks, unnamed arguments,
-and unnamed instruction results. After all references resolve, it numbers
-those values canonically for printing. Explicit numeric gaps therefore do not
-become part of value identity or survive as formatting constraints.
-Quoted function, global, local, block, and type names are decoded for lookup
-and escaped again when printed. Names remain in the module name map; changing
-one updates every printed reference through its value link.
+and unnamed instruction results. After resolving uses to handles, it discards
+the source numbers. A temporary
+print context assigns canonical slots from the current module/function order,
+including unnamed arguments, blocks, and results. It never mutates the module.
+Explicit numeric gaps therefore do not become part of value identity or
+survive as formatting constraints.
+Quoted function, global, local, and block names decode to bytes for lookup and
+escape again when printed. This includes non-UTF-8 names and named values such
+as `"0"` that must not alias slot 0. Names remain in the module name map;
+changing one updates every printed reference through its value link. Type and
+comdat names still use the earlier UTF-8 representation.
 
 The editable model must print from opcode properties and linked operands.
 Instruction-specific data now uses a typed enum; GEP source types and flags

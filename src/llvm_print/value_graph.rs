@@ -4,9 +4,73 @@ use crate::llvm_ir::{
     FastMathFlags, GraphConstant, GraphError, IndirectSymbolKind, Linkage, MetadataAsValueData,
     MetadataId, MetadataNodeData, MetadataValue, Opcode, SummaryValue, SyncScopeId,
     ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind,
-    ValueModule, ValueModuleItem, Visibility, format_llvm_bytes, format_llvm_string, format_name,
+    ValueModule, ValueModuleItem, ValueName, Visibility, format_llvm_bytes, format_llvm_string,
+    format_name,
 };
+use std::collections::HashMap;
 use std::fmt::Write;
+
+/// Assembly slots are derived from current module order, never value identity.
+struct ValuePrintContext<'a> {
+    module: &'a ValueModule,
+    names: HashMap<ValueId, ValueName>,
+}
+
+impl<'a> ValuePrintContext<'a> {
+    fn new(module: &'a ValueModule) -> Result<Self, GraphError> {
+        let mut context = Self {
+            module,
+            names: HashMap::new(),
+        };
+        let mut number = 0;
+        for item in module.items() {
+            let value = match *item {
+                ValueModuleItem::Function(id) => module.function(id)?.value,
+                ValueModuleItem::Global(id) => module.global(id)?.value,
+                ValueModuleItem::IndirectSymbol(id) => module.indirect_symbol(id)?.value,
+                _ => continue,
+            };
+            context.assign(value, &mut number)?;
+        }
+        for (_, function) in module.functions() {
+            let mut number = 0;
+            for &argument in function.arguments() {
+                if function.declaration && module.value_name(argument)?.is_none() {
+                    number += 1;
+                } else {
+                    context.assign(argument, &mut number)?;
+                }
+            }
+            for &block in function.blocks() {
+                let block = module.block(block)?;
+                context.assign(block.value, &mut number)?;
+                for &instruction in block.instructions() {
+                    if let Some(value) = module.instruction(instruction)?.result {
+                        context.assign(value, &mut number)?;
+                    }
+                }
+            }
+        }
+        Ok(context)
+    }
+
+    fn assign(&mut self, value: ValueId, number: &mut u64) -> Result<(), GraphError> {
+        let name = match self.module.value_name(value)? {
+            Some(name @ ValueName::Named(_)) => name.clone(),
+            _ => {
+                let name = ValueName::Number(*number);
+                *number += 1;
+                name
+            }
+        };
+        self.names.insert(value, name);
+        Ok(())
+    }
+
+    fn name(&self, value: ValueId) -> Result<&ValueName, GraphError> {
+        self.names.get(&value).ok_or(GraphError::MissingName)
+    }
+}
 
 fn write_atomic_tail(
     out: &mut String,
@@ -53,9 +117,10 @@ fn print_summary_value(module: &ValueModule, value: &SummaryValue) -> Result<Str
 }
 
 fn print_use_list_order(
-    module: &ValueModule,
+    context: &ValuePrintContext<'_>,
     id: UseListOrderId,
 ) -> Result<Option<String>, GraphError> {
+    let module = context.module;
     if !module.use_list_order_is_active(id)? {
         return Ok(None);
     }
@@ -64,14 +129,14 @@ fn print_use_list_order(
         UseListTarget::Value(value) => format!(
             "uselistorder {} {}, ",
             module.value(value)?.ty,
-            spelling(module, value)?
+            spelling(context, value)?
         ),
         UseListTarget::Block(block) => {
             let function = module.function(module.block(block)?.parent)?.value;
             format!(
                 "uselistorder_bb {}, {}, ",
-                spelling(module, function)?,
-                spelling(module, module.block(block)?.value)?
+                spelling(context, function)?,
+                spelling(context, module.block(block)?.value)?
             )
         }
     };
@@ -181,7 +246,11 @@ fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
     }
 }
 
-fn print_metadata_value(module: &ValueModule, value: &MetadataValue) -> Result<String, GraphError> {
+fn print_metadata_value(
+    context: &ValuePrintContext<'_>,
+    value: &MetadataValue,
+) -> Result<String, GraphError> {
+    let module = context.module;
     Ok(match value {
         MetadataValue::Null => "null".into(),
         MetadataValue::String(value) => format!("!{}", format_llvm_bytes(value)),
@@ -189,22 +258,23 @@ fn print_metadata_value(module: &ValueModule, value: &MetadataValue) -> Result<S
         MetadataValue::Integer(value) => value.to_string(),
         MetadataValue::Boolean(value) => value.to_string(),
         MetadataValue::Keyword(words) => words.join(" | "),
-        MetadataValue::Node(id) => print_metadata_node(module, *id, false)?,
+        MetadataValue::Node(id) => print_metadata_node(context, *id, false)?,
         MetadataValue::TypedValue { ty, operand } => {
             let value = module
                 .operand(*operand)?
                 .value
                 .ok_or(GraphError::BrokenLink)?;
-            format!("{ty} {}", spelling(module, value)?)
+            format!("{ty} {}", spelling(context, value)?)
         }
     })
 }
 
 fn print_metadata_node(
-    module: &ValueModule,
+    context: &ValuePrintContext<'_>,
     id: MetadataId,
     definition: bool,
 ) -> Result<String, GraphError> {
+    let module = context.module;
     let node = module.metadata_node(id)?;
     if let Some(number) = node.number
         && !definition
@@ -225,7 +295,7 @@ fn print_metadata_node(
                 if index > 0 {
                     out.push_str(", ");
                 }
-                out.push_str(&print_metadata_value(module, operand)?);
+                out.push_str(&print_metadata_value(context, operand)?);
             }
             out.push('}');
         }
@@ -238,7 +308,7 @@ fn print_metadata_node(
                 if let Some(name) = name {
                     write!(out, "{name}: ").unwrap();
                 }
-                out.push_str(&print_metadata_value(module, value)?);
+                out.push_str(&print_metadata_value(context, value)?);
             }
             out.push(')');
         }
@@ -267,19 +337,20 @@ fn write_fast_math_flags(out: &mut String, flags: FastMathFlags) {
     }
 }
 
-fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
+fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, GraphError> {
+    let module = context.module;
     let value = module.value(id)?;
     if let ValueKind::MetadataAsValue(id) = value.kind {
         return Ok(match module.metadata_as_value(id)?.data() {
             MetadataAsValueData::Null => "null".into(),
             MetadataAsValueData::String(bytes) => format!("!{}", format_llvm_bytes(bytes)),
-            MetadataAsValueData::Node(node) => print_metadata_node(module, *node, false)?,
+            MetadataAsValueData::Node(node) => print_metadata_node(context, *node, false)?,
             MetadataAsValueData::Value { ty, operand } => {
                 let value = module
                     .operand(*operand)?
                     .value
                     .ok_or(GraphError::BrokenLink)?;
-                format!("{ty} {}", spelling(module, value)?)
+                format!("{ty} {}", spelling(context, value)?)
             }
         });
     }
@@ -318,8 +389,8 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                 .ok_or(GraphError::BrokenLink)?;
             return Ok(format!(
                 "blockaddress({}, {})",
-                spelling(module, function)?,
-                spelling(module, block)?
+                spelling(context, function)?,
+                spelling(context, block)?
             ));
         }
         if let GraphConstant::Floating(bits) = constant {
@@ -349,7 +420,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                     output,
                     "{} {}",
                     module.value(child)?.ty,
-                    spelling(module, child)?
+                    spelling(context, child)?
                 )
                 .unwrap();
             }
@@ -371,7 +442,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                     output,
                     "{} {}",
                     module.value(child)?.ty,
-                    spelling(module, child)?
+                    spelling(context, child)?
                 )
                 .unwrap();
             }
@@ -387,7 +458,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                 "{} ({} {} to {})",
                 opcode.as_str(),
                 module.value(child)?.ty,
-                spelling(module, child)?,
+                spelling(context, child)?,
                 value.ty
             ));
         }
@@ -402,7 +473,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                     output,
                     "{} {}",
                     module.value(child)?.ty,
-                    spelling(module, child)?
+                    spelling(context, child)?
                 )
                 .unwrap();
             }
@@ -414,7 +485,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                 .operand(*operand)?
                 .value
                 .ok_or(GraphError::BrokenLink)?;
-            return Ok(format!("{} {}", kind.as_str(), spelling(module, target)?));
+            return Ok(format!("{} {}", kind.as_str(), spelling(context, target)?));
         }
         if let GraphConstant::PtrAuth(operands) = constant {
             let mut output = String::from("ptrauth (");
@@ -427,7 +498,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                     output,
                     "{} {}",
                     module.value(target)?.ty,
-                    spelling(module, target)?
+                    spelling(context, target)?
                 )
                 .unwrap();
             }
@@ -458,7 +529,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                     output,
                     ", {} {}",
                     module.value(child)?.ty,
-                    spelling(module, child)?
+                    spelling(context, child)?
                 )
                 .unwrap();
             }
@@ -492,7 +563,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                     output,
                     "{} {}",
                     module.value(child)?.ty,
-                    spelling(module, child)?
+                    spelling(context, child)?
                 )
                 .unwrap();
             }
@@ -501,7 +572,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
         }
         return constant.spelling().ok_or(GraphError::InvalidConstant);
     }
-    let name = module.value_name(id)?.ok_or(GraphError::MissingName)?;
+    let name = context.name(id)?;
     let sigil = match value.kind {
         ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_) => '@',
         ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
@@ -531,6 +602,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
     } else {
         module.verify_links()?;
     }
+    let context = &ValuePrintContext::new(module)?;
     let program_address_space = DataLayout::for_value_module(module)
         .map_err(|_| GraphError::InvalidFunctionProperties)?
         .program_address_space;
@@ -554,7 +626,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 continue;
             }
             ValueModuleItem::UseListOrder(id) => {
-                if let Some(text) = print_use_list_order(module, *id)? {
+                if let Some(text) = print_use_list_order(context, *id)? {
                     writeln!(out, "{text}").unwrap();
                 }
                 continue;
@@ -612,7 +684,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     if index > 0 {
                         out.push_str(", ");
                     }
-                    out.push_str(&print_metadata_node(module, node, false)?);
+                    out.push_str(&print_metadata_node(context, node, false)?);
                 }
                 out.push_str("}\n");
                 continue;
@@ -625,7 +697,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 writeln!(
                     out,
                     "!{number} = {}",
-                    print_metadata_node(module, *id, true)?
+                    print_metadata_node(context, *id, true)?
                 )
                 .unwrap();
                 continue;
@@ -647,7 +719,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             ValueModuleItem::Global(id) => {
                 let global = module.global(*id)?;
                 let properties = global.properties();
-                write!(out, "{} = ", spelling(module, global.value)?).unwrap();
+                write!(out, "{} = ", spelling(context, global.value)?).unwrap();
                 if global.initializer.is_none() && properties.linkage == Linkage::External {
                     out.push_str("external ");
                 }
@@ -695,7 +767,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 write!(out, "{}", global.value_type).unwrap();
                 if let Some(slot) = global.initializer {
                     let value = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
-                    write!(out, " {}", spelling(module, value)?).unwrap();
+                    write!(out, " {}", spelling(context, value)?).unwrap();
                 }
                 if let Some(section) = &properties.section {
                     write!(out, ", section {}", format_llvm_string(section)).unwrap();
@@ -724,7 +796,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         out,
                         ", !{} {}",
                         attachment.kind,
-                        print_metadata_node(module, attachment.node, false)?
+                        print_metadata_node(context, attachment.node, false)?
                     )
                     .unwrap();
                 }
@@ -740,7 +812,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             ValueModuleItem::IndirectSymbol(id) => {
                 let symbol = module.indirect_symbol(*id)?;
                 let properties = &symbol.properties;
-                write!(out, "{} = ", spelling(module, symbol.value)?).unwrap();
+                write!(out, "{} = ", spelling(context, symbol.value)?).unwrap();
                 if properties.linkage != Linkage::External {
                     write!(out, "{} ", properties.linkage.as_str()).unwrap();
                 }
@@ -792,7 +864,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 if !expression {
                     write!(out, "{} ", module.value(target)?.ty).unwrap();
                 }
-                out.push_str(&spelling(module, target)?);
+                out.push_str(&spelling(context, target)?);
                 if let Some(partition) = &properties.partition {
                     write!(out, ", partition {}", format_llvm_string(partition)).unwrap();
                 }
@@ -801,7 +873,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         out,
                         ", !{} {}",
                         attachment.kind,
-                        print_metadata_node(module, attachment.node, false)?
+                        print_metadata_node(context, attachment.node, false)?
                     )
                     .unwrap();
                 }
@@ -825,7 +897,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     out,
                     "!{} {} ",
                     attachment.kind,
-                    print_metadata_node(module, attachment.node, false)?
+                    print_metadata_node(context, attachment.node, false)?
                 )
                 .unwrap();
             }
@@ -857,7 +929,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             out,
             "{} {}(",
             function.return_type,
-            spelling(module, function.value)?
+            spelling(context, function.value)?
         )
         .unwrap();
         for (index, &argument) in function.arguments().iter().enumerate() {
@@ -871,8 +943,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             {
                 write!(out, " {}", print_attribute(attribute, false)).unwrap();
             }
-            if module.value_name(argument)?.is_some() {
-                write!(out, " {}", spelling(module, argument)?).unwrap();
+            if context.names.contains_key(&argument) {
+                write!(out, " {}", spelling(context, argument)?).unwrap();
             } else if !function.declaration {
                 return Err(GraphError::MissingName);
             }
@@ -930,7 +1002,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 " {} {} {}",
                 data.kind.as_str(),
                 data.ty,
-                spelling(module, value)?
+                spelling(context, value)?
             )
             .unwrap();
         }
@@ -943,21 +1015,14 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 out,
                 " !{} {}",
                 attachment.kind,
-                print_metadata_node(module, attachment.node, false)?
+                print_metadata_node(context, attachment.node, false)?
             )
             .unwrap();
         }
         out.push_str(" {\n");
         for &block_id in function.blocks() {
             let block = module.block(block_id)?;
-            writeln!(
-                out,
-                "{}:",
-                module
-                    .value_name(block.value)?
-                    .ok_or(GraphError::MissingName)?
-            )
-            .unwrap();
+            writeln!(out, "{}:", context.name(block.value)?).unwrap();
             for item in block.items() {
                 let instruction_id = match *item {
                     BlockItem::Instruction(id) => id,
@@ -970,7 +1035,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             }
                             let value =
                                 module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
-                            out.push_str(&spelling(module, value)?);
+                            out.push_str(&spelling(context, value)?);
                         }
                         out.push_str(")\n");
                         continue;
@@ -984,7 +1049,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     .collect::<Result<_, _>>()?;
                 out.push_str("  ");
                 if let Some(result) = instruction.result {
-                    write!(out, "{} = ", spelling(module, result)?).unwrap();
+                    write!(out, "{} = ", spelling(context, result)?).unwrap();
                 }
                 match (&instruction.opcode, operands.as_slice()) {
                     (Opcode::Unreachable, []) => out.push_str("unreachable"),
@@ -994,20 +1059,20 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "ret {} {}",
                             module.value(*value)?.ty,
-                            spelling(module, *value)?
+                            spelling(context, *value)?
                         )
                         .unwrap();
                     }
                     (Opcode::Br, [target]) => {
-                        write!(out, "br label {}", spelling(module, *target)?).unwrap();
+                        write!(out, "br label {}", spelling(context, *target)?).unwrap();
                     }
                     (Opcode::Br, [condition, yes, no]) => {
                         write!(
                             out,
                             "br i1 {}, label {}, label {}",
-                            spelling(module, *condition)?,
-                            spelling(module, *yes)?,
-                            spelling(module, *no)?
+                            spelling(context, *condition)?,
+                            spelling(context, *yes)?,
+                            spelling(context, *no)?
                         )
                         .unwrap();
                     }
@@ -1016,8 +1081,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "switch {} {}, label {} [",
                             module.value(*condition)?.ty,
-                            spelling(module, *condition)?,
-                            spelling(module, *default)?
+                            spelling(context, *condition)?,
+                            spelling(context, *default)?
                         )
                         .unwrap();
                         for pair in cases.chunks_exact(2) {
@@ -1025,8 +1090,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 out,
                                 "    {} {}, label {}",
                                 module.value(pair[0])?.ty,
-                                spelling(module, pair[0])?,
-                                spelling(module, pair[1])?
+                                spelling(context, pair[0])?,
+                                spelling(context, pair[1])?
                             )
                             .unwrap();
                         }
@@ -1037,14 +1102,14 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "indirectbr {} {}, [",
                             module.value(*address)?.ty,
-                            spelling(module, *address)?
+                            spelling(context, *address)?
                         )
                         .unwrap();
                         for (index, &target) in targets.iter().enumerate() {
                             if index != 0 {
                                 out.push_str(", ");
                             }
-                            write!(out, "label {}", spelling(module, target)?).unwrap();
+                            write!(out, "label {}", spelling(context, target)?).unwrap();
                         }
                         out.push(']');
                     }
@@ -1068,8 +1133,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             write!(
                                 out,
                                 "[ {}, {} ]",
-                                spelling(module, pair[0])?,
-                                spelling(module, pair[1])?
+                                spelling(context, pair[0])?,
+                                spelling(context, pair[1])?
                             )
                             .unwrap();
                         }
@@ -1087,8 +1152,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             "{} {} {}, {}",
                             properties.predicate.as_str(),
                             module.value(*left)?.ty,
-                            spelling(module, *left)?,
-                            spelling(module, *right)?
+                            spelling(context, *left)?,
+                            spelling(context, *right)?
                         )
                         .unwrap();
                     }
@@ -1103,8 +1168,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             " {} {} {}, {}",
                             properties.predicate.as_str(),
                             module.value(*left)?.ty,
-                            spelling(module, *left)?,
-                            spelling(module, *right)?
+                            spelling(context, *left)?,
+                            spelling(context, *right)?
                         )
                         .unwrap();
                     }
@@ -1118,7 +1183,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             " {} {}",
                             module.value(*value)?.ty,
-                            spelling(module, *value)?
+                            spelling(context, *value)?
                         )
                         .unwrap();
                     }
@@ -1135,8 +1200,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             " {} {}, {}",
                             module.value(*left)?.ty,
-                            spelling(module, *left)?,
-                            spelling(module, *right)?
+                            spelling(context, *left)?,
+                            spelling(context, *right)?
                         )
                         .unwrap();
                     }
@@ -1150,11 +1215,11 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             " {} {}, {} {}, {} {}",
                             module.value(*condition)?.ty,
-                            spelling(module, *condition)?,
+                            spelling(context, *condition)?,
                             module.value(*yes)?.ty,
-                            spelling(module, *yes)?,
+                            spelling(context, *yes)?,
                             module.value(*no)?.ty,
-                            spelling(module, *no)?
+                            spelling(context, *no)?
                         )
                         .unwrap();
                     }
@@ -1163,7 +1228,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "freeze {} {}",
                             module.value(*value)?.ty,
-                            spelling(module, *value)?
+                            spelling(context, *value)?
                         )
                         .unwrap();
                     }
@@ -1172,7 +1237,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "extractvalue {} {}",
                             module.value(*aggregate)?.ty,
-                            spelling(module, *aggregate)?
+                            spelling(context, *aggregate)?
                         )
                         .unwrap();
                         for index in instruction
@@ -1187,9 +1252,9 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "insertvalue {} {}, {} {}",
                             module.value(*aggregate)?.ty,
-                            spelling(module, *aggregate)?,
+                            spelling(context, *aggregate)?,
                             module.value(*member)?.ty,
-                            spelling(module, *member)?
+                            spelling(context, *member)?
                         )
                         .unwrap();
                         for index in instruction
@@ -1207,7 +1272,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             "{} {} {}",
                             instruction.opcode.as_str(),
                             module.value(*vector)?.ty,
-                            spelling(module, *vector)?
+                            spelling(context, *vector)?
                         )
                         .unwrap();
                         for &value in operands.iter().skip(1) {
@@ -1215,7 +1280,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 out,
                                 ", {} {}",
                                 module.value(value)?.ty,
-                                spelling(module, value)?
+                                spelling(context, value)?
                             )
                             .unwrap();
                         }
@@ -1260,7 +1325,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             " {} {} to {}",
                             module.value(*value)?.ty,
-                            spelling(module, *value)?,
+                            spelling(context, *value)?,
                             module.value(result)?.ty
                         )
                         .unwrap();
@@ -1282,7 +1347,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             "{}, {} {}",
                             properties.source_element_type,
                             module.value(*base)?.ty,
-                            spelling(module, *base)?
+                            spelling(context, *base)?
                         )
                         .unwrap();
                         for (index, &value) in indices.iter().enumerate() {
@@ -1294,7 +1359,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 out,
                                 "{} {}",
                                 module.value(value)?.ty,
-                                spelling(module, value)?
+                                spelling(context, value)?
                             )
                             .unwrap();
                         }
@@ -1319,7 +1384,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 out,
                                 ", {} {}",
                                 module.value(count)?.ty,
-                                spelling(module, count)?
+                                spelling(context, count)?
                             )
                             .unwrap();
                         }
@@ -1350,7 +1415,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             "{}, {} {}",
                             module.value(result)?.ty,
                             module.value(*pointer)?.ty,
-                            spelling(module, *pointer)?
+                            spelling(context, *pointer)?
                         )
                         .unwrap();
                         if let Some(atomic) = properties.atomic {
@@ -1383,9 +1448,9 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "{} {}, {} {}",
                             module.value(*value)?.ty,
-                            spelling(module, *value)?,
+                            spelling(context, *value)?,
                             module.value(*pointer)?.ty,
-                            spelling(module, *pointer)?
+                            spelling(context, *pointer)?
                         )
                         .unwrap();
                         if let Some(atomic) = properties.atomic {
@@ -1408,12 +1473,13 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             .catch_switch_handlers()
                             .ok_or(GraphError::InvalidException)?
                             .len();
-                        write!(out, "catchswitch within {} [", spelling(module, *parent)?).unwrap();
+                        write!(out, "catchswitch within {} [", spelling(context, *parent)?)
+                            .unwrap();
                         for (index, &target) in destinations[..handler_count].iter().enumerate() {
                             if index != 0 {
                                 out.push_str(", ");
                             }
-                            write!(out, "label {}", spelling(module, target)?).unwrap();
+                            write!(out, "label {}", spelling(context, target)?).unwrap();
                         }
                         out.push_str("] unwind ");
                         if properties.unwind_to_caller {
@@ -1422,7 +1488,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             write!(
                                 out,
                                 "label {}",
-                                spelling(module, destinations[handler_count])?
+                                spelling(context, destinations[handler_count])?
                             )
                             .unwrap();
                         }
@@ -1435,7 +1501,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "{} within {} [",
                             opcode.as_str(),
-                            spelling(module, *parent)?
+                            spelling(context, *parent)?
                         )
                         .unwrap();
                         for (index, &argument) in arguments.iter().enumerate() {
@@ -1446,7 +1512,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 out,
                                 "{} {}",
                                 module.value(argument)?.ty,
-                                spelling(module, argument)?
+                                spelling(context, argument)?
                             )
                             .unwrap();
                         }
@@ -1456,15 +1522,16 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         write!(
                             out,
                             "catchret from {} to label {}",
-                            spelling(module, *pad)?,
-                            spelling(module, *destination)?
+                            spelling(context, *pad)?,
+                            spelling(context, *destination)?
                         )
                         .unwrap();
                     }
                     (Opcode::CleanupRet, [pad, destination @ ..]) => {
-                        write!(out, "cleanupret from {} unwind ", spelling(module, *pad)?).unwrap();
+                        write!(out, "cleanupret from {} unwind ", spelling(context, *pad)?)
+                            .unwrap();
                         if let Some(&destination) = destination.first() {
-                            write!(out, "label {}", spelling(module, destination)?).unwrap();
+                            write!(out, "label {}", spelling(context, destination)?).unwrap();
                         } else {
                             out.push_str("to caller");
                         }
@@ -1474,7 +1541,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "resume {} {}",
                             module.value(*value)?.ty,
-                            spelling(module, *value)?
+                            spelling(context, *value)?
                         )
                         .unwrap();
                     }
@@ -1493,7 +1560,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 "\n          {} {} {}",
                                 kind.as_str(),
                                 module.value(value)?.ty,
-                                spelling(module, value)?
+                                spelling(context, value)?
                             )
                             .unwrap();
                         }
@@ -1504,7 +1571,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             "va_arg {} {}, {}",
                             module.value(*pointer)?.ty,
-                            spelling(module, *pointer)?,
+                            spelling(context, *pointer)?,
                             module.value(result)?.ty
                         )
                         .unwrap();
@@ -1540,7 +1607,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 out,
                                 "{} {}",
                                 module.value(*value)?.ty,
-                                spelling(module, *value)?
+                                spelling(context, *value)?
                             )
                             .unwrap();
                         }
@@ -1570,9 +1637,9 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             "{} {} {}, {} {}",
                             properties.operation.as_str(),
                             module.value(*pointer)?.ty,
-                            spelling(module, *pointer)?,
+                            spelling(context, *pointer)?,
                             module.value(*value)?.ty,
-                            spelling(module, *value)?
+                            spelling(context, *value)?
                         )
                         .unwrap();
                         write_atomic_tail(
@@ -1617,7 +1684,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 .function_type
                                 .as_ref()
                                 .unwrap_or(&properties.return_type),
-                            spelling(module, *callee)?
+                            spelling(context, *callee)?
                         )
                         .unwrap();
                         for (index, &argument) in arguments.iter().enumerate() {
@@ -1628,7 +1695,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             for attribute in &properties.argument_attributes[index] {
                                 write!(out, " {}", print_attribute(attribute, false)).unwrap();
                             }
-                            write!(out, " {}", spelling(module, argument)?).unwrap();
+                            write!(out, " {}", spelling(context, argument)?).unwrap();
                         }
                         if properties.forward_varargs {
                             if !arguments.is_empty() {
@@ -1667,7 +1734,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                         out,
                                         "{} {}",
                                         module.value(value)?.ty,
-                                        spelling(module, value)?
+                                        spelling(context, value)?
                                     )
                                     .unwrap();
                                 }
@@ -1683,18 +1750,19 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 );
                             }
                             let normal = *values.first().ok_or(GraphError::InvalidCall)?;
-                            write!(out, "\n          to label {}", spelling(module, normal)?)
+                            write!(out, "\n          to label {}", spelling(context, normal)?)
                                 .unwrap();
                             if *opcode == Opcode::Invoke {
                                 let unwind = *values.get(1).ok_or(GraphError::InvalidCall)?;
-                                write!(out, " unwind label {}", spelling(module, unwind)?).unwrap();
+                                write!(out, " unwind label {}", spelling(context, unwind)?)
+                                    .unwrap();
                             } else {
                                 out.push_str(" [");
                                 for (index, &target) in values.iter().skip(1).enumerate() {
                                     if index != 0 {
                                         out.push_str(", ");
                                     }
-                                    write!(out, "label {}", spelling(module, target)?).unwrap();
+                                    write!(out, "label {}", spelling(context, target)?).unwrap();
                                 }
                                 out.push(']');
                             }
@@ -1735,8 +1803,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             out,
                             " {} {}, {}",
                             module.value(result)?.ty,
-                            spelling(module, *left)?,
-                            spelling(module, *right)?
+                            spelling(context, *left)?,
+                            spelling(context, *right)?
                         )
                         .unwrap();
                     }
@@ -1747,7 +1815,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         out,
                         ", !{} {}",
                         attachment.kind,
-                        print_metadata_node(module, attachment.node, false)?
+                        print_metadata_node(context, attachment.node, false)?
                     )
                     .unwrap();
                 }
@@ -1755,7 +1823,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             }
         }
         for &order in function.use_list_orders() {
-            if let Some(text) = print_use_list_order(module, order)? {
+            if let Some(text) = print_use_list_order(context, order)? {
                 writeln!(out, "  {text}").unwrap();
             }
         }

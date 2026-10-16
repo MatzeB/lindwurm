@@ -1046,3 +1046,18 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   callees and instruction results, renaming, reverse uses, and CFG dominance.
   LLVM's block-labels fixture passes verified stable roundtrip and matches
   Python. Type and comdat names still use their existing UTF-8 representation.
+
+## 2026-10-16 — Printer-owned assembly slot allocation
+
+- The parser discards numeric source IDs after linking. A temporary printer
+  context assigns canonical global and function-local slots from current
+  module order. Numeric IDs are no longer persisted as value debug names.
+- Printing supports unnamed globals/functions, arguments, blocks, and result
+  values, including after name removal, instruction insertion, and erasure.
+  Empty debug names also clear a name. Printing never updates the name map.
+- Regression tests strip every name from a linked function and its callee,
+  insert an unnamed instruction, erase it, and verify stable parse/print output
+  after both edits. Full Rust tests, formatting, and Clippy pass; all 14 original
+  parser fixtures pass stable roundtrips through the unverified inspection API.
+- Replaying the 250-file benchmark report still passes 250/250 verified stable
+  roundtrips after the naming and numbering changes.

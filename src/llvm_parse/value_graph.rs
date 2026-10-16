@@ -183,75 +183,6 @@ fn local_source_name(
     }
 }
 
-fn canonicalize_numeric_names(graph: &mut ValueModule) -> Result<(), crate::llvm_ir::GraphError> {
-    let globals: Vec<_> = graph
-        .items()
-        .iter()
-        .filter_map(|item| match item {
-            crate::llvm_ir::ValueModuleItem::Global(id) => {
-                Some(graph.global(*id).map(|item| item.value))
-            }
-            crate::llvm_ir::ValueModuleItem::IndirectSymbol(id) => {
-                Some(graph.indirect_symbol(*id).map(|item| item.value))
-            }
-            crate::llvm_ir::ValueModuleItem::Function(id) => {
-                Some(graph.function(*id).map(|item| item.value))
-            }
-            _ => None,
-        })
-        .collect::<Result<_, _>>()?;
-    let mut global_number = 0_u64;
-    for value in globals {
-        if graph
-            .value_name(value)?
-            .is_some_and(|name| name.number().is_some())
-        {
-            graph.set_value_name(value, Some(ValueName::Number(global_number)))?;
-            global_number += 1;
-        }
-    }
-    let functions: Vec<_> = graph.functions().map(|(id, _)| id).collect();
-    for function in functions {
-        let (arguments, blocks) = {
-            let function = graph.function(function)?;
-            (function.arguments().to_vec(), function.blocks().to_vec())
-        };
-        let mut number = 0_u64;
-        for value in arguments {
-            if graph
-                .value_name(value)?
-                .is_some_and(|name| name.number().is_some())
-            {
-                graph.set_value_name(value, Some(ValueName::Number(number)))?;
-                number += 1;
-            }
-        }
-        for block in blocks {
-            let block = graph.block(block)?;
-            let value = block.value;
-            let instructions = block.instructions().to_vec();
-            if graph
-                .value_name(value)?
-                .is_some_and(|name| name.number().is_some())
-            {
-                graph.set_value_name(value, Some(ValueName::Number(number)))?;
-                number += 1;
-            }
-            for instruction in instructions {
-                if let Some(result) = graph.instruction(instruction)?.result
-                    && graph
-                        .value_name(result)?
-                        .is_some_and(|name| name.number().is_some())
-                {
-                    graph.set_value_name(result, Some(ValueName::Number(number)))?;
-                    number += 1;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 type TypedOperand = (Type, String);
 
 struct ParsedHeader {
@@ -4661,6 +4592,6 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             .verify_links()
             .map_err(|err| error(1, format!("{err:?}")))?;
     }
-    canonicalize_numeric_names(&mut graph).map_err(|err| error(1, format!("{err:?}")))?;
+    graph.discard_source_numbers();
     Ok(graph)
 }
