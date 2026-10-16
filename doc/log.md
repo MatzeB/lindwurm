@@ -496,3 +496,13 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   and the result pointer's address space when properties change.
 - A fixture covering plain, counted, aligned, flagged, and nonzero address
   space allocations matches Python llparse's canonical output.
+
+## 2026-10-15 — Linked switch terminators
+
+- Added multiline `switch` parsing and graph printing, with linked condition,
+  default target, and case-value/target pairs. Case values must be integer
+  constants of the condition type and cannot repeat.
+- CFG successor and predecessor queries preserve repeated switch edges, and
+  the existing phi verifier accepts the matching incoming multiplicity.
+- The switch fixture matches Python llparse's canonical output. Full Rust
+  tests, formatting, and Clippy pass in Nix.

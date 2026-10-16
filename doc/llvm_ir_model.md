@@ -43,6 +43,9 @@ phi values are checked on their incoming edges. Cross-block uses inside
 unreachable regions still need a precise policy.
 Basic block targets and phi incoming blocks are operands as well, so CFG
 edits cannot silently leave label references stale.
+`switch` uses a linked condition and default target followed by linked
+case-value/target pairs. Successor queries preserve repeated edges, which the
+phi verifier needs when multiple switch arms reach the same block.
 
 ## Parsing and printing
 

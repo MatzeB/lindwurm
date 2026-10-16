@@ -526,6 +526,43 @@ fn resolve_binary_constant(
         .map_err(|err| error(line, format!("{err:?}")))
 }
 
+fn parse_switch_cases(mut rest: &str, line: usize) -> Result<Vec<TypedOperand>, ParseError> {
+    let mut operands = Vec::new();
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            return Ok(operands);
+        }
+        let (case_type, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+        if !matches!(case_type, Type::Integer(_)) {
+            return Err(error(line, "switch case requires an integer type"));
+        }
+        rest = rest[consumed..].trim_start();
+        let (case_value, tail) = rest
+            .split_once(',')
+            .ok_or_else(|| error(line, "expected switch case destination"))?;
+        let case_value = case_value.trim();
+        if case_value.is_empty() {
+            return Err(error(line, "missing switch case value"));
+        }
+        operands.push((case_type, case_value.to_string()));
+        rest = tail.trim_start();
+        let (target_type, consumed) =
+            parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+        if target_type != Type::Label {
+            return Err(error(line, "switch case destination must be a label"));
+        }
+        rest = rest[consumed..].trim_start();
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let target = &rest[..end];
+        if !target.starts_with('%') {
+            return Err(error(line, "expected named switch destination"));
+        }
+        operands.push((Type::Label, target.to_string()));
+        rest = &rest[end..];
+    }
+}
+
 fn parse_instruction(
     text: &str,
     line: usize,
@@ -577,6 +614,37 @@ fn parse_instruction(
                 return Err(error(line, "branch operand types are invalid"));
             }
             (None, vec![condition, yes, no])
+        }
+        Opcode::Switch => {
+            let (header, cases) = rest
+                .split_once('[')
+                .ok_or_else(|| error(line, "expected switch case list"))?;
+            let cases = cases
+                .trim()
+                .strip_suffix(']')
+                .ok_or_else(|| error(line, "unclosed switch case list"))?;
+            let fields = split_top_level(header.trim(), ',');
+            let [condition, default] = fields.as_slice() else {
+                return Err(error(
+                    line,
+                    "expected switch condition and default destination",
+                ));
+            };
+            let condition = typed_value(condition.trim(), line)?;
+            let default = typed_value(default.trim(), line)?;
+            if !matches!(condition.0, Type::Integer(_)) || default.0 != Type::Label {
+                return Err(error(
+                    line,
+                    "invalid switch condition or default destination",
+                ));
+            }
+            let mut operands = vec![condition.clone(), default];
+            let cases = parse_switch_cases(cases, line)?;
+            if cases.iter().step_by(2).any(|(ty, _)| *ty != condition.0) {
+                return Err(error(line, "switch case type mismatch"));
+            }
+            operands.extend(cases);
+            (None, operands)
         }
         Opcode::Phi => {
             let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
@@ -1104,7 +1172,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         let mut pending = Vec::new();
         let mut current_block = None;
         let mut closed = false;
-        for (index, source) in lines.by_ref() {
+        while let Some((index, source)) = lines.next() {
             let line = index + 1;
             let text = strip_comment(source).trim();
             if text.is_empty() {
@@ -1129,7 +1197,18 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 continue;
             }
             let block = current_block.ok_or_else(|| error(line, "instruction has no block"))?;
-            let parsed = parse_instruction(text, line, &graph)?;
+            let mut instruction_text = text.to_string();
+            if text.starts_with("switch ") && !text.contains(']') {
+                for (_, continuation) in lines.by_ref() {
+                    let continuation = strip_comment(continuation).trim();
+                    instruction_text.push(' ');
+                    instruction_text.push_str(continuation);
+                    if continuation.contains(']') {
+                        break;
+                    }
+                }
+            }
+            let parsed = parse_instruction(&instruction_text, line, &graph)?;
             let result = parsed
                 .result_type
                 .zip(parsed.name.as_ref().cloned())

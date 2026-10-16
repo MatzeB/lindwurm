@@ -738,6 +738,60 @@ fn alloca_instructions_link_counts_and_keep_typed_properties() {
 }
 
 #[test]
+fn switch_cases_are_linked_cfg_edges() {
+    let source = include_str!("fixtures/value_graph_switch.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, repeated) = module.functions().nth(1).unwrap();
+    let [repeated_entry, repeated_join] = repeated.blocks() else {
+        panic!("expected repeated edge blocks")
+    };
+    assert_eq!(
+        module.successors(*repeated_entry).unwrap(),
+        vec![*repeated_join, *repeated_join]
+    );
+    assert_eq!(
+        module.predecessors(*repeated_join).unwrap(),
+        vec![*repeated_entry, *repeated_entry]
+    );
+    let (_, function) = module.functions().next().unwrap();
+    let [entry, zero, one, default] = function.blocks() else {
+        panic!("expected four blocks")
+    };
+    let (entry, zero, one, default) = (*entry, *zero, *one, *default);
+    assert_eq!(module.successors(entry).unwrap(), vec![default, zero, one]);
+    assert_eq!(module.predecessors(one).unwrap(), vec![entry]);
+    let terminator = module.block(entry).unwrap().instructions()[0];
+    let slots = module.instruction(terminator).unwrap().operands().to_vec();
+    let duplicate_case = module.operand(slots[4]).unwrap().value.unwrap();
+    assert_eq!(
+        module.set_operand(slots[2], duplicate_case),
+        Err(GraphError::InvalidSwitch)
+    );
+    let condition = module
+        .function(module.block(entry).unwrap().parent)
+        .unwrap()
+        .arguments()[0];
+    assert_eq!(
+        module.set_operand(slots[2], condition),
+        Err(GraphError::InvalidSwitch)
+    );
+    let one_value = module.block(one).unwrap().value;
+    module.set_operand(slots[3], one_value).unwrap();
+    assert_eq!(module.successors(entry).unwrap(), vec![default, one, one]);
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("i32 0, label %one"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let invalid_case = source.replace("i32 0, label %zero", "i32 %x, label %zero");
+    assert!(llvm_parse::parse_value_module(&invalid_case).is_err());
+    let repeated_case = source.replace("i32 1, label %one", "i32 0, label %one");
+    assert!(llvm_parse::parse_value_module(&repeated_case).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

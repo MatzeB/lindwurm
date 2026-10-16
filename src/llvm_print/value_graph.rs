@@ -247,6 +247,27 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         )
                         .unwrap();
                     }
+                    (Opcode::Switch, [condition, default, cases @ ..]) => {
+                        writeln!(
+                            out,
+                            "switch {} {}, label {} [",
+                            module.value(*condition)?.ty,
+                            spelling(module, *condition)?,
+                            spelling(module, *default)?
+                        )
+                        .unwrap();
+                        for pair in cases.chunks_exact(2) {
+                            writeln!(
+                                out,
+                                "    {} {}, label {}",
+                                module.value(pair[0])?.ty,
+                                spelling(module, pair[0])?,
+                                spelling(module, pair[1])?
+                            )
+                            .unwrap();
+                        }
+                        out.push_str("  ]");
+                    }
                     (Opcode::Phi, incoming) if incoming.len() >= 2 && incoming.len() % 2 == 0 => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
                         write!(out, "phi {} ", module.value(result)?.ty).unwrap();

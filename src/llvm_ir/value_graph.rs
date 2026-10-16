@@ -36,7 +36,7 @@ pub enum ValueKind {
 }
 
 /// Signed integer of arbitrary precision, stored in base 10^9 limbs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IntegerValue {
     negative: bool,
     limbs: Vec<u32>,
@@ -323,6 +323,7 @@ pub enum InstructionForm {
     ReturnValue,
     Branch,
     ConditionalBranch,
+    Switch,
     Phi,
     IntegerBinary,
     IntegerCompare,
@@ -353,6 +354,7 @@ impl InstructionForm {
             (Opcode::Ret, 1) => Self::ReturnValue,
             (Opcode::Br, 1) => Self::Branch,
             (Opcode::Br, 3) => Self::ConditionalBranch,
+            (Opcode::Switch, count) if count >= 2 && count % 2 == 0 => Self::Switch,
             (Opcode::Phi, count) if count >= 2 && count % 2 == 0 => Self::Phi,
             (Opcode::ICmp, 2) => Self::IntegerCompare,
             (Opcode::Select, 3) => Self::Select,
@@ -384,6 +386,7 @@ impl InstructionForm {
             (
                 Opcode::Ret
                 | Opcode::Br
+                | Opcode::Switch
                 | Opcode::Phi
                 | Opcode::ICmp
                 | Opcode::Select
@@ -417,6 +420,7 @@ impl InstructionForm {
             | Self::ReturnValue
             | Self::Branch
             | Self::ConditionalBranch
+            | Self::Switch
             | Self::Unreachable
                 if result_type.is_some() =>
             {
@@ -602,6 +606,7 @@ pub enum GraphError {
     InvalidAggregateIndex,
     InvalidShuffleMask,
     InvalidAlloca,
+    InvalidSwitch,
     DuplicateName,
     InvalidAlignment,
     InvalidDeclaration,
@@ -1281,6 +1286,21 @@ impl ValueModule {
         let indices: &[usize] = match self.instruction_form(terminator)? {
             InstructionForm::Branch => &[0],
             InstructionForm::ConditionalBranch => &[1, 2],
+            InstructionForm::Switch => {
+                let mut targets = Vec::new();
+                for index in (1..instruction.operands.len()).step_by(2) {
+                    let operand = self.operand(instruction.operands[index])?;
+                    let value = self.value(operand.value.ok_or(GraphError::BrokenLink)?)?;
+                    let ValueKind::Block(target) = value.kind else {
+                        return Err(GraphError::TypeMismatch);
+                    };
+                    if self.block(target)?.parent != block.parent {
+                        return Err(GraphError::CrossFunction);
+                    }
+                    targets.push(target);
+                }
+                return Ok(targets);
+            }
             InstructionForm::ReturnVoid
             | InstructionForm::ReturnValue
             | InstructionForm::Unreachable => &[],
@@ -1656,6 +1676,16 @@ impl ValueModule {
         InstructionForm::for_signature(&instruction.opcode, result_type, instruction.operands.len())
     }
 
+    fn switch_case_integer(&self, value: ValueId) -> Result<IntegerValue, GraphError> {
+        match self.value(value)?.constant.as_ref() {
+            Some(GraphConstant::Integer(value)) => Ok(value.clone()),
+            Some(GraphConstant::Bool(value)) => {
+                Ok(IntegerValue::from_decimal(if *value { "1" } else { "0" }).unwrap())
+            }
+            _ => Err(GraphError::InvalidSwitch),
+        }
+    }
+
     fn check_operand_type(&self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
         let operand = self.operand(id)?;
         let OperandOwner::Instruction(owner) = operand.owner else {
@@ -1679,6 +1709,45 @@ impl ValueModule {
                     &Type::Integer(1)
                 } else {
                     &Type::Label
+                }
+            }
+            InstructionForm::Switch => {
+                if operand.index % 2 == 1 {
+                    &Type::Label
+                } else if operand.index == 0 {
+                    if !matches!(candidate.ty, Type::Integer(_)) {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    for &slot in instruction.operands.iter().skip(2).step_by(2) {
+                        if let Some(case) = self.operand(slot)?.value
+                            && self.value(case)?.ty != candidate.ty
+                        {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                    }
+                    &candidate.ty
+                } else {
+                    let condition_type = self
+                        .operand(instruction.operands[0])?
+                        .value
+                        .map(|value| self.value(value).map(|value| &value.ty))
+                        .transpose()?;
+                    if !matches!(
+                        candidate.constant,
+                        Some(GraphConstant::Integer(_) | GraphConstant::Bool(_))
+                    ) {
+                        return Err(GraphError::InvalidSwitch);
+                    }
+                    let candidate_integer = self.switch_case_integer(value)?;
+                    for &case_slot in instruction.operands.iter().skip(2).step_by(2) {
+                        if case_slot != id
+                            && let Some(other) = self.operand(case_slot)?.value
+                            && self.switch_case_integer(other)? == candidate_integer
+                        {
+                            return Err(GraphError::InvalidSwitch);
+                        }
+                    }
+                    condition_type.unwrap_or(&candidate.ty)
                 }
             }
             InstructionForm::Phi => {
