@@ -2366,7 +2366,7 @@ fn legacy_global_constants_are_structured_and_canonicalized() {
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("@i_hex_u = global i32 255\n@i_hex_s = global i16 -1"));
     assert!(printed.contains("@p_old_style = global ptr @i_dec"));
-    assert!(printed.contains("@a_alias = constant %array_alias c\"\\5Ct\""));
+    assert!(printed.contains("@a_alias = constant [2 x i8] c\"\\5Ct\""));
     assert!(
         printed.contains("@v_splat = global <2 x float> <float 1.000000e+00, float 1.000000e+00>")
     );
@@ -3400,7 +3400,7 @@ fn named_types_resolve_gep_paths_and_keep_module_order() {
         llvm_parse::parse_module(&missing)
             .unwrap_err()
             .message
-            .contains("InvalidGep")
+            .contains("InvalidType")
     );
     let duplicate = format!("%pair = type opaque\n{source}");
     assert!(

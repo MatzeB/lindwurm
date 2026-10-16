@@ -1,4 +1,5 @@
 //! Resolve reader type names to module-owned declaration handles.
+use super::type_aliases::AliasResolver;
 use super::{
     Attribute, CallProperties, Constant, InstructionData, IrError, MetadataAsValueData,
     MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName,
@@ -37,7 +38,7 @@ fn remap_type(
     visitor(ty)
 }
 
-fn bind(
+pub(super) fn bind(
     ty: &mut Type,
     module: u64,
     count: usize,
@@ -79,17 +80,17 @@ impl Module {
         self.defer_type_binding = true;
     }
 
-    pub(super) fn prepare_type(&self, mut ty: Type) -> Result<Type, IrError> {
+    pub(crate) fn prepare_type(&self, ty: Type) -> Result<Type, IrError> {
         self.check_type_structure(&ty)?;
-        if !self.defer_type_binding {
-            bind(
-                &mut ty,
-                self.id,
-                self.named_types.len(),
-                &self.type_indices,
-                true,
-            )?;
-        }
+        let mut resolver = AliasResolver::new(
+            self.id,
+            &self.named_types,
+            &self.type_indices,
+            true,
+            self.defer_type_binding,
+        );
+        let ty = resolver.normalize(&ty)?;
+        self.check_type_structure(&ty)?;
         Ok(ty)
     }
 
@@ -186,18 +187,14 @@ impl Module {
         Ok(())
     }
 
-    /// Resolve all named leaves in a type without changing its nominal identity
-    /// or expanding bodies. Unknown names and foreign declaration handles fail.
+    /// Bind nominal structs and expand transparent aliases recursively.
+    /// Unknown names, alias cycles, and foreign declaration handles fail.
     pub fn bind_type(&self, ty: &Type) -> Result<Type, IrError> {
         ty.validate().map_err(|_| IrError::InvalidType)?;
-        let mut bound = ty.clone();
-        bind(
-            &mut bound,
-            self.id,
-            self.named_types.len(),
-            &self.type_indices,
-            false,
-        )?;
+        let mut resolver =
+            AliasResolver::new(self.id, &self.named_types, &self.type_indices, false, false);
+        let bound = resolver.normalize(ty)?;
+        bound.validate().map_err(|_| IrError::InvalidType)?;
         Ok(bound)
     }
 
@@ -213,14 +210,13 @@ impl Module {
 
     fn bind_stored_types(&mut self, allow_unknown: bool) -> Result<(), IrError> {
         let module = self.id;
-        let count = self.named_types.len();
+        let definitions = self.named_types.clone();
         let names = self.type_indices.clone();
+        let mut resolver = AliasResolver::new(module, &definitions, &names, allow_unknown, false);
         let types = self.stored_types_mut();
         let mut replacements = Vec::with_capacity(types.len());
         for ty in &types {
-            let mut bound = (**ty).clone();
-            bind(&mut bound, module, count, &names, allow_unknown)?;
-            replacements.push(bound);
+            replacements.push(resolver.normalize(ty)?);
         }
         for (ty, bound) in types.into_iter().zip(replacements) {
             *ty = bound;
@@ -228,8 +224,9 @@ impl Module {
         // Literal interning keys must use the same identities as value types.
         self.literal_constants = std::mem::take(&mut self.literal_constants)
             .into_iter()
-            .map(|((mut ty, literal), value)| {
-                bind(&mut ty, module, count, &names, allow_unknown)
+            .map(|((ty, literal), value)| {
+                let ty = resolver
+                    .normalize(&ty)
                     .expect("preflighted literal value type");
                 ((ty, literal), value)
             })

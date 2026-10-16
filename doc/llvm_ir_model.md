@@ -167,8 +167,8 @@ later cannot bypass the result-kind rules. Aggregate values and `freeze token`
 remain supported, as do token results of intrinsics and exception pads.
 
 `Module::resolve_type` inspects a named body's outer type and reports missing
-names or cyclic aliases. Opaque declarations remain `Named`; resolving a body
-does not change nominal identity in the module. `Module::validate_type` checks
+names or cyclic aliases. Opaque declarations have no body to expand; resolving
+a body does not change nominal identity in the module. `Module::validate_type` checks
 contained-type kinds after alias resolution and permits recursive identified
 structs while rejecting cycles made only of non-struct aliases.
 `type_size_kind` returns `Fixed`, `Scalable`, or `Unsized`, and `is_type_sized`
@@ -186,14 +186,18 @@ declarations remain valid. Complete type-use and attribute placement
 verification remain ongoing work.
 
 Named declarations have stable, module-checked `NamedTypeId` handles.
-`Type::Identified(NamedTypeId)` references them by identity, independent of
-printed names. The primary parser binds all type annotations to these handles
-after operand resolution. Native builders bind known reader-style names at
+`Type::Identified(NamedTypeId)` references nominal structs by identity, independent
+of printed names. Non-struct reader aliases (integers, vectors, arrays, pointers,
+and functions) are transparent: their uses normalize to the underlying type.
+An alias to an identified struct resolves to that struct's handle. Declaration
+handles remain available for names and printing even for transparent aliases.
+The primary parser normalizes stored types before deferred operand resolution.
+Native builders bind known reader-style names at
 their boundaries, including nested types, properties, and attributes; a newly
 declared type also resolves earlier staged references. `Type::Named` remains
 the unresolved type-reader and syntax compatibility form. `bind_type` binds a
-standalone type, and `bind_type_names` binds stored annotations after a
-preflight, rebuilding literal interning keys without changing value/operand
+standalone type, expanding transparent aliases, and `bind_type_names` normalizes
+stored annotations after a preflight, rebuilding literal interning keys without changing value/operand
 handles. Unverified parsing binds known names while retaining missing names
 for diagnosis; verified parsing requires every name to resolve.
 
@@ -201,8 +205,9 @@ for diagnosis; verified parsing requires every name to resolve.
 and `display_named_type` formats a checked declaration handle directly. The
 primary printer uses these interfaces throughout type definitions, signatures,
 constants, typed attributes, metadata, and instructions. Nested formatting
-retains that context and keeps named references nominal rather than expanding
-their bodies. Standalone `Type::Display` remains available for unbound reader
+retains that context and preserves nominal struct references. Transparent alias
+uses have already been expanded at construction or binding boundaries.
+Standalone `Type::Display` remains available for unbound reader
 types and the syntax compatibility model. For an identified handle without a
 module it produces a diagnostic spelling, not LLVM assembly; use
 `module.display_type(&ty)?` for assembly.

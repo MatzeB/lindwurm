@@ -2327,3 +2327,38 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Native scalar GEP output matches Python on all 250 benchmark files, with
   zero mismatches, unsupported inputs, or failures. Report:
   /tmp/llparse_geps_cfg_queries_comparison.txt.
+## 2026-10-16 — Transparent non-struct type aliases
+
+- A fresh 1,500-file LLVM test sample exposed a Rust gap in
+  CodeGen/Generic/v-split.ll: a named vector alias was treated as a nominal
+  type, preventing floating arithmetic classification. Python already handles
+  this input. Local LLVM LLParser::parseNamedType maps non-struct aliases to
+  underlying types; identified structs retain nominal identity.
+- Added a recursive, memoized alias resolver shared by native construction,
+  standalone binding, and stored-type binding. Integer/vector/array/pointer/
+  function aliases normalize to semantic types; aliases to identified structs
+  resolve to the original struct handle. Declaration handles/names remain
+  available. Known aliases share literal interning keys. Forward staged values
+  normalize on definition without changing value/operand handles. Strict binding
+  rejects alias cycles atomically; staged invalid cycles remain diagnosable.
+- Parser type classification now uses context when available, including constant
+  operands, casts, aggregates, splats, metadata, calls, and instructions. Stored
+  types bind before deferred operand linking, and pending expected types use the
+  same normalization. Missing type errors consequently precede GEP validation.
+- Five new tests and a fixture exercise mixed alias/underlying spellings, vector
+  arithmetic and calls, constants/casts/GEPs/metadata, native interning, forward
+  definitions, struct identity, renaming, and atomic cycle failure. Updated two
+  existing assertions for canonical alias output and earlier diagnostics.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Python canonical comparison matches v-split.ll and the new fixture with its
+  legacy icmp constant expression omitted (Python explicitly rejects that
+  expression). The Python checkout was not changed; no LLVM binary ran.
+- Corpus replays: Assembler 216/216; Transform 999/1000 (the known incomplete
+  raw GCOV input); fresh LLVM sample improves 1465/1500 to 1466/1500 with no
+  newly failing files. The remaining raw failures include substitution templates
+  and separate parser gaps, so these counts are not a complete LLVM coverage
+  claim. Reports: /tmp/llparse_assembler_type_aliases.json,
+  /tmp/llparse_transforms_type_aliases.json,
+  /tmp/llparse_llvm_type_aliases_1500.json. Native scalar GEP output matches
+  Python for all 250 benchmark cases, with no unsupported inputs or failures:
+  /tmp/llparse_geps_type_aliases_comparison.txt.

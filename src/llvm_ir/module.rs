@@ -6,6 +6,7 @@ mod comdats;
 mod operand_views;
 mod rewrites;
 mod signature_attributes;
+mod type_aliases;
 mod type_binding;
 mod type_queries;
 use super::{
@@ -2932,10 +2933,10 @@ impl Module {
         Ok(super::types::NamedTypeDisplay(name))
     }
 
-    /// A module-owned nominal reference, independent of its printed name.
+    /// A nominal struct reference or the semantic type of a transparent alias.
     pub fn named_type_ref(&self, id: NamedTypeId) -> Result<Type, IrError> {
         self.named_type(id)?;
-        Ok(Type::Identified(id))
+        self.bind_type(&Type::Identified(id))
     }
 
     pub fn declare_struct(&mut self, name: impl Into<TypeName>) -> Result<NamedTypeId, IrError> {
