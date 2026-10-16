@@ -184,6 +184,36 @@ fn aliases_and_ifuncs_have_linked_targets() {
 }
 
 #[test]
+fn unnamed_globals_and_numeric_ids_follow_module_order() {
+    let source = "@0 = global i32 10\n@1 = private constant ptr @0\nglobal i32 12\n@4 = global ptr @2\n@defined_later = global i32 5\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(
+        llvm_print::print_value_module(&module).unwrap(),
+        "@0 = global i32 10\n@1 = private constant ptr @0\n@2 = global i32 12\n@3 = global ptr @2\n@defined_later = global i32 5\n"
+    );
+    let globals: Vec<_> = module.globals().map(|(_, global)| global.value).collect();
+    assert_eq!(module.value(globals[2]).unwrap().uses().len(), 1);
+}
+
+#[test]
+fn legacy_global_constants_are_structured_and_canonicalized() {
+    let source = "%array_alias = type [2 x i8]\n@i_dec = global i32 42\n@i_hex_u = global i32 u0xFF\n@i_hex_s = global i16 s0xFF\n@byte = global b8 7\n@p_old_style = global i32* @i_dec\n@a_alias = constant %array_alias c\"\\t\"\n@v_splat = global <2 x float> splat (float 1.0)\n@e_gep_vector = global <2 x ptr> getelementptr ({ i8, i8 }, <2 x ptr> zeroinitializer, <2 x i64> zeroinitializer, <2 x i32> <i32 1, i32 1>)\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("@i_hex_u = global i32 255\n@i_hex_s = global i16 -1"));
+    assert!(printed.contains("@p_old_style = global ptr @i_dec"));
+    assert!(printed.contains("@a_alias = constant %array_alias c\"\\5Ct\""));
+    assert!(
+        printed.contains("@v_splat = global <2 x float> <float 1.000000e+00, float 1.000000e+00>")
+    );
+    assert!(printed.contains("@e_gep_vector = global <2 x ptr> getelementptr"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+}
+
+#[test]
 fn parsed_values_print_from_links_after_replacement() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

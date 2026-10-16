@@ -11,6 +11,11 @@ use crate::llvm_ir::{
 };
 use std::collections::{HashMap, HashSet};
 
+fn parse_graph_type(text: &str) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
+    let (ty, consumed) = parse_type(text)?;
+    Ok((ty.into_opaque_pointers(), consumed))
+}
+
 fn parsed_name(
     text: &str,
     line: usize,
@@ -56,6 +61,32 @@ fn local_source_name(name: Option<String>, next_number: &mut u64) -> String {
 }
 
 fn canonicalize_numeric_names(graph: &mut ValueModule) -> Result<(), crate::llvm_ir::GraphError> {
+    let globals: Vec<_> = graph
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            crate::llvm_ir::ValueModuleItem::Global(id) => {
+                Some(graph.global(*id).map(|item| item.value))
+            }
+            crate::llvm_ir::ValueModuleItem::IndirectSymbol(id) => {
+                Some(graph.indirect_symbol(*id).map(|item| item.value))
+            }
+            crate::llvm_ir::ValueModuleItem::Function(id) => {
+                Some(graph.function(*id).map(|item| item.value))
+            }
+            _ => None,
+        })
+        .collect::<Result<_, _>>()?;
+    let mut global_number = 0_u64;
+    for value in globals {
+        if graph
+            .name(value)?
+            .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+        {
+            graph.set_name(value, Some(global_number.to_string()))?;
+            global_number += 1;
+        }
+    }
     let functions: Vec<_> = graph.functions().map(|(id, _)| id).collect();
     for function in functions {
         let (arguments, blocks) = {
@@ -960,7 +991,7 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
     }
     let fields = split_top_level(body, ',');
     let field = fields[0].trim();
-    let (ty, consumed) = parse_type(field).map_err(|err| error(line, err.to_string()))?;
+    let (ty, consumed) = parse_graph_type(field).map_err(|err| error(line, err.to_string()))?;
     let (initializer, first_attributes) = split_global_attribute_suffix(field[consumed..].trim());
     let mut attribute_groups = Vec::new();
     let mut attributes = Vec::new();
@@ -1187,6 +1218,31 @@ fn resolve_constant(
             .type_definition(name)
             .and_then(|definition| definition.body.clone())
             .ok_or_else(|| error(line, format!("unknown or opaque type %{name}")))?;
+    }
+    if let Some(constant) = GraphConstant::parse(&resolved, spelling) {
+        return graph
+            .add_constant_value(ty, constant)
+            .map_err(|err| error(line, format!("{err:?}")));
+    }
+    if let Type::Vector {
+        count,
+        scalable: false,
+        element,
+    } = &resolved
+        && let Some(contents) = spelling
+            .strip_prefix("splat (")
+            .and_then(|text| text.strip_suffix(')'))
+    {
+        let (actual, source) = typed_value(contents, line)?;
+        if actual != **element {
+            return Err(error(line, "splat element type mismatch"));
+        }
+        let value = resolve_constant(graph, symbols, actual, &source, line)?;
+        let count =
+            usize::try_from(*count).map_err(|_| error(line, "vector constant too large"))?;
+        return graph
+            .add_aggregate_constant(ty, vec![value; count])
+            .map_err(|err| error(line, format!("{err:?}")));
     }
     let (contents, field_types): (&str, Vec<Type>) = match &resolved {
         Type::Array { count, element } => {
@@ -2126,12 +2182,24 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
     let mut pending_globals = Vec::new();
     let mut pending_indirect_symbols = Vec::new();
     let mut pending_metadata_values = Vec::new();
+    let mut next_unnamed_global = 0_u64;
     while let Some((index, source)) = lines.next() {
         let line = index + 1;
         let text = strip_comment(source).trim();
         if text.is_empty() {
             continue;
         }
+        let unnamed_definition;
+        let text = if text.starts_with("global ") || text.starts_with("constant ") {
+            while global_names.contains_key(&next_unnamed_global.to_string()) {
+                next_unnamed_global += 1;
+            }
+            unnamed_definition = format!("@{} = {text}", next_unnamed_global);
+            next_unnamed_global += 1;
+            unnamed_definition.as_str()
+        } else {
+            text
+        };
         if let Some(value) = text.strip_prefix("source_filename = ") {
             if graph.source_filename().is_some() {
                 return Err(error(line, "duplicate source filename"));

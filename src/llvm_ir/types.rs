@@ -51,6 +51,57 @@ pub enum Type {
     },
 }
 
+impl Type {
+    /// Canonical LLVM IR type used by the editable value graph.
+    pub fn into_opaque_pointers(self) -> Self {
+        match self {
+            Self::TypedPointer { address_space, .. } => Self::Pointer { address_space },
+            Self::Array { count, element } => Self::Array {
+                count,
+                element: Box::new((*element).into_opaque_pointers()),
+            },
+            Self::Vector {
+                count,
+                scalable,
+                element,
+            } => Self::Vector {
+                count,
+                scalable,
+                element: Box::new((*element).into_opaque_pointers()),
+            },
+            Self::Struct { fields, packed } => Self::Struct {
+                fields: fields.into_iter().map(Self::into_opaque_pointers).collect(),
+                packed,
+            },
+            Self::Function {
+                result,
+                parameters,
+                variadic,
+            } => Self::Function {
+                result: Box::new((*result).into_opaque_pointers()),
+                parameters: parameters
+                    .into_iter()
+                    .map(Self::into_opaque_pointers)
+                    .collect(),
+                variadic,
+            },
+            Self::TargetExt {
+                name,
+                type_parameters,
+                int_parameters,
+            } => Self::TargetExt {
+                name,
+                type_parameters: type_parameters
+                    .into_iter()
+                    .map(Self::into_opaque_pointers)
+                    .collect(),
+                int_parameters,
+            },
+            other => other,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeError {
     pub offset: usize,

@@ -1,6 +1,7 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{FcmpPredicate, IcmpPredicate, Opcode, Type, parse_floating_bits};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use num_bigint::{BigInt, BigUint};
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -113,6 +114,24 @@ pub struct IntegerValue {
 }
 
 impl IntegerValue {
+    pub fn from_llvm_literal(text: &str) -> Option<Self> {
+        let (signed, hex) = if let Some(hex) = text.strip_prefix("s0x") {
+            (true, hex)
+        } else if let Some(hex) = text.strip_prefix("u0x") {
+            (false, hex)
+        } else {
+            return Self::from_decimal(text);
+        };
+        if hex.is_empty() || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let unsigned = BigUint::parse_bytes(hex.as_bytes(), 16)?;
+        let mut value = BigInt::from(unsigned);
+        if signed && hex.as_bytes()[0].to_ascii_lowercase() >= b'8' {
+            value -= BigInt::from(1_u8) << (hex.len() * 4);
+        }
+        Self::from_decimal(&value.to_string())
+    }
     pub fn from_decimal(text: &str) -> Option<Self> {
         let (negative, digits) = if let Some(digits) = text.strip_prefix('-') {
             (true, digits)
@@ -220,7 +239,7 @@ pub enum GraphConstant {
 impl GraphConstant {
     pub fn fits_type(&self, ty: &Type) -> bool {
         match self {
-            Self::Integer(_) => matches!(ty, Type::Integer(_)),
+            Self::Integer(_) => matches!(ty, Type::Integer(_) | Type::Byte(_)),
             Self::Floating(bits) => super::float_format::valid_floating_bits(ty, *bits),
             Self::Bool(_) => *ty == Type::Integer(1),
             Self::Null => matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }),
@@ -231,7 +250,7 @@ impl GraphConstant {
             ),
             Self::ByteString(bytes) => matches!(ty, Type::Array { count, element }
                 if *count == bytes.len() as u64 && matches!(**element, Type::Integer(8) | Type::Byte(8))),
-            Self::GetElementPtr { .. } => matches!(ty, Type::Pointer { .. }),
+            Self::GetElementPtr { .. } => gep_pointer_shape(ty).is_some(),
             Self::Cast { .. } => true,
             Self::Binary { .. } => matches!(ty, Type::Integer(_)),
             Self::BlockAddress(_) => *ty == Type::Pointer { address_space: 0 },
@@ -244,17 +263,26 @@ impl GraphConstant {
             .and_then(|text| text.strip_suffix('"'))
         {
             let mut bytes = Vec::new();
-            let mut input = body.as_bytes().iter().copied();
-            while let Some(byte) = input.next() {
-                if byte == b'\\' {
-                    let hi = (input.next()? as char).to_digit(16)?;
-                    let lo = (input.next()? as char).to_digit(16)?;
+            let input = body.as_bytes();
+            let mut index = 0;
+            while index < input.len() {
+                let byte = input[index];
+                if byte == b'\\'
+                    && index + 2 < input.len()
+                    && input[index + 1].is_ascii_hexdigit()
+                    && input[index + 2].is_ascii_hexdigit()
+                {
+                    let hi = (input[index + 1] as char).to_digit(16)?;
+                    let lo = (input[index + 2] as char).to_digit(16)?;
                     bytes.push(((hi << 4) | lo) as u8);
+                    index += 3;
+                    continue;
                 } else if byte == b'"' {
                     return None;
                 } else {
                     bytes.push(byte);
                 }
+                index += 1;
             }
             let constant = Self::ByteString(bytes);
             return constant.fits_type(ty).then_some(constant);
@@ -266,7 +294,9 @@ impl GraphConstant {
             (Type::Pointer { .. } | Type::TypedPointer { .. }, "null") => Some(Self::Null),
             (Type::Integer(1), "true") => Some(Self::Bool(true)),
             (Type::Integer(1), "false") => Some(Self::Bool(false)),
-            (Type::Integer(_), digits) => Some(Self::Integer(IntegerValue::from_decimal(digits)?)),
+            (Type::Integer(_) | Type::Byte(_), digits) => {
+                Some(Self::Integer(IntegerValue::from_llvm_literal(digits)?))
+            }
             (ty, literal) if super::float_format::floating_type(ty) => {
                 Some(Self::Floating(parse_floating_bits(ty, literal)?))
             }
@@ -2083,12 +2113,23 @@ impl ValueModule {
         ) {
             return Err(GraphError::InvalidConstant);
         }
-        if !constant.fits_type(&ty) {
+        if !self.constant_fits_type(&constant, &ty) {
             return Err(GraphError::InvalidConstant);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         self.values[id.slot].constant = Some(constant);
         Ok(id)
+    }
+
+    fn constant_fits_type(&self, constant: &GraphConstant, ty: &Type) -> bool {
+        if constant.fits_type(ty) {
+            return true;
+        }
+        if !matches!(ty, Type::Named(_)) {
+            return false;
+        }
+        self.resolve_named_type(ty)
+            .is_ok_and(|resolved| constant.fits_type(resolved))
     }
 
     pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, GraphError> {
@@ -2138,7 +2179,7 @@ impl ValueModule {
         properties: GepProperties,
         values: Vec<ValueId>,
     ) -> Result<ValueId, GraphError> {
-        if !matches!(ty, Type::Pointer { .. })
+        if gep_pointer_shape(&ty).is_none()
             || values.is_empty()
             || properties.inrange_index.is_some()
             || properties
@@ -2148,16 +2189,32 @@ impl ValueModule {
         {
             return Err(GraphError::InvalidGep);
         }
+        let (address_space, result_shape) = gep_pointer_shape(&ty).ok_or(GraphError::InvalidGep)?;
+        let mut observed_shape = None;
         for (index, &value) in values.iter().enumerate() {
             let candidate = self.value(value)?;
-            if (index == 0 && candidate.ty != ty)
-                || (index > 0 && !matches!(candidate.ty, Type::Integer(_)))
-            {
-                return Err(GraphError::TypeMismatch);
+            let shape = if index == 0 {
+                let (candidate_address_space, shape) =
+                    gep_pointer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
+                if candidate_address_space != address_space {
+                    return Err(GraphError::TypeMismatch);
+                }
+                shape
+            } else {
+                gep_integer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?
+            };
+            if let Some(shape) = shape {
+                if observed_shape.is_some_and(|observed| observed != shape) {
+                    return Err(GraphError::TypeMismatch);
+                }
+                observed_shape = Some(shape);
             }
             if self.value_function(value)?.is_some() {
                 return Err(GraphError::CrossFunction);
             }
+        }
+        if observed_shape != result_shape {
+            return Err(GraphError::TypeMismatch);
         }
         self.check_gep_path_values(&properties, &values[1..])?;
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -3618,15 +3675,22 @@ impl ValueModule {
             current = match current {
                 Type::Array { element, .. } | Type::Vector { element, .. } => element,
                 Type::Struct { fields, .. } => {
-                    if value.ty != Type::Integer(32) {
-                        return Err(GraphError::InvalidGep);
-                    }
-                    let Some(GraphConstant::Integer(index)) = &value.constant else {
-                        return Err(GraphError::InvalidGep);
-                    };
-                    fields
-                        .get(index.to_usize().ok_or(GraphError::InvalidGep)?)
-                        .ok_or(GraphError::InvalidGep)?
+                    let index = match &value.constant {
+                        Some(GraphConstant::Integer(index)) if value.ty == Type::Integer(32) => index.to_usize(),
+                        Some(GraphConstant::Aggregate(elements)) if matches!(&value.ty, Type::Vector { element, .. } if **element == Type::Integer(32)) => {
+                            let mut common = None;
+                            for &slot in elements {
+                                let member = self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                                let Some(GraphConstant::Integer(integer)) = &self.value(member)?.constant else { return Err(GraphError::InvalidGep); };
+                                let number = integer.to_usize().ok_or(GraphError::InvalidGep)?;
+                                if common.is_some_and(|existing| existing != number) { return Err(GraphError::InvalidGep); }
+                                common = Some(number);
+                            }
+                            common
+                        }
+                        _ => None,
+                    }.ok_or(GraphError::InvalidGep)?;
+                    fields.get(index).ok_or(GraphError::InvalidGep)?
                 }
                 _ => return Err(GraphError::InvalidGep),
             };
@@ -3911,9 +3975,19 @@ impl ValueModule {
                         if operands.get(operand.index) != Some(&id) {
                             return Err(GraphError::BrokenLink);
                         }
-                        if (operand.index == 0 && candidate.ty != constant.ty)
-                            || (operand.index > 0 && !matches!(candidate.ty, Type::Integer(_)))
-                        {
+                        let (result_address_space, result_shape) =
+                            gep_pointer_shape(&constant.ty).ok_or(GraphError::InvalidGep)?;
+                        let shape = if operand.index == 0 {
+                            let (address_space, shape) =
+                                gep_pointer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
+                            if address_space != result_address_space {
+                                return Err(GraphError::TypeMismatch);
+                            }
+                            shape
+                        } else {
+                            gep_integer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?
+                        };
+                        if shape.is_some_and(|shape| Some(shape) != result_shape) {
                             return Err(GraphError::TypeMismatch);
                         }
                         let indices = operands
@@ -4282,7 +4356,7 @@ impl ValueModule {
                 && !value
                     .constant
                     .as_ref()
-                    .is_some_and(|constant| constant.fits_type(&value.ty))
+                    .is_some_and(|constant| self.constant_fits_type(constant, &value.ty))
             {
                 return Err(GraphError::InvalidConstant);
             }

@@ -688,3 +688,16 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   TLS aliases, partitions, and linkage prints like Python llparse. The graph
   rejects non-pointer targets and thread-local ifuncs. Function types now print
   with LLVM's spacing before their parameter list.
+
+## 2026-10-15 — Global corpus constant forms
+
+- The graph parser now numbers bare global definitions and normalizes numeric
+  global names in encounter order. It accepts unsigned and signed hex integer
+  literals, byte integers, non-hex backslash bytes in `c"..."`, vector splats,
+  legacy typed pointer global declarations, and vector GEP constant expressions.
+- A focused fragment from `globals.ll` roundtrips through the Rust graph.
+  Python llparse prints the same scalar, splat, and vector GEP forms; it also
+  inlines the `%array_alias` type and omits its definition, while Rust retains
+  that named type definition in the editable module.
+- A read-only corpus probe now reaches line 110 of `globals.ll`, the
+  `extractelement` constant expression, after the new forms above.
