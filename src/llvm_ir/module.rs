@@ -263,11 +263,26 @@ pub struct IntegerValue {
 }
 
 impl IntegerValue {
+    pub(crate) fn to_bigint(&self) -> BigInt {
+        let magnitude = self
+            .limbs
+            .iter()
+            .rev()
+            .fold(BigInt::from(0), |value, &limb| {
+                value * 1_000_000_000_u32 + limb
+            });
+        if self.negative { -magnitude } else { magnitude }
+    }
+
+    pub(crate) fn from_bigint(value: &BigInt) -> Self {
+        Self::from_decimal(&value.to_string()).expect("BigInt prints a decimal integer")
+    }
+
     pub(crate) fn fits_bits(&self, bits: u32) -> bool {
         if bits == 0 {
             return false;
         }
-        let value = BigInt::parse_bytes(self.to_string().as_bytes(), 10).unwrap();
+        let value = self.to_bigint();
         if self.negative {
             value >= -(BigInt::from(1_u8) << (bits - 1))
         } else {
@@ -276,11 +291,14 @@ impl IntegerValue {
     }
 
     pub(crate) fn normalized_to_bits(&self, bits: u32) -> Option<Self> {
+        Self::normalize_bigint(self.to_bigint(), bits).map(|value| Self::from_bigint(&value))
+    }
+
+    pub(crate) fn normalize_bigint(value: BigInt, bits: u32) -> Option<BigInt> {
         if bits == 0 {
             return None;
         }
         let modulus = BigInt::from(1_u8) << bits;
-        let value = BigInt::parse_bytes(self.to_string().as_bytes(), 10)?;
         let mut wrapped = value % &modulus;
         if wrapped < BigInt::from(0_u8) {
             wrapped += &modulus;
@@ -288,7 +306,7 @@ impl IntegerValue {
         if wrapped >= (&modulus >> 1) {
             wrapped -= &modulus;
         }
-        Self::from_decimal(&wrapped.to_string())
+        Some(wrapped)
     }
     pub fn from_llvm_literal(text: &str) -> Option<Self> {
         let (signed, hex) = if let Some(hex) = text.strip_prefix("s0x") {
@@ -3601,6 +3619,88 @@ impl Module {
     pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, IrError> {
         let constant = Constant::parse(&ty, text).ok_or(IrError::InvalidConstant)?;
         self.add_constant_value(ty, constant)
+    }
+
+    /// Rebuild a constant with new inputs, preserving its type and properties.
+    /// The original and its users are unchanged. Structurally identical results
+    /// share identity through the ordinary constant builders.
+    pub fn rebuild_constant(
+        &mut self,
+        original: ValueId,
+        values: &[ValueId],
+    ) -> Result<ValueId, IrError> {
+        let original_value = self.value(original)?;
+        let constant = original_value
+            .constant
+            .clone()
+            .ok_or(IrError::InvalidConstant)?;
+        let ty = original_value.ty.clone();
+        if constant.operands().len() != values.len() {
+            return Err(IrError::InvalidOperandCount);
+        }
+        for &value in values {
+            self.value(value)?;
+        }
+        if constant
+            .operands()
+            .iter()
+            .zip(values)
+            .all(|(&slot, &value)| {
+                self.operand(slot)
+                    .is_ok_and(|operand| operand.value == Some(value))
+            })
+        {
+            return Ok(original);
+        }
+        match constant {
+            Constant::Aggregate(_) => self.add_aggregate_constant(ty, values.to_vec()),
+            Constant::Splat(_) => self.add_splat_constant(ty, values[0]),
+            Constant::GetElementPtr { properties, .. } => {
+                self.add_gep_constant(ty, properties, values.to_vec())
+            }
+            Constant::Cast { opcode, .. } => self.add_cast_constant(ty, opcode, values[0]),
+            Constant::Binary { opcode, flags, .. } => {
+                self.add_binary_constant(ty, opcode, flags, [values[0], values[1]])
+            }
+            Constant::Compare { predicate, .. } => {
+                if predicate.result_type(&self.value(values[0])?.ty).as_ref() != Some(&ty) {
+                    return Err(IrError::TypeMismatch);
+                }
+                self.add_compare_constant(predicate, [values[0], values[1]])
+            }
+            Constant::VectorOperation { opcode, .. } => {
+                self.add_vector_operation_constant(ty, opcode, values.to_vec())
+            }
+            Constant::SymbolModifier { kind, .. } => {
+                if self.value(values[0])?.ty != ty {
+                    return Err(IrError::TypeMismatch);
+                }
+                self.add_symbol_modifier_constant(kind, values[0])
+            }
+            Constant::PtrAuth(_) => self.add_ptrauth_constant(values.to_vec()),
+            Constant::BlockAddress(_) => {
+                let ValueKind::Function(function) = self.value(values[0])?.kind else {
+                    return Err(IrError::InvalidBlockAddress);
+                };
+                let ValueKind::Block(block) = self.value(values[1])?.kind else {
+                    return Err(IrError::InvalidBlockAddress);
+                };
+                if self.value(values[0])?.ty != ty {
+                    return Err(IrError::TypeMismatch);
+                }
+                self.add_block_address_constant(function, block)
+            }
+            // Operand-free constants returned through the identity path above.
+            Constant::Integer(_)
+            | Constant::Floating(_)
+            | Constant::Bool(_)
+            | Constant::Null
+            | Constant::TokenNone
+            | Constant::Undef
+            | Constant::Poison
+            | Constant::ZeroInitializer
+            | Constant::ByteString(_) => Ok(original),
+        }
     }
 
     /// Find a structurally identical operand-bearing constant. Reverse uses

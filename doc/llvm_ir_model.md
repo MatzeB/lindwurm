@@ -92,6 +92,18 @@ Scalable vector splats retain one linked scalar operand without expanding a
 runtime-sized vector. Fixed splats normalize to ordinary aggregate element
 slots. Scalar edits preserve element types and recheck dependent shuffle-mask
 users, including constant-expression users.
+`rebuild_constant` constructs a constant with new input handles while preserving
+its type and properties. Existing users keep the original constant; an identical
+rebuild reuses an existing value. This supports function-local rewrites of
+constant graphs shared with global initializers or other functions.
+
+`decompose_gep` and `decompose_gep_constant` provide a read-only fixed-layout
+analysis for scalar GEPs. The result contains a base handle, DataLayout's index
+width, original index handles with byte strides, and a wrapped signed constant
+offset. Arithmetic uses arbitrary precision. Consumers must sign-extend or
+truncate each original index before scaling; decomposition does not distribute
+that conversion through its producer. Vector results, scalable layouts, and
+bit-addressed vector elements have explicit errors.
 
 ## Parsing and printing
 

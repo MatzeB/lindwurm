@@ -22,6 +22,7 @@ mod calling_convention;
 mod data_layout;
 mod debug;
 mod float_format;
+mod gep;
 mod module;
 mod names;
 mod opcode;
@@ -38,6 +39,7 @@ pub use calling_convention::CallingConvention;
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use debug::DebugRecordKind;
 pub use float_format::{format_floating_bits, parse_floating_bits};
+pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use module::MAX_ALIGNMENT;
 pub(crate) use module::valid_alignment;
 pub use module::{

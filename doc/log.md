@@ -1332,3 +1332,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   also roundtrip through the syntax CLI. Representative primary CLI output
   matches Python. Reports: /tmp/llparse_assembler_primary_api.json and
   /tmp/llparse_primary_api_250_dce.json.
+
+## 2026-10-16 — Handle-based scalar GEP analysis and constant rebuilding
+
+- Added decompose_gep and decompose_gep_constant, matching Python's reusable
+  llvm_ir/gep.py analysis. Results contain the base handle, pointer index width,
+  original symbolic index handles and byte strides, and a wrapped signed byte
+  constant. Integer arithmetic uses arbitrary precision, including i1 true as
+  signed -1 and index widths larger than the host integer width.
+- Named aggregate layout, struct offsets, and array allocation strides use
+  DataLayout. Vector element strides use store size, not allocation padding.
+  Unsupported vector results, scalable layouts, and bit-addressed vector
+  elements report errors. Decomposition does not inspect or distribute through
+  the instructions defining symbolic indices and does not mutate the module.
+- Added rebuild_constant to reconstruct a constant with new input handles while
+  retaining its type/properties. Existing users retain the original constant;
+  rebuilding uses the checked, structurally sharing constant builders. This is
+  needed to lower constant graphs inside one function without changing globals
+  and other functions that share them.
+- Seven tests cover named structures, term order and identity, renaming, narrow
+  address-space index widths, signed booleans, wide offsets, padded vector
+  elements, unsupported layouts, foreign handles, and shared constant rebuilding.
+- Added llvm_gep_offsets and compare_gep_decomposition.py for replayable Python
+  comparisons. The four preparation fixtures match; replaying the established
+  250-file benchmark selection also matches all files and 40,702 supported
+  scalar GEP decompositions. The comparison checks operand positions, index
+  widths, strides, and constant offsets, not merely printed syntax.
+- Full Rust tests, formatting, Clippy, and example builds pass. These are the
+  analysis/rebuilding prerequisites; the linked GEP lowering pass itself is
+  still being migrated.
