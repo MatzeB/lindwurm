@@ -360,7 +360,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             // Zero-offset alias cycles may collapse to this case as earlier
             // GEPs are removed. Break the dead cycle instead of erasing a live
             // self reference or leaving the pass half-applied.
-            base = module.add_constant(module.value(result)?.ty.clone());
+            base = module.add_constant(module.value(result)?.ty.clone())?;
         }
         module.replace_all_uses(result, base)?;
         module.erase_instruction(id)?;

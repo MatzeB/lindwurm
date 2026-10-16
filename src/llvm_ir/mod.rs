@@ -66,4 +66,6 @@ pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use summary::{
     SummaryAccess, SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue,
 };
-pub use types::{AddressSpaces, Type, TypeError, parse_type, parse_type_with_address_spaces};
+pub use types::{
+    AddressSpaces, Type, TypeError, TypeValidationError, parse_type, parse_type_with_address_spaces,
+};

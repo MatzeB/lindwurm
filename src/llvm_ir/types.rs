@@ -1,4 +1,6 @@
 use std::fmt;
+mod validation;
+pub use validation::TypeValidationError;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
@@ -141,6 +143,7 @@ pub fn parse_type_with_address_spaces(
     };
     parser.ws();
     let ty = parser.ty()?;
+    ty.validate().map_err(|err| parser.error(err.to_string()))?;
     Ok((ty, parser.pos))
 }
 

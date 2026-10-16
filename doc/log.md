@@ -1587,3 +1587,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   GCOV fixture requiring appended metadata, whose complete input was verified
   in the preceding work item. These audits do not establish complete LLVM IR
   coverage or complete verification of the editable API.
+
+## 2026-10-16 — Structural type validation and checked builders
+
+- Added Type::validate and TypeValidationError, with LLVM's integer-width and
+  address-space limits, vector count bounds, container element restrictions,
+  and function result/parameter shape checks. Validation traverses contained
+  types iteratively. Named references remain leaves; alias resolution and
+  sizedness require context and are not established by this check.
+- The type parser validates before legacy pointer normalization. Checked module
+  entry points preflight argument/result types, constants, globals, function
+  data, aliases/ifuncs, inline assembly, and GEP/alloca/call properties. Typed
+  attributes participate in structural checks, and range widths use the same
+  integer limit. Module verification also validates stored structural types.
+- Typed function constructors, global declaration/definition helpers, and the
+  undef helper add_constant now return Result. Inline metadata construction
+  also returns Result; metadata definition/fill operations preflight typed
+  payloads before retaining them. Updated parser, linked GEP
+  lowering, and API callers to propagate failures. The default void-function
+  helper remains infallible. Undef/poison/zero constants reject function, void,
+  and label types instead of accepting them unconditionally.
+- Four tests cover exact legal bounds (without allocating huge constant
+  payloads), invalid nesting, legacy pointer checks before upgrade, contextual
+  classifications, checked helper results, and rejection without symbol,
+  instruction, property, or printed-module changes.
+- Python rejects the three checked invalid declarations (oversized integer,
+  oversized address space, and zero-length vector), confirming these as Rust
+  validation gaps. Rules were checked against the local LLVM Type.cpp,
+  DerivedTypes.h, Type.h, and LLParser.cpp implementations.
+- Full tests, formatting, Clippy, and the roundtrip example build pass. Selected corpus
+  audits remain 216/216 Assembler and 999/1,000 raw Transform fixtures, with
+  the known incomplete GCOV input as the sole raw failure. Reports:
+  /tmp/llparse_assembler_type_validation.json and
+  /tmp/llparse_transforms_type_validation.json.

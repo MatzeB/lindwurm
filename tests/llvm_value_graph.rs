@@ -81,7 +81,9 @@ fn symbol_modifiers_preserve_target_address_spaces_and_global_kinds() {
         module.value(constant).unwrap().ty,
         Type::Pointer { address_space: 3 }
     );
-    let other = module.add_global_declaration("other", Type::Integer(32), false);
+    let other = module
+        .add_global_declaration("other", Type::Integer(32), false)
+        .unwrap();
     let slot = module
         .value(constant)
         .unwrap()
@@ -228,7 +230,9 @@ fn scalable_splats_link_scalar_values_and_reject_cycles_or_wrong_types() {
         module.add_splat_constant(ty.clone(), wrong),
         Err(IrError::TypeMismatch)
     );
-    let function = module.add_function_signature("local", Type::Void, false, true);
+    let function = module
+        .add_function_signature("local", Type::Void, false, true)
+        .unwrap();
     let local = module
         .add_argument(function, Type::Integer(32), None)
         .unwrap();
@@ -1871,7 +1875,9 @@ fn metadata_arguments_link_forward_values_without_ssa_dominance() {
     assert_eq!(module.operand(operand).unwrap().value, Some(later));
     assert_eq!(module.value(later).unwrap().uses().len(), 2);
     assert_eq!(module.ordinary_uses(later).unwrap().len(), 1);
-    let other = module.add_function_signature("other", Type::Void, false, true);
+    let other = module
+        .add_function_signature("other", Type::Void, false, true)
+        .unwrap();
     let foreign_local = module.add_argument(other, Type::Integer(32), None).unwrap();
     assert_eq!(
         module.set_operand(operand, foreign_local),
@@ -2960,7 +2966,7 @@ fn compare_select_freeze_and_unreachable_are_structured() {
         Err(IrError::TypeMismatch)
     );
     let less = module.instruction(compare).unwrap().operands()[0];
-    let wrong = module.add_constant(Type::Integer(64));
+    let wrong = module.add_constant(Type::Integer(64)).unwrap();
     assert_eq!(module.set_operand(less, wrong), Err(IrError::TypeMismatch));
     assert_eq!(module.verify(), Ok(()));
 }
@@ -4612,7 +4618,7 @@ fn values_track_each_operand_use_and_replacement() {
         module.value(left).unwrap().kind,
         ValueKind::Argument { function, index: 0 }
     );
-    let wrong_type = module.add_constant(Type::Integer(64));
+    let wrong_type = module.add_constant(Type::Integer(64)).unwrap();
     assert_eq!(
         module.replace_all_uses(left, wrong_type),
         Err(IrError::TypeMismatch)
@@ -4656,11 +4662,11 @@ fn forward_and_backedge_values_and_erasure() {
         .set_operand(phi_operands[1], module.block(block).unwrap().value)
         .unwrap();
     module.set_operand(update_operands[0], phi_value).unwrap();
-    let one = module.add_constant(Type::Integer(64));
+    let one = module.add_constant(Type::Integer(64)).unwrap();
     module.set_operand(update_operands[1], one).unwrap();
     assert_eq!(module.erase_instruction(update), Err(IrError::LiveUses));
     assert_eq!(module.verify_links(), Ok(()));
-    let zero = module.add_constant(Type::Integer(64));
+    let zero = module.add_constant(Type::Integer(64)).unwrap();
     module.replace_all_uses(update_value, zero).unwrap();
     module.erase_instruction(update).unwrap();
     assert_eq!(
@@ -4708,12 +4714,14 @@ fn handles_and_local_values_cannot_cross_modules_or_functions() {
 #[test]
 fn instruction_contracts_reject_invalid_edits_without_changing_links() {
     let mut module = Module::new();
-    let function = module.add_function_with_type("f", Type::Integer(32));
+    let function = module
+        .add_function_with_type("f", Type::Integer(32))
+        .unwrap();
     let block = module.append_block(function, Some("entry".into())).unwrap();
     let value = module
         .add_argument(function, Type::Integer(32), Some("x".into()))
         .unwrap();
-    let wrong = module.add_constant(Type::Integer(1));
+    let wrong = module.add_constant(Type::Integer(1)).unwrap();
     let label = module.block(block).unwrap().value;
     assert_eq!(
         module.append_instruction(block, Opcode::Add, Some((Type::Integer(32), None)), 1),

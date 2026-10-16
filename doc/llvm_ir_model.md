@@ -68,6 +68,21 @@ phi values are checked on their incoming edges. Every definition dominates an
 unreachable use, including self and forward uses, following LLVM's policy.
 Basic block targets and phi incoming blocks are operands as well, so CFG
 edits cannot silently leave label references stale.
+
+`Type::validate` checks structural type rules without a module: integer width
+and address-space limits, nonzero bounded vector counts, contained-type kinds,
+and function type structure. It returns a `TypeValidationError` describing the
+failure. `is_first_class` and `is_valid_return_type` classify the outer kind,
+following LLVM's predicates. Named references remain leaves in these checks;
+resolving aliases and determining whether a type is sized require module context.
+The type reader validates before upgrading legacy pointers. Module builders
+and property setters reject invalid structural types before allocation or edits,
+and module verification rechecks stored types. Typed function constructors,
+global definition/declaration helpers, `add_constant`, and `add_inline_metadata`
+return `Result`;
+`add_function`, which creates a void signature, remains infallible. This is
+structural validation, not complete verification of type uses or named types.
+
 Instruction movement preserves result/operand handles and reverse uses, and
 stays within one function. These low-level moves may temporarily violate SSA
 or instruction placement; a completed transformation must verify the module.

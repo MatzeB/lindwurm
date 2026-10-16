@@ -15,9 +15,13 @@ fn stable(module: &Module) -> String {
 #[test]
 fn global_symbols_share_a_unique_namespace_and_update_lookup_on_rename() {
     let mut module = Module::new();
-    let global = module.add_global_declaration("entity", Type::Integer(32), false);
+    let global = module
+        .add_global_declaration("entity", Type::Integer(32), false)
+        .unwrap();
     let global = module.global(global).unwrap().value;
-    let function = module.add_function_signature("entity", Type::Void, false, true);
+    let function = module
+        .add_function_signature("entity", Type::Void, false, true)
+        .unwrap();
     let function = module.function(function).unwrap().value;
     let alias = module
         .add_indirect_symbol(

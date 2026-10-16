@@ -468,7 +468,8 @@ fn infer_intrinsic_declarations(
                 value
             } else {
                 let function = graph
-                    .add_implicit_function_signature(name.clone().into(), properties.return_type);
+                    .add_implicit_function_signature(name.clone().into(), properties.return_type)
+                    .map_err(|err| error(signature.line, format!("{err:?}")))?;
                 graph
                     .set_function_properties(
                         function,
@@ -4259,7 +4260,9 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
         if !function_names.insert(name.clone()) || global_names.contains_key(&name) {
             return Err(error(line, format!("duplicate function @{name}")));
         }
-        let function = graph.add_function_signature(name, return_type, variadic, declaration);
+        let function = graph
+            .add_function_signature(name, return_type, variadic, declaration)
+            .map_err(|err| error(line, format!("{err:?}")))?;
         graph
             .set_function_calling_convention(function, calling_convention)
             .map_err(|err| error(line, format!("{err:?}")))?;
