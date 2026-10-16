@@ -501,7 +501,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
         }
         return constant.spelling().ok_or(GraphError::InvalidConstant);
     }
-    let name = module.name(id)?.ok_or(GraphError::MissingName)?;
+    let name = module.value_name(id)?.ok_or(GraphError::MissingName)?;
     let sigil = match value.kind {
         ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_) => '@',
         ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
@@ -512,7 +512,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
             return Err(GraphError::UnsupportedOpcode);
         }
     };
-    Ok(format!("{sigil}{}", format_name(name)))
+    Ok(format!("{sigil}{name}"))
 }
 
 /// Print the structured opcode subset using the current operand links.
@@ -855,13 +855,9 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
         }
         write!(
             out,
-            "{} @{}(",
+            "{} {}(",
             function.return_type,
-            format_name(
-                module
-                    .name(function.value)?
-                    .ok_or(GraphError::MissingName)?
-            )
+            spelling(module, function.value)?
         )
         .unwrap();
         for (index, &argument) in function.arguments().iter().enumerate() {
@@ -875,7 +871,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             {
                 write!(out, " {}", print_attribute(attribute, false)).unwrap();
             }
-            if module.name(argument)?.is_some() {
+            if module.value_name(argument)?.is_some() {
                 write!(out, " {}", spelling(module, argument)?).unwrap();
             } else if !function.declaration {
                 return Err(GraphError::MissingName);
@@ -957,7 +953,9 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             writeln!(
                 out,
                 "{}:",
-                format_name(module.name(block.value)?.ok_or(GraphError::MissingName)?)
+                module
+                    .value_name(block.value)?
+                    .ok_or(GraphError::MissingName)?
             )
             .unwrap();
             for item in block.items() {

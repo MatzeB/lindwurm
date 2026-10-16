@@ -1923,7 +1923,7 @@ pub struct ValueModule {
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
     literal_constants: HashMap<(Type, LiteralConstantKey), ValueId>,
-    names: HashMap<ValueId, String>,
+    names: HashMap<ValueId, super::ValueName>,
     operands: Vec<Option<Operand>>,
     metadata_nodes: Vec<MetadataNode>,
     metadata_numbers: HashMap<u64, MetadataId>,
@@ -2932,7 +2932,7 @@ impl ValueModule {
 
     pub fn add_indirect_symbol(
         &mut self,
-        name: String,
+        name: impl Into<super::ValueName>,
         kind: IndirectSymbolKind,
         value_type: Type,
         target_type: Type,
@@ -2960,7 +2960,11 @@ impl ValueModule {
             module: self.id,
             slot: self.indirect_symbols.len(),
         };
-        let value = self.add_value(target_type, Some(name), ValueKind::IndirectSymbol(id));
+        let value = self.add_value(
+            target_type,
+            Some(name.into()),
+            ValueKind::IndirectSymbol(id),
+        );
         let target = OperandId {
             module: self.id,
             slot: self.operands.len(),
@@ -3112,12 +3116,26 @@ impl ValueModule {
             .ok_or(GraphError::InvalidHandle)
     }
 
+    /// UTF-8 debug name, when present. Numeric assembly slots and byte names
+    /// that are not UTF-8 are available through `value_name` instead.
     pub fn name(&self, id: ValueId) -> Result<Option<&str>, GraphError> {
+        Ok(self.value_name(id)?.and_then(super::ValueName::as_str))
+    }
+
+    pub fn value_name(&self, id: ValueId) -> Result<Option<&super::ValueName>, GraphError> {
         self.value(id)?;
-        Ok(self.names.get(&id).map(String::as_str))
+        Ok(self.names.get(&id))
     }
 
     pub fn set_name(&mut self, id: ValueId, name: Option<String>) -> Result<(), GraphError> {
+        self.set_value_name(id, name.map(Into::into))
+    }
+
+    pub fn set_value_name(
+        &mut self,
+        id: ValueId,
+        name: Option<super::ValueName>,
+    ) -> Result<(), GraphError> {
         self.value(id)?;
         if let Some(name) = name {
             self.names.insert(id, name);
@@ -3135,7 +3153,7 @@ impl ValueModule {
             .ok_or(GraphError::InvalidHandle)
     }
 
-    fn add_value(&mut self, ty: Type, name: Option<String>, kind: ValueKind) -> ValueId {
+    fn add_value(&mut self, ty: Type, name: Option<super::ValueName>, kind: ValueKind) -> ValueId {
         let id = ValueId {
             module: self.id,
             slot: self.values.len(),
@@ -3152,13 +3170,13 @@ impl ValueModule {
         id
     }
 
-    pub fn add_function(&mut self, name: impl Into<String>) -> FunctionId {
+    pub fn add_function(&mut self, name: impl Into<super::ValueName>) -> FunctionId {
         self.add_function_with_type(name, Type::Void)
     }
 
     pub fn add_function_with_type(
         &mut self,
-        name: impl Into<String>,
+        name: impl Into<super::ValueName>,
         return_type: Type,
     ) -> FunctionId {
         self.add_function_signature(name, return_type, false, false)
@@ -3166,7 +3184,7 @@ impl ValueModule {
 
     pub fn add_function_signature(
         &mut self,
-        name: impl Into<String>,
+        name: impl Into<super::ValueName>,
         return_type: Type,
         variadic: bool,
         declaration: bool,
@@ -3204,7 +3222,7 @@ impl ValueModule {
 
     pub(crate) fn add_implicit_function_signature(
         &mut self,
-        name: String,
+        name: super::ValueName,
         return_type: Type,
     ) -> FunctionId {
         let function = self.add_function_signature(name, return_type, false, true);
@@ -3241,7 +3259,7 @@ impl ValueModule {
 
     pub fn add_global_definition(
         &mut self,
-        name: impl Into<String>,
+        name: impl Into<super::ValueName>,
         value_type: Type,
         constant: bool,
     ) -> GlobalId {
@@ -3256,7 +3274,7 @@ impl ValueModule {
 
     pub fn add_global_declaration(
         &mut self,
-        name: impl Into<String>,
+        name: impl Into<super::ValueName>,
         value_type: Type,
         constant: bool,
     ) -> GlobalId {
@@ -3271,7 +3289,7 @@ impl ValueModule {
 
     pub fn add_global_with_properties(
         &mut self,
-        name: impl Into<String>,
+        name: impl Into<super::ValueName>,
         value_type: Type,
         constant: bool,
         definition: bool,
@@ -3283,7 +3301,7 @@ impl ValueModule {
 
     fn add_global(
         &mut self,
-        name: String,
+        name: super::ValueName,
         value_type: Type,
         constant: bool,
         definition: bool,
@@ -4059,7 +4077,7 @@ impl ValueModule {
         &mut self,
         function: FunctionId,
         ty: Type,
-        name: Option<String>,
+        name: Option<super::ValueName>,
     ) -> Result<ValueId, GraphError> {
         let index = self.function(function)?.arguments.len();
         let value = self.add_value(ty, name, ValueKind::Argument { function, index });
@@ -4073,7 +4091,7 @@ impl ValueModule {
     pub fn append_block(
         &mut self,
         function: FunctionId,
-        name: Option<String>,
+        name: Option<super::ValueName>,
     ) -> Result<BlockId, GraphError> {
         if self.function(function)?.declaration {
             return Err(GraphError::InvalidDeclaration);
@@ -4099,7 +4117,7 @@ impl ValueModule {
         &mut self,
         block: BlockId,
         opcode: Opcode,
-        result: Option<(Type, Option<String>)>,
+        result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, GraphError> {
         self.block(block)?;
@@ -4114,7 +4132,7 @@ impl ValueModule {
         &mut self,
         anchor: InstructionId,
         opcode: Opcode,
-        result: Option<(Type, Option<String>)>,
+        result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, GraphError> {
         let block = self.instruction(anchor)?.parent;
@@ -4132,7 +4150,7 @@ impl ValueModule {
         block: BlockId,
         position: usize,
         opcode: Opcode,
-        result: Option<(Type, Option<String>)>,
+        result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, GraphError> {
         InstructionForm::for_signature(&opcode, result.as_ref().map(|(ty, _)| ty), operand_count)?;

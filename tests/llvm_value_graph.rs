@@ -6,6 +6,74 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn numeric_names_and_slots_have_distinct_identity_and_byte_names_roundtrip() {
+    use llparse::llvm_ir::ValueName;
+    let source = "@0 = external global i32\n@\"0\" = external global i32\n@ref = global ptr @\"0\"\n@\"\\FE\" = global i32 1\ndeclare i32 @\"\\FF\"(i32)\ndefine i32 @f(i32 %0, i32 %\"0\") {\nentry:\n  %\"\\FD\" = call i32 @\"\\FF\"(i32 %\"0\")\n  %1 = add i32 %0, %\"\\FD\"\n  ret i32 %1\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module
+        .globals()
+        .map(|(_, global)| (global.value, global.initializer))
+        .collect();
+    assert_ne!(globals[0].0, globals[1].0);
+    assert_eq!(
+        module.operand(globals[2].1.unwrap()).unwrap().value,
+        Some(globals[1].0)
+    );
+    assert_eq!(
+        module.value_name(globals[3].0).unwrap().unwrap().as_bytes(),
+        Some(&b"\xfe"[..])
+    );
+    let (_, function) = module.functions().nth(1).unwrap();
+    let first = function.arguments()[0];
+    let named_zero = function.arguments()[1];
+    assert_ne!(first, named_zero);
+    assert_eq!(module.name(first).unwrap(), None);
+    assert_eq!(module.name(named_zero).unwrap(), Some("0"));
+    let call = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    assert_eq!(
+        module
+            .operand(module.instruction(call).unwrap().operands()[1])
+            .unwrap()
+            .value,
+        Some(named_zero)
+    );
+    module.set_name(named_zero, Some("9".into())).unwrap();
+    module
+        .set_value_name(globals[3].0, Some(ValueName::Named(vec![0xfc])))
+        .unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("i32 %\"9\""));
+    assert!(printed.contains("@\"\\FC\" = global i32 1"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+}
+
+#[test]
+fn numeric_named_blocks_do_not_alias_implicit_block_slots() {
+    let source = "define void @labels() {\nentry:\n  br label %0\n  br label %\"0\"\n\"0\":\n  ret void\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let (function, data) = module.functions().next().unwrap();
+    assert_eq!(data.blocks().len(), 3);
+    let blocks = data.blocks().to_vec();
+    assert_eq!(module.successors(blocks[0]).unwrap(), [blocks[1]]);
+    assert_eq!(module.successors(blocks[1]).unwrap(), [blocks[2]]);
+    assert_eq!(
+        module
+            .dominator_tree(function)
+            .unwrap()
+            .unwrap()
+            .immediate_dominator(blocks[2]),
+        Some(blocks[1])
+    );
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("0:\n  br label %\"0\"\n\"0\":"));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
 fn untyped_alias_expressions_infer_pointer_address_spaces() {
     let source = "@g = internal addrspace(1) global i8 42\n@cast = internal alias ptr addrspace(2), addrspacecast(ptr addrspace(1) @g to ptr addrspace(3))\n@gep = internal alias i8, getelementptr(i8, ptr addrspace(1) @g, i64 0)\n@bits = internal alias i8, bitcast(ptr addrspace(1) @g to ptr addrspace(1))\n";
     let module = llvm_parse::parse_value_module(source).unwrap();

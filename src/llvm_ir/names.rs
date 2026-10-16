@@ -1,5 +1,75 @@
 //! LLVM name spelling shared by the editable parser and printer.
 
+/// A byte-valued debug name or a numeric assembly slot. Slots are formatting
+/// information, not value identity; operand links always use ValueId handles.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ValueName {
+    Named(Vec<u8>),
+    Number(u64),
+}
+
+impl ValueName {
+    pub fn parse_llvm(text: &str, block_definition: bool) -> Option<Self> {
+        if text.starts_with('"') {
+            return decode_llvm_bytes(text)
+                .filter(|bytes| !bytes.is_empty())
+                .map(Self::Named);
+        }
+        if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
+            return text.parse().ok().map(Self::Number);
+        }
+        decode_name(text, block_definition).map(|name| Self::Named(name.into_bytes()))
+    }
+
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Named(bytes) => Some(bytes),
+            Self::Number(_) => None,
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        self.as_bytes()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+    }
+
+    pub fn number(&self) -> Option<u64> {
+        match self {
+            Self::Number(number) => Some(*number),
+            Self::Named(_) => None,
+        }
+    }
+}
+
+impl From<String> for ValueName {
+    fn from(name: String) -> Self {
+        Self::Named(name.into_bytes())
+    }
+}
+
+impl From<&str> for ValueName {
+    fn from(name: &str) -> Self {
+        Self::Named(name.as_bytes().to_vec())
+    }
+}
+
+impl std::fmt::Display for ValueName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(number) => write!(f, "{number}"),
+            Self::Named(bytes) => {
+                if let Ok(name) = std::str::from_utf8(bytes)
+                    && plain_name(name)
+                {
+                    f.write_str(name)
+                } else {
+                    f.write_str(&format_llvm_bytes(bytes))
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MetadataName(Vec<u8>);
 

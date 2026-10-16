@@ -1,5 +1,6 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
+use crate::llvm_ir::ValueName;
 use crate::llvm_ir::{
     AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
@@ -120,7 +121,7 @@ fn split_name<'a>(
     marker: &str,
     line: usize,
     kind: &str,
-) -> Result<(String, &'a str), ParseError> {
+) -> Result<(ValueName, &'a str), ParseError> {
     let end = if text.starts_with('"') {
         quoted_name_end(text).ok_or_else(|| error(line, format!("unterminated {kind} name")))?
     } else {
@@ -132,20 +133,35 @@ fn split_name<'a>(
         .map(str::trim_start)
         .filter(|rest| rest.starts_with(marker))
         .ok_or_else(|| error(line, format!("expected {kind} name terminator")))?;
-    Ok((parsed_name(&text[..end], line, kind, false)?, rest))
+    Ok((parsed_value_name(&text[..end], line, kind, false)?, rest))
+}
+
+fn parsed_value_name(
+    text: &str,
+    line: usize,
+    kind: &str,
+    block_definition: bool,
+) -> Result<ValueName, ParseError> {
+    ValueName::parse_llvm(text, block_definition)
+        .ok_or_else(|| error(line, format!("invalid {kind} name")))
+}
+
+fn utf8_namespace_name(name: ValueName, line: usize) -> Result<String, ParseError> {
+    match name {
+        ValueName::Named(bytes) => String::from_utf8(bytes)
+            .map_err(|_| error(line, "non-UTF-8 type/comdat name is unsupported")),
+        ValueName::Number(number) => Ok(number.to_string()),
+    }
 }
 
 fn local_source_name(
-    name: Option<String>,
+    name: Option<ValueName>,
     next_number: &mut u64,
     line: usize,
-) -> Result<String, ParseError> {
+) -> Result<ValueName, ParseError> {
     match name {
-        Some(name) if !name.bytes().all(|byte| byte.is_ascii_digit()) => Ok(name),
-        Some(name) => {
-            let number = name
-                .parse::<u64>()
-                .map_err(|_| error(line, "invalid numeric local ID"))?;
+        Some(name @ ValueName::Named(_)) => Ok(name),
+        Some(name @ ValueName::Number(number)) => {
             if number < *next_number {
                 return Err(error(
                     line,
@@ -158,7 +174,7 @@ fn local_source_name(
             Ok(name)
         }
         None => {
-            let name = next_number.to_string();
+            let name = ValueName::Number(*next_number);
             *next_number = next_number
                 .checked_add(1)
                 .ok_or_else(|| error(line, "numeric local ID overflow"))?;
@@ -187,10 +203,10 @@ fn canonicalize_numeric_names(graph: &mut ValueModule) -> Result<(), crate::llvm
     let mut global_number = 0_u64;
     for value in globals {
         if graph
-            .name(value)?
-            .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+            .value_name(value)?
+            .is_some_and(|name| name.number().is_some())
         {
-            graph.set_name(value, Some(global_number.to_string()))?;
+            graph.set_value_name(value, Some(ValueName::Number(global_number)))?;
             global_number += 1;
         }
     }
@@ -203,10 +219,10 @@ fn canonicalize_numeric_names(graph: &mut ValueModule) -> Result<(), crate::llvm
         let mut number = 0_u64;
         for value in arguments {
             if graph
-                .name(value)?
-                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+                .value_name(value)?
+                .is_some_and(|name| name.number().is_some())
             {
-                graph.set_name(value, Some(number.to_string()))?;
+                graph.set_value_name(value, Some(ValueName::Number(number)))?;
                 number += 1;
             }
         }
@@ -215,19 +231,19 @@ fn canonicalize_numeric_names(graph: &mut ValueModule) -> Result<(), crate::llvm
             let value = block.value;
             let instructions = block.instructions().to_vec();
             if graph
-                .name(value)?
-                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+                .value_name(value)?
+                .is_some_and(|name| name.number().is_some())
             {
-                graph.set_name(value, Some(number.to_string()))?;
+                graph.set_value_name(value, Some(ValueName::Number(number)))?;
                 number += 1;
             }
             for instruction in instructions {
                 if let Some(result) = graph.instruction(instruction)?.result
                     && graph
-                        .name(result)?
-                        .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+                        .value_name(result)?
+                        .is_some_and(|name| name.number().is_some())
                 {
-                    graph.set_name(result, Some(number.to_string()))?;
+                    graph.set_value_name(result, Some(ValueName::Number(number)))?;
                     number += 1;
                 }
             }
@@ -239,9 +255,9 @@ fn canonicalize_numeric_names(graph: &mut ValueModule) -> Result<(), crate::llvm
 type TypedOperand = (Type, String);
 
 struct ParsedHeader {
-    name: String,
+    name: ValueName,
     return_type: Type,
-    parameters: Vec<(Type, Option<String>, Vec<Attribute>)>,
+    parameters: Vec<(Type, Option<ValueName>, Vec<Attribute>)>,
     variadic: bool,
     declaration: bool,
     calling_convention: CallingConvention,
@@ -254,7 +270,7 @@ struct ParsedHeader {
 }
 
 struct ParsedInstruction {
-    name: Option<String>,
+    name: Option<ValueName>,
     opcode: Opcode,
     result_type: Option<Type>,
     operands: Vec<TypedOperand>,
@@ -285,7 +301,7 @@ struct PendingInstruction {
 }
 
 struct PendingFunction {
-    named: HashMap<String, ValueId>,
+    named: HashMap<ValueName, ValueId>,
     instructions: Vec<PendingInstruction>,
     debug_records: Vec<PendingDebugRecord>,
 }
@@ -298,13 +314,16 @@ struct PendingDebugRecord {
 
 enum ParsedUseListTarget {
     Value(Type, String),
-    Block { function: String, block: String },
+    Block {
+        function: ValueName,
+        block: ValueName,
+    },
 }
 
 struct PendingUseListOrder {
     id: UseListOrderId,
     target: ParsedUseListTarget,
-    locals: Option<HashMap<String, ValueId>>,
+    locals: Option<HashMap<ValueName, ValueId>>,
     line: usize,
 }
 
@@ -340,8 +359,8 @@ fn parse_use_list_order(
             .strip_prefix('%')
             .ok_or_else(|| error(line, "expected block name"))?;
         ParsedUseListTarget::Block {
-            function: parsed_name(function, line, "function", false)?,
-            block: parsed_name(block, line, "block", false)?,
+            function: parsed_value_name(function, line, "function", false)?,
+            block: parsed_value_name(block, line, "block", false)?,
         }
     } else {
         let (ty, value) = typed_value_with_address_spaces(
@@ -413,7 +432,7 @@ fn intrinsic_type_suffix(ty: &Type) -> String {
 fn infer_intrinsic_declarations(
     graph: &mut ValueModule,
     functions: &[PendingFunction],
-    globals: &mut HashMap<String, ValueId>,
+    globals: &mut HashMap<ValueName, ValueId>,
 ) -> Result<HashMap<InstructionId, ValueId>, ParseError> {
     struct Signature {
         properties: CallProperties,
@@ -433,10 +452,17 @@ fn infer_intrinsic_declarations(
             let Some(name) = spelling.strip_prefix('@') else {
                 continue;
             };
-            let name = parsed_name(name, pending.line, "intrinsic", false)?;
-            if !name.starts_with("llvm.") || globals.contains_key(&name) {
+            let source_name = parsed_value_name(name, pending.line, "intrinsic", false)?;
+            let Some(name) = source_name
+                .as_str()
+                .filter(|name| name.starts_with("llvm."))
+            else {
+                continue;
+            };
+            if globals.contains_key(&source_name) {
                 continue;
             }
+            let name = name.to_string();
             let group_index = groups
                 .iter()
                 .position(|(existing, _)| existing == &name)
@@ -475,11 +501,11 @@ fn infer_intrinsic_declarations(
             } else {
                 name.clone()
             };
-            let value = if let Some(&value) = globals.get(&name) {
+            let value = if let Some(&value) = globals.get(&ValueName::from(name.clone())) {
                 value
             } else {
-                let function =
-                    graph.add_implicit_function_signature(name.clone(), properties.return_type);
+                let function = graph
+                    .add_implicit_function_signature(name.clone().into(), properties.return_type);
                 graph
                     .set_function_properties(
                         function,
@@ -498,7 +524,7 @@ fn infer_intrinsic_declarations(
                         .map_err(|err| error(signature.line, format!("{err:?}")))?;
                 }
                 let value = graph.function(function).unwrap().value;
-                globals.insert(name, value);
+                globals.insert(name.into(), value);
                 value
             };
             for call in signature.calls {
@@ -524,7 +550,7 @@ struct PendingIndirectSymbol {
 }
 
 struct ParsedIndirectSymbol {
-    name: String,
+    name: ValueName,
     kind: IndirectSymbolKind,
     value_type: Type,
     target_type: Type,
@@ -534,7 +560,7 @@ struct ParsedIndirectSymbol {
 }
 
 struct ParsedGlobal {
-    name: String,
+    name: ValueName,
     ty: Type,
     constant: bool,
     initializer: Option<String>,
@@ -952,7 +978,7 @@ struct PendingMetadataValue {
     ty: Type,
     spelling: String,
     line: usize,
-    locals: Option<HashMap<String, ValueId>>,
+    locals: Option<HashMap<ValueName, ValueId>>,
 }
 
 fn attachment_field(text: &str) -> Option<(MetadataName, String)> {
@@ -1141,8 +1167,8 @@ fn parse_metadata_value(
 
 fn resolve_metadata_operand(
     graph: &mut ValueModule,
-    globals: &HashMap<String, ValueId>,
-    named: &HashMap<String, ValueId>,
+    globals: &HashMap<ValueName, ValueId>,
+    named: &HashMap<ValueName, ValueId>,
     scope: crate::llvm_ir::FunctionId,
     spelling: &str,
     line: usize,
@@ -1155,7 +1181,7 @@ fn resolve_metadata_operand(
             return Err(error(line, "missing value in metadata operand"));
         }
         let target = if let Some(name) = value.strip_prefix('%') {
-            let name = parsed_name(name, line, "metadata value", false)?;
+            let name = parsed_value_name(name, line, "metadata value", false)?;
             *named
                 .get(&name)
                 .ok_or_else(|| error(line, format!("unknown metadata value %{name}")))?
@@ -1388,7 +1414,7 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
             let mut tokens = attribute_tokens(field[consumed..].trim(), line)?;
             let name = if tokens.last().is_some_and(|token| token.starts_with('%')) {
                 let token = tokens.pop().unwrap();
-                Some(parsed_name(&token[1..], line, "parameter", false)?)
+                Some(parsed_value_name(&token[1..], line, "parameter", false)?)
             } else {
                 None
             };
@@ -1445,7 +1471,9 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
             "comdat" => {
                 properties.comdat = Some(
                     graph
-                        .comdat_index(&name)
+                        .comdat_index(name.as_str().ok_or_else(|| {
+                            error(line, "unnamed function cannot use implicit comdat")
+                        })?)
                         .ok_or_else(|| error(line, "undefined function comdat"))?,
                 )
             }
@@ -1957,7 +1985,9 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
             properties.code_model = Some(value);
         } else if field == "comdat" || field.starts_with("comdat(") {
             let comdat_name = if field == "comdat" {
-                name.clone()
+                name.as_str()
+                    .ok_or_else(|| error(line, "unnamed global cannot use implicit comdat"))?
+                    .to_string()
             } else {
                 let text = field
                     .strip_prefix("comdat($")
@@ -1998,7 +2028,7 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
 
 fn resolve_constant(
     graph: &mut ValueModule,
-    symbols: &HashMap<String, ValueId>,
+    symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
     spelling: &str,
     line: usize,
@@ -2014,7 +2044,7 @@ fn resolve_constant(
     let arguments = spelling[opcode_end..].trim_start();
     let opcode = Opcode::from(keyword);
     if let Some(name) = spelling.strip_prefix('@') {
-        let name = parsed_name(name, line, "global", false)?;
+        let name = parsed_value_name(name, line, "global", false)?;
         let value = *symbols
             .get(&name)
             .ok_or_else(|| error(line, format!("unknown global @{name}")))?;
@@ -2038,12 +2068,12 @@ fn resolve_constant(
             .trim()
             .strip_prefix('@')
             .ok_or_else(|| error(line, "expected function in blockaddress"))?;
-        let function_name = parsed_name(function_name, line, "function", false)?;
+        let function_name = parsed_value_name(function_name, line, "function", false)?;
         let block_name = block_name
             .trim()
             .strip_prefix('%')
             .ok_or_else(|| error(line, "expected block in blockaddress"))?;
-        let block_name = parsed_name(block_name, line, "block", false)?;
+        let block_name = parsed_value_name(block_name, line, "block", false)?;
         let function_value = *symbols
             .get(&function_name)
             .ok_or_else(|| error(line, "unknown blockaddress function"))?;
@@ -2059,8 +2089,11 @@ fn resolve_constant(
             .iter()
             .copied()
             .find(|&block| {
-                graph.name(graph.block(block).unwrap().value).ok().flatten()
-                    == Some(block_name.as_str())
+                graph
+                    .value_name(graph.block(block).unwrap().value)
+                    .ok()
+                    .flatten()
+                    == Some(&block_name)
             })
             .ok_or_else(|| error(line, "unknown blockaddress block"))?;
         return graph
@@ -2404,7 +2437,7 @@ fn parse_gep_constant_parts(
 
 fn resolve_gep_constant(
     graph: &mut ValueModule,
-    symbols: &HashMap<String, ValueId>,
+    symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
     spelling: &str,
     line: usize,
@@ -2422,7 +2455,7 @@ fn resolve_gep_constant(
 
 fn resolve_binary_constant(
     graph: &mut ValueModule,
-    symbols: &HashMap<String, ValueId>,
+    symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
     opcode: Opcode,
     mut rest: &str,
@@ -3837,7 +3870,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         }
         let unnamed_definition;
         let text = if text.starts_with("global ") || text.starts_with("constant ") {
-            while global_names.contains_key(&next_unnamed_global.to_string()) {
+            while global_names.contains_key(&ValueName::Number(next_unnamed_global)) {
                 next_unnamed_global += 1;
             }
             unnamed_definition = format!("@{} = {text}", next_unnamed_global);
@@ -3890,7 +3923,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                 .parse::<ComdatSelectionKind>()
                 .map_err(|_| error(line, "invalid comdat selection kind"))?;
             graph
-                .add_comdat(name, kind)
+                .add_comdat(utf8_namespace_name(name, line)?, kind)
                 .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }
@@ -3914,7 +3947,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                 Some(ty)
             };
             graph
-                .add_type_definition(name, body)
+                .add_type_definition(utf8_namespace_name(name, line)?, body)
                 .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }
@@ -4143,9 +4176,9 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                 .map_err(|err| error(line, format!("{err:?}")))?;
         }
         let function_value = graph.function(function).unwrap().value;
-        let symbol_name = graph.name(function_value).unwrap().unwrap().to_string();
+        let symbol_name = graph.value_name(function_value).unwrap().unwrap().clone();
         global_names.insert(symbol_name, function_value);
-        let mut named: HashMap<String, ValueId> = HashMap::new();
+        let mut named: HashMap<ValueName, ValueId> = HashMap::new();
         let mut next_number = 0_u64;
         for (index, (ty, name, attributes)) in parameters.into_iter().enumerate() {
             let name = if declaration {
@@ -4194,7 +4227,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                 continue;
             }
             if let Some(label) = text.strip_suffix(':') {
-                let label = parsed_name(label, line, "block", true)?;
+                let label = parsed_value_name(label, line, "block", true)?;
                 let source_name = local_source_name(Some(label.clone()), &mut next_number, line)?;
                 let block = graph
                     .append_block(function, Some(source_name.clone()))
@@ -4499,7 +4532,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                         &mut pending_metadata_values,
                     )?
                 } else if let Some(name) = spelling.strip_prefix('%') {
-                    let name = parsed_name(name, line, "local", false)?;
+                    let name = parsed_value_name(name, line, "local", false)?;
                     *named
                         .get(&name)
                         .ok_or_else(|| error(line, format!("unknown value %{name}")))?
@@ -4553,7 +4586,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
     } in pending_metadata_values
     {
         let value = if let Some(local) = spelling.strip_prefix('%') {
-            let name = parsed_name(local, line, "local", false)?;
+            let name = parsed_value_name(local, line, "local", false)?;
             *locals
                 .as_ref()
                 .and_then(|names| names.get(&name))
@@ -4578,7 +4611,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         let target = match target {
             ParsedUseListTarget::Value(ty, spelling) => {
                 let value = if let Some(name) = spelling.strip_prefix('%') {
-                    let name = parsed_name(name, line, "use-list value", false)?;
+                    let name = parsed_value_name(name, line, "use-list value", false)?;
                     *locals
                         .as_ref()
                         .and_then(|names| names.get(&name))
@@ -4607,8 +4640,11 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                     .iter()
                     .copied()
                     .find(|&id| {
-                        graph.name(graph.block(id).unwrap().value).ok().flatten()
-                            == Some(block.as_str())
+                        graph
+                            .value_name(graph.block(id).unwrap().value)
+                            .ok()
+                            .flatten()
+                            == Some(&block)
                     })
                     .ok_or_else(|| error(line, "unknown use-list block"))?;
                 UseListTarget::Block(block)

@@ -1032,3 +1032,17 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Tests cover nonzero cast/GEP/bitcast address spaces and forward global links.
   The LLVM addrspacecast-alias fixture now passes verified stable roundtrip and
   matches Python's canonical output.
+
+## 2026-10-16 — Byte names and numeric slot identity
+
+- The module's value-name map now uses a typed name: byte-valued debug names
+  and numeric assembly slots are distinct. Quoted `"0"` names no longer alias
+  slot 0 in global/local lookup, block references, or use-list directives.
+- Value builders accept typed names; `set_value_name` edits arbitrary bytes.
+  `name` remains a UTF-8 debug-name convenience accessor, while `value_name`
+  exposes the complete tag and payload. Giving a value the debug name `"9"`
+  prints a quoted name, rather than changing numeric slot identity.
+- Tests cover quoted numeric globals/arguments/blocks, non-UTF-8 globals,
+  callees and instruction results, renaming, reverse uses, and CFG dominance.
+  LLVM's block-labels fixture passes verified stable roundtrip and matches
+  Python. Type and comdat names still use their existing UTF-8 representation.
