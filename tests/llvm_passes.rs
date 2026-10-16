@@ -102,6 +102,26 @@ fn two_block_count_up_loop_becomes_countdown() {
 }
 
 #[test]
+fn branching_entry_countdown_splits_preheader_then_rewrites() {
+    let source = include_str!("fixtures/strength_reduce_branching_countdown.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce(function), Ok(true));
+    assert_eq!(x86_strength_reduce(function), Ok(false));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("br i1 %skip, label %done, label %loop.preheader"));
+    assert!(printed.contains("%lsr.iv = phi i64 [%lsr.iv.next, %loop], [%n, %loop.preheader]"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
 fn countdown_rewrites_each_distance_user() {
     let source = include_str!("fixtures/strength_reduce_two_calls.ll");
     let mut module = llvm_parse::parse(source).unwrap();
@@ -370,6 +390,9 @@ fn branching_entry_gets_a_dedicated_loop_preheader() {
             _ => None,
         })
         .unwrap();
+    let before = function.clone();
+    assert!(x86_strength_reduce(function).is_err());
+    assert_eq!(*function, before);
     assert_eq!(split_self_loop_preheader(function), Some(true));
     assert_eq!(split_self_loop_preheader(function), Some(false));
     let printed = llvm_print::print_module(&module);

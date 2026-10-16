@@ -3,6 +3,18 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Countdown after preheader splitting
+
+- The full first stage now splits a branching entry edge and applies the
+  existing countdown rewrite when the isolated loop has the same complete
+  `%n - %i` pattern. It commits both edits together and leaves unsupported
+  branching loops unchanged.
+- The new end-to-end fixture matches Python and is idempotent. Across the 193
+  original files and 14 Rust fixtures, 137 match and 70 remain unsupported
+  (69 of those are original files), with zero mismatches. The 500-file
+  benchmark sample also has zero accepted-output mismatches. Full Rust tests
+  and Clippy pass in Nix.
+
 ## 2026-10-15 — LoopSimplify preheader subpass
 
 - Added a callable, atomic preheader split for reachable self-loops entered
