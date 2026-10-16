@@ -11,10 +11,10 @@ pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use opcode::{IcmpPredicate, Opcode};
 pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{
-    BlockId, FunctionId, GepProperties, GraphBlock, GraphConstant, GraphError, GraphFunction,
-    GraphInstruction, InstructionData, InstructionForm, InstructionId, IntegerFlags, IntegerValue,
-    MemoryProperties, NamedTypeDefinition, Operand, OperandId, Value, ValueId, ValueKind,
-    ValueModule, ValueModuleItem,
+    BlockId, CallProperties, FunctionId, GepProperties, GraphBlock, GraphConstant, GraphError,
+    GraphFunction, GraphInstruction, InstructionData, InstructionForm, InstructionId, IntegerFlags,
+    IntegerValue, MemoryProperties, NamedTypeDefinition, Operand, OperandId, Value, ValueId,
+    ValueKind, ValueModule, ValueModuleItem,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

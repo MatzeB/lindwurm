@@ -177,6 +177,13 @@ pub enum InstructionData {
     IntegerCompare(Option<IcmpPredicate>),
     GetElementPtr(Option<GepProperties>),
     Memory(MemoryProperties),
+    Call(Option<CallProperties>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallProperties {
+    pub return_type: Type,
+    pub argument_types: Vec<Type>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -211,6 +218,7 @@ pub enum InstructionForm {
     GetElementPtr,
     Load,
     Store,
+    Call,
 }
 
 impl InstructionForm {
@@ -232,6 +240,7 @@ impl InstructionForm {
             (Opcode::GetElementPtr, count) if count >= 1 => Self::GetElementPtr,
             (Opcode::Load, 1) => Self::Load,
             (Opcode::Store, 2) => Self::Store,
+            (Opcode::Call, count) if count >= 1 => Self::Call,
             (
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
                 2,
@@ -250,7 +259,7 @@ impl InstructionForm {
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
                 _,
             )
-            | (Opcode::GetElementPtr | Opcode::Load | Opcode::Store, _) => {
+            | (Opcode::GetElementPtr | Opcode::Load | Opcode::Store | Opcode::Call, _) => {
                 return Err(GraphError::InvalidOperandCount);
             }
             _ => return Err(GraphError::UnsupportedOpcode),
@@ -333,6 +342,13 @@ impl GraphInstruction {
             _ => None,
         }
     }
+
+    pub fn call_properties(&self) -> Option<&CallProperties> {
+        match &self.data {
+            InstructionData::Call(properties) => properties.as_ref(),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -400,6 +416,7 @@ pub enum GraphError {
     DuplicateName,
     InvalidAlignment,
     InvalidDeclaration,
+    InvalidCall,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -730,6 +747,7 @@ impl ValueModule {
             Opcode::ICmp => InstructionData::IntegerCompare(None),
             Opcode::GetElementPtr => InstructionData::GetElementPtr(None),
             Opcode::Load | Opcode::Store => InstructionData::Memory(MemoryProperties::default()),
+            Opcode::Call => InstructionData::Call(None),
             _ => InstructionData::Plain,
         };
         self.instructions.push(Some(GraphInstruction {
@@ -946,6 +964,78 @@ impl ValueModule {
         Ok(())
     }
 
+    pub fn set_call_properties(
+        &mut self,
+        id: InstructionId,
+        properties: CallProperties,
+    ) -> Result<(), GraphError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode != Opcode::Call
+            || instruction.operands.len() != properties.argument_types.len() + 1
+        {
+            return Err(GraphError::InvalidCall);
+        }
+        let result_type = instruction
+            .result
+            .map(|value| self.value(value).map(|value| &value.ty))
+            .transpose()?;
+        if (properties.return_type == Type::Void && result_type.is_some())
+            || (properties.return_type != Type::Void
+                && result_type != Some(&properties.return_type))
+        {
+            return Err(GraphError::TypeMismatch);
+        }
+        if let Some(callee) = self.operand(instruction.operands[0])?.value {
+            self.check_call_target(callee, &properties)?;
+        }
+        for (index, &slot) in instruction.operands.iter().skip(1).enumerate() {
+            if let Some(value) = self.operand(slot)?.value
+                && self.value(value)?.ty != properties.argument_types[index]
+            {
+                return Err(GraphError::TypeMismatch);
+            }
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::Call(Some(properties));
+        Ok(())
+    }
+
+    fn verify_call_signature(&self, instruction: &GraphInstruction) -> Result<(), GraphError> {
+        let properties = instruction
+            .call_properties()
+            .ok_or(GraphError::InvalidCall)?;
+        let callee = self
+            .operand(instruction.operands[0])?
+            .value
+            .ok_or(GraphError::BrokenLink)?;
+        self.check_call_target(callee, properties)
+    }
+
+    fn check_call_target(
+        &self,
+        callee: ValueId,
+        properties: &CallProperties,
+    ) -> Result<(), GraphError> {
+        if let ValueKind::Function(function_id) = self.value(callee)?.kind {
+            let function = self.function(function_id)?;
+            let fixed = function.arguments.len();
+            if properties.return_type != function.return_type
+                || properties.argument_types.len() < fixed
+                || (!function.variadic && properties.argument_types.len() != fixed)
+            {
+                return Err(GraphError::InvalidCall);
+            }
+            for (index, &argument) in function.arguments.iter().enumerate() {
+                if properties.argument_types[index] != self.value(argument)?.ty {
+                    return Err(GraphError::InvalidCall);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, GraphError> {
         Ok(match self.value(id)?.kind {
             ValueKind::Erased => return Err(GraphError::InvalidHandle),
@@ -1072,6 +1162,31 @@ impl ValueModule {
                         }
                         _ => return Err(GraphError::TypeMismatch),
                     }
+                }
+            }
+            InstructionForm::Call => {
+                if operand.index == 0 {
+                    if !matches!(
+                        candidate.ty,
+                        Type::Pointer { .. } | Type::TypedPointer { .. }
+                    ) {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    self.check_call_target(
+                        value,
+                        instruction
+                            .call_properties()
+                            .ok_or(GraphError::InvalidCall)?,
+                    )?;
+                    &candidate.ty
+                } else {
+                    let properties = instruction
+                        .call_properties()
+                        .ok_or(GraphError::InvalidCall)?;
+                    properties
+                        .argument_types
+                        .get(operand.index - 1)
+                        .ok_or(GraphError::InvalidCall)?
                 }
             }
         };
@@ -1417,6 +1532,10 @@ impl ValueModule {
                                 return Err(GraphError::InvalidAlignment);
                             }
                         }
+                        (Opcode::Call, InstructionData::Call(Some(_))) => {
+                            self.verify_call_signature(instruction)?;
+                        }
+                        (Opcode::Call, _) => return Err(GraphError::InvalidCall),
                         (_, InstructionData::Plain) => {}
                         (_, InstructionData::IntegerArithmetic(_)) => {
                             return Err(GraphError::InvalidFlags);

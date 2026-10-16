@@ -347,6 +347,45 @@ fn declarations_and_variadic_signatures_are_module_items() {
 }
 
 #[test]
+fn direct_indirect_and_variadic_calls_use_linked_callees() {
+    let source = include_str!("fixtures/value_graph_calls.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let functions: Vec<_> = module.functions().collect();
+    let format = functions[0].1.value;
+    let caller = functions[1].1;
+    let callback = caller.arguments()[1];
+    let later = functions[2].1.value;
+    let entry = caller.blocks()[0];
+    let direct = module.block(entry).unwrap().instructions()[0];
+    let target = module.instruction(direct).unwrap().operands()[0];
+    assert_eq!(module.instruction_form(direct), Ok(InstructionForm::Call));
+    assert_eq!(module.value(later).unwrap().uses(), &[target]);
+    assert_eq!(module.value(format).unwrap().uses().len(), 1);
+    assert_eq!(
+        module.set_operand(target, format),
+        Err(GraphError::InvalidCall)
+    );
+    assert_eq!(module.operand(target).unwrap().value, Some(later));
+    assert_eq!(module.value(later).unwrap().uses(), &[target]);
+    module.set_operand(target, callback).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("%direct = call i32 %callback(i32 %value)"));
+    assert!(module.value(later).unwrap().uses().is_empty());
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let wrong_signature = source.replace("@later(i32)", "@later(i64)");
+    assert!(
+        llvm_parse::parse_value_module(&wrong_signature)
+            .unwrap_err()
+            .message
+            .contains("InvalidCall")
+    );
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

@@ -240,6 +240,31 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             write!(out, ", align {align}").unwrap();
                         }
                     }
+                    (Opcode::Call, [callee, arguments @ ..]) => {
+                        let properties = instruction
+                            .call_properties()
+                            .ok_or(GraphError::InvalidCall)?;
+                        write!(
+                            out,
+                            "call {} {}(",
+                            properties.return_type,
+                            spelling(module, *callee)?
+                        )
+                        .unwrap();
+                        for (index, &argument) in arguments.iter().enumerate() {
+                            if index != 0 {
+                                out.push_str(", ");
+                            }
+                            write!(
+                                out,
+                                "{} {}",
+                                module.value(argument)?.ty,
+                                spelling(module, argument)?
+                            )
+                            .unwrap();
+                        }
+                        out.push(')');
+                    }
                     (
                         opcode @ (Opcode::Add
                         | Opcode::Sub

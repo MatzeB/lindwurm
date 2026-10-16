@@ -1,8 +1,8 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    GepProperties, IcmpPredicate, InstructionId, IntegerFlags, MemoryProperties, Opcode, Type,
-    ValueId, ValueModule, parse_type,
+    CallProperties, GepProperties, IcmpPredicate, InstructionId, IntegerFlags, MemoryProperties,
+    Opcode, Type, ValueId, ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -32,12 +32,18 @@ struct ParsedInstruction {
     predicate: Option<IcmpPredicate>,
     gep_properties: Option<GepProperties>,
     memory_properties: Option<MemoryProperties>,
+    call_properties: Option<CallProperties>,
 }
 
 struct PendingInstruction {
     id: InstructionId,
     operands: Vec<TypedOperand>,
     line: usize,
+}
+
+struct PendingFunction {
+    named: HashMap<String, ValueId>,
+    instructions: Vec<PendingInstruction>,
 }
 
 fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
@@ -173,6 +179,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
     let mut predicate = None;
     let mut gep_properties = None;
     let mut memory_properties = None;
+    let mut call_properties = None;
     let (result_type, operands) = match opcode {
         Opcode::Unreachable if rest.is_empty() => (None, Vec::new()),
         Opcode::Ret if rest == "void" => (None, Vec::new()),
@@ -336,6 +343,42 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
                 (None, vec![value, pointer])
             }
         }
+        Opcode::Call => {
+            let (return_type, consumed) =
+                parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+            let tail = rest[consumed..].trim_start();
+            let open = tail
+                .find('(')
+                .ok_or_else(|| error(line, "expected call argument list"))?;
+            let callee = tail[..open].trim();
+            if !callee.starts_with('@') && !callee.starts_with('%') {
+                return Err(error(line, "expected named call target"));
+            }
+            let close = closing_delimiter(tail, open, b'(', b')')
+                .ok_or_else(|| error(line, "unclosed call argument list"))?;
+            if !tail[close + 1..].trim().is_empty() {
+                return Err(error(line, "unsupported call suffix"));
+            }
+            let mut operands = vec![(Type::Pointer { address_space: 0 }, callee.to_string())];
+            let contents = tail[open + 1..close].trim();
+            if !contents.is_empty() {
+                for field in split_top_level(contents, ',') {
+                    operands.push(typed_value(field.trim(), line)?);
+                }
+            }
+            call_properties = Some(CallProperties {
+                return_type: return_type.clone(),
+                argument_types: operands.iter().skip(1).map(|(ty, _)| ty.clone()).collect(),
+            });
+            (
+                if return_type == Type::Void {
+                    None
+                } else {
+                    Some(return_type)
+                },
+                operands,
+            )
+        }
         Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor => {
             let rest = if matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
                 let (parsed, tail) = parse_flags(rest, line)?;
@@ -377,6 +420,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
         predicate,
         gep_properties,
         memory_properties,
+        call_properties,
     })
 }
 
@@ -386,6 +430,8 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
     let mut graph = ValueModule::new();
     let mut lines = input.lines().enumerate().peekable();
     let mut function_names = HashSet::new();
+    let mut global_names = HashMap::new();
+    let mut pending_functions = Vec::new();
     while let Some((index, source)) = lines.next() {
         let line = index + 1;
         let text = strip_comment(source).trim();
@@ -429,6 +475,9 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             return Err(error(line, format!("duplicate function @{name}")));
         }
         let function = graph.add_function_signature(name, return_type, variadic, declaration);
+        let function_value = graph.function(function).unwrap().value;
+        let symbol_name = graph.name(function_value).unwrap().unwrap().to_string();
+        global_names.insert(symbol_name, function_value);
         let mut named: HashMap<String, ValueId> = HashMap::new();
         for (ty, name) in parameters {
             let value = graph
@@ -499,6 +548,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .set_memory_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
+            if let Some(properties) = parsed.call_properties {
+                graph
+                    .set_call_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
             if let Some(name) = parsed.name {
                 let value = graph.instruction(id).unwrap().result.unwrap();
                 if named.insert(name.clone(), value).is_some() {
@@ -514,13 +568,27 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         if !closed {
             return Err(error(line, "unterminated function body"));
         }
-        for PendingInstruction { id, operands, line } in pending {
+        pending_functions.push(PendingFunction {
+            named,
+            instructions: pending,
+        });
+    }
+    for PendingFunction {
+        named,
+        instructions,
+    } in pending_functions
+    {
+        for PendingInstruction { id, operands, line } in instructions {
             let slots = graph.instruction(id).unwrap().operands().to_vec();
             for (slot, (expected, spelling)) in slots.into_iter().zip(operands) {
                 let value = if let Some(name) = spelling.strip_prefix('%') {
                     *named
                         .get(name)
                         .ok_or_else(|| error(line, format!("unknown value %{name}")))?
+                } else if let Some(name) = spelling.strip_prefix('@') {
+                    *global_names
+                        .get(name)
+                        .ok_or_else(|| error(line, format!("unknown global @{name}")))?
                 } else if expected == Type::Label {
                     return Err(error(line, "block operand must name a block"));
                 } else {

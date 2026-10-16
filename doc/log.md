@@ -3,6 +3,17 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Linked direct and indirect calls
+
+- Added typed call properties for return and argument types. Callees and
+  arguments are operand links, so replacing a callee updates use lists and
+  printed IR. Direct targets are checked against declaration or definition
+  signatures; incompatible edits fail before changing links.
+- Deferred function operand resolution until all top-level symbols exist,
+  allowing a call to reference a later declaration. The call fixture covers
+  direct, indirect, variadic, and forward calls and matches Python output.
+- Full Rust tests, formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Structured function declarations
 
 - Added declaration and variadic flags to graph functions. The direct parser
