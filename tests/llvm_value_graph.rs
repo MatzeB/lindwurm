@@ -47,6 +47,49 @@ fn calling_conventions_are_shared_numeric_properties() {
 }
 
 #[test]
+fn function_properties_and_data_are_editable_graph_members() {
+    let source = include_str!("fixtures/value_graph_function_properties.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let functions: Vec<_> = module.functions().map(|(id, _)| id).collect();
+    let function = functions[2];
+    let data = module.function(function).unwrap().data().to_vec();
+    assert_eq!(data.len(), 3);
+    assert_eq!(
+        module
+            .function(function)
+            .unwrap()
+            .argument_attributes(0)
+            .unwrap(),
+        &[Attribute::Flag("noundef".into())]
+    );
+    let scalar = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    assert_eq!(
+        module.set_operand(data[0].operand, scalar),
+        Err(GraphError::TypeMismatch)
+    );
+    let personality = module.function(functions[0]).unwrap().value;
+    let replacement = module.function(functions[1]).unwrap().value;
+    assert_eq!(module.value(personality).unwrap().uses().len(), 1);
+    module.replace_all_uses(personality, replacement).unwrap();
+    let mut properties = module.function(function).unwrap().properties().clone();
+    properties.section = Some("new-section".into());
+    module
+        .set_function_properties(function, properties.clone())
+        .unwrap();
+    properties.alignment = Some(3);
+    assert_eq!(
+        module.set_function_properties(function, properties),
+        Err(GraphError::InvalidAlignment)
+    );
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("section \"new-section\""));
+    assert!(printed.contains("personality ptr @replacement"));
+    assert_eq!(module.verify(), Ok(()));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
 fn metadata_nodes_attach_and_link_typed_values() {
     let source = "@g = global i32 1, !type !0\ndefine void @f() {\nentry:\n  ret void, !dbg !2\n}\n!named.md = !{!0, !1}\n!0 = !{ptr @g, !1}\n!1 = distinct !DIFile(filename: \"x.c\", directory: \"/\", flags: DIFlagArtificial | DIFlagPrototyped)\n!2 = !{!2}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

@@ -144,6 +144,10 @@ Vector GEP constant expressions use the same linked operand and shape rules as
 GEP instructions. Vector splat syntax expands to a linked aggregate constant.
 Vector lane constant expressions, symbol modifiers, and pointer authentication
 constants own operand slots, so their inputs are visible to use-def analyses.
+Function headers carry typed placement and linkage properties, return and
+parameter attributes, attribute group links, and metadata links. Prefix,
+prologue, and personality constants are operands owned by the function.
+Function and call conventions share a numeric calling convention identity.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

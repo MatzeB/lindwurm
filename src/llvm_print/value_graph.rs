@@ -1,6 +1,6 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    Attribute, CallingConvention, DllStorage, FastMathFlags, GraphConstant, GraphError,
+    Attribute, CallingConvention, DataLayout, DllStorage, FastMathFlags, GraphConstant, GraphError,
     IndirectSymbolKind, Linkage, MetadataId, MetadataNodeData, MetadataValue, Opcode,
     ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem,
     Visibility, format_llvm_bytes, format_llvm_string, format_name,
@@ -22,6 +22,14 @@ fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
         Attribute::Integer { name, value } if name == "align" => format!("{name} {value}"),
         Attribute::Integer { name, value } => format!("{name}({value})"),
         Attribute::Type { name, ty } => format!("{name}({ty})"),
+        Attribute::IntegerList { name, values } => format!(
+            "{name}({})",
+            values
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 
@@ -299,6 +307,9 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
 /// Print the structured opcode subset using the current operand links.
 pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
     module.verify()?;
+    let program_address_space = DataLayout::for_value_module(module)
+        .map_err(|_| GraphError::InvalidFunctionProperties)?
+        .program_address_space;
     let mut out = String::new();
     for item in module.items() {
         let function = match item {
@@ -562,8 +573,39 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
             }
         )
         .unwrap();
+        if function.declaration {
+            for attachment in function.metadata() {
+                write!(
+                    out,
+                    "!{} {} ",
+                    attachment.kind,
+                    print_metadata_node(module, attachment.node, false)?
+                )
+                .unwrap();
+            }
+        }
+        let properties = function.properties();
+        if properties.linkage != Linkage::External {
+            write!(out, "{} ", properties.linkage.as_str()).unwrap();
+        }
+        if properties.dso_local && !properties.implicit_dso_local() {
+            out.push_str("dso_local ");
+        }
+        match properties.visibility {
+            Visibility::Default => {}
+            Visibility::Hidden => out.push_str("hidden "),
+            Visibility::Protected => out.push_str("protected "),
+        }
+        match properties.dll_storage {
+            DllStorage::Default => {}
+            DllStorage::Import => out.push_str("dllimport "),
+            DllStorage::Export => out.push_str("dllexport "),
+        }
         if function.calling_convention != CallingConvention::C {
             write!(out, "{} ", function.calling_convention).unwrap();
+        }
+        for attribute in function.return_attributes() {
+            write!(out, "{} ", print_attribute(attribute, false)).unwrap();
         }
         write!(
             out,
@@ -581,6 +623,12 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                 out.push_str(", ");
             }
             write!(out, "{}", module.value(argument)?.ty).unwrap();
+            for attribute in function
+                .argument_attributes(index)
+                .ok_or(GraphError::BrokenLink)?
+            {
+                write!(out, " {}", print_attribute(attribute, false)).unwrap();
+            }
             if module.name(argument)?.is_some() {
                 write!(out, " {}", spelling(module, argument)?).unwrap();
             } else if !function.declaration {
@@ -593,11 +641,71 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
             }
             out.push_str("...");
         }
+        out.push(')');
+        match properties.unnamed_addr {
+            UnnamedAddr::None => {}
+            UnnamedAddr::Global => out.push_str(" unnamed_addr"),
+            UnnamedAddr::Local => out.push_str(" local_unnamed_addr"),
+        }
+        if properties.address_space != program_address_space {
+            write!(out, " addrspace({})", properties.address_space).unwrap();
+        }
+        for attribute in function.attributes() {
+            write!(out, " {}", print_attribute(attribute, false)).unwrap();
+        }
+        for &group in function.attribute_groups() {
+            write!(out, " #{}", module.attribute_group(group)?.number).unwrap();
+        }
+        if let Some(section) = &properties.section {
+            write!(out, " section {}", format_llvm_string(section)).unwrap();
+        }
+        if let Some(partition) = &properties.partition {
+            write!(out, " partition {}", format_llvm_string(partition)).unwrap();
+        }
+        if let Some(index) = properties.comdat {
+            let comdat = module
+                .comdats()
+                .get(index)
+                .ok_or(GraphError::InvalidFunctionProperties)?;
+            out.push_str(" comdat");
+            if module.name(function.value)? != Some(comdat.name.as_str()) {
+                write!(out, "(${})", format_name(&comdat.name)).unwrap();
+            }
+        }
+        if let Some(alignment) = properties.alignment {
+            write!(out, " align {alignment}").unwrap();
+        }
+        if let Some(gc) = &properties.gc {
+            write!(out, " gc {}", format_llvm_string(gc)).unwrap();
+        }
+        for data in function.data() {
+            let value = module
+                .operand(data.operand)?
+                .value
+                .ok_or(GraphError::BrokenLink)?;
+            write!(
+                out,
+                " {} {} {}",
+                data.kind.as_str(),
+                data.ty,
+                spelling(module, value)?
+            )
+            .unwrap();
+        }
         if function.declaration {
-            out.push_str(")\n");
+            out.push('\n');
             continue;
         }
-        out.push_str(") {\n");
+        for attachment in function.metadata() {
+            write!(
+                out,
+                " !{} {}",
+                attachment.kind,
+                print_metadata_node(module, attachment.node, false)?
+            )
+            .unwrap();
+        }
+        out.push_str(" {\n");
         for &block_id in function.blocks() {
             let block = module.block(block_id)?;
             writeln!(

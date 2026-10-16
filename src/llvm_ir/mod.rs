@@ -22,14 +22,14 @@ pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{
     AllocaProperties, Attribute, AttributeGroup, AttributeGroupId, BlockId, CallProperties,
     CastFlags, CastProperties, ComdatSelectionKind, DllStorage, FastMathFlags, FcmpProperties,
-    FunctionId, GepProperties, GlobalId, GlobalProperties, GlobalSanitizer, GraphBlock,
-    GraphConstant, GraphError, GraphFunction, GraphGlobal, GraphIndirectSymbol, GraphInstruction,
-    IcmpProperties, IndirectSymbolId, IndirectSymbolKind, IndirectSymbolProperties,
-    InstructionData, InstructionForm, InstructionId, IntegerFlags, IntegerValue, Linkage,
-    MemoryProperties, MetadataAttachment, MetadataId, MetadataNode, MetadataNodeData,
-    MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand, OperandId,
-    OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode, UnnamedAddr, Value, ValueId,
-    ValueKind, ValueModule, ValueModuleItem, Visibility,
+    FunctionData, FunctionDataKind, FunctionId, FunctionProperties, GepProperties, GlobalId,
+    GlobalProperties, GlobalSanitizer, GraphBlock, GraphConstant, GraphError, GraphFunction,
+    GraphGlobal, GraphIndirectSymbol, GraphInstruction, IcmpProperties, IndirectSymbolId,
+    IndirectSymbolKind, IndirectSymbolProperties, InstructionData, InstructionForm, InstructionId,
+    IntegerFlags, IntegerValue, Linkage, MemoryProperties, MetadataAttachment, MetadataId,
+    MetadataNode, MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition,
+    Operand, OperandId, OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode,
+    UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

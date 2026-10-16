@@ -2,12 +2,13 @@
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
     AllocaProperties, Attribute, CallProperties, CallingConvention, CastFlags, ComdatSelectionKind,
-    DataLayout, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties,
-    GlobalProperties, GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties,
-    IndirectSymbolKind, IndirectSymbolProperties, InstructionId, IntegerFlags, IntegerValue,
-    Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId,
-    SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule,
-    Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, quoted_name_end,
+    DataLayout, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, FunctionDataKind,
+    FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer, GraphConstant,
+    IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties, InstructionId,
+    IntegerFlags, IntegerValue, Linkage, MemoryProperties, MetadataId, MetadataNodeData,
+    MetadataValue, Opcode, OperandId, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type,
+    UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string,
+    decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -134,10 +135,16 @@ type TypedOperand = (Type, String);
 struct ParsedHeader {
     name: String,
     return_type: Type,
-    parameters: Vec<(Type, Option<String>)>,
+    parameters: Vec<(Type, Option<String>, Vec<Attribute>)>,
     variadic: bool,
     declaration: bool,
     calling_convention: CallingConvention,
+    properties: FunctionProperties,
+    data: Vec<(FunctionDataKind, Type, String)>,
+    metadata: Vec<(String, String)>,
+    attributes: Vec<Attribute>,
+    return_attributes: Vec<Attribute>,
+    attribute_groups: Vec<u64>,
 }
 
 struct ParsedInstruction {
@@ -232,8 +239,8 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
         } else {
             match ch {
                 '"' => quoted = true,
-                '(' => depth += 1,
-                ')' => depth -= 1,
+                '(' | '[' | '{' | '<' => depth += 1,
+                ')' | ']' | '}' | '>' => depth -= 1,
                 _ => {}
             }
             if depth < 0 {
@@ -286,6 +293,18 @@ fn parse_attribute(token: &str, line: usize) -> Result<Attribute, ParseError> {
                 value,
             });
         }
+        let fields = split_top_level(arg, ',');
+        if fields.len() > 1
+            && let Some(values) = fields
+                .iter()
+                .map(|field| IntegerValue::from_decimal(field.trim()))
+                .collect::<Option<Vec<_>>>()
+        {
+            return Ok(Attribute::IntegerList {
+                name: name.to_string(),
+                values,
+            });
+        }
         if let Ok((ty, consumed)) = parse_type(arg)
             && consumed == arg.len()
         {
@@ -312,18 +331,45 @@ fn parse_attribute_suffix(
     groups: &mut Vec<u64>,
     attributes: &mut Vec<Attribute>,
 ) -> Result<(), ParseError> {
-    for token in attribute_tokens(text, line)? {
+    let tokens = attribute_tokens(text, line)?;
+    let mut index = 0;
+    while index < tokens.len() {
+        let token = tokens[index];
         if let Some(number) = token.strip_prefix('#') {
             groups.push(
                 number
                     .parse::<u64>()
                     .map_err(|_| error(line, "invalid attribute group reference"))?,
             );
+            index += 1;
         } else {
-            attributes.push(parse_attribute(token, line)?);
+            attributes.push(take_attribute(&tokens, &mut index, line)?);
         }
     }
     Ok(())
+}
+
+fn take_attribute(
+    tokens: &[&str],
+    index: &mut usize,
+    line: usize,
+) -> Result<Attribute, ParseError> {
+    let token = tokens
+        .get(*index)
+        .ok_or_else(|| error(line, "missing attribute"))?;
+    *index += 1;
+    if matches!(*token, "align" | "alignstack")
+        && let Some(value) = tokens
+            .get(*index)
+            .and_then(|text| IntegerValue::from_decimal(text))
+    {
+        *index += 1;
+        return Ok(Attribute::Integer {
+            name: token.to_string(),
+            value,
+        });
+    }
+    parse_attribute(token, line)
 }
 
 fn split_global_attribute_suffix(text: &str) -> (&str, &str) {
@@ -639,15 +685,77 @@ fn parse_calling_convention(
     Ok((CallingConvention::C, rest))
 }
 
-fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
-    let (declaration, rest) = if let Some(rest) = text.strip_prefix("declare ") {
+fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHeader, ParseError> {
+    let (declaration, mut rest) = if let Some(rest) = text.strip_prefix("declare ") {
         (true, rest)
     } else if let Some(rest) = text.strip_prefix("define ") {
-        (false, rest)
+        (
+            false,
+            rest.strip_suffix('{')
+                .ok_or_else(|| error(line, "expected function body"))?
+                .trim_end(),
+        )
     } else {
         return Err(error(line, "expected a function definition or declaration"));
     };
-    let (calling_convention, rest) = parse_calling_convention(rest, line)?;
+    let mut calling_convention = CallingConvention::C;
+    let mut properties = FunctionProperties {
+        address_space: DataLayout::for_value_module(graph)
+            .map_err(|err| error(line, err.to_string()))?
+            .program_address_space,
+        ..FunctionProperties::default()
+    };
+    let mut metadata = Vec::new();
+    let mut return_attributes = Vec::new();
+    loop {
+        if parse_type(rest).is_ok() {
+            break;
+        }
+        let tokens = attribute_tokens(rest, line)?;
+        let word = *tokens
+            .first()
+            .ok_or_else(|| error(line, "missing function return type"))?;
+        let (convention, tail) = parse_calling_convention(rest, line)?;
+        if tail.len() != rest.len() {
+            calling_convention = convention;
+            rest = tail;
+            continue;
+        }
+        match word {
+            "dso_local" => properties.dso_local = true,
+            "dso_preemptable" => properties.dso_local = false,
+            "hidden" => properties.visibility = Visibility::Hidden,
+            "protected" => properties.visibility = Visibility::Protected,
+            "default" => properties.visibility = Visibility::Default,
+            "dllimport" => properties.dll_storage = DllStorage::Import,
+            "dllexport" => properties.dll_storage = DllStorage::Export,
+            _ if word.starts_with('!') => {
+                let node = tokens
+                    .get(1)
+                    .ok_or_else(|| error(line, "missing function metadata node"))?;
+                metadata.push(
+                    attachment_field(&format!("{word} {node}"))
+                        .ok_or_else(|| error(line, "invalid function metadata"))?,
+                );
+                rest = rest[word.len()..].trim_start();
+                rest = rest[node.len()..].trim_start();
+                continue;
+            }
+            _ => {
+                if let Ok(linkage) = word.parse::<Linkage>() {
+                    properties.linkage = linkage;
+                } else {
+                    let mut count = 0;
+                    return_attributes.push(take_attribute(&tokens, &mut count, line)?);
+                    for token in &tokens[..count] {
+                        rest = rest[token.len()..].trim_start();
+                    }
+                    continue;
+                }
+            }
+        }
+        rest = rest[word.len()..].trim_start();
+    }
     let (return_type, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
     let after = rest[consumed..].trim_start();
     let after = after
@@ -657,9 +765,6 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
     let open = after.len() - remaining.len();
     let close = closing_delimiter(after, open, b'(', b')')
         .ok_or_else(|| error(line, "unclosed parameter list"))?;
-    if after[close + 1..].trim() != if declaration { "" } else { "{" } {
-        return Err(error(line, "unsupported function header"));
-    }
     let mut parameters = Vec::new();
     let mut variadic = false;
     let contents = after[open + 1..close].trim();
@@ -675,15 +780,141 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
                 continue;
             }
             let (ty, consumed) = parse_type(field).map_err(|err| error(line, err.to_string()))?;
-            let rest = field[consumed..].trim();
-            let name = if let Some(name) = rest.strip_prefix('%') {
-                Some(parsed_name(name, line, "parameter", false)?)
-            } else if rest.is_empty() {
-                None
+            let mut tokens = attribute_tokens(field[consumed..].trim(), line)?;
+            let name = if tokens.last().is_some_and(|token| token.starts_with('%')) {
+                let token = tokens.pop().unwrap();
+                Some(parsed_name(&token[1..], line, "parameter", false)?)
             } else {
-                return Err(error(line, "expected named parameter"));
+                None
             };
-            parameters.push((ty, name));
+            let mut attributes = Vec::new();
+            let mut groups = Vec::new();
+            parse_attribute_suffix(&tokens.join(" "), line, &mut groups, &mut attributes)?;
+            if !groups.is_empty() {
+                return Err(error(line, "parameter cannot reference attribute group"));
+            }
+            parameters.push((ty, name, attributes));
+        }
+    }
+    let tokens = attribute_tokens(after[close + 1..].trim(), line)?;
+    let mut index = 0;
+    let mut data = Vec::new();
+    let mut attributes = Vec::new();
+    let mut attribute_groups = Vec::new();
+    while index < tokens.len() {
+        let token = tokens[index];
+        index += 1;
+        match token {
+            "unnamed_addr" => properties.unnamed_addr = UnnamedAddr::Global,
+            "local_unnamed_addr" => properties.unnamed_addr = UnnamedAddr::Local,
+            "section" | "partition" | "gc" => {
+                let quoted = tokens
+                    .get(index)
+                    .ok_or_else(|| error(line, "missing function string property"))?;
+                let value = decode_llvm_string(quoted)
+                    .ok_or_else(|| error(line, "invalid function string property"))?;
+                index += 1;
+                match token {
+                    "section" => properties.section = Some(value),
+                    "partition" => properties.partition = Some(value),
+                    _ => properties.gc = Some(value),
+                }
+            }
+            "align" => {
+                let value = tokens
+                    .get(index)
+                    .ok_or_else(|| error(line, "missing function alignment"))?;
+                properties.alignment = Some(
+                    value
+                        .parse::<u32>()
+                        .map_err(|_| error(line, "invalid function alignment"))?,
+                );
+                index += 1;
+            }
+            "comdat" => {
+                properties.comdat = Some(
+                    graph
+                        .comdat_index(&name)
+                        .ok_or_else(|| error(line, "undefined function comdat"))?,
+                )
+            }
+            "prefix" | "prologue" | "personality" => {
+                let joined = tokens[index..].join(" ");
+                let (ty, consumed) =
+                    parse_type(&joined).map_err(|err| error(line, err.to_string()))?;
+                let type_tokens = attribute_tokens(&joined[..consumed], line)?.len();
+                index += type_tokens;
+                let first = *tokens
+                    .get(index)
+                    .ok_or_else(|| error(line, "missing function data value"))?;
+                let begin = index;
+                index += 1;
+                if matches!(first, "dso_local_equivalent" | "no_cfi") {
+                    index += 1;
+                } else if matches!(
+                    Opcode::from(first),
+                    Opcode::GetElementPtr
+                        | Opcode::BitCast
+                        | Opcode::AddrSpaceCast
+                        | Opcode::IntToPtr
+                        | Opcode::PtrToInt
+                        | Opcode::Trunc
+                        | Opcode::Add
+                        | Opcode::Sub
+                        | Opcode::Xor
+                        | Opcode::ExtractElement
+                        | Opcode::InsertElement
+                        | Opcode::ShuffleVector
+                ) || first == "ptrauth"
+                {
+                    while index < tokens.len() && !tokens[index].starts_with('(') {
+                        index += 1;
+                    }
+                    index += 1;
+                }
+                let source = tokens
+                    .get(begin..index)
+                    .ok_or_else(|| error(line, "missing function data operand"))?
+                    .join(" ");
+                let kind = match token {
+                    "prefix" => FunctionDataKind::Prefix,
+                    "prologue" => FunctionDataKind::Prologue,
+                    _ => FunctionDataKind::Personality,
+                };
+                data.push((kind, ty, source));
+            }
+            _ if token.starts_with("comdat($") && token.ends_with(')') => {
+                let comdat = parsed_name(&token[8..token.len() - 1], line, "comdat", false)?;
+                properties.comdat = Some(
+                    graph
+                        .comdat_index(&comdat)
+                        .ok_or_else(|| error(line, "undefined function comdat"))?,
+                );
+            }
+            _ if token.starts_with("addrspace(") && token.ends_with(')') => {
+                properties.address_space = token[10..token.len() - 1]
+                    .parse::<u32>()
+                    .map_err(|_| error(line, "invalid function address space"))?;
+            }
+            _ if token.starts_with('#') => attribute_groups.push(
+                token[1..]
+                    .parse::<u64>()
+                    .map_err(|_| error(line, "invalid attribute group"))?,
+            ),
+            _ if token.starts_with('!') => {
+                let node = tokens
+                    .get(index)
+                    .ok_or_else(|| error(line, "missing function metadata node"))?;
+                metadata.push(
+                    attachment_field(&format!("{token} {node}"))
+                        .ok_or_else(|| error(line, "invalid function metadata"))?,
+                );
+                index += 1;
+            }
+            _ => {
+                index -= 1;
+                attributes.push(take_attribute(&tokens, &mut index, line)?);
+            }
         }
     }
     Ok(ParsedHeader {
@@ -693,6 +924,12 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
         variadic,
         declaration,
         calling_convention,
+        properties,
+        data,
+        metadata,
+        attributes,
+        return_attributes,
+        attribute_groups,
     })
 }
 
@@ -2529,7 +2766,13 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             variadic,
             declaration,
             calling_convention,
-        } = parse_header(text, line)?;
+            properties,
+            data,
+            metadata,
+            attributes,
+            return_attributes,
+            attribute_groups,
+        } = parse_header(text, line, &graph)?;
         if !function_names.insert(name.clone()) || global_names.contains_key(&name) {
             return Err(error(line, format!("duplicate function @{name}")));
         }
@@ -2537,12 +2780,45 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         graph
             .set_function_calling_convention(function, calling_convention)
             .map_err(|err| error(line, format!("{err:?}")))?;
+        graph
+            .set_function_properties(function, properties)
+            .map_err(|err| error(line, format!("{err:?}")))?;
+        graph
+            .set_function_attributes(function, attributes)
+            .map_err(|err| error(line, format!("{err:?}")))?;
+        graph
+            .set_return_attributes(function, return_attributes)
+            .map_err(|err| error(line, format!("{err:?}")))?;
+        for number in attribute_groups {
+            let group = graph.attribute_group_reference(number);
+            graph
+                .add_function_attribute_group(function, group)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+        }
+        for (kind, ty, spelling) in data {
+            let slot = graph
+                .add_function_data(function, kind, ty.clone())
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            pending_globals.push(PendingGlobal {
+                slot,
+                ty,
+                spelling,
+                line,
+            });
+        }
+        for (kind, spelling) in metadata {
+            let node =
+                parse_metadata_node(&mut graph, &spelling, line, &mut pending_metadata_values)?;
+            graph
+                .attach_function_metadata(function, kind, node)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+        }
         let function_value = graph.function(function).unwrap().value;
         let symbol_name = graph.name(function_value).unwrap().unwrap().to_string();
         global_names.insert(symbol_name, function_value);
         let mut named: HashMap<String, ValueId> = HashMap::new();
         let mut next_number = 0_u64;
-        for (ty, name) in parameters {
+        for (index, (ty, name, attributes)) in parameters.into_iter().enumerate() {
             let name = if declaration {
                 name
             } else {
@@ -2550,6 +2826,9 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             };
             let value = graph
                 .add_argument(function, ty, name.clone())
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            graph
+                .set_argument_attributes(function, index, attributes)
                 .map_err(|err| error(line, format!("{err:?}")))?;
             if let Some(name) = name
                 && named.insert(name.clone(), value).is_some()

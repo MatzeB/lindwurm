@@ -43,6 +43,10 @@ pub enum Attribute {
         name: String,
         ty: Type,
     },
+    IntegerList {
+        name: String,
+        values: Vec<IntegerValue>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -427,6 +431,7 @@ pub struct Operand {
 pub enum OperandOwner {
     Instruction(InstructionId),
     Global(GlobalId),
+    Function(FunctionId),
     IndirectSymbol(IndirectSymbolId),
     Constant(ValueId),
     Metadata(MetadataId),
@@ -1033,8 +1038,61 @@ pub struct GraphFunction {
     pub variadic: bool,
     pub declaration: bool,
     pub calling_convention: CallingConvention,
+    properties: FunctionProperties,
+    data: Vec<FunctionData>,
+    metadata: Vec<MetadataAttachment>,
+    attributes: Vec<Attribute>,
+    return_attributes: Vec<Attribute>,
+    argument_attributes: Vec<Vec<Attribute>>,
+    attribute_groups: Vec<AttributeGroupId>,
     arguments: Vec<ValueId>,
     blocks: Vec<BlockId>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FunctionProperties {
+    pub linkage: Linkage,
+    pub visibility: Visibility,
+    pub dll_storage: DllStorage,
+    pub dso_local: bool,
+    pub unnamed_addr: UnnamedAddr,
+    pub address_space: u32,
+    pub section: Option<String>,
+    pub partition: Option<String>,
+    pub comdat: Option<usize>,
+    pub alignment: Option<u32>,
+    pub gc: Option<String>,
+}
+
+impl FunctionProperties {
+    pub fn implicit_dso_local(&self) -> bool {
+        self.linkage.is_local()
+            || self.visibility != Visibility::Default && self.linkage != Linkage::ExternWeak
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FunctionDataKind {
+    Prefix,
+    Prologue,
+    Personality,
+}
+
+impl FunctionDataKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Prefix => "prefix",
+            Self::Prologue => "prologue",
+            Self::Personality => "personality",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FunctionData {
+    pub kind: FunctionDataKind,
+    pub ty: Type,
+    pub operand: OperandId,
 }
 
 #[derive(Debug)]
@@ -1315,6 +1373,27 @@ pub enum ValueModuleItem {
 }
 
 impl GraphFunction {
+    pub fn properties(&self) -> &FunctionProperties {
+        &self.properties
+    }
+    pub fn data(&self) -> &[FunctionData] {
+        &self.data
+    }
+    pub fn metadata(&self) -> &[MetadataAttachment] {
+        &self.metadata
+    }
+    pub fn attributes(&self) -> &[Attribute] {
+        &self.attributes
+    }
+    pub fn return_attributes(&self) -> &[Attribute] {
+        &self.return_attributes
+    }
+    pub fn argument_attributes(&self, index: usize) -> Option<&[Attribute]> {
+        self.argument_attributes.get(index).map(Vec::as_slice)
+    }
+    pub fn attribute_groups(&self) -> &[AttributeGroupId] {
+        &self.attribute_groups
+    }
     pub fn arguments(&self) -> &[ValueId] {
         &self.arguments
     }
@@ -1354,6 +1433,7 @@ pub enum GraphError {
     InvalidMetadata,
     InvalidAttribute,
     InvalidIndirectSymbol,
+    InvalidFunctionProperties,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1783,6 +1863,136 @@ impl ValueModule {
         Ok(())
     }
 
+    pub fn set_function_properties(
+        &mut self,
+        id: FunctionId,
+        properties: FunctionProperties,
+    ) -> Result<(), GraphError> {
+        let value = self.function(id)?.value;
+        if properties
+            .alignment
+            .is_some_and(|align| !align.is_power_of_two())
+        {
+            return Err(GraphError::InvalidAlignment);
+        }
+        if properties
+            .comdat
+            .is_some_and(|index| index >= self.comdats.len())
+        {
+            return Err(GraphError::InvalidFunctionProperties);
+        }
+        let ty = Type::Pointer {
+            address_space: properties.address_space,
+        };
+        if self.value(value)?.ty != ty && !self.value(value)?.uses.is_empty() {
+            return Err(GraphError::LiveUses);
+        }
+        self.values[value.slot].ty = ty;
+        self.functions[id.slot].properties = properties;
+        Ok(())
+    }
+
+    pub fn add_function_data(
+        &mut self,
+        function: FunctionId,
+        kind: FunctionDataKind,
+        ty: Type,
+    ) -> Result<OperandId, GraphError> {
+        if self
+            .function(function)?
+            .data
+            .iter()
+            .any(|entry| entry.kind == kind)
+        {
+            return Err(GraphError::InvalidFunctionProperties);
+        }
+        if kind == FunctionDataKind::Personality && !matches!(ty, Type::Pointer { .. }) {
+            return Err(GraphError::TypeMismatch);
+        }
+        let index = self.functions[function.slot].data.len();
+        let operand = OperandId {
+            module: self.id,
+            slot: self.operands.len(),
+        };
+        self.operands.push(Some(Operand {
+            owner: OperandOwner::Function(function),
+            index,
+            value: None,
+        }));
+        self.functions[function.slot]
+            .data
+            .push(FunctionData { kind, ty, operand });
+        Ok(operand)
+    }
+
+    pub fn set_function_attributes(
+        &mut self,
+        function: FunctionId,
+        attributes: Vec<Attribute>,
+    ) -> Result<(), GraphError> {
+        self.function(function)?;
+        self.functions[function.slot].attributes = attributes;
+        Ok(())
+    }
+
+    pub fn set_return_attributes(
+        &mut self,
+        function: FunctionId,
+        attributes: Vec<Attribute>,
+    ) -> Result<(), GraphError> {
+        self.function(function)?;
+        self.functions[function.slot].return_attributes = attributes;
+        Ok(())
+    }
+
+    pub fn set_argument_attributes(
+        &mut self,
+        function: FunctionId,
+        index: usize,
+        attributes: Vec<Attribute>,
+    ) -> Result<(), GraphError> {
+        self.function(function)?;
+        let entry = self.functions[function.slot]
+            .argument_attributes
+            .get_mut(index)
+            .ok_or(GraphError::InvalidHandle)?;
+        *entry = attributes;
+        Ok(())
+    }
+
+    pub fn add_function_attribute_group(
+        &mut self,
+        function: FunctionId,
+        group: AttributeGroupId,
+    ) -> Result<(), GraphError> {
+        self.function(function)?;
+        self.attribute_group(group)?;
+        self.functions[function.slot].attribute_groups.push(group);
+        Ok(())
+    }
+
+    pub fn attach_function_metadata(
+        &mut self,
+        function: FunctionId,
+        kind: String,
+        node: MetadataId,
+    ) -> Result<(), GraphError> {
+        self.function(function)?;
+        self.metadata_node(node)?;
+        self.check_metadata_attachment_scope(node, Some(function))?;
+        if self.functions[function.slot]
+            .metadata
+            .iter()
+            .any(|entry| entry.kind == kind)
+        {
+            return Err(GraphError::InvalidMetadata);
+        }
+        self.functions[function.slot]
+            .metadata
+            .push(MetadataAttachment { kind, node });
+        Ok(())
+    }
+
     pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &GraphFunction)> {
         self.functions.iter().enumerate().map(|(slot, function)| {
             (
@@ -2011,6 +2221,13 @@ impl ValueModule {
             variadic,
             declaration,
             calling_convention: CallingConvention::C,
+            properties: FunctionProperties::default(),
+            data: Vec::new(),
+            metadata: Vec::new(),
+            attributes: Vec::new(),
+            return_attributes: Vec::new(),
+            argument_attributes: Vec::new(),
+            attribute_groups: Vec::new(),
             arguments: Vec::new(),
             blocks: Vec::new(),
         });
@@ -2769,6 +2986,9 @@ impl ValueModule {
         let index = self.function(function)?.arguments.len();
         let value = self.add_value(ty, name, ValueKind::Argument { function, index });
         self.functions[function.slot].arguments.push(value);
+        self.functions[function.slot]
+            .argument_attributes
+            .push(Vec::new());
         Ok(value)
     }
 
@@ -4064,6 +4284,16 @@ impl ValueModule {
                 }
             }
         }
+        for (id, owner) in self.functions() {
+            for attachment in owner.metadata() {
+                if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
+                    if id != function {
+                        return Ok(false);
+                    }
+                    found = true;
+                }
+            }
+        }
         Ok(found)
     }
 
@@ -4112,6 +4342,23 @@ impl ValueModule {
                     return Err(GraphError::BrokenLink);
                 }
                 if candidate.ty != global.value_type {
+                    return Err(GraphError::TypeMismatch);
+                }
+                Ok(())
+            }
+            OperandOwner::Function(owner) => {
+                if self.value_function(value)?.is_some() {
+                    return Err(GraphError::CrossFunction);
+                }
+                let data = self
+                    .function(owner)?
+                    .data
+                    .get(operand.index)
+                    .ok_or(GraphError::BrokenLink)?;
+                if data.operand != id {
+                    return Err(GraphError::BrokenLink);
+                }
+                if data.ty != candidate.ty {
                     return Err(GraphError::TypeMismatch);
                 }
                 Ok(())
@@ -4552,6 +4799,17 @@ impl ValueModule {
                         return Err(GraphError::BrokenLink);
                     }
                 }
+                OperandOwner::Function(owner) => {
+                    if self
+                        .function(owner)?
+                        .data
+                        .get(operand.index)
+                        .map(|data| data.operand)
+                        != Some(id)
+                    {
+                        return Err(GraphError::BrokenLink);
+                    }
+                }
                 OperandOwner::IndirectSymbol(owner) => {
                     if operand.index != 0 || self.indirect_symbol(owner)?.target != id {
                         return Err(GraphError::BrokenLink);
@@ -4870,6 +5128,40 @@ impl ValueModule {
             )?;
         }
         for (function_id, function) in self.functions() {
+            if self.value(function.value)?.ty
+                != (Type::Pointer {
+                    address_space: function.properties.address_space,
+                })
+            {
+                return Err(GraphError::TypeMismatch);
+            }
+            if function
+                .properties
+                .alignment
+                .is_some_and(|align| !align.is_power_of_two())
+            {
+                return Err(GraphError::InvalidAlignment);
+            }
+            if function.argument_attributes.len() != function.arguments.len() {
+                return Err(GraphError::BrokenLink);
+            }
+            for data in function.data() {
+                self.check_operand_assignment(
+                    data.operand,
+                    self.operand(data.operand)?
+                        .value
+                        .ok_or(GraphError::BrokenLink)?,
+                )?;
+            }
+            for attachment in function.metadata() {
+                self.metadata_node(attachment.node)?
+                    .data
+                    .as_ref()
+                    .ok_or(GraphError::InvalidMetadata)?;
+            }
+            for &group in function.attribute_groups() {
+                self.attribute_group(group)?;
+            }
             if function.declaration {
                 if !function.blocks().is_empty() {
                     return Err(GraphError::InvalidDeclaration);

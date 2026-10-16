@@ -730,3 +730,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   and print canonically. Direct calls verify against the function convention.
 - The original header fixture now reaches placement properties at line 16;
   the call fixture reaches variadic argument forwarding at line 20.
+
+## 2026-10-15 — Structured function headers
+
+- Functions now own typed linkage, visibility, DLL storage, placement, unnamed
+  address, address space, comdat, alignment, and GC properties. Return,
+  parameter, and function attributes and shared attribute groups are editable.
+- Prefix, prologue, and personality constants use typed operand slots and
+  reciprocal uses. Function metadata links to module-owned metadata nodes.
+- The full original `function_headers.ll` parses, prints, and reparses. Its
+  canonical Rust output matches Python llparse exactly. The original corpus
+  now has nine of 14 files passing the graph roundtrip probe.
