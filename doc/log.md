@@ -1395,3 +1395,25 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   direct self references and multi-instruction cycles.
 - Full Rust tests, formatting, Clippy, and all example builds pass. The older
   syntax-based strength-reduction pipeline still needs migration to this API.
+
+## 2026-10-16 — CFG edge splitting and parallel PHI consistency
+
+- Added split_edge over a source block and successor occurrence. It inserts a
+  new branch block immediately after the source, retargets the existing edge
+  operand, and repairs the corresponding incoming label in every destination
+  PHI. Existing instruction, result, and operand handles remain stable.
+- Branches, switches, and invoke/callbr normal/default edges are supported,
+  including parallel switch edges and self-loop backedges. The new branch
+  inherits the source debug location. Indirect destinations and unwind edges
+  require specialized transformations and are rejected before mutation.
+- Local preflight rejects malformed PHI multiplicity, unsafe destinations,
+  invalid successor indices, foreign blocks, and requested local-name collisions.
+  Tests verify failure without changes, edge multiplicity, PHI slot identity,
+  fresh dominance queries, invoke/callbr result availability, and roundtrips.
+- PHI verification now requires repeated entries for one predecessor to carry
+  the same incoming value, matching LLVM Verifier.cpp. An older switch test
+  fixture had incorrectly used different values for its parallel edges; it is
+  corrected, with a separate regression checking rejection of that invalid IR.
+- Full Rust tests, formatting, and Clippy pass, including eight CFG-edit tests.
+  The selected LLVM Assembler audit remains 216/216. Report:
+  /tmp/llparse_assembler_cfg_edits.json.

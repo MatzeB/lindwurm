@@ -76,6 +76,13 @@ terminator, into a new block immediately after the original. It inserts a
 branch and rewrites successor PHI predecessor slots, including repeated CFG
 edges and self-loop backedges. PHI/pad anchors, unterminated blocks, and split
 points within musttail return sequences are rejected before mutation.
+`split_edge` inserts a branch block after the source and updates destination
+PHIs for one successor occurrence, preserving existing instruction/operand
+handles. Parallel edges keep separate incoming pairs; the verifier requires
+repeated entries from one predecessor to reference the same value. Branches,
+switches, and invoke/callbr normal/default edges can be split this way. Indirect
+destinations and unwind edges require specialized transformations and are
+rejected before mutation. New branches inherit the source debug location.
 `switch` uses a linked condition and default target followed by linked
 case-value/target pairs. Successor queries preserve repeated edges, which the
 phi verifier needs when multiple switch arms reach the same block.

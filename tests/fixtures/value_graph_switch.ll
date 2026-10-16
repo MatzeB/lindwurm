@@ -17,6 +17,6 @@ entry:
     i32 0, label %join
   ]
 join:
-  %value = phi i32 [ 1, %entry ], [ 2, %entry ]
+  %value = phi i32 [ 1, %entry ], [ 1, %entry ]
   ret i32 %value
 }

@@ -2004,6 +2004,7 @@ pub enum IrError {
     InvalidUseListOrder,
     InvalidSummary,
     InvalidBlockSplit,
+    InvalidEdgeSplit,
 }
 
 impl std::fmt::Display for IrError {
@@ -4734,6 +4735,136 @@ impl Module {
             self.set_operand(slot, target_value)?;
         }
         Ok(target)
+    }
+
+    /// Split one successor occurrence, inserting a branch block after source
+    /// and repairing one matching incoming label in every destination PHI.
+    /// Successor indices follow successors(), including parallel edges. The
+    /// source CFG and destination PHIs must be complete. Branch/switch edges
+    /// and the normal/default edge of invoke/callbr are supported; indirect
+    /// destinations and unwind edges require specialized transformations.
+    pub fn split_edge(
+        &mut self,
+        source: BlockId,
+        successor_index: usize,
+        name: Option<super::ValueName>,
+    ) -> Result<BlockId, IrError> {
+        let block = self.block(source)?;
+        let function = block.parent;
+        let source_value = block.value;
+        let terminator = *block.instructions.last().ok_or(IrError::InvalidEdgeSplit)?;
+        for (index, &id) in block.instructions.iter().enumerate() {
+            let instruction = self.instruction(id)?;
+            if instruction.parent != source
+                || instruction.opcode.is_terminator() != (index + 1 == block.instructions.len())
+            {
+                return Err(IrError::InvalidEdgeSplit);
+            }
+        }
+        let instruction = self.instruction(terminator)?;
+        let edge = match self.instruction_form(terminator)? {
+            InstructionForm::Branch if successor_index == 0 => instruction.operands[0],
+            InstructionForm::ConditionalBranch if successor_index < 2 => {
+                instruction.operands[successor_index + 1]
+            }
+            InstructionForm::Switch => *instruction
+                .operands
+                .iter()
+                .skip(1)
+                .step_by(2)
+                .nth(successor_index)
+                .ok_or(IrError::InvalidEdgeSplit)?,
+            InstructionForm::Invoke | InstructionForm::CallBr if successor_index == 0 => {
+                *instruction
+                    .call_destinations()
+                    .and_then(|slots| slots.first())
+                    .ok_or(IrError::InvalidEdgeSplit)?
+            }
+            _ => return Err(IrError::InvalidEdgeSplit),
+        };
+        let successors = self.successors(source)?;
+        let target = *successors
+            .get(successor_index)
+            .ok_or(IrError::InvalidEdgeSplit)?;
+        let occurrence = successors[..successor_index]
+            .iter()
+            .filter(|&&block| block == target)
+            .count();
+        let multiplicity = successors.iter().filter(|&&block| block == target).count();
+        let target_value = self.block(target)?.value;
+        let first = self.instruction(self.first_non_phi(target)?)?;
+        if matches!(
+            first.opcode,
+            Opcode::LandingPad | Opcode::CatchPad | Opcode::CleanupPad | Opcode::CatchSwitch
+        ) {
+            return Err(IrError::InvalidEdgeSplit);
+        }
+        if let Some(candidate) = name
+            .as_ref()
+            .filter(|name| name.as_bytes().is_some_and(|bytes| !bytes.is_empty()))
+        {
+            for (&value, existing) in &self.names {
+                if existing == candidate
+                    && self.value_function(value).ok().flatten() == Some(function)
+                {
+                    return Err(IrError::DuplicateName);
+                }
+            }
+        }
+        let position = self
+            .function(function)?
+            .blocks
+            .iter()
+            .position(|&block| block == source)
+            .ok_or(IrError::BrokenLink)?;
+        let debug: Vec<_> = instruction
+            .metadata()
+            .iter()
+            .filter(|attachment| attachment.kind.as_bytes() == b"dbg")
+            .cloned()
+            .collect();
+        let mut phi_labels = Vec::new();
+        for &id in self.block(target)?.instructions() {
+            let phi = self.instruction(id)?;
+            if phi.opcode != Opcode::Phi {
+                break;
+            }
+            self.instruction_form(id)?;
+            let mut labels = Vec::new();
+            let mut common = None;
+            for pair in phi.operands.chunks_exact(2) {
+                if self.operand(pair[1])?.value == Some(source_value) {
+                    let value = self.operand(pair[0])?.value.ok_or(IrError::BrokenLink)?;
+                    if common.is_some_and(|previous| previous != value) {
+                        return Err(IrError::InvalidPhi);
+                    }
+                    common = Some(value);
+                    self.check_operand_assignment(pair[1], source_value)?;
+                    labels.push(pair[1]);
+                }
+            }
+            if labels.len() != multiplicity {
+                return Err(IrError::InvalidPhi);
+            }
+            phi_labels.push(labels[occurrence]);
+        }
+        let split = self.append_block(function, name)?;
+        self.functions[function.slot].blocks.pop();
+        self.functions[function.slot]
+            .blocks
+            .insert(position + 1, split);
+        let branch = self.append_instruction(split, Opcode::Br, None, 1)?;
+        self.set_operand(self.instruction(branch)?.operands[0], target_value)?;
+        for attachment in debug {
+            self.attach_instruction_metadata(branch, attachment.kind, attachment.node)?;
+        }
+        let split_value = self.block(split)?.value;
+        let assignments: Vec<_> = std::iter::once(edge)
+            .chain(phi_labels)
+            .map(|slot| (slot, split_value))
+            .collect();
+        self.set_operands(&assignments)?;
+        Ok(split)
     }
 
     fn insert_instruction_at(
@@ -8167,11 +8298,20 @@ impl Module {
                         return Err(IrError::InvalidPhi);
                     }
                     let mut incoming = HashMap::<BlockId, usize>::new();
+                    let mut incoming_values = HashMap::new();
                     for pair in instruction.operands().chunks_exact(2) {
                         let value = self.operand(pair[1])?.value.ok_or(IrError::BrokenLink)?;
                         let ValueKind::Block(predecessor) = self.value(value)?.kind else {
                             return Err(IrError::InvalidPhi);
                         };
+                        let incoming_value =
+                            self.operand(pair[0])?.value.ok_or(IrError::BrokenLink)?;
+                        if incoming_values
+                            .insert(predecessor, incoming_value)
+                            .is_some_and(|previous| previous != incoming_value)
+                        {
+                            return Err(IrError::InvalidPhi);
+                        }
                         *incoming.entry(predecessor).or_default() += 1;
                     }
                     if incoming != incoming_edges {
