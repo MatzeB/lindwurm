@@ -2195,3 +2195,38 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
   This chunk changes native symbol mutation; parser/printer corpus replay was
   not repeated.
+
+## 2026-10-16 — Unified named operand roles for the primary instruction graph
+
+- Added Instruction::operand_roles and the InstructionOperands enum for every
+  instruction family currently supported by the primary graph. Named roles
+  cover unary/binary/select inputs, aggregate members, vector lanes/masks,
+  allocation counts, memory addresses/values, cmpxchg expected/replacement
+  values, calls, CFG targets, and exception parents/arguments/handlers/unwind
+  destinations. Existing branch/switch/GEP/call views remain available.
+- Added copyable PhiOperands with a borrowed incoming-pair iterator; the
+  existing phi_incomings API delegates to it. Views expose existing slots,
+  permit unfilled inputs during construction, and allocate no resolved-value
+  arrays. Call/catchswitch views need initialized properties to distinguish
+  their variable operand segments.
+- Extracted InstructionForm's structural opcode/count classification so native
+  construction and unified role access share one definition. The role view's
+  match over forms is exhaustive, requiring roles when a supported form is
+  added. Result/operand type checks remain in the module's semantic validators.
+- Select, aggregate access, alloca, load/store, cmpxchg, and atomicrmw printing
+  now read named role slots. Store sizedness and catchswitch-handler queries
+  also consume the shared views rather than repeating operand offsets.
+- Three tests and a fixture exercise native role-based edits, atomic operand
+  batches, reverse-use updates, rejected mistyped edits without graph changes,
+  stable handles across arena growth, staged/unfilled instructions, optional
+  exception destinations, and real instructions covering all 30 role variants.
+  The new fixture matches Python's roundtrip output. This improves the Rust
+  API and does not establish a new Python bug.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus roundtrips remain Assembler 216/216 and Transform 999/1000, with the
+  known incomplete raw GCOV input as the only failure. Reports:
+  /tmp/llparse_assembler_operand_roles.json and
+  /tmp/llparse_transforms_operand_roles.json.
+  Native scalar GEP output matches Python on all 250 benchmark files, with
+  zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_operand_roles_comparison.txt.

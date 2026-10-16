@@ -1,10 +1,11 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
-    DataLayout, DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, IrError, Linkage,
-    MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module, ModuleItem, Opcode,
-    SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget,
-    ValueId, ValueKind, ValueName, Visibility, format_llvm_bytes, format_llvm_string,
+    DataLayout, DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, InstructionOperands,
+    IrError, Linkage, MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module,
+    ModuleItem, Opcode, SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr,
+    UseListOrderId, UseListTarget, ValueId, ValueKind, ValueName, Visibility, format_llvm_bytes,
+    format_llvm_string,
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -1273,19 +1274,30 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         )
                         .unwrap();
                     }
-                    (Opcode::Select, [condition, yes, no]) => {
+                    (Opcode::Select, _) => {
+                        let Some(InstructionOperands::Select {
+                            condition,
+                            true_value,
+                            false_value,
+                        }) = instruction.operand_roles()
+                        else {
+                            return Err(IrError::InvalidOperandCount);
+                        };
+                        let condition = operand_value(condition)?;
+                        let yes = operand_value(true_value)?;
+                        let no = operand_value(false_value)?;
                         let flags = instruction.fast_math_flags().ok_or(IrError::InvalidFlags)?;
                         out.push_str("select");
                         write_fast_math_flags(&mut out, flags);
                         write!(
                             out,
                             " {} {}, {} {}, {} {}",
-                            module.display_type(&module.value(*condition)?.ty)?,
-                            spelling(context, *condition)?,
-                            module.display_type(&module.value(*yes)?.ty)?,
-                            spelling(context, *yes)?,
-                            module.display_type(&module.value(*no)?.ty)?,
-                            spelling(context, *no)?
+                            module.display_type(&module.value(condition)?.ty)?,
+                            spelling(context, condition)?,
+                            module.display_type(&module.value(yes)?.ty)?,
+                            spelling(context, yes)?,
+                            module.display_type(&module.value(no)?.ty)?,
+                            spelling(context, no)?
                         )
                         .unwrap();
                     }
@@ -1298,12 +1310,18 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         )
                         .unwrap();
                     }
-                    (Opcode::ExtractValue, [aggregate]) => {
+                    (Opcode::ExtractValue, _) => {
+                        let Some(InstructionOperands::ExtractValue { aggregate }) =
+                            instruction.operand_roles()
+                        else {
+                            return Err(IrError::InvalidOperandCount);
+                        };
+                        let aggregate = operand_value(aggregate)?;
                         write!(
                             out,
                             "extractvalue {} {}",
-                            module.display_type(&module.value(*aggregate)?.ty)?,
-                            spelling(context, *aggregate)?
+                            module.display_type(&module.value(aggregate)?.ty)?,
+                            spelling(context, aggregate)?
                         )
                         .unwrap();
                         for index in instruction
@@ -1313,14 +1331,21 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(out, ", {index}").unwrap();
                         }
                     }
-                    (Opcode::InsertValue, [aggregate, member]) => {
+                    (Opcode::InsertValue, _) => {
+                        let Some(InstructionOperands::InsertValue { aggregate, element }) =
+                            instruction.operand_roles()
+                        else {
+                            return Err(IrError::InvalidOperandCount);
+                        };
+                        let aggregate = operand_value(aggregate)?;
+                        let member = operand_value(element)?;
                         write!(
                             out,
                             "insertvalue {} {}, {} {}",
-                            module.display_type(&module.value(*aggregate)?.ty)?,
-                            spelling(context, *aggregate)?,
-                            module.display_type(&module.value(*member)?.ty)?,
-                            spelling(context, *member)?
+                            module.display_type(&module.value(aggregate)?.ty)?,
+                            spelling(context, aggregate)?,
+                            module.display_type(&module.value(member)?.ty)?,
+                            spelling(context, member)?
                         )
                         .unwrap();
                         for index in instruction
@@ -1425,7 +1450,13 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             .unwrap();
                         }
                     }
-                    (Opcode::Alloca, [] | [_]) => {
+                    (Opcode::Alloca, _) => {
+                        let Some(InstructionOperands::Alloca { count }) =
+                            instruction.operand_roles()
+                        else {
+                            return Err(IrError::InvalidOperandCount);
+                        };
+                        let count = count.map(operand_value).transpose()?;
                         let properties = instruction
                             .alloca_properties()
                             .ok_or(IrError::InvalidAlloca)?;
@@ -1438,7 +1469,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         }
                         write!(out, "{}", module.display_type(&properties.allocated_type)?)
                             .unwrap();
-                        if let Some(&count) = operands.first()
+                        if let Some(count) = count
                             && !(module.value(count)?.ty == Type::Integer(32)
                                 && matches!(&module.value(count)?.constant, Some(Constant::Integer(value)) if value.to_usize() == Some(1)))
                         {
@@ -1457,7 +1488,13 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(out, ", addrspace({})", properties.address_space).unwrap();
                         }
                     }
-                    (Opcode::Load, [pointer]) => {
+                    (Opcode::Load, _) => {
+                        let Some(InstructionOperands::Load { address }) =
+                            instruction.operand_roles()
+                        else {
+                            return Err(IrError::InvalidOperandCount);
+                        };
+                        let pointer = operand_value(address)?;
                         let result = instruction.result.ok_or(IrError::BrokenLink)?;
                         let properties =
                             instruction.memory_properties().ok_or(IrError::BrokenLink)?;
@@ -1475,8 +1512,8 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             out,
                             "{}, {} {}",
                             module.display_type(&module.value(result)?.ty)?,
-                            module.display_type(&module.value(*pointer)?.ty)?,
-                            spelling(context, *pointer)?
+                            module.display_type(&module.value(pointer)?.ty)?,
+                            spelling(context, pointer)?
                         )
                         .unwrap();
                         if let Some(atomic) = properties.atomic {
@@ -1491,7 +1528,14 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(out, ", align {align}").unwrap();
                         }
                     }
-                    (Opcode::Store, [value, pointer]) => {
+                    (Opcode::Store, _) => {
+                        let Some(InstructionOperands::Store { value, address }) =
+                            instruction.operand_roles()
+                        else {
+                            return Err(IrError::InvalidOperandCount);
+                        };
+                        let value = operand_value(value)?;
+                        let pointer = operand_value(address)?;
                         let properties =
                             instruction.memory_properties().ok_or(IrError::BrokenLink)?;
                         out.push_str("store ");
@@ -1507,10 +1551,10 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "{} {}, {} {}",
-                            module.display_type(&module.value(*value)?.ty)?,
-                            spelling(context, *value)?,
-                            module.display_type(&module.value(*pointer)?.ty)?,
-                            spelling(context, *pointer)?
+                            module.display_type(&module.value(value)?.ty)?,
+                            spelling(context, value)?,
+                            module.display_type(&module.value(pointer)?.ty)?,
+                            spelling(context, pointer)?
                         )
                         .unwrap();
                         if let Some(atomic) = properties.atomic {
@@ -1653,7 +1697,18 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             &[properties.ordering],
                         )?;
                     }
-                    (Opcode::CmpXchg, [pointer, old, new]) => {
+                    (Opcode::CmpXchg, _) => {
+                        let Some(InstructionOperands::CmpXchg {
+                            address,
+                            expected,
+                            replacement,
+                        }) = instruction.operand_roles()
+                        else {
+                            return Err(IrError::InvalidOperandCount);
+                        };
+                        let pointer = operand_value(address)?;
+                        let old = operand_value(expected)?;
+                        let new = operand_value(replacement)?;
                         let properties = instruction
                             .cmpxchg_properties()
                             .ok_or(IrError::InvalidAtomic)?;
@@ -1671,8 +1726,8 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(
                                 out,
                                 "{} {}",
-                                module.display_type(&module.value(*value)?.ty)?,
-                                spelling(context, *value)?
+                                module.display_type(&module.value(value)?.ty)?,
+                                spelling(context, value)?
                             )
                             .unwrap();
                         }
@@ -1686,7 +1741,14 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(out, ", align {alignment}").unwrap();
                         }
                     }
-                    (Opcode::AtomicRmw, [pointer, value]) => {
+                    (Opcode::AtomicRmw, _) => {
+                        let Some(InstructionOperands::AtomicRmw { address, value }) =
+                            instruction.operand_roles()
+                        else {
+                            return Err(IrError::InvalidOperandCount);
+                        };
+                        let pointer = operand_value(address)?;
+                        let value = operand_value(value)?;
                         let properties = instruction
                             .atomic_rmw_properties()
                             .ok_or(IrError::InvalidAtomic)?;
@@ -1701,10 +1763,10 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             out,
                             "{} {} {}, {} {}",
                             properties.operation.as_str(),
-                            module.display_type(&module.value(*pointer)?.ty)?,
-                            spelling(context, *pointer)?,
-                            module.display_type(&module.value(*value)?.ty)?,
-                            spelling(context, *value)?
+                            module.display_type(&module.value(pointer)?.ty)?,
+                            spelling(context, pointer)?,
+                            module.display_type(&module.value(value)?.ty)?,
+                            spelling(context, value)?
                         )
                         .unwrap();
                         write_atomic_tail(

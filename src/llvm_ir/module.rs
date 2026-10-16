@@ -15,7 +15,8 @@ use super::{
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
-    BranchOperands, CallOperands, GepOperands, PhiIncoming, SwitchCase, SwitchOperands,
+    BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
+    SwitchCase, SwitchOperands,
 };
 use signature_attributes::SignatureAttributeContext;
 use std::cmp::Ordering as CmpOrdering;
@@ -1222,15 +1223,10 @@ pub enum InstructionForm {
 }
 
 impl InstructionForm {
-    fn for_signature(
-        opcode: &Opcode,
-        result_type: Option<&Type>,
-        operand_count: usize,
-    ) -> Result<Self, IrError> {
-        if result_type.is_some_and(|ty| !valid_instruction_result_type(opcode, ty)) {
-            return Err(IrError::TypeMismatch);
-        }
-        let form = match (opcode, operand_count) {
+    // Shared structural classification; result/operand types are checked by
+    // for_signature and the module's semantic validators.
+    fn for_operands(opcode: &Opcode, operand_count: usize) -> Result<Self, IrError> {
+        Ok(match (opcode, operand_count) {
             (Opcode::Ret, 0) => Self::ReturnVoid,
             (Opcode::Ret, 1) => Self::ReturnValue,
             (Opcode::Br, 1) => Self::Branch,
@@ -1378,7 +1374,18 @@ impl InstructionForm {
                 return Err(IrError::InvalidOperandCount);
             }
             _ => return Err(IrError::UnsupportedOpcode),
-        };
+        })
+    }
+
+    fn for_signature(
+        opcode: &Opcode,
+        result_type: Option<&Type>,
+        operand_count: usize,
+    ) -> Result<Self, IrError> {
+        if result_type.is_some_and(|ty| !valid_instruction_result_type(opcode, ty)) {
+            return Err(IrError::TypeMismatch);
+        }
+        let form = Self::for_operands(opcode, operand_count)?;
         match form {
             Self::ReturnVoid
             | Self::ReturnValue
@@ -1561,12 +1568,10 @@ impl Instruction {
     }
 
     pub fn catch_switch_handlers(&self) -> Option<&[OperandId]> {
-        let properties = self.catch_switch_properties()?;
-        let end = self
-            .operands
-            .len()
-            .checked_sub(usize::from(!properties.unwind_to_caller))?;
-        self.operands.get(1..end)
+        match self.operand_roles()? {
+            InstructionOperands::CatchSwitch { handlers, .. } => Some(handlers),
+            _ => None,
+        }
     }
 
     pub fn integer_flags(&self) -> Option<IntegerFlags> {

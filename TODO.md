@@ -84,8 +84,10 @@ The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
   syntax compatibility model.
 - [x] Support byte-valued type/comdat names and distinguish named versus
   numbered type namespaces throughout reading and printing.
-- [ ] Extend named operand views and checked graph editing operations beyond
-  the currently supported common instructions and CFG transformations.
+- [x] Provide named operand roles for every instruction family supported by
+  the primary graph, sharing operand-count classification with construction.
+- [ ] Extend checked graph editing operations beyond the currently supported
+  common instructions and CFG transformations.
 - [ ] Migrate the remaining strength-reduction pipeline from `syntax` to the
   primary graph. Scalar GEP lowering and dead-code elimination already use it;
   the remaining loop transformations and their analyses still need migration.

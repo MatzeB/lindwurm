@@ -88,6 +88,29 @@ Common instruction views expose roles without repeating operand offsets:
   expose each individual bundle. Destinations are empty for call, normal/unwind
   for invoke, and default/indirect for callbr.
 
+`Instruction::operand_roles()` provides a unified `InstructionOperands` enum
+for every instruction family currently supported by the primary graph. It
+includes named unary/binary/select fields; aggregate and vector lane roles;
+allocation counts; memory addresses, stored values, cmpxchg expected/replacement
+values; and exception parents, arguments, handlers, unwind destinations, and
+resume values. Existing branch/switch/GEP/call views are variants of this enum.
+PHIs use a copyable `PhiOperands` view whose `incomings()` yields the same
+borrowed pairs as `phi_incomings()`.
+
+Construction and the unified view share `InstructionForm`'s operand-count
+classifier. The view matches every form exhaustively, so adding a supported
+form requires an operand-role implementation. Result/operand type validation
+still belongs to the module. Calls and catchswitch require initialized
+properties to distinguish their variable role segments; other views can expose
+slots before properties or inputs are filled.
+
+For example, a pass can match `InstructionOperands::Store { value, address }`
+and edit those slots through `Module::set_operand` without relying on numeric
+positions. Values are resolved on demand, so saved slot handles continue to
+reflect replacement and survive arena growth. The printer uses these roles for
+selects, aggregate access, allocation counts, loads/stores, and atomic updates;
+store sizedness and catchswitch handler queries use them as well.
+
 These views borrow existing slots and do not allocate or cache resolved values.
 Use `Module::operand` to resolve a slot and `set_operand`/`set_operands` to edit
 it. Copying a handle out of a view permits subsequent module edits; surviving

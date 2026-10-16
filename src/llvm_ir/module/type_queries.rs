@@ -1,6 +1,6 @@
 use super::{
-    Attribute, AttributeKind, Instruction, IrError, Module, NamedTypeDefinition, NamedTypeId,
-    Opcode, Type, TypeName,
+    Attribute, AttributeKind, Instruction, InstructionOperands, IrError, Module,
+    NamedTypeDefinition, NamedTypeId, Opcode, Type, TypeName,
 };
 use crate::llvm_ir::TypeValidationError;
 use std::collections::HashSet;
@@ -113,12 +113,12 @@ impl Module {
                     .ty
             }
             Opcode::Store => {
+                let Some(InstructionOperands::Store { value, .. }) = instruction.operand_roles()
+                else {
+                    return Err(IrError::InvalidOperandCount);
+                };
                 &self
-                    .value(
-                        self.operand(instruction.operands[0])?
-                            .value
-                            .ok_or(IrError::BrokenLink)?,
-                    )?
+                    .value(self.operand(value)?.value.ok_or(IrError::BrokenLink)?)?
                     .ty
             }
             _ => return Ok(()),
