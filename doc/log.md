@@ -677,3 +677,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   attachment. A focused fixture prints exactly like Python llparse. Repeated
   definitions extend a group as in the Python implementation.
 - Aliases and ifuncs are now the next unsupported forms in `globals.ll`.
+
+## 2026-10-15 — Linked aliases and ifuncs
+
+- Added module-owned indirect symbols with an alias or ifunc value tag, typed
+  target operand, and typed linkage, visibility, DLL storage, TLS, unnamed
+  address, and partition properties. Target uses are reciprocal and participate
+  in value replacement. IFunc metadata attachments are linked.
+- A fixture with forward resolver references, constant-expression aliasees,
+  TLS aliases, partitions, and linkage prints like Python llparse. The graph
+  rejects non-pointer targets and thread-local ifuncs. Function types now print
+  with LLVM's spacing before their parameter list.

@@ -155,6 +155,35 @@ fn global_attributes_use_shared_forward_groups() {
 }
 
 #[test]
+fn aliases_and_ifuncs_have_linked_targets() {
+    let source = "@base = global i32 1\n@other = global i32 2\n@array = global [3 x i32] zeroinitializer\n@alias = alias i32, ptr @base\n@alias_full = weak hidden unnamed_addr alias i32, getelementptr inbounds ([3 x i32], ptr @array, i64 0, i64 2)\n@alias_tls = thread_local alias i32, ptr @base\n@alias_partition = alias i32, ptr @base, partition \"part\"\n@ifunc = ifunc void (), ptr @resolver\n@ifunc_internal = internal ifunc void (), ptr @resolver\ndefine ptr @resolver() {\nentry:\n  ret ptr null\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let symbols: Vec<_> = module.indirect_symbols().map(|(id, _)| id).collect();
+    assert_eq!(symbols.len(), 6);
+    let scalar = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let target = module.indirect_symbol(symbols[0]).unwrap().target;
+    assert_eq!(
+        module.set_operand(target, scalar),
+        Err(GraphError::TypeMismatch)
+    );
+    let base = module.globals().next().unwrap().1.value;
+    assert_eq!(module.value(base).unwrap().uses().len(), 3);
+    let other = module.globals().nth(1).unwrap().1.value;
+    module.replace_all_uses(base, other).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("@alias = alias i32, ptr @other")
+    );
+    assert_eq!(module.verify(), Ok(()));
+    assert!(
+        llvm_parse::parse_value_module("@bad = thread_local ifunc void (), ptr null\n").is_err()
+    );
+    assert!(llvm_parse::parse_value_module("@bad = alias i32, i32 7\n").is_err());
+}
+
+#[test]
 fn parsed_values_print_from_links_after_replacement() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

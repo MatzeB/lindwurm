@@ -385,7 +385,7 @@ impl fmt::Display for Type {
                 parameters,
                 variadic,
             } => {
-                write!(f, "{result}(")?;
+                write!(f, "{result} (")?;
                 for (i, ty) in parameters.iter().enumerate() {
                     if i > 0 {
                         f.write_str(", ")?;

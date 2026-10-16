@@ -3,10 +3,11 @@ use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment
 use crate::llvm_ir::{
     AllocaProperties, Attribute, CallProperties, CastFlags, ComdatSelectionKind, DataLayout,
     DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties, GlobalProperties,
-    GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags,
-    IntegerValue, Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode,
-    OperandId, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
-    decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, quoted_name_end,
+    GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
+    IndirectSymbolProperties, InstructionId, IntegerFlags, IntegerValue, Linkage, MemoryProperties,
+    MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId, TailCallKind, ThreadLocalMode,
+    Type, UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string,
+    decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -141,6 +142,23 @@ struct PendingGlobal {
     ty: Type,
     spelling: String,
     line: usize,
+}
+
+struct PendingIndirectSymbol {
+    slot: OperandId,
+    ty: Type,
+    spelling: String,
+    line: usize,
+}
+
+struct ParsedIndirectSymbol {
+    name: String,
+    kind: IndirectSymbolKind,
+    value_type: Type,
+    target_type: Type,
+    target: String,
+    properties: IndirectSymbolProperties,
+    metadata: Vec<(String, String)>,
 }
 
 struct ParsedGlobal {
@@ -760,6 +778,107 @@ fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u3
         return Err(error(line, "invalid memory alignment"));
     }
     Ok(Some(alignment))
+}
+
+fn parse_indirect_symbol(
+    text: &str,
+    line: usize,
+) -> Result<Option<ParsedIndirectSymbol>, ParseError> {
+    let Some(after) = text.strip_prefix('@') else {
+        return Ok(None);
+    };
+    let (name, remainder) = split_name(after, " = ", line, "global")?;
+    let mut body = &remainder[3..];
+    let mut properties = IndirectSymbolProperties::default();
+    let kind;
+    loop {
+        let Some((word, tail)) = body.split_once(char::is_whitespace) else {
+            return Ok(None);
+        };
+        match word {
+            "alias" => {
+                kind = IndirectSymbolKind::Alias;
+                body = tail.trim_start();
+                break;
+            }
+            "ifunc" => {
+                kind = IndirectSymbolKind::IFunc;
+                body = tail.trim_start();
+                break;
+            }
+            "global" | "constant" => return Ok(None),
+            "dso_local" => properties.dso_local = true,
+            "dso_preemptable" => properties.dso_local = false,
+            "hidden" => properties.visibility = Visibility::Hidden,
+            "protected" => properties.visibility = Visibility::Protected,
+            "default" => properties.visibility = Visibility::Default,
+            "dllimport" => properties.dll_storage = DllStorage::Import,
+            "dllexport" => properties.dll_storage = DllStorage::Export,
+            "thread_local" => properties.thread_local = Some(ThreadLocalMode::GeneralDynamic),
+            "thread_local(localdynamic)" => {
+                properties.thread_local = Some(ThreadLocalMode::LocalDynamic)
+            }
+            "thread_local(initialexec)" => {
+                properties.thread_local = Some(ThreadLocalMode::InitialExec)
+            }
+            "thread_local(localexec)" => properties.thread_local = Some(ThreadLocalMode::LocalExec),
+            "unnamed_addr" => properties.unnamed_addr = UnnamedAddr::Global,
+            "local_unnamed_addr" => properties.unnamed_addr = UnnamedAddr::Local,
+            _ => {
+                properties.linkage = match word.parse::<Linkage>() {
+                    Ok(linkage) => linkage,
+                    Err(_) => return Ok(None),
+                }
+            }
+        }
+        body = tail.trim_start();
+    }
+    let fields = split_top_level(body, ',');
+    if fields.len() < 2 {
+        return Err(error(line, "missing indirect symbol target"));
+    }
+    let first = fields[0].trim();
+    let (value_type, consumed) = parse_type(first).map_err(|err| error(line, err.to_string()))?;
+    if !first[consumed..].trim().is_empty() {
+        return Err(error(line, "invalid indirect symbol type"));
+    }
+    let target = fields[1].trim();
+    let (target_type, target) = if target.starts_with("getelementptr ")
+        || target.starts_with("bitcast ")
+        || target.starts_with("addrspacecast ")
+        || target.starts_with("inttoptr ")
+    {
+        (Type::Pointer { address_space: 0 }, target.to_string())
+    } else {
+        let (ty, spelling) = typed_value(target, line)?;
+        (ty, spelling)
+    };
+    if !matches!(target_type, Type::Pointer { .. }) {
+        return Err(error(line, "indirect symbol target must have pointer type"));
+    }
+    let mut metadata = Vec::new();
+    for field in fields.into_iter().skip(2) {
+        let field = field.trim();
+        if let Some(value) = field.strip_prefix("partition ") {
+            properties.partition = Some(
+                decode_llvm_string(value)
+                    .ok_or_else(|| error(line, "invalid indirect symbol partition"))?,
+            );
+        } else if let Some(attachment) = attachment_field(field) {
+            metadata.push(attachment);
+        } else {
+            return Err(error(line, "unsupported indirect symbol property"));
+        }
+    }
+    Ok(Some(ParsedIndirectSymbol {
+        name,
+        kind,
+        value_type,
+        target_type,
+        target,
+        properties,
+        metadata,
+    }))
 }
 
 fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGlobal, ParseError> {
@@ -2005,6 +2124,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
     let mut global_names = HashMap::new();
     let mut pending_functions = Vec::new();
     let mut pending_globals = Vec::new();
+    let mut pending_indirect_symbols = Vec::new();
     let mut pending_metadata_values = Vec::new();
     while let Some((index, source)) = lines.next() {
         let line = index + 1;
@@ -2137,6 +2257,45 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             graph
                 .define_attribute_group(number, attributes)
                 .map_err(|err| error(line, format!("{err:?}")))?;
+            continue;
+        }
+        if let Some(ParsedIndirectSymbol {
+            name,
+            kind,
+            value_type,
+            target_type,
+            target,
+            properties,
+            metadata,
+        }) = parse_indirect_symbol(text, line)?
+        {
+            if global_names.contains_key(&name) {
+                return Err(error(line, format!("duplicate global @{name}")));
+            }
+            let id = graph
+                .add_indirect_symbol(
+                    name.clone(),
+                    kind,
+                    value_type,
+                    target_type.clone(),
+                    properties,
+                )
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            for (kind, spelling) in metadata {
+                let node =
+                    parse_metadata_node(&mut graph, &spelling, line, &mut pending_metadata_values)?;
+                graph
+                    .attach_indirect_symbol_metadata(id, kind, node)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            let symbol = graph.indirect_symbol(id).unwrap();
+            pending_indirect_symbols.push(PendingIndirectSymbol {
+                slot: symbol.target,
+                ty: target_type,
+                spelling: target,
+                line,
+            });
+            global_names.insert(name, symbol.value);
             continue;
         }
         if text.starts_with('@') {
@@ -2382,6 +2541,18 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         spelling,
         line,
     } in pending_globals
+    {
+        let value = resolve_constant(&mut graph, &global_names, ty, &spelling, line)?;
+        graph
+            .set_operand(slot, value)
+            .map_err(|err| error(line, format!("{err:?}")))?;
+    }
+    for PendingIndirectSymbol {
+        slot,
+        ty,
+        spelling,
+        line,
+    } in pending_indirect_symbols
     {
         let value = resolve_constant(&mut graph, &global_names, ty, &spelling, line)?;
         graph

@@ -25,6 +25,7 @@ handle!(ValueId);
 handle!(OperandId);
 handle!(MetadataId);
 handle!(AttributeGroupId);
+handle!(IndirectSymbolId);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Attribute {
@@ -97,6 +98,7 @@ pub enum ValueKind {
     Erased,
     Global(GlobalId),
     Function(FunctionId),
+    IndirectSymbol(IndirectSymbolId),
     Constant,
     Argument { function: FunctionId, index: usize },
     Block(BlockId),
@@ -356,6 +358,7 @@ pub struct Operand {
 pub enum OperandOwner {
     Instruction(InstructionId),
     Global(GlobalId),
+    IndirectSymbol(IndirectSymbolId),
     Constant(ValueId),
     Metadata(MetadataId),
 }
@@ -976,6 +979,39 @@ pub struct GraphGlobal {
     attributes: Vec<Attribute>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndirectSymbolKind {
+    Alias,
+    IFunc,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IndirectSymbolProperties {
+    pub linkage: Linkage,
+    pub visibility: Visibility,
+    pub dll_storage: DllStorage,
+    pub dso_local: bool,
+    pub unnamed_addr: UnnamedAddr,
+    pub thread_local: Option<ThreadLocalMode>,
+    pub partition: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct GraphIndirectSymbol {
+    pub value: ValueId,
+    pub kind: IndirectSymbolKind,
+    pub value_type: Type,
+    pub target: OperandId,
+    pub properties: IndirectSymbolProperties,
+    metadata: Vec<MetadataAttachment>,
+}
+
+impl GraphIndirectSymbol {
+    pub fn metadata(&self) -> &[MetadataAttachment] {
+        &self.metadata
+    }
+}
+
 impl GraphGlobal {
     pub fn properties(&self) -> &GlobalProperties {
         &self.properties
@@ -1186,6 +1222,7 @@ pub enum ValueModuleItem {
     TypeDefinition(usize),
     Function(FunctionId),
     Global(GlobalId),
+    IndirectSymbol(IndirectSymbolId),
     NamedMetadata(usize),
     Metadata(MetadataId),
     AttributeGroup(AttributeGroupId),
@@ -1230,6 +1267,7 @@ pub enum GraphError {
     InvalidGlobalProperties,
     InvalidMetadata,
     InvalidAttribute,
+    InvalidIndirectSymbol,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1248,6 +1286,7 @@ pub struct ValueModule {
     type_indices: HashMap<String, usize>,
     functions: Vec<GraphFunction>,
     globals: Vec<GraphGlobal>,
+    indirect_symbols: Vec<GraphIndirectSymbol>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
@@ -1281,6 +1320,7 @@ impl ValueModule {
             type_indices: HashMap::new(),
             functions: Vec::new(),
             globals: Vec::new(),
+            indirect_symbols: Vec::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
@@ -1674,6 +1714,108 @@ impl ValueModule {
                 global,
             )
         })
+    }
+
+    pub fn indirect_symbol(
+        &self,
+        id: IndirectSymbolId,
+    ) -> Result<&GraphIndirectSymbol, GraphError> {
+        self.check(id.module)?;
+        self.indirect_symbols
+            .get(id.slot)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn indirect_symbols(
+        &self,
+    ) -> impl Iterator<Item = (IndirectSymbolId, &GraphIndirectSymbol)> {
+        self.indirect_symbols
+            .iter()
+            .enumerate()
+            .map(|(slot, symbol)| {
+                (
+                    IndirectSymbolId {
+                        module: self.id,
+                        slot,
+                    },
+                    symbol,
+                )
+            })
+    }
+
+    pub fn add_indirect_symbol(
+        &mut self,
+        name: String,
+        kind: IndirectSymbolKind,
+        value_type: Type,
+        target_type: Type,
+        properties: IndirectSymbolProperties,
+    ) -> Result<IndirectSymbolId, GraphError> {
+        if !matches!(target_type, Type::Pointer { .. })
+            || kind == IndirectSymbolKind::IFunc && properties.thread_local.is_some()
+        {
+            return Err(GraphError::InvalidIndirectSymbol);
+        }
+        if !matches!(
+            properties.linkage,
+            Linkage::External
+                | Linkage::Private
+                | Linkage::Internal
+                | Linkage::Weak
+                | Linkage::WeakOdr
+                | Linkage::LinkOnce
+                | Linkage::LinkOnceOdr
+                | Linkage::AvailableExternally
+        ) {
+            return Err(GraphError::InvalidIndirectSymbol);
+        }
+        let id = IndirectSymbolId {
+            module: self.id,
+            slot: self.indirect_symbols.len(),
+        };
+        let value = self.add_value(target_type, Some(name), ValueKind::IndirectSymbol(id));
+        let target = OperandId {
+            module: self.id,
+            slot: self.operands.len(),
+        };
+        self.operands.push(Some(Operand {
+            owner: OperandOwner::IndirectSymbol(id),
+            index: 0,
+            value: None,
+        }));
+        self.indirect_symbols.push(GraphIndirectSymbol {
+            value,
+            kind,
+            value_type,
+            target,
+            properties,
+            metadata: Vec::new(),
+        });
+        self.items.push(ValueModuleItem::IndirectSymbol(id));
+        Ok(id)
+    }
+
+    pub fn attach_indirect_symbol_metadata(
+        &mut self,
+        symbol: IndirectSymbolId,
+        kind: String,
+        node: MetadataId,
+    ) -> Result<(), GraphError> {
+        self.metadata_node(node)?;
+        self.check_metadata_attachment_scope(node, None)?;
+        if self.indirect_symbol(symbol)?.kind != IndirectSymbolKind::IFunc
+            || self
+                .indirect_symbol(symbol)?
+                .metadata
+                .iter()
+                .any(|item| item.kind == kind)
+        {
+            return Err(GraphError::InvalidMetadata);
+        }
+        self.indirect_symbols[symbol.slot]
+            .metadata
+            .push(MetadataAttachment { kind, node });
+        Ok(())
     }
 
     pub fn block(&self, id: BlockId) -> Result<&GraphBlock, GraphError> {
@@ -2991,7 +3133,10 @@ impl ValueModule {
     fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, GraphError> {
         Ok(match self.value(id)?.kind {
             ValueKind::Erased => return Err(GraphError::InvalidHandle),
-            ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::Constant => None,
+            ValueKind::Global(_)
+            | ValueKind::Function(_)
+            | ValueKind::IndirectSymbol(_)
+            | ValueKind::Constant => None,
             ValueKind::Argument { function, .. } => Some(function),
             ValueKind::Block(block) => Some(self.block(block)?.parent),
             ValueKind::Instruction(instruction) => {
@@ -3569,6 +3714,21 @@ impl ValueModule {
                 }
             }
         }
+        for symbol in &self.indirect_symbols {
+            for attachment in symbol.metadata() {
+                if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
+                    return Ok(false);
+                }
+            }
+        }
+        for symbol in &self.indirect_symbols {
+            for attachment in symbol.metadata() {
+                self.metadata_node(attachment.node)?
+                    .data
+                    .as_ref()
+                    .ok_or(GraphError::InvalidMetadata)?;
+            }
+        }
         for instruction in self.instructions.iter().flatten() {
             for attachment in &instruction.metadata {
                 if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
@@ -3627,6 +3787,19 @@ impl ValueModule {
                     return Err(GraphError::BrokenLink);
                 }
                 if candidate.ty != global.value_type {
+                    return Err(GraphError::TypeMismatch);
+                }
+                Ok(())
+            }
+            OperandOwner::IndirectSymbol(owner) => {
+                if self.value_function(value)?.is_some() {
+                    return Err(GraphError::CrossFunction);
+                }
+                let symbol = self.indirect_symbol(owner)?;
+                if symbol.target != id || operand.index != 0 {
+                    return Err(GraphError::BrokenLink);
+                }
+                if candidate.ty != self.value(symbol.value)?.ty {
                     return Err(GraphError::TypeMismatch);
                 }
                 Ok(())
@@ -3987,6 +4160,11 @@ impl ValueModule {
                         return Err(GraphError::BrokenLink);
                     }
                 }
+                OperandOwner::IndirectSymbol(owner) => {
+                    if operand.index != 0 || self.indirect_symbol(owner)?.target != id {
+                        return Err(GraphError::BrokenLink);
+                    }
+                }
                 OperandOwner::Metadata(owner) => {
                     let node = self.metadata_node(owner)?;
                     let field = match node.data.as_ref().ok_or(GraphError::InvalidMetadata)? {
@@ -4232,6 +4410,20 @@ impl ValueModule {
                     self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?,
                 )?;
             }
+        }
+        for (_, symbol) in self.indirect_symbols() {
+            if !matches!(self.value(symbol.value)?.kind, ValueKind::IndirectSymbol(_))
+                || symbol.kind == IndirectSymbolKind::IFunc
+                    && symbol.properties.thread_local.is_some()
+            {
+                return Err(GraphError::InvalidIndirectSymbol);
+            }
+            self.check_operand_assignment(
+                symbol.target,
+                self.operand(symbol.target)?
+                    .value
+                    .ok_or(GraphError::BrokenLink)?,
+            )?;
         }
         for (function_id, function) in self.functions() {
             if function.declaration {

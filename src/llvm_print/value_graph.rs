@@ -1,9 +1,9 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    Attribute, DllStorage, FastMathFlags, GraphConstant, GraphError, Linkage, MetadataId,
-    MetadataNodeData, MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr, ValueId,
-    ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_bytes, format_llvm_string,
-    format_name,
+    Attribute, DllStorage, FastMathFlags, GraphConstant, GraphError, IndirectSymbolKind, Linkage,
+    MetadataId, MetadataNodeData, MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr,
+    ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_bytes,
+    format_llvm_string, format_name,
 };
 use std::fmt::Write;
 
@@ -246,7 +246,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     }
     let name = module.name(id)?.ok_or(GraphError::MissingName)?;
     let sigil = match value.kind {
-        ValueKind::Global(_) | ValueKind::Function(_) => '@',
+        ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_) => '@',
         ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
         ValueKind::Constant | ValueKind::Erased => return Err(GraphError::UnsupportedOpcode),
     };
@@ -433,6 +433,77 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                 }
                 for attribute in global.attributes() {
                     write!(out, " {}", print_attribute(attribute, false)).unwrap();
+                }
+                out.push('\n');
+                continue;
+            }
+            ValueModuleItem::IndirectSymbol(id) => {
+                let symbol = module.indirect_symbol(*id)?;
+                let properties = &symbol.properties;
+                write!(out, "{} = ", spelling(module, symbol.value)?).unwrap();
+                if properties.linkage != Linkage::External {
+                    write!(out, "{} ", properties.linkage.as_str()).unwrap();
+                }
+                if properties.dso_local {
+                    out.push_str("dso_local ");
+                }
+                match properties.visibility {
+                    Visibility::Default => {}
+                    Visibility::Hidden => out.push_str("hidden "),
+                    Visibility::Protected => out.push_str("protected "),
+                }
+                match properties.dll_storage {
+                    DllStorage::Default => {}
+                    DllStorage::Import => out.push_str("dllimport "),
+                    DllStorage::Export => out.push_str("dllexport "),
+                }
+                if let Some(mode) = properties.thread_local {
+                    out.push_str(match mode {
+                        ThreadLocalMode::GeneralDynamic => "thread_local ",
+                        ThreadLocalMode::LocalDynamic => "thread_local(localdynamic) ",
+                        ThreadLocalMode::InitialExec => "thread_local(initialexec) ",
+                        ThreadLocalMode::LocalExec => "thread_local(localexec) ",
+                    });
+                }
+                match properties.unnamed_addr {
+                    UnnamedAddr::None => {}
+                    UnnamedAddr::Global => out.push_str("unnamed_addr "),
+                    UnnamedAddr::Local => out.push_str("local_unnamed_addr "),
+                }
+                out.push_str(if symbol.kind == IndirectSymbolKind::Alias {
+                    "alias "
+                } else {
+                    "ifunc "
+                });
+                write!(out, "{}, ", symbol.value_type).unwrap();
+                let target = module
+                    .operand(symbol.target)?
+                    .value
+                    .ok_or(GraphError::BrokenLink)?;
+                let expression = matches!(
+                    module.value(target)?.constant,
+                    Some(
+                        GraphConstant::GetElementPtr { .. }
+                            | GraphConstant::Cast { .. }
+                            | GraphConstant::Binary { .. }
+                            | GraphConstant::BlockAddress(_)
+                    )
+                );
+                if !expression {
+                    write!(out, "{} ", module.value(target)?.ty).unwrap();
+                }
+                out.push_str(&spelling(module, target)?);
+                if let Some(partition) = &properties.partition {
+                    write!(out, ", partition {}", format_llvm_string(partition)).unwrap();
+                }
+                for attachment in symbol.metadata() {
+                    write!(
+                        out,
+                        ", !{} {}",
+                        attachment.kind,
+                        print_metadata_node(module, attachment.node, false)?
+                    )
+                    .unwrap();
                 }
                 out.push('\n');
                 continue;
