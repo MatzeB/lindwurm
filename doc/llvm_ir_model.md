@@ -383,6 +383,28 @@ all decompositions before mutation and verify the completed module. Repeating
 the pass leaves its canonical byte GEPs unchanged. Unreachable zero-offset GEP
 cycles are broken with undef before erasure.
 
+### Complete instruction construction
+
+`append_instruction_with_operands(block, opcode, result, data, values)` and
+`insert_instruction_with_operands_before(anchor, opcode, result, data, values)`
+create an instruction with its typed properties and complete operand list in
+one transaction. `result` is the optional type/debug-name pair. Operand arity
+comes from the supplied handles; callers do not allocate/fill individual slots.
+Local validation shares the rewrite/verification contracts for types, flags,
+sizedness, ownership, function scope, and call signatures. Void returns also
+check the enclosing function's return type. Branches, PHIs, and exception
+instructions may use these helpers; CFG/PHI repair, placement, and dominance
+remain the caller's responsibility before module verification.
+
+Failure restores arena lengths, names, block instruction/item order, reverse-use
+order, and formatting hints. Successful creation conservatively invalidates
+use-list directives. The existing `append_instruction` and
+`insert_instruction_before` APIs retain staged construction for self-references,
+forward definitions, and SSA cycles. `CallProperties::new(return_type,
+argument_types)` supplies ordinary C-call defaults in address space zero,
+including one empty attribute list per argument. Native scalar GEP lowering
+uses complete insertion for its casts, multiplications, and byte GEPs.
+
 ### Checked instruction rewrites
 
 `Module::rewrite_instruction(id, opcode, data, values)` replaces an operation,

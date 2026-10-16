@@ -2487,3 +2487,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_preprocessed_21_report.json and
   /tmp/llparse_preprocessed_21_python.log. Original LLVM/Python inputs remain
   unchanged; no LLVM binary ran. Broader LLVM IR coverage is still unproven.
+## 2026-10-16 — Transactional complete instruction construction
+
+- Added append_instruction_with_operands and
+  insert_instruction_with_operands_before. Callers supply an opcode, optional
+  result type/debug name, typed InstructionData, and complete ValueId inputs.
+  Operand arity comes from the inputs, and construction shares the local
+  rewrite/verifier checks for types, flags, sizedness, ownership, function scope,
+  and call signatures. Void returns additionally check the parent signature.
+- Failure restores arena lengths, names, block instruction/item order, reverse
+  use order, and use-list hints. Success conservatively invalidates use-list
+  directives. The APIs permit branches/PHIs/exception forms; callers still
+  repair CFG/PHIs, placement, and dominance before full module verification.
+  Existing staged APIs remain available for self references and SSA cycles.
+- Added CallProperties::new for ordinary C calls in address space zero, with
+  correctly sized empty per-argument attribute lists. Migrated native scalar
+  GEP lowering's casts, multiplies, and byte GEPs to complete insertion, replacing
+  its separate instruction allocation/property setup/operand linking steps.
+- Four tests cover native arithmetic/calls/returns and diamond CFG/PHI creation,
+  reciprocal repeated uses, insertion during unrelated staged construction,
+  foreign and cross-function operands, mismatched types/property variants and
+  return signatures, exact rollback of names/arenas/item and use order, and
+  use-list hint preservation/discard behavior. Completed native graphs verify
+  and print/parse stably.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  The migrated native GEP pass matches Python on all 250 benchmark cases,
+  with no mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_instruction_construction_comparison.txt.
+- A new independently seeded LLVM sample completed at 1970/2000 stable
+  roundtrips (seed 20261017, max 200 KB, positive-test filter). Its remaining
+  raw failures include templates and additional cases still to inspect; this
+  count is an investigation baseline, not a full coverage claim. Report:
+  /tmp/llparse_llvm_fresh_2000.json. No external checkout was modified.

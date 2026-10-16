@@ -1,8 +1,8 @@
 //! Scalar GEP lowering over linked LLVM values.
 use crate::llvm_ir::{
-    Constant, DataLayout, FunctionId, GepError, GepOffset, GepProperties, InstructionId,
-    IntegerFlags, IrError, MetadataAttachment, Module, Opcode, Type, ValueId, ValueName,
-    decompose_gep, decompose_gep_constant,
+    CastProperties, Constant, DataLayout, FunctionId, GepError, GepOffset, GepProperties,
+    InstructionData, InstructionId, IntegerFlags, IrError, MetadataAttachment, Module, Opcode,
+    Type, ValueId, ValueName, decompose_gep, decompose_gep_constant,
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -391,20 +391,19 @@ fn emit(
     debug: &[MetadataAttachment],
     name: ValueName,
 ) -> Result<ValueId, IrError> {
-    let gep = opcode == Opcode::GetElementPtr;
-    let id =
-        module.insert_instruction_before(anchor, opcode, Some((ty, Some(name))), values.len())?;
-    if gep {
-        module.set_gep_properties_and_operands(id, byte_properties(), values)?;
-    } else {
-        let operands = module.instruction(id)?.operands().to_vec();
-        module.set_operands(
-            &operands
-                .into_iter()
-                .zip(values.iter().copied())
-                .collect::<Vec<_>>(),
-        )?;
-    }
+    let data = match opcode {
+        Opcode::GetElementPtr => InstructionData::GetElementPtr(Some(byte_properties())),
+        Opcode::Mul => InstructionData::IntegerArithmetic(IntegerFlags::default()),
+        Opcode::SExt | Opcode::Trunc => InstructionData::Cast(CastProperties::default()),
+        _ => return Err(IrError::UnsupportedOpcode),
+    };
+    let id = module.insert_instruction_with_operands_before(
+        anchor,
+        opcode,
+        Some((ty, Some(name))),
+        data,
+        values,
+    )?;
     for attachment in debug {
         module.attach_instruction_metadata(id, attachment.kind.clone(), attachment.node)?;
     }

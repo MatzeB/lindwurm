@@ -46,7 +46,10 @@ fn rewritable(form: InstructionForm) -> bool {
 }
 
 impl Module {
-    fn prepare_instruction_data(&self, data: InstructionData) -> Result<InstructionData, IrError> {
+    pub(super) fn prepare_instruction_data(
+        &self,
+        data: InstructionData,
+    ) -> Result<InstructionData, IrError> {
         Ok(match data {
             InstructionData::GetElementPtr(Some(mut properties)) => {
                 properties.source_element_type =
@@ -64,7 +67,7 @@ impl Module {
         })
     }
 
-    fn check_rewritten_instruction(&self, id: InstructionId) -> Result<(), IrError> {
+    pub(super) fn check_linked_instruction(&self, id: InstructionId) -> Result<(), IrError> {
         self.instruction_form(id)?;
         let instruction = self.instruction(id)?;
         self.verify_instruction_sizedness(instruction)?;
@@ -142,7 +145,7 @@ impl Module {
                 .map(|(_, operand)| operand.value)
                 .eq(values.iter().copied().map(Some))
         {
-            return self.check_rewritten_instruction(id);
+            return self.check_linked_instruction(id);
         }
         let mut original_uses = HashMap::new();
         for value in old_operands
@@ -188,7 +191,7 @@ impl Module {
             parent: original.parent,
             metadata: original.metadata.clone(),
         });
-        if let Err(error) = self.check_rewritten_instruction(id) {
+        if let Err(error) = self.check_linked_instruction(id) {
             self.instructions[id.slot] = Some(original);
             for (slot, operand) in old_operands {
                 self.operands[slot.slot] = Some(operand);

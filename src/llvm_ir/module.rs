@@ -3,6 +3,7 @@ mod attribute_validation;
 mod cfg_edits;
 mod cfg_queries;
 mod comdats;
+mod construction;
 mod operand_views;
 mod rewrites;
 mod signature_attributes;
@@ -865,6 +866,28 @@ pub struct OperandBundle {
 }
 
 impl CallProperties {
+    /// Properties for an ordinary C call in address space zero, without
+    /// attributes or operand bundles.
+    /// Module construction and edits validate the supplied types and callee.
+    pub fn new(return_type: Type, argument_types: Vec<Type>) -> Self {
+        let argument_attributes = vec![Vec::new(); argument_types.len()];
+        Self {
+            return_type,
+            argument_types,
+            return_attributes: Vec::new(),
+            argument_attributes,
+            fast_math: FastMathFlags::default(),
+            tail_kind: TailCallKind::None,
+            calling_convention: CallingConvention::C,
+            address_space: 0,
+            function_type: None,
+            forward_varargs: false,
+            operand_bundles: Vec::new(),
+            attributes: Vec::new(),
+            attribute_groups: Vec::new(),
+        }
+    }
+
     pub fn input_types(&self) -> impl Iterator<Item = &Type> {
         self.argument_types.iter().chain(
             self.operand_bundles
