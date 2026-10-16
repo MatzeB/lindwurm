@@ -120,6 +120,9 @@ when an existing mask constant's element is replaced.
 space in typed properties; an explicit element count is an operand link.
 Named type definitions are module-owned and resolved during GEP path checks;
 ordered top-level items preserve their placement relative to functions.
+The editable module also owns ordered source filename, target data layout,
+target triple, module assembly, and typed comdat declarations. Data layout
+analyses can construct `DataLayout` directly from the editable module.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

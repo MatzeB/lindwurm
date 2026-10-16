@@ -1,7 +1,7 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
     FastMathFlags, GraphConstant, GraphError, Opcode, Type, ValueId, ValueKind, ValueModule,
-    ValueModuleItem, format_name,
+    ValueModuleItem, format_llvm_string, format_name,
 };
 use std::fmt::Write;
 
@@ -174,6 +174,40 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
     let mut out = String::new();
     for item in module.items() {
         let function = match item {
+            ValueModuleItem::SourceFilename => {
+                let value = module.source_filename().ok_or(GraphError::BrokenLink)?;
+                writeln!(out, "source_filename = {}", format_llvm_string(value)).unwrap();
+                continue;
+            }
+            ValueModuleItem::TargetDataLayout => {
+                let value = module.target_data_layout().ok_or(GraphError::BrokenLink)?;
+                writeln!(out, "target datalayout = {}", format_llvm_string(value)).unwrap();
+                continue;
+            }
+            ValueModuleItem::TargetTriple => {
+                let value = module.target_triple().ok_or(GraphError::BrokenLink)?;
+                writeln!(out, "target triple = {}", format_llvm_string(value)).unwrap();
+                continue;
+            }
+            ValueModuleItem::ModuleAsm(index) => {
+                let value = module
+                    .module_asm()
+                    .get(*index)
+                    .ok_or(GraphError::BrokenLink)?;
+                writeln!(out, "module asm {}", format_llvm_string(value)).unwrap();
+                continue;
+            }
+            ValueModuleItem::Comdat(index) => {
+                let value = module.comdats().get(*index).ok_or(GraphError::BrokenLink)?;
+                writeln!(
+                    out,
+                    "${} = comdat {}",
+                    format_name(&value.name),
+                    value.selection_kind.as_str()
+                )
+                .unwrap();
+                continue;
+            }
             ValueModuleItem::TypeDefinition(index) => {
                 let definition = &module.named_types()[*index];
                 write!(out, "%{} = type ", format_name(&definition.name)).unwrap();

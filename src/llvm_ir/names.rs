@@ -13,6 +13,24 @@ fn plain_name(name: &str) -> bool {
 /// Decode one LLVM name after its `%` or `@` sigil. Block definitions may
 /// also have an unquoted name beginning with a digit, such as `1st:`.
 pub fn decode_name(text: &str, block_definition: bool) -> Option<String> {
+    if text.starts_with('"') {
+        return decode_llvm_string(text).filter(|name| !name.is_empty());
+    }
+    if plain_name(text)
+        || text.bytes().all(|byte| byte.is_ascii_digit()) && !text.is_empty()
+        || block_definition
+            && !text.is_empty()
+            && text.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-')
+            })
+    {
+        Some(text.to_string())
+    } else {
+        None
+    }
+}
+
+pub fn decode_llvm_string(text: &str) -> Option<String> {
     if let Some(body) = text
         .strip_prefix('"')
         .and_then(|text| text.strip_suffix('"'))
@@ -34,22 +52,9 @@ pub fn decode_name(text: &str, block_definition: bool) -> Option<String> {
                 index += 1;
             }
         }
-        return String::from_utf8(bytes)
-            .ok()
-            .filter(|name| !name.is_empty());
+        return String::from_utf8(bytes).ok();
     }
-    if plain_name(text)
-        || text.bytes().all(|byte| byte.is_ascii_digit()) && !text.is_empty()
-        || block_definition
-            && !text.is_empty()
-            && text.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-')
-            })
-    {
-        Some(text.to_string())
-    } else {
-        None
-    }
+    None
 }
 
 /// Find the end of a quoted name, including the quote. LLVM escapes use two
@@ -80,8 +85,12 @@ pub fn format_name(name: &str) -> String {
     if plain_name(name) || !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()) {
         return name.to_string();
     }
+    format_llvm_string(name)
+}
+
+pub fn format_llvm_string(value: &str) -> String {
     let mut output = String::from("\"");
-    for byte in name.bytes() {
+    for byte in value.bytes() {
         if (0x20..0x7f).contains(&byte) && byte != b'"' && byte != b'\\' {
             output.push(byte as char);
         } else {

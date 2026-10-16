@@ -629,3 +629,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   syntax with no output mismatches.
 - The current name map stores Rust strings, so quoted names containing invalid
   UTF-8 bytes still need a byte-oriented representation.
+
+## 2026-10-15 — Editable module directives
+
+- Added ordered source filename, target data layout, target triple, and module
+  assembly properties to the value module. Comdat declarations have a typed
+  selection kind and name lookup. `DataLayout` can read the editable module.
+- A directive and comdat fixture matches Python llparse; mutation tests check
+  target triple printing and data layout use. The original `globals.ll` now
+  advances through all of its basic constants to global linkage properties.

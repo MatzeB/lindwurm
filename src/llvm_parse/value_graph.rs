@@ -1,10 +1,10 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AllocaProperties, CallProperties, CastFlags, FastMathFlags, FcmpPredicate, FcmpProperties,
-    GepProperties, GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags,
-    IntegerValue, MemoryProperties, Opcode, TailCallKind, Type, ValueId, ValueModule, decode_name,
-    parse_type, quoted_name_end,
+    AllocaProperties, CallProperties, CastFlags, ComdatSelectionKind, FastMathFlags, FcmpPredicate,
+    FcmpProperties, GepProperties, GraphConstant, IcmpPredicate, IcmpProperties, InstructionId,
+    IntegerFlags, IntegerValue, MemoryProperties, Opcode, TailCallKind, Type, ValueId, ValueModule,
+    decode_llvm_string, decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -1500,6 +1500,50 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         let line = index + 1;
         let text = strip_comment(source).trim();
         if text.is_empty() {
+            continue;
+        }
+        if let Some(value) = text.strip_prefix("source_filename = ") {
+            if graph.source_filename().is_some() {
+                return Err(error(line, "duplicate source filename"));
+            }
+            graph.set_source_filename(
+                decode_llvm_string(value).ok_or_else(|| error(line, "invalid source filename"))?,
+            );
+            continue;
+        }
+        if let Some(value) = text.strip_prefix("target datalayout = ") {
+            if graph.target_data_layout().is_some() {
+                return Err(error(line, "duplicate target datalayout"));
+            }
+            graph.set_target_data_layout(
+                decode_llvm_string(value)
+                    .ok_or_else(|| error(line, "invalid target datalayout"))?,
+            );
+            continue;
+        }
+        if let Some(value) = text.strip_prefix("target triple = ") {
+            if graph.target_triple().is_some() {
+                return Err(error(line, "duplicate target triple"));
+            }
+            graph.set_target_triple(
+                decode_llvm_string(value).ok_or_else(|| error(line, "invalid target triple"))?,
+            );
+            continue;
+        }
+        if let Some(value) = text.strip_prefix("module asm ") {
+            graph.add_module_asm(
+                decode_llvm_string(value).ok_or_else(|| error(line, "invalid module asm"))?,
+            );
+            continue;
+        }
+        if let Some(after) = text.strip_prefix('$') {
+            let (name, rest) = split_name(after, " = comdat ", line, "comdat")?;
+            let kind = rest[10..]
+                .parse::<ComdatSelectionKind>()
+                .map_err(|_| error(line, "invalid comdat selection kind"))?;
+            graph
+                .add_comdat(name, kind)
+                .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }
         if let Some(after) = text.strip_prefix('%') {

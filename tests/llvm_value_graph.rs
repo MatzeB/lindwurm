@@ -358,6 +358,42 @@ fn quoted_names_resolve_by_decoded_identity() {
 }
 
 #[test]
+fn module_directives_and_comdats_are_ordered_properties() {
+    let source = include_str!("fixtures/value_graph_module_directives.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    assert_eq!(module.source_filename(), Some("demo\".c"));
+    assert_eq!(module.module_asm(), &[".globl test", "nop"]);
+    assert_eq!(
+        module.comdat("quoted group").unwrap().selection_kind,
+        llparse::llvm_ir::ComdatSelectionKind::Largest
+    );
+    assert_eq!(
+        llparse::llvm_ir::DataLayout::for_value_module(&module)
+            .unwrap()
+            .pointer_size_bits(0)
+            .unwrap(),
+        64
+    );
+    module.set_target_triple("aarch64-apple-darwin".into());
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("target triple = \"aarch64-apple-darwin\""));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+    assert!(
+        llvm_parse::parse_value_module(
+            &source.replace("$group = comdat any", "$group = comdat strange")
+        )
+        .is_err()
+    );
+    assert!(
+        llvm_parse::parse_value_module(
+            &source.replace("module asm \"nop\"", "target triple = \"duplicate\"")
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";

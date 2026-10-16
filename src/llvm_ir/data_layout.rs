@@ -1,5 +1,5 @@
 //! Fixed LLVM type layout, using the module's data layout string.
-use super::{Item, Module, Type};
+use super::{Item, Module, Type, ValueModule};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -88,6 +88,16 @@ impl DataLayout {
 
     pub fn for_module(module: &Module) -> Result<Self, LayoutError> {
         Self::for_module_with_default(module, "")
+    }
+
+    pub fn for_value_module(module: &ValueModule) -> Result<Self, LayoutError> {
+        let mut layout = Self::new(module.target_data_layout().unwrap_or(""))?;
+        for definition in module.named_types() {
+            layout
+                .named_structs
+                .insert(definition.name.clone(), definition.body.clone());
+        }
+        Ok(layout)
     }
 
     pub fn for_module_with_default(

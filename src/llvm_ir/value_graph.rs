@@ -903,7 +903,54 @@ pub struct NamedTypeDefinition {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComdatSelectionKind {
+    Any,
+    ExactMatch,
+    Largest,
+    NoDeduplicate,
+    SameSize,
+}
+
+impl ComdatSelectionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::ExactMatch => "exactmatch",
+            Self::Largest => "largest",
+            Self::NoDeduplicate => "nodeduplicate",
+            Self::SameSize => "samesize",
+        }
+    }
+}
+
+impl std::str::FromStr for ComdatSelectionKind {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(match value {
+            "any" => Self::Any,
+            "exactmatch" => Self::ExactMatch,
+            "largest" => Self::Largest,
+            "nodeduplicate" => Self::NoDeduplicate,
+            "samesize" => Self::SameSize,
+            _ => return Err(()),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedComdat {
+    pub name: String,
+    pub selection_kind: ComdatSelectionKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueModuleItem {
+    SourceFilename,
+    TargetDataLayout,
+    TargetTriple,
+    ModuleAsm(usize),
+    Comdat(usize),
     TypeDefinition(usize),
     Function(FunctionId),
     Global(GlobalId),
@@ -953,6 +1000,12 @@ pub enum GraphError {
 pub struct ValueModule {
     id: u64,
     items: Vec<ValueModuleItem>,
+    source_filename: Option<String>,
+    target_data_layout: Option<String>,
+    target_triple: Option<String>,
+    module_asm: Vec<String>,
+    comdats: Vec<NamedComdat>,
+    comdat_indices: HashMap<String, usize>,
     named_types: Vec<NamedTypeDefinition>,
     type_indices: HashMap<String, usize>,
     functions: Vec<GraphFunction>,
@@ -975,6 +1028,12 @@ impl ValueModule {
         Self {
             id: NEXT_MODULE.fetch_add(1, Ordering::Relaxed),
             items: Vec::new(),
+            source_filename: None,
+            target_data_layout: None,
+            target_triple: None,
+            module_asm: Vec::new(),
+            comdats: Vec::new(),
+            comdat_indices: HashMap::new(),
             named_types: Vec::new(),
             type_indices: HashMap::new(),
             functions: Vec::new(),
@@ -997,6 +1056,77 @@ impl ValueModule {
 
     pub fn items(&self) -> &[ValueModuleItem] {
         &self.items
+    }
+
+    pub fn source_filename(&self) -> Option<&str> {
+        self.source_filename.as_deref()
+    }
+
+    pub fn target_data_layout(&self) -> Option<&str> {
+        self.target_data_layout.as_deref()
+    }
+
+    pub fn target_triple(&self) -> Option<&str> {
+        self.target_triple.as_deref()
+    }
+
+    pub fn module_asm(&self) -> &[String] {
+        &self.module_asm
+    }
+
+    pub fn set_source_filename(&mut self, value: String) {
+        if self.source_filename.is_none() {
+            self.items.push(ValueModuleItem::SourceFilename);
+        }
+        self.source_filename = Some(value);
+    }
+
+    pub fn set_target_data_layout(&mut self, value: String) {
+        if self.target_data_layout.is_none() {
+            self.items.push(ValueModuleItem::TargetDataLayout);
+        }
+        self.target_data_layout = Some(value);
+    }
+
+    pub fn set_target_triple(&mut self, value: String) {
+        if self.target_triple.is_none() {
+            self.items.push(ValueModuleItem::TargetTriple);
+        }
+        self.target_triple = Some(value);
+    }
+
+    pub fn add_module_asm(&mut self, value: String) {
+        let index = self.module_asm.len();
+        self.module_asm.push(value);
+        self.items.push(ValueModuleItem::ModuleAsm(index));
+    }
+
+    pub fn comdats(&self) -> &[NamedComdat] {
+        &self.comdats
+    }
+
+    pub fn comdat(&self, name: &str) -> Option<&NamedComdat> {
+        self.comdat_indices
+            .get(name)
+            .map(|&index| &self.comdats[index])
+    }
+
+    pub fn add_comdat(
+        &mut self,
+        name: String,
+        selection_kind: ComdatSelectionKind,
+    ) -> Result<usize, GraphError> {
+        if self.comdat_indices.contains_key(&name) {
+            return Err(GraphError::DuplicateName);
+        }
+        let index = self.comdats.len();
+        self.comdats.push(NamedComdat {
+            name: name.clone(),
+            selection_kind,
+        });
+        self.comdat_indices.insert(name, index);
+        self.items.push(ValueModuleItem::Comdat(index));
+        Ok(index)
     }
 
     pub fn named_types(&self) -> &[NamedTypeDefinition] {
