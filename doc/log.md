@@ -875,3 +875,10 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   unverified path preserves inconsistent directives, such as those in the
   original debug fixture. Parsing now reaches that fixture's ThinLTO entries;
   escaped metadata kinds still need resolution before final operand linking.
+
+## 2026-10-16 — Byte-oriented metadata names
+
+- Attachment kinds and named metadata now use a byte-oriented metadata name
+  type. Hex escapes decode to name identity, including leading digits and
+  non-UTF-8 bytes; printing uses LLVM's unquoted metadata-name escapes.
+- Tests cover canonical escaping and duplicate-kind detection after decoding.

@@ -6,6 +6,30 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn metadata_names_preserve_escaped_byte_identity() {
+    let source = "define void @f() {\nentry:\n  ret void, !\\342abc !0, !\\FF.kind !0\n}\n!\\31named = !{!0}\n!0 = !{}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let ret = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let attachments = module.instruction(ret).unwrap().metadata();
+    assert_eq!(attachments[0].kind.as_bytes(), b"42abc");
+    assert_eq!(attachments[1].kind.as_bytes(), b"\xff.kind");
+    let node = attachments[0].node;
+    assert_eq!(
+        module.attach_instruction_metadata(ret, "42abc".into(), node),
+        Err(GraphError::InvalidMetadata)
+    );
+    assert_eq!(module.named_metadata(0).unwrap().name.as_bytes(), b"1named");
+    assert_eq!(
+        llparse::llvm_ir::MetadataName::parse_llvm("\\41bc")
+            .unwrap()
+            .to_string(),
+        "Abc"
+    );
+}
+
+#[test]
 fn use_list_orders_reorder_existing_uses_and_expire_after_mutation() {
     let source = "define i32 @f(i32 %x, i1 %condition) {\nentry:\n  %sum = add i32 %x, %x\n  br i1 %condition, label %join, label %other\nother:\n  br label %join\njoin:\n  ret i32 %sum\n  uselistorder i32 %x, { 1, 0 }\n}\nuselistorder_bb @f, %join, { 1, 0 }\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

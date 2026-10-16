@@ -8,7 +8,7 @@ use crate::llvm_ir::{
     FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer,
     GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties,
     InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue, LandingPadClause,
-    LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId,
+    LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataName,
     MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId, SymbolModifierKind,
     TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId,
     ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
@@ -168,7 +168,7 @@ struct ParsedHeader {
     calling_convention: CallingConvention,
     properties: FunctionProperties,
     data: Vec<(FunctionDataKind, Type, String)>,
-    metadata: Vec<(String, String)>,
+    metadata: Vec<(MetadataName, String)>,
     attributes: Vec<Attribute>,
     return_attributes: Vec<Attribute>,
     attribute_groups: Vec<u64>,
@@ -196,7 +196,7 @@ struct ParsedInstruction {
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
     call_attribute_groups: Vec<u64>,
-    metadata: Vec<(String, String)>,
+    metadata: Vec<(MetadataName, String)>,
 }
 
 struct PendingInstruction {
@@ -451,7 +451,7 @@ struct ParsedIndirectSymbol {
     target_type: Type,
     target: String,
     properties: IndirectSymbolProperties,
-    metadata: Vec<(String, String)>,
+    metadata: Vec<(MetadataName, String)>,
 }
 
 struct ParsedGlobal {
@@ -461,7 +461,7 @@ struct ParsedGlobal {
     initializer: Option<String>,
     alignment: Option<u32>,
     properties: GlobalProperties,
-    metadata: Vec<(String, String)>,
+    metadata: Vec<(MetadataName, String)>,
     attribute_groups: Vec<u64>,
     attributes: Vec<Attribute>,
 }
@@ -671,21 +671,15 @@ struct PendingMetadataValue {
     locals: Option<HashMap<String, ValueId>>,
 }
 
-fn attachment_field(text: &str) -> Option<(String, String)> {
+fn attachment_field(text: &str) -> Option<(MetadataName, String)> {
     let rest = text.strip_prefix('!')?;
     let (kind, value) = rest.split_once(char::is_whitespace)?;
-    if kind.is_empty()
-        || !kind
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    {
-        return None;
-    }
+    let kind = MetadataName::parse_llvm(kind)?;
     let value = value.trim();
     if !value.starts_with('!') {
         return None;
     }
-    Some((kind.to_string(), value.to_string()))
+    Some((kind, value.to_string()))
 }
 
 fn parse_metadata_node(
@@ -3477,7 +3471,11 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                     }
                 }
                 graph
-                    .add_named_metadata(name.to_string(), operands)
+                    .add_named_metadata(
+                        MetadataName::parse_llvm(name)
+                            .ok_or_else(|| error(line, "invalid named metadata name"))?,
+                        operands,
+                    )
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             continue;

@@ -1,7 +1,7 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{
     AtomicOrdering, AtomicRmwOperation, CallingConvention, DebugRecordKind, FcmpPredicate,
-    IcmpPredicate, Opcode, Type, parse_floating_bits,
+    IcmpPredicate, MetadataName, Opcode, Type, parse_floating_bits,
 };
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
@@ -158,13 +158,13 @@ pub struct MetadataNode {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetadataAttachment {
-    pub kind: String,
+    pub kind: MetadataName,
     pub node: MetadataId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedMetadata {
-    pub name: String,
+    pub name: MetadataName,
     pub operands: Vec<MetadataId>,
 }
 
@@ -2137,9 +2137,12 @@ impl ValueModule {
 
     pub fn add_named_metadata(
         &mut self,
-        name: String,
+        name: MetadataName,
         operands: Vec<MetadataId>,
     ) -> Result<(), GraphError> {
+        if name.is_empty() {
+            return Err(GraphError::InvalidMetadata);
+        }
         if self.named_metadata.iter().any(|entry| entry.name == name) {
             return Err(GraphError::DuplicateName);
         }
@@ -2174,9 +2177,12 @@ impl ValueModule {
     pub fn attach_global_metadata(
         &mut self,
         global: GlobalId,
-        kind: String,
+        kind: MetadataName,
         node: MetadataId,
     ) -> Result<(), GraphError> {
+        if kind.is_empty() {
+            return Err(GraphError::InvalidMetadata);
+        }
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, None)?;
         if self
@@ -2196,9 +2202,12 @@ impl ValueModule {
     pub fn attach_instruction_metadata(
         &mut self,
         instruction: InstructionId,
-        kind: String,
+        kind: MetadataName,
         node: MetadataId,
     ) -> Result<(), GraphError> {
+        if kind.is_empty() {
+            return Err(GraphError::InvalidMetadata);
+        }
         self.metadata_node(node)?;
         let function = self.block(self.instruction(instruction)?.parent)?.parent;
         self.check_metadata_attachment_scope(node, Some(function))?;
@@ -2448,9 +2457,12 @@ impl ValueModule {
     pub fn attach_function_metadata(
         &mut self,
         function: FunctionId,
-        kind: String,
+        kind: MetadataName,
         node: MetadataId,
     ) -> Result<(), GraphError> {
+        if kind.is_empty() {
+            return Err(GraphError::InvalidMetadata);
+        }
         self.function(function)?;
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, Some(function))?;
@@ -2698,9 +2710,12 @@ impl ValueModule {
     pub fn attach_indirect_symbol_metadata(
         &mut self,
         symbol: IndirectSymbolId,
-        kind: String,
+        kind: MetadataName,
         node: MetadataId,
     ) -> Result<(), GraphError> {
+        if kind.is_empty() {
+            return Err(GraphError::InvalidMetadata);
+        }
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, None)?;
         if self.indirect_symbol(symbol)?.kind != IndirectSymbolKind::IFunc

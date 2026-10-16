@@ -1,5 +1,71 @@
 //! LLVM name spelling shared by the editable parser and printer.
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct MetadataName(Vec<u8>);
+
+impl MetadataName {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn parse_llvm(text: &str) -> Option<Self> {
+        let source = text.as_bytes();
+        let mut bytes = Vec::new();
+        let mut index = 0;
+        while index < source.len() {
+            let byte = source[index];
+            if byte == b'\\' {
+                let hex = source.get(index + 1..index + 3)?;
+                bytes.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
+                index += 3;
+            } else {
+                if !(byte.is_ascii_alphanumeric() && (index > 0 || !byte.is_ascii_digit())
+                    || matches!(byte, b'-' | b'$' | b'.' | b'_'))
+                {
+                    return None;
+                }
+                bytes.push(byte);
+                index += 1;
+            }
+        }
+        (!bytes.is_empty()).then_some(Self(bytes))
+    }
+}
+
+impl From<Vec<u8>> for MetadataName {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+}
+impl From<String> for MetadataName {
+    fn from(name: String) -> Self {
+        Self(name.into_bytes())
+    }
+}
+impl From<&str> for MetadataName {
+    fn from(name: &str) -> Self {
+        Self(name.as_bytes().to_vec())
+    }
+}
+
+impl std::fmt::Display for MetadataName {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, &byte) in self.0.iter().enumerate() {
+            if byte.is_ascii_alphanumeric() && (index > 0 || !byte.is_ascii_digit())
+                || matches!(byte, b'-' | b'$' | b'.' | b'_')
+            {
+                write!(out, "{}", byte as char)?;
+            } else {
+                write!(out, "\\{byte:02X}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 fn plain_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     let Some(first) = bytes.next() else {
