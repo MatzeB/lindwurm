@@ -218,6 +218,15 @@ replacing a global updates nested constant expressions in the printed IR.
 Instruction GEPs also derive a vector of pointers from a vector base or
 vector index. The graph checks lane shape and address space when operands
 change, and verifies the result type against the complete operand list.
+`set_gep_properties` checks a fully linked instruction's current index path
+against its proposed source type, including sizedness and scalable-struct
+restrictions, before retaining the change. Unfilled operand slots still allow
+staged construction. `set_gep_properties_and_operands` changes properties and
+inputs against their joint final state, allowing a new struct layout and field
+selector to be installed together. Failed rewrites restore properties, links,
+reverse-use order, and use-list directives. Result and operand handles stay
+stable; successful input changes conservatively discard use-list directives.
+As with other operand edits, the pass repairs dominance before final verification.
 Integer binary instructions share a typed operand contract for scalar and
 vector integers. Wrap, exactness, and disjointness flags are checked against
 the opcodes that permit them.

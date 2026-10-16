@@ -395,15 +395,16 @@ fn emit(
     let id =
         module.insert_instruction_before(anchor, opcode, Some((ty, Some(name))), values.len())?;
     if gep {
-        module.set_gep_properties(id, byte_properties())?;
+        module.set_gep_properties_and_operands(id, byte_properties(), values)?;
+    } else {
+        let operands = module.instruction(id)?.operands().to_vec();
+        module.set_operands(
+            &operands
+                .into_iter()
+                .zip(values.iter().copied())
+                .collect::<Vec<_>>(),
+        )?;
     }
-    let operands = module.instruction(id)?.operands().to_vec();
-    module.set_operands(
-        &operands
-            .into_iter()
-            .zip(values.iter().copied())
-            .collect::<Vec<_>>(),
-    )?;
     for attachment in debug {
         module.attach_instruction_metadata(id, attachment.kind.clone(), attachment.node)?;
     }

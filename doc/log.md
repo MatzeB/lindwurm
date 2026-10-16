@@ -1708,3 +1708,28 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   matched=250, mismatched=0, unsupported=0, failures=0. Report:
   /tmp/llparse_geps_scalable_layout_comparison.txt. The pass retains its fixed
   layout requirement; scalable layout queries prepare the API for other passes.
+
+## 2026-10-16 — Checked GEP property edits and atomic rewrites
+
+- Closed a mutation gap: set_gep_properties previously retained a new source
+  element type without checking an instruction's existing complete index path.
+  Complete instructions now preflight both source-type constraints and that
+  path. Incomplete operand slots still permit staged construction. Source checks
+  are shared with semantic verification, including valid scalable vector sources
+  and the restriction on structs containing scalable data.
+- Added set_gep_properties_and_operands for related edits that are only valid
+  together, such as moving a field to a differently shaped struct. It checks
+  the joint final state through the operand transaction and restores properties,
+  links, reverse-use ordering, and directives on failure. Results and operand
+  slots retain their handles. Dominance repair remains the pass's responsibility.
+- Scalar GEP lowering now initializes emitted GEPs through the combined API.
+- Five tests cover invalid path and source edits without mutation, preserved
+  use-list hints, fresh byte-offset analysis after a valid property edit,
+  incomplete construction and forward struct bodies, valid scalable sources,
+  joint layout/selector updates, failures before/after staging operands, foreign
+  values, and restoration of an uninitialized instruction on failure.
+- Full tests, formatting, and Clippy pass. All eight linked GEP lowering tests
+  pass after moving its emitter to the combined API.
+- Full scalar GEP preparation output still matches Python on all 250 benchmark
+  files, with zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_atomic_edits_comparison.txt.

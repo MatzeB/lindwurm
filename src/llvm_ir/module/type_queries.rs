@@ -115,17 +115,25 @@ impl Module {
             }
             _ => return Ok(()),
         };
+        if instruction.opcode == Opcode::GetElementPtr {
+            return self.verify_gep_source_type(ty);
+        }
         if !self.is_type_sized(ty).map_err(|_| IrError::InvalidType)? {
             return Err(IrError::UnsizedType);
         }
-        if instruction.opcode == Opcode::GetElementPtr
-            && matches!(
-                self.resolve_type(ty).map_err(|_| IrError::InvalidType)?,
-                Type::Struct { .. }
-            )
-            && self
-                .contains_scalable_type(ty)
-                .map_err(|_| IrError::InvalidType)?
+        Ok(())
+    }
+
+    pub(super) fn verify_gep_source_type(&self, ty: &Type) -> Result<(), IrError> {
+        if !self.is_type_sized(ty).map_err(|_| IrError::InvalidType)? {
+            return Err(IrError::UnsizedType);
+        }
+        if matches!(
+            self.resolve_type(ty).map_err(|_| IrError::InvalidType)?,
+            Type::Struct { .. }
+        ) && self
+            .contains_scalable_type(ty)
+            .map_err(|_| IrError::InvalidType)?
         {
             return Err(IrError::InvalidGep);
         }

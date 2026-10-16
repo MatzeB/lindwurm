@@ -5664,6 +5664,8 @@ impl Module {
         Ok(())
     }
 
+    /// Replace GEP properties after checking the existing complete operand
+    /// path. Unfilled slots remain supported during staged construction.
     pub fn set_gep_properties(
         &mut self,
         id: InstructionId,
@@ -5677,10 +5679,54 @@ impl Module {
         if instruction.opcode != Opcode::GetElementPtr || properties.inrange.is_some() {
             return Err(IrError::InvalidGep);
         }
+        let values = instruction
+            .operands
+            .iter()
+            .map(|&slot| self.operand(slot).map(|operand| operand.value))
+            .collect::<Result<Option<Vec<_>>, _>>()?;
+        if let Some(values) = values {
+            self.verify_gep_source_type(&properties.source_element_type)?;
+            self.check_gep_path_values(&properties, &values[1..])?;
+        }
         self.instructions[id.slot]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::GetElementPtr(Some(properties));
+        Ok(())
+    }
+
+    /// Change a GEP's properties and all inputs against their final state.
+    /// Failure restores the old properties, links, reverse-use ordering, and
+    /// use-list directives. The result and operand handles remain stable.
+    /// As with set_operands, the caller repairs SSA dominance before verify.
+    pub fn set_gep_properties_and_operands(
+        &mut self,
+        id: InstructionId,
+        properties: GepProperties,
+        values: &[ValueId],
+    ) -> Result<(), IrError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode != Opcode::GetElementPtr || properties.inrange.is_some() {
+            return Err(IrError::InvalidGep);
+        }
+        if instruction.operands.len() != values.len() {
+            return Err(IrError::InvalidOperandCount);
+        }
+        self.verify_gep_source_type(&properties.source_element_type)?;
+        let assignments: Vec<_> = instruction
+            .operands
+            .iter()
+            .copied()
+            .zip(values.iter().copied())
+            .collect();
+        let old_data = std::mem::replace(
+            &mut self.instructions[id.slot].as_mut().unwrap().data,
+            InstructionData::GetElementPtr(Some(properties)),
+        );
+        if let Err(error) = self.set_operands(&assignments) {
+            self.instructions[id.slot].as_mut().unwrap().data = old_data;
+            return Err(error);
+        }
         Ok(())
     }
 
