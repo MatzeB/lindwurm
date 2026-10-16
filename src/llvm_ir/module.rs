@@ -3582,24 +3582,32 @@ impl Module {
             ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
         );
         let mut name = name.filter(|name| name.as_bytes() != Some(&[][..]));
+        if symbol && let Some(super::ValueName::Named(requested)) = &mut name {
+            let occupied = |name: &[u8]| {
+                self.global_names
+                    .get(name)
+                    .is_some_and(|&owner| owner != id)
+            };
+            if occupied(requested) {
+                let base = requested.clone();
+                let mut serial = 1_u64;
+                loop {
+                    let mut candidate = base.clone();
+                    candidate.extend_from_slice(format!(".{serial}").as_bytes());
+                    if !occupied(&candidate) {
+                        *requested = candidate;
+                        break;
+                    }
+                    serial += 1;
+                }
+            }
+        }
+        self.check_function_name_change(id, name.as_ref())?;
         if symbol {
             if let Some(super::ValueName::Named(previous)) = self.names.get(&id) {
                 self.global_names.remove(previous);
             }
-            if let Some(super::ValueName::Named(requested)) = &mut name {
-                if self.global_names.contains_key(requested) {
-                    let base = requested.clone();
-                    let mut serial = 1_u64;
-                    loop {
-                        let mut candidate = base.clone();
-                        candidate.extend_from_slice(format!(".{serial}").as_bytes());
-                        if !self.global_names.contains_key(&candidate) {
-                            *requested = candidate;
-                            break;
-                        }
-                        serial += 1;
-                    }
-                }
+            if let Some(super::ValueName::Named(requested)) = &name {
                 self.global_names.insert(requested.clone(), id);
             }
         }
@@ -6544,13 +6552,7 @@ impl Module {
             }
         }
         let statepoint = matches!(self.value(callee)?.kind, ValueKind::Function(_))
-            && self
-                .value_name(callee)?
-                .and_then(super::ValueName::as_bytes)
-                .is_some_and(|name| {
-                    name == b"llvm.experimental.gc.statepoint"
-                        || name.starts_with(b"llvm.experimental.gc.statepoint.")
-                });
+            && signature_attributes::is_statepoint_name(self.value_name(callee)?);
         self.check_call_signature_attributes(properties, Some(statepoint))?;
         // Opaque pointers do not carry the declaration's prototype. The call
         // site owns its signature, checked by check_call_properties, even when

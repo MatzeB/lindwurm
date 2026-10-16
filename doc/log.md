@@ -2177,3 +2177,21 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Native scalar GEP output matches Python on all 250 benchmark files, with
   zero mismatches, unsupported inputs, or failures. Report:
   /tmp/llparse_geps_signature_attributes_comparison.txt.
+
+## 2026-10-16 — Preflight symbol renaming against signature-dependent uses
+
+- Closed a mutation bypass in the statepoint variadic-sret checks: changing or
+  clearing a statepoint function's symbol name now validates its direct call
+  users before committing the name change. Local debug names remain separate
+  from global/intrinsic symbol semantics. Full intrinsic validation still
+  remains unfinished.
+- Symbol collision resolution now computes the final proposed name without
+  first removing the old global lookup entry. A rejected rename therefore
+  preserves both name maps, lookup entries, operand links, and reverse uses.
+  Reusing one's own name does not introduce a suffix.
+- Added a regression test for clearing the name, an ordinary new name, and a
+  collision with an existing symbol, checking unchanged printing, lookup, and
+  call uses after each failure. Existing name and signature tests pass.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  This chunk changes native symbol mutation; parser/printer corpus replay was
+  not repeated.

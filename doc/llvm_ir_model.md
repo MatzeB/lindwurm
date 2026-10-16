@@ -465,7 +465,9 @@ void function returns with `sret`, and the last-parameter position for
 the reader checks full signatures after construction. Variadic calls check
 fixed and trailing operands separately, including GC statepoint's special
 allowance for variadic `sret`. Callee operand assignment/replacement rechecks
-that allowance before editing links.
+that allowance before editing links. Renaming or clearing a function symbol also
+checks affected calls before changing its name or global lookup entries; local
+debug names remain independent of these symbol semantics.
 
 `returned` compares type identity or LLVM's lossless vector/MMX/AMX type forms,
 resolving aliases while retaining identified struct identity and scalable-vector

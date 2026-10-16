@@ -163,3 +163,38 @@ fn duplicate_byte_and_numeric_debug_names_remain_separate_from_numeric_slots() {
         );
     }
 }
+
+#[test]
+fn rejected_intrinsic_renames_preserve_symbol_lookup_names_and_call_uses() {
+    use llparse::llvm_ir::IrError;
+    let mut module =
+        llvm_parse::parse(include_str!("fixtures/value_graph_signature_attributes.ll")).unwrap();
+    let statepoint = module
+        .named_global(b"llvm.experimental.gc.statepoint.p0")
+        .unwrap();
+    let ordinary = module.named_global(b"ordinary").unwrap();
+    let before = stable(&module);
+    let uses = module.value(statepoint).unwrap().uses().to_vec();
+    for name in [None, Some("renamed".into()), Some("ordinary".into())] {
+        assert_eq!(
+            module.set_name(statepoint, name),
+            Err(IrError::InvalidAttribute)
+        );
+        assert_eq!(
+            module.named_global(b"llvm.experimental.gc.statepoint.p0"),
+            Some(statepoint)
+        );
+        assert_eq!(module.named_global(b"ordinary"), Some(ordinary));
+        assert_eq!(module.named_global(b"ordinary.1"), None);
+        assert_eq!(module.named_global(b"renamed"), None);
+        assert_eq!(module.value(statepoint).unwrap().uses(), uses);
+        assert_eq!(stable(&module), before);
+    }
+    module
+        .set_name(
+            statepoint,
+            Some("llvm.experimental.gc.statepoint.p0".into()),
+        )
+        .unwrap();
+    assert_eq!(stable(&module), before);
+}

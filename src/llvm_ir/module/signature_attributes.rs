@@ -11,7 +11,40 @@ pub(super) enum SignatureAttributeContext {
     },
 }
 
+pub(super) fn is_statepoint_name(name: Option<&super::super::ValueName>) -> bool {
+    name.and_then(super::super::ValueName::as_bytes)
+        .is_some_and(|name| {
+            name == b"llvm.experimental.gc.statepoint"
+                || name.starts_with(b"llvm.experimental.gc.statepoint.")
+        })
+}
+
 impl Module {
+    pub(super) fn check_function_name_change(
+        &self,
+        value: ValueId,
+        name: Option<&super::super::ValueName>,
+    ) -> Result<(), IrError> {
+        let data = self.value(value)?;
+        if !matches!(data.kind, ValueKind::Function(_)) {
+            return Ok(());
+        }
+        let statepoint = is_statepoint_name(name);
+        if statepoint == is_statepoint_name(self.value_name(value)?) {
+            return Ok(());
+        }
+        for &slot in data.uses() {
+            let operand = self.operand(slot)?;
+            if operand.index == 0
+                && let OperandOwner::Instruction(instruction) = operand.owner
+                && let Some(properties) = self.instruction(instruction)?.call_properties()
+            {
+                self.check_call_signature_attributes(properties, Some(statepoint))?;
+            }
+        }
+        Ok(())
+    }
+
     // LLVM's returned attribute uses Type::canLosslesslyBitCastTo rather than
     // general bitcast legality: equal-width integer/FP scalars are not enough.
     fn returned_types_are_compatible(&self, source: &Type, dest: &Type) -> Result<bool, IrError> {
