@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Narrow and flagged scalar GEPs
+
+- Extended one-index GEP preparation to use the pointer address space's index
+  width, sign-extend or truncate variable indices before scaling, preserve
+  `inbounds`/`nusw`/`nuw` guarantees on the emitted multiply, and handle
+  constant indices. Complex GEP forms remain explicitly unsupported.
+- The new inbounds i32-index fixture matches Python. Across 197 fixtures,
+  127 matched, 70 complex loops remained unsupported, and none mismatched.
+- Focused tests, formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Scalar GEP preparation in simple loops
 
 - Added data-layout-aware lowering of simple, scalar, one-index GEPs to byte

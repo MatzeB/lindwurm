@@ -146,3 +146,28 @@ fn simple_scalar_gep_is_prepared_inside_loop() {
     assert!(printed.contains("%a = getelementptr i8, ptr %p, i64 %gep.prep.0"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
 }
+
+#[test]
+fn narrow_inbounds_gep_sign_extends_before_scaling() {
+    let source = include_str!("fixtures/strength_reduce_gep_flags.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    assert_eq!(
+        x86_strength_reduce_with_layout(function, &layout),
+        Ok(false)
+    );
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%gep.prep.0 = sext i32 %i to i64"));
+    assert!(printed.contains("%gep.prep.1 = mul nsw i64 %gep.prep.0, 8"));
+    assert!(printed.contains("%a = getelementptr i8, ptr %p, i64 %gep.prep.1"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}

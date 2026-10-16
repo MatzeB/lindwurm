@@ -834,7 +834,7 @@ fn instruction_result_type(opcode: &str, rest: &str) -> Option<Type> {
     None
 }
 
-fn split_top_level(text: &str, separator: char) -> Vec<&str> {
+pub(crate) fn split_top_level(text: &str, separator: char) -> Vec<&str> {
     let mut result = Vec::new();
     let mut depth = 0i32;
     let mut quote = false;
