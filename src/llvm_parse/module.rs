@@ -863,6 +863,20 @@ fn take_leading_attribute(
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<(Attribute, &str), ParseError> {
+    let (keyword, tail) = keyword_prefix(rest);
+    if matches!(keyword, "align" | "alignstack") {
+        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0 {
+            let value = IntegerValue::from_decimal(&tail[..digits]).unwrap();
+            return Ok((
+                Attribute::Integer {
+                    name: keyword.to_string(),
+                    value,
+                },
+                tail[digits..].trim_start(),
+            ));
+        }
+    }
     let tokens = attribute_tokens(rest, line)?;
     let mut count = 0;
     let attribute = take_attribute(&tokens, &mut count, line, spaces)?;
@@ -3857,18 +3871,12 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             text
         };
         if let Some(value) = text.strip_prefix("source_filename = ") {
-            if graph.source_filename().is_some() {
-                return Err(error(line, "duplicate source filename"));
-            }
             graph.set_source_filename(
                 decode_llvm_string(value).ok_or_else(|| error(line, "invalid source filename"))?,
             );
             continue;
         }
         if let Some(value) = text.strip_prefix("target datalayout = ") {
-            if graph.target_data_layout().is_some() {
-                return Err(error(line, "duplicate target datalayout"));
-            }
             graph.set_target_data_layout(
                 decode_llvm_string(value)
                     .ok_or_else(|| error(line, "invalid target datalayout"))?,
@@ -3876,9 +3884,6 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             continue;
         }
         if let Some(value) = text.strip_prefix("target triple = ") {
-            if graph.target_triple().is_some() {
-                return Err(error(line, "duplicate target triple"));
-            }
             graph.set_target_triple(
                 decode_llvm_string(value).ok_or_else(|| error(line, "invalid target triple"))?,
             );

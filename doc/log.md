@@ -1515,3 +1515,18 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   selected Transform audit is now 993/1,000 (including the preceding token fixes).
   Reports: /tmp/llparse_assembler_pointer_normalization.json and
   /tmp/llparse_transforms_pointer_normalization.json.
+
+## 2026-10-16 — Module property assignments and numeric attribute boundaries
+
+- Repeated source_filename, target triple, and target datalayout assignments
+  now replace the previous property value, matching the local LLVM parser.
+  Module item order retains one entry for each property. A regression checks
+  replacement before definitions and the resulting default program address space.
+- Leading align/alignstack attributes consume their numeric argument separately
+  from a following value token, so align 8%src parses as alignment 8 and %src.
+  A regression checks canonical printing and reparsing of adjacent local names.
+- LLVM's MemCpyOpt/nonlocal-memcpy-memcpy.ll and LoopVectorize/
+  interleaved-accesses-masked-group.ll now roundtrip and match Python.
+- Full Rust tests, formatting, and Clippy pass. The GCOV three-element-mdnode.ll
+  fixture is not a complete standalone module: its RUN commands append !10,
+  which explains its unresolved metadata failure in the raw corpus audit.

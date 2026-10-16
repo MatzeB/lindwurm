@@ -34,3 +34,42 @@ fn instruction_keywords_do_not_split_inside_identifier_tokens() {
         assert!(llvm_parse::parse(&source).is_err(), "{instruction}");
     }
 }
+
+#[test]
+fn numeric_attributes_end_before_adjacent_value_names() {
+    let source = "declare void @callee(ptr, ptr)\ndefine void @f(ptr %p, ptr %q) {\nentry:\n  call void @callee(ptr align 8%p, ptr align 16%q)\n  ret void\n}\n";
+    let output = llvm_print::print_module(&llvm_parse::parse(source).unwrap()).unwrap();
+    assert!(output.contains("@callee(ptr align 8 %p, ptr align 16 %q)"));
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+        output
+    );
+}
+
+#[test]
+fn repeated_module_properties_keep_the_last_assignment() {
+    let source = "source_filename = \"old\"\ntarget triple = \"old\"\ntarget datalayout = \"e-P1\"\nsource_filename = \"new\"\ntarget triple = \"new\"\ntarget datalayout = \"e-P3\"\ndeclare void @f()\n";
+    let module = llvm_parse::parse(source).unwrap();
+    assert_eq!(module.source_filename(), Some("new"));
+    assert_eq!(module.target_triple(), Some("new"));
+    assert_eq!(module.target_data_layout(), Some("e-P3"));
+    assert_eq!(
+        module
+            .functions()
+            .next()
+            .unwrap()
+            .1
+            .properties()
+            .address_space,
+        3
+    );
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(!output.contains("old"));
+    for property in ["source_filename", "target triple", "target datalayout"] {
+        assert_eq!(output.matches(property).count(), 1);
+    }
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+        output
+    );
+}

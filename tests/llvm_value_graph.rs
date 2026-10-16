@@ -2803,11 +2803,13 @@ fn module_directives_and_comdats_are_ordered_properties() {
         llvm_parse::parse_module(&source.replace("$group = comdat any", "$group = comdat strange"))
             .is_err()
     );
-    assert!(
+    assert_eq!(
         llvm_parse::parse_module(
             &source.replace("module asm \"nop\"", "target triple = \"duplicate\"")
         )
-        .is_err()
+        .unwrap()
+        .target_triple(),
+        Some("duplicate")
     );
 }
 
