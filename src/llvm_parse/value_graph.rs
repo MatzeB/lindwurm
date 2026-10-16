@@ -1,8 +1,8 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    GepProperties, IcmpPredicate, InstructionId, IntegerFlags, Opcode, Type, ValueId, ValueModule,
-    parse_type,
+    GepProperties, IcmpPredicate, InstructionId, IntegerFlags, MemoryProperties, Opcode, Type,
+    ValueId, ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -29,6 +29,7 @@ struct ParsedInstruction {
     flags: IntegerFlags,
     predicate: Option<IcmpPredicate>,
     gep_properties: Option<GepProperties>,
+    memory_properties: Option<MemoryProperties>,
 }
 
 struct PendingInstruction {
@@ -109,6 +110,21 @@ fn parse_flags(mut rest: &str, line: usize) -> Result<(IntegerFlags, &str), Pars
     }
 }
 
+fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u32>, ParseError> {
+    let Some(field) = field else { return Ok(None) };
+    let number = field
+        .trim()
+        .strip_prefix("align ")
+        .ok_or_else(|| error(line, "expected memory alignment"))?;
+    let alignment = number
+        .parse::<u32>()
+        .map_err(|_| error(line, "invalid memory alignment"))?;
+    if !alignment.is_power_of_two() {
+        return Err(error(line, "invalid memory alignment"));
+    }
+    Ok(Some(alignment))
+}
+
 fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, ParseError> {
     let (name, body) = if text.starts_with('%') {
         let (name, body) = text
@@ -133,6 +149,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
     let mut flags = IntegerFlags::default();
     let mut predicate = None;
     let mut gep_properties = None;
+    let mut memory_properties = None;
     let (result_type, operands) = match opcode {
         Opcode::Unreachable if rest.is_empty() => (None, Vec::new()),
         Opcode::Ret if rest == "void" => (None, Vec::new()),
@@ -260,6 +277,42 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
             });
             (Some(result_type), operands)
         }
+        Opcode::Load | Opcode::Store => {
+            let (volatile, tail) = if let Some(tail) = rest.strip_prefix("volatile ") {
+                (true, tail)
+            } else {
+                (false, rest)
+            };
+            let fields = split_top_level(tail, ',');
+            if !(2..=3).contains(&fields.len()) {
+                return Err(error(line, "expected memory value and pointer"));
+            }
+            let alignment = parse_memory_alignment(fields.get(2), line)?;
+            memory_properties = Some(MemoryProperties {
+                volatile,
+                alignment,
+            });
+            if opcode == Opcode::Load {
+                let source = fields[0].trim();
+                let (ty, consumed) =
+                    parse_type(source).map_err(|err| error(line, err.to_string()))?;
+                if !source[consumed..].trim().is_empty() {
+                    return Err(error(line, "unexpected value after load type"));
+                }
+                let pointer = typed_value(fields[1].trim(), line)?;
+                if !matches!(pointer.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
+                    return Err(error(line, "load requires a pointer"));
+                }
+                (Some(ty), vec![pointer])
+            } else {
+                let value = typed_value(fields[0].trim(), line)?;
+                let pointer = typed_value(fields[1].trim(), line)?;
+                if !matches!(pointer.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
+                    return Err(error(line, "store requires a pointer"));
+                }
+                (None, vec![value, pointer])
+            }
+        }
         Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor => {
             let rest = if matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
                 let (parsed, tail) = parse_flags(rest, line)?;
@@ -300,6 +353,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
         flags,
         predicate,
         gep_properties,
+        memory_properties,
     })
 }
 
@@ -408,6 +462,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             if let Some(properties) = parsed.gep_properties {
                 graph
                     .set_gep_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if let Some(properties) = parsed.memory_properties {
+                graph
+                    .set_memory_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             if let Some(name) = parsed.name {

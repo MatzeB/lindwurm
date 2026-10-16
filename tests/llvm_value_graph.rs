@@ -271,6 +271,65 @@ fn named_types_resolve_gep_paths_and_keep_module_order() {
 }
 
 #[test]
+fn load_store_properties_and_value_links_roundtrip() {
+    let source = include_str!("fixtures/value_graph_memory.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let instructions = module.block(function.blocks()[0]).unwrap().instructions();
+    let store = instructions[0];
+    let load = instructions[1];
+    assert_eq!(module.instruction_form(store), Ok(InstructionForm::Store));
+    assert_eq!(module.instruction_form(load), Ok(InstructionForm::Load));
+    let properties = module
+        .instruction(load)
+        .unwrap()
+        .memory_properties()
+        .unwrap();
+    assert!(properties.volatile);
+    assert_eq!(properties.alignment, Some(4));
+    let (address, value) = (function.arguments()[0], function.arguments()[1]);
+    let pointer = module.instruction(load).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(pointer, value),
+        Err(GraphError::TypeMismatch)
+    );
+    let store_value = module.instruction(store).unwrap().operands()[0];
+    let loaded = module.instruction(load).unwrap().result.unwrap();
+    module.set_operand(store_value, loaded).unwrap();
+    assert_eq!(module.verify(), Err(GraphError::NonDominatingUse));
+    module.set_operand(store_value, value).unwrap();
+    assert_eq!(module.verify(), Ok(()));
+    assert_eq!(module.value(address).unwrap().uses().len(), 2);
+    assert_eq!(
+        module.set_memory_properties(
+            load,
+            llparse::llvm_ir::MemoryProperties {
+                volatile: false,
+                alignment: Some(3)
+            }
+        ),
+        Err(GraphError::InvalidAlignment)
+    );
+}
+
+#[test]
+fn typed_pointer_memory_operations_check_pointee_type() {
+    let source = "define i32 @legacy(i32* %address, i32 %value) {\nentry:\n  store i32 %value, i32* %address\n  %loaded = load i32, i32* %address\n  ret i32 %loaded\n}\n";
+    let graph = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&graph).unwrap(), source);
+    let wrong_store = source.replace("store i32 %value", "store i64 1");
+    assert!(
+        llvm_parse::parse_value_module(&wrong_store)
+            .unwrap_err()
+            .message
+            .contains("TypeMismatch")
+    );
+    let wrong_load = source.replace("%loaded = load i32", "%loaded = load i64");
+    assert!(llvm_parse::parse_value_module(&wrong_load).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

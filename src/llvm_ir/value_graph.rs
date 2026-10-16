@@ -176,6 +176,13 @@ pub enum InstructionData {
     IntegerArithmetic(IntegerFlags),
     IntegerCompare(Option<IcmpPredicate>),
     GetElementPtr(Option<GepProperties>),
+    Memory(MemoryProperties),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemoryProperties {
+    pub volatile: bool,
+    pub alignment: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,6 +209,8 @@ pub enum InstructionForm {
     Freeze,
     Unreachable,
     GetElementPtr,
+    Load,
+    Store,
 }
 
 impl InstructionForm {
@@ -221,6 +230,8 @@ impl InstructionForm {
             (Opcode::Freeze, 1) => Self::Freeze,
             (Opcode::Unreachable, 0) => Self::Unreachable,
             (Opcode::GetElementPtr, count) if count >= 1 => Self::GetElementPtr,
+            (Opcode::Load, 1) => Self::Load,
+            (Opcode::Store, 2) => Self::Store,
             (
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
                 2,
@@ -239,7 +250,7 @@ impl InstructionForm {
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
                 _,
             )
-            | (Opcode::GetElementPtr, _) => {
+            | (Opcode::GetElementPtr | Opcode::Load | Opcode::Store, _) => {
                 return Err(GraphError::InvalidOperandCount);
             }
             _ => return Err(GraphError::UnsupportedOpcode),
@@ -265,6 +276,22 @@ impl InstructionForm {
             Self::GetElementPtr if !matches!(result_type, Some(Type::Pointer { .. })) => {
                 Err(GraphError::TypeMismatch)
             }
+            Self::Load if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::Load
+                if result_type.is_some_and(|ty| {
+                    matches!(
+                        ty,
+                        Type::Void
+                            | Type::Label
+                            | Type::Metadata
+                            | Type::Token
+                            | Type::Function { .. }
+                    )
+                }) =>
+            {
+                Err(GraphError::TypeMismatch)
+            }
+            Self::Store if result_type.is_some() => Err(GraphError::TypeMismatch),
             _ => Ok(form),
         }
     }
@@ -296,6 +323,13 @@ impl GraphInstruction {
     pub fn gep_properties(&self) -> Option<&GepProperties> {
         match &self.data {
             InstructionData::GetElementPtr(properties) => properties.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn memory_properties(&self) -> Option<MemoryProperties> {
+        match self.data {
+            InstructionData::Memory(properties) => Some(properties),
             _ => None,
         }
     }
@@ -362,6 +396,7 @@ pub enum GraphError {
     NonDominatingUse,
     InvalidGep,
     DuplicateName,
+    InvalidAlignment,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -674,6 +709,7 @@ impl ValueModule {
             }
             Opcode::ICmp => InstructionData::IntegerCompare(None),
             Opcode::GetElementPtr => InstructionData::GetElementPtr(None),
+            Opcode::Load | Opcode::Store => InstructionData::Memory(MemoryProperties::default()),
             _ => InstructionData::Plain,
         };
         self.instructions.push(Some(GraphInstruction {
@@ -869,6 +905,27 @@ impl ValueModule {
         Ok(())
     }
 
+    pub fn set_memory_properties(
+        &mut self,
+        id: InstructionId,
+        properties: MemoryProperties,
+    ) -> Result<(), GraphError> {
+        if !matches!(self.instruction(id)?.opcode, Opcode::Load | Opcode::Store) {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        if properties
+            .alignment
+            .is_some_and(|align| !align.is_power_of_two())
+        {
+            return Err(GraphError::InvalidAlignment);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::Memory(properties);
+        Ok(())
+    }
+
     fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, GraphError> {
         Ok(match self.value(id)?.kind {
             ValueKind::Erased => return Err(GraphError::InvalidHandle),
@@ -951,6 +1008,50 @@ impl ValueModule {
                         return Err(GraphError::TypeMismatch);
                     }
                     &candidate.ty
+                }
+            }
+            InstructionForm::Load => {
+                let result_type = result_type.ok_or(GraphError::TypeMismatch)?;
+                match &candidate.ty {
+                    Type::Pointer { .. } => &candidate.ty,
+                    Type::TypedPointer { pointee, .. } if **pointee == *result_type => {
+                        &candidate.ty
+                    }
+                    _ => return Err(GraphError::TypeMismatch),
+                }
+            }
+            InstructionForm::Store => {
+                if operand.index == 0 {
+                    if matches!(
+                        candidate.ty,
+                        Type::Void
+                            | Type::Label
+                            | Type::Metadata
+                            | Type::Token
+                            | Type::Function { .. }
+                    ) {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    if let Some(pointer) = self.operand(instruction.operands[1])?.value
+                        && let Type::TypedPointer { pointee, .. } = &self.value(pointer)?.ty
+                        && **pointee != candidate.ty
+                    {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    &candidate.ty
+                } else {
+                    let stored = self.operand(instruction.operands[0])?.value;
+                    match &candidate.ty {
+                        Type::Pointer { .. } => &candidate.ty,
+                        Type::TypedPointer { pointee, .. }
+                            if stored.is_none_or(|value| {
+                                self.value(value).is_ok_and(|value| value.ty == **pointee)
+                            }) =>
+                        {
+                            &candidate.ty
+                        }
+                        _ => return Err(GraphError::TypeMismatch),
+                    }
                 }
             }
         };
@@ -1174,6 +1275,14 @@ impl ValueModule {
                             self.verify_gep_path(instruction)?;
                         }
                         (Opcode::GetElementPtr, _) => return Err(GraphError::InvalidGep),
+                        (Opcode::Load | Opcode::Store, InstructionData::Memory(properties)) => {
+                            if properties
+                                .alignment
+                                .is_some_and(|align| !align.is_power_of_two())
+                            {
+                                return Err(GraphError::InvalidAlignment);
+                            }
+                        }
                         (_, InstructionData::Plain) => {}
                         (_, InstructionData::IntegerArithmetic(_)) => {
                             return Err(GraphError::InvalidFlags);

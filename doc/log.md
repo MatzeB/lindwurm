@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Editable load and store
+
+- Added structured ordinary and volatile `load`/`store`, with alignment in a
+  typed memory property and pointers and stored values as graph operands.
+- Checked pointer roles, typed-pointer pointees, alignment powers of two,
+  use lists, and dominance after memory operand edits. Atomic ordering and
+  sync scope still need separate properties and syntax.
+- The memory fixture matches Python's canonical output. Full Rust tests,
+  formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Named type definitions in the value module
 
 - Added module-owned named type definitions and ordered top-level items. The

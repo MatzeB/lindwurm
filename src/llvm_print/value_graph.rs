@@ -184,6 +184,48 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             .unwrap();
                         }
                     }
+                    (Opcode::Load, [pointer]) => {
+                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        let properties = instruction
+                            .memory_properties()
+                            .ok_or(GraphError::BrokenLink)?;
+                        out.push_str("load ");
+                        if properties.volatile {
+                            out.push_str("volatile ");
+                        }
+                        write!(
+                            out,
+                            "{}, {} {}",
+                            module.value(result)?.ty,
+                            module.value(*pointer)?.ty,
+                            spelling(module, *pointer)?
+                        )
+                        .unwrap();
+                        if let Some(align) = properties.alignment {
+                            write!(out, ", align {align}").unwrap();
+                        }
+                    }
+                    (Opcode::Store, [value, pointer]) => {
+                        let properties = instruction
+                            .memory_properties()
+                            .ok_or(GraphError::BrokenLink)?;
+                        out.push_str("store ");
+                        if properties.volatile {
+                            out.push_str("volatile ");
+                        }
+                        write!(
+                            out,
+                            "{} {}, {} {}",
+                            module.value(*value)?.ty,
+                            spelling(module, *value)?,
+                            module.value(*pointer)?.ty,
+                            spelling(module, *pointer)?
+                        )
+                        .unwrap();
+                        if let Some(align) = properties.alignment {
+                            write!(out, ", align {align}").unwrap();
+                        }
+                    }
                     (
                         opcode @ (Opcode::Add
                         | Opcode::Sub
