@@ -683,6 +683,66 @@ fn parse_instruction(
             aggregate_indices = Some(indices);
             (Some(result), operands)
         }
+        Opcode::ExtractElement | Opcode::InsertElement | Opcode::ShuffleVector => {
+            let fields = split_top_level(rest, ',');
+            let expected_count = if opcode == Opcode::ExtractElement {
+                2
+            } else {
+                3
+            };
+            if fields.len() != expected_count {
+                return Err(error(line, "wrong number of vector operands"));
+            }
+            let operands = fields
+                .iter()
+                .map(|field| typed_value(field.trim(), line))
+                .collect::<Result<Vec<_>, _>>()?;
+            let Type::Vector {
+                count: _,
+                scalable,
+                element,
+            } = &operands[0].0
+            else {
+                return Err(error(line, "expected vector operand"));
+            };
+            let result = match opcode {
+                Opcode::ExtractElement => {
+                    if !matches!(operands[1].0, Type::Integer(_)) {
+                        return Err(error(line, "vector index must be an integer"));
+                    }
+                    *element.clone()
+                }
+                Opcode::InsertElement => {
+                    if operands[1].0 != **element || !matches!(operands[2].0, Type::Integer(_)) {
+                        return Err(error(line, "invalid inserted element or index type"));
+                    }
+                    operands[0].0.clone()
+                }
+                Opcode::ShuffleVector => {
+                    if operands[1].0 != operands[0].0 {
+                        return Err(error(line, "shuffle vectors must have the same type"));
+                    }
+                    let Type::Vector {
+                        count: mask_count,
+                        scalable: mask_scalable,
+                        element: mask_element,
+                    } = &operands[2].0
+                    else {
+                        return Err(error(line, "shuffle mask must be a vector"));
+                    };
+                    if *mask_scalable != *scalable || **mask_element != Type::Integer(32) {
+                        return Err(error(line, "invalid shuffle mask type"));
+                    }
+                    Type::Vector {
+                        count: *mask_count,
+                        scalable: *scalable,
+                        element: element.clone(),
+                    }
+                }
+                _ => unreachable!(),
+            };
+            (Some(result), operands)
+        }
         Opcode::Trunc
         | Opcode::IntToPtr
         | Opcode::PtrToInt

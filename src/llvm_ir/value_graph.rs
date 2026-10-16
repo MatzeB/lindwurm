@@ -321,6 +321,9 @@ pub enum InstructionForm {
     Cast,
     ExtractValue,
     InsertValue,
+    ExtractElement,
+    InsertElement,
+    ShuffleVector,
     Unreachable,
     GetElementPtr,
     Load,
@@ -345,6 +348,9 @@ impl InstructionForm {
             (Opcode::Freeze, 1) => Self::Freeze,
             (Opcode::ExtractValue, 1) => Self::ExtractValue,
             (Opcode::InsertValue, 2) => Self::InsertValue,
+            (Opcode::ExtractElement, 2) => Self::ExtractElement,
+            (Opcode::InsertElement, 3) => Self::InsertElement,
+            (Opcode::ShuffleVector, 3) => Self::ShuffleVector,
             (
                 Opcode::Trunc
                 | Opcode::IntToPtr
@@ -372,6 +378,9 @@ impl InstructionForm {
                 | Opcode::Freeze
                 | Opcode::ExtractValue
                 | Opcode::InsertValue
+                | Opcode::ExtractElement
+                | Opcode::InsertElement
+                | Opcode::ShuffleVector
                 | Opcode::Trunc
                 | Opcode::IntToPtr
                 | Opcode::PtrToInt
@@ -407,7 +416,13 @@ impl InstructionForm {
             Self::IntegerCompare if result_type != Some(&Type::Integer(1)) => {
                 Err(GraphError::TypeMismatch)
             }
-            Self::Select | Self::Freeze | Self::ExtractValue | Self::InsertValue
+            Self::Select
+            | Self::Freeze
+            | Self::ExtractValue
+            | Self::InsertValue
+            | Self::ExtractElement
+            | Self::InsertElement
+            | Self::ShuffleVector
                 if result_type.is_none() =>
             {
                 Err(GraphError::TypeMismatch)
@@ -562,6 +577,7 @@ pub enum GraphError {
     NonDominatingUse,
     InvalidGep,
     InvalidAggregateIndex,
+    InvalidShuffleMask,
     DuplicateName,
     InvalidAlignment,
     InvalidDeclaration,
@@ -1657,6 +1673,76 @@ impl ValueModule {
                     &candidate.ty
                 }
             }
+            InstructionForm::ExtractElement => {
+                if operand.index == 0 {
+                    match &candidate.ty {
+                        Type::Vector { element, .. } if Some(element.as_ref()) == result_type => {
+                            &candidate.ty
+                        }
+                        _ => return Err(GraphError::TypeMismatch),
+                    }
+                } else {
+                    if !matches!(candidate.ty, Type::Integer(_)) {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    &candidate.ty
+                }
+            }
+            InstructionForm::InsertElement => {
+                let vector = result_type.ok_or(GraphError::TypeMismatch)?;
+                let Type::Vector { element, .. } = vector else {
+                    return Err(GraphError::TypeMismatch);
+                };
+                match operand.index {
+                    0 => vector,
+                    1 => element,
+                    _ => {
+                        if !matches!(candidate.ty, Type::Integer(_)) {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                        &candidate.ty
+                    }
+                }
+            }
+            InstructionForm::ShuffleVector => {
+                let Type::Vector {
+                    count,
+                    scalable,
+                    element: result_element,
+                } = result_type.ok_or(GraphError::TypeMismatch)?
+                else {
+                    return Err(GraphError::TypeMismatch);
+                };
+                if operand.index == 2 {
+                    let mask = Type::Vector {
+                        count: *count,
+                        scalable: *scalable,
+                        element: Box::new(Type::Integer(32)),
+                    };
+                    if candidate.ty != mask {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    if let Some(source) = self.operand(instruction.operands[0])?.value {
+                        self.check_shuffle_mask(value, &self.value(source)?.ty)?;
+                    }
+                } else {
+                    if !matches!(&candidate.ty, Type::Vector { element, scalable: source_scalable, .. }
+                        if element == result_element && source_scalable == scalable)
+                    {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    let other = instruction.operands[1 - operand.index];
+                    if let Some(other_value) = self.operand(other)?.value
+                        && self.value(other_value)?.ty != candidate.ty
+                    {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    if let Some(mask) = self.operand(instruction.operands[2])?.value {
+                        self.check_shuffle_mask(mask, &candidate.ty)?;
+                    }
+                }
+                &candidate.ty
+            }
             InstructionForm::Cast => {
                 if !Self::valid_cast_types(
                     &instruction.opcode,
@@ -1794,6 +1880,48 @@ impl ValueModule {
         Ok(current.clone())
     }
 
+    fn check_shuffle_mask(&self, mask: ValueId, source: &Type) -> Result<(), GraphError> {
+        self.check_shuffle_mask_with_replacement(mask, source, None)
+    }
+
+    fn check_shuffle_mask_with_replacement(
+        &self,
+        mask: ValueId,
+        source: &Type,
+        replacement: Option<(OperandId, ValueId)>,
+    ) -> Result<(), GraphError> {
+        let Type::Vector {
+            count, scalable, ..
+        } = source
+        else {
+            return Err(GraphError::TypeMismatch);
+        };
+        let value = self.value(mask)?;
+        match value.constant.as_ref() {
+            Some(GraphConstant::ZeroInitializer | GraphConstant::Undef) => Ok(()),
+            Some(GraphConstant::Aggregate(elements)) if !scalable => {
+                let limit = count.checked_mul(2).ok_or(GraphError::InvalidShuffleMask)?;
+                for &slot in elements {
+                    let child = if let Some((changed, value)) = replacement
+                        && changed == slot
+                    {
+                        value
+                    } else {
+                        self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?
+                    };
+                    match self.value(child)?.constant.as_ref() {
+                        Some(GraphConstant::Integer(index))
+                            if index.to_usize().is_some_and(|index| (index as u64) < limit) => {}
+                        Some(GraphConstant::Undef) => {}
+                        _ => return Err(GraphError::InvalidShuffleMask),
+                    }
+                }
+                Ok(())
+            }
+            _ => Err(GraphError::InvalidShuffleMask),
+        }
+    }
+
     fn check_gep_path_values(
         &self,
         properties: &GepProperties,
@@ -1878,6 +2006,21 @@ impl ValueModule {
                         let types = self.aggregate_element_types(&constant.ty, slots.len())?;
                         if candidate.ty != types[operand.index] {
                             return Err(GraphError::TypeMismatch);
+                        }
+                        for &use_slot in constant.uses() {
+                            let use_operand = self.operand(use_slot)?;
+                            if let OperandOwner::Instruction(user) = use_operand.owner
+                                && use_operand.index == 2
+                                && self.instruction(user)?.opcode == Opcode::ShuffleVector
+                                && let Some(source) =
+                                    self.operand(self.instruction(user)?.operands[0])?.value
+                            {
+                                self.check_shuffle_mask_with_replacement(
+                                    owner,
+                                    &self.value(source)?.ty,
+                                    Some((id, value)),
+                                )?;
+                            }
                         }
                     }
                     Some(GraphConstant::GetElementPtr {

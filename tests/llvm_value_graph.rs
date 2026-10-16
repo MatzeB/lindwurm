@@ -633,6 +633,51 @@ fn aggregate_value_instructions_check_paths_and_links() {
 }
 
 #[test]
+fn vector_lane_instructions_keep_operand_links() {
+    let source = include_str!("fixtures/value_graph_vector_ops.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let first_vector = function.arguments()[0];
+    let second_vector = function.arguments()[1];
+    let block = function.blocks()[0];
+    let extract = module.block(block).unwrap().instructions()[0];
+    let shuffle = module.block(block).unwrap().instructions()[2];
+    assert_eq!(module.value(first_vector).unwrap().uses().len(), 2);
+    let mask_slot = module.instruction(shuffle).unwrap().operands()[2];
+    let mask = module.operand(mask_slot).unwrap().value.unwrap();
+    let GraphConstant::Aggregate(elements) = module.value(mask).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!("expected vector mask constant")
+    };
+    let element_slot = elements[1];
+    let invalid_index = module.add_literal_constant(Type::Integer(32), "8").unwrap();
+    assert_eq!(
+        module.set_operand(element_slot, invalid_index),
+        Err(GraphError::InvalidShuffleMask)
+    );
+    let index_slot = module.instruction(extract).unwrap().operands()[1];
+    assert_eq!(
+        module.set_operand(index_slot, second_vector),
+        Err(GraphError::TypeMismatch)
+    );
+    module
+        .replace_all_uses(first_vector, second_vector)
+        .unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("extractelement <4 x i32> %b, i32 %index"));
+    assert!(printed.contains("insertelement <4 x i32> %b, i32 %value"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let invalid_mask = source.replace("<2 x i32> <i32 0, i32 5>", "<2 x i64> <i64 0, i64 5>");
+    assert!(llvm_parse::parse_value_module(&invalid_mask).is_err());
+    let out_of_range = source.replace("<i32 0, i32 5>", "<i32 0, i32 8>");
+    assert!(llvm_parse::parse_value_module(&out_of_range).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

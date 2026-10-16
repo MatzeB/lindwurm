@@ -479,3 +479,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   types, and validates index path changes before storing them.
 - A nested array/struct fixture roundtrips identically through Rust and Python
   llparse. Mutation tests cover replacement and rejected invalid paths.
+
+## 2026-10-15 — Vector lane instructions
+
+- Added linked `extractelement`, `insertelement`, and `shufflevector` forms.
+  The graph checks vector and element types, integer indices, and shuffle mask
+  shape and lane bounds. Mask validation also runs when an element of a linked
+  mask constant changes.
+- The focused vector fixture matches Python llparse's printed output. Mutation
+  tests cover replacements and invalid masks.

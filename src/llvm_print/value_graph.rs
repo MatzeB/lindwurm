@@ -330,6 +330,27 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             write!(out, ", {index}").unwrap();
                         }
                     }
+                    (Opcode::ExtractElement, [vector, _])
+                    | (Opcode::InsertElement, [vector, _, _])
+                    | (Opcode::ShuffleVector, [vector, _, _]) => {
+                        write!(
+                            out,
+                            "{} {} {}",
+                            instruction.opcode.as_str(),
+                            module.value(*vector)?.ty,
+                            spelling(module, *vector)?
+                        )
+                        .unwrap();
+                        for &value in operands.iter().skip(1) {
+                            write!(
+                                out,
+                                ", {} {}",
+                                module.value(value)?.ty,
+                                spelling(module, value)?
+                            )
+                            .unwrap();
+                        }
+                    }
                     (
                         Opcode::Trunc
                         | Opcode::IntToPtr
