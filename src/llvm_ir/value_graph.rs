@@ -24,6 +24,30 @@ handle!(InstructionId);
 handle!(ValueId);
 handle!(OperandId);
 handle!(MetadataId);
+handle!(AttributeGroupId);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Attribute {
+    Flag(String),
+    String {
+        name: Vec<u8>,
+        value: Option<Vec<u8>>,
+    },
+    Integer {
+        name: String,
+        value: IntegerValue,
+    },
+    Type {
+        name: String,
+        ty: Type,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttributeGroup {
+    pub number: u64,
+    pub attributes: Option<Vec<Attribute>>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MetadataValue {
@@ -948,6 +972,8 @@ pub struct GraphGlobal {
     pub alignment: Option<u32>,
     properties: GlobalProperties,
     metadata: Vec<MetadataAttachment>,
+    attribute_groups: Vec<AttributeGroupId>,
+    attributes: Vec<Attribute>,
 }
 
 impl GraphGlobal {
@@ -957,6 +983,14 @@ impl GraphGlobal {
 
     pub fn metadata(&self) -> &[MetadataAttachment] {
         &self.metadata
+    }
+
+    pub fn attribute_groups(&self) -> &[AttributeGroupId] {
+        &self.attribute_groups
+    }
+
+    pub fn attributes(&self) -> &[Attribute] {
+        &self.attributes
     }
 }
 
@@ -1154,6 +1188,7 @@ pub enum ValueModuleItem {
     Global(GlobalId),
     NamedMetadata(usize),
     Metadata(MetadataId),
+    AttributeGroup(AttributeGroupId),
 }
 
 impl GraphFunction {
@@ -1194,6 +1229,7 @@ pub enum GraphError {
     InvalidCall,
     InvalidGlobalProperties,
     InvalidMetadata,
+    InvalidAttribute,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1220,6 +1256,8 @@ pub struct ValueModule {
     metadata_nodes: Vec<MetadataNode>,
     metadata_numbers: HashMap<u64, MetadataId>,
     named_metadata: Vec<NamedMetadata>,
+    attribute_groups: Vec<AttributeGroup>,
+    attribute_group_numbers: HashMap<u64, AttributeGroupId>,
 }
 
 impl Default for ValueModule {
@@ -1251,6 +1289,8 @@ impl ValueModule {
             metadata_nodes: Vec::new(),
             metadata_numbers: HashMap::new(),
             named_metadata: Vec::new(),
+            attribute_groups: Vec::new(),
+            attribute_group_numbers: HashMap::new(),
         }
     }
 
@@ -1264,6 +1304,68 @@ impl ValueModule {
 
     pub fn items(&self) -> &[ValueModuleItem] {
         &self.items
+    }
+
+    pub fn attribute_group(&self, id: AttributeGroupId) -> Result<&AttributeGroup, GraphError> {
+        self.check(id.module)?;
+        self.attribute_groups
+            .get(id.slot)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn attribute_group_reference(&mut self, number: u64) -> AttributeGroupId {
+        if let Some(&id) = self.attribute_group_numbers.get(&number) {
+            return id;
+        }
+        let id = AttributeGroupId {
+            module: self.id,
+            slot: self.attribute_groups.len(),
+        };
+        self.attribute_groups.push(AttributeGroup {
+            number,
+            attributes: None,
+        });
+        self.attribute_group_numbers.insert(number, id);
+        id
+    }
+
+    pub fn define_attribute_group(
+        &mut self,
+        number: u64,
+        attributes: Vec<Attribute>,
+    ) -> Result<AttributeGroupId, GraphError> {
+        if attributes.is_empty() {
+            return Err(GraphError::InvalidAttribute);
+        }
+        let id = self.attribute_group_reference(number);
+        if let Some(existing) = self.attribute_groups[id.slot].attributes.as_mut() {
+            existing.extend(attributes);
+        } else {
+            self.attribute_groups[id.slot].attributes = Some(attributes);
+            self.items.push(ValueModuleItem::AttributeGroup(id));
+        }
+        Ok(id)
+    }
+
+    pub fn add_global_attribute_group(
+        &mut self,
+        global: GlobalId,
+        group: AttributeGroupId,
+    ) -> Result<(), GraphError> {
+        self.global(global)?;
+        self.attribute_group(group)?;
+        self.globals[global.slot].attribute_groups.push(group);
+        Ok(())
+    }
+
+    pub fn add_global_attribute(
+        &mut self,
+        global: GlobalId,
+        attribute: Attribute,
+    ) -> Result<(), GraphError> {
+        self.global(global)?;
+        self.globals[global.slot].attributes.push(attribute);
+        Ok(())
     }
 
     pub fn metadata_node(&self, id: MetadataId) -> Result<&MetadataNode, GraphError> {
@@ -1757,6 +1859,8 @@ impl ValueModule {
             alignment: None,
             properties,
             metadata: Vec::new(),
+            attribute_groups: Vec::new(),
+            attributes: Vec::new(),
         });
         self.items.push(ValueModuleItem::Global(id));
         id

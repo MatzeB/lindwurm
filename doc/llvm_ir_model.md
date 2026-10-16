@@ -134,6 +134,9 @@ metadata use operand slots and reciprocal use lists, so passes can replace a
 value without leaving stale metadata spelling behind.
 Metadata strings and specialized string fields store bytes so LLVM hex escapes
 roundtrip even when their contents are not valid UTF-8.
+Attribute groups are module-owned and can be referenced before definition.
+Globals link to group handles and store inline attributes as typed flag,
+string, integer, or type entries; string attribute names and values are bytes.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

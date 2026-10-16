@@ -666,3 +666,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   function or named module metadata is also rejected at mutation time.
 - Metadata strings and specialized string fields now store raw bytes. Hex
   escapes containing invalid UTF-8 survive parse and print exactly.
+
+## 2026-10-15 — Shared attribute groups and global attributes
+
+- The editable module owns numbered attribute groups with stable handles and
+  forward references. Global variables link to groups and carry typed flag,
+  string, integer, and type attributes. String attributes retain byte values.
+- The direct parser and printer now roundtrip the attribute forms in the
+  original `globals.ll` fixture, including attributes after a metadata
+  attachment. A focused fixture prints exactly like Python llparse. Repeated
+  definitions extend a group as in the Python implementation.
+- Aliases and ifuncs are now the next unsupported forms in `globals.ll`.

@@ -1,10 +1,29 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    DllStorage, FastMathFlags, GraphConstant, GraphError, Linkage, MetadataId, MetadataNodeData,
-    MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule,
-    ValueModuleItem, Visibility, format_llvm_bytes, format_llvm_string, format_name,
+    Attribute, DllStorage, FastMathFlags, GraphConstant, GraphError, Linkage, MetadataId,
+    MetadataNodeData, MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr, ValueId,
+    ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_bytes, format_llvm_string,
+    format_name,
 };
 use std::fmt::Write;
+
+fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
+    match attribute {
+        Attribute::Flag(name) => name.clone(),
+        Attribute::String { name, value } => {
+            let mut out = format_llvm_bytes(name);
+            if let Some(value) = value {
+                out.push('=');
+                out.push_str(&format_llvm_bytes(value));
+            }
+            out
+        }
+        Attribute::Integer { name, value } if in_group => format!("{name}={value}"),
+        Attribute::Integer { name, value } if name == "align" => format!("{name} {value}"),
+        Attribute::Integer { name, value } => format!("{name}({value})"),
+        Attribute::Type { name, ty } => format!("{name}({ty})"),
+    }
+}
 
 fn print_metadata_value(module: &ValueModule, value: &MetadataValue) -> Result<String, GraphError> {
     Ok(match value {
@@ -311,6 +330,19 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                 .unwrap();
                 continue;
             }
+            ValueModuleItem::AttributeGroup(id) => {
+                let group = module.attribute_group(*id)?;
+                write!(out, "attributes #{} = {{", group.number).unwrap();
+                for attribute in group
+                    .attributes
+                    .as_ref()
+                    .ok_or(GraphError::InvalidAttribute)?
+                {
+                    write!(out, " {}", print_attribute(attribute, true)).unwrap();
+                }
+                out.push_str(" }\n");
+                continue;
+            }
             ValueModuleItem::Function(id) => module.function(*id)?,
             ValueModuleItem::Global(id) => {
                 let global = module.global(*id)?;
@@ -395,6 +427,12 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         print_metadata_node(module, attachment.node, false)?
                     )
                     .unwrap();
+                }
+                for &group in global.attribute_groups() {
+                    write!(out, " #{}", module.attribute_group(group)?.number).unwrap();
+                }
+                for attribute in global.attributes() {
+                    write!(out, " {}", print_attribute(attribute, false)).unwrap();
                 }
                 out.push('\n');
                 continue;

@@ -1,6 +1,7 @@
 use llparse::llvm_ir::{
-    FastMathFlags, FcmpPredicate, FcmpProperties, GraphConstant, GraphError, InstructionForm,
-    IntegerValue, MetadataNodeData, MetadataValue, Opcode, Type, ValueKind, ValueModule,
+    Attribute, FastMathFlags, FcmpPredicate, FcmpProperties, GraphConstant, GraphError,
+    InstructionForm, IntegerValue, MetadataNodeData, MetadataValue, Opcode, Type, ValueKind,
+    ValueModule,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -106,6 +107,51 @@ fn metadata_strings_preserve_non_utf8_bytes() {
         panic!("expected specialized node")
     };
     assert_eq!(fields[0].1, MetadataValue::FieldString(vec![0x80]));
+}
+
+#[test]
+fn global_attributes_use_shared_forward_groups() {
+    let source = "@g = global i32 1 #0 \"inline\"=\"value\" \"flag\"\n@h = global i32 2, !dbg !0 #0\nattributes #0 = { \"key\"=\"value\" \"bare\" }\n!0 = !{}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module.globals().map(|(id, _)| id).collect();
+    let group = module.global(globals[0]).unwrap().attribute_groups()[0];
+    assert_eq!(
+        module.global(globals[1]).unwrap().attribute_groups(),
+        &[group]
+    );
+    assert_eq!(
+        module
+            .attribute_group(group)
+            .unwrap()
+            .attributes
+            .as_ref()
+            .unwrap()
+            .len(),
+        2
+    );
+    module
+        .add_global_attribute(
+            globals[0],
+            Attribute::String {
+                name: vec![0xff],
+                value: None,
+            },
+        )
+        .unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("\"\\FF\"")
+    );
+    let merged = llvm_parse::parse_value_module(
+        "attributes #0 = { nounwind }\nattributes #0 = { \"key\" }\n",
+    )
+    .unwrap();
+    assert_eq!(
+        llvm_print::print_value_module(&merged).unwrap(),
+        "attributes #0 = { nounwind \"key\" }\n"
+    );
 }
 
 #[test]

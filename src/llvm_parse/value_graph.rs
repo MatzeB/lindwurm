@@ -1,11 +1,11 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AllocaProperties, CallProperties, CastFlags, ComdatSelectionKind, DataLayout, DllStorage,
-    FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties, GlobalProperties, GlobalSanitizer,
-    GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags, IntegerValue,
-    Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId,
-    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
+    AllocaProperties, Attribute, CallProperties, CastFlags, ComdatSelectionKind, DataLayout,
+    DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties, GlobalProperties,
+    GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags,
+    IntegerValue, Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode,
+    OperandId, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
     decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
@@ -151,6 +151,160 @@ struct ParsedGlobal {
     alignment: Option<u32>,
     properties: GlobalProperties,
     metadata: Vec<(String, String)>,
+    attribute_groups: Vec<u64>,
+    attributes: Vec<Attribute>,
+}
+
+fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
+    let mut result = Vec::new();
+    let mut start = None;
+    let mut depth = 0_i32;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (index, ch) in text.char_indices() {
+        if ch.is_whitespace() && !quoted && depth == 0 {
+            if let Some(begin) = start.take() {
+                result.push(&text[begin..index]);
+            }
+            continue;
+        }
+        if start.is_none() {
+            start = Some(index);
+        }
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                quoted = false;
+            }
+        } else {
+            match ch {
+                '"' => quoted = true,
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            if depth < 0 {
+                return Err(error(line, "unbalanced attribute argument"));
+            }
+        }
+    }
+    if quoted || depth != 0 {
+        return Err(error(line, "unterminated attribute"));
+    }
+    if let Some(begin) = start {
+        result.push(&text[begin..]);
+    }
+    Ok(result)
+}
+
+fn parse_attribute(token: &str, line: usize) -> Result<Attribute, ParseError> {
+    if token.starts_with('"') {
+        let end = quoted_name_end(token).ok_or_else(|| error(line, "invalid string attribute"))?;
+        let name = decode_llvm_bytes(&token[..end])
+            .ok_or_else(|| error(line, "invalid string attribute"))?;
+        let value = if token.len() == end {
+            None
+        } else {
+            let value = token[end..]
+                .strip_prefix('=')
+                .ok_or_else(|| error(line, "invalid string attribute"))?;
+            Some(
+                decode_llvm_bytes(value)
+                    .ok_or_else(|| error(line, "invalid string attribute value"))?,
+            )
+        };
+        return Ok(Attribute::String { name, value });
+    }
+    if let Some((name, number)) = token.split_once('=') {
+        let value = IntegerValue::from_decimal(number)
+            .ok_or_else(|| error(line, "invalid integer attribute"))?;
+        return Ok(Attribute::Integer {
+            name: name.to_string(),
+            value,
+        });
+    }
+    if let Some((name, arg)) = token.split_once('(') {
+        let arg = arg
+            .strip_suffix(')')
+            .ok_or_else(|| error(line, "invalid attribute argument"))?;
+        if let Some(value) = IntegerValue::from_decimal(arg) {
+            return Ok(Attribute::Integer {
+                name: name.to_string(),
+                value,
+            });
+        }
+        if let Ok((ty, consumed)) = parse_type(arg)
+            && consumed == arg.len()
+        {
+            return Ok(Attribute::Type {
+                name: name.to_string(),
+                ty,
+            });
+        }
+        return Err(error(line, "unsupported attribute argument"));
+    }
+    if token.is_empty()
+        || !token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+    {
+        return Err(error(line, "invalid attribute"));
+    }
+    Ok(Attribute::Flag(token.to_string()))
+}
+
+fn parse_attribute_suffix(
+    text: &str,
+    line: usize,
+    groups: &mut Vec<u64>,
+    attributes: &mut Vec<Attribute>,
+) -> Result<(), ParseError> {
+    for token in attribute_tokens(text, line)? {
+        if let Some(number) = token.strip_prefix('#') {
+            groups.push(
+                number
+                    .parse::<u64>()
+                    .map_err(|_| error(line, "invalid attribute group reference"))?,
+            );
+        } else {
+            attributes.push(parse_attribute(token, line)?);
+        }
+    }
+    Ok(())
+}
+
+fn split_global_attribute_suffix(text: &str) -> (&str, &str) {
+    let mut quoted = false;
+    let mut depth = 0_i32;
+    let mut escaped = false;
+    for (index, ch) in text.char_indices() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                quoted = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => quoted = true,
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => depth -= 1,
+            _ if ch.is_whitespace() && depth == 0 => {
+                let tail = text[index..].trim_start();
+                if tail.starts_with('#') || tail.starts_with('"') {
+                    return (text[..index].trim_end(), tail);
+                }
+            }
+            _ => {}
+        }
+    }
+    (text.trim_end(), "")
 }
 
 struct PendingMetadataValue {
@@ -688,7 +842,15 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
     let fields = split_top_level(body, ',');
     let field = fields[0].trim();
     let (ty, consumed) = parse_type(field).map_err(|err| error(line, err.to_string()))?;
-    let initializer = field[consumed..].trim();
+    let (initializer, first_attributes) = split_global_attribute_suffix(field[consumed..].trim());
+    let mut attribute_groups = Vec::new();
+    let mut attributes = Vec::new();
+    parse_attribute_suffix(
+        first_attributes,
+        line,
+        &mut attribute_groups,
+        &mut attributes,
+    )?;
     let declaration = initializer.is_empty();
     if declaration
         && (!explicit_linkage
@@ -703,6 +865,23 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
     let mut metadata = Vec::new();
     for field in fields.into_iter().skip(1) {
         let field = field.trim();
+        let quoted_property = ["section ", "partition ", "code_model "]
+            .into_iter()
+            .find(|prefix| field.starts_with(prefix));
+        let (field, trailing_attributes) = if let Some(prefix) = quoted_property {
+            let quoted = &field[prefix.len()..];
+            let end = quoted_name_end(quoted)
+                .ok_or_else(|| error(line, "invalid quoted global property"))?;
+            (&field[..prefix.len() + end], quoted[end..].trim())
+        } else {
+            split_global_attribute_suffix(field)
+        };
+        parse_attribute_suffix(
+            trailing_attributes,
+            line,
+            &mut attribute_groups,
+            &mut attributes,
+        )?;
         if let Some(attachment) = attachment_field(field) {
             metadata.push(attachment);
         } else if field.starts_with("align ") {
@@ -761,6 +940,8 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
         alignment,
         properties,
         metadata,
+        attribute_groups,
+        attributes,
     })
 }
 
@@ -1937,6 +2118,27 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             }
             continue;
         }
+        if let Some(after) = text.strip_prefix("attributes #") {
+            let (number, body) = after
+                .split_once(" = {")
+                .ok_or_else(|| error(line, "invalid attribute group"))?;
+            let number = number
+                .parse::<u64>()
+                .map_err(|_| error(line, "invalid attribute group number"))?;
+            let body = body
+                .strip_suffix('}')
+                .ok_or_else(|| error(line, "invalid attribute group"))?;
+            let mut groups = Vec::new();
+            let mut attributes = Vec::new();
+            parse_attribute_suffix(body, line, &mut groups, &mut attributes)?;
+            if !groups.is_empty() {
+                return Err(error(line, "attribute group cannot reference a group"));
+            }
+            graph
+                .define_attribute_group(number, attributes)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            continue;
+        }
         if text.starts_with('@') {
             let ParsedGlobal {
                 name,
@@ -1946,6 +2148,8 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 alignment,
                 properties,
                 metadata,
+                attribute_groups,
+                attributes,
             } = parse_global(text, line, &graph)?;
             if global_names.contains_key(&name) {
                 return Err(error(line, format!("duplicate global @{name}")));
@@ -1967,6 +2171,17 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     parse_metadata_node(&mut graph, &spelling, line, &mut pending_metadata_values)?;
                 graph
                     .attach_global_metadata(id, kind, node)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            for number in attribute_groups {
+                let group = graph.attribute_group_reference(number);
+                graph
+                    .add_global_attribute_group(id, group)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            for attribute in attributes {
+                graph
+                    .add_global_attribute(id, attribute)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             global_names.insert(name, graph.global(id).unwrap().value);
