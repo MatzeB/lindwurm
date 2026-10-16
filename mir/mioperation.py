@@ -137,7 +137,14 @@ class ControlFlowShape(Enum):
     """One edge: `outs[0]` carries values to the function's ABI exit."""
     NORETURN = auto()
     """No edges: control does not continue after the instruction, as after a
-    trap. Nothing is live behind it, not even the callee-saved values."""
+    trap. Nothing is live behind it; a trap that keeps the callee-saved
+    values alive reads them as operands (x86's TRAP_KEEP)."""
+    ALWAYS = auto()
+    """Two edges: control always continues on `outs[0]`; `outs[1]` is never
+    taken. It gives an infinite loop an end, where a trap keeps values that
+    must stay recoverable while the loop runs (x86's LOOP_INFINITE,
+    doc/x86_unwind.md). Only `outs[0]` can fall through, and emission writes
+    nothing but the jump to it."""
     INVOKE = auto()
     """Two edges from a call that may throw: `outs[0]` continues when it
     returns, `outs[1]` is where the unwinder lands when it throws, a

@@ -242,7 +242,10 @@ def _can_fall_through(block: Block, index: int) -> bool:
     return (
         name.control_flow in (ControlFlowShape.JUMP, ControlFlowShape.CONDITIONAL)
         or (name.control_flow is ControlFlowShape.CONDITIONAL_FIXED and index == 1)
-        or (name.control_flow is ControlFlowShape.INVOKE and index == 0)
+        or (
+            name.control_flow in (ControlFlowShape.INVOKE, ControlFlowShape.ALWAYS)
+            and index == 0
+        )
     )
 
 
@@ -338,7 +341,7 @@ def _branch_cost(
     ):
         if targets[0] is not following:
             taken = list(range(len(targets)))
-    elif shape is ControlFlowShape.INVOKE:
+    elif shape in (ControlFlowShape.INVOKE, ControlFlowShape.ALWAYS):
         if targets[0] is not following:
             taken = [0]
     elif shape is ControlFlowShape.CONDITIONAL and targets[0] is following:

@@ -192,6 +192,20 @@ register once in the prologue for every path, we keep its caller's value on
 the paths that need it, which costs nothing on paths where it stays in its
 register anyway, and the allocator decides where it is cheapest.
 
+**Infinite loops.** A loop with no way out leads to neither a return nor a
+trap, so nothing keeps the caller's values alive in it either, and an
+exception thrown by a call in it unwinds through the function all the same.
+Selection gives each such loop a way out that is never taken
+(`_end_infinite_loops()` in x86/isel/__init__.py): one jump in it becomes
+`LOOP_INFINITE`, with the control flow shape `ALWAYS`, whose first edge
+continues the loop and whose second, of the least probability, leads to a
+block holding a `TRAP_KEEP`. The loops are the parts of the CFG from which
+no return or trap is reachable and which cannot be left; one way out each
+suffices, as every block that cannot reach an end reaches one of them. A
+loop whose blocks all end in conditional branches gets a block of its own
+on one of its edges for it. Emission writes the jump onwards and the trap's
+`ud2`, which nothing reaches.
+
 Rejected alternatives:
 
 - Fixed-register operands on `TRAP`, as on returns: correct, but the reloads

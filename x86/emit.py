@@ -568,6 +568,7 @@ def _block_targets(operation: Operation) -> list[Block]:
         ControlFlowShape.CONDITIONAL,
         ControlFlowShape.CONDITIONAL_FIXED,
         ControlFlowShape.INVOKE,
+        ControlFlowShape.ALWAYS,
         ControlFlowShape.INDIRECT,
     ):
         return []
@@ -633,6 +634,11 @@ def _emit_operation(
     targets = _block_targets(operation)
     # An unconditional jump to the block we are about to emit is a no-op.
     if shape is ControlFlowShape.JUMP and targets[0] is next_block:
+        return
+    # A loop's way out that is never taken is only the jump onwards.
+    if shape is ControlFlowShape.ALWAYS:
+        if targets[0] is not next_block:
+            out.write(f"\tjmp\t{_block_label(ctx, targets[0])}\n")
         return
     if shape is ControlFlowShape.CONDITIONAL:
         condition = getattr(operation.properties, "cond", None)
@@ -771,7 +777,7 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
         if name.control_flow is ControlFlowShape.INDIRECT:
             referenced.update(targets)
             continue
-        if name.control_flow is ControlFlowShape.JUMP:
+        if name.control_flow in (ControlFlowShape.JUMP, ControlFlowShape.ALWAYS):
             if targets[0] is not next_block:
                 referenced.add(targets[0])
             continue

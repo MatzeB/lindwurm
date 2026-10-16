@@ -587,6 +587,7 @@ EDGE_COUNTS = {
     ControlFlowShape.EXIT: 1,
     ControlFlowShape.NORETURN: 0,
     ControlFlowShape.INVOKE: 2,
+    ControlFlowShape.ALWAYS: 2,
 }
 
 

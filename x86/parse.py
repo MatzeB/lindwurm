@@ -56,7 +56,7 @@ from .operands import (
     Segment,
 )
 from .setcc import I_SETCC32r
-from .trap import I_TRAP_KEEP, TrapProperties
+from .trap import I_LOOP_INFINITE, I_TRAP_KEEP, TrapProperties
 
 
 def _operation_names() -> dict[str, OperationName]:
@@ -72,6 +72,7 @@ def _operation_names() -> dict[str, OperationName]:
         STATE_JOIN.name: STATE_JOIN,
         ARBITRARY.name: ARBITRARY,
         I_TRAP_KEEP.name: I_TRAP_KEEP,
+        I_LOOP_INFINITE.name: I_LOOP_INFINITE,
         I_SETCC32r.name: I_SETCC32r,
     }
     for value in vars(instructions).values():

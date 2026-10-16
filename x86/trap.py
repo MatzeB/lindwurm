@@ -1,4 +1,5 @@
-"""`TRAP_KEEP`: `ud2` keeping the caller's values recoverable.
+"""`TRAP_KEEP`: `ud2` keeping the caller's values recoverable, and
+`LOOP_INFINITE`, an infinite loop's never-taken way out to one.
 
 In a function with unwind tables, selection makes `unreachable` this trap
 rather than `TRAP` (doc/x86_unwind.md). Its block has no edge to the exit,
@@ -23,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import INVALID_BLOCK, Operation
+from ir.ir import INVALID_BLOCK, TERMINATOR, Operation
 from ir.mutate import invalidate_operation
 from mir.arbitrary import arbitrary_value
 from mir.mifunction import MIFunction
@@ -129,3 +130,22 @@ def trap_operands(
     for position, slot in zip(properties.folded, properties.slots, strict=True):
         mapping[position] = SlotRead(slot)
     return [tuple(mapping)]
+
+
+# A way out of an infinite loop that is never taken: `outs[0]` continues the
+# loop, `outs[1]` leads to a TRAP_KEEP, which keeps the caller's values alive
+# while the loop runs, as a return or a trap does on paths that end
+# (doc/x86_unwind.md). It emits nothing but the jump onwards.
+I_LOOP_INFINITE = mioperation_name(
+    "LOOP_INFINITE",
+    "",
+    MIOperationProperties,
+    (TERMINATOR,),
+    namespace="x86",
+    text_name="LOOP_INFINITE",
+    control_flow=ControlFlowShape.ALWAYS,
+)
+
+# What the never-taken edge gets of 2^31: the least that is not zero, which
+# keeps block frequencies of what lies behind it nonzero.
+NEVER_PROBABILITY = 1

@@ -52,6 +52,7 @@ class X86CostModel:
         name = operation.name
         if not isinstance(name, MIOperationName) or name.control_flow not in (
             ControlFlowShape.JUMP,
+            ControlFlowShape.ALWAYS,
             ControlFlowShape.CONDITIONAL,
             ControlFlowShape.CONDITIONAL_FIXED,
         ):
@@ -68,6 +69,8 @@ class X86CostModel:
         jump_cost = self.opcode_cost(I_JMP_1)
         if name.control_flow is ControlFlowShape.JUMP:
             return 0.0 if targets[0] is next_block else cost
+        if name.control_flow is ControlFlowShape.ALWAYS:
+            return 0.0 if targets[0] is next_block else jump_cost
         if name.control_flow is ControlFlowShape.CONDITIONAL_FIXED:
             return cost + (0.0 if targets[1] is next_block else jump_cost)
         if targets[0] is targets[1]:
