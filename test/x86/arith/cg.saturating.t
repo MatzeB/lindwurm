@@ -11,6 +11,7 @@ vector forms go lane by lane.
   $ cg_test.py -o saturating.s ${TESTDIR}/saturating.ll
   $ sed -n '/^sadd16:/,/^\.Lfunc_end5/p' saturating.s | grep -vE '^\s*\.(text|globl|p2align|type|size)'
   sadd16:
+  \t.cfi_startproc (esc)
   \tmovswl\t%di, %eax (esc)
   \tsarl\t$15, %eax (esc)
   \txorl\t$32767, %eax (esc)
@@ -22,7 +23,9 @@ vector forms go lane by lane.
   \tcmovnsl\t%ecx, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
+  \t.cfi_endproc (esc)
   ssub16:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \tsubl\t%esi, %eax (esc)
   \txorl\t%edi, %esi (esc)
@@ -34,14 +37,18 @@ vector forms go lane by lane.
   \tcmovsl\t%ecx, %eax (esc)
   \tretq (esc)
   .Lfunc_end1:
+  \t.cfi_endproc (esc)
   uadd32:
+  \t.cfi_startproc (esc)
   \tleal\t(%rdi,%rsi), %eax (esc)
   \tcmpl\t%edi, %eax (esc)
   \tmovq\t$-1, %rcx (esc)
   \tcmovbl\t%ecx, %eax (esc)
   \tretq (esc)
   .Lfunc_end2:
+  \t.cfi_endproc (esc)
   sadd64:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \tsarq\t$63, %rax (esc)
   \tmovabsq\t$9223372036854775807, %rcx (esc)
@@ -53,7 +60,9 @@ vector forms go lane by lane.
   \tcmovnsq\t%rcx, %rax (esc)
   \tretq (esc)
   .Lfunc_end3:
+  \t.cfi_endproc (esc)
   usub8:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \tsubl\t%esi, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
@@ -61,7 +70,9 @@ vector forms go lane by lane.
   \tcmovbl\t%ecx, %eax (esc)
   \tretq (esc)
   .Lfunc_end4:
+  \t.cfi_endproc (esc)
   ctpop4:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \tandl\t$15, %eax (esc)
   \tmovq\t%rax, %rcx (esc)

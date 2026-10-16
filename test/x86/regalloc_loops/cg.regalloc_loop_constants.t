@@ -14,9 +14,13 @@ all three saved registers before returning.
   $ cg_test.py -o loop.s ${TESTDIR}/regalloc_loop_constants.ll
   $ sed -n '/^walk:/,/^\.Lfunc_end/p' loop.s
   walk:
+  \t.cfi_startproc (esc)
   \tpushq\t%r14 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpushq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \ttestq\t%rdi, %rdi (esc)
   \tje\t.LBB0_10 (esc)
   \tmovq\t%r15, (%rsp) (esc)
@@ -52,7 +56,10 @@ all three saved registers before returning.
   \tmovq\t(%rsp), %r15 (esc)
   .LBB0_10:
   \tpopq\t%rax (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%r14 (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end0:

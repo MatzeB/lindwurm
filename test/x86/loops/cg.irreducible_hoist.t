@@ -12,6 +12,7 @@ dominance check after llvm2mir (SPASS).
   $ cg_test.py -o hoist.s ${TESTDIR}/irreducible_hoist.ll
   $ grep -vE '^\s*\.(text|globl|p2align|type|size|section)' hoist.s
   fill:
+  \t.cfi_startproc (esc)
   \ttestb\t$1, %dl (esc)
   \tje\t.LBB0_3 (esc)
   .LBB0_1:
@@ -27,3 +28,4 @@ dominance check after llvm2mir (SPASS).
   \tjne\t.LBB0_1 (esc)
   \tretq (esc)
   .Lfunc_end0:
+  \t.cfi_endproc (esc)

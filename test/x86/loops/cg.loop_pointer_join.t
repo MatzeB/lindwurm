@@ -8,6 +8,7 @@ Keep: address protection, two schedulers and allocation interact.
   .p2align\t4, 0x90 (esc)
   .type\tloop_pointer_join,@function (esc)
   loop_pointer_join:
+  \t.cfi_startproc (esc)
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
@@ -28,6 +29,7 @@ Keep: address protection, two schedulers and allocation interact.
   \tretq (esc)
   .Lfunc_end0:
   .size\tloop_pointer_join, .Lfunc_end0-loop_pointer_join (esc)
+  \t.cfi_endproc (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
 
   $ cg_test.py --check-regalloc --scheduler current ${TESTDIR}/loop_pointer_join.ll
@@ -36,6 +38,7 @@ Keep: address protection, two schedulers and allocation interact.
   .p2align\t4, 0x90 (esc)
   .type\tloop_pointer_join,@function (esc)
   loop_pointer_join:
+  \t.cfi_startproc (esc)
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
@@ -56,6 +59,7 @@ Keep: address protection, two schedulers and allocation interact.
   \tretq (esc)
   .Lfunc_end0:
   .size\tloop_pointer_join, .Lfunc_end0-loop_pointer_join (esc)
+  \t.cfi_endproc (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)
 
   $ cg_test.py --check-regalloc --no-x86-isel-am-protect ${TESTDIR}/loop_pointer_join.ll
@@ -64,6 +68,7 @@ Keep: address protection, two schedulers and allocation interact.
   .p2align\t4, 0x90 (esc)
   .type\tloop_pointer_join,@function (esc)
   loop_pointer_join:
+  \t.cfi_startproc (esc)
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
   .LBB0_1:
@@ -85,4 +90,5 @@ Keep: address protection, two schedulers and allocation interact.
   \tretq (esc)
   .Lfunc_end0:
   .size\tloop_pointer_join, .Lfunc_end0-loop_pointer_join (esc)
+  \t.cfi_endproc (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

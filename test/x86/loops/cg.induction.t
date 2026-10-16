@@ -10,11 +10,15 @@ The small-input path returns 1 without entering the loop.
   $ cg_test.py -o induction.s ${TESTDIR}/induction.ll
   $ sed -n '/^fib:/,/^\.Lfunc_end/p' induction.s
   fib:
+  \t.cfi_startproc (esc)
   \tcmpq\t$2, %rdi (esc)
   \tjb\t.LBB0_4 (esc)
   \tpushq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpushq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \tleaq\t1(%rdi), %rbx (esc)
   \txorl\t%r15d, %r15d (esc)
   \t.p2align\t4 (esc)
@@ -27,8 +31,11 @@ The small-input path returns 1 without entering the loop.
   \tjae\t.LBB0_2 (esc)
   \tleaq\t1(%r15), %rax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .LBB0_4:
   \tmovl\t$1, %eax (esc)
@@ -41,6 +48,7 @@ when the loop exits on its first iteration.
 
   $ sed -n '/^steps:/,/^\.Lfunc_end/p' induction.s
   steps:
+  \t.cfi_startproc (esc)
   \taddl\t$3, %edi (esc)
   \txorl\t%eax, %eax (esc)
   \t.p2align\t4 (esc)
@@ -60,6 +68,7 @@ for n=INT_MIN+2 this is three iterations, not two.
 
   $ sed -n '/^wraps:/,/^\.Lfunc_end/p' induction.s
   wraps:
+  \t.cfi_startproc (esc)
   \tmovl\t$2147483647, %eax (esc)
   \tjmp\t.LBB2_2 (esc)
   \t.p2align\t4 (esc)
@@ -81,6 +90,7 @@ and the unsigned comparison includes the first value greater than 100.
 
   $ sed -n '/^two_entries:/,/^\.Lfunc_end/p' induction.s
   two_entries:
+  \t.cfi_startproc (esc)
   \tmovl\t$1, %eax (esc)
   \ttestb\t$1, %dl (esc)
   \tje\t.LBB3_2 (esc)
@@ -103,6 +113,7 @@ the updated 64-bit i against zero-extended n.
 
   $ sed -n '/^left:/,/^\.Lfunc_end/p' induction.s
   left:
+  \t.cfi_startproc (esc)
   \tmovl\t%edi, %eax (esc)
   \tsubl\t%esi, %edi (esc)
   \tmovq\t%rax, %rcx (esc)

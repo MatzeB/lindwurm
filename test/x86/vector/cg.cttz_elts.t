@@ -9,6 +9,7 @@ their unsigned maximum subtracted from four.
   $ cg_test.py -o cttz.s ${TESTDIR}/cttz_elts.ll
   $ grep -vE '^\s*\.(text|globl|p2align|type|size|section)|^\.Lfunc_end' cttz.s
   find:
+  \t.cfi_startproc (esc)
   \txorl\t%eax, %eax (esc)
   \tcmpl\t%esi, (%rdi) (esc)
   \tsete\t%al (esc)
@@ -33,3 +34,4 @@ their unsigned maximum subtracted from four.
   \tmovl\t$4, %eax (esc)
   \tsubq\t%rdx, %rax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)

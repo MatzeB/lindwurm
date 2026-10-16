@@ -10,10 +10,12 @@ Selecting the second definition preserves its original function number and globa
   .p2align\t4, 0x90 (esc)
   .type\tsecond,@function (esc)
   second:
+  \t.cfi_startproc (esc)
   \tmovl\t$2, %eax (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\tsecond, .Lfunc_end1-second (esc)
+  \t.cfi_endproc (esc)
   .data
   .p2align\t2 (esc)
   .globl\tdata (esc)

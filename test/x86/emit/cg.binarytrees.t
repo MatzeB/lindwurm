@@ -10,10 +10,15 @@ The default bound is 12; an explicit bound below 4 prints a zero total.
   $ cg_test.py -o binarytrees.s ${TESTDIR}/binarytrees.ll
   $ sed -n '/^main:/,/^\.Lfunc_end/p' binarytrees.s
   main:
+  \t.cfi_startproc (esc)
   \tpushq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpushq\t%r14 (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpushq\t%r13 (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \tsubq\t$16, %rsp (esc)
+  \t.cfi_def_cfa_offset 48 (esc)
   \tmovl\t$12, %ecx (esc)
   \tcmpl\t$2, %edi (esc)
   \tjne\t.LBB0_2 (esc)
@@ -46,11 +51,16 @@ The default bound is 12; an explicit bound below 4 prints a zero total.
   \tcallq\tprintf@PLT (esc)
   \txorl\t%eax, %eax (esc)
   \taddq\t$16, %rsp (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \tpopq\t%r13 (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%r14 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .LBB0_5:
+  \t.cfi_def_cfa_offset 48 (esc)
   \txorl\t%r14d, %r14d (esc)
   \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
@@ -61,8 +71,11 @@ stores; in particular, the second recursion must not overwrite the first.
 
   $ sed -n '/^bottom_up_tree:/,/^\.Lfunc_end/p' binarytrees.s
   bottom_up_tree:
+  \t.cfi_startproc (esc)
   \tpushq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tsubq\t$16, %rsp (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \ttestl\t%edi, %edi (esc)
   \tjg\t.LBB1_2 (esc)
   \txorl\t%eax, %eax (esc)
@@ -83,7 +96,9 @@ stores; in particular, the second recursion must not overwrite the first.
   \tmovq\t(%rsp), %rcx (esc)
   \tmovq\t%rcx, 8(%rax) (esc)
   \taddq\t$16, %rsp (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end1:
 
@@ -94,12 +109,16 @@ survive the recursive call in distinct preserved registers.
 
   $ sed -n '/^item_check:/,/^\.Lfunc_end/p' binarytrees.s
   item_check:
+  \t.cfi_startproc (esc)
   \tmovq\t(%rdi), %rax (esc)
   \ttestq\t%rax, %rax (esc)
   \tje\t.LBB2_4 (esc)
   \tpushq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpushq\t%r14 (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \tmovq\t%rdi, %r14 (esc)
   \txorl\t%r15d, %r15d (esc)
   \tmovq\t%rax, %rdi (esc)
@@ -113,8 +132,11 @@ survive the recursive call in distinct preserved registers.
   \tjne\t.LBB2_2 (esc)
   \tleaq\t1(%r15), %rax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%r14 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .LBB2_4:
   \tmovl\t$1, %eax (esc)
@@ -126,7 +148,9 @@ node to free. Both paths restore RSP before the tail jump.
 
   $ sed -n '/^delete_tree:/,/^\.Lfunc_end/p' binarytrees.s
   delete_tree:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tmovq\t(%rdi), %rax (esc)
   \ttestq\t%rax, %rax (esc)
   \tjne\t.LBB3_2 (esc)
@@ -142,5 +166,6 @@ node to free. Both paths restore RSP before the tail jump.
   .LBB3_3:
   \tmovq\t(%rsp), %rdi (esc)
   \tpopq\t%rax (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tjmp\tfree@PLT (esc)
   .Lfunc_end3:

@@ -15,7 +15,9 @@ for the hot loop's sum even when the rare path borrows all these registers:
   .p2align\t4, 0x90 (esc)
   .type\tloop_cold_pressure,@function (esc)
   loop_cold_pressure:
+  \t.cfi_startproc (esc)
   \tsubq\t$72, %rsp (esc)
+  \t.cfi_def_cfa_offset 80 (esc)
   \txorl\t%eax, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
   \tjmp\t.LBB0_5 (esc)
@@ -78,7 +80,9 @@ for the hot loop's sum even when the rare path borrows all these registers:
   \tcmpq\t%rcx, %rsi (esc)
   \tjne\t.LBB0_5 (esc)
   \taddq\t$72, %rsp (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tloop_cold_pressure, .Lfunc_end0-loop_cold_pressure (esc)
+  \t.cfi_endproc (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

@@ -9,6 +9,7 @@ pifft and JM's coder and decoder sort with them.
   $ cg_test.py -o cmp.s ${TESTDIR}/three_way_compare.ll
   $ grep -vE '^\s*\.(text|globl|p2align|type|size|section)' cmp.s
   scmp32:
+  \t.cfi_startproc (esc)
   \txorl\t%eax, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
   \tcmpl\t%esi, %edi (esc)
@@ -17,14 +18,18 @@ pifft and JM's coder and decoder sort with them.
   \tsubl\t%ecx, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
+  \t.cfi_endproc (esc)
   ucmp32:
+  \t.cfi_startproc (esc)
   \txorl\t%eax, %eax (esc)
   \tcmpl\t%esi, %edi (esc)
   \tseta\t%al (esc)
   \tsbbl\t$0, %eax (esc)
   \tretq (esc)
   .Lfunc_end1:
+  \t.cfi_endproc (esc)
   scmp64:
+  \t.cfi_startproc (esc)
   \txorl\t%eax, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
   \tcmpq\t%rsi, %rdi (esc)
@@ -33,14 +38,18 @@ pifft and JM's coder and decoder sort with them.
   \tsubl\t%ecx, %eax (esc)
   \tretq (esc)
   .Lfunc_end2:
+  \t.cfi_endproc (esc)
   ucmp8:
+  \t.cfi_startproc (esc)
   \txorl\t%eax, %eax (esc)
   \tcmpb\t$10, %dil (esc)
   \tseta\t%al (esc)
   \tsbbl\t$0, %eax (esc)
   \tretq (esc)
   .Lfunc_end3:
+  \t.cfi_endproc (esc)
   scmp_branch:
+  \t.cfi_startproc (esc)
   \txorl\t%eax, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
   \tcmpl\t%esi, %edi (esc)
@@ -51,3 +60,4 @@ pifft and JM's coder and decoder sort with them.
   \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
   .Lfunc_end4:
+  \t.cfi_endproc (esc)

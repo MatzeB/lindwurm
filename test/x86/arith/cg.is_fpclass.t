@@ -10,6 +10,7 @@ infinities and both kinds of NaN, in both precisions.
   $ cg_test.py -o fpclass.s ${TESTDIR}/is_fpclass.ll
   $ grep -vE '^\s*\.(text|globl|p2align|type|size|section)|^\.Lfunc_end' fpclass.s
   inf_or_zero:
+  \t.cfi_startproc (esc)
   \tmovq\t%xmm0, %rax (esc)
   \tmovabsq\t$9223372036854775807, %rcx (esc)
   \txorl\t%edx, %edx (esc)
@@ -21,7 +22,9 @@ infinities and both kinds of NaN, in both precisions.
   \tsete\t%al (esc)
   \torl\t%edx, %eax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   not_positive:
+  \t.cfi_startproc (esc)
   \tmovq\t%xmm0, %rax (esc)
   \tmovabsq\t$9223372036854775807, %rcx (esc)
   \txorl\t%edx, %edx (esc)
@@ -56,7 +59,9 @@ infinities and both kinds of NaN, in both precisions.
   \torl\t%r8d, %eax (esc)
   \torl\t%edx, %eax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   positive_zero:
+  \t.cfi_startproc (esc)
   \tmovd\t%xmm0, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
   \ttestl\t$2147483647, %eax (esc)
@@ -67,7 +72,9 @@ infinities and both kinds of NaN, in both precisions.
   \tmovq\t%rcx, %rax (esc)
   \tandl\t%edx, %eax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   signaling_nan:
+  \t.cfi_startproc (esc)
   \tmovd\t%xmm0, %eax (esc)
   \tandl\t$2147483647, %eax (esc)
   \tsubl\t$2139095041, %eax (esc)
@@ -75,3 +82,4 @@ infinities and both kinds of NaN, in both precisions.
   \tsetb\t%al (esc)
   \tmovzbl\t%al, %eax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)

@@ -49,6 +49,10 @@ class X86Policy:
     # What the function does: UNDECIDED until the end of instruction
     # selection (decide_frame_pointer()), then NONE, RESERVED or ALL.
     frame_pointer: FramePointerKind = FramePointerKind.UNDECIDED
+    # Unwind tables in .eh_frame (doc/x86_unwind.md): as LLVM's
+    # needsUnwindTableEntry(), for a function with `uwtable`, without
+    # `nounwind`, or with a personality.
+    unwind_table: bool = False
     # Late combining may form INC/DEC; not on CPUs where they are slower than
     # ADD/SUB (TuningSlowIncDec), unless the function is optimized for size.
     use_inc_dec: bool = True
@@ -302,6 +306,8 @@ def x86_policy(function: Function) -> X86Policy:
     feature_string = ""
     optimize_for_size = False
     jump_tables = True
+    uwtable = False
+    nounwind = False
     for attribute in (
         *(a for group in function.attribute_groups for a in group.attributes),
         *function.attributes,
@@ -326,6 +332,10 @@ def x86_policy(function: Function) -> X86Policy:
             feature_string = attribute.argument
         elif attribute.name in ("optsize", "minsize"):
             optimize_for_size = True
+        elif attribute.name == "uwtable" and not attribute.is_string:
+            uwtable = True
+        elif attribute.name == "nounwind" and not attribute.is_string:
+            nounwind = True
         elif attribute.name == "no-jump-tables":
             if attribute.argument not in ("true", "false"):
                 raise UnsupportedAttributeError("no-jump-tables requires true or false")
@@ -352,6 +362,7 @@ def x86_policy(function: Function) -> X86Policy:
         tls_descriptors=_is_fuchsia(triple),
         rtlib_use_got=module is not None and bool(module.module_flag("RtLibUseGOT")),
         frame_pointer_attribute=frame_pointer,
+        unwind_table=uwtable or not nounwind or function.personality is not None,
         # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
         use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,
         target_cpu=target_cpu,

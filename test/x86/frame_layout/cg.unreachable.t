@@ -11,30 +11,37 @@ value across the call in front of it and does not tear down the frame.
   .p2align\t4, 0x90 (esc)
   .type\tchecked,@function (esc)
   checked:
+  \t.cfi_startproc (esc)
   \ttestl\t%edi, %edi (esc)
   \tjs\t.LBB0_2 (esc)
   \tmovq\t%rdi, %rax (esc)
   \tretq (esc)
   .LBB0_2:
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
   .Lfunc_end0:
   .size\tchecked, .Lfunc_end0-checked (esc)
+  \t.cfi_endproc (esc)
   .text
   .globl\tnever (esc)
   .p2align\t4, 0x90 (esc)
   .type\tnever,@function (esc)
   never:
+  \t.cfi_startproc (esc)
   \tud2 (esc)
   .Lfunc_end1:
   .size\tnever, .Lfunc_end1-never (esc)
+  \t.cfi_endproc (esc)
   .text
   .globl\tpressure (esc)
   .p2align\t4, 0x90 (esc)
   .type\tpressure,@function (esc)
   pressure:
+  \t.cfi_startproc (esc)
   \tsubq\t$40, %rsp (esc)
+  \t.cfi_def_cfa_offset 48 (esc)
   \tmovq\t%rdx, (%rsp) (esc)
   \tmovq\t%rsi, 8(%rsp) (esc)
   \tcallq\tnext@PLT (esc)
@@ -56,10 +63,13 @@ value across the call in front of it and does not tear down the frame.
   \tmovq\t16(%rsp), %r14 (esc)
   \tmovq\t24(%rsp), %r15 (esc)
   \taddq\t$40, %rsp (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .LBB2_4:
+  \t.cfi_def_cfa_offset 48 (esc)
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
   .Lfunc_end2:
   .size\tpressure, .Lfunc_end2-pressure (esc)
+  \t.cfi_endproc (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

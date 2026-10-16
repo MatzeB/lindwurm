@@ -8,9 +8,11 @@ Keep: whole-pipeline subtraction, result-register copy and assembly directives.
   .p2align\t4, 0x90 (esc)
   .type\tadd_two,@function (esc)
   add_two:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \tsubl\t%esi, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tadd_two, .Lfunc_end0-add_two (esc)
+  \t.cfi_endproc (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

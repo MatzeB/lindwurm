@@ -74,6 +74,7 @@ from .operands import (
     ccode_needs_parity,
 )
 from .setcc import I_SETCC32r
+from .unwind import CFIDirective, CFIRows, cfi_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +249,8 @@ class _EmitContext:
     function_number: int = 0
     function_name: str = ""
     jump_table_numbers: dict[MIJumpTable, int] = field(default_factory=dict)
+    # The `.cfi_*` directives of a function with unwind tables.
+    cfi: CFIRows | None = None
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -730,6 +733,11 @@ def _emit_conditional(
         out.write(f"\tjmp\t{_block_label(ctx, not_taken)}\n")
 
 
+def _emit_cfi(ctx: _EmitContext, directives: Iterable[CFIDirective]) -> None:
+    for directive in directives:
+        ctx.out.write(f"\t{directive.assembly()}\n")
+
+
 def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> None:
     alignment = block_alignment(block)
     if alignment != 1:
@@ -740,8 +748,13 @@ def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> No
     label = ctx.block_labels.get(block)
     if label is not None:
         ctx.out.write(f"{label}:\n")
+    cfi = ctx.cfi
+    if cfi is not None:
+        _emit_cfi(ctx, cfi.at_top.get(block, ()))
     for operation in block.operations:
         _emit_operation(ctx, operation, next_block)
+        if cfi is not None:
+            _emit_cfi(ctx, cfi.after.get(operation, ()))
 
 
 def _referenced_blocks(layout: list[Block]) -> set[Block]:
@@ -789,11 +802,14 @@ def x86_emit_function(
     visibility: Visibility = Visibility.DEFAULT,
     avx: bool = False,
     rtlib_use_got: bool = False,
+    unwind_table: bool = False,
     footer: bool = True,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
     `avx` says whether the function may use VEX encodings (`V_SET0`),
-    `rtlib_use_got` whether it calls runtime functions through the GOT.
+    `rtlib_use_got` whether it calls runtime functions through the GOT,
+    `unwind_table` whether it has a frame description, whose rows
+    `cfi_rows()` reads off the MIR (doc/x86_unwind.md).
     By default, include the object-format footer so standalone ELF assembly
     declares a non-executable stack. Module writers may pass `footer=False`
     and emit one footer after all functions and globals instead.
@@ -811,6 +827,8 @@ def x86_emit_function(
         symbol_names = {}
     emitted_name = symbol_names.get(name, format.symbol_name(name, linkage))
     _begin_function(out, emitted_name, linkage, alignment, format, visibility)
+    if unwind_table:
+        out.write("\t.cfi_startproc\n")
 
     layout = function.blocks[:-1]
     referenced_blocks = _referenced_blocks(layout)
@@ -830,6 +848,7 @@ def x86_emit_function(
         function_number,
         name,
         {table: index for index, (_, table) in enumerate(tables)},
+        cfi_rows(function) if unwind_table else None,
     )
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
@@ -838,6 +857,8 @@ def x86_emit_function(
     end_label = format.private_label(f"func_end{function_number}")
     out.write(f"{end_label}:\n")
     out.write(format.function_size.format(name=emitted_name, end_label=end_label))
+    if unwind_table:
+        out.write("\t.cfi_endproc\n")
     if tables:
         out.write(f"{format.constant_section}\n")
         for index, (dispatch, table) in enumerate(tables):

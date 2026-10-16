@@ -16,9 +16,11 @@ edge, and the rare edge's constant stays out of the loop header.
   .p2align\t4, 0x90 (esc)
   .type\tAck,@function (esc)
   Ack:
+  \t.cfi_startproc (esc)
   \ttestl\t%edi, %edi (esc)
   \tje\t.LBB0_7 (esc)
   \tpushq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tmovq\t%rsi, %rax (esc)
   \tmovq\t%rdi, %r15 (esc)
   \t.p2align\t4 (esc)
@@ -37,10 +39,12 @@ edge, and the rare edge's constant stays out of the loop header.
   \tjne\t.LBB0_2 (esc)
   \tincl\t%eax (esc)
   \tpopq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .LBB0_7:
   \tleal\t1(%rsi), %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tAck, .Lfunc_end0-Ack (esc)
+  \t.cfi_endproc (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

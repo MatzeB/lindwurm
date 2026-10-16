@@ -13,16 +13,19 @@ displacement to the %fs segment, here with an index.
   $ cg_test.py -o exe.s ${TESTDIR}/thread_local.ll
   $ sed -n '/^load_le:/,/^\.Lfunc_end/p' exe.s
   load_le:
+  \t.cfi_startproc (esc)
   \tmovl\t%fs:le@TPOFF, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   $ sed -n '/^store_le_element:/,/^\.Lfunc_end/p' exe.s
   store_le_element:
+  \t.cfi_startproc (esc)
   \tmovq\t%rsi, %fs:le_array@TPOFF(,%rdi,8) (esc)
   \tretq (esc)
   .Lfunc_end1:
   $ sed -n '/^load_le_constant_element:/,/^\.Lfunc_end/p' exe.s
   load_le_constant_element:
+  \t.cfi_startproc (esc)
   \tmovq\t%fs:le_array@TPOFF+24, %rax (esc)
   \tretq (esc)
   .Lfunc_end2:
@@ -32,6 +35,7 @@ A LEA ignores segments, so the address itself loads the thread pointer from
 
   $ sed -n '/^address_le:/,/^\.Lfunc_end/p' exe.s
   address_le:
+  \t.cfi_startproc (esc)
   \tmovq\t%fs:0, %rax (esc)
   \tleaq\tle_requested_ld@TPOFF(%rax), %rax (esc)
   \tretq (esc)
@@ -44,18 +48,21 @@ is the variable's address; an extern_weak variable is no different.
 
   $ sed -n '/^load_ie:/,/^\.Lfunc_end/p' exe.s
   load_ie:
+  \t.cfi_startproc (esc)
   \tmovq\tie@GOTTPOFF(%rip), %rax (esc)
   \tmovl\t%fs:(%rax), %eax (esc)
   \tretq (esc)
   .Lfunc_end4:
   $ sed -n '/^address_ie:/,/^\.Lfunc_end/p' exe.s
   address_ie:
+  \t.cfi_startproc (esc)
   \tmovq\t%fs:0, %rax (esc)
   \taddq\tie_definition@GOTTPOFF(%rip), %rax (esc)
   \tretq (esc)
   .Lfunc_end5:
   $ sed -n '/^address_extern_weak:/,/^\.Lfunc_end/p' exe.s
   address_extern_weak:
+  \t.cfi_startproc (esc)
   \tmovq\t%fs:0, %rax (esc)
   \taddq\tew@GOTTPOFF(%rip), %rax (esc)
   \tretq (esc)
@@ -66,6 +73,7 @@ volatile load into the add.
 
   $ sed -n '/^sum_ie:/,/^\.Lfunc_end/p' exe.s
   sum_ie:
+  \t.cfi_startproc (esc)
   \txorl\t%eax, %eax (esc)
   \tmovq\tie@GOTTPOFF(%rip), %rcx (esc)
   \t.p2align\t4 (esc)
@@ -83,6 +91,7 @@ private variable are local exec.
 
   $ sed -n '/^load_others:/,/^\.Lfunc_end/p' exe.s
   load_others:
+  \t.cfi_startproc (esc)
   \tmovq\tcommon@GOTTPOFF(%rip), %rax (esc)
   \tmovq\t%fs:(%rax), %rax (esc)
   \tmovq\tconstant@GOTTPOFF(%rip), %rcx (esc)
@@ -182,8 +191,11 @@ its @DTPOFF in it; @lib_ie asks for initial exec.
   $ cg_test.py -o lib.s ${TESTDIR}/thread_local_lib.ll
   $ sed -n '/^lib_bump:/,/^\.Lfunc_end/p' lib.s
   lib_bump:
+  \t.cfi_startproc (esc)
   \tpushq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tsubq\t$16, %rsp (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \tmovq\t%rdi, (%rsp) (esc)
   \tdata16 (esc)
   \tleaq\tlib_gd@TLSGD(%rip), %rdi (esc)
@@ -215,7 +227,9 @@ its @DTPOFF in it; @lib_ie asks for initial exec.
   \tmovslq\t%ecx, %rcx (esc)
   \tleaq\t(%rbx,%rcx), %rax (esc)
   \taddq\t$16, %rsp (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end0:
 
@@ -224,7 +238,9 @@ llc calls __tls_get_addr in every iteration.
 
   $ sed -n '/^lib_ld_zero_sum:/,/^\.Lfunc_end/p' lib.s
   lib_ld_zero_sum:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tleaq\tlib_ld_zero@TLSLD(%rip), %rdi (esc)
   \tcallq\t__tls_get_addr@PLT (esc)
   \tleaq\tlib_ld_zero@DTPOFF(%rax), %rax (esc)
@@ -239,6 +255,7 @@ llc calls __tls_get_addr in every iteration.
   \tdecq\t%rcx (esc)
   \tjne\t.LBB1_1 (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end1:
 
@@ -247,7 +264,9 @@ exec address adds the GOT entry to %fs:0.
 
   $ sed -n '/^lib_gd_address:/,/^\.Lfunc_end/p' lib.s
   lib_gd_address:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tdata16 (esc)
   \tleaq\tlib_gd@TLSGD(%rip), %rdi (esc)
   \tdata16 (esc)
@@ -255,10 +274,12 @@ exec address adds the GOT entry to %fs:0.
   \trex64 (esc)
   \tcallq\t__tls_get_addr@PLT (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end2:
   $ sed -n '/^lib_ie_address:/,/^\.Lfunc_end/p' lib.s
   lib_ie_address:
+  \t.cfi_startproc (esc)
   \tmovq\t%fs:0, %rax (esc)
   \taddq\tlib_ie@GOTTPOFF(%rip), %rax (esc)
   \tretq (esc)
@@ -268,18 +289,21 @@ Only the rare path needs the call, and only it gets a frame.
 
   $ sed -n '/^lib_cold:/,/^\.Lfunc_end/p' lib.s
   lib_cold:
+  \t.cfi_startproc (esc)
   \ttestb\t$1, %dil (esc)
   \tjne\t.LBB5_2 (esc)
   \txorl\t%eax, %eax (esc)
   \tretq (esc)
   .LBB5_2:
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tleaq\tlib_ld@TLSLD(%rip), %rdi (esc)
   \tcallq\t__tls_get_addr@PLT (esc)
   \tmovq\tlib_ld@DTPOFF(%rax), %rax (esc)
   \tmovq\tlib_ie@GOTTPOFF(%rip), %rcx (esc)
   \taddl\t%fs:(%rcx), %eax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end5:
 
@@ -287,7 +311,9 @@ The call comes before the epilogue and the tail call it feeds.
 
   $ sed -n '/^lib_tail:/,/^\.Lfunc_end/p' lib.s
   lib_tail:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tdata16 (esc)
   \tleaq\tlib_gd@TLSGD(%rip), %rdi (esc)
   \tdata16 (esc)
@@ -296,6 +322,7 @@ The call comes before the epilogue and the tail call it feeds.
   \tcallq\t__tls_get_addr@PLT (esc)
   \tmovq\t%rax, %rdi (esc)
   \tpopq\t%rax (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tjmp\tlib_identity@PLT (esc)
   .Lfunc_end7:
 
@@ -337,7 +364,9 @@ the symbols the descriptors.
   .globl\t_bump (esc)
   .p2align\t4, 0x90 (esc)
   _bump:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tmovq\t%rdi, %rcx (esc)
   \tmovq\t_counter@TLVP(%rip), %rdi (esc)
   \tcallq\t*(%rdi) (esc)
@@ -345,31 +374,41 @@ the symbols the descriptors.
   \tmovl\t%ecx, (%rax) (esc)
   \tmovq\t%rcx, %rax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   Lfunc_end0:
+  \t.cfi_endproc (esc)
   .text
   .globl\t_element (esc)
   .p2align\t4, 0x90 (esc)
   _element:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tmovq\t%rdi, %rcx (esc)
   \tmovq\t_zero@TLVP(%rip), %rdi (esc)
   \tcallq\t*(%rdi) (esc)
   \taddq\t(%rax,%rcx,8), %rsi (esc)
   \tmovq\t%rsi, %rax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   Lfunc_end1:
+  \t.cfi_endproc (esc)
   .text
   .globl\t_address (esc)
   .p2align\t4, 0x90 (esc)
   _address:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tmovq\t_counter@TLVP(%rip), %rdi (esc)
   \tcallq\t*(%rdi) (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   Lfunc_end2:
+  \t.cfi_endproc (esc)
   .section\t__DATA,__thread_data,thread_local_regular (esc)
   .p2align\t2 (esc)
   _counter$tlv$init:
@@ -399,25 +438,33 @@ for the block's. The call keeps every register but RAX and the flags.
   $ cg_test.py -o desc.s ${TESTDIR}/thread_local_descriptor.ll
   $ sed -n '/^gd_load:/,/^\.Lfunc_end/p' desc.s
   gd_load:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tleaq\tgd@tlsdesc(%rip), %rax (esc)
   \tcallq\t*gd@tlscall(%rax) (esc)
   \tmovl\t%fs:(%rax), %eax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end0:
   $ sed -n '/^gd_address:/,/^\.Lfunc_end/p' desc.s
   gd_address:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tleaq\tgd@tlsdesc(%rip), %rax (esc)
   \tcallq\t*gd@tlscall(%rax) (esc)
   \taddq\t%fs:0, %rax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end1:
   $ sed -n '/^ld_sum:/,/^\.Lfunc_end/p' desc.s
   ld_sum:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tandq\t$3, %rdi (esc)
   \tleaq\t_TLS_MODULE_BASE_@tlsdesc(%rip), %rax (esc)
   \tcallq\t*_TLS_MODULE_BASE_@tlscall(%rax) (esc)
@@ -425,16 +472,20 @@ for the block's. The call keeps every register but RAX and the flags.
   \taddq\t%fs:ld@DTPOFF(%rax), %rdi (esc)
   \tmovq\t%rdi, %rax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end2:
   $ sed -n '/^ld_address:/,/^\.Lfunc_end/p' desc.s
   ld_address:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tleaq\t_TLS_MODULE_BASE_@tlsdesc(%rip), %rax (esc)
   \tcallq\t*_TLS_MODULE_BASE_@tlscall(%rax) (esc)
   \tmovq\t%fs:0, %rcx (esc)
   \tleaq\tld_array@DTPOFF(%rcx,%rax), %rax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end4:
 
@@ -443,7 +494,9 @@ the calls, where __tls_get_addr made it spill.
 
   $ cg_test.py --enable-tlsdesc --function=lib_bump -o - ${TESTDIR}/thread_local_lib.ll | sed -n '/^lib_bump:/,/^\.Lfunc_end/p'
   lib_bump:
+  \t.cfi_startproc (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tleaq\tlib_gd@tlsdesc(%rip), %rax (esc)
   \tcallq\t*lib_gd@tlscall(%rax) (esc)
   \tmovq\t%rdi, %rcx (esc)
@@ -469,6 +522,7 @@ the calls, where __tls_get_addr made it spill.
   \tmovslq\t%edi, %rdi (esc)
   \tleaq\t(%rcx,%rdi), %rax (esc)
   \tpopq\t%rcx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end0:
 
@@ -478,7 +532,9 @@ general dynamic sequence drops a data16 to stay at 16 bytes.
 
   $ cg_test.py -o - ${TESTDIR}/thread_local_got.ll | sed -n '/^sum:/,/^\.Lfunc_end/p'
   sum:
+  \t.cfi_startproc (esc)
   \tpushq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tdata16 (esc)
   \tleaq\tgd@TLSGD(%rip), %rdi (esc)
   \tdata16 (esc)
@@ -490,6 +546,7 @@ general dynamic sequence drops a data16 to stay at 16 bytes.
   \taddl\tld@DTPOFF(%rax), %ebx (esc)
   \tmovq\t%rbx, %rax (esc)
   \tpopq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end0:
 

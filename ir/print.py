@@ -53,6 +53,10 @@ def no_block_attributes(_out: PrintContext, _block: Block) -> None:
     pass
 
 
+def no_notes(_out: PrintContext, _item: Block | Operation) -> None:
+    pass
+
+
 def no_operand_type(_out: PrintContext, _operation: Operation, _index: int) -> None:
     """Operands print bare unless the dialect keeps something alongside them.
 
@@ -69,6 +73,9 @@ class PrintContext:
     print_block_attributes: Callable[[PrintContext, Block], None] = no_block_attributes
     print_type: Callable[[PrintContext, Type], None] = default_print_type
     print_operand_type: Callable[[PrintContext, Operation, int], None] = no_operand_type
+    # Comment lines after a block's label or an operation, such as what an
+    # analysis says about it; the printed IR still parses.
+    print_notes: Callable[[PrintContext, Block | Operation], None] = no_notes
 
     def write(self, string: str) -> None:
         self.out.write(string)
@@ -172,9 +179,11 @@ def print_block(out: PrintContext, block: Block) -> None:
         out.write(")")
     out.print_block_attributes(out, block)
     out.write(":\n")
+    out.print_notes(out, block)
 
     for operation in block.operations:
         print_operation(out, operation)
+        out.print_notes(out, operation)
 
     for out_edge in block.outs:
         out.write("    > ")

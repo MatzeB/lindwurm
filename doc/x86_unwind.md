@@ -142,9 +142,9 @@ change of RSP is one of a few instructions whose effect is known.
 
 As LLVM: a function gets CFI in `.eh_frame` if it has `uwtable` (of either
 kind), lacks `nounwind`, or has a personality. We emit no debug information,
-so the others get none, and `.debug_frame` is not needed. `llvm2mir` records
-the decision on the `MIFunction` (`unwind_table`), where the passes below
-read it and `.mi` tests can set it. `uwtable` then leaves `_KNOWN_GAPS` in
+so the others get none, and `.debug_frame` is not needed. The x86 policy
+records the decision (`unwind_table`), where selection and the emitter read
+it and `.mi` tests can set it in the function's context. `uwtable` then leaves `_KNOWN_GAPS` in
 x86/policy.py.
 
 Rows are precise at every instruction, whichever kind `uwtable` asks for, as
@@ -198,14 +198,21 @@ Selection adds the operands in their own step, which makes their cost
 visible on its own: the allocator then saves RBX where `blowup()` reused it,
 as llc's push does.
 
-## The CFI pass
+## Reading the rows off the final code
 
-`x86_insert_cfi` runs after `x86_break_false_dependencies`, the last pass
-before emission, on the final instruction order: blocks are laid out and
-nothing moves afterwards. It inserts `CFI` pseudo-operations, which print in
-MIR (`x.cfi [def_cfa_offset=16]`, `x.cfi [offset=x.rbx, -16]`, ...), take
-no operands and thread no state, so that `.mi` tests show the rows; the
-emitter writes them as directives. A function without tables gets none.
+The rows are not carried through the passes, as LLVM's `CFI_INSTRUCTION`s
+are: they are an analysis of the final MIR, `cfi_rows()` in x86/unwind.py,
+which the emitter runs on a function with tables as it writes it. LLVM needs
+the instructions because its rows record frame lowering's decisions, which
+later passes could not recover. Ours follow from what the code does: how it
+moves RSP and RBP, and what it copies, stores, reloads, pushes and pops.
+That the MIR alone suffices to describe the frame is also a check that it
+says enough, and nothing in between has to keep pseudo-operations in place
+or skip over them.
+
+The analysis needs the final instruction order, after block layout and
+everything else that moves or inserts instructions, and it reads the
+layout as the order of addresses.
 
 ### Rows
 
@@ -272,13 +279,13 @@ slot. The choice keeps the current location while it stays valid, to keep
 rows few, and otherwise prefers a slot over a register, as slots change
 least. At a call the set is first narrowed to the locations the call
 preserves. If the set is empty at an instruction that may throw (a call,
-an invoke) in a function with tables, the pass raises an error: the
+an invoke) in a function with tables, the analysis raises an error: the
 allocator broke the guarantee of the previous section. Elsewhere an empty set
-cannot occur with that guarantee in place; the pass asserts it.
+cannot occur with that guarantee in place; the analysis asserts it.
 
 ### Block boundaries
 
-Rows follow addresses, not the CFG. At the top of each block the pass
+Rows follow addresses, not the CFG. At the top of each block the analysis
 chooses the block's entry state: the CFA, on which all predecessors agree,
 and for each register a location from the intersection, preferring the one
 in effect at the end of the block before it in the layout. It writes the
@@ -291,8 +298,9 @@ later refinement, as is merging redundant directives.
 
 `x86_emit_function()` writes `.cfi_startproc` after the function's label
 and `.cfi_endproc` after its last instruction for a function with tables,
-and each `CFI` operation as its directive. The assembler builds the CIE and
-FDEs; no `.cfi_sections` is needed.
+and the directives `cfi_rows()` gives at the top of each block and after
+each instruction. The assembler builds the CIE and FDEs; no `.cfi_sections`
+is needed.
 
 ## The LSDA
 
@@ -324,7 +332,7 @@ once by the module writer after the functions.
 
 ## Mach-O
 
-The CFI pass is the same, and the emitter writes the same directives, with
+The rows are the same, and the emitter writes the same directives, with
 the encodings, symbol names and section of "What LLVM does". Our rows in the
 middle of functions keep the assembler from building compact unwind entries
 for many functions, which then use DWARF descriptions in `__eh_frame`; that
@@ -333,21 +341,25 @@ for Darwin, would not help: our callee-saved values move in the body.
 
 ## Testing
 
-- `.mi` tests of `x86_insert_cfi` cover the cases above, each with the rows
-  the pass inserts: pushes, a shrink-wrapped frame, an epilogue in the middle
-  after tail duplication, the push and pop from late combine, a frame pointer
-  with a dynamic alloca, a caller's value in another register, spilled
-  without a push, and moving between them.
+- `.mi` tests print the rows next to the instructions they describe, with
+  `--print-analysis=x86.unwind.cfi_rows` on the final MIR (doc/mir_tests.md,
+  "Analyses"): `cfa_rows.mi` and its successors cover the cases above, a
+  frame, a shrink-wrapped frame, an epilogue in the middle after tail
+  duplication, the push and pop from late combine, a frame pointer with a
+  dynamic alloca, a caller's value pushed, in another register, spilled
+  without a push, and moving between them. The existing `.t` assembly tests
+  show the emitted spelling.
 - `.mi` tests of selection and allocation show the recoverable operands on
   `TRAP` and the allocator keeping the caller's values there.
-- The emitted directives and LSDAs are checked by `.t` assembly tests, the
-  emitter being outside the `.mi` stages. During development, the row table
-  that `llvm-dwarfdump --eh-frame` decodes is compared with llc's for
-  functions where both compilers generate the same frame; the LSDA's action
-  and type tables are compared byte for byte.
-- A runtime `.t`, guarded like the vector division oracle (x86-64 Linux,
-  and a C++ runtime to link with), compiles `.ll` modules with `cg_test.py`
-  and runs them: a catcher keeping values in all callee-saved registers
+- The LSDA's tables are derived at emission the same way, so an analysis
+  prints them in `.mi` tests too: call sites on the invokes, actions and
+  types on the landing pads. During development, the row table that
+  `llvm-dwarfdump --eh-frame` decodes is compared with llc's for functions
+  where both compilers generate the same frame, and the LSDA's action and
+  type tables byte for byte.
+- One runtime `.t`, guarded like the vector division oracle (x86-64 Linux,
+  and a C++ runtime to link with), the only new `.t`, compiles `.ll`
+  modules with `cg_test.py` and runs them: a catcher keeping values in all callee-saved registers
   across a call into our frames, which overwrite all callee-saved registers
   and throw through `__cxa_throw`, and checks the catcher's values
   afterwards. Before our LSDAs exist, the catcher's module is compiled by
@@ -362,13 +374,13 @@ for Darwin, would not help: our callee-saved values move in the body.
 
 Each step leaves the suite green and is committed on its own.
 
-1. **CFA rows.** The `unwind_table` decision, the `CFI` pseudo-operation
-   and its MIR spelling, `x86_insert_cfi` with the CFA rows and block
-   boundary reconciliation, `.cfi_startproc`/`.cfi_endproc` and the
-   directives in the emitter. `.mi` tests of the pass; the `.t` assembly
-   outputs gain the directives (most test inputs lack `nounwind`, so they
-   get tables, as with llc). Check: the row tables of a sample of functions
-   against llc's.
+1. **CFA rows.** The `unwind_table` decision, `cfi_rows()` with the CFA
+   rows and block boundary reconciliation, `.cfi_startproc`/`.cfi_endproc`
+   and the directives in the emitter; `--print-analysis` to show them in
+   `.mi` tests. A `.mi` test of the cases; the `.t` assembly outputs gain
+   the directives (most test inputs lack `nounwind`,
+   so they get tables, as with llc). Check: the row tables of a sample of
+   functions against llc's.
 2. **Recoverable callee-saved values.** The recoverable operand constraint:
    selection adds it to `TRAP` in functions with tables, the allocator,
    verifier, regalloc checker, printer and parser handle it, prologue
@@ -381,11 +393,13 @@ Each step leaves the suite green and is committed on its own.
    `uwtable` leaves `_KNOWN_GAPS`.
 4. **LSDA.** Landing pad clauses on pad blocks, personality and type
    numbering on the function, call-site, action and type tables, `DW.ref`
-   and the type info stubs. `.mi` tests of the clause data; `.t` tests of the
-   tables; the runtime test with everything compiled by us.
+   and the type info stubs. `.mi` tests of the clause data and, through
+   `--print-analysis`, of the tables; the runtime test extended to
+   everything compiled by us.
    `Shootout-C++/EH/except` passes and joins scripts/benchmarks.toml.
-5. **Mach-O.** Encodings, symbol names and sections, by `.t` assembly tests
-   with a Darwin triple; the assembler accepting the output is the check.
+5. **Mach-O.** Encodings, symbol names and sections, shown by extending an
+   existing Darwin assembly `.t` rather than a new one; the assembler
+   accepting the output is the check.
 6. **Size.** `.cfi_remember_state`/`.cfi_restore_state` and fewer redundant
    rows where they make `.eh_frame` smaller, measured against llc's in
    doc/benchmark_log.md.
@@ -394,7 +408,7 @@ Each step leaves the suite green and is committed on its own.
 
 - How the allocator represents a recoverable use whose value is only in a
   slot is decided in step 2; if naming the contents value proves awkward,
-  the operand can be dropped after allocation and the CFI pass's data flow
+  the operand can be dropped after allocation and the rows' data flow
   serve as the only check.
 - Functions in comdats are only made `.weak` today (doc/x86_emit.md); once
   they go into section groups, their LSDAs need to go into the group's

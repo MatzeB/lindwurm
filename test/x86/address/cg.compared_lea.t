@@ -29,6 +29,7 @@
   .p2align\t4, 0x90 (esc)
   .type\tcompared_lea32,@function (esc)
   compared_lea32:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \txorl\t%ecx, %ecx (esc)
   \tsubl\t$24, %eax (esc)
@@ -36,11 +37,13 @@
   \tretq (esc)
   .Lfunc_end0:
   .size\tcompared_lea32, .Lfunc_end0-compared_lea32 (esc)
+  \t.cfi_endproc (esc)
   .text
   .globl\tcompared_lea64 (esc)
   .p2align\t4, 0x90 (esc)
   .type\tcompared_lea64,@function (esc)
   compared_lea64:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \txorl\t%ecx, %ecx (esc)
   \tsubq\t$24, %rax (esc)
@@ -48,4 +51,5 @@
   \tretq (esc)
   .Lfunc_end1:
   .size\tcompared_lea64, .Lfunc_end1-compared_lea64 (esc)
+  \t.cfi_endproc (esc)
   .section\t.note.GNU-stack,"",@progbits (esc)

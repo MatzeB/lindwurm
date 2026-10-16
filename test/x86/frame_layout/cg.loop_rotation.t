@@ -12,6 +12,7 @@ loop_rotation.mi has the layout pass alone.
   $ show() { sed -n "/^$1:/,/^\.Lfunc_end/p" rotation.s; }
   $ show clear_bits
   clear_bits:
+  \t.cfi_startproc (esc)
   \tmovq\t%rsi, %rcx (esc)
   \tjmp\t.LBB0_2 (esc)
   \t.p2align\t4 (esc)
@@ -35,6 +36,7 @@ loop_rotation.mi has the layout pass alone.
   .Lfunc_end0:
   $ show sum_matching
   sum_matching:
+  \t.cfi_startproc (esc)
   \txorps\t%xmm0, %xmm0 (esc)
   \ttestq\t%rdi, %rdi (esc)
   \tjne\t.LBB1_3 (esc)
@@ -54,6 +56,7 @@ loop_rotation.mi has the layout pass alone.
   .Lfunc_end1:
   $ show sieve
   sieve:
+  \t.cfi_startproc (esc)
   \tmovl\t$2, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
   \tjmp\t.LBB2_4 (esc)
@@ -82,13 +85,19 @@ loop_rotation.mi has the layout pass alone.
   .Lfunc_end2:
   $ show place
   place:
+  \t.cfi_startproc (esc)
   \tcmpl\t%edx, %esi (esc)
   \tje\t.LBB3_6 (esc)
   \tpushq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpushq\t%r14 (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpushq\t%r13 (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \tpushq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 40 (esc)
   \tpushq\t%rax (esc)
+  \t.cfi_def_cfa_offset 48 (esc)
   \tleal\t1(%rsi), %ebx (esc)
   \tmovq\t%rdi, %r15 (esc)
   \tmovq\t%rdx, %r14 (esc)
@@ -109,10 +118,15 @@ loop_rotation.mi has the layout pass alone.
   \tcmpl\t%ebx, %r14d (esc)
   \tjne\t.LBB3_2 (esc)
   \tpopq\t%rax (esc)
+  \t.cfi_def_cfa_offset 40 (esc)
   \tpopq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 32 (esc)
   \tpopq\t%r13 (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%r14 (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%r15 (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .LBB3_6:
   \tretq (esc)

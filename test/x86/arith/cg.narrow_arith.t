@@ -11,6 +11,7 @@ for n=-126, then MOVSBL recovers -126 before multiplying by 1000.
 
   $ sed -n '/^count_i8:/,/^\.Lfunc_end/p' narrow_arith.s
   count_i8:
+  \t.cfi_startproc (esc)
   \taddl\t$4294967177, %edi (esc)
   \txorl\t%eax, %eax (esc)
   \tjmp\t.LBB11_2 (esc)

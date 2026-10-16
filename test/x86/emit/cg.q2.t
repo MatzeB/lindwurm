@@ -17,9 +17,13 @@ value flow through all of these joins.
   $ cg_test.py -o q2.s ${TESTDIR}/q2.ll
   $ sed -n '/^main:/,/^\.Lfunc_end/p' q2.s
   main:
+  \t.cfi_startproc (esc)
   \tpushq\t%rbp (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpushq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tsubq\t$24, %rsp (esc)
+  \t.cfi_def_cfa_offset 48 (esc)
   \txorl\t%eax, %eax (esc)
   \tmovl\t$8, %ecx (esc)
   \tcmpl\t$1, %edi (esc)
@@ -114,8 +118,11 @@ value flow through all of these joins.
   .LBB0_18:
   \txorl\t%eax, %eax (esc)
   \taddq\t$24, %rsp (esc)
+  \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%rbx (esc)
+  \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%rbp (esc)
+  \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .Lfunc_end0:
 

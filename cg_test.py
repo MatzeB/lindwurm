@@ -50,6 +50,7 @@ from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
+from mir.notes import Analysis, NotesPrinter
 from mir.output_blocks import (
     OutputBlockError,
     check_text,
@@ -114,6 +115,7 @@ from x86.setcc import widen_setcc
 from x86.stack_ssa import x86_reconstruct_stack_contents
 from x86.strength_reduction import x86_strength_reduce
 from x86.target_info import effective_target
+from x86.unwind import cfi_notes
 from x86.vzeroupper import x86_insert_vzeroupper
 
 
@@ -158,6 +160,8 @@ class CGContext:
     output_target: MIRTarget | None = field(default=None, init=False)
     output_dialects: set[str] = field(default_factory=set, init=False)
     run_passes: tuple[str, ...] | None = None
+    # Analyses whose notes go with the printed MIR (mir/notes.py).
+    print_analyses: tuple[str, ...] = ()
     start_before: str | None = None
     start_after: str | None = None
     check_regalloc: bool = False
@@ -714,6 +718,7 @@ def cg_function(
         visibility=llvm_function.visibility,
         avx=X86Feature.FeatureAVX in policy.features,
         rtlib_use_got=policy.rtlib_use_got,
+        unwind_table=policy.unwind_table,
         footer=footer,
     )
     if constant_pool:
@@ -748,6 +753,13 @@ def write_mir(state: StageContext, function: MIFunction) -> None:
         if dialect in used and dialect not in ctx.output_dialects:
             out.write(f"{alias} = import {dialect}\n")
             ctx.output_dialects.add(dialect)
+    if ctx.print_analyses:
+        out.print_notes = NotesPrinter(
+            [
+                (name.rsplit(".", 1)[-1], ANALYSES[name](function))
+                for name in ctx.print_analyses
+            ]
+        )
     print_mir_function(out, function)
 
 
@@ -903,6 +915,22 @@ def _pass_name_argument(value: str) -> str:
     return name
 
 
+# Analyses `--print-analysis` runs on MIR it prints, by name.
+ANALYSES: dict[str, Analysis] = {
+    "x86.unwind.cfi_rows": cfi_notes,
+}
+
+
+def _analysis_list(value: str) -> tuple[str, ...]:
+    names = tuple(name for name in value.split(",") if name)
+    for name in names:
+        if name not in ANALYSES:
+            raise argparse.ArgumentTypeError(
+                f"unknown analysis '{name}' (known: {', '.join(ANALYSES)})"
+            )
+    return names
+
+
 def _pass_list(value: str) -> tuple[str, ...]:
     return tuple(_pass_name_argument(name) for name in value.split(",") if name)
 
@@ -1048,6 +1076,12 @@ def main(argv: list[str] | None = None) -> None:
         type=_pass_list,
         metavar="NAME[,NAME]",
         help="run exactly these passes; NAME@N selects occurrence N (one-based)",
+    )
+    parser.add_argument(
+        "--print-analysis",
+        type=_analysis_list,
+        metavar="NAME[,NAME]",
+        help="print what these analyses say about the printed MIR, as comments",
     )
     starts = parser.add_mutually_exclusive_group()
     starts.add_argument("--start-before", type=_pass_name_argument)
@@ -1359,6 +1393,7 @@ def main(argv: list[str] | None = None) -> None:
             object_format,
             capture=args.capture,
             run_passes=args.run_pass,
+            print_analyses=args.print_analysis or (),
             start_before=args.start_before,
             start_after=args.start_after,
             demand_placement=args.demand_placement,

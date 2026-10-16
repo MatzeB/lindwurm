@@ -13,19 +13,23 @@ embedded zero bytes use length-preserving directives, not string truncation.
   .p2align\t4, 0x90 (esc)
   .type\tanswer,@function (esc)
   answer:
+  \t.cfi_startproc (esc)
   \tmovl\t$42, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:
   .size\tanswer, .Lfunc_end0-answer (esc)
+  \t.cfi_endproc (esc)
   .text
   .p2align\t4, 0x90 (esc)
   .type\tconstruct,@function (esc)
   construct:
+  \t.cfi_startproc (esc)
   \tmovq\tconstructed@GOTPCREL(%rip), %rax (esc)
   \tmovl\t$99, (%rax) (esc)
   \tretq (esc)
   .Lfunc_end1:
   .size\tconstruct, .Lfunc_end1-construct (esc)
+  \t.cfi_endproc (esc)
   .data
   .globl\ti8v (esc)
   .type\ti8v,@object (esc)

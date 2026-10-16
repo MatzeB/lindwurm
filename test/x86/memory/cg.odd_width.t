@@ -9,26 +9,33 @@ each piece. The masks scalar legalization adds are redundant.
   $ cg_test.py -o odd.s ${TESTDIR}/odd_width.ll
   $ grep -vE '^\s*\.(text|globl|p2align|type|size|section)|^\.Lfunc_end' odd.s
   store24:
+  \t.cfi_startproc (esc)
   \tmovw\t%si, (%rdi) (esc)
   \tandl\t$16777215, %esi (esc)
   \tshrl\t$16, %esi (esc)
   \tmovb\t%sil, 2(%rdi) (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   load24:
+  \t.cfi_startproc (esc)
   \tmovzwl\t(%rdi), %eax (esc)
   \tmovzbl\t2(%rdi), %edi (esc)
   \tshll\t$16, %edi (esc)
   \torl\t%edi, %eax (esc)
   \tandl\t$16777215, %eax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   store40:
+  \t.cfi_startproc (esc)
   \tmovl\t%esi, (%rdi) (esc)
   \tmovabsq\t$1099511627775, %rax (esc)
   \tandq\t%rax, %rsi (esc)
   \tshrq\t$32, %rsi (esc)
   \tmovb\t%sil, 4(%rdi) (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   load56:
+  \t.cfi_startproc (esc)
   \tmovl\t(%rdi), %eax (esc)
   \tmovzwl\t4(%rdi), %ecx (esc)
   \tshlq\t$32, %rcx (esc)
@@ -39,3 +46,4 @@ each piece. The masks scalar legalization adds are redundant.
   \tshlq\t$8, %rax (esc)
   \tsarq\t$8, %rax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)

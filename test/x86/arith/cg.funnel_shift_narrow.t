@@ -11,45 +11,62 @@ paq8p, consumer-typeset and ALAC use them.
   $ cg_test.py -o funnel.s ${TESTDIR}/funnel_shift_narrow.ll
   $ grep -vE '^\s*\.(text|globl|p2align|type|size|section)|^\.Lfunc_end' funnel.s
   rotl8:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \trolb\t$3, %al (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   rotl8v:
+  \t.cfi_startproc (esc)
   \tmovq\t%rsi, %rcx (esc)
   \tmovq\t%rdi, %rax (esc)
   \trolb\t%cl, %al (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   rotr8v:
+  \t.cfi_startproc (esc)
   \tmovq\t%rsi, %rcx (esc)
   \tmovq\t%rdi, %rax (esc)
   \trorb\t%cl, %al (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   rotl16:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \trolw\t$8, %ax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   rotl16v:
+  \t.cfi_startproc (esc)
   \tmovq\t%rsi, %rcx (esc)
   \tmovq\t%rdi, %rax (esc)
   \trolw\t%cl, %ax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   fshl16:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdi, %rax (esc)
   \tshldw\t$5, %si, %ax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   fshl16v:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdx, %rcx (esc)
   \tandl\t$15, %ecx (esc)
   \tmovq\t%rdi, %rax (esc)
   \tshldw\t%cl, %si, %ax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   fshr16v:
+  \t.cfi_startproc (esc)
   \tmovq\t%rdx, %rcx (esc)
   \tandl\t$15, %ecx (esc)
   \tmovq\t%rsi, %rax (esc)
   \tshrdw\t%cl, %di, %ax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   fshl8:
+  \t.cfi_startproc (esc)
   \tmovzbl\t%dil, %edi (esc)
   \tshll\t$8, %edi (esc)
   \tmovzbl\t%sil, %esi (esc)
@@ -57,7 +74,9 @@ paq8p, consumer-typeset and ALAC use them.
   \tleal\t(,%rdi,8), %eax (esc)
   \tshrl\t$8, %eax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   fshl8v:
+  \t.cfi_startproc (esc)
   \tmovzbl\t%dil, %eax (esc)
   \tshll\t$8, %eax (esc)
   \tmovzbl\t%sil, %esi (esc)
@@ -67,7 +86,9 @@ paq8p, consumer-typeset and ALAC use them.
   \tshll\t%cl, %eax (esc)
   \tshrl\t$8, %eax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)
   fshr8v:
+  \t.cfi_startproc (esc)
   \tmovzbl\t%dil, %eax (esc)
   \tshll\t$8, %eax (esc)
   \tmovzbl\t%sil, %esi (esc)
@@ -76,3 +97,4 @@ paq8p, consumer-typeset and ALAC use them.
   \tandl\t$7, %ecx (esc)
   \tshrl\t%cl, %eax (esc)
   \tretq (esc)
+  \t.cfi_endproc (esc)

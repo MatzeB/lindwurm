@@ -174,6 +174,29 @@ their own: they test the pass, whatever the earlier passes now produce.
 never executes generated machine code. Regenerate ordinary `.t` expectations
 with `prysk -i -y --shell="$(command -v bash)" test/x86/isel/mir_driver.t`.
 
+### Analyses
+
+An analysis has no MIR of its own to print, so `--print-analysis=NAME[,NAME]`
+prints what it says about the MIR the run prints anyway: its notes go under
+a block's label or after an operation, as comment lines headed by the
+analysis's short name (mir/notes.py), and the MIR still parses. A `.mi` test
+of an analysis therefore captures its input after the last pass it depends
+on and runs no pass at all:
+
+```text
+// RUN: --run-pass= --print-analysis=x86.unwind.cfi_rows
+...
+//     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
+//     // cfi_rows: .cfi_def_cfa_offset 16
+```
+
+`ANALYSES` in cg_test.py names the analyses; each returns `Notes`, lines keyed
+by the block or operation they describe. Only what can be attached to the
+function's blocks and operations has a place, which keeps an analysis honest
+about deriving its results from the MIR it is given. `cfa_rows.mi` in
+`test/x86/frame_layout/` is the first: the call frame information the
+emitter writes, read off the final MIR (doc/x86_unwind.md).
+
 ### Tradeoffs
 
 Inline blocks keep a test in one file, put each function's output next to its

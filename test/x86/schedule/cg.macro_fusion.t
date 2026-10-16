@@ -5,6 +5,7 @@ in place after the select diamond; the byte load precedes TEST.
   $ PATH=${TESTDIR}/../../..:$PATH
   $ cg_test.py ${TESTDIR}/macro_fusion.ll | sed -n '/^list_sum:/,/^\.Lfunc_end/p; /^byte_flags:/,/^\.Lfunc_end/p'
   list_sum:
+  \t.cfi_startproc (esc)
   \tmovaps\t%xmm0, %xmm1 (esc)
   \txorps\t%xmm0, %xmm0 (esc)
   \ttestq\t%rdi, %rdi (esc)
@@ -24,6 +25,7 @@ in place after the select diamond; the byte load precedes TEST.
   \tretq (esc)
   .Lfunc_end0:
   byte_flags:
+  \t.cfi_startproc (esc)
   \txorl\t%eax, %eax (esc)
   \txorl\t%ecx, %ecx (esc)
   \tjmp\t.LBB1_2 (esc)
