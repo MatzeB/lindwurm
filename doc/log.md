@@ -1494,3 +1494,24 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Three previously failing LLVM InstCombine fixtures now roundtrip and match
   Python: vector_insertelt_shuffle.ll, its inseltpoison variant, and
   matrix-multiplication-negation.ll. Full Rust tests and Clippy pass.
+
+## 2026-10-16 — Consistent opaque pointers in the linked parser
+
+- Routed every linked-parser type entry point through recursive opaque-pointer
+  normalization. Legacy pointer spelling previously survived in function
+  arguments and instruction operands but was erased for GEP results and some
+  global declarations, causing incorrect operand and symbol type mismatches.
+- The linked model now uses opaque pointer identity for legacy input, including
+  nested aggregates, explicit call signatures, metadata, constants, attributes,
+  and function data. Memory instructions retain their explicit access types.
+  Standalone type parsing and the older source-retaining parser preserve the
+  legacy dialect; manually constructed TypedPointer values retain their checks.
+- Added a mixed-dialect regression that checks equivalent modern input, nested
+  address spaces, constants, calls, metadata, and stable canonical printing.
+  Updated the former parser pointee-check test to reflect LLVM's opaque-pointer
+  upgrade: a legacy pointee spelling does not constrain a memory access type.
+- Full Rust tests, formatting, and Clippy pass. The two affected LLVM Transform
+  fixtures roundtrip and match Python. Assembler audit remains 216/216; the
+  selected Transform audit is now 993/1,000 (including the preceding token fixes).
+  Reports: /tmp/llparse_assembler_pointer_normalization.json and
+  /tmp/llparse_transforms_pointer_normalization.json.

@@ -3445,17 +3445,17 @@ fn load_store_properties_and_value_links_roundtrip() {
 }
 
 #[test]
-fn typed_pointer_memory_operations_check_pointee_type() {
+fn legacy_pointer_memory_operations_use_opaque_pointer_identity() {
     let source = "define i32 @legacy(i32* %address, i32 %value) {\nentry:\n  store i32 %value, i32* %address\n  %loaded = load i32, i32* %address\n  ret i32 %loaded\n}\n";
     let graph = llvm_parse::parse_module(source).unwrap();
-    assert_eq!(llvm_print::print_module(&graph).unwrap(), source);
-    let wrong_store = source.replace("store i32 %value", "store i64 1");
-    assert!(
-        llvm_parse::parse_module(&wrong_store)
-            .unwrap_err()
-            .message
-            .contains("TypeMismatch")
+    assert_eq!(
+        llvm_print::print_module(&graph).unwrap(),
+        source.replace("i32*", "ptr")
     );
+    let wrong_store = source.replace("store i32 %value", "store i64 1");
+    // Pointee spelling does not constrain the access type after upgrading to
+    // opaque pointers. The store retains its own explicit i64 access type.
+    assert!(llvm_parse::parse_module(&wrong_store).is_ok());
     let wrong_load = source.replace("%loaded = load i32", "%loaded = load i64");
     assert!(llvm_parse::parse_module(&wrong_load).is_err());
 }

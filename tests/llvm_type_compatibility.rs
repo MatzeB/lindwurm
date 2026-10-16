@@ -105,3 +105,30 @@ fn target_extension_integer_parameters_reject_invalid_ranges_and_order() {
         assert!(parse_type(spelling).is_err(), "{spelling}");
     }
 }
+
+#[test]
+fn linked_parser_normalizes_legacy_pointers_throughout_the_module() {
+    let source = "%Pair = type { i8*, i32 addrspace(3)* }\n@g = global i8 0\n@h = addrspace(3) global i32 0\n@pair = global %Pair { i8* @g, i32 addrspace(3)* @h }\n@cast = global i8* bitcast (i32* @g to i8*)\n@vector = global <2 x i8*> zeroinitializer\ndeclare i8* @callee(i8*, ...)\ndefine i32* @f(i8* %base) personality i8* null {\nentry:\n  %p = getelementptr i8, i8* %base, i64 1\n  %q = call i32* (i32*, ...) @callee(i32* %p)\n  %r = load i32, i32* %q\n  ret i32* %q\n}\n!0 = !{i8* @g}\n";
+    let module = llvm_parse::parse(source).unwrap();
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(!output.contains('*'), "{output}");
+    assert!(output.contains("{ ptr, ptr addrspace(3) }"));
+    assert!(output.contains("call ptr (ptr, ...) @callee(ptr %p)"));
+    let opaque_source = source
+        .replace("i32 addrspace(3)*", "ptr addrspace(3)")
+        .replace("i32*", "ptr")
+        .replace("i8*", "ptr");
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&opaque_source).unwrap()).unwrap(),
+        output
+    );
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+        output
+    );
+    // The standalone type reader still supports inspecting the old dialect.
+    assert!(matches!(
+        parse_type("i32*").unwrap().0,
+        Type::TypedPointer { .. }
+    ));
+}

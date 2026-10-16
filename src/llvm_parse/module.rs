@@ -14,7 +14,7 @@ use crate::llvm_ir::{
     OperandBundle, OperandId, SummaryAccess, SummaryField, SummaryKind, SummaryValue,
     SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
     UseListTarget, ValueId, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name,
-    parse_type, parse_type_with_address_spaces, quoted_name_end,
+    parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
@@ -42,11 +42,15 @@ fn address_space_number(text: &str, spaces: AddressSpaces, line: usize) -> Resul
     }
 }
 
+fn parse_type(text: &str) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
+    parse_graph_type(text, AddressSpaces::default())
+}
+
 fn parse_graph_type(
     text: &str,
     address_spaces: AddressSpaces,
 ) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
-    let (ty, consumed) = parse_type_with_address_spaces(text, address_spaces)?;
+    let (ty, consumed) = parse_source_type_with_address_spaces(text, address_spaces)?;
     Ok((ty.into_opaque_pointers(), consumed))
 }
 
@@ -785,7 +789,7 @@ fn parse_attribute(
                 values,
             });
         }
-        if let Ok((ty, consumed)) = parse_type_with_address_spaces(arg, spaces)
+        if let Ok((ty, consumed)) = parse_graph_type(arg, spaces)
             && consumed == arg.len()
         {
             return Ok(Attribute::Type {
@@ -875,7 +879,7 @@ fn call_argument(
     spaces: AddressSpaces,
 ) -> Result<(TypedOperand, Vec<Attribute>), ParseError> {
     let (ty, consumed) =
-        parse_type_with_address_spaces(text, spaces).map_err(|err| error(line, err.to_string()))?;
+        parse_graph_type(text, spaces).map_err(|err| error(line, err.to_string()))?;
     let mut rest = text[consumed..].trim();
     let mut attributes = Vec::new();
     if ty == Type::Metadata {
@@ -1080,7 +1084,7 @@ fn parse_metadata_value(
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<MetadataValue, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
-    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let parse_type = |text: &str| parse_graph_type(text, spaces);
     if text == "null" {
         return Ok(MetadataValue::Null);
     }
@@ -1153,7 +1157,7 @@ fn resolve_metadata_operand(
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<ValueId, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
-    if let Ok((ty, consumed)) = parse_type_with_address_spaces(spelling, spaces) {
+    if let Ok((ty, consumed)) = parse_graph_type(spelling, spaces) {
         let value = spelling[consumed..].trim();
         if value.is_empty() {
             return Err(error(line, "missing value in metadata operand"));
@@ -1200,8 +1204,8 @@ fn typed_value_with_address_spaces(
     line: usize,
     address_spaces: AddressSpaces,
 ) -> Result<TypedOperand, ParseError> {
-    let (ty, consumed) = parse_type_with_address_spaces(text, address_spaces)
-        .map_err(|err| error(line, err.to_string()))?;
+    let (ty, consumed) =
+        parse_graph_type(text, address_spaces).map_err(|err| error(line, err.to_string()))?;
     let value = text[consumed..].trim();
     if value.is_empty() {
         return Err(error(line, "expected one LLVM value"));
@@ -1294,7 +1298,7 @@ fn parse_calling_convention(
 
 fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
-    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let parse_type = |text: &str| parse_graph_type(text, spaces);
     let (declaration, mut rest) = if let Some(rest) = text.strip_prefix("declare ") {
         (true, rest)
     } else if let Some(rest) = text.strip_prefix("define ") {
@@ -1689,7 +1693,7 @@ fn parse_indirect_symbol(
     graph: &Module,
 ) -> Result<Option<ParsedIndirectSymbol>, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
-    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let parse_type = |text: &str| parse_graph_type(text, spaces);
     let typed_value = |text: &str, line: usize| typed_value_with_address_spaces(text, line, spaces);
     let Some(after) = text.strip_prefix('@') else {
         return Ok(None);
@@ -2001,7 +2005,7 @@ fn resolve_constant(
     line: usize,
 ) -> Result<ValueId, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
-    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let parse_type = |text: &str| parse_graph_type(text, spaces);
     let typed_value = |text: &str, line: usize| typed_value_with_address_spaces(text, line, spaces);
     let spelling = spelling.trim();
     let opcode_end = spelling
@@ -2321,8 +2325,8 @@ fn parse_constant_cast_parts(
         .rsplit_once(" to ")
         .ok_or_else(|| error(line, "expected cast destination"))?;
     let source = typed_value_with_address_spaces(source.trim(), line, spaces)?;
-    let (destination_type, consumed) = parse_type_with_address_spaces(destination, spaces)
-        .map_err(|err| error(line, err.to_string()))?;
+    let (destination_type, consumed) =
+        parse_graph_type(destination, spaces).map_err(|err| error(line, err.to_string()))?;
     if !destination[consumed..].trim().is_empty() {
         return Err(error(line, "unexpected cast destination suffix"));
     }
@@ -2334,7 +2338,7 @@ fn parse_gep_constant_parts(
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<(GepProperties, Vec<TypedOperand>), ParseError> {
-    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let parse_type = |text: &str| parse_graph_type(text, spaces);
     let rest = spelling
         .strip_prefix("getelementptr")
         .ok_or_else(|| error(line, "expected getelementptr constant"))?
@@ -2439,7 +2443,7 @@ fn resolve_binary_constant(
     line: usize,
 ) -> Result<ValueId, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
-    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let parse_type = |text: &str| parse_graph_type(text, spaces);
     let mut flags = IntegerFlags::default();
     loop {
         if let Some(tail) = rest.strip_prefix("nuw ") {
@@ -2633,7 +2637,7 @@ fn parse_instruction(
     graph: &Module,
 ) -> Result<ParsedInstruction, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
-    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let parse_type = |text: &str| parse_graph_type(text, spaces);
     let typed_value = |text: &str, line: usize| typed_value_with_address_spaces(text, line, spaces);
     let mut metadata = Vec::new();
     let mut body_len = text.len();
@@ -3474,9 +3478,7 @@ fn parse_instruction(
             let (parsed_fast, rest) = parse_fast_math_flags(rest, line)?;
             let (calling_convention, mut rest) = parse_calling_convention(rest, line)?;
             let mut return_attributes = Vec::new();
-            while !rest.starts_with("addrspace(")
-                && parse_type_with_address_spaces(rest, spaces).is_err()
-            {
+            while !rest.starts_with("addrspace(") && parse_graph_type(rest, spaces).is_err() {
                 let (attribute, tail) = take_leading_attribute(rest, line, spaces)?;
                 return_attributes.push(attribute);
                 rest = tail;
@@ -3711,6 +3713,7 @@ fn parse_instruction(
 
 /// Parse the supported subset directly into a use-def graph. The parser does
 /// not build or retain the older syntax module or instruction text.
+/// Legacy typed pointers are upgraded to opaque pointers throughout the module.
 pub fn parse_module(input: &str) -> Result<Module, ParseError> {
     parse_module_impl(input, true)
 }
@@ -3912,9 +3915,8 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 None
             } else {
                 let body = body.trim();
-                let (ty, consumed) =
-                    parse_type_with_address_spaces(body, module_address_spaces(&graph, line)?)
-                        .map_err(|err| error(line, err.to_string()))?;
+                let (ty, consumed) = parse_graph_type(body, module_address_spaces(&graph, line)?)
+                    .map_err(|err| error(line, err.to_string()))?;
                 if !body[consumed..].trim().is_empty() {
                     return Err(error(line, "unexpected text after type definition"));
                 }

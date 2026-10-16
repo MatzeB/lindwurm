@@ -242,6 +242,11 @@ are checked when linking calls. Symbolic address spaces resolve through an
 explicit type parsing context. Undeclared LLVM intrinsics acquire linked
 declarations inferred from their call signatures.
 Explicit call signatures and variadic forwarding are typed call properties.
+The linked parser upgrades legacy typed-pointer syntax recursively to opaque
+pointers in signatures, instruction properties, aggregates, constants, and
+metadata. Access types remain explicit on memory instructions and GEPs.
+The standalone type parser and source-retaining parser preserve legacy pointer
+types for callers inspecting older syntax.
 Each call owns its signature independently of the callee's declaration, as
 required by opaque pointers. Callee operands may reference pointer constants,
 including casts and symbol modifiers. Symbol modifiers preserve the target's
