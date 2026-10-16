@@ -112,8 +112,10 @@ fn single_global(instruction: &Instruction) -> Option<&str> {
     (globals.len() == 1).then(|| globals[0])
 }
 
-fn phi_incomings(text: &str) -> Option<(&str, Vec<&str>)> {
-    let (result, rest) = text.strip_prefix('%')?.split_once(" = phi i64 ")?;
+fn phi_incomings<'a>(text: &'a str, ty: &str) -> Option<(&'a str, Vec<&'a str>)> {
+    let (result, rest) = text
+        .strip_prefix('%')?
+        .split_once(&format!(" = phi {ty} "))?;
     let fields: Vec<_> = rest
         .split(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | ','))
         .filter(|field| !field.is_empty())
@@ -129,12 +131,13 @@ fn parsed(text: &str) -> Instruction {
 /// keeps the source-text rewrite safe while LLVM operands are not yet mutable
 /// SSA objects. Every old use is accounted for before the old values are gone.
 fn rewrite_simple_countdown(function: &mut Function) -> bool {
-    if function.blocks.len() != 3
-        || function.parameters.len() != 1
-        || function.parameters[0].ty != Type::Integer(64)
-    {
+    if function.blocks.len() != 3 || function.parameters.len() != 1 {
         return false;
     }
+    let Type::Integer(bits @ (8 | 16 | 32 | 64)) = function.parameters[0].ty else {
+        return false;
+    };
+    let ty = format!("i{bits}");
     let Some(limit) = function.parameters[0].name.as_deref() else {
         return false;
     };
@@ -174,7 +177,7 @@ fn rewrite_simple_countdown(function: &mut Function) -> bool {
         &instructions[instructions.len() - 2],
         &instructions[instructions.len() - 1],
     );
-    let Some((counter, incoming)) = phi_incomings(&phi.text) else {
+    let Some((counter, incoming)) = phi_incomings(&phi.text, &ty) else {
         return false;
     };
     let Some(next_name) = next.result.as_deref() else {
@@ -204,14 +207,14 @@ fn rewrite_simple_countdown(function: &mut Function) -> bool {
             let Some(callee) = single_global(call) else {
                 return true;
             };
-            call.text != format!("call void @{callee}(i64 %{distance_name})")
+            call.text != format!("call void @{callee}({ty} %{distance_name})")
         })
     {
         return false;
     }
-    if distance.text != format!("%{distance_name} = sub i64 %{limit}, %{counter}")
-        || next.text != format!("%{next_name} = add i64 %{counter}, 1")
-        || stop.text != format!("%{stop_name} = icmp eq i64 %{next_name}, %{limit}")
+    if distance.text != format!("%{distance_name} = sub {ty} %{limit}, %{counter}")
+        || next.text != format!("%{next_name} = add {ty} %{counter}, 1")
+        || stop.text != format!("%{stop_name} = icmp eq {ty} %{next_name}, %{limit}")
         || branch.text != format!("br i1 %{stop_name}, label %{exit_name}, label %{loop_name}")
     {
         return false;
@@ -223,10 +226,10 @@ fn rewrite_simple_countdown(function: &mut Function) -> bool {
     let rewritten_calls = rewritten.blocks[1].instructions[2..instructions.len() - 3].to_vec();
     let new_instructions = [
         parsed(&format!(
-            "%lsr.iv = phi i64 [%lsr.iv.next, %{loop_name}], [%{limit}, %{entry_name}]"
+            "%lsr.iv = phi {ty} [%lsr.iv.next, %{loop_name}], [%{limit}, %{entry_name}]"
         )),
-        parsed("%lsr.iv.next = add i64 %lsr.iv, -1"),
-        parsed(&format!("%{stop_name} = icmp eq i64 %lsr.iv.next, 0")),
+        parsed(&format!("%lsr.iv.next = add {ty} %lsr.iv, -1")),
+        parsed(&format!("%{stop_name} = icmp eq {ty} %lsr.iv.next, 0")),
         parsed(&branch.text),
     ];
     let mut body = vec![new_instructions[0].clone()];
@@ -269,21 +272,24 @@ fn is_simple_countdown(function: &Function) -> bool {
     let Some(stop_name) = stop.result.as_deref() else {
         return false;
     };
+    let Type::Integer(bits @ (8 | 16 | 32 | 64)) = function.parameters[0].ty else {
+        return false;
+    };
+    let ty = format!("i{bits}");
     function.parameters.len() == 1
-        && function.parameters[0].ty == Type::Integer(64)
         && entry.instructions.len() == 1
         && entry.instructions[0].text == format!("br label %{loop_name}")
         && exit.instructions.len() == 1
         && exit.instructions[0].text == "ret void"
         && phi.text
-            == format!("%lsr.iv = phi i64 [%lsr.iv.next, %{loop_name}], [%{limit}, %{entry_name}]")
+            == format!("%lsr.iv = phi {ty} [%lsr.iv.next, %{loop_name}], [%{limit}, %{entry_name}]")
         && !calls.is_empty()
         && calls.iter().all(|call| {
             single_global(call)
-                .is_some_and(|callee| call.text == format!("call void @{callee}(i64 %lsr.iv)"))
+                .is_some_and(|callee| call.text == format!("call void @{callee}({ty} %lsr.iv)"))
         })
-        && next.text == "%lsr.iv.next = add i64 %lsr.iv, -1"
-        && stop.text == format!("%{stop_name} = icmp eq i64 %lsr.iv.next, 0")
+        && next.text == format!("%lsr.iv.next = add {ty} %lsr.iv, -1")
+        && stop.text == format!("%{stop_name} = icmp eq {ty} %lsr.iv.next, 0")
         && branch.text == format!("br i1 %{stop_name}, label %{exit_name}, label %{loop_name}")
 }
 

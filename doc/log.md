@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Countdown integer widths
+
+- Extended the matched countdown recurrence from i64 to i8, i16, and i32;
+  Python's i16 and i32 outputs were checked with dedicated fixtures.
+- The Python/Rust comparison across 200 files found 131 matches, 69
+  unsupported complex loops, and zero mismatches. Focused Rust tests,
+  formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Dedicated exit for an inner self-loop
 
 - Ported the LoopSimplify exit-edge split for a reachable, single-block loop

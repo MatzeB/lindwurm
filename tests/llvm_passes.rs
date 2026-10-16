@@ -100,6 +100,31 @@ fn countdown_rewrites_each_distance_user() {
 }
 
 #[test]
+fn countdown_supports_narrow_integer_widths() {
+    for source in [
+        include_str!("fixtures/strength_reduce_countdown_i16.ll"),
+        include_str!("fixtures/strength_reduce_countdown_i32.ll"),
+    ] {
+        let mut module = llvm_parse::parse(source).unwrap();
+        let function = module
+            .items
+            .iter_mut()
+            .find_map(|item| match item {
+                llparse::llvm_ir::Item::Function(function) if !function.declaration => {
+                    Some(function)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(x86_strength_reduce(function), Ok(true));
+        assert_eq!(x86_strength_reduce(function), Ok(false));
+        let printed = llvm_print::print_module(&module);
+        assert!(printed.contains("%lsr.iv = phi"));
+        assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+    }
+}
+
+#[test]
 fn local_use_rewrite_is_token_aware_and_atomic() {
     let source = "define i64 @f(i64 %x) {\nentry:\n  %z = add i64 %x, 1\n  %a = add i64 %z, 2\n  %ab = add i64 %a, 3\n  call void asm sideeffect \"literal %a\", \"\"()\n  ret i64 %a\n}\n";
     let mut module = llvm_parse::parse(source).unwrap();
