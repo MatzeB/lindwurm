@@ -435,11 +435,14 @@ handles as terms. Vector results, scalable layouts, and bit-addressed vector
 elements have explicit errors.
 
 `Module::gep_struct_index(value)` decodes a scalar i32 constant or a uniform
-fixed vector of i32 constants, folding supported lane expressions. It returns
+fixed vector of i32 constants. Scalar lane expressions and whole-vector
+arithmetic, casts, insertions, and shuffles use the integer folder. It returns
 the unsigned i32 bit pattern as a field number; the caller checks the struct
 field bound. Symbolic, undef, poison, nonuniform, and scalable selectors are
 invalid. GEP validation and decomposition share this query, including after
-transactional edits to linked constant expressions.
+transactional edits to linked constant expressions. A compact expression with
+proven uniform lanes can be checked without expanding the vector; other fixed
+forms check every folded lane. Each lane must become the same concrete index.
 
 `lower_scalar_geps` and its module-wide variant use this analysis to insert
 casts, scaling, and byte GEP chains through handles. They retain vector-result

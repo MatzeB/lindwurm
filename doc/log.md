@@ -2869,3 +2869,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_shuffle_eval_2000.json and
   /tmp/llparse_llvm_shuffle_eval_1500.json. No external checkout was modified
   and no LLVM binary ran. Broader IR work remains ongoing.
+
+## 2026-10-16 — Vector-expression GEP struct selectors
+
+- Module::gep_struct_index now folds fixed-vector selectors through the shared
+  integer lane evaluator, accepting uniform whole-vector arithmetic, truncation,
+  insertion, and shuffle expressions. Every lane must become the same concrete
+  i32 field index. Undef, poison, symbolic, nonuniform, and scalable selectors
+  remain invalid; each GEP still checks the actual struct field bound.
+- A compact expression with structurally proven uniform lanes needs only one
+  lane query. Other fixed forms share one folder while checking all lanes.
+  The public query remains nonmutating and uses unsigned i32 field numbers.
+  Both constant and instruction GEP paths use it, including dependent-user
+  validation after operand edits. Vector byte decomposition remains explicitly
+  unsupported; this changes selector validation, not that analysis's scope.
+- Four tests cover valid expression families in constant/instruction GEPs,
+  parse/print stability, explicit vector decomposition errors, nonuniform and
+  invalid field selectors, transitive edits/rollback, final-state batches, and
+  a million-lane compact uniform expression without lane expansion.
+- Python rejects the valid global expression selectors at lines 3-5, while
+  accepting the valid instruction subset. It also accepts isolated instruction
+  variants with nonuniform or poison selectors; Rust rejects both, matching
+  local LLVM StructType::indexValid's fixed, uniform i32 constant requirement.
+  Evidence: /tmp/llparse_gep_vector_python.log,
+  /tmp/llparse_gep_vector_instruction_python.log, and
+  /tmp/llparse_gep_vector_invalid_instruction_python.log. Whole-fixture output
+  parity is not claimed. No external checkout was changed.
+- Full Rust tests, four final focused tests, prior folded-index tests,
+  formatting, Clippy across all targets, and diff checks pass. The valid
+  instruction subset matches Python's canonical roundtrip:
+  /tmp/llparse_gep_vector_instruction_comparison.log. Corpus replays remain
+  1977/2000 and 1477/1500 with identical per-file results:
+  /tmp/llparse_llvm_gep_vector_2000.json and
+  /tmp/llparse_llvm_gep_vector_1500.json. No LLVM binary ran. Broader IR and
+  constant-evaluation coverage remain ongoing.
