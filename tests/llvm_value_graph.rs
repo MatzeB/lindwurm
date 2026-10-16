@@ -336,6 +336,28 @@ fn floating_literals_store_exact_bits_and_print_canonically() {
 }
 
 #[test]
+fn quoted_names_resolve_by_decoded_identity() {
+    let source = include_str!("fixtures/value_graph_quoted_names.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("@\"\\01_escaped\" = global i32 2"));
+    assert!(printed.contains("@\"semi;colon\" = global i32 3"));
+    assert!(printed.contains("br label %\"1st\"\n\"1st\":"));
+    assert!(printed.contains("%\"quote\\22inside\" = add"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+    let (_, function) = module.functions().next().unwrap();
+    let argument = function.arguments()[0];
+    module.set_name(argument, Some("new arg".into())).unwrap();
+    let renamed = llvm_print::print_value_module(&module).unwrap();
+    assert!(renamed.contains("i32 %\"new arg\""));
+    assert!(renamed.contains("add i32 %\"new arg\", 1"));
+    assert!(llvm_parse::parse_value_module(&renamed).is_ok());
+}
+
+#[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";

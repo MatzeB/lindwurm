@@ -3,15 +3,38 @@ use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment
 use crate::llvm_ir::{
     AllocaProperties, CallProperties, CastFlags, FastMathFlags, FcmpPredicate, FcmpProperties,
     GepProperties, GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags,
-    IntegerValue, MemoryProperties, Opcode, TailCallKind, Type, ValueId, ValueModule, parse_type,
+    IntegerValue, MemoryProperties, Opcode, TailCallKind, Type, ValueId, ValueModule, decode_name,
+    parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
-fn bare_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-'))
+fn parsed_name(
+    text: &str,
+    line: usize,
+    kind: &str,
+    block_definition: bool,
+) -> Result<String, ParseError> {
+    decode_name(text, block_definition)
+        .ok_or_else(|| error(line, format!("unsupported {kind} name")))
+}
+
+fn split_name<'a>(
+    text: &'a str,
+    marker: &str,
+    line: usize,
+    kind: &str,
+) -> Result<(String, &'a str), ParseError> {
+    let end = if text.starts_with('"') {
+        quoted_name_end(text).ok_or_else(|| error(line, format!("unterminated {kind} name")))?
+    } else {
+        text.find(marker)
+            .ok_or_else(|| error(line, format!("expected {kind} name")))?
+    };
+    let rest = text
+        .get(end..)
+        .filter(|rest| rest.starts_with(marker))
+        .ok_or_else(|| error(line, format!("expected {kind} name terminator")))?;
+    Ok((parsed_name(&text[..end], line, kind, false)?, rest))
 }
 
 fn local_source_name(name: Option<String>, next_number: &mut u64) -> String {
@@ -200,13 +223,8 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
     let after = after
         .strip_prefix('@')
         .ok_or_else(|| error(line, "expected function name"))?;
-    let open = after
-        .find('(')
-        .ok_or_else(|| error(line, "expected parameter list"))?;
-    let name = &after[..open];
-    if !bare_name(name) {
-        return Err(error(line, "unsupported function name"));
-    }
+    let (name, remaining) = split_name(after, "(", line, "function")?;
+    let open = after.len() - remaining.len();
     let close = closing_delimiter(after, open, b'(', b')')
         .ok_or_else(|| error(line, "unclosed parameter list"))?;
     if after[close + 1..].trim() != if declaration { "" } else { "{" } {
@@ -229,10 +247,7 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
             let (ty, consumed) = parse_type(field).map_err(|err| error(line, err.to_string()))?;
             let rest = field[consumed..].trim();
             let name = if let Some(name) = rest.strip_prefix('%') {
-                if !bare_name(name) {
-                    return Err(error(line, "unsupported parameter name"));
-                }
-                Some(name.to_string())
+                Some(parsed_name(name, line, "parameter", false)?)
             } else if rest.is_empty() {
                 None
             } else {
@@ -242,7 +257,7 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
         }
     }
     Ok(ParsedHeader {
-        name: name.to_string(),
+        name,
         return_type,
         parameters,
         variadic,
@@ -399,15 +414,11 @@ fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u3
 }
 
 fn parse_global(text: &str, line: usize) -> Result<ParsedGlobal, ParseError> {
-    let (name, body) = text
-        .split_once(" = ")
-        .ok_or_else(|| error(line, "expected global definition"))?;
-    let name = name
+    let after = text
         .strip_prefix('@')
         .ok_or_else(|| error(line, "expected global name"))?;
-    if !bare_name(name) {
-        return Err(error(line, "unsupported global name"));
-    }
+    let (name, remainder) = split_name(after, " = ", line, "global")?;
+    let body = &remainder[3..];
     let (declaration, body) = if let Some(body) = body.strip_prefix("external ") {
         (true, body)
     } else {
@@ -432,7 +443,7 @@ fn parse_global(text: &str, line: usize) -> Result<ParsedGlobal, ParseError> {
     }
     let alignment = parse_memory_alignment(fields.get(1), line)?;
     Ok(ParsedGlobal {
-        name: name.to_string(),
+        name,
         ty,
         constant,
         initializer: (!declaration).then(|| initializer.to_string()),
@@ -449,8 +460,9 @@ fn resolve_constant(
 ) -> Result<ValueId, ParseError> {
     let spelling = spelling.trim();
     if let Some(name) = spelling.strip_prefix('@') {
+        let name = parsed_name(name, line, "global", false)?;
         let value = *symbols
-            .get(name)
+            .get(&name)
             .ok_or_else(|| error(line, format!("unknown global @{name}")))?;
         if graph.value(value).unwrap().ty != ty {
             return Err(error(line, "symbol type mismatch"));
@@ -472,12 +484,14 @@ fn resolve_constant(
             .trim()
             .strip_prefix('@')
             .ok_or_else(|| error(line, "expected function in blockaddress"))?;
+        let function_name = parsed_name(function_name, line, "function", false)?;
         let block_name = block_name
             .trim()
             .strip_prefix('%')
             .ok_or_else(|| error(line, "expected block in blockaddress"))?;
+        let block_name = parsed_name(block_name, line, "block", false)?;
         let function_value = *symbols
-            .get(function_name)
+            .get(&function_name)
             .ok_or_else(|| error(line, "unknown blockaddress function"))?;
         let crate::llvm_ir::ValueKind::Function(function) =
             graph.value(function_value).unwrap().kind
@@ -491,7 +505,8 @@ fn resolve_constant(
             .iter()
             .copied()
             .find(|&block| {
-                graph.name(graph.block(block).unwrap().value).ok().flatten() == Some(block_name)
+                graph.name(graph.block(block).unwrap().value).ok().flatten()
+                    == Some(block_name.as_str())
             })
             .ok_or_else(|| error(line, "unknown blockaddress block"))?;
         return graph
@@ -809,17 +824,9 @@ fn parse_instruction(
     line: usize,
     graph: &ValueModule,
 ) -> Result<ParsedInstruction, ParseError> {
-    let (name, body) = if text.starts_with('%') {
-        let (name, body) = text
-            .split_once(" = ")
-            .ok_or_else(|| error(line, "expected result assignment"))?;
-        let name = name
-            .strip_prefix('%')
-            .ok_or_else(|| error(line, "expected result name"))?;
-        if !bare_name(name) {
-            return Err(error(line, "unsupported result name"));
-        }
-        (Some(name.to_string()), body)
+    let (name, body) = if let Some(after) = text.strip_prefix('%') {
+        let (name, rest) = split_name(after, " = ", line, "result")?;
+        (Some(name), &rest[3..])
     } else {
         (None, text)
     };
@@ -1495,16 +1502,9 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         if text.is_empty() {
             continue;
         }
-        if text.starts_with('%') {
-            let (name, body) = text
-                .split_once(" = type ")
-                .ok_or_else(|| error(line, "expected named type definition"))?;
-            let name = name
-                .strip_prefix('%')
-                .ok_or_else(|| error(line, "expected type name"))?;
-            if !bare_name(name) {
-                return Err(error(line, "unsupported type name"));
-            }
+        if let Some(after) = text.strip_prefix('%') {
+            let (name, rest) = split_name(after, " = type ", line, "type")?;
+            let body = &rest[8..];
             let body = if body.trim() == "opaque" {
                 None
             } else {
@@ -1599,10 +1599,8 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 break;
             }
             if let Some(label) = text.strip_suffix(':') {
-                if !bare_name(label) {
-                    return Err(error(line, "unsupported block name"));
-                }
-                let source_name = local_source_name(Some(label.to_string()), &mut next_number);
+                let label = parsed_name(label, line, "block", true)?;
+                let source_name = local_source_name(Some(label.clone()), &mut next_number);
                 let block = graph
                     .append_block(function, Some(source_name.clone()))
                     .map_err(|err| error(line, format!("{err:?}")))?;
@@ -1744,8 +1742,9 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             let slots = graph.instruction(id).unwrap().operands().to_vec();
             for (slot, (expected, spelling)) in slots.into_iter().zip(operands) {
                 let value = if let Some(name) = spelling.strip_prefix('%') {
+                    let name = parsed_name(name, line, "local", false)?;
                     *named
-                        .get(name)
+                        .get(&name)
                         .ok_or_else(|| error(line, format!("unknown value %{name}")))?
                 } else if expected == Type::Label {
                     return Err(error(line, "block operand must name a block"));

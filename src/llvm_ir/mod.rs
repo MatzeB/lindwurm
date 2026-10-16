@@ -3,6 +3,7 @@
 //! a parse/print cycle.
 mod data_layout;
 mod float_format;
+mod names;
 mod opcode;
 mod types;
 mod value_graph;
@@ -10,6 +11,7 @@ mod verify;
 
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use float_format::{format_floating_bits, parse_floating_bits};
+pub use names::{decode_name, format_name, quoted_name_end};
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{

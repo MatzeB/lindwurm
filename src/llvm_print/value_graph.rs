@@ -1,7 +1,7 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
     FastMathFlags, GraphConstant, GraphError, Opcode, Type, ValueId, ValueKind, ValueModule,
-    ValueModuleItem,
+    ValueModuleItem, format_name,
 };
 use std::fmt::Write;
 
@@ -165,7 +165,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
         ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
         ValueKind::Constant | ValueKind::Erased => return Err(GraphError::UnsupportedOpcode),
     };
-    Ok(format!("{sigil}{name}"))
+    Ok(format!("{sigil}{}", format_name(name)))
 }
 
 /// Print the structured opcode subset using the current operand links.
@@ -176,7 +176,7 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
         let function = match item {
             ValueModuleItem::TypeDefinition(index) => {
                 let definition = &module.named_types()[*index];
-                write!(out, "%{} = type ", definition.name).unwrap();
+                write!(out, "%{} = type ", format_name(&definition.name)).unwrap();
                 if let Some(body) = &definition.body {
                     writeln!(out, "{body}").unwrap();
                 } else {
@@ -217,9 +217,11 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                 "define"
             },
             function.return_type,
-            module
-                .name(function.value)?
-                .ok_or(GraphError::MissingName)?
+            format_name(
+                module
+                    .name(function.value)?
+                    .ok_or(GraphError::MissingName)?
+            )
         )
         .unwrap();
         for (index, &argument) in function.arguments().iter().enumerate() {
@@ -249,7 +251,7 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
             writeln!(
                 out,
                 "{}:",
-                module.name(block.value)?.ok_or(GraphError::MissingName)?
+                format_name(module.name(block.value)?.ok_or(GraphError::MissingName)?)
             )
             .unwrap();
             for &instruction_id in block.instructions() {

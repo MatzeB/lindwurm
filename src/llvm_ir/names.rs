@@ -1,0 +1,94 @@
+//! LLVM name spelling shared by the editable parser and printer.
+
+fn plain_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || matches!(first, b'_' | b'.' | b'$' | b'-'))
+        && bytes
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-'))
+}
+
+/// Decode one LLVM name after its `%` or `@` sigil. Block definitions may
+/// also have an unquoted name beginning with a digit, such as `1st:`.
+pub fn decode_name(text: &str, block_definition: bool) -> Option<String> {
+    if let Some(body) = text
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'))
+    {
+        let mut bytes = Vec::new();
+        let source = body.as_bytes();
+        let mut index = 0;
+        while index < source.len() {
+            if source[index] == b'\\' {
+                let hex = source.get(index + 1..index + 3)?;
+                let digit = std::str::from_utf8(hex).ok()?;
+                bytes.push(u8::from_str_radix(digit, 16).ok()?);
+                index += 3;
+            } else {
+                if source[index] == b'"' {
+                    return None;
+                }
+                bytes.push(source[index]);
+                index += 1;
+            }
+        }
+        return String::from_utf8(bytes)
+            .ok()
+            .filter(|name| !name.is_empty());
+    }
+    if plain_name(text)
+        || text.bytes().all(|byte| byte.is_ascii_digit()) && !text.is_empty()
+        || block_definition
+            && !text.is_empty()
+            && text.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-')
+            })
+    {
+        Some(text.to_string())
+    } else {
+        None
+    }
+}
+
+/// Find the end of a quoted name, including the quote. LLVM escapes use two
+/// hexadecimal digits after a backslash.
+pub fn quoted_name_end(text: &str) -> Option<usize> {
+    if !text.starts_with('"') {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    let mut index = 1;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => return Some(index + 1),
+            b'\\' => {
+                let hex = bytes.get(index + 1..index + 3)?;
+                if !hex.iter().all(u8::is_ascii_hexdigit) {
+                    return None;
+                }
+                index += 3;
+            }
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+pub fn format_name(name: &str) -> String {
+    if plain_name(name) || !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()) {
+        return name.to_string();
+    }
+    let mut output = String::from("\"");
+    for byte in name.bytes() {
+        if (0x20..0x7f).contains(&byte) && byte != b'"' && byte != b'\\' {
+            output.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            write!(output, "\\{byte:02X}").unwrap();
+        }
+    }
+    output.push('"');
+    output
+}

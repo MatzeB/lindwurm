@@ -617,3 +617,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Canonical output matches Python llparse on a fixture covering all formats,
   infinities, NaNs, hex literals, and comparison operands. The original
   `instruction_types.ll` next reaches a quoted local label.
+
+## 2026-10-15 — Quoted value names
+
+- The editable parser and printer now handle quoted names for functions,
+  globals, arguments, results, blocks, and named types. Hex escapes are
+  decoded for use lookup, and printing escapes names canonically.
+- A fixture with quoted names and edits to the module name map matches Python
+  llparse. The original `instruction_types.ll` now matches end to end. Across
+  the original 14 parser fixtures, five match; nine still reach unsupported
+  syntax with no output mismatches.
+- The current name map stores Rust strings, so quoted names containing invalid
+  UTF-8 bytes still need a byte-oriented representation.

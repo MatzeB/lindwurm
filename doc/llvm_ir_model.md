@@ -69,6 +69,9 @@ The parser assigns source IDs to implicit entry blocks, unnamed arguments,
 and unnamed instruction results. After all references resolve, it numbers
 those values canonically for printing. Explicit numeric gaps therefore do not
 become part of value identity or survive as formatting constraints.
+Quoted function, global, local, block, and type names are decoded for lookup
+and escaped again when printed. Names remain in the module name map; changing
+one updates every printed reference through its value link.
 
 The editable model must print from opcode properties and linked operands.
 Instruction-specific data now uses a typed enum; GEP source types and flags

@@ -132,20 +132,12 @@ impl Parser<'_> {
         word
     }
     fn quoted(&mut self) -> Result<String, TypeError> {
-        self.require("\"")?;
-        let start = self.pos;
-        let bytes = self.input.as_bytes();
-        while self.pos < bytes.len() {
-            match bytes[self.pos] {
-                b'"' => {
-                    let value = self.input[start..self.pos].to_string();
-                    self.pos += 1;
-                    return Ok(value);
-                }
-                _ => self.pos += 1,
-            }
-        }
-        Err(self.error("unterminated quoted name".into()))
+        let consumed = super::names::quoted_name_end(self.rest())
+            .ok_or_else(|| self.error("unterminated quoted name".into()))?;
+        let name = super::names::decode_name(&self.rest()[..consumed], false)
+            .ok_or_else(|| self.error("invalid quoted name".into()))?;
+        self.pos += consumed;
+        Ok(name)
     }
     fn named(&mut self) -> Result<String, TypeError> {
         self.require("%")?;
@@ -387,16 +379,7 @@ impl fmt::Display for Type {
                 }
                 f.write_str(if *packed { " }>" } else { " }" })
             }
-            Self::Named(name) => {
-                if name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$' | b'-'))
-                {
-                    write!(f, "%{name}")
-                } else {
-                    write!(f, "%\"{name}\"")
-                }
-            }
+            Self::Named(name) => write!(f, "%{}", super::names::format_name(name)),
             Self::Function {
                 result,
                 parameters,
