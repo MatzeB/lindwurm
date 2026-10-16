@@ -26,6 +26,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The 500-file benchmark sample remained at 151 matches and zero
   accepted-output mismatches; no sampled module gained this narrow form.
 
+## 2026-10-15 — Multi-block affine recurrence analysis
+
+- Extended the read-only recurrence recognizer from self-latching loops to
+  loops with a distinct latch block. It uses reachable loop membership and
+  requires one preheader, one latch, and an update in that latch.
+- A two-block loop with a stride of two is covered by a focused test. The
+  existing countdown and scaled-address pass tests still pass, along with
+  Clippy in `nix develop`.
+
 ## 2026-10-15 — Per-function strength-reduction comparison
 
 - Added function selection to the Rust stage runner and `--per-function` to

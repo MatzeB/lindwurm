@@ -227,6 +227,7 @@ fn recognizes_integer_affine_recurrences() {
         vec![AffineRecurrence {
             header: "loop".into(),
             preheader: "entry".into(),
+            latch: "loop".into(),
             phi: "i".into(),
             update: "i.next".into(),
             bits: 32,
@@ -239,6 +240,21 @@ fn recognizes_integer_affine_recurrences() {
     assert_eq!(
         simple_affine_recurrences(module.function("f").unwrap())[0].step,
         -3
+    );
+    let source = "define void @f(i64 %n) {\nentry:\n  br label %header\nheader:\n  %i = phi i64 [0, %entry], [%next, %latch]\n  %keep = icmp ult i64 %i, %n\n  br i1 %keep, label %latch, label %exit\nlatch:\n  %next = add i64 %i, 2\n  br label %header\nexit:\n  ret void\n}\n";
+    let module = llvm_parse::parse(source).unwrap();
+    assert_eq!(
+        simple_affine_recurrences(module.function("f").unwrap()),
+        vec![AffineRecurrence {
+            header: "header".into(),
+            preheader: "entry".into(),
+            latch: "latch".into(),
+            phi: "i".into(),
+            update: "next".into(),
+            bits: 64,
+            start: "0".into(),
+            step: 2,
+        }]
     );
 }
 

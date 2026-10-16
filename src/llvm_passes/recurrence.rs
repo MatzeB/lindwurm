@@ -1,11 +1,14 @@
 //! Simple integer recurrences for loop strength reduction.
+use crate::graph::loops::{LoopId, compute_loopinfo};
 use crate::llvm_ir::{Function, Instruction, Type, parse_type};
 use crate::llvm_parse::split_top_level;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AffineRecurrence {
     pub header: String,
     pub preheader: String,
+    pub latch: String,
     pub phi: String,
     pub update: String,
     pub bits: u32,
@@ -72,17 +75,83 @@ fn update_step(instruction: &Instruction, phi: &str, bits: u32) -> Option<i64> {
     }
 }
 
-/// Recognize self-latching integer phis with constant-stride updates. This
-/// analysis does not mutate IR or choose an LSR formula.
+/// Recognize integer phis with constant-stride updates in a unique loop latch.
+/// This analysis does not mutate IR or choose an LSR formula.
 pub fn simple_affine_recurrences(function: &Function) -> Vec<AffineRecurrence> {
+    if function.blocks.is_empty() {
+        return Vec::new();
+    }
+    let names: HashMap<_, _> = function
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(index, block)| block.label.as_ref().map(|name| (name.as_str(), index)))
+        .collect();
+    let entry = function.blocks.len();
+    let mut successors = vec![Vec::new(); entry + 1];
+    successors[entry].push(0);
+    for (index, block) in function.blocks.iter().enumerate() {
+        successors[index] = block
+            .successors()
+            .iter()
+            .filter_map(|name| names.get(name.as_str()).copied())
+            .collect();
+    }
+    let mut predecessors = vec![Vec::new(); entry + 1];
+    for (from, targets) in successors.iter().enumerate() {
+        for &to in targets {
+            predecessors[to].push(from);
+        }
+    }
+    let loops = compute_loopinfo(
+        entry,
+        |block| predecessors[block].clone(),
+        |block| successors[block].clone(),
+    );
     let mut result = Vec::new();
-    for block in &function.blocks {
+    for id in 1..loops.loops.len() {
+        let loop_id = LoopId(id);
+        let header_index = loops.header(loop_id);
+        let Some(block) = function.blocks.get(header_index) else {
+            continue;
+        };
         let Some(header) = block.label.as_deref() else {
             continue;
         };
-        if !block.successors().iter().any(|name| name == header) {
+        let members: HashSet<_> = loops.nodes_in(loop_id).into_iter().collect();
+        let outside: HashSet<_> = predecessors[header_index]
+            .iter()
+            .copied()
+            .filter(|index| !members.contains(index))
+            .collect();
+        let inside: HashSet<_> = predecessors[header_index]
+            .iter()
+            .copied()
+            .filter(|index| members.contains(index))
+            .collect();
+        let (Some(&preheader_index), Some(&latch_index)) =
+            (outside.iter().next(), inside.iter().next())
+        else {
+            continue;
+        };
+        if outside.len() != 1
+            || inside.len() != 1
+            || successors[preheader_index].as_slice() != [header_index]
+        {
             continue;
         }
+        let (Some(preheader), Some(latch)) = (
+            function
+                .blocks
+                .get(preheader_index)
+                .and_then(|block| block.label.as_deref()),
+            function
+                .blocks
+                .get(latch_index)
+                .and_then(|block| block.label.as_deref()),
+        ) else {
+            continue;
+        };
         for phi in block
             .instructions
             .iter()
@@ -92,16 +161,16 @@ pub fn simple_affine_recurrences(function: &Function) -> Vec<AffineRecurrence> {
             else {
                 continue;
             };
-            let Some(&(backedge_value, _)) = fields.iter().find(|(_, name)| *name == header) else {
+            let Some(&(backedge_value, _)) = fields.iter().find(|(_, name)| *name == latch) else {
                 continue;
             };
-            let Some(&(start, preheader)) = fields.iter().find(|(_, name)| *name != header) else {
+            let Some(&(start, _)) = fields.iter().find(|(_, name)| *name == preheader) else {
                 continue;
             };
             let Some(update_name) = backedge_value.strip_prefix('%') else {
                 continue;
             };
-            let Some(update) = block
+            let Some(update) = function.blocks[latch_index]
                 .instructions
                 .iter()
                 .find(|instruction| instruction.result.as_deref() == Some(update_name))
@@ -114,6 +183,7 @@ pub fn simple_affine_recurrences(function: &Function) -> Vec<AffineRecurrence> {
             result.push(AffineRecurrence {
                 header: header.to_string(),
                 preheader: preheader.to_string(),
+                latch: latch.to_string(),
                 phi: phi_name.to_string(),
                 update: update_name.to_string(),
                 bits,
