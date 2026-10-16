@@ -2955,3 +2955,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_reader_boundaries_1500.json. One remaining template diagnoses an
   earlier iXLen occurrence; failure diagnostic text is not identical. No LLVM
   binary ran, and no external checkout was modified. Broader IR work continues.
+
+## 2026-10-16 — Adjacent global definitions and lexical source fragments
+
+- Added a temporary lexical fragment pass before continuation assembly.
+  Top-level @name assignments form definition boundaries even without a
+  physical newline. Comments, quoted names/strings, nested constant/type
+  delimiters, and function bodies prevent false boundaries. Lookahead spans
+  whitespace/comments before '=' and distinguishes ordinary initializer
+  references from new definitions, including forward and numbered globals.
+- Fragments retain their physical source index and definition kind. Multiline
+  names/assignments and initializer continuations assemble independently;
+  diagnostics for a following global use that global's actual starting line.
+  Function bodies continue through the existing instruction parser. No source
+  fragments or statement text are stored in the module-owned IR.
+- Five tests cover adjacent definitions/properties, aggregate/GEP initializers,
+  forward links, numbered/quoted globals, string attributes and byte strings,
+  multiline assembly containing apparent definitions, assignments separated by
+  comments/newlines, function-to-global boundaries, scope rejection, and error
+  locations after multiline initializers and for duplicate names. Legacy unnamed
+  global continuations work as well. Block labels named global, constant, define,
+  declare, or attributes no longer collide with module-introducer detection;
+  quote/delimiter checks keep incomplete headers distinct from block labels.
+- The original ObjCARC/basic.ll now verifies and roundtrips; its two globals
+  joined after 'align 1' were previously read as one declaration. Both that
+  original input and the new fixture match Python canonical roundtrips (2/2):
+  /tmp/llparse_adjacent_globals_comparison.log. No external checkout was changed.
+- Final full Rust tests, five focused tests, existing continuation/reader tests,
+  formatting, Clippy across all targets, and diff checks pass. The final binary
+  again matches Python for the fixture and original ObjCARC input (2/2):
+  /tmp/llparse_adjacent_globals_final_comparison.log. The fresh transform replay
+  improves 1996/2000 to 1997/2000, fixing ObjCARC/basic.ll without new failures:
+  /tmp/llparse_adjacent_globals_transforms_2000.json. Earlier corpora remain
+  1977/2000 and 1477/1500 with identical per-file results:
+  /tmp/llparse_adjacent_globals_2000.json and
+  /tmp/llparse_adjacent_globals_1500.json. No LLVM binary ran. Legacy layout and
+  intrinsic compatibility and broader IR coverage remain ongoing work.

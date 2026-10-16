@@ -18,6 +18,14 @@ exception clauses may span physical lines. Instruction suffixes use the parsed
 opcode and bounded attribute kinds; a following instruction or block label is
 kept separate. Source errors retain the starting physical line. These temporary
 reader strings are discarded; the module stores structured data and links.
+Top-level global definitions can share a physical line or follow another module
+item without a newline. A lexical fragment pass tracks comments, quotes, and
+delimiter depth before assembling continuations. Definition lookahead crosses
+whitespace/comments between a global name and `=`, while ordinary references
+stay in their containing initializer. Each definition retains its own physical
+starting line, including after a multiline initializer or function body.
+Block labels retain their role when their names match module keywords such as
+`define`, `declare`, or `attributes`.
 Memory/allocation flags and function/tail-call introducers recognize lexical
 keyword boundaries, including tabs and adjacent punctuation. Module directive
 assignments accept spacing around `=`. Compact numeric calling conventions such

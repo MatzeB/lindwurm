@@ -4047,6 +4047,105 @@ fn instruction_suffix_start(instruction: &ParsedInstruction, text: &str) -> bool
     }
 }
 
+struct SourceFragment {
+    index: usize,
+    text: String,
+    global_definition: bool,
+}
+
+fn global_definition_prefix(text: &str) -> bool {
+    let Some(name) = text.strip_prefix('@') else {
+        return false;
+    };
+    let end = if name.starts_with('"') {
+        let Some(end) = quoted_name_end(name) else {
+            return false;
+        };
+        end
+    } else {
+        let end = keyword_prefix(name).0.len();
+        if end == 0 {
+            return false;
+        }
+        end
+    };
+    let mut tail = &name[end..];
+    loop {
+        tail = tail.trim_start();
+        if let Some(comment) = tail.strip_prefix(';') {
+            let Some(end) = comment.find('\n') else {
+                return false;
+            };
+            tail = &comment[end + 1..];
+        } else {
+            return tail.starts_with('=');
+        }
+    }
+}
+
+// Physical newlines remain useful continuation boundaries, but a top-level
+// global definition can also start immediately after another module item.
+// Look ahead through whitespace/comments between its name and '=' so a global
+// reference on a continuation line is not mistaken for a new definition.
+fn module_source_fragments(input: &str) -> Vec<SourceFragment> {
+    let mut result = Vec::new();
+    let mut start = 0;
+    let mut line = 0;
+    let mut depth = 0_i32;
+    let mut quoted = false;
+    let mut comment = false;
+    let mut global_definition = false;
+    for (position, ch) in input.char_indices() {
+        if ch == '\n' {
+            result.push(SourceFragment {
+                index: line,
+                text: input[start..position]
+                    .strip_suffix('\r')
+                    .unwrap_or(&input[start..position])
+                    .to_string(),
+                global_definition,
+            });
+            start = position + 1;
+            line += 1;
+            global_definition = false;
+            comment = false;
+        } else if !comment {
+            if ch == '"' {
+                quoted = !quoted;
+            } else if !quoted {
+                if ch == ';' {
+                    comment = true;
+                    continue;
+                }
+                if depth == 0 && ch == '@' && global_definition_prefix(&input[position..]) {
+                    if !input[start..position].trim().is_empty() {
+                        result.push(SourceFragment {
+                            index: line,
+                            text: input[start..position].to_string(),
+                            global_definition,
+                        });
+                        start = position;
+                    }
+                    global_definition = true;
+                }
+                match ch {
+                    '(' | '[' | '{' | '<' => depth += 1,
+                    ')' | ']' | '}' | '>' => depth -= 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    if start < input.len() {
+        result.push(SourceFragment {
+            index: line,
+            text: input[start..].to_string(),
+            global_definition,
+        });
+    }
+    result
+}
+
 /// Assemble lexical continuations while keeping physical source locations.
 /// The resulting strings are parser input only; the value graph stores no
 /// statement text. Function bodies continue to expose individual instructions.
@@ -4070,17 +4169,26 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
                     | "constant"
             )
     }
-    let mut lines = input.lines().enumerate().peekable();
+    let mut lines = module_source_fragments(input).into_iter().peekable();
     let mut statements = Vec::new();
-    while let Some((index, source)) = lines.next() {
-        let mut text = strip_comment(source).trim().to_string();
+    while let Some(SourceFragment {
+        index,
+        text: source,
+        global_definition,
+    }) = lines.next()
+    {
+        let mut text = strip_comment(&source).trim().to_string();
         if text.is_empty() {
             continue;
         }
-        let definition = strip_keyword(&text, "define").is_some();
-        let declaration = strip_keyword(&text, "declare").is_some();
-        let attribute_group = strip_keyword(&text, "attributes").is_some();
-        let global = text.starts_with('@') && split_top_level(&text, '=').len() > 1;
+        let label =
+            text.ends_with(':') && !super::quote_open(&text) && super::delimiter_depth(&text) == 0;
+        let definition = !label && strip_keyword(&text, "define").is_some();
+        let declaration = !label && strip_keyword(&text, "declare").is_some();
+        let attribute_group = !label && strip_keyword(&text, "attributes").is_some();
+        let global = global_definition
+            || text.starts_with('@') && split_top_level(&text, '=').len() > 1
+            || !label && matches!(keyword_prefix(&text).0, "global" | "constant");
         loop {
             let quoted = super::quote_open(&text);
             let incomplete = if definition {
@@ -4095,21 +4203,24 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
                         || attribute_group && !text.contains('{'))
             };
             let continued_module_item = (declaration || global)
-                && lines.peek().is_some_and(|(_, next)| {
-                    let next = strip_comment(next).trim();
-                    next.is_empty() || !module_item_start(next)
+                && lines.peek().is_some_and(|next| {
+                    let text = strip_comment(&next.text).trim();
+                    text.is_empty() || !next.global_definition && !module_item_start(text)
                 });
             if !incomplete && !continued_module_item {
                 break;
             }
-            let Some((_, continuation)) = lines.next() else {
+            let Some(SourceFragment {
+                text: continuation, ..
+            }) = lines.next()
+            else {
                 return Err(error(index + 1, "unterminated LLVM statement"));
             };
             if quoted {
                 text.push('\n');
-                text.push_str(continuation);
+                text.push_str(&continuation);
             } else {
-                let continuation = strip_comment(continuation).trim();
+                let continuation = strip_comment(&continuation).trim();
                 if !continuation.is_empty() {
                     text.push(' ');
                     text.push_str(continuation);
