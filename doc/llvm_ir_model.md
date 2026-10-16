@@ -23,6 +23,12 @@ keyword boundaries, including tabs and adjacent punctuation. Module directive
 assignments accept spacing around `=`. Compact numeric calling conventions such
 as `cc42` and spaced `cc 42` resolve to the same bounded `CallingConvention`;
 the printer uses its canonical spelling.
+Attribute-group declaration delimiters are read independently of whitespace,
+including multiline definitions, while `#N` remains one numeric token. The
+type reader accepts whitespace around numeric/symbolic `addrspace` parentheses
+and unsigned `u0x` hexadecimal array/vector counts, address spaces, and target
+integer parameters. Values normalize to existing numeric fields and print in
+decimal; checked numeric and structural bounds still apply.
 
 ## Ownership and identity
 

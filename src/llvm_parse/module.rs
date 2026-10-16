@@ -4017,6 +4017,7 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
         }
         let definition = strip_keyword(&text, "define").is_some();
         let declaration = strip_keyword(&text, "declare").is_some();
+        let attribute_group = strip_keyword(&text, "attributes").is_some();
         let global = text.starts_with('@') && split_top_level(&text, '=').len() > 1;
         loop {
             let quoted = super::quote_open(&text);
@@ -4028,7 +4029,8 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
                     && (super::delimiter_depth(&text) > 0
                         || quoted
                         || text.ends_with(',')
-                        || text.ends_with('='))
+                        || text.ends_with('=')
+                        || attribute_group && !text.contains('{'))
             };
             let continued_module_item = (declaration || global)
                 && lines.peek().is_some_and(|(_, next)| {
@@ -4251,15 +4253,24 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             }
             continue;
         }
-        if let Some(after) = text.strip_prefix("attributes #") {
-            let (number, body) = after
-                .split_once(" = {")
+        if let Some(after) = strip_keyword(text, "attributes") {
+            let after = after
+                .strip_prefix('#')
                 .ok_or_else(|| error(line, "invalid attribute group"))?;
+            let (number, body) = after
+                .split_once('=')
+                .ok_or_else(|| error(line, "invalid attribute group"))?;
+            let number = number.trim_end();
+            if !number.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(error(line, "invalid attribute group number"));
+            }
             let number = number
                 .parse::<u64>()
                 .map_err(|_| error(line, "invalid attribute group number"))?;
             let body = body
-                .strip_suffix('}')
+                .trim()
+                .strip_prefix('{')
+                .and_then(|body| body.strip_suffix('}'))
                 .ok_or_else(|| error(line, "invalid attribute group"))?;
             let mut groups = Vec::new();
             let mut attributes = Vec::new();

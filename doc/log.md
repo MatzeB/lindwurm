@@ -2590,3 +2590,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   checks address shared validation gaps there. Report:
   /tmp/llparse_array_forms_python.log. External checkouts were unchanged and no
   LLVM binary ran. Broader IR coverage and constant evaluation remain ongoing.
+## 2026-10-16 — Type-reader numeric forms and attribute-group spacing
+
+- Attribute-group declarations now parse keyword, #N token, '=', and braces
+  independently of fixed spaces, including multiline definitions. Split or
+  malformed #N tokens and trailing garbage remain errors. Attribute data stays
+  in the existing typed group model and prints canonically.
+- Type addrspace parentheses permit whitespace and symbolic address-space names
+  with surrounding whitespace, for opaque and legacy typed pointers. Keyword
+  prefixes remain bounded. The type numeric reader accepts unsigned u0x hex
+  for array/vector counts, address spaces, and target-extension integer
+  parameters; signed hex, invalid hex suffixes, and overflow are rejected.
+  Existing u64/u32/address-space/vector bounds remain checked. Output uses the
+  existing numeric fields and canonical decimal spelling. Confirmed the unsigned
+  integer token/type rules in local LLVM LLLexer.cpp and LLParser.cpp.
+- Three tests cover lexical spacing/newlines, malformed groups, numeric limits,
+  symbolic address-space contexts, legacy-pointer upgrading, hex counts and
+  parameters, canonical printing, and parse/print stability.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  The fresh LLVM corpus improves 1972/2000 to 1977/2000 with no regressions,
+  fixing AMDGPU GlobalISel widen-i8-i16-scalar-loads, ARM large-stack, and three
+  X86/SystemZ stack-clash inputs. All five match Python canonical roundtrips.
+  The earlier sample remains 1477/1500 without newly failing inputs. Reports:
+  /tmp/llparse_llvm_reader_spacing_2000.json,
+  /tmp/llparse_llvm_reader_spacing_1500.json,
+  /tmp/llparse_reader_spacing_python.log.
+- All 23 remaining raw failures in this fresh sample are templates. Temporary
+  copies with one concrete RUN-line variant each (iXLen->i64,
+  SLHATTR->speculative_load_hardening, or RETTYPE/RETVAL->void/empty) all
+  roundtrip and match Python. This does not cover every RUN-line combination.
+  Reports: /tmp/llparse_preprocessed_23_report.json and
+  /tmp/llparse_preprocessed_23_python.log. Original checkouts were unchanged;
+  no LLVM binary ran. Overall IR coverage and constant evaluation remain ongoing.

@@ -207,8 +207,21 @@ impl Parser<'_> {
             message,
         }
     }
+    // Type counts and numeric parameters accept unsigned decimal or u0x hex.
     fn number(&mut self) -> Result<u64, TypeError> {
         self.ws();
+        if let Some(digits) = self.rest().strip_prefix("u0x") {
+            let count = digits.bytes().take_while(u8::is_ascii_hexdigit).count();
+            if count == 0
+                || digits[count..].starts_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                return Err(self.error("invalid unsigned hexadecimal number".into()));
+            }
+            let value = u64::from_str_radix(&digits[..count], 16)
+                .map_err(|_| self.error("number out of range".into()))?;
+            self.pos += 3 + count;
+            return Ok(value);
+        }
         let n = self.rest().bytes().take_while(u8::is_ascii_digit).count();
         if n == 0 {
             return Err(self.error("expected number".into()));
@@ -258,9 +271,18 @@ impl Parser<'_> {
     }
     fn address_space(&mut self) -> Result<u32, TypeError> {
         let old = self.pos;
-        if !self.eat("addrspace(") {
+        self.ws();
+        let present = self.rest().strip_prefix("addrspace").is_some_and(|tail| {
+            !tail.starts_with(|ch: char| {
+                ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '$' | '-')
+            })
+        });
+        if !present {
             return Ok(0);
         }
+        self.pos += "addrspace".len();
+        self.require("(")?;
+        self.ws();
         if self.rest().starts_with('"') {
             let name = self.quoted()?;
             self.require(")")?;
@@ -426,7 +448,9 @@ impl Parser<'_> {
         let mut int_parameters = Vec::new();
         while self.eat(",") {
             self.ws();
-            if self.rest().starts_with(|c: char| c.is_ascii_digit()) {
+            if self.rest().starts_with(|c: char| c.is_ascii_digit())
+                || self.rest().starts_with("u0x")
+            {
                 let number = self.number()?;
                 let number = u32::try_from(number)
                     .map_err(|_| self.error("target integer out of range".into()))?;
