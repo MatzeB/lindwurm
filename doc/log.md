@@ -488,3 +488,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   mask constant changes.
 - The focused vector fixture matches Python llparse's printed output. Mutation
   tests cover replacements and invalid masks.
+
+## 2026-10-15 — Typed stack allocation instructions
+
+- Added linked `alloca` instructions with typed allocated type, count,
+  alignment, flags, and address space. The graph checks count type, alignment,
+  and the result pointer's address space when properties change.
+- A fixture covering plain, counted, aligned, flagged, and nonzero address
+  space allocations matches Python llparse's canonical output.

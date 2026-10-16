@@ -1,8 +1,8 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    CallProperties, GepProperties, GraphConstant, IcmpPredicate, InstructionId, IntegerFlags,
-    IntegerValue, MemoryProperties, Opcode, Type, ValueId, ValueModule, parse_type,
+    AllocaProperties, CallProperties, GepProperties, GraphConstant, IcmpPredicate, InstructionId,
+    IntegerFlags, IntegerValue, MemoryProperties, Opcode, Type, ValueId, ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -33,6 +33,7 @@ struct ParsedInstruction {
     gep_properties: Option<GepProperties>,
     aggregate_indices: Option<Vec<u64>>,
     memory_properties: Option<MemoryProperties>,
+    alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
 }
 
@@ -555,6 +556,7 @@ fn parse_instruction(
     let mut gep_properties = None;
     let mut aggregate_indices = None;
     let mut memory_properties = None;
+    let mut alloca_properties = None;
     let mut call_properties = None;
     let (result_type, operands) = match opcode {
         Opcode::Unreachable if rest.is_empty() => (None, Vec::new()),
@@ -842,6 +844,81 @@ fn parse_instruction(
                 (None, vec![value, pointer])
             }
         }
+        Opcode::Alloca => {
+            let fields = split_top_level(rest, ',');
+            let mut head = fields
+                .first()
+                .ok_or_else(|| error(line, "missing allocated type"))?
+                .trim();
+            let mut inalloca = false;
+            let mut swifterror = false;
+            loop {
+                if let Some(tail) = head.strip_prefix("inalloca ") {
+                    if inalloca {
+                        return Err(error(line, "duplicate inalloca flag"));
+                    }
+                    inalloca = true;
+                    head = tail;
+                } else if let Some(tail) = head.strip_prefix("swifterror ") {
+                    if swifterror {
+                        return Err(error(line, "duplicate swifterror flag"));
+                    }
+                    swifterror = true;
+                    head = tail;
+                } else {
+                    break;
+                }
+            }
+            let (allocated_type, consumed) =
+                parse_type(head).map_err(|err| error(line, err.to_string()))?;
+            if !head[consumed..].trim().is_empty() {
+                return Err(error(line, "unexpected text after allocated type"));
+            }
+            let mut count = None;
+            let mut alignment = None;
+            let mut address_space = None;
+            for field in fields.iter().skip(1) {
+                let field = field.trim();
+                if field.starts_with("align ") {
+                    if alignment.is_some() {
+                        return Err(error(line, "duplicate alloca alignment"));
+                    }
+                    alignment = parse_memory_alignment(Some(&field), line)?;
+                } else if let Some(number) = field
+                    .strip_prefix("addrspace(")
+                    .and_then(|field| field.strip_suffix(')'))
+                {
+                    if address_space.is_some() {
+                        return Err(error(line, "duplicate alloca address space"));
+                    }
+                    address_space = Some(
+                        number
+                            .parse::<u32>()
+                            .map_err(|_| error(line, "invalid alloca address space"))?,
+                    );
+                } else if count.is_none() {
+                    let operand = typed_value(field, line)?;
+                    if !matches!(operand.0, Type::Integer(_)) {
+                        return Err(error(line, "alloca count must be integer"));
+                    }
+                    count = Some(operand);
+                } else {
+                    return Err(error(line, "unexpected alloca field"));
+                }
+            }
+            let address_space = address_space.unwrap_or(0);
+            alloca_properties = Some(AllocaProperties {
+                allocated_type,
+                inalloca,
+                swifterror,
+                alignment,
+                address_space,
+            });
+            (
+                Some(Type::Pointer { address_space }),
+                count.into_iter().collect(),
+            )
+        }
         Opcode::Call => {
             let (return_type, consumed) =
                 parse_type(rest).map_err(|err| error(line, err.to_string()))?;
@@ -920,6 +997,7 @@ fn parse_instruction(
         gep_properties,
         aggregate_indices,
         memory_properties,
+        alloca_properties,
         call_properties,
     })
 }
@@ -1082,6 +1160,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             if let Some(properties) = parsed.memory_properties {
                 graph
                     .set_memory_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if let Some(properties) = parsed.alloca_properties {
+                graph
+                    .set_alloca_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             if let Some(properties) = parsed.call_properties {

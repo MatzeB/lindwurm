@@ -277,6 +277,7 @@ pub enum InstructionData {
     IntegerCompare(Option<IcmpPredicate>),
     GetElementPtr(Option<GepProperties>),
     AggregateIndices(Option<Vec<u64>>),
+    Alloca(Option<AllocaProperties>),
     Memory(MemoryProperties),
     Call(Option<CallProperties>),
 }
@@ -291,6 +292,15 @@ pub struct CallProperties {
 pub struct MemoryProperties {
     pub volatile: bool,
     pub alignment: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AllocaProperties {
+    pub allocated_type: Type,
+    pub inalloca: bool,
+    pub swifterror: bool,
+    pub alignment: Option<u32>,
+    pub address_space: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -324,6 +334,7 @@ pub enum InstructionForm {
     ExtractElement,
     InsertElement,
     ShuffleVector,
+    Alloca,
     Unreachable,
     GetElementPtr,
     Load,
@@ -351,6 +362,7 @@ impl InstructionForm {
             (Opcode::ExtractElement, 2) => Self::ExtractElement,
             (Opcode::InsertElement, 3) => Self::InsertElement,
             (Opcode::ShuffleVector, 3) => Self::ShuffleVector,
+            (Opcode::Alloca, 0 | 1) => Self::Alloca,
             (
                 Opcode::Trunc
                 | Opcode::IntToPtr
@@ -381,6 +393,7 @@ impl InstructionForm {
                 | Opcode::ExtractElement
                 | Opcode::InsertElement
                 | Opcode::ShuffleVector
+                | Opcode::Alloca
                 | Opcode::Trunc
                 | Opcode::IntToPtr
                 | Opcode::PtrToInt
@@ -428,6 +441,9 @@ impl InstructionForm {
                 Err(GraphError::TypeMismatch)
             }
             Self::Cast if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::Alloca if !matches!(result_type, Some(Type::Pointer { .. })) => {
+                Err(GraphError::TypeMismatch)
+            }
             Self::GetElementPtr if !matches!(result_type, Some(Type::Pointer { .. })) => {
                 Err(GraphError::TypeMismatch)
             }
@@ -485,6 +501,13 @@ impl GraphInstruction {
     pub fn aggregate_indices(&self) -> Option<&[u64]> {
         match &self.data {
             InstructionData::AggregateIndices(Some(indices)) => Some(indices),
+            _ => None,
+        }
+    }
+
+    pub fn alloca_properties(&self) -> Option<&AllocaProperties> {
+        match &self.data {
+            InstructionData::Alloca(Some(properties)) => Some(properties),
             _ => None,
         }
     }
@@ -578,6 +601,7 @@ pub enum GraphError {
     InvalidGep,
     InvalidAggregateIndex,
     InvalidShuffleMask,
+    InvalidAlloca,
     DuplicateName,
     InvalidAlignment,
     InvalidDeclaration,
@@ -1232,6 +1256,7 @@ impl ValueModule {
             Opcode::ICmp => InstructionData::IntegerCompare(None),
             Opcode::GetElementPtr => InstructionData::GetElementPtr(None),
             Opcode::ExtractValue | Opcode::InsertValue => InstructionData::AggregateIndices(None),
+            Opcode::Alloca => InstructionData::Alloca(None),
             Opcode::Load | Opcode::Store => InstructionData::Memory(MemoryProperties::default()),
             Opcode::Call => InstructionData::Call(None),
             _ => InstructionData::Plain,
@@ -1475,6 +1500,45 @@ impl ValueModule {
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
             .data = InstructionData::AggregateIndices(Some(indices));
+        Ok(())
+    }
+
+    pub fn set_alloca_properties(
+        &mut self,
+        id: InstructionId,
+        properties: AllocaProperties,
+    ) -> Result<(), GraphError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode != Opcode::Alloca
+            || properties
+                .alignment
+                .is_some_and(|align| !align.is_power_of_two())
+            || properties.inalloca && properties.swifterror
+            || matches!(
+                properties.allocated_type,
+                Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. }
+            )
+        {
+            return Err(GraphError::InvalidAlloca);
+        }
+        let result = instruction.result.ok_or(GraphError::TypeMismatch)?;
+        if self.value(result)?.ty
+            != (Type::Pointer {
+                address_space: properties.address_space,
+            })
+        {
+            return Err(GraphError::TypeMismatch);
+        }
+        if let Some(&slot) = instruction.operands.first()
+            && let Some(count) = self.operand(slot)?.value
+            && !matches!(self.value(count)?.ty, Type::Integer(_))
+        {
+            return Err(GraphError::TypeMismatch);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::Alloca(Some(properties));
         Ok(())
     }
 
@@ -1740,6 +1804,12 @@ impl ValueModule {
                     if let Some(mask) = self.operand(instruction.operands[2])?.value {
                         self.check_shuffle_mask(mask, &candidate.ty)?;
                     }
+                }
+                &candidate.ty
+            }
+            InstructionForm::Alloca => {
+                if !matches!(candidate.ty, Type::Integer(_)) {
+                    return Err(GraphError::TypeMismatch);
                 }
                 &candidate.ty
             }
@@ -2471,6 +2541,32 @@ impl ValueModule {
                         (Opcode::ExtractValue | Opcode::InsertValue, _) => {
                             return Err(GraphError::InvalidAggregateIndex);
                         }
+                        (Opcode::Alloca, InstructionData::Alloca(Some(properties))) => {
+                            if properties
+                                .alignment
+                                .is_some_and(|align| !align.is_power_of_two())
+                                || properties.inalloca && properties.swifterror
+                                || matches!(
+                                    properties.allocated_type,
+                                    Type::Void
+                                        | Type::Label
+                                        | Type::Metadata
+                                        | Type::Token
+                                        | Type::Function { .. }
+                                )
+                                || instruction.result.is_none_or(|id| {
+                                    !self.value(id).is_ok_and(|value| {
+                                        value.ty
+                                            == (Type::Pointer {
+                                                address_space: properties.address_space,
+                                            })
+                                    })
+                                })
+                            {
+                                return Err(GraphError::InvalidAlloca);
+                            }
+                        }
+                        (Opcode::Alloca, _) => return Err(GraphError::InvalidAlloca),
                         (Opcode::Load | Opcode::Store, InstructionData::Memory(properties)) => {
                             if properties
                                 .alignment

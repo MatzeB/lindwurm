@@ -72,6 +72,8 @@ validation resolves named types and checks the selected member type.
 Vector lane operations link vectors, indices, elements, and shuffle masks as
 ordinary operands. The graph validates mask lane types and bounds, including
 when an existing mask constant's element is replaced.
+`alloca` stores its allocated type, allocation flags, alignment, and address
+space in typed properties; an explicit element count is an operand link.
 Named type definitions are module-owned and resolved during GEP path checks;
 ordered top-level items preserve their placement relative to functions.
 Original spelling may be retained as formatting hints, but changing an

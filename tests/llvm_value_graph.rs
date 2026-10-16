@@ -678,6 +678,66 @@ fn vector_lane_instructions_keep_operand_links() {
 }
 
 #[test]
+fn alloca_instructions_link_counts_and_keep_typed_properties() {
+    let source = include_str!("fixtures/value_graph_alloca.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let count = function.arguments()[0];
+    let other = function.arguments()[1];
+    let block = function.blocks()[0];
+    let variable = module.block(block).unwrap().instructions()[2];
+    let elsewhere = module.block(block).unwrap().instructions()[6];
+    assert_eq!(
+        module
+            .instruction(variable)
+            .unwrap()
+            .alloca_properties()
+            .unwrap()
+            .alignment,
+        Some(16)
+    );
+    let mut invalid_properties = module
+        .instruction(variable)
+        .unwrap()
+        .alloca_properties()
+        .unwrap()
+        .clone();
+    invalid_properties.address_space = 5;
+    assert_eq!(
+        module.set_alloca_properties(variable, invalid_properties),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(
+        module
+            .instruction(variable)
+            .unwrap()
+            .alloca_properties()
+            .unwrap()
+            .address_space,
+        0
+    );
+    assert_eq!(
+        module
+            .value(module.instruction(elsewhere).unwrap().result.unwrap())
+            .unwrap()
+            .ty,
+        Type::Pointer { address_space: 5 }
+    );
+    let slot = module.instruction(variable).unwrap().operands()[0];
+    assert_eq!(module.set_operand(slot, count), Ok(()));
+    assert_eq!(module.value(other).unwrap().uses().len(), 0);
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("alloca i8, i32 %n, align 16"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let bad_align = source.replace("align 16", "align 3");
+    assert!(llvm_parse::parse_value_module(&bad_align).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

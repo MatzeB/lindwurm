@@ -405,6 +405,34 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             .unwrap();
                         }
                     }
+                    (Opcode::Alloca, [] | [_]) => {
+                        let properties = instruction
+                            .alloca_properties()
+                            .ok_or(GraphError::InvalidAlloca)?;
+                        out.push_str("alloca ");
+                        if properties.inalloca {
+                            out.push_str("inalloca ");
+                        }
+                        if properties.swifterror {
+                            out.push_str("swifterror ");
+                        }
+                        write!(out, "{}", properties.allocated_type).unwrap();
+                        if let Some(&count) = operands.first() {
+                            write!(
+                                out,
+                                ", {} {}",
+                                module.value(count)?.ty,
+                                spelling(module, count)?
+                            )
+                            .unwrap();
+                        }
+                        if let Some(align) = properties.alignment {
+                            write!(out, ", align {align}").unwrap();
+                        }
+                        if properties.address_space != 0 {
+                            write!(out, ", addrspace({})", properties.address_space).unwrap();
+                        }
+                    }
                     (Opcode::Load, [pointer]) => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
                         let properties = instruction
