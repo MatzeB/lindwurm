@@ -3106,3 +3106,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_layout_target_full.log, /tmp/llparse_layout_target_focused.log,
   /tmp/llparse_layout_target_clippy.log. No external checkout was changed.
   Broader IR and intrinsic compatibility work remains ongoing.
+
+## 2026-10-16 — Function-pointer alignment and symbol mangling properties
+
+- DataLayout now exposes FunctionPointerAlignment (optional byte alignment plus
+  FunctionPointerAlignmentKind) and Option<ManglingMode>. The F and m directives
+  previously validated their fields then discarded the properties. Fi retains
+  independence from function alignment; Fn additionally expresses a multiple
+  of explicit function alignment. Neither changes pointer storage ABI/preferred
+  alignment, pointer size, nor a function's own alignment.
+- All seven local LLVM mangling modes have enum variants with data-layout
+  spellings. Missing mode stays None rather than being inferred from the triple.
+  F, S, and m overrides follow last-directive semantics. Existing module layout
+  text remains available verbatim for printing; snapshots retain prior values.
+- Corrected stack/function-pointer optional alignment parsing: S0, Fi0, and Fn0
+  mean unspecified alignment, while Fn0 still retains its relationship kind.
+  LLVM uses unsigned 64-bit bit counts for these directives; the old shared
+  helper imposed 24 bits. Nonzero entries remain powers of two and byte
+  multiples. Type/pointer ABI alignment fields keep their existing rules.
+- Four tests cover all modes and kinds, default/zero/override behavior, byte
+  conversion through the maximum uint64 power of two, invalid numbers and
+  selectors, separation from pointer layout/function alignment, module
+  roundtrips including explicit zero settings, and snapshot edits. Rules were
+  checked against local LLVM DataLayout.cpp/DataLayout.h and LangRef's F/m
+  descriptions. No LLVM binary ran.
+- Full Rust tests (including doctests), 16 focused layout tests, formatting,
+  Clippy across all targets, and diff checks pass. The new fixture and original
+  LLVM atomic-overlapping/outline-inner-region fixtures match Python canonical
+  roundtrips (3/3): /tmp/llparse_function_layout_comparison.log. Test logs:
+  /tmp/llparse_function_layout_full.log, /tmp/llparse_function_layout_focused.log,
+  /tmp/llparse_function_layout_clippy.log. No external checkout was changed.
+  Broader IR coverage, intrinsic semantics, and legacy layout compatibility
+  remain ongoing work.

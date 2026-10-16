@@ -356,6 +356,23 @@ properties are immutable snapshots too. Existing non-integral pointer casts
 remain valid IR, but transformations generally cannot introduce new dynamic
 casts or assume stable integer representations solely from the pointer size.
 
+`function_pointer_alignment()` returns a typed `FunctionPointerAlignment`
+with an optional byte alignment and `FunctionPointerAlignmentKind`.
+`Independent` (`Fi`) specifies a multiple of that alignment independently of
+function alignment; `MultipleOfFunctionAlignment` (`Fn`) additionally requires
+a multiple of the function's explicit alignment. This target property does not
+change pointer storage size, pointer ABI/preferred alignment, or a function's
+own alignment. Missing alignment and zero (`Fi0`, `Fn0`) mean unspecified;
+the kind is retained even for zero. `stack_alignment` likewise uses `None`
+for absent alignment or `S0`. Both directive families accept LLVM's unsigned
+64-bit bit counts, convert to bytes, and reject nonzero values that are not
+byte multiples and powers of two.
+`mangling_mode()` returns `Option<ManglingMode>` for ELF, Mach-O, Windows COFF,
+Windows x86 COFF, GOFF, MIPS, and XCOFF. Its `as_str()` gives the data-layout
+letter. No mode is inferred from the triple when the directive is absent.
+Repeated `F`, `S`, and `m:` directives use the last value. All remain snapshots;
+the module keeps its original layout spelling for printing.
+
 Instruction movement preserves result/operand handles and reverse uses, and
 stays within one function. These low-level moves may temporarily violate SSA
 or instruction placement; a completed transformation must verify the module.

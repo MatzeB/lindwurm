@@ -38,7 +38,10 @@ pub use attribute_effects::{
 };
 pub use attributes::{AttributeForm, AttributeKind, AttributePosition};
 pub use calling_convention::CallingConvention;
-pub use data_layout::{DataLayout, LayoutError, StructLayout, TypeSize};
+pub use data_layout::{
+    DataLayout, FunctionPointerAlignment, FunctionPointerAlignmentKind, LayoutError, ManglingMode,
+    StructLayout, TypeSize,
+};
 pub use debug::DebugRecordKind;
 pub use float_format::{format_floating_bits, parse_floating_bits};
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};

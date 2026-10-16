@@ -111,9 +111,55 @@ struct PointerLayout {
     index_bits: u64,
 }
 
+/// How the alignment of a function pointer relates to the function alignment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FunctionPointerAlignmentKind {
+    /// Function pointer alignment is independent of function alignment (`Fi`).
+    #[default]
+    Independent,
+    /// It is also a multiple of the function's explicit alignment (`Fn`).
+    MultipleOfFunctionAlignment,
+}
+
+/// Function-pointer alignment in bytes, separate from pointer ABI alignment.
+/// `None` means the target does not specify a minimum alignment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct FunctionPointerAlignment {
+    pub alignment: Option<u64>,
+    pub kind: FunctionPointerAlignmentKind,
+}
+
+/// Target symbol mangling mode from a data-layout `m:` directive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ManglingMode {
+    Elf,
+    MachO,
+    WindowsCoff,
+    WindowsCoffX86,
+    Goff,
+    Mips,
+    XCoff,
+}
+
+impl ManglingMode {
+    /// The one-character data-layout spelling (without the `m:` prefix).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Elf => "e",
+            Self::MachO => "o",
+            Self::WindowsCoff => "w",
+            Self::WindowsCoffX86 => "x",
+            Self::Goff => "l",
+            Self::Mips => "m",
+            Self::XCoff => "a",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct DataLayout {
     pub little_endian: bool,
+    /// Natural stack alignment in bytes; absent or S0 means unspecified.
     pub stack_alignment: Option<u64>,
     pub program_address_space: u32,
     pub globals_address_space: u32,
@@ -125,6 +171,8 @@ pub struct DataLayout {
     aggregate_alignment: Alignment,
     native_integer_widths: Vec<u32>,
     non_integral_address_spaces: Vec<u32>,
+    function_pointer_alignment: FunctionPointerAlignment,
+    mangling_mode: Option<ManglingMode>,
     vectors_element_aligned: bool,
     named_structs: BTreeMap<TypeName, Option<Type>>,
     identified_names: HashMap<NamedTypeId, TypeName>,
@@ -159,6 +207,8 @@ impl Default for DataLayout {
             aggregate_alignment: Alignment::new(1, 8),
             native_integer_widths: Vec::new(),
             non_integral_address_spaces: Vec::new(),
+            function_pointer_alignment: FunctionPointerAlignment::default(),
+            mangling_mode: None,
             vectors_element_aligned: false,
             named_structs: BTreeMap::new(),
             identified_names: HashMap::new(),
@@ -302,7 +352,7 @@ impl DataLayout {
                     },
                 );
             }
-            b'S' => self.stack_alignment = Some(alignment(rest, false)?),
+            b'S' => self.stack_alignment = optional_alignment(rest)?,
             b'P' | b'G' | b'A' => {
                 let address_space = u32::try_from(number(rest, true)?)
                     .map_err(|_| invalid("address space out of range"))?;
@@ -325,13 +375,41 @@ impl DataLayout {
                 }
             }
             b'F' if rest.starts_with('i') || rest.starts_with('n') => {
-                alignment(&rest[1..], false)?;
+                self.function_pointer_alignment = FunctionPointerAlignment {
+                    alignment: optional_alignment(&rest[1..])?,
+                    kind: if rest.starts_with('i') {
+                        FunctionPointerAlignmentKind::Independent
+                    } else {
+                        FunctionPointerAlignmentKind::MultipleOfFunctionAlignment
+                    },
+                };
             }
-            b'm' if matches!(rest, ":e" | ":l" | ":m" | ":o" | ":x" | ":w" | ":a") => {}
+            b'm' => {
+                self.mangling_mode = Some(match rest {
+                    ":e" => ManglingMode::Elf,
+                    ":o" => ManglingMode::MachO,
+                    ":w" => ManglingMode::WindowsCoff,
+                    ":x" => ManglingMode::WindowsCoffX86,
+                    ":l" => ManglingMode::Goff,
+                    ":m" => ManglingMode::Mips,
+                    ":a" => ManglingMode::XCoff,
+                    _ => return Err(invalid("unknown mangling mode")),
+                });
+            }
             b's' => {}
             _ => return Err(invalid("unknown specification")),
         }
         Ok(())
+    }
+
+    /// Target function-pointer alignment, independent of pointer ABI layout.
+    pub fn function_pointer_alignment(&self) -> FunctionPointerAlignment {
+        self.function_pointer_alignment
+    }
+
+    /// Target symbol mangling mode, or None when no mode is specified.
+    pub fn mangling_mode(&self) -> Option<ManglingMode> {
+        self.mangling_mode
     }
 
     /// Target-native integer widths in specification order. Repeated `n`
@@ -765,6 +843,24 @@ fn nonzero_unsigned(text: &str) -> Result<u32, LayoutError> {
         .ok()
         .filter(|&value| value != 0)
         .ok_or_else(|| invalid("nonzero unsigned integer out of range"))
+}
+
+// Stack/function-pointer alignment directives use LLVM's uint64 bit counts.
+// Zero represents an absent alignment rather than a one-byte alignment.
+fn optional_alignment(text: &str) -> Result<Option<u64>, LayoutError> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid(format!("expected unsigned integer, got {text:?}")));
+    }
+    let bits: u64 = text
+        .parse()
+        .map_err(|_| invalid("alignment out of range"))?;
+    if bits == 0 {
+        return Ok(None);
+    }
+    if bits < 8 || !bits.is_power_of_two() {
+        return Err(invalid("alignment must be a power of two in bytes"));
+    }
+    Ok(Some(bits / 8))
 }
 
 fn number(text: &str, allow_zero: bool) -> Result<u64, LayoutError> {
