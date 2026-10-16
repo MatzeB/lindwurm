@@ -712,7 +712,14 @@ Metadata strings and specialized string fields store bytes so LLVM hex escapes
 roundtrip even when their contents are not valid UTF-8.
 Attribute groups are module-owned and can be referenced before definition.
 Globals link to group handles and store inline attributes as typed flag,
-string, integer, or type entries. Built-in attributes use `AttributeKind`, with
+string, integer, or type entries. Declarations can carry groups and string
+attributes without an initializer. Known flag/structured suffixes also parse
+through `AttributeKind`, including after initializers or global properties.
+Comma-introduced alignment/sanitizer properties retain their separate fields.
+Legacy alignment in a global attribute
+group stays an integer attribute, distinct from the global's explicit alignment
+field; inline global alignment attributes remain invalid. Group definition and
+native global attribute edits share those context checks. Built-in attributes use `AttributeKind`, with
 `as_str`, `FromStr`, and `ALL` for spelling and enumeration. `Attribute::kind()`
 returns their identity, including attributes with specialized payloads; quoted
 string attributes return `None` and retain an open byte-valued namespace.

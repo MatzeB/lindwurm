@@ -2903,3 +2903,55 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_gep_vector_2000.json and
   /tmp/llparse_llvm_gep_vector_1500.json. No LLVM binary ran. Broader IR and
   constant-evaluation coverage remain ongoing.
+
+## 2026-10-16 — Declaration attributes and cast token boundaries
+
+- Audited native constant families against local LLVM LLParser and started a
+  fresh 2000-file annotated-positive Transforms sample (seed 109). The initial
+  result was 1995/2000. NewGVN/pr33204.ll exposed global declarations whose
+  attribute suffix was mistaken for an initializer when it began immediately
+  after the parsed type.
+- Global attribute suffix splitting now recognizes a leading group reference
+  or string attribute. Declarations retain typed groups/string attributes while
+  keeping their initializer absent. Quoted symbol and byte-string initializers
+  remain distinct. Added shared native global-attribute validation that permits
+  legacy group-provided alignment without moving it into the explicit global
+  alignment field. Inline global alignment attributes remain invalid. Local
+  LLVM parseGlobal and validateEndOfModule retain global group attributes this
+  way. Group redefinition/edits validate every global use before committing.
+- Cast readers now split on a bounded top-level 'to' keyword rather than the
+  exact substring ' to '. Tabs, continuations, and punctuation boundaries work
+  for both instructions and constants. Nested expressions, quoted names/types,
+  and source identifiers such as @to/%to do not become separators. Legacy
+  pointer destinations still normalize to the existing opaque-pointer type.
+- Three tests cover declaration/group links, string attributes, quoted symbols
+  and byte strings, native group edits and rollback, invalid declaration and
+  attribute cases, unresolved-group query errors, nested casts, token spacing,
+  legacy quoted type names, and rejection of malformed keyword prefixes.
+- Python parses both new fixtures and the original NewGVN regression. Evidence:
+  /tmp/llparse_reader_boundaries_python.log. The remaining fresh-sample inputs
+  include a legacy layout with trailing alignment fields, adjacent globals on
+  one physical line, an intrinsic declaration with legacy incompatible
+  nocapture on an integer vector, and a GCOV input that injects metadata via
+  RUN commands. Those remain separate compatibility/reader work; no blanket
+  relaxation of layout or attribute checks was introduced.
+- The suffix reader also recognizes enum-known inline flag/structured
+  attributes (such as nounwind and memory effects), closing native-edit
+  print/reparse failures for those forms. Comma-introduced global properties
+  are handled separately so align and sanitize_memtag remain typed properties,
+  even when followed by attributes. Added explicit-alignment-versus-group-
+  alignment, sanitizer-property, memory-attribute, and native flag-edit cases.
+- Final full Rust tests, all 126 value-graph tests, focused reader/attribute
+  tests, formatting, Clippy across all targets, and diff checks pass. Both
+  fixtures, NewGVN/pr33204.ll, and the GCOV input completed with its RUN-line
+  metadata all match Python's canonical roundtrip (4/4):
+  /tmp/llparse_reader_boundaries_comparison.log. The final property-context
+  distinction was verified after fixing alignment/sanitizer suffix regressions
+  caught during development.
+- The fresh replay improves 1995/2000 to 1996/2000, fixing NewGVN/pr33204.ll
+  without new failures: /tmp/llparse_transforms_fresh_109_after.json. Earlier
+  corpora remain 1977/2000 and 1477/1500 with identical pass/fail status per
+  file: /tmp/llparse_reader_boundaries_2000.json and
+  /tmp/llparse_reader_boundaries_1500.json. One remaining template diagnoses an
+  earlier iXLen occurrence; failure diagnostic text is not identical. No LLVM
+  binary ran, and no external checkout was modified. Broader IR work continues.

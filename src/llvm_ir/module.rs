@@ -2684,7 +2684,7 @@ impl Module {
         let data = self.global(global)?;
         let mut groups = data.attribute_groups.clone();
         groups.push(group);
-        self.check_function_attribute_set(&data.attributes, &groups, None, false, None)?;
+        self.check_global_attribute_set(&data.attributes, &groups, None)?;
         self.globals[global.slot].attribute_groups.push(group);
         Ok(())
     }
@@ -2698,7 +2698,7 @@ impl Module {
         let data = self.global(global)?;
         let mut attributes = data.attributes.clone();
         attributes.push(attribute);
-        self.check_function_attribute_set(&attributes, &data.attribute_groups, None, false, None)?;
+        self.check_global_attribute_set(&attributes, &data.attribute_groups, None)?;
         self.globals[global.slot].attributes = attributes;
         Ok(())
     }

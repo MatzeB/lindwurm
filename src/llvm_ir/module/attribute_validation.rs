@@ -211,6 +211,23 @@ impl Module {
         )
     }
 
+    pub(super) fn check_global_attribute_set(
+        &self,
+        attributes: &[Attribute],
+        groups: &[AttributeGroupId],
+        replacement: GroupReplacement<'_>,
+    ) -> Result<(), IrError> {
+        self.check_attribute_list(
+            &attributes.iter().collect::<Vec<_>>(),
+            AttributePosition::Function,
+            None,
+            false,
+        )?;
+        // LLVM retains legacy alignment from global attribute groups as an
+        // attribute, distinct from the global's explicit alignment field.
+        self.check_function_attribute_set(attributes, groups, None, true, replacement)
+    }
+
     pub(super) fn check_function_attribute_set(
         &self,
         attributes: &[Attribute],
@@ -311,11 +328,9 @@ impl Module {
     ) -> Result<(), IrError> {
         for global in &self.globals {
             if replacement.is_none_or(|(id, _)| global.attribute_groups.contains(&id)) {
-                self.check_function_attribute_set(
+                self.check_global_attribute_set(
                     &global.attributes,
                     &global.attribute_groups,
-                    None,
-                    false,
                     replacement,
                 )?;
             }

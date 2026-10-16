@@ -1007,7 +1007,13 @@ fn call_argument(
     Ok(((ty, rest.to_string()), attributes))
 }
 
-fn split_global_attribute_suffix(text: &str) -> (&str, &str) {
+fn split_global_attribute_suffix(text: &str, allow_leading: bool) -> (&str, &str) {
+    let starts_attribute = |text: &str| {
+        text.starts_with(['#', '"']) || keyword_prefix(text).0.parse::<AttributeKind>().is_ok()
+    };
+    if allow_leading && starts_attribute(text) {
+        return ("", text);
+    }
     let mut quoted = false;
     let mut depth = 0_i32;
     for (index, ch) in text.char_indices() {
@@ -1023,7 +1029,7 @@ fn split_global_attribute_suffix(text: &str) -> (&str, &str) {
             ')' | ']' | '}' | '>' => depth -= 1,
             _ if ch.is_whitespace() && depth == 0 => {
                 let tail = text[index..].trim_start();
-                if tail.starts_with('#') || tail.starts_with('"') {
+                if starts_attribute(tail) {
                     return (text[..index].trim_end(), tail);
                 }
             }
@@ -2007,7 +2013,8 @@ fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal,
     let field = fields[0].trim();
     let (ty, consumed) =
         parse_graph_type(field, spaces).map_err(|err| error(line, err.to_string()))?;
-    let (initializer, first_attributes) = split_global_attribute_suffix(field[consumed..].trim());
+    let (initializer, first_attributes) =
+        split_global_attribute_suffix(field[consumed..].trim(), true);
     let mut attribute_groups = Vec::new();
     let mut attributes = Vec::new();
     parse_attribute_suffix(
@@ -2040,7 +2047,7 @@ fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal,
                 .ok_or_else(|| error(line, "invalid quoted global property"))?;
             (&field[..prefix.len() + end], quoted[end..].trim())
         } else {
-            split_global_attribute_suffix(field)
+            split_global_attribute_suffix(field, false)
         };
         parse_attribute_suffix(
             trailing_attributes,
@@ -2424,9 +2431,9 @@ fn parse_constant_cast_parts(
         .strip_prefix('(')
         .and_then(|text| text.strip_suffix(')'))
         .ok_or_else(|| error(line, "expected parenthesized cast operand"))?;
-    let (source, destination) = contents
-        .rsplit_once(" to ")
+    let (source, destination) = split_top_level_keyword(contents, "to")
         .ok_or_else(|| error(line, "expected cast destination"))?;
+    let destination = destination.trim_start();
     let source = typed_value_with_address_spaces(source.trim(), line, spaces)?;
     let (destination_type, consumed) =
         parse_graph_type(destination, spaces).map_err(|err| error(line, err.to_string()))?;
@@ -2607,6 +2614,38 @@ fn split_once_top_level(text: &str, separator: char) -> Option<(&str, &str)> {
         } else if !quoted {
             if depth == 0 && ch == separator {
                 return Some((&text[..position], &text[position + ch.len_utf8()..]));
+            }
+            match ch {
+                '(' | '[' | '{' | '<' => depth += 1,
+                ')' | ']' | '}' | '>' => depth -= 1,
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+// A cast separator is a token, independent of whitespace and of any quoted
+// identifiers or nested constant expressions in its source/destination types.
+fn split_top_level_keyword<'a>(text: &'a str, keyword: &str) -> Option<(&'a str, &'a str)> {
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-');
+    let mut depth = 0_i32;
+    let mut quoted = false;
+    for (position, ch) in text.char_indices() {
+        if ch == '"' {
+            quoted = !quoted;
+        } else if !quoted {
+            if depth == 0
+                && text[position..].starts_with(keyword)
+                && (position == 0
+                    || (!word(text.as_bytes()[position - 1])
+                        && !matches!(text.as_bytes()[position - 1], b'@' | b'%' | b'!' | b'#')))
+                && text
+                    .as_bytes()
+                    .get(position + keyword.len())
+                    .is_none_or(|&byte| !word(byte))
+            {
+                return Some((&text[..position], &text[position + keyword.len()..]));
             }
             match ch {
                 '(' | '[' | '{' | '<' => depth += 1,
@@ -3168,8 +3207,7 @@ fn parse_instruction(
             let (parsed, parsed_fast, rest) = parse_cast_flags(rest, line)?;
             fast_math_flags = parsed_fast;
             cast_flags = parsed;
-            let (source, destination) = rest
-                .rsplit_once(" to ")
+            let (source, destination) = split_top_level_keyword(rest, "to")
                 .ok_or_else(|| error(line, "expected cast destination"))?;
             let source = typed_value(source.trim(), line)?;
             let destination = destination.trim();
