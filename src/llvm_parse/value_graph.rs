@@ -631,6 +631,24 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
             let value = typed_value(rest, line)?;
             (Some(value.0.clone()), vec![value])
         }
+        Opcode::Trunc
+        | Opcode::IntToPtr
+        | Opcode::PtrToInt
+        | Opcode::PtrToAddr
+        | Opcode::BitCast
+        | Opcode::AddrSpaceCast => {
+            let (source, destination) = rest
+                .rsplit_once(" to ")
+                .ok_or_else(|| error(line, "expected cast destination"))?;
+            let source = typed_value(source.trim(), line)?;
+            let destination = destination.trim();
+            let (ty, consumed) =
+                parse_type(destination).map_err(|err| error(line, err.to_string()))?;
+            if !destination[consumed..].trim().is_empty() {
+                return Err(error(line, "unexpected text after cast destination"));
+            }
+            (Some(ty), vec![source])
+        }
         Opcode::GetElementPtr => {
             let (inbounds, nusw, nuw, tail) = parse_gep_flags(rest, line)?;
             let fields = split_top_level(tail, ',');

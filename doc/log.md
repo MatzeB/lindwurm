@@ -463,3 +463,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   operand types and reject flags on `xor`.
 - Nested cast and binary expressions in the fixture match Python llparse's
   canonical output. The full Rust test suite and Clippy pass in Nix.
+
+## 2026-10-15 — Checked scalar cast instructions
+
+- Added graph instruction forms, direct parsing, and graph printing for
+  `trunc`, `bitcast`, `addrspacecast`, `inttoptr`, `ptrtoint`, and `ptrtoaddr`.
+  Operand mutation uses the same scalar cast type rules as constant casts.
+- A function fixture exercises linked results and replacement. Its canonical
+  output matches Python llparse.

@@ -317,6 +317,7 @@ pub enum InstructionForm {
     IntegerCompare,
     Select,
     Freeze,
+    Cast,
     Unreachable,
     GetElementPtr,
     Load,
@@ -339,6 +340,15 @@ impl InstructionForm {
             (Opcode::ICmp, 2) => Self::IntegerCompare,
             (Opcode::Select, 3) => Self::Select,
             (Opcode::Freeze, 1) => Self::Freeze,
+            (
+                Opcode::Trunc
+                | Opcode::IntToPtr
+                | Opcode::PtrToInt
+                | Opcode::PtrToAddr
+                | Opcode::BitCast
+                | Opcode::AddrSpaceCast,
+                1,
+            ) => Self::Cast,
             (Opcode::Unreachable, 0) => Self::Unreachable,
             (Opcode::GetElementPtr, count) if count >= 1 => Self::GetElementPtr,
             (Opcode::Load, 1) => Self::Load,
@@ -355,6 +365,12 @@ impl InstructionForm {
                 | Opcode::ICmp
                 | Opcode::Select
                 | Opcode::Freeze
+                | Opcode::Trunc
+                | Opcode::IntToPtr
+                | Opcode::PtrToInt
+                | Opcode::PtrToAddr
+                | Opcode::BitCast
+                | Opcode::AddrSpaceCast
                 | Opcode::Unreachable,
                 _,
             )
@@ -385,6 +401,7 @@ impl InstructionForm {
                 Err(GraphError::TypeMismatch)
             }
             Self::Select | Self::Freeze if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::Cast if result_type.is_none() => Err(GraphError::TypeMismatch),
             Self::GetElementPtr if !matches!(result_type, Some(Type::Pointer { .. })) => {
                 Err(GraphError::TypeMismatch)
             }
@@ -950,7 +967,7 @@ impl ValueModule {
         if self.value_function(source)?.is_some() {
             return Err(GraphError::CrossFunction);
         }
-        if !Self::valid_constant_cast(&opcode, source_type, &ty) {
+        if !Self::valid_cast_types(&opcode, source_type, &ty) {
             return Err(GraphError::InvalidConstant);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -1013,7 +1030,7 @@ impl ValueModule {
         Ok(id)
     }
 
-    fn valid_constant_cast(opcode: &Opcode, source: &Type, dest: &Type) -> bool {
+    fn valid_cast_types(opcode: &Opcode, source: &Type, dest: &Type) -> bool {
         let pointer = |ty: &Type| matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. });
         match opcode {
             Opcode::Trunc => {
@@ -1547,6 +1564,16 @@ impl ValueModule {
                 }
             }
             InstructionForm::Freeze => result_type.ok_or(GraphError::TypeMismatch)?,
+            InstructionForm::Cast => {
+                if !Self::valid_cast_types(
+                    &instruction.opcode,
+                    &candidate.ty,
+                    result_type.ok_or(GraphError::TypeMismatch)?,
+                ) {
+                    return Err(GraphError::TypeMismatch);
+                }
+                &candidate.ty
+            }
             InstructionForm::GetElementPtr => {
                 if operand.index == 0 {
                     result_type.ok_or(GraphError::TypeMismatch)?
@@ -1770,7 +1797,7 @@ impl ValueModule {
                         if operand.index != 0 || *slot != id {
                             return Err(GraphError::BrokenLink);
                         }
-                        if !Self::valid_constant_cast(opcode, &candidate.ty, &constant.ty) {
+                        if !Self::valid_cast_types(opcode, &candidate.ty, &constant.ty) {
                             return Err(GraphError::InvalidConstant);
                         }
                     }

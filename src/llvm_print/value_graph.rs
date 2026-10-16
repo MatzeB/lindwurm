@@ -298,6 +298,26 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         )
                         .unwrap();
                     }
+                    (
+                        Opcode::Trunc
+                        | Opcode::IntToPtr
+                        | Opcode::PtrToInt
+                        | Opcode::PtrToAddr
+                        | Opcode::BitCast
+                        | Opcode::AddrSpaceCast,
+                        [value],
+                    ) => {
+                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        write!(
+                            out,
+                            "{} {} {} to {}",
+                            instruction.opcode.as_str(),
+                            module.value(*value)?.ty,
+                            spelling(module, *value)?,
+                            module.value(result)?.ty
+                        )
+                        .unwrap();
+                    }
                     (Opcode::GetElementPtr, [base, indices @ ..]) => {
                         let properties =
                             instruction.gep_properties().ok_or(GraphError::InvalidGep)?;

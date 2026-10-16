@@ -566,6 +566,33 @@ fn cast_constant_expressions_are_linked_and_type_checked() {
 }
 
 #[test]
+fn cast_instructions_check_types_and_use_links() {
+    let source = include_str!("fixtures/value_graph_casts.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let [pointer, replacement, integer] = function.arguments() else {
+        panic!("expected three arguments")
+    };
+    let (pointer, replacement, integer) = (*pointer, *replacement, *integer);
+    assert_eq!(module.value(pointer).unwrap().uses().len(), 1);
+    assert_eq!(
+        module.replace_all_uses(pointer, integer),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.value(pointer).unwrap().uses().len(), 1);
+    module.replace_all_uses(pointer, replacement).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("ptrtoint ptr %q to i64"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let invalid = source.replace("trunc i64 %address to i32", "trunc i64 %address to i128");
+    assert!(llvm_parse::parse_value_module(&invalid).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

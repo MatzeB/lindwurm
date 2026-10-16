@@ -64,6 +64,8 @@ their source and destination types on construction and replacement, and
 rejects cycles between constants before a mutation can make printing recurse.
 Scalar integer `add`, `sub`, and `xor` constant expressions likewise own two
 linked operands. Their wrap flags are typed properties checked by the graph.
+The same scalar cast type checks now apply to instruction operands, including
+when a pass changes an operand after parsing.
 Named type definitions are module-owned and resolved during GEP path checks;
 ordered top-level items preserve their placement relative to functions.
 Original spelling may be retained as formatting hints, but changing an
