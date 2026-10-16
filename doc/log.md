@@ -2230,3 +2230,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Native scalar GEP output matches Python on all 250 benchmark files, with
   zero mismatches, unsupported inputs, or failures. Report:
   /tmp/llparse_geps_operand_roles_comparison.txt.
+
+## 2026-10-16 — Atomic operation/property/operand rewrites
+
+- Added Module::rewrite_instruction for value operations, allocation, memory
+  operations, and ordinary calls. The new opcode, typed InstructionData, and
+  complete input list validate against their final state. CFG, PHI, and
+  exception forms stay on their specialized construction/repair paths; the
+  rewrite form classifier is exhaustive over InstructionForm.
+- Instruction/result identity, result type/name, parent, and position remain
+  stable. Operand slots survive by position; arity growth appends slots and
+  shrinkage retires slots without reusing their handles. Failed rewrites
+  restore old instruction data, operand arena length, slots, links, reverse-use
+  ordering, metadata, and use-list directives, even after candidate allocation.
+- Exact no-op rewrites retain all metadata/directives. Actual rewrites retain
+  dbg/annotation and discard other attachments whose semantic facts may no
+  longer hold, along with use-list directives. The caller still proves
+  semantic equivalence and repairs SSA dominance.
+- Extracted shared construction defaults/property validation. Verification and
+  rewriting now reject opcode/property-tag mismatches explicitly, and shared
+  call validation checks return type/result agreement. Generic call rewrites
+  also validate resolved groups and typed annotation sizedness, closing raw
+  property-entry bypasses around existing checked setters.
+- Eight tests and a fixture cover a multiply-to-shift rewrite with debug record
+  uses, unchanged result/slot identity and position, metadata policy, no-ops,
+  arity growth/shrinkage, retirement, rejected flags/types/arity/properties,
+  invalid GEP paths with rollback and named-type binding, store/fence and call
+  transitions, foreign/cross-function inputs, unsized call annotations, and
+  unresolved groups. The valid fixture matches Python roundtrip output.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus roundtrips remain Assembler 216/216 and Transform 999/1000, with only
+  the known incomplete raw GCOV input failing. Reports:
+  /tmp/llparse_assembler_instruction_rewrites.json and
+  /tmp/llparse_transforms_instruction_rewrites.json.
+  Native scalar GEP output matches Python on all 250 benchmark files, with
+  zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_instruction_rewrites_comparison.txt.

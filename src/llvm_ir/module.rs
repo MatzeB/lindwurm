@@ -3,6 +3,7 @@ mod attribute_validation;
 mod cfg_edits;
 mod comdats;
 mod operand_views;
+mod rewrites;
 mod signature_attributes;
 mod type_binding;
 mod type_queries;
@@ -2132,6 +2133,8 @@ pub enum IrError {
     UnsupportedOpcode,
     InvalidConstant,
     InvalidFlags,
+    InvalidInstructionData,
+    InvalidInstructionRewrite,
     InvalidOperandCount,
     ConflictingOperandAssignment,
     InvalidPredicate,
@@ -5296,7 +5299,34 @@ impl Module {
                 operand
             })
             .collect();
-        let data = match opcode {
+        let data = Self::default_instruction_data(&opcode);
+        self.instructions.push(Some(Instruction {
+            opcode,
+            parent: block,
+            operands,
+            result,
+            data,
+            metadata: Vec::new(),
+        }));
+        self.blocks[block.slot].instructions.insert(position, id);
+        let item_position = self.blocks[block.slot]
+            .instructions
+            .get(position + 1)
+            .and_then(|next| {
+                self.blocks[block.slot]
+                    .items
+                    .iter()
+                    .position(|item| *item == BlockItem::Instruction(*next))
+            })
+            .unwrap_or(self.blocks[block.slot].items.len());
+        self.blocks[block.slot]
+            .items
+            .insert(item_position, BlockItem::Instruction(id));
+        Ok(id)
+    }
+
+    fn default_instruction_data(opcode: &Opcode) -> InstructionData {
+        match opcode {
             Opcode::Add
             | Opcode::Sub
             | Opcode::Mul
@@ -5341,30 +5371,7 @@ impl Module {
             Opcode::CatchSwitch => InstructionData::CatchSwitch(None),
             Opcode::Call | Opcode::Invoke | Opcode::CallBr => InstructionData::Call(None),
             _ => InstructionData::Plain,
-        };
-        self.instructions.push(Some(Instruction {
-            opcode,
-            parent: block,
-            operands,
-            result,
-            data,
-            metadata: Vec::new(),
-        }));
-        self.blocks[block.slot].instructions.insert(position, id);
-        let item_position = self.blocks[block.slot]
-            .instructions
-            .get(position + 1)
-            .and_then(|next| {
-                self.blocks[block.slot]
-                    .items
-                    .iter()
-                    .position(|item| *item == BlockItem::Instruction(*next))
-            })
-            .unwrap_or(self.blocks[block.slot].items.len());
-        self.blocks[block.slot]
-            .items
-            .insert(item_position, BlockItem::Instruction(id));
-        Ok(id)
+        }
     }
 
     /// Successor edges in terminator operand order. Duplicate targets remain
@@ -6417,6 +6424,16 @@ impl Module {
 
     fn verify_call_signature(&self, instruction: &Instruction) -> Result<(), IrError> {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
+        let result_type = instruction
+            .result
+            .map(|value| self.value(value).map(|value| &value.ty))
+            .transpose()?;
+        if (properties.return_type == Type::Void && result_type.is_some())
+            || (properties.return_type != Type::Void
+                && result_type != Some(&properties.return_type))
+        {
+            return Err(IrError::TypeMismatch);
+        }
         self.check_call_properties(instruction, properties)?;
         if properties.fast_math != FastMathFlags::default()
             && !supports_fast_math_type(&properties.return_type)
@@ -8301,6 +8318,210 @@ impl Module {
         Ok(())
     }
 
+    /// Validate the initialized property schema for one instruction.
+    fn verify_instruction_data(&self, instruction: &Instruction) -> Result<(), IrError> {
+        if std::mem::discriminant(instruction.data())
+            != std::mem::discriminant(&Self::default_instruction_data(&instruction.opcode))
+        {
+            return Err(IrError::InvalidInstructionData);
+        }
+        match (&instruction.opcode, instruction.data()) {
+            (
+                Opcode::Add
+                | Opcode::Sub
+                | Opcode::Mul
+                | Opcode::Shl
+                | Opcode::UDiv
+                | Opcode::SDiv
+                | Opcode::LShr
+                | Opcode::AShr
+                | Opcode::Or,
+                InstructionData::IntegerArithmetic(flags),
+            ) if valid_integer_flags(&instruction.opcode, *flags) => {}
+            (Opcode::ICmp, InstructionData::IntegerCompare(Some(_))) => {}
+            (Opcode::FCmp, InstructionData::FloatingCompare(Some(_))) => {}
+            (Opcode::FCmp, _) => return Err(IrError::InvalidPredicate),
+            (
+                Opcode::FNeg
+                | Opcode::FAdd
+                | Opcode::FSub
+                | Opcode::FMul
+                | Opcode::FDiv
+                | Opcode::FRem,
+                InstructionData::FloatingArithmetic(_),
+            ) => {}
+            (
+                Opcode::FNeg
+                | Opcode::FAdd
+                | Opcode::FSub
+                | Opcode::FMul
+                | Opcode::FDiv
+                | Opcode::FRem,
+                _,
+            ) => return Err(IrError::InvalidFlags),
+            (
+                Opcode::Trunc
+                | Opcode::ZExt
+                | Opcode::SExt
+                | Opcode::FPTrunc
+                | Opcode::FPExt
+                | Opcode::FPToUI
+                | Opcode::FPToSI
+                | Opcode::UIToFP
+                | Opcode::SIToFP
+                | Opcode::IntToPtr
+                | Opcode::PtrToInt
+                | Opcode::PtrToAddr
+                | Opcode::BitCast
+                | Opcode::AddrSpaceCast,
+                InstructionData::Cast(properties),
+            ) if valid_cast_flags(&instruction.opcode, properties.flags)
+                && valid_cast_fast_math(&instruction.opcode, properties.fast_math) => {}
+            (Opcode::Select, InstructionData::Select(flags))
+                if *flags == FastMathFlags::default()
+                    || instruction.result.is_some_and(|result| {
+                        self.value(result)
+                            .is_ok_and(|value| supports_fast_math_type(&value.ty))
+                    }) => {}
+            (Opcode::Select, _) => return Err(IrError::InvalidFlags),
+            (Opcode::Phi, InstructionData::Phi(flags))
+                if *flags == FastMathFlags::default()
+                    || instruction.result.is_some_and(|result| {
+                        self.value(result)
+                            .is_ok_and(|value| supports_fast_math_type(&value.ty))
+                    }) => {}
+            (Opcode::Phi, _) => return Err(IrError::InvalidFlags),
+            (
+                Opcode::Trunc
+                | Opcode::ZExt
+                | Opcode::SExt
+                | Opcode::FPTrunc
+                | Opcode::FPExt
+                | Opcode::FPToUI
+                | Opcode::FPToSI
+                | Opcode::UIToFP
+                | Opcode::SIToFP
+                | Opcode::IntToPtr
+                | Opcode::PtrToInt
+                | Opcode::PtrToAddr
+                | Opcode::BitCast
+                | Opcode::AddrSpaceCast,
+                _,
+            ) => return Err(IrError::InvalidFlags),
+            (Opcode::ICmp, _) => return Err(IrError::InvalidPredicate),
+            (Opcode::GetElementPtr, InstructionData::GetElementPtr(Some(properties))) => {
+                if properties.inrange.is_some() {
+                    return Err(IrError::InvalidGep);
+                }
+                self.verify_gep_path(properties, instruction.operands())?;
+                let base = self
+                    .operand(instruction.operands[0])?
+                    .value
+                    .ok_or(IrError::BrokenLink)?;
+                let (address_space, mut shape) =
+                    gep_pointer_shape(&self.value(base)?.ty).ok_or(IrError::InvalidGep)?;
+                for &slot in instruction.operands.iter().skip(1) {
+                    let index = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
+                    if let Some(index_shape) =
+                        gep_integer_shape(&self.value(index)?.ty).ok_or(IrError::InvalidGep)?
+                    {
+                        if shape.is_some_and(|shape| shape != index_shape) {
+                            return Err(IrError::InvalidGep);
+                        }
+                        shape = Some(index_shape);
+                    }
+                }
+                let expected = match shape {
+                    Some((count, scalable)) => Type::Vector {
+                        count,
+                        scalable,
+                        element: Box::new(Type::Pointer { address_space }),
+                    },
+                    None => Type::Pointer { address_space },
+                };
+                let result = instruction.result.ok_or(IrError::BrokenLink)?;
+                if self.value(result)?.ty != expected {
+                    return Err(IrError::TypeMismatch);
+                }
+            }
+            (Opcode::GetElementPtr, _) => return Err(IrError::InvalidGep),
+            (
+                Opcode::ExtractValue | Opcode::InsertValue,
+                InstructionData::AggregateIndices(Some(indices)),
+            ) if !indices.is_empty() => {}
+            (Opcode::ExtractValue | Opcode::InsertValue, _) => {
+                return Err(IrError::InvalidAggregateIndex);
+            }
+            (Opcode::Alloca, InstructionData::Alloca(Some(properties))) => {
+                if properties
+                    .alignment
+                    .is_some_and(|align| !valid_alignment(align))
+                    || properties.inalloca && properties.swifterror
+                    || matches!(
+                        properties.allocated_type,
+                        Type::Void
+                            | Type::Label
+                            | Type::Metadata
+                            | Type::Token
+                            | Type::Function { .. }
+                    )
+                    || instruction.result.is_none_or(|id| {
+                        !self.value(id).is_ok_and(|value| {
+                            value.ty
+                                == (Type::Pointer {
+                                    address_space: properties.address_space,
+                                })
+                        })
+                    })
+                {
+                    return Err(IrError::InvalidAlloca);
+                }
+            }
+            (Opcode::Alloca, _) => return Err(IrError::InvalidAlloca),
+            (Opcode::Load | Opcode::Store, InstructionData::Memory(properties)) => {
+                self.check_memory_properties(instruction, *properties)?;
+            }
+            (Opcode::Fence, InstructionData::Fence(Some(properties))) => {
+                self.check_fence_properties(*properties)?
+            }
+            (Opcode::CmpXchg, InstructionData::CmpXchg(Some(properties))) => {
+                self.check_cmpxchg_properties(instruction, *properties)?
+            }
+            (Opcode::AtomicRmw, InstructionData::AtomicRmw(Some(properties))) => {
+                self.check_atomic_rmw_properties(instruction, *properties)?
+            }
+            (Opcode::Fence | Opcode::CmpXchg | Opcode::AtomicRmw, _) => {
+                return Err(IrError::InvalidAtomic);
+            }
+            (Opcode::Call | Opcode::Invoke | Opcode::CallBr, InstructionData::Call(Some(_))) => {
+                self.verify_call_signature(instruction)?;
+            }
+            (Opcode::Call | Opcode::Invoke | Opcode::CallBr, _) => {
+                return Err(IrError::InvalidCall);
+            }
+            (Opcode::LandingPad, InstructionData::LandingPad(Some(properties))) => {
+                if properties.clauses.len() != instruction.operands.len()
+                    || !properties.cleanup && properties.clauses.is_empty()
+                {
+                    return Err(IrError::InvalidException);
+                }
+            }
+            (Opcode::LandingPad, _) => return Err(IrError::InvalidException),
+            (Opcode::CatchSwitch, InstructionData::CatchSwitch(Some(properties))) => {
+                if instruction.operands.len() < if properties.unwind_to_caller { 2 } else { 3 } {
+                    return Err(IrError::InvalidException);
+                }
+            }
+            (Opcode::CatchSwitch, _) => return Err(IrError::InvalidException),
+            (_, InstructionData::Plain) => {}
+            (_, InstructionData::IntegerArithmetic(_)) => {
+                return Err(IrError::InvalidFlags);
+            }
+            _ => return Err(IrError::BrokenLink),
+        }
+        Ok(())
+    }
+
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), IrError> {
         self.verify_links()?;
@@ -8785,209 +9006,7 @@ impl Module {
                     let instruction = self.instruction(id)?;
                     let form = self.instruction_form(id)?;
                     self.verify_instruction_sizedness(instruction)?;
-                    match (&instruction.opcode, instruction.data()) {
-                        (
-                            Opcode::Add
-                            | Opcode::Sub
-                            | Opcode::Mul
-                            | Opcode::Shl
-                            | Opcode::UDiv
-                            | Opcode::SDiv
-                            | Opcode::LShr
-                            | Opcode::AShr
-                            | Opcode::Or,
-                            InstructionData::IntegerArithmetic(flags),
-                        ) if valid_integer_flags(&instruction.opcode, *flags) => {}
-                        (Opcode::ICmp, InstructionData::IntegerCompare(Some(_))) => {}
-                        (Opcode::FCmp, InstructionData::FloatingCompare(Some(_))) => {}
-                        (Opcode::FCmp, _) => return Err(IrError::InvalidPredicate),
-                        (
-                            Opcode::FNeg
-                            | Opcode::FAdd
-                            | Opcode::FSub
-                            | Opcode::FMul
-                            | Opcode::FDiv
-                            | Opcode::FRem,
-                            InstructionData::FloatingArithmetic(_),
-                        ) => {}
-                        (
-                            Opcode::FNeg
-                            | Opcode::FAdd
-                            | Opcode::FSub
-                            | Opcode::FMul
-                            | Opcode::FDiv
-                            | Opcode::FRem,
-                            _,
-                        ) => return Err(IrError::InvalidFlags),
-                        (
-                            Opcode::Trunc
-                            | Opcode::ZExt
-                            | Opcode::SExt
-                            | Opcode::FPTrunc
-                            | Opcode::FPExt
-                            | Opcode::FPToUI
-                            | Opcode::FPToSI
-                            | Opcode::UIToFP
-                            | Opcode::SIToFP
-                            | Opcode::IntToPtr
-                            | Opcode::PtrToInt
-                            | Opcode::PtrToAddr
-                            | Opcode::BitCast
-                            | Opcode::AddrSpaceCast,
-                            InstructionData::Cast(properties),
-                        ) if valid_cast_flags(&instruction.opcode, properties.flags)
-                            && valid_cast_fast_math(&instruction.opcode, properties.fast_math) => {}
-                        (Opcode::Select, InstructionData::Select(flags))
-                            if *flags == FastMathFlags::default()
-                                || instruction.result.is_some_and(|result| {
-                                    self.value(result)
-                                        .is_ok_and(|value| supports_fast_math_type(&value.ty))
-                                }) => {}
-                        (Opcode::Select, _) => return Err(IrError::InvalidFlags),
-                        (Opcode::Phi, InstructionData::Phi(flags))
-                            if *flags == FastMathFlags::default()
-                                || instruction.result.is_some_and(|result| {
-                                    self.value(result)
-                                        .is_ok_and(|value| supports_fast_math_type(&value.ty))
-                                }) => {}
-                        (Opcode::Phi, _) => return Err(IrError::InvalidFlags),
-                        (
-                            Opcode::Trunc
-                            | Opcode::ZExt
-                            | Opcode::SExt
-                            | Opcode::FPTrunc
-                            | Opcode::FPExt
-                            | Opcode::FPToUI
-                            | Opcode::FPToSI
-                            | Opcode::UIToFP
-                            | Opcode::SIToFP
-                            | Opcode::IntToPtr
-                            | Opcode::PtrToInt
-                            | Opcode::PtrToAddr
-                            | Opcode::BitCast
-                            | Opcode::AddrSpaceCast,
-                            _,
-                        ) => return Err(IrError::InvalidFlags),
-                        (Opcode::ICmp, _) => return Err(IrError::InvalidPredicate),
-                        (
-                            Opcode::GetElementPtr,
-                            InstructionData::GetElementPtr(Some(properties)),
-                        ) => {
-                            if properties.inrange.is_some() {
-                                return Err(IrError::InvalidGep);
-                            }
-                            self.verify_gep_path(properties, instruction.operands())?;
-                            let base = self
-                                .operand(instruction.operands[0])?
-                                .value
-                                .ok_or(IrError::BrokenLink)?;
-                            let (address_space, mut shape) =
-                                gep_pointer_shape(&self.value(base)?.ty)
-                                    .ok_or(IrError::InvalidGep)?;
-                            for &slot in instruction.operands.iter().skip(1) {
-                                let index = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
-                                if let Some(index_shape) = gep_integer_shape(&self.value(index)?.ty)
-                                    .ok_or(IrError::InvalidGep)?
-                                {
-                                    if shape.is_some_and(|shape| shape != index_shape) {
-                                        return Err(IrError::InvalidGep);
-                                    }
-                                    shape = Some(index_shape);
-                                }
-                            }
-                            let expected = match shape {
-                                Some((count, scalable)) => Type::Vector {
-                                    count,
-                                    scalable,
-                                    element: Box::new(Type::Pointer { address_space }),
-                                },
-                                None => Type::Pointer { address_space },
-                            };
-                            let result = instruction.result.ok_or(IrError::BrokenLink)?;
-                            if self.value(result)?.ty != expected {
-                                return Err(IrError::TypeMismatch);
-                            }
-                        }
-                        (Opcode::GetElementPtr, _) => return Err(IrError::InvalidGep),
-                        (
-                            Opcode::ExtractValue | Opcode::InsertValue,
-                            InstructionData::AggregateIndices(Some(indices)),
-                        ) if !indices.is_empty() => {}
-                        (Opcode::ExtractValue | Opcode::InsertValue, _) => {
-                            return Err(IrError::InvalidAggregateIndex);
-                        }
-                        (Opcode::Alloca, InstructionData::Alloca(Some(properties))) => {
-                            if properties
-                                .alignment
-                                .is_some_and(|align| !valid_alignment(align))
-                                || properties.inalloca && properties.swifterror
-                                || matches!(
-                                    properties.allocated_type,
-                                    Type::Void
-                                        | Type::Label
-                                        | Type::Metadata
-                                        | Type::Token
-                                        | Type::Function { .. }
-                                )
-                                || instruction.result.is_none_or(|id| {
-                                    !self.value(id).is_ok_and(|value| {
-                                        value.ty
-                                            == (Type::Pointer {
-                                                address_space: properties.address_space,
-                                            })
-                                    })
-                                })
-                            {
-                                return Err(IrError::InvalidAlloca);
-                            }
-                        }
-                        (Opcode::Alloca, _) => return Err(IrError::InvalidAlloca),
-                        (Opcode::Load | Opcode::Store, InstructionData::Memory(properties)) => {
-                            self.check_memory_properties(instruction, *properties)?;
-                        }
-                        (Opcode::Fence, InstructionData::Fence(Some(properties))) => {
-                            self.check_fence_properties(*properties)?
-                        }
-                        (Opcode::CmpXchg, InstructionData::CmpXchg(Some(properties))) => {
-                            self.check_cmpxchg_properties(instruction, *properties)?
-                        }
-                        (Opcode::AtomicRmw, InstructionData::AtomicRmw(Some(properties))) => {
-                            self.check_atomic_rmw_properties(instruction, *properties)?
-                        }
-                        (Opcode::Fence | Opcode::CmpXchg | Opcode::AtomicRmw, _) => {
-                            return Err(IrError::InvalidAtomic);
-                        }
-                        (
-                            Opcode::Call | Opcode::Invoke | Opcode::CallBr,
-                            InstructionData::Call(Some(_)),
-                        ) => {
-                            self.verify_call_signature(instruction)?;
-                        }
-                        (Opcode::Call | Opcode::Invoke | Opcode::CallBr, _) => {
-                            return Err(IrError::InvalidCall);
-                        }
-                        (Opcode::LandingPad, InstructionData::LandingPad(Some(properties))) => {
-                            if properties.clauses.len() != instruction.operands.len()
-                                || !properties.cleanup && properties.clauses.is_empty()
-                            {
-                                return Err(IrError::InvalidException);
-                            }
-                        }
-                        (Opcode::LandingPad, _) => return Err(IrError::InvalidException),
-                        (Opcode::CatchSwitch, InstructionData::CatchSwitch(Some(properties))) => {
-                            if instruction.operands.len()
-                                < if properties.unwind_to_caller { 2 } else { 3 }
-                            {
-                                return Err(IrError::InvalidException);
-                            }
-                        }
-                        (Opcode::CatchSwitch, _) => return Err(IrError::InvalidException),
-                        (_, InstructionData::Plain) => {}
-                        (_, InstructionData::IntegerArithmetic(_)) => {
-                            return Err(IrError::InvalidFlags);
-                        }
-                        _ => return Err(IrError::BrokenLink),
-                    }
+                    self.verify_instruction_data(instruction)?;
                     if instruction.parent != block_id
                         || (instruction.opcode.is_terminator()
                             && index + 1 != block.instructions().len())

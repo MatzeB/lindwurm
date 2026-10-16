@@ -1,0 +1,210 @@
+//! Checked replacement of an instruction's operation, properties, and inputs.
+use super::*;
+
+fn rewritable(form: InstructionForm) -> bool {
+    match form {
+        InstructionForm::IntegerBinary
+        | InstructionForm::FloatingNegate
+        | InstructionForm::FloatingBinary
+        | InstructionForm::IntegerCompare
+        | InstructionForm::FloatingCompare
+        | InstructionForm::Select
+        | InstructionForm::Freeze
+        | InstructionForm::VAArg
+        | InstructionForm::Cast
+        | InstructionForm::ExtractValue
+        | InstructionForm::InsertValue
+        | InstructionForm::ExtractElement
+        | InstructionForm::InsertElement
+        | InstructionForm::ShuffleVector
+        | InstructionForm::Alloca
+        | InstructionForm::GetElementPtr
+        | InstructionForm::Load
+        | InstructionForm::Store
+        | InstructionForm::Fence
+        | InstructionForm::CmpXchg
+        | InstructionForm::AtomicRmw
+        | InstructionForm::Call => true,
+        InstructionForm::ReturnVoid
+        | InstructionForm::ReturnValue
+        | InstructionForm::Branch
+        | InstructionForm::ConditionalBranch
+        | InstructionForm::Switch
+        | InstructionForm::IndirectBranch
+        | InstructionForm::Phi
+        | InstructionForm::Unreachable
+        | InstructionForm::Invoke
+        | InstructionForm::CallBr
+        | InstructionForm::LandingPad
+        | InstructionForm::Resume
+        | InstructionForm::CatchSwitch
+        | InstructionForm::CatchPad
+        | InstructionForm::CleanupPad
+        | InstructionForm::CatchRet
+        | InstructionForm::CleanupRet => false,
+    }
+}
+
+impl Module {
+    fn prepare_instruction_data(&self, data: InstructionData) -> Result<InstructionData, IrError> {
+        Ok(match data {
+            InstructionData::GetElementPtr(Some(mut properties)) => {
+                properties.source_element_type =
+                    self.prepare_type(properties.source_element_type)?;
+                InstructionData::GetElementPtr(Some(properties))
+            }
+            InstructionData::Alloca(Some(mut properties)) => {
+                properties.allocated_type = self.prepare_type(properties.allocated_type)?;
+                InstructionData::Alloca(Some(properties))
+            }
+            InstructionData::Call(Some(properties)) => {
+                InstructionData::Call(Some(self.prepare_call_properties(properties)?))
+            }
+            data => data,
+        })
+    }
+
+    fn check_rewritten_instruction(&self, id: InstructionId) -> Result<(), IrError> {
+        self.instruction_form(id)?;
+        let instruction = self.instruction(id)?;
+        self.verify_instruction_sizedness(instruction)?;
+        self.verify_instruction_data(instruction)?;
+        for &slot in instruction.operands() {
+            self.check_operand_assignment(
+                slot,
+                self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
+            )?;
+        }
+        if let Some(properties) = instruction.call_properties() {
+            for ty in std::iter::once(&properties.return_type)
+                .chain(properties.input_types())
+                .chain(properties.function_type.iter())
+            {
+                self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
+            }
+            self.verify_attribute_type_annotations(
+                self.call_attributes(id)?
+                    .into_iter()
+                    .chain(&properties.return_attributes)
+                    .chain(properties.argument_attributes.iter().flatten()),
+            )?;
+        }
+        if let Some(result) = instruction.result {
+            self.check_dependent_constant_uses(std::iter::once(result))?;
+        }
+        Ok(())
+    }
+
+    /// Replace a non-CFG, non-PHI, non-exception instruction against its final
+    /// operation/properties/inputs. Ordinary calls and memory operations are
+    /// supported. The caller proves semantic equivalence and repairs dominance.
+    ///
+    /// Result identity and type, parent, position, and debug name stay unchanged.
+    /// Operand slots survive by position; extra slots are added or retired.
+    /// A real rewrite keeps dbg/annotation attachments and drops other metadata
+    /// whose semantic facts may no longer hold. A no-op retains all metadata and
+    /// use-list directives. Every failure restores the previous graph exactly.
+    pub fn rewrite_instruction(
+        &mut self,
+        id: InstructionId,
+        opcode: Opcode,
+        data: InstructionData,
+        values: &[ValueId],
+    ) -> Result<(), IrError> {
+        let original = self.instruction(id)?;
+        let result_type = original
+            .result
+            .map(|value| self.value(value).map(|value| &value.ty))
+            .transpose()?;
+        let new_form = InstructionForm::for_signature(&opcode, result_type, values.len())?;
+        if !rewritable(self.instruction_form(id)?) || !rewritable(new_form) {
+            return Err(IrError::InvalidInstructionRewrite);
+        }
+        for &value in values {
+            self.value(value)?;
+        }
+        let data = self.prepare_instruction_data(data)?;
+        if std::mem::discriminant(&data)
+            != std::mem::discriminant(&Self::default_instruction_data(&opcode))
+        {
+            return Err(IrError::InvalidInstructionData);
+        }
+        let original = self.instruction(id)?;
+        let old_slots = original.operands.clone();
+        let old_operands = old_slots
+            .iter()
+            .map(|&slot| self.operand(slot).map(|operand| (slot, *operand)))
+            .collect::<Result<Vec<_>, _>>()?;
+        if original.opcode == opcode
+            && original.data == data
+            && old_operands
+                .iter()
+                .map(|(_, operand)| operand.value)
+                .eq(values.iter().copied().map(Some))
+        {
+            return self.check_rewritten_instruction(id);
+        }
+        let mut original_uses = HashMap::new();
+        for value in old_operands
+            .iter()
+            .filter_map(|(_, operand)| operand.value)
+            .chain(values.iter().copied())
+        {
+            original_uses
+                .entry(value)
+                .or_insert_with(|| self.values[value.slot].uses.clone());
+        }
+        let arena_length = self.operands.len();
+        let mut new_slots = old_slots[..old_slots.len().min(values.len())].to_vec();
+        while new_slots.len() < values.len() {
+            new_slots.push(OperandId {
+                module: self.id,
+                slot: self.operands.len(),
+            });
+            self.operands.push(None);
+        }
+        for &(slot, operand) in &old_operands {
+            if let Some(value) = operand.value {
+                self.values[value.slot]
+                    .uses
+                    .retain(|&use_id| use_id != slot);
+            }
+            self.operands[slot.slot] = None;
+        }
+        for (index, (&slot, &value)) in new_slots.iter().zip(values).enumerate() {
+            self.operands[slot.slot] = Some(Operand {
+                owner: OperandOwner::Instruction(id),
+                index,
+                value: Some(value),
+            });
+            self.values[value.slot].uses.push(slot);
+        }
+        let original = self.instructions[id.slot].take().unwrap();
+        self.instructions[id.slot] = Some(Instruction {
+            opcode,
+            data,
+            operands: new_slots,
+            result: original.result,
+            parent: original.parent,
+            metadata: original.metadata.clone(),
+        });
+        if let Err(error) = self.check_rewritten_instruction(id) {
+            self.instructions[id.slot] = Some(original);
+            for (slot, operand) in old_operands {
+                self.operands[slot.slot] = Some(operand);
+            }
+            self.operands.truncate(arena_length);
+            for (value, uses) in original_uses {
+                self.values[value.slot].uses = uses;
+            }
+            return Err(error);
+        }
+        self.discard_use_list_orders();
+        self.instructions[id.slot]
+            .as_mut()
+            .unwrap()
+            .metadata
+            .retain(|attachment| matches!(attachment.kind.as_bytes(), b"dbg" | b"annotation"));
+        Ok(())
+    }
+}

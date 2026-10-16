@@ -72,6 +72,13 @@ impl Module {
                 }
             }
         }
+        self.verify_attribute_type_annotations(attributes)
+    }
+
+    pub(super) fn verify_attribute_type_annotations<'a>(
+        &self,
+        attributes: impl IntoIterator<Item = &'a Attribute>,
+    ) -> Result<(), IrError> {
         for attribute in attributes {
             if let Attribute::Type { kind, ty } = attribute {
                 self.validate_type(ty).map_err(|_| IrError::InvalidType)?;

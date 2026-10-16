@@ -324,6 +324,33 @@ all decompositions before mutation and verify the completed module. Repeating
 the pass leaves its canonical byte GEPs unchanged. Unreachable zero-offset GEP
 cycles are broken with undef before erasure.
 
+### Checked instruction rewrites
+
+`Module::rewrite_instruction(id, opcode, data, values)` replaces an operation,
+its typed `InstructionData`, and its complete operand list against their final
+state. It supports value operations, allocation, memory operations, and ordinary
+calls. The old and new operations must be outside CFG, PHI, and exception
+families; those keep their specialized construction and repair paths.
+
+The instruction and result handles, result type/debug name, parent, and position
+stay unchanged. Operand slots survive by position up to the shorter arity;
+extra slots are appended or retired, without reusing retired handles. Rewrites
+can therefore turn a select into a freeze or a binary operation into a call
+without an invalid intermediate operand/type combination.
+
+The opcode must match its property variant (`InvalidInstructionData` otherwise).
+Properties must be initialized, types bind to the current module, and the final
+body receives the same local property/type checks as verification. Call
+rewrites additionally require resolved attribute groups and valid typed
+annotations. Failed checks restore the old instruction, slots, links, reverse
+use ordering, metadata, and use-list directives, including after arity changes.
+
+Actual changes retain only `dbg` and `annotation` attachments and discard
+use-list directives; other metadata may assert facts invalidated by the new
+operation or inputs. Exact no-op rewrites preserve all attachments/directives.
+The caller remains responsible for semantic equivalence and SSA dominance.
+Result-type changes still require rebuilding the affected values/users.
+
 ## Parsing and printing
 
 Keep the present source-retaining syntax reader available during migration for
