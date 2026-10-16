@@ -481,7 +481,10 @@ fn split_inline_function(header: &str) -> Option<(&str, &str)> {
 }
 
 fn parse_type_definition(text: &str, line: usize) -> Result<TypeDefinition, ParseError> {
-    let (name, end) = sigil_name(text, 0).ok_or_else(|| error(line, "expected type name"))?;
+    let (Type::Named(name), end) = parse_type(text).map_err(|err| error(line, err.to_string()))?
+    else {
+        return Err(error(line, "expected type name"));
+    };
     let rest = text[end..]
         .trim_start()
         .strip_prefix('=')

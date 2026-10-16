@@ -1,5 +1,6 @@
 use super::{
     Attribute, Instruction, IrError, Module, NamedTypeDefinition, NamedTypeId, Opcode, Type,
+    TypeName,
 };
 use crate::llvm_ir::TypeValidationError;
 use std::collections::HashSet;
@@ -8,8 +9,8 @@ use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TypeQueryError {
     InvalidType(TypeValidationError),
-    UnknownName(String),
-    AliasCycle(String),
+    UnknownName(TypeName),
+    AliasCycle(TypeName),
     Handle(IrError),
 }
 

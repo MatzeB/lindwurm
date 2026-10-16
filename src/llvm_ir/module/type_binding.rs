@@ -1,7 +1,7 @@
 //! Resolve reader type names to module-owned declaration handles.
 use super::{
     Attribute, CallProperties, Constant, InstructionData, IrError, MetadataAsValueData,
-    MetadataNodeData, MetadataValue, Module, NamedTypeId, Type,
+    MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName,
 };
 use std::collections::HashMap;
 
@@ -41,7 +41,7 @@ fn bind(
     ty: &mut Type,
     module: u64,
     count: usize,
-    names: &HashMap<String, usize>,
+    names: &HashMap<TypeName, usize>,
     allow_unknown: bool,
 ) -> Result<(), IrError> {
     remap_type(ty, &mut |ty| {
@@ -166,10 +166,13 @@ impl Module {
     pub fn rename_named_type(
         &mut self,
         id: NamedTypeId,
-        name: impl Into<String>,
+        name: impl Into<TypeName>,
     ) -> Result<(), IrError> {
         let old = self.named_type(id)?.name.clone();
         let name = name.into();
+        if !name.is_valid() {
+            return Err(IrError::InvalidName);
+        }
         if name == old {
             return Ok(());
         }

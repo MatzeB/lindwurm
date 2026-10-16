@@ -1,6 +1,6 @@
 //! Fixed and scalable LLVM type layout, using the module's data layout string.
 use super::syntax::{Item, Module as SyntaxModule};
-use super::{Module, NamedTypeId, Type};
+use super::{Module, NamedTypeId, Type, TypeName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
@@ -112,8 +112,8 @@ pub struct DataLayout {
     pointers: BTreeMap<u32, PointerLayout>,
     aggregate_alignment: u64,
     vectors_element_aligned: bool,
-    named_structs: BTreeMap<String, Option<Type>>,
-    identified_names: HashMap<NamedTypeId, String>,
+    named_structs: BTreeMap<TypeName, Option<Type>>,
+    identified_names: HashMap<NamedTypeId, TypeName>,
 }
 
 impl Default for DataLayout {
@@ -369,13 +369,13 @@ impl DataLayout {
         Ok(self.resolve_named_ref(ty)?.clone())
     }
 
-    fn named_key<'a>(&'a self, ty: &'a Type) -> Result<Option<&'a str>, LayoutError> {
+    fn named_key<'a>(&'a self, ty: &'a Type) -> Result<Option<&'a TypeName>, LayoutError> {
         match ty {
             Type::Named(name) => Ok(Some(name)),
             Type::Identified(id) => self
                 .identified_names
                 .get(id)
-                .map(|name| Some(name.as_str()))
+                .map(Some)
                 .ok_or_else(|| invalid("unknown or foreign identified type")),
             _ => Ok(None),
         }
@@ -401,7 +401,7 @@ impl DataLayout {
     fn type_layout(
         &self,
         ty: &Type,
-        visiting: &mut BTreeSet<String>,
+        visiting: &mut BTreeSet<TypeName>,
     ) -> Result<(TypeSize, u64), LayoutError> {
         match ty {
             Type::Integer(bits) | Type::Byte(bits) => {
@@ -514,7 +514,7 @@ impl DataLayout {
             }
             Type::Named(_) | Type::Identified(_) => {
                 let name = self.named_key(ty)?.unwrap();
-                if !visiting.insert(name.to_string()) {
+                if !visiting.insert(name.clone()) {
                     return Err(invalid("recursive by-value struct"));
                 }
                 let body = self
@@ -535,10 +535,10 @@ impl DataLayout {
     fn struct_layout_inner(
         &self,
         ty: &Type,
-        visiting: &mut BTreeSet<String>,
+        visiting: &mut BTreeSet<TypeName>,
     ) -> Result<StructLayout<TypeSize>, LayoutError> {
         if let Some(name) = self.named_key(ty)? {
-            if !visiting.insert(name.to_string()) {
+            if !visiting.insert(name.clone()) {
                 return Err(invalid("recursive by-value struct"));
             }
             let body = self

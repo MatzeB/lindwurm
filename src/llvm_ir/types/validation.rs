@@ -14,6 +14,7 @@ pub enum TypeValidationError {
     PointerElement,
     FunctionResult,
     FunctionArgument(usize),
+    TypeName,
 }
 
 impl fmt::Display for TypeValidationError {
@@ -33,6 +34,7 @@ impl fmt::Display for TypeValidationError {
             Self::VectorLength(count) => {
                 write!(f, "vector length {count} is outside 1..={}", u32::MAX)
             }
+            Self::TypeName => f.write_str("invalid type name"),
             Self::VectorElement => f.write_str("invalid vector element type"),
             Self::ArrayElement => f.write_str("invalid array element type"),
             Self::StructElement(index) => write!(f, "invalid struct element type at index {index}"),
@@ -69,6 +71,7 @@ impl Type {
         let mut pending = vec![self];
         while let Some(ty) = pending.pop() {
             match ty {
+                Self::Named(name) if !name.is_valid() => return Err(Error::TypeName),
                 Self::Integer(bits) if !(1..=Self::MAX_INTEGER_BITS).contains(bits) => {
                     return Err(Error::IntegerWidth(*bits));
                 }

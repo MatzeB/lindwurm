@@ -174,8 +174,27 @@ refinement changes sizedness. `rename_named_type` updates the context name
 without changing type identity, value/operand handles, or layout. It binds
 stored references first and rejects duplicate names, foreign handles, or
 unresolved references before editing the name. Layout snapshots resolve type
-handles independently of subsequent name changes. Type names still use UTF-8
-strings; byte-valued and numbered type namespaces remain future work.
+handles independently of subsequent name changes.
+
+Declaration names use `TypeName::Named(Vec<u8>)` or `Number(u32)`. `%0` and
+`%"0"` are distinct namespace entries, including in the reader, builder,
+queries, and layout snapshots. String arguments to type lookup/construction
+APIs denote named byte strings: `named_type_id("0")` looks up `%"0"`, while
+`named_type_id(TypeName::Number(0))` looks up `%0`. `TypeName::parse_llvm`
+accepts a spelling without the `%` prefix. Byte names, quoted empty names,
+escaping, and the full 32-bit number range are supported; embedded NUL bytes
+and larger numbers are rejected. The syntax compatibility reader and its
+layout map retain the same namespace tags.
+
+Comdat declarations use `ComdatName`, a byte-valued symbol without a numbered
+namespace. `comdat`, `comdat_index`, and `add_comdat` accept strings, byte
+vectors/slices, or a `ComdatName`. Explicit references and implicit membership
+by a function/global name use bytes throughout. Numeric comdat names must be
+quoted in assembly (`$"0"`); `$0` is invalid. Empty quoted comdat names are
+supported with explicit membership, while unnamed globals/functions cannot
+use implicit membership. Both type and comdat formatting preserve non-UTF-8
+names through LLVM byte escapes, and native name edits reject NULs before
+changing the module.
 
 `DataLayout::type_size_in_bits`, `type_store_size`, and `type_alloc_size`
 return `TypeSize::Fixed(n)` or `TypeSize::Scalable(n)`; the latter means

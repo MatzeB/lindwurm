@@ -36,7 +36,7 @@ pub enum Type {
         packed: bool,
     },
     /// Unresolved type-reader spelling; bind with Module::bind_type.
-    Named(String),
+    Named(super::TypeName),
     /// Nominal reference owned by a module, independent of its printed name.
     Identified(super::NamedTypeId),
     Function {
@@ -238,18 +238,23 @@ impl Parser<'_> {
         self.pos += consumed;
         Ok(name)
     }
-    fn named(&mut self) -> Result<String, TypeError> {
+    fn named(&mut self) -> Result<super::TypeName, TypeError> {
         self.require("%")?;
-        if self.rest().starts_with('"') {
-            self.quoted()
+        let length = if self.rest().starts_with('"') {
+            super::names::quoted_name_end(self.rest())
+                .ok_or_else(|| self.error("unterminated type name".into()))?
         } else {
-            let word = self.word();
-            if word.is_empty() {
-                Err(self.error("expected type name".into()))
-            } else {
-                Ok(word)
-            }
-        }
+            self.rest()
+                .bytes()
+                .take_while(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-')
+                })
+                .count()
+        };
+        let name = super::TypeName::parse_llvm(&self.rest()[..length])
+            .ok_or_else(|| self.error("invalid type name".into()))?;
+        self.pos += length;
+        Ok(name)
     }
     fn address_space(&mut self) -> Result<u32, TypeError> {
         let old = self.pos;
@@ -450,11 +455,11 @@ pub struct TypeDisplay<'a> {
     pub(crate) module: Option<&'a super::Module>,
 }
 
-pub(crate) struct NamedTypeDisplay<'a>(pub &'a str);
+pub(crate) struct NamedTypeDisplay<'a>(pub &'a super::TypeName);
 
 impl fmt::Display for NamedTypeDisplay<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "%{}", super::names::format_name(self.0))
+        write!(f, "%{}", self.0)
     }
 }
 
@@ -526,13 +531,13 @@ impl fmt::Display for TypeDisplay<'_> {
                 let name = self
                     .module
                     .and_then(|module| module.type_definition(name))
-                    .map_or(name.as_str(), |definition| definition.name.as_str());
-                write!(f, "%{}", super::names::format_name(name))
+                    .map_or(name, |definition| &definition.name);
+                write!(f, "%{name}")
             }
             Type::Identified(id) => {
                 if let Some(module) = self.module {
                     let name = &module.named_type(*id).map_err(|_| fmt::Error)?.name;
-                    write!(f, "%{}", super::names::format_name(name))
+                    write!(f, "%{name}")
                 } else {
                     // A declaration handle has no standalone assembly name.
                     // Diagnostics remain printable; assembly uses module context.

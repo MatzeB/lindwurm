@@ -4,7 +4,7 @@ use crate::llvm_ir::{
     DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, IrError, Linkage,
     MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module, ModuleItem, Opcode,
     SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget,
-    ValueId, ValueKind, ValueName, Visibility, format_llvm_bytes, format_llvm_string, format_name,
+    ValueId, ValueKind, ValueName, Visibility, format_llvm_bytes, format_llvm_string,
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -707,7 +707,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 writeln!(
                     out,
                     "${} = comdat {}",
-                    format_name(&value.name),
+                    value.name,
                     value.selection_kind.as_str()
                 )
                 .unwrap();
@@ -823,8 +823,13 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 if let Some(index) = properties.comdat {
                     let comdat = module.comdats().get(index).ok_or(IrError::BrokenLink)?;
                     out.push_str(", comdat");
-                    if module.name(global.value)? != Some(comdat.name.as_str()) {
-                        write!(out, "(${})", format_name(&comdat.name)).unwrap();
+                    if module
+                        .value_name(global.value)?
+                        .and_then(ValueName::as_bytes)
+                        .filter(|bytes| !bytes.is_empty())
+                        != Some(comdat.name.as_bytes())
+                    {
+                        write!(out, "(${})", comdat.name).unwrap();
                     }
                 }
                 for flag in &properties.sanitizers {
@@ -1024,8 +1029,13 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 .get(index)
                 .ok_or(IrError::InvalidFunctionProperties)?;
             out.push_str(" comdat");
-            if module.name(function.value)? != Some(comdat.name.as_str()) {
-                write!(out, "(${})", format_name(&comdat.name)).unwrap();
+            if module
+                .value_name(function.value)?
+                .and_then(ValueName::as_bytes)
+                .filter(|bytes| !bytes.is_empty())
+                != Some(comdat.name.as_bytes())
+            {
+                write!(out, "(${})", comdat.name).unwrap();
             }
         }
         if let Some(alignment) = properties.alignment {

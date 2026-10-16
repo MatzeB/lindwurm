@@ -5,9 +5,9 @@ mod type_binding;
 mod type_queries;
 use super::{
     AtomicOrdering, AtomicRmwOperation, CallingConvention, CaptureClause, CaptureComponent,
-    DebugRecordKind, FcmpPredicate, IcmpPredicate, InitializationRange, MemoryEffects,
+    ComdatName, DebugRecordKind, FcmpPredicate, IcmpPredicate, InitializationRange, MemoryEffects,
     MetadataName, Opcode, SummaryDefinition, SummaryEntry, SummaryKind, SummaryValue, Type,
-    parse_floating_bits,
+    TypeName, parse_floating_bits,
 };
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
@@ -1927,7 +1927,7 @@ impl GlobalProperties {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedTypeDefinition {
-    pub name: String,
+    pub name: TypeName,
     pub body: Option<Type>,
 }
 
@@ -1969,7 +1969,7 @@ impl std::str::FromStr for ComdatSelectionKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedComdat {
-    pub name: String,
+    pub name: ComdatName,
     pub selection_kind: ComdatSelectionKind,
 }
 
@@ -2037,6 +2037,7 @@ pub enum IrError {
     LiveUses,
     BrokenLink,
     MissingName,
+    InvalidName,
     UnsupportedOpcode,
     InvalidConstant,
     InvalidFlags,
@@ -2089,9 +2090,9 @@ pub struct Module {
     target_triple: Option<String>,
     module_asm: Vec<String>,
     comdats: Vec<NamedComdat>,
-    comdat_indices: HashMap<String, usize>,
+    comdat_indices: HashMap<ComdatName, usize>,
     named_types: Vec<NamedTypeDefinition>,
-    type_indices: HashMap<String, usize>,
+    type_indices: HashMap<TypeName, usize>,
     defer_type_binding: bool,
     functions: Vec<Function>,
     globals: Vec<Global>,
@@ -2784,21 +2785,25 @@ impl Module {
         &self.comdats
     }
 
-    pub fn comdat(&self, name: &str) -> Option<&NamedComdat> {
+    pub fn comdat(&self, name: impl Into<ComdatName>) -> Option<&NamedComdat> {
         self.comdat_indices
-            .get(name)
+            .get(&name.into())
             .map(|&index| &self.comdats[index])
     }
 
-    pub fn comdat_index(&self, name: &str) -> Option<usize> {
-        self.comdat_indices.get(name).copied()
+    pub fn comdat_index(&self, name: impl Into<ComdatName>) -> Option<usize> {
+        self.comdat_indices.get(&name.into()).copied()
     }
 
     pub fn add_comdat(
         &mut self,
-        name: String,
+        name: impl Into<ComdatName>,
         selection_kind: ComdatSelectionKind,
     ) -> Result<usize, IrError> {
+        let name = name.into();
+        if !name.is_valid() {
+            return Err(IrError::InvalidName);
+        }
         if self.comdat_indices.contains_key(&name) {
             return Err(IrError::DuplicateName);
         }
@@ -2816,17 +2821,19 @@ impl Module {
         &self.named_types
     }
 
-    pub fn type_definition(&self, name: &str) -> Option<&NamedTypeDefinition> {
+    pub fn type_definition(&self, name: impl Into<TypeName>) -> Option<&NamedTypeDefinition> {
         self.type_indices
-            .get(name)
+            .get(&name.into())
             .map(|&index| &self.named_types[index])
     }
 
-    pub fn named_type_id(&self, name: &str) -> Option<NamedTypeId> {
-        self.type_indices.get(name).map(|&slot| NamedTypeId {
-            module: self.id,
-            slot,
-        })
+    pub fn named_type_id(&self, name: impl Into<TypeName>) -> Option<NamedTypeId> {
+        self.type_indices
+            .get(&name.into())
+            .map(|&slot| NamedTypeId {
+                module: self.id,
+                slot,
+            })
     }
 
     pub fn named_type(&self, id: NamedTypeId) -> Result<&NamedTypeDefinition, IrError> {
@@ -2859,7 +2866,7 @@ impl Module {
         Ok(Type::Identified(id))
     }
 
-    pub fn declare_struct(&mut self, name: impl Into<String>) -> Result<NamedTypeId, IrError> {
+    pub fn declare_struct(&mut self, name: impl Into<TypeName>) -> Result<NamedTypeId, IrError> {
         self.add_type_definition(name, None)
     }
 
@@ -2888,7 +2895,7 @@ impl Module {
 
     pub fn add_type_definition(
         &mut self,
-        name: impl Into<String>,
+        name: impl Into<TypeName>,
         body: Option<Type>,
     ) -> Result<NamedTypeId, IrError> {
         let body = body.map(|ty| self.prepare_type(ty)).transpose()?;
@@ -2896,6 +2903,9 @@ impl Module {
             self.check_type_structure(ty)?;
         }
         let name = name.into();
+        if !name.is_valid() {
+            return Err(IrError::InvalidName);
+        }
         if self.type_indices.contains_key(&name) {
             return Err(IrError::DuplicateName);
         }

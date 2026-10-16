@@ -1936,3 +1936,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_transforms_type_identity.json.
 - Type/comdat byte names and distinct numbered type namespaces remain open;
   this migration does not claim complete LLVM semantic or syntax coverage.
+
+## 2026-10-16 — Byte-valued type/comdat names and numbered type namespaces
+
+- Added TypeName with named-byte and numbered-u32 variants. The type reader,
+  module declaration indices, type binding/queries, diagnostics, printing, and
+  layout snapshots now retain the difference between %0 and %"0". Native string
+  arguments denote named strings; TypeName::Number selects the numbered
+  namespace. The syntax compatibility reader/layout use the same tags.
+- Added ComdatName for byte-valued comdat symbols. Declarations and explicit
+  function/global references no longer require UTF-8, and implicit membership
+  compares raw symbol bytes. Numeric comdat names use quoted spelling; a bare
+  dollar-number token is rejected. Quoted empty names are supported, while
+  unnamed functions/globals require explicit comdat membership.
+- Removed the UTF-8 namespace conversion helper and switched type declaration
+  and comdat formatting to their typed names. Escaped non-UTF-8, quotes, and
+  backslashes retain exact bytes. NUL-containing type/comdat names and type
+  numbers outside LLVM's 32-bit range are rejected. Native insertion/renaming
+  failures preserve module state. Lexical and namespace rules were checked
+  against local LLLexer.cpp and LLParser.cpp; no LLVM binary was executed.
+- Five tests cover independent type identity/layout for numbered and quoted
+  numeric names, compatibility-reader layout, byte and empty names, renaming,
+  implicit/explicit byte-valued comdats, anonymous globals with explicit empty
+  comdats, numeric boundaries, invalid spellings, NULs, and rejected native edits.
+- All three new valid name probes match Python roundtrip behavior; Python
+  already distinguishes string and integer type keys. These were Rust gaps.
+  Native scalar GEP output still matches Python on all 250 benchmark files:
+  /tmp/llparse_geps_type_names_comparison.txt. No mismatches, unsupported inputs,
+  or failures occurred.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus roundtrips remain Assembler 216/216 and Transform 999/1000, with the
+  known raw incomplete GCOV input as the sole failure. Reports:
+  /tmp/llparse_assembler_type_names.json and /tmp/llparse_transforms_type_names.json.

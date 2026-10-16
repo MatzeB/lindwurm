@@ -1,0 +1,216 @@
+use llparse::llvm_ir::{
+    ComdatName, ComdatSelectionKind, DataLayout, IrError, Module, Type, TypeName,
+    TypeValidationError, parse_type,
+};
+use llparse::{llvm_parse, llvm_print};
+
+fn stable(module: &Module) -> String {
+    module.verify().unwrap();
+    let output = llvm_print::print_module(module).unwrap();
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+        output
+    );
+    output
+}
+
+#[test]
+fn numbered_types_and_quoted_numeric_names_are_separate_namespaces() {
+    let source = r#"
+target datalayout = "e-p:64:64-i64:64"
+%0 = type { i8 }
+%"0" = type { i64 }
+%Pair = type { %0, %"0" }
+@a = global %0 { i8 1 }
+@b = global %"0" { i64 2 }
+define %0 @f(%0 %x) {
+entry:
+  %slot = alloca %"0"
+  ret %0 %x
+}
+"#;
+    let mut module = llvm_parse::parse(source).unwrap();
+    let numbered = module.named_type_id(TypeName::Number(0)).unwrap();
+    let named = module.named_type_id("0").unwrap();
+    assert_ne!(numbered, named);
+    assert_eq!(module.named_type(numbered).unwrap().name.number(), Some(0));
+    assert_eq!(
+        module.named_type(named).unwrap().name.as_bytes(),
+        Some(b"0".as_slice())
+    );
+    let a = module.named_type_ref(numbered).unwrap();
+    let b = module.named_type_ref(named).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    assert_eq!(layout.alloc_size(&a).unwrap(), 1);
+    assert_eq!(layout.alloc_size(&b).unwrap(), 8);
+    let output = stable(&module);
+    assert!(output.contains("%0 = type { i8 }"));
+    assert!(output.contains("%\"0\" = type { i64 }"));
+    // The compatibility reader/layout keep the namespace tags too.
+    let syntax = llvm_parse::syntax::parse(source).unwrap();
+    let syntax_layout = DataLayout::for_syntax_module(&syntax).unwrap();
+    assert_eq!(
+        syntax_layout
+            .alloc_size(&Type::Named(TypeName::Number(0)))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        syntax_layout.alloc_size(&Type::Named("0".into())).unwrap(),
+        8
+    );
+    module.rename_named_type(numbered, "Renamed").unwrap();
+    assert_eq!(module.named_type_ref(numbered).unwrap(), a);
+    assert_eq!(module.named_type_id("0"), Some(named));
+    assert!(stable(&module).contains("%Pair = type { %Renamed, %\"0\" }"));
+}
+
+#[test]
+fn byte_type_names_and_empty_names_bind_rename_and_print_without_utf8_conversion() {
+    let source = r#"
+%"\FF\22\5C" = type { i32, ptr }
+%"\80node" = type { %"\FF\22\5C", ptr }
+%"" = type opaque
+@g = global %"\FF\22\5C" zeroinitializer
+define %"\80node" @f(%"\80node" %x) {
+entry:
+  ret %"\80node" %x
+}
+"#;
+    let mut module = llvm_parse::parse(source).unwrap();
+    let id = module.named_type_id(vec![0xff, b'"', b'\\']).unwrap();
+    assert_eq!(module.named_type(id).unwrap().name.as_str(), None);
+    assert_eq!(
+        module.named_type(id).unwrap().name.as_bytes(),
+        Some([0xff, b'"', b'\\'].as_slice())
+    );
+    let empty = module.named_type_id("").unwrap();
+    assert_eq!(
+        module.display_named_type(empty).unwrap().to_string(),
+        "%\"\""
+    );
+    let ty = module.named_type_ref(id).unwrap();
+    assert_eq!(
+        module.display_type(&ty).unwrap().to_string(),
+        r#"%"\FF\22\5C""#
+    );
+    stable(&module);
+    module.rename_named_type(id, vec![0x81, b'n']).unwrap();
+    assert_eq!(module.named_type_ref(id).unwrap(), ty);
+    let output = stable(&module);
+    assert!(output.contains(r#"%"\81n" = type { i32, ptr }"#));
+    assert!(output.contains(r#"%"\80node" = type { %"\81n", ptr }"#));
+    assert!(output.contains(r#"@g = global %"\81n" zeroinitializer"#));
+}
+
+#[test]
+fn explicit_and_implicit_comdats_use_raw_bytes_for_functions_and_globals() {
+    let source = r#"
+$"\FF" = comdat any
+$"\80group" = comdat largest
+$"0" = comdat nodeduplicate
+$"" = comdat exactmatch
+@"\FF" = linkonce_odr global i8 1, comdat
+@explicit = global i32 1, comdat($"\80group")
+@numeric = global i8 0, comdat($"0")
+@empty = global i8 0, comdat($"")
+@0 = global i8 0, comdat($"")
+define linkonce_odr void @"\80group"() comdat {
+entry:
+  ret void
+}
+define void @use_group() comdat($"\FF") {
+entry:
+  ret void
+}
+"#;
+    let module = llvm_parse::parse(source).unwrap();
+    assert_eq!(module.comdat(vec![0xff]).unwrap().name.as_str(), None);
+    assert_eq!(
+        module
+            .comdat(vec![0x80, b'g', b'r', b'o', b'u', b'p'])
+            .unwrap()
+            .selection_kind,
+        ComdatSelectionKind::Largest
+    );
+    assert_eq!(
+        module.comdat("0").unwrap().selection_kind,
+        ComdatSelectionKind::NoDeduplicate
+    );
+    let global = module.globals().next().unwrap().1;
+    assert_eq!(global.properties().comdat, module.comdat_index(vec![0xff]));
+    let function = module.functions().next().unwrap().1;
+    assert_eq!(
+        function.properties().comdat,
+        module.comdat_index(vec![0x80, b'g', b'r', b'o', b'u', b'p'])
+    );
+    let output = stable(&module);
+    assert!(output.contains(r#"@"\FF" = linkonce_odr global i8 1, comdat"#));
+    assert!(output.contains(r#"void @"\80group"() comdat {"#));
+    assert!(output.contains(r#"@explicit = global i32 1, comdat($"\80group")"#));
+    assert!(output.contains(r#"@0 = global i8 0, comdat($"")"#));
+}
+
+#[test]
+fn type_reader_preserves_name_tags_and_rejects_invalid_llvm_names() {
+    assert_eq!(
+        parse_type("%0").unwrap().0,
+        Type::Named(TypeName::Number(0))
+    );
+    assert_eq!(parse_type("%\"0\"").unwrap().0, Type::Named("0".into()));
+    assert_eq!(
+        parse_type("%4294967295").unwrap().0,
+        Type::Named(TypeName::Number(u32::MAX))
+    );
+    assert!(parse_type("%4294967296").is_err());
+    assert!(parse_type("%\"a\\00b\"").is_err());
+    assert!(parse_type("%  name").is_err());
+    assert_eq!(
+        Type::Named(vec![0].into()).validate(),
+        Err(TypeValidationError::TypeName)
+    );
+    for source in [
+        "%\"a\\00b\" = type opaque\n",
+        "$\"a\\00b\" = comdat any\n",
+        "$0 = comdat any\n",
+        "$\"0\" = comdat any\n@g = global i8 0, comdat($0)\n",
+        "$\"\" = comdat any\n@\"\" = global i8 0, comdat\n",
+        "$\"\" = comdat any\ndefine void @\"\"() comdat {\nentry:\n  ret void\n}\n",
+    ] {
+        assert!(llvm_parse::parse(source).is_err(), "{source}");
+    }
+    assert_eq!(ComdatName::parse_llvm("0"), None);
+    assert_eq!(ComdatName::parse_llvm("\"0\"").unwrap().as_bytes(), b"0");
+}
+
+#[test]
+fn native_name_validation_and_duplicate_checks_preserve_module_state() {
+    let mut module = Module::new();
+    let numbered = module.declare_struct(TypeName::Number(0)).unwrap();
+    let named = module.declare_struct("0").unwrap();
+    module.declare_struct(TypeName::Number(u32::MAX)).unwrap();
+    module
+        .add_comdat(vec![0xff], ComdatSelectionKind::Any)
+        .unwrap();
+    let before = stable(&module);
+    assert_eq!(module.declare_struct(vec![0]), Err(IrError::InvalidName));
+    assert_eq!(
+        module.rename_named_type(numbered, vec![0]),
+        Err(IrError::InvalidName)
+    );
+    assert_eq!(
+        module.rename_named_type(numbered, "0"),
+        Err(IrError::DuplicateName)
+    );
+    assert_eq!(
+        module.add_comdat(vec![0], ComdatSelectionKind::Any),
+        Err(IrError::InvalidName)
+    );
+    assert_eq!(
+        module.add_comdat(vec![0xff], ComdatSelectionKind::Largest),
+        Err(IrError::DuplicateName)
+    );
+    assert_eq!(module.named_type_id("0"), Some(named));
+    assert_eq!(module.named_type_id(TypeName::Number(0)), Some(numbered));
+    assert_eq!(stable(&module), before);
+}

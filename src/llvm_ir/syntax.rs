@@ -1,5 +1,5 @@
 //! Source-retaining LLVM syntax used by passes awaiting migration.
-use super::{Opcode, Type};
+use super::{Opcode, Type, TypeName};
 mod verify;
 pub use verify::{VerifyError, verify_function, verify_module};
 
@@ -70,7 +70,7 @@ pub enum Item {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeDefinition {
-    pub name: String,
+    pub name: TypeName,
     pub body: Option<Type>,
     pub text: String,
 }

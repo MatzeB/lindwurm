@@ -1,6 +1,5 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
-use crate::llvm_ir::ValueName;
 use crate::llvm_ir::{
     AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
@@ -13,13 +12,14 @@ use crate::llvm_ir::{
     MetadataAsValueData, MetadataId, MetadataName, MetadataNodeData, MetadataValue, Module, Opcode,
     OperandBundle, OperandId, SummaryAccess, SummaryField, SummaryKind, SummaryValue,
     SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
-    UseListTarget, ValueId, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name,
+    UseListTarget, ValueId, Visibility, decode_llvm_bytes, decode_llvm_string,
     parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
     MemoryEffects, MemoryLocation,
 };
+use crate::llvm_ir::{ComdatName, TypeName, ValueName};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 fn module_address_spaces(graph: &Module, line: usize) -> Result<AddressSpaces, ParseError> {
@@ -118,16 +118,6 @@ fn parse_summary_value(
     Err(error(line, "invalid summary value"))
 }
 
-fn parsed_name(
-    text: &str,
-    line: usize,
-    kind: &str,
-    block_definition: bool,
-) -> Result<String, ParseError> {
-    decode_name(text, block_definition)
-        .ok_or_else(|| error(line, format!("unsupported {kind} name")))
-}
-
 fn split_name<'a>(
     text: &'a str,
     marker: &str,
@@ -172,15 +162,6 @@ fn parsed_value_name(
         return Err(error(line, format!("empty {kind} reference")));
     }
     Ok(name)
-}
-
-fn utf8_namespace_name(name: ValueName, line: usize) -> Result<String, ParseError> {
-    match name {
-        ValueName::Named(bytes) if bytes.is_empty() => Err(error(line, "empty type/comdat name")),
-        ValueName::Named(bytes) => String::from_utf8(bytes)
-            .map_err(|_| error(line, "non-UTF-8 type/comdat name is unsupported")),
-        ValueName::Number(number) => Ok(number.to_string()),
-    }
 }
 
 fn source_value_name(
@@ -1473,9 +1454,14 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
             "comdat" => {
                 properties.comdat = Some(
                     graph
-                        .comdat_index(name.as_str().ok_or_else(|| {
-                            error(line, "unnamed function cannot use implicit comdat")
-                        })?)
+                        .comdat_index(ComdatName::from(
+                            name.as_bytes()
+                                .filter(|bytes| !bytes.is_empty())
+                                .ok_or_else(|| {
+                                    error(line, "unnamed function cannot use implicit comdat")
+                                })?
+                                .to_vec(),
+                        ))
                         .ok_or_else(|| error(line, "undefined function comdat"))?,
                 )
             }
@@ -1525,7 +1511,8 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
                 data.push((kind, ty, source));
             }
             _ if token.starts_with("comdat($") && token.ends_with(')') => {
-                let comdat = parsed_name(&token[8..token.len() - 1], line, "comdat", false)?;
+                let comdat = ComdatName::parse_llvm(&token[8..token.len() - 1])
+                    .ok_or_else(|| error(line, "invalid comdat name"))?;
                 properties.comdat = Some(
                     graph
                         .comdat_index(&comdat)
@@ -1971,15 +1958,18 @@ fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal,
             properties.code_model = Some(value);
         } else if field == "comdat" || field.starts_with("comdat(") {
             let comdat_name = if field == "comdat" {
-                name.as_str()
-                    .ok_or_else(|| error(line, "unnamed global cannot use implicit comdat"))?
-                    .to_string()
+                ComdatName::from(
+                    name.as_bytes()
+                        .filter(|bytes| !bytes.is_empty())
+                        .ok_or_else(|| error(line, "unnamed global cannot use implicit comdat"))?
+                        .to_vec(),
+                )
             } else {
                 let text = field
                     .strip_prefix("comdat($")
                     .and_then(|text| text.strip_suffix(')'))
                     .ok_or_else(|| error(line, "invalid comdat reference"))?;
-                parsed_name(text, line, "comdat", false)?
+                ComdatName::parse_llvm(text).ok_or_else(|| error(line, "invalid comdat name"))?
             };
             properties.comdat = Some(
                 graph
@@ -4031,7 +4021,11 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 .parse::<ComdatSelectionKind>()
                 .map_err(|_| error(line, "invalid comdat selection kind"))?;
             graph
-                .add_comdat(utf8_namespace_name(name, line)?, kind)
+                .add_comdat(
+                    ComdatName::from_value_name(name)
+                        .ok_or_else(|| error(line, "invalid comdat name"))?,
+                    kind,
+                )
                 .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }
@@ -4054,7 +4048,11 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 Some(ty)
             };
             graph
-                .add_type_definition(utf8_namespace_name(name, line)?, body)
+                .add_type_definition(
+                    TypeName::from_value_name(name)
+                        .ok_or_else(|| error(line, "invalid type name"))?,
+                    body,
+                )
                 .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }

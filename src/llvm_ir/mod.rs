@@ -61,8 +61,8 @@ pub use module::{
     UseListTarget, Value, ValueId, ValueKind, Visibility,
 };
 pub use names::{
-    MetadataName, ValueName, decode_llvm_bytes, decode_llvm_string, decode_name, format_llvm_bytes,
-    format_llvm_string, format_name, quoted_name_end,
+    ComdatName, MetadataName, TypeName, ValueName, decode_llvm_bytes, decode_llvm_string,
+    decode_name, format_llvm_bytes, format_llvm_string, format_name, quoted_name_end,
 };
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use summary::{

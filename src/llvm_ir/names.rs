@@ -234,3 +234,175 @@ pub fn format_llvm_bytes(value: &[u8]) -> String {
     output.push('"');
     output
 }
+
+/// A named LLVM type (arbitrary bytes) or a numbered type namespace entry.
+/// Quoted numeric names and unquoted numbers are distinct keys.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TypeName {
+    Named(Vec<u8>),
+    Number(u32),
+}
+
+impl TypeName {
+    pub fn parse_llvm(text: &str) -> Option<Self> {
+        let name = match ValueName::parse_llvm(text, false)? {
+            ValueName::Named(bytes) => Self::Named(bytes),
+            ValueName::Number(number) => Self::Number(u32::try_from(number).ok()?),
+        };
+        name.is_valid().then_some(name)
+    }
+    pub fn is_valid(&self) -> bool {
+        !matches!(self, Self::Named(bytes) if bytes.contains(&0))
+    }
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Named(bytes) => Some(bytes),
+            Self::Number(_) => None,
+        }
+    }
+    pub fn as_str(&self) -> Option<&str> {
+        self.as_bytes()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+    }
+    pub fn number(&self) -> Option<u32> {
+        match self {
+            Self::Number(number) => Some(*number),
+            _ => None,
+        }
+    }
+    pub fn from_value_name(name: ValueName) -> Option<Self> {
+        let name = match name {
+            ValueName::Named(bytes) => Self::Named(bytes),
+            ValueName::Number(number) => Self::Number(u32::try_from(number).ok()?),
+        };
+        name.is_valid().then_some(name)
+    }
+}
+impl From<String> for TypeName {
+    fn from(name: String) -> Self {
+        Self::Named(name.into_bytes())
+    }
+}
+impl From<&str> for TypeName {
+    fn from(name: &str) -> Self {
+        Self::Named(name.as_bytes().to_vec())
+    }
+}
+impl From<&String> for TypeName {
+    fn from(name: &String) -> Self {
+        Self::from(name.as_str())
+    }
+}
+impl From<Vec<u8>> for TypeName {
+    fn from(name: Vec<u8>) -> Self {
+        Self::Named(name)
+    }
+}
+impl From<&[u8]> for TypeName {
+    fn from(name: &[u8]) -> Self {
+        Self::Named(name.to_vec())
+    }
+}
+impl From<&TypeName> for TypeName {
+    fn from(name: &TypeName) -> Self {
+        name.clone()
+    }
+}
+impl PartialEq<str> for TypeName {
+    fn eq(&self, text: &str) -> bool {
+        self.as_bytes() == Some(text.as_bytes())
+    }
+}
+impl PartialEq<&str> for TypeName {
+    fn eq(&self, text: &&str) -> bool {
+        self == *text
+    }
+}
+impl std::fmt::Display for TypeName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(number) => write!(f, "{number}"),
+            Self::Named(bytes) => display_name_bytes(bytes, f),
+        }
+    }
+}
+
+/// A comdat symbol name. It has bytes but no numbered-slot namespace.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ComdatName(Vec<u8>);
+impl ComdatName {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+    pub fn as_str(&self) -> Option<&str> {
+        std::str::from_utf8(&self.0).ok()
+    }
+    pub fn is_valid(&self) -> bool {
+        !self.0.contains(&0)
+    }
+    pub fn parse_llvm(text: &str) -> Option<Self> {
+        Self::from_value_name(ValueName::parse_llvm(text, false)?)
+    }
+    pub fn from_value_name(name: ValueName) -> Option<Self> {
+        let ValueName::Named(bytes) = name else {
+            return None;
+        };
+        let name = Self(bytes);
+        name.is_valid().then_some(name)
+    }
+}
+impl From<String> for ComdatName {
+    fn from(name: String) -> Self {
+        Self(name.into_bytes())
+    }
+}
+impl From<&str> for ComdatName {
+    fn from(name: &str) -> Self {
+        Self(name.as_bytes().to_vec())
+    }
+}
+impl From<&String> for ComdatName {
+    fn from(name: &String) -> Self {
+        Self::from(name.as_str())
+    }
+}
+impl From<Vec<u8>> for ComdatName {
+    fn from(name: Vec<u8>) -> Self {
+        Self(name)
+    }
+}
+impl From<&[u8]> for ComdatName {
+    fn from(name: &[u8]) -> Self {
+        Self(name.to_vec())
+    }
+}
+impl From<&ComdatName> for ComdatName {
+    fn from(name: &ComdatName) -> Self {
+        name.clone()
+    }
+}
+impl PartialEq<str> for ComdatName {
+    fn eq(&self, text: &str) -> bool {
+        self.as_bytes() == text.as_bytes()
+    }
+}
+impl PartialEq<&str> for ComdatName {
+    fn eq(&self, text: &&str) -> bool {
+        self == *text
+    }
+}
+impl std::fmt::Display for ComdatName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        display_name_bytes(&self.0, f)
+    }
+}
+
+fn display_name_bytes(bytes: &[u8], f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    if let Ok(name) = std::str::from_utf8(bytes)
+        && plain_name(name)
+    {
+        f.write_str(name)
+    } else {
+        f.write_str(&format_llvm_bytes(bytes))
+    }
+}

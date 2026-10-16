@@ -82,7 +82,7 @@ The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
   with opaque-struct refinement, context-aware printing, and renaming that
   preserves identity. `Type::Named` remains for unresolved reader input and the
   syntax compatibility model.
-- [ ] Support byte-valued type/comdat names and distinguish named versus
+- [x] Support byte-valued type/comdat names and distinguish named versus
   numbered type namespaces throughout reading and printing.
 - [ ] Extend named operand views and checked graph editing operations beyond
   the currently supported common instructions and CFG transformations.
