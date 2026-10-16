@@ -109,6 +109,53 @@ fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        Attribute::Memory(effects) => {
+            let mut fields = Vec::new();
+            if effects.locations.is_empty() || effects.default != crate::llvm_ir::MemoryAccess::None
+            {
+                fields.push(effects.default.to_string());
+            }
+            fields.extend(
+                effects
+                    .locations
+                    .iter()
+                    .map(|(location, access)| format!("{location}: {access}")),
+            );
+            format!("memory({})", fields.join(", "))
+        }
+        Attribute::Captures(clauses) => format!(
+            "captures({})",
+            clauses
+                .iter()
+                .map(|clause| {
+                    let components = clause
+                        .components
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if clause.location == crate::llvm_ir::CaptureLocation::Return {
+                        format!("ret: {components}")
+                    } else {
+                        components
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Attribute::Initializes(ranges) => format!(
+            "initializes({})",
+            ranges
+                .iter()
+                .map(|range| format!("({}, {})", range.lower, range.upper))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Attribute::Range {
+            bit_width,
+            lower,
+            upper,
+        } => format!("range(i{bit_width} {lower}, {upper})"),
     }
 }
 

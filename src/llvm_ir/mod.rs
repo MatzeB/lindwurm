@@ -2,6 +2,7 @@
 //! declarations and instructions so syntax outside the typed subset survives
 //! a parse/print cycle.
 mod atomic;
+mod attribute_effects;
 mod calling_convention;
 mod data_layout;
 mod debug;
@@ -14,6 +15,10 @@ mod value_graph;
 mod verify;
 
 pub use atomic::{AtomicOrdering, AtomicRmwOperation};
+pub use attribute_effects::{
+    CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
+    MemoryEffects, MemoryLocation,
+};
 pub use calling_convention::CallingConvention;
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use debug::DebugRecordKind;

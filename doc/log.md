@@ -911,3 +911,16 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   mutation-aware design.
 - Full tests and Clippy pass; all 14 original parser fixtures continue to
   roundtrip using the unverified inspection path.
+
+## 2026-10-16 — Structured effect and range attributes
+
+- A deterministic sample of 60 distinct benchmark filenames below 100 KB
+  initially passed only two verified roundtrips. Most first failures were
+  unsupported modern attributes, rather than instruction opcodes.
+- Added typed memory access/location enums, capture components and locations,
+  initialization intervals, and arbitrary-width integer range attributes.
+  Parser and mutation APIs validate modeled range/component structure; the
+  printer reads typed fields. Memory effects expose location access queries.
+- Tests cover linked function attributes, edits, malformed intervals, invalid
+  capture combinations, memory defaults, and overflowing range bounds. These
+  checks do not yet validate every attribute's permitted placement or type.

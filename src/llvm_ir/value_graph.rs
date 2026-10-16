@@ -1,8 +1,9 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{
-    AtomicOrdering, AtomicRmwOperation, CallingConvention, DebugRecordKind, FcmpPredicate,
-    IcmpPredicate, MetadataName, Opcode, SummaryDefinition, SummaryEntry, SummaryKind,
-    SummaryValue, Type, parse_floating_bits,
+    AtomicOrdering, AtomicRmwOperation, CallingConvention, CaptureClause, CaptureComponent,
+    DebugRecordKind, FcmpPredicate, IcmpPredicate, InitializationRange, MemoryEffects,
+    MetadataName, Opcode, SummaryDefinition, SummaryEntry, SummaryKind, SummaryValue, Type,
+    parse_floating_bits,
 };
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
@@ -119,6 +120,54 @@ pub enum Attribute {
         name: String,
         values: Vec<IntegerValue>,
     },
+    Memory(MemoryEffects),
+    Captures(Vec<CaptureClause>),
+    Initializes(Vec<InitializationRange>),
+    Range {
+        bit_width: u32,
+        lower: IntegerValue,
+        upper: IntegerValue,
+    },
+}
+
+impl Attribute {
+    /// Structural validation of the modeled effect and range attributes.
+    pub fn is_well_formed(&self) -> bool {
+        match self {
+            Self::Memory(_) => true,
+            Self::Captures(clauses) => {
+                !clauses.is_empty()
+                    && clauses.len() <= 2
+                    && (clauses.len() < 2
+                        || clauses[0].location == super::CaptureLocation::Other
+                            && clauses[1].location == super::CaptureLocation::Return)
+                    && clauses.iter().all(|clause| {
+                        !clause.components.is_empty()
+                            && (clause.components.len() == 1
+                                || !clause.components.contains(&CaptureComponent::None))
+                    })
+            }
+            Self::Initializes(ranges) => {
+                !ranges.is_empty()
+                    && ranges.iter().all(|range| range.lower < range.upper)
+                    && ranges.windows(2).all(|pair| pair[0].upper < pair[1].lower)
+            }
+            Self::Range {
+                bit_width,
+                lower,
+                upper,
+            } => {
+                *bit_width > 0
+                    && lower.fits_bits(*bit_width)
+                    && upper.fits_bits(*bit_width)
+                    && lower
+                        .normalized_to_bits(*bit_width)
+                        .zip(upper.normalized_to_bits(*bit_width))
+                        .is_some_and(|(lower, upper)| lower != upper)
+            }
+            _ => true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,7 +241,19 @@ pub struct IntegerValue {
 }
 
 impl IntegerValue {
-    fn normalized_to_bits(&self, bits: u32) -> Option<Self> {
+    pub(crate) fn fits_bits(&self, bits: u32) -> bool {
+        if bits == 0 {
+            return false;
+        }
+        let value = BigInt::parse_bytes(self.to_string().as_bytes(), 10).unwrap();
+        if self.negative {
+            value >= -(BigInt::from(1_u8) << (bits - 1))
+        } else {
+            value.bits() <= u64::from(bits)
+        }
+    }
+
+    pub(crate) fn normalized_to_bits(&self, bits: u32) -> Option<Self> {
         if bits == 0 {
             return None;
         }
@@ -2149,7 +2210,11 @@ impl ValueModule {
         number: u64,
         attributes: Vec<Attribute>,
     ) -> Result<AttributeGroupId, GraphError> {
-        if attributes.is_empty() {
+        if attributes.is_empty()
+            || attributes
+                .iter()
+                .any(|attribute| !attribute.is_well_formed())
+        {
             return Err(GraphError::InvalidAttribute);
         }
         let id = self.attribute_group_reference(number);
@@ -2179,6 +2244,9 @@ impl ValueModule {
         attribute: Attribute,
     ) -> Result<(), GraphError> {
         self.global(global)?;
+        if !attribute.is_well_formed() {
+            return Err(GraphError::InvalidAttribute);
+        }
         self.globals[global.slot].attributes.push(attribute);
         Ok(())
     }
@@ -2542,6 +2610,12 @@ impl ValueModule {
         attributes: Vec<Attribute>,
     ) -> Result<(), GraphError> {
         self.function(function)?;
+        if attributes
+            .iter()
+            .any(|attribute| !attribute.is_well_formed())
+        {
+            return Err(GraphError::InvalidAttribute);
+        }
         self.functions[function.slot].attributes = attributes;
         Ok(())
     }
@@ -2552,6 +2626,12 @@ impl ValueModule {
         attributes: Vec<Attribute>,
     ) -> Result<(), GraphError> {
         self.function(function)?;
+        if attributes
+            .iter()
+            .any(|attribute| !attribute.is_well_formed())
+        {
+            return Err(GraphError::InvalidAttribute);
+        }
         self.functions[function.slot].return_attributes = attributes;
         Ok(())
     }
@@ -2563,6 +2643,12 @@ impl ValueModule {
         attributes: Vec<Attribute>,
     ) -> Result<(), GraphError> {
         self.function(function)?;
+        if attributes
+            .iter()
+            .any(|attribute| !attribute.is_well_formed())
+        {
+            return Err(GraphError::InvalidAttribute);
+        }
         let entry = self.functions[function.slot]
             .argument_attributes
             .get_mut(index)
@@ -4946,6 +5032,13 @@ impl ValueModule {
         properties: &CallProperties,
     ) -> Result<(), GraphError> {
         let input_count = properties.input_types().count() + 1;
+        if properties
+            .attributes
+            .iter()
+            .any(|attribute| !attribute.is_well_formed())
+        {
+            return Err(GraphError::InvalidAttribute);
+        }
         let count_valid = match instruction.opcode {
             Opcode::Call => instruction.operands.len() == input_count,
             Opcode::Invoke => instruction.operands.len() == input_count + 2,

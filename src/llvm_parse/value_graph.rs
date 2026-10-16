@@ -14,6 +14,10 @@ use crate::llvm_ir::{
     UseListOrderId, UseListTarget, ValueId, ValueModule, Visibility, decode_llvm_bytes,
     decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
 };
+use crate::llvm_ir::{
+    CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
+    MemoryEffects, MemoryLocation,
+};
 use std::collections::{HashMap, HashSet};
 
 fn module_address_spaces(graph: &ValueModule, line: usize) -> Result<AddressSpaces, ParseError> {
@@ -596,6 +600,123 @@ fn parse_attribute(
         let arg = arg
             .strip_suffix(')')
             .ok_or_else(|| error(line, "invalid attribute argument"))?;
+        let structured = match name {
+            "memory" => {
+                let mut effects = MemoryEffects {
+                    default: MemoryAccess::None,
+                    locations: Vec::new(),
+                };
+                for (index, field) in split_top_level(arg, ',').iter().enumerate() {
+                    if let Some((location, access)) = field.split_once(':') {
+                        effects.locations.push((
+                            location
+                                .trim()
+                                .parse::<MemoryLocation>()
+                                .map_err(|_| error(line, "unknown memory location"))?,
+                            access
+                                .trim()
+                                .parse()
+                                .map_err(|_| error(line, "unknown memory access"))?,
+                        ));
+                    } else if index == 0 {
+                        effects.default = field
+                            .trim()
+                            .parse()
+                            .map_err(|_| error(line, "unknown default memory access"))?;
+                    } else {
+                        return Err(error(line, "default memory access must come first"));
+                    }
+                }
+                Some(Attribute::Memory(effects))
+            }
+            "captures" => {
+                let mut clauses = vec![CaptureClause {
+                    location: CaptureLocation::Other,
+                    components: Vec::new(),
+                }];
+                for field in split_top_level(arg, ',') {
+                    let component = if let Some((location, component)) = field.split_once(':') {
+                        if location.trim() != "ret"
+                            || clauses
+                                .iter()
+                                .any(|clause| clause.location == CaptureLocation::Return)
+                        {
+                            return Err(error(line, "invalid capture location"));
+                        }
+                        if clauses[0].components.is_empty() {
+                            clauses.clear();
+                        }
+                        clauses.push(CaptureClause {
+                            location: CaptureLocation::Return,
+                            components: Vec::new(),
+                        });
+                        component
+                    } else {
+                        field
+                    };
+                    clauses.last_mut().unwrap().components.push(
+                        component
+                            .trim()
+                            .parse::<CaptureComponent>()
+                            .map_err(|_| error(line, "unknown capture component"))?,
+                    );
+                }
+                Some(Attribute::Captures(clauses))
+            }
+            "initializes" => {
+                let ranges = split_top_level(arg, ',')
+                    .iter()
+                    .map(|field| {
+                        let pair = field
+                            .trim()
+                            .strip_prefix('(')
+                            .and_then(|text| text.strip_suffix(')'))
+                            .ok_or_else(|| error(line, "expected initialization range"))?;
+                        let (lower, upper) = pair
+                            .split_once(',')
+                            .ok_or_else(|| error(line, "expected initialization bounds"))?;
+                        Ok(InitializationRange {
+                            lower: lower
+                                .trim()
+                                .parse()
+                                .map_err(|_| error(line, "invalid initialization bound"))?,
+                            upper: upper
+                                .trim()
+                                .parse()
+                                .map_err(|_| error(line, "invalid initialization bound"))?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, ParseError>>()?;
+                Some(Attribute::Initializes(ranges))
+            }
+            "range" => {
+                let (ty, consumed) = parse_type(arg).map_err(|err| error(line, err.to_string()))?;
+                let Type::Integer(bit_width) = ty else {
+                    return Err(error(line, "range requires integer type"));
+                };
+                let (lower, upper) = arg[consumed..]
+                    .split_once(',')
+                    .ok_or_else(|| error(line, "expected range bounds"))?;
+                let bound = |text: &str| {
+                    IntegerValue::from_llvm_literal(text.trim())
+                        .filter(|value| value.fits_bits(bit_width))
+                        .and_then(|value| value.normalized_to_bits(bit_width))
+                        .ok_or_else(|| error(line, "invalid range bound"))
+                };
+                Some(Attribute::Range {
+                    bit_width,
+                    lower: bound(lower)?,
+                    upper: bound(upper)?,
+                })
+            }
+            _ => None,
+        };
+        if let Some(attribute) = structured {
+            if !attribute.is_well_formed() {
+                return Err(error(line, "invalid attribute range or components"));
+            }
+            return Ok(attribute);
+        }
         if let Some(value) = IntegerValue::from_decimal(arg) {
             return Ok(Attribute::Integer {
                 name: name.to_string(),

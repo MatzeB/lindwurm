@@ -6,6 +6,71 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn effect_attributes_are_structured_editable_and_validate_ranges() {
+    use llparse::llvm_ir::{
+        CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess, MemoryLocation,
+    };
+    let source = "define range(i32 0, 2) i32 @f(ptr captures(address_is_null, ret: address, provenance) initializes((-4, 0), (4, 8)) %p) memory(read, argmem: readwrite, errnomem: write) {\nentry:\n  ret i32 1\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (function, data) = module.functions().next().unwrap();
+    let Attribute::Memory(effects) = &data.attributes()[0] else {
+        panic!("memory effects expected");
+    };
+    assert_eq!(
+        effects.access(MemoryLocation::Argument),
+        MemoryAccess::ReadWrite
+    );
+    assert_eq!(effects.access(MemoryLocation::Errno), MemoryAccess::Write);
+    assert_eq!(
+        effects.access(MemoryLocation::Inaccessible),
+        MemoryAccess::Read
+    );
+    let mut attributes = data.argument_attributes(0).unwrap().to_vec();
+    let Attribute::Captures(clauses) = &attributes[0] else {
+        panic!("captures expected");
+    };
+    assert_eq!(clauses[1].location, CaptureLocation::Return);
+    assert_eq!(
+        clauses[1].components,
+        [CaptureComponent::Address, CaptureComponent::Provenance]
+    );
+    attributes[1] = Attribute::Initializes(vec![InitializationRange {
+        lower: 0,
+        upper: 16,
+    }]);
+    module
+        .set_argument_attributes(function, 0, attributes.clone())
+        .unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("initializes((0, 16))")
+    );
+    attributes[1] = Attribute::Initializes(vec![InitializationRange {
+        lower: 16,
+        upper: 0,
+    }]);
+    assert_eq!(
+        module.set_argument_attributes(function, 0, attributes),
+        Err(GraphError::InvalidAttribute)
+    );
+    for invalid in [
+        "captures(none, address)",
+        "captures(ret: address, ret: provenance)",
+        "initializes((0, 4), (4, 8))",
+        "initializes((4, 0))",
+        "range(i32 0, 0)",
+        "range(i8 0, 256)",
+        "memory(argmem: read, write)",
+    ] {
+        let text = format!("declare void @g(ptr {invalid} %p)\n");
+        assert!(llvm_parse::parse_value_module(&text).is_err(), "{invalid}");
+    }
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn literal_constants_share_identity_and_use_lists_across_spellings() {
     let source = "define i32 @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  %b = add i32 %a, 1\n  ret i32 %b\n}\nuselistorder i32 1, { 1, 0 }\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();
