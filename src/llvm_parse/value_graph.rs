@@ -804,6 +804,76 @@ fn take_attribute(
     parse_attribute(token, line, spaces)
 }
 
+fn take_leading_attribute(
+    rest: &str,
+    line: usize,
+    spaces: AddressSpaces,
+) -> Result<(Attribute, &str), ParseError> {
+    let tokens = attribute_tokens(rest, line)?;
+    let mut count = 0;
+    let attribute = take_attribute(&tokens, &mut count, line, spaces)?;
+    let mut tail = rest;
+    for token in &tokens[..count] {
+        tail = tail.strip_prefix(token).unwrap().trim_start();
+    }
+    Ok((attribute, tail))
+}
+
+fn call_argument(
+    text: &str,
+    line: usize,
+    spaces: AddressSpaces,
+) -> Result<(TypedOperand, Vec<Attribute>), ParseError> {
+    let (ty, consumed) =
+        parse_type_with_address_spaces(text, spaces).map_err(|err| error(line, err.to_string()))?;
+    let mut rest = text[consumed..].trim();
+    let mut attributes = Vec::new();
+    if ty == Type::Metadata {
+        if rest.is_empty() {
+            return Err(error(line, "missing metadata call argument"));
+        }
+        return Ok(((ty, rest.to_string()), attributes));
+    }
+    loop {
+        let first = rest
+            .as_bytes()
+            .first()
+            .copied()
+            .ok_or_else(|| error(line, "missing call argument value"))?;
+        let word = rest
+            .split(|ch: char| ch.is_whitespace() || ch == '(')
+            .next()
+            .unwrap_or("");
+        if matches!(
+            first,
+            b'%' | b'@' | b'!' | b'[' | b'{' | b'<' | b'-' | b'+' | b'0'..=b'9'
+        ) || rest.starts_with("c\"")
+            || matches!(
+                word,
+                "true"
+                    | "false"
+                    | "null"
+                    | "none"
+                    | "undef"
+                    | "poison"
+                    | "zeroinitializer"
+                    | "blockaddress"
+                    | "dso_local_equivalent"
+                    | "no_cfi"
+                    | "ptrauth"
+                    | "asm"
+            )
+            || !matches!(Opcode::from(word), Opcode::Unknown(_))
+        {
+            break;
+        }
+        let (attribute, tail) = take_leading_attribute(rest, line, spaces)?;
+        attributes.push(attribute);
+        rest = tail;
+    }
+    Ok(((ty, rest.to_string()), attributes))
+}
+
 fn split_global_attribute_suffix(text: &str) -> (&str, &str) {
     let mut quoted = false;
     let mut depth = 0_i32;
@@ -3268,7 +3338,15 @@ fn parse_instruction(
         }
         Opcode::Call | Opcode::Invoke | Opcode::CallBr => {
             let (parsed_fast, rest) = parse_fast_math_flags(rest, line)?;
-            let (calling_convention, rest) = parse_calling_convention(rest, line)?;
+            let (calling_convention, mut rest) = parse_calling_convention(rest, line)?;
+            let mut return_attributes = Vec::new();
+            while !rest.starts_with("addrspace(")
+                && parse_type_with_address_spaces(rest, spaces).is_err()
+            {
+                let (attribute, tail) = take_leading_attribute(rest, line, spaces)?;
+                return_attributes.push(attribute);
+                rest = tail;
+            }
             let (address_space, rest) = if let Some(tail) = rest.strip_prefix("addrspace(") {
                 let (number, rest) = tail
                     .split_once(')')
@@ -3354,6 +3432,7 @@ fn parse_instruction(
                 spaces,
             )?;
             let mut operands = vec![(Type::Pointer { address_space }, callee.to_string())];
+            let mut argument_attributes = Vec::new();
             let contents = tail[open + 1..close].trim();
             let mut forward_varargs = false;
             if !contents.is_empty() {
@@ -3366,7 +3445,9 @@ fn parse_instruction(
                         forward_varargs = true;
                         continue;
                     }
-                    operands.push(typed_value(field.trim(), line)?);
+                    let (operand, attributes) = call_argument(field.trim(), line, spaces)?;
+                    operands.push(operand);
+                    argument_attributes.push(attributes);
                 }
             }
             let argument_types = operands.iter().skip(1).map(|(ty, _)| ty.clone()).collect();
@@ -3405,6 +3486,8 @@ fn parse_instruction(
             call_properties = Some(CallProperties {
                 return_type: return_type.clone(),
                 argument_types,
+                return_attributes,
+                argument_attributes,
                 fast_math: parsed_fast,
                 tail_kind,
                 calling_convention,

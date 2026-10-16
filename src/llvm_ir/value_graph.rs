@@ -640,6 +640,8 @@ pub enum InstructionData {
 pub struct CallProperties {
     pub return_type: Type,
     pub argument_types: Vec<Type>,
+    pub return_attributes: Vec<Attribute>,
+    pub argument_attributes: Vec<Vec<Attribute>>,
     pub fast_math: FastMathFlags,
     pub tail_kind: TailCallKind,
     pub calling_convention: CallingConvention,
@@ -5035,6 +5037,8 @@ impl ValueModule {
         if properties
             .attributes
             .iter()
+            .chain(&properties.return_attributes)
+            .chain(properties.argument_attributes.iter().flatten())
             .any(|attribute| !attribute.is_well_formed())
         {
             return Err(GraphError::InvalidAttribute);
@@ -5046,6 +5050,7 @@ impl ValueModule {
             _ => false,
         };
         if !count_valid
+            || properties.argument_attributes.len() != properties.argument_types.len()
             || instruction.opcode != Opcode::Call && properties.tail_kind != TailCallKind::None
         {
             return Err(GraphError::InvalidCall);

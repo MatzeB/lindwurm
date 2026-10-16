@@ -924,3 +924,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Tests cover linked function attributes, edits, malformed intervals, invalid
   capture combinations, memory defaults, and overflowing range bounds. These
   checks do not yet validate every attribute's permitted placement or type.
+
+## 2026-10-16 — Call return and parameter attributes
+
+- Calls, invokes, and callbrs now carry separate return and per-argument
+  attribute lists. Argument values remain linked operands; attribute edits
+  validate list sizes and structure. Metadata arguments retain their dedicated
+  value parser, including typed local values and forward debug references.
+- Added roundtrip and mutation coverage. Full tests and Clippy pass.
+- The same 60-file benchmark sample now passes 41 verified roundtrips, up from
+  two before the modern effect attributes and call attribute handling. The
+  remaining 19 files currently stop at another unsupported attribute argument.

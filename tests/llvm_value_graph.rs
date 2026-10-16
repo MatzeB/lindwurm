@@ -6,6 +6,46 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn calls_keep_return_and_argument_attributes_separate_from_operand_values() {
+    let source = "declare ptr @allocate(i64)\ndefine ptr @f(i64 %size) {\nentry:\n  %p = call noalias noundef ptr @allocate(i64 noundef range(i64 1, -1) %size) memory(inaccessiblemem: readwrite)\n  ret ptr %p\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().nth(1).unwrap();
+    let size = function.arguments()[0];
+    let call = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let instruction = module.instruction(call).unwrap();
+    let mut properties = instruction.call_properties().unwrap().clone();
+    assert_eq!(
+        properties.return_attributes,
+        [
+            Attribute::Flag("noalias".into()),
+            Attribute::Flag("noundef".into())
+        ]
+    );
+    assert_eq!(properties.argument_attributes[0].len(), 2);
+    assert_eq!(
+        module.operand(instruction.operands()[1]).unwrap().value,
+        Some(size)
+    );
+    properties.return_attributes.clear();
+    properties.argument_attributes[0].clear();
+    module
+        .set_call_properties(call, properties.clone())
+        .unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("call ptr @allocate(i64 %size)")
+    );
+    properties.argument_attributes.clear();
+    assert_eq!(
+        module.set_call_properties(call, properties),
+        Err(GraphError::InvalidCall)
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn effect_attributes_are_structured_editable_and_validate_ranges() {
     use llparse::llvm_ir::{
         CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess, MemoryLocation,

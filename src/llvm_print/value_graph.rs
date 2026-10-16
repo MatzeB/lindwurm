@@ -1562,6 +1562,9 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         if properties.calling_convention != CallingConvention::C {
                             write!(out, " {}", properties.calling_convention).unwrap();
                         }
+                        for attribute in &properties.return_attributes {
+                            write!(out, " {}", print_attribute(attribute, false)).unwrap();
+                        }
                         if properties.address_space != program_address_space {
                             write!(out, " addrspace({})", properties.address_space).unwrap();
                         }
@@ -1579,13 +1582,11 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             if index != 0 {
                                 out.push_str(", ");
                             }
-                            write!(
-                                out,
-                                "{} {}",
-                                module.value(argument)?.ty,
-                                spelling(module, argument)?
-                            )
-                            .unwrap();
+                            write!(out, "{}", module.value(argument)?.ty).unwrap();
+                            for attribute in &properties.argument_attributes[index] {
+                                write!(out, " {}", print_attribute(attribute, false)).unwrap();
+                            }
+                            write!(out, " {}", spelling(module, argument)?).unwrap();
                         }
                         if properties.forward_varargs {
                             if !arguments.is_empty() {
