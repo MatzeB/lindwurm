@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Shared GEP wrap flags
+
+- Extended typed GEP properties with `nusw`, `nuw`, and an arbitrary-precision
+  byte range for constant expressions. Instruction parsing and printing now
+  handle `nusw` and `nuw`; `inbounds` canonicalizes over `nusw`.
+- Added integer ordering needed to validate byte ranges. Focused graph tests,
+  formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Byte string constants
 
 - Added structured LLVM `c"..."` byte strings for fixed arrays of `i8` or

@@ -1,6 +1,7 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{IcmpPredicate, Opcode, Type};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -75,6 +76,33 @@ impl IntegerValue {
         self.limbs.iter().rev().try_fold(0usize, |value, &limb| {
             value.checked_mul(1_000_000_000)?.checked_add(limb as usize)
         })
+    }
+}
+
+impl PartialOrd for IntegerValue {
+    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for IntegerValue {
+    fn cmp(&self, other: &Self) -> CmpOrdering {
+        match (self.negative, other.negative) {
+            (true, false) => CmpOrdering::Less,
+            (false, true) => CmpOrdering::Greater,
+            _ => {
+                let magnitude = self
+                    .limbs
+                    .len()
+                    .cmp(&other.limbs.len())
+                    .then_with(|| self.limbs.iter().rev().cmp(other.limbs.iter().rev()));
+                if self.negative {
+                    magnitude.reverse()
+                } else {
+                    magnitude
+                }
+            }
+        }
     }
 }
 
@@ -249,8 +277,11 @@ pub struct MemoryProperties {
 pub struct GepProperties {
     pub source_element_type: Type,
     pub inbounds: bool,
+    pub nusw: bool,
+    pub nuw: bool,
     /// Zero-based position among the GEP indices, when present.
     pub inrange_index: Option<usize>,
+    pub inrange_range: Option<(IntegerValue, IntegerValue)>,
 }
 
 /// Operand layout of the instruction forms currently accepted by the editable
@@ -1136,6 +1167,7 @@ impl ValueModule {
             || properties
                 .inrange_index
                 .is_some_and(|index| index >= instruction.operands.len() - 1)
+            || properties.inrange_range.is_some()
         {
             return Err(GraphError::InvalidGep);
         }
@@ -1799,6 +1831,7 @@ impl ValueModule {
                             if properties
                                 .inrange_index
                                 .is_some_and(|index| index >= instruction.operands.len() - 1)
+                                || properties.inrange_range.is_some()
                             {
                                 return Err(GraphError::InvalidGep);
                             }

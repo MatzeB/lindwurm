@@ -196,6 +196,22 @@ fn gep_source_type_flags_and_indices_are_structured() {
 }
 
 #[test]
+fn gep_wrap_flags_are_typed_and_canonically_printed() {
+    let source = "define ptr @offset(ptr %base, i64 %index) {\nentry:\n  %slot = getelementptr nusw nuw i8, ptr %base, i64 %index\n  ret ptr %slot\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let gep = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let properties = module.instruction(gep).unwrap().gep_properties().unwrap();
+    assert!(properties.nusw && properties.nuw);
+    assert!(!properties.inbounds);
+    let negative = IntegerValue::from_decimal("-8").unwrap();
+    let positive = IntegerValue::from_decimal("16").unwrap();
+    assert!(negative < positive);
+    assert!(IntegerValue::from_decimal("-9").unwrap() < negative);
+}
+
+#[test]
 fn gep_struct_indices_must_select_constant_i32_fields() {
     let valid = "define ptr @field(ptr %base) {\nentry:\n  %field = getelementptr { i32, i8 }, ptr %base, i64 0, i32 1\n  ret ptr %field\n}\n";
     let graph = llvm_parse::parse_value_module(valid).unwrap();

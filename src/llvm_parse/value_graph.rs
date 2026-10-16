@@ -154,6 +154,33 @@ fn parse_flags(mut rest: &str, line: usize) -> Result<(IntegerFlags, &str), Pars
     }
 }
 
+fn parse_gep_flags(mut rest: &str, line: usize) -> Result<(bool, bool, bool, &str), ParseError> {
+    let (mut inbounds, mut nusw, mut nuw) = (false, false, false);
+    loop {
+        if let Some(tail) = rest.strip_prefix("inbounds ") {
+            if inbounds {
+                return Err(error(line, "duplicate inbounds flag"));
+            }
+            inbounds = true;
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("nusw ") {
+            if nusw {
+                return Err(error(line, "duplicate nusw flag"));
+            }
+            nusw = true;
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("nuw ") {
+            if nuw {
+                return Err(error(line, "duplicate nuw flag"));
+            }
+            nuw = true;
+            rest = tail;
+        } else {
+            return Ok((inbounds, nusw, nuw, rest));
+        }
+    }
+}
+
 fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u32>, ParseError> {
     let Some(field) = field else { return Ok(None) };
     let number = field
@@ -423,11 +450,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
             (Some(value.0.clone()), vec![value])
         }
         Opcode::GetElementPtr => {
-            let (inbounds, tail) = if let Some(tail) = rest.strip_prefix("inbounds ") {
-                (true, tail)
-            } else {
-                (false, rest)
-            };
+            let (inbounds, nusw, nuw, tail) = parse_gep_flags(rest, line)?;
             let fields = split_top_level(tail, ',');
             let [source, base, indices @ ..] = fields.as_slice() else {
                 return Err(error(line, "expected GEP source type and base pointer"));
@@ -464,7 +487,10 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
             gep_properties = Some(GepProperties {
                 source_element_type,
                 inbounds,
+                nusw,
+                nuw,
                 inrange_index,
+                inrange_range: None,
             });
             (Some(result_type), operands)
         }

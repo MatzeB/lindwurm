@@ -230,6 +230,11 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         out.push_str("getelementptr ");
                         if properties.inbounds {
                             out.push_str("inbounds ");
+                        } else if properties.nusw {
+                            out.push_str("nusw ");
+                        }
+                        if properties.nuw {
+                            out.push_str("nuw ");
                         }
                         write!(
                             out,
