@@ -74,6 +74,10 @@ Floating constants store their exact bits in the module arena. Parsing decimal
 and hexadecimal forms rounds with integer arithmetic for each LLVM format;
 printing preserves signed zero and NaN payloads. Passes can inspect or replace
 those constants without depending on source spellings.
+Scalable vector splats retain one linked scalar operand without expanding a
+runtime-sized vector. Fixed splats normalize to ordinary aggregate element
+slots. Scalar edits preserve element types and recheck dependent shuffle-mask
+users, including constant-expression users.
 
 ## Parsing and printing
 

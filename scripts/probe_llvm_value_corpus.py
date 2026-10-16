@@ -25,6 +25,7 @@ def main() -> int:
     options.add_argument("--max-bytes", type=int, default=500_000)
     options.add_argument("--seed", type=int, default=42)
     options.add_argument("--unique-name", action="store_true", help="Select at most one file per basename")
+    options.add_argument("--llvm-positive", action="store_true", help="Select annotated LLVM success tests; omit negative, split-file, and verification-disabled inputs")
     options.add_argument("--timeout", type=float, default=30)
     options.add_argument("--dce", action="store_true", help="Run graph dead-code elimination before roundtripping")
     options.add_argument("--report", type=Path, required=True)
@@ -41,6 +42,13 @@ def main() -> int:
             for file in (path.rglob("*.ll") if path.is_dir() else [path])
             if 0 < file.stat().st_size < args.max_bytes
         })
+        if args.llvm_positive:
+            positive = []
+            for path in candidates:
+                runs = "\n".join(line for line in path.read_text().splitlines() if "; RUN:" in line)
+                if runs and not re.search(r"\bnot\b|split-file|disable-verify|allow-incomplete-ir", runs):
+                    positive.append(path)
+            candidates = positive
         if args.unique_name:
             unique = {}
             for path in candidates:
@@ -63,7 +71,8 @@ def main() -> int:
             print(f"progress {index}/{len(selected)}", flush=True)
     passed = sum(row["ok"] for row in results)
     report = {"seed": args.seed, "max_bytes": args.max_bytes, "unique_name": args.unique_name,
-              "binary": str(binary), "dce": args.dce, "passed": passed, "total": len(results), "results": results}
+              "binary": str(binary), "dce": args.dce, "llvm_positive": args.llvm_positive,
+              "passed": passed, "total": len(results), "results": results}
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(f"verified stable roundtrips: {passed}/{len(results)}")
     if args.dce:

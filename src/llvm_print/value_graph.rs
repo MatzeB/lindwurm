@@ -393,6 +393,14 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
                 spelling(context, block)?
             ));
         }
+        if let GraphConstant::Splat(slot) = constant {
+            let child = module.operand(*slot)?.value.ok_or(GraphError::BrokenLink)?;
+            return Ok(format!(
+                "splat ({} {})",
+                module.value(child)?.ty,
+                spelling(context, child)?
+            ));
+        }
         if let GraphConstant::Floating(bits) = constant {
             return crate::llvm_ir::format_floating_bits(&value.ty, *bits)
                 .ok_or(GraphError::InvalidConstant);

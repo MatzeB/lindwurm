@@ -2186,11 +2186,7 @@ fn resolve_constant(
             .add_constant_value(ty, constant)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if let Type::Vector {
-        count,
-        scalable: false,
-        element,
-    } = &resolved
+    if let Type::Vector { element, .. } = &resolved
         && let Some(contents) = spelling
             .strip_prefix("splat (")
             .and_then(|text| text.strip_suffix(')'))
@@ -2200,10 +2196,8 @@ fn resolve_constant(
             return Err(error(line, "splat element type mismatch"));
         }
         let value = resolve_constant(graph, symbols, actual, &source, line)?;
-        let count =
-            usize::try_from(*count).map_err(|_| error(line, "vector constant too large"))?;
         return graph
-            .add_aggregate_constant(ty, vec![value; count])
+            .add_splat_constant(ty, value)
             .map_err(|err| error(line, format!("{err:?}")));
     }
     let (contents, field_types): (&str, Vec<Type>) = match &resolved {

@@ -389,6 +389,8 @@ pub enum GraphConstant {
     Poison,
     ZeroInitializer,
     Aggregate(Vec<OperandId>),
+    /// One scalar repeated over a runtime-sized scalable vector.
+    Splat(OperandId),
     ByteString(Vec<u8>),
     GetElementPtr {
         properties: GepProperties,
@@ -487,9 +489,9 @@ impl GraphConstant {
             | Self::GetElementPtr { operands, .. }
             | Self::VectorOperation { operands, .. }
             | Self::PtrAuth(operands) => operands,
-            Self::Cast { operand, .. } | Self::SymbolModifier { operand, .. } => {
-                std::slice::from_ref(operand)
-            }
+            Self::Cast { operand, .. }
+            | Self::SymbolModifier { operand, .. }
+            | Self::Splat(operand) => std::slice::from_ref(operand),
             Self::Binary { operands, .. }
             | Self::Compare { operands, .. }
             | Self::BlockAddress(operands) => operands,
@@ -509,6 +511,9 @@ impl GraphConstant {
                 ty,
                 Type::Array { .. } | Type::Vector { .. } | Type::Struct { .. } | Type::Named(_)
             ),
+            Self::Splat(_) => {
+                matches!(ty, Type::Vector { count, scalable: true, .. } if *count > 0)
+            }
             Self::ByteString(bytes) => matches!(ty, Type::Array { count, element }
                 if *count == bytes.len() as u64 && matches!(**element, Type::Integer(8) | Type::Byte(8))),
             Self::GetElementPtr { .. } => gep_pointer_shape(ty).is_some(),
@@ -568,6 +573,7 @@ impl GraphConstant {
             Self::Poison => Some("poison".into()),
             Self::ZeroInitializer => Some("zeroinitializer".into()),
             Self::Aggregate(_) => None,
+            Self::Splat(_) => None,
             Self::ByteString(bytes) => {
                 let mut spelling = String::from("c\"");
                 for &byte in bytes {
@@ -3551,6 +3557,49 @@ impl ValueModule {
         self.add_constant_value(ty, constant)
     }
 
+    /// Repeat a scalar over a vector. Fixed vectors use ordinary aggregate
+    /// element slots; scalable vectors retain one linked scalar operand.
+    pub fn add_splat_constant(
+        &mut self,
+        ty: Type,
+        element: ValueId,
+    ) -> Result<ValueId, GraphError> {
+        let resolved = self
+            .resolve_named_type(&ty)
+            .map_err(|_| GraphError::InvalidConstant)?;
+        let Type::Vector {
+            count,
+            scalable,
+            element: element_type,
+        } = resolved
+        else {
+            return Err(GraphError::TypeMismatch);
+        };
+        if *count == 0 || self.value(element)?.ty != **element_type {
+            return Err(GraphError::TypeMismatch);
+        }
+        if self.value_function(element)?.is_some() {
+            return Err(GraphError::CrossFunction);
+        }
+        if !scalable {
+            let count = usize::try_from(*count).map_err(|_| GraphError::InvalidConstant)?;
+            return self.add_aggregate_constant(ty, vec![element; count]);
+        }
+        let id = self.add_value(ty, None, ValueKind::Constant);
+        let operand = OperandId {
+            module: self.id,
+            slot: self.operands.len(),
+        };
+        self.operands.push(Some(Operand {
+            owner: OperandOwner::Constant(id),
+            index: 0,
+            value: None,
+        }));
+        self.values[id.slot].constant = Some(GraphConstant::Splat(operand));
+        self.set_operand(operand, element)?;
+        Ok(id)
+    }
+
     pub fn add_aggregate_constant(
         &mut self,
         ty: Type,
@@ -6161,6 +6210,46 @@ impl ValueModule {
         self.check_shuffle_mask_with_replacement(mask, source, None)
     }
 
+    fn check_shuffle_mask_users_with_replacement(
+        &self,
+        mask: ValueId,
+        slot: OperandId,
+        value: ValueId,
+    ) -> Result<(), GraphError> {
+        for &use_slot in self.value(mask)?.uses() {
+            let use_operand = self.operand(use_slot)?;
+            if use_operand.index != 2 {
+                continue;
+            }
+            let source = match use_operand.owner {
+                OperandOwner::Instruction(user)
+                    if self.instruction(user)?.opcode == Opcode::ShuffleVector =>
+                {
+                    self.instruction(user)?.operands()[0]
+                }
+                OperandOwner::Constant(user) => {
+                    let Some(GraphConstant::VectorOperation {
+                        opcode: Opcode::ShuffleVector,
+                        operands,
+                    }) = self.value(user)?.constant.as_ref()
+                    else {
+                        continue;
+                    };
+                    operands[0]
+                }
+                _ => continue,
+            };
+            if let Some(source) = self.operand(source)?.value {
+                self.check_shuffle_mask_with_replacement(
+                    mask,
+                    &self.value(source)?.ty,
+                    Some((slot, value)),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn check_shuffle_mask_with_replacement(
         &self,
         mask: ValueId,
@@ -6177,6 +6266,20 @@ impl ValueModule {
         match value.constant.as_ref() {
             Some(GraphConstant::ZeroInitializer | GraphConstant::Undef | GraphConstant::Poison) => {
                 Ok(())
+            }
+            Some(GraphConstant::Splat(slot)) if *scalable => {
+                let child = if let Some((changed, value)) = replacement
+                    && changed == *slot
+                {
+                    value
+                } else {
+                    self.operand(*slot)?.value.ok_or(GraphError::BrokenLink)?
+                };
+                match self.value(child)?.constant.as_ref() {
+                    Some(GraphConstant::Integer(index)) if index.to_usize() == Some(0) => Ok(()),
+                    Some(GraphConstant::Undef | GraphConstant::Poison) => Ok(()),
+                    _ => Err(GraphError::InvalidShuffleMask),
+                }
             }
             Some(GraphConstant::Aggregate(elements)) if !scalable => {
                 let limit = count.checked_mul(2).ok_or(GraphError::InvalidShuffleMask)?;
@@ -6554,6 +6657,23 @@ impl ValueModule {
                     return Err(GraphError::InvalidConstant);
                 }
                 match &constant.constant {
+                    Some(GraphConstant::Splat(slot)) => {
+                        if operand.index != 0 || *slot != id {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        let Type::Vector {
+                            element,
+                            scalable: true,
+                            ..
+                        } = self.resolve_named_type(&constant.ty)?
+                        else {
+                            return Err(GraphError::InvalidConstant);
+                        };
+                        if candidate.ty != **element {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                        self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
+                    }
                     Some(GraphConstant::Aggregate(slots)) => {
                         if slots.get(operand.index) != Some(&id) {
                             return Err(GraphError::BrokenLink);
@@ -6562,21 +6682,7 @@ impl ValueModule {
                         if candidate.ty != types[operand.index] {
                             return Err(GraphError::TypeMismatch);
                         }
-                        for &use_slot in constant.uses() {
-                            let use_operand = self.operand(use_slot)?;
-                            if let OperandOwner::Instruction(user) = use_operand.owner
-                                && use_operand.index == 2
-                                && self.instruction(user)?.opcode == Opcode::ShuffleVector
-                                && let Some(source) =
-                                    self.operand(self.instruction(user)?.operands[0])?.value
-                            {
-                                self.check_shuffle_mask_with_replacement(
-                                    owner,
-                                    &self.value(source)?.ty,
-                                    Some((id, value)),
-                                )?;
-                            }
-                        }
+                        self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
                     }
                     Some(GraphConstant::GetElementPtr {
                         properties,
@@ -7274,7 +7380,9 @@ impl ValueModule {
                 }
                 self.verify_gep_path(properties, operands)?;
             }
-            if let Some(GraphConstant::Cast { operand, .. }) = &value.constant {
+            if let Some(GraphConstant::Cast { operand, .. } | GraphConstant::Splat(operand)) =
+                &value.constant
+            {
                 let owner = ValueId {
                     module: self.id,
                     slot,

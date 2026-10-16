@@ -1113,3 +1113,19 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   ordinary/volatile/atomic loads, debug replacements, and exception structure.
 - Full Rust tests, formatting, and Clippy pass; the additional instruction-order
   hint regression also passes.
+
+## 2026-10-16 — Positive LLVM audit and scalable vector splats
+
+- The corpus probe can select annotated LLVM success tests, excluding negative,
+  split-file, incomplete-IR, and verification-disabled RUN lines. The initial
+  Assembler audit passed 203/216 stable verified roundtrips. This is annotation
+  filtering, not a replacement for running LLVM's own test harness.
+- Python parses 12 of the 13 initially failing fixtures. It rejects the older
+  per-index GEP `inrange` form in the remaining fixture. Other Rust gaps include
+  constant callees, wide alignment, and unreachable-region dominance checks.
+- Scalable splats now have a linked scalar operand; fixed splats normalize to
+  aggregate elements. Builders and edits validate element types, scope, and
+  acyclicity. Shuffle-mask edits check instruction and constant-expression
+  consumers. The full LLVM constant-splat fixture now passes.
+- Tests cover pointer splats, RAUW, invalid edits, cycles, and scalable shuffle
+  masks. Full Rust tests, formatting, and Clippy pass.

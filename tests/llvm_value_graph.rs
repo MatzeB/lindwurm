@@ -6,6 +6,136 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn scalable_splats_link_scalar_values_and_reject_cycles_or_wrong_types() {
+    let source = "@g = external global i32\n@h = external global i32\ndefine <vscale x 4 x ptr> @f() {\nentry:\n  ret <vscale x 4 x ptr> splat (ptr @g)\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module.globals().map(|(_, global)| global.value).collect();
+    let (_, function) = module.functions().next().unwrap();
+    let ret = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let splat = module
+        .operand(module.instruction(ret).unwrap().operands()[0])
+        .unwrap()
+        .value
+        .unwrap();
+    let GraphConstant::Splat(slot) = *module.value(splat).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(module.value(globals[0]).unwrap().uses(), &[slot]);
+    module.replace_all_uses(globals[0], globals[1]).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("splat (ptr @h)")
+    );
+    let wrong = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    assert_eq!(
+        module.set_operand(slot, wrong),
+        Err(GraphError::TypeMismatch)
+    );
+    let ty = Type::Vector {
+        count: 2,
+        scalable: true,
+        element: Box::new(Type::Integer(32)),
+    };
+    let scalar = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let vector = module.add_splat_constant(ty.clone(), scalar).unwrap();
+    let index = module.add_literal_constant(Type::Integer(64), "0").unwrap();
+    let extracted = module
+        .add_vector_operation_constant(
+            Type::Integer(32),
+            Opcode::ExtractElement,
+            vec![vector, index],
+        )
+        .unwrap();
+    let slot = module
+        .value(vector)
+        .unwrap()
+        .constant
+        .as_ref()
+        .unwrap()
+        .operands()[0];
+    assert_eq!(
+        module.set_operand(slot, extracted),
+        Err(GraphError::InvalidConstant)
+    );
+    assert_eq!(
+        module.add_splat_constant(Type::Integer(32), scalar),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(
+        module.add_splat_constant(ty.clone(), wrong),
+        Err(GraphError::TypeMismatch)
+    );
+    let function = module.add_function_signature("local", Type::Void, false, true);
+    let local = module
+        .add_argument(function, Type::Integer(32), None)
+        .unwrap();
+    assert_eq!(
+        module.add_splat_constant(ty, local),
+        Err(GraphError::CrossFunction)
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
+fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
+    let source = "define <vscale x 4 x i32> @f(<vscale x 2 x i32> %x) {\nentry:\n  %r = shufflevector <vscale x 2 x i32> %x, <vscale x 2 x i32> poison, <vscale x 4 x i32> splat (i32 0)\n  ret <vscale x 4 x i32> %r\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let shuffle = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let mask = module
+        .operand(module.instruction(shuffle).unwrap().operands()[2])
+        .unwrap()
+        .value
+        .unwrap();
+    let slot = module
+        .value(mask)
+        .unwrap()
+        .constant
+        .as_ref()
+        .unwrap()
+        .operands()[0];
+    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    assert_eq!(
+        module.set_operand(slot, one),
+        Err(GraphError::InvalidShuffleMask)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let ty = Type::Vector {
+        count: 2,
+        scalable: true,
+        element: Box::new(Type::Integer(32)),
+    };
+    let first = module.add_literal_constant(ty.clone(), "poison").unwrap();
+    let second = module.add_literal_constant(ty, "undef").unwrap();
+    module
+        .add_vector_operation_constant(
+            Type::Vector {
+                count: 4,
+                scalable: true,
+                element: Box::new(Type::Integer(32)),
+            },
+            Opcode::ShuffleVector,
+            vec![first, second, mask],
+        )
+        .unwrap();
+    let result = module.instruction(shuffle).unwrap().result.unwrap();
+    let undef = module
+        .add_literal_constant(module.value(result).unwrap().ty.clone(), "undef")
+        .unwrap();
+    module.replace_all_uses(result, undef).unwrap();
+    module.erase_instruction(shuffle).unwrap();
+    assert_eq!(module.value(mask).unwrap().uses().len(), 1);
+    assert_eq!(
+        module.set_operand(slot, one),
+        Err(GraphError::InvalidShuffleMask)
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn instruction_order_edits_discard_use_permutations_without_changing_uses() {
     let source = "define void @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  %b = mul i32 %x, 2\n  ret void\n  uselistorder i32 %x, { 1, 0 }\n}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();
