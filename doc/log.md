@@ -1677,3 +1677,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   audits remain 216/216 Assembler and 999/1,000 raw Transform fixtures. Reports:
   /tmp/llparse_assembler_struct_lifecycle.json and
   /tmp/llparse_transforms_struct_lifecycle.json.
+
+## 2026-10-16 — Scalable data layout and register storage types
+
+- Added TypeSize with fixed/scalable coefficients, explicit fixed conversion,
+  minimum queries, and checked arithmetic. Nonzero mixed fixed/scalable sums
+  are rejected rather than losing the runtime vscale term.
+- Added type_size_in_bits, type_store_size, type_alloc_size, and
+  type_struct_layout. StructLayout has a defaulted size parameter, preserving
+  its existing fixed API while allowing StructLayout<TypeSize> offsets. Arrays
+  use padded element allocation strides; homogeneous scalable-vector structs
+  expose scaled offsets. Mixed/nested scalable structs remain unsupported as
+  unsized, consistent with LLVM's type rules. Existing u64 layout queries reject
+  scalable results; ABI alignment queries now support them.
+- Added x86_mmx and x86_amx size/alignment rules, including MMX vector alignment
+  overrides and AMX's fixed 64-byte ABI alignment. Named vector element aliases
+  resolve before layout checks. Internal alias inspection borrows definitions
+  instead of cloning them.
+- Centralized target-extension storage representations on Type and reused them
+  from module sizedness queries and DataLayout. Known spirv.* types use pointer
+  layout, aarch64.svcount uses its scalable vector layout, and unknown extension
+  layouts remain unsized. Rules were checked against local LLVM DataLayout.cpp,
+  DataLayout.h, and Type.cpp; no LLVM binary was executed.
+- Five new tests cover checked size arithmetic, sub-byte vectors, allocation
+  padding, zero-length scalable arrays, overflow, alignment overrides, scaled
+  struct offsets, packed structs, invalid mixed/nested structs, named aliases,
+  and register/target-extension layouts. Full tests, formatting, Clippy, and
+  all example builds pass.
+- Replayed scalar GEP lowering against Python on all 250 benchmark files:
+  matched=250, mismatched=0, unsupported=0, failures=0. Report:
+  /tmp/llparse_geps_scalable_layout_comparison.txt. The pass retains its fixed
+  layout requirement; scalable layout queries prepare the API for other passes.

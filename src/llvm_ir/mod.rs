@@ -36,7 +36,7 @@ pub use attribute_effects::{
     InitializationRange, MemoryAccess, MemoryEffects, MemoryLocation, UnwindTableKind,
 };
 pub use calling_convention::CallingConvention;
-pub use data_layout::{DataLayout, LayoutError, StructLayout};
+pub use data_layout::{DataLayout, LayoutError, StructLayout, TypeSize};
 pub use debug::DebugRecordKind;
 pub use float_format::{format_floating_bits, parse_floating_bits};
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};

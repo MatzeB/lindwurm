@@ -284,7 +284,14 @@ impl Module {
                     }
                 }
                 Type::Vector { scalable: true, .. } => return Ok(true),
-                Type::TargetExt { name, .. } if name == b"aarch64.svcount" => return Ok(true),
+                Type::TargetExt { .. }
+                    if matches!(
+                        ty.target_extension_layout(),
+                        Some(Type::Vector { scalable: true, .. })
+                    ) =>
+                {
+                    return Ok(true);
+                }
                 Type::Array { element, .. } => pending.push(element),
                 Type::Struct { fields, .. } => pending.extend(fields),
                 _ => {}
@@ -336,11 +343,11 @@ impl Module {
                 }
                 Fixed
             }
-            // These layout rules mirror the target extension information in
-            // the local LLVM Type.cpp. Unknown extensions have a void layout.
-            Type::TargetExt { name, .. } if name.starts_with(b"spirv.") => Fixed,
-            Type::TargetExt { name, .. } if name == b"aarch64.svcount" => Scalable,
-            Type::TargetExt { .. } => Unsized,
+            Type::TargetExt { .. } => match ty.target_extension_layout().unwrap() {
+                Type::Pointer { .. } => Fixed,
+                Type::Vector { scalable: true, .. } => Scalable,
+                _ => Unsized,
+            },
             _ => Fixed,
         })
     }

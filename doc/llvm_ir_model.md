@@ -114,6 +114,19 @@ filling a body. Completed transformations must verify their type uses, since
 refinement changes sizedness. Type references still carry names; the checked
 handles currently identify declarations and body edits.
 
+`DataLayout::type_size_in_bits`, `type_store_size`, and `type_alloc_size`
+return `TypeSize::Fixed(n)` or `TypeSize::Scalable(n)`; the latter means
+`n * vscale`. `type_struct_layout` returns `StructLayout<TypeSize>` with
+scaled member offsets for homogeneous scalable-vector structs. ABI alignment
+remains a fixed byte count. The existing `size_in_bits`, `store_size`,
+`alloc_size`, and `struct_layout` methods keep their fixed-size results and
+reject scalable sizes. This makes use of a minimum coefficient an explicit
+choice rather than an implicit conversion. TypeSize arithmetic checks overflow
+and rejects nonzero fixed-plus-scalable sums, which need an affine expression.
+Layout resolves named vector element aliases and supports MMX, AMX, and the
+shared target-extension layout rules. Existing scalar GEP decomposition and
+lowering continue to require fixed layouts.
+
 Instruction movement preserves result/operand handles and reverse uses, and
 stays within one function. These low-level moves may temporarily violate SSA
 or instruction placement; a completed transformation must verify the module.

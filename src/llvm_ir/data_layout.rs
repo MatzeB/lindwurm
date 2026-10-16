@@ -1,4 +1,4 @@
-//! Fixed LLVM type layout, using the module's data layout string.
+//! Fixed and scalable LLVM type layout, using the module's data layout string.
 use super::syntax::{Item, Module as SyntaxModule};
 use super::{Module, Type};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,10 +17,79 @@ fn invalid(message: impl Into<String>) -> LayoutError {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StructLayout {
-    pub size_bytes: u64,
+pub struct StructLayout<S = u64> {
+    pub size_bytes: S,
     pub alignment: u64,
-    pub field_offsets: Vec<u64>,
+    pub field_offsets: Vec<S>,
+}
+
+/// A fixed quantity or a coefficient multiplied by runtime `vscale`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TypeSize {
+    Fixed(u64),
+    Scalable(u64),
+}
+
+impl TypeSize {
+    pub fn minimum(self) -> u64 {
+        match self {
+            Self::Fixed(value) | Self::Scalable(value) => value,
+        }
+    }
+
+    pub fn is_scalable(self) -> bool {
+        matches!(self, Self::Scalable(_))
+    }
+
+    pub fn fixed(self) -> Option<u64> {
+        match self {
+            Self::Fixed(value) => Some(value),
+            Self::Scalable(_) => None,
+        }
+    }
+
+    pub fn checked_mul(self, count: u64) -> Option<Self> {
+        self.minimum()
+            .checked_mul(count)
+            .map(|value| self.with_minimum(value))
+    }
+
+    /// Mixed nonzero fixed/scalable sums need an affine representation and
+    /// cannot be represented by TypeSize. Zero may be added across categories.
+    pub fn checked_add(self, other: Self) -> Option<Self> {
+        let value = self.minimum().checked_add(other.minimum())?;
+        match (self, other) {
+            (Self::Fixed(_), Self::Fixed(_)) => Some(Self::Fixed(value)),
+            (Self::Scalable(_), Self::Scalable(_))
+            | (Self::Fixed(0), Self::Scalable(_))
+            | (Self::Scalable(_), Self::Fixed(0)) => Some(Self::Scalable(value)),
+            (Self::Scalable(0), Self::Fixed(_)) | (Self::Fixed(_), Self::Scalable(0)) => {
+                Some(Self::Fixed(value))
+            }
+            _ => None,
+        }
+    }
+
+    fn with_minimum(self, value: u64) -> Self {
+        if self.is_scalable() {
+            Self::Scalable(value)
+        } else {
+            Self::Fixed(value)
+        }
+    }
+
+    fn bytes(self) -> Self {
+        self.with_minimum(self.minimum().div_ceil(8))
+    }
+
+    fn aligned(self, alignment: u64) -> Result<Self, LayoutError> {
+        Ok(self.with_minimum(align_up(self.minimum(), alignment)?))
+    }
+
+    fn require_fixed(self) -> Result<u64, LayoutError> {
+        self.fixed()
+            .ok_or_else(|| invalid("scalable type has no fixed layout"))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -248,24 +317,53 @@ impl DataLayout {
         Ok(self.pointer(address_space)?.index_bits)
     }
     pub fn size_in_bits(&self, ty: &Type) -> Result<u64, LayoutError> {
-        Ok(self.type_layout(ty, &mut BTreeSet::new())?.0)
+        self.type_size_in_bits(ty)?.require_fixed()
     }
     pub fn store_size(&self, ty: &Type) -> Result<u64, LayoutError> {
-        Ok(self.size_in_bits(ty)?.div_ceil(8))
+        self.type_store_size(ty)?.require_fixed()
     }
     pub fn alloc_size(&self, ty: &Type) -> Result<u64, LayoutError> {
+        self.type_alloc_size(ty)?.require_fixed()
+    }
+    pub fn type_size_in_bits(&self, ty: &Type) -> Result<TypeSize, LayoutError> {
+        ty.validate().map_err(|err| invalid(err.to_string()))?;
+        Ok(self.type_layout(ty, &mut BTreeSet::new())?.0)
+    }
+    pub fn type_store_size(&self, ty: &Type) -> Result<TypeSize, LayoutError> {
+        Ok(self.type_size_in_bits(ty)?.bytes())
+    }
+    pub fn type_alloc_size(&self, ty: &Type) -> Result<TypeSize, LayoutError> {
+        ty.validate().map_err(|err| invalid(err.to_string()))?;
         let (bits, alignment) = self.type_layout(ty, &mut BTreeSet::new())?;
-        align_up(bits.div_ceil(8), alignment)
+        bits.bytes().aligned(alignment)
     }
     pub fn abi_alignment(&self, ty: &Type) -> Result<u64, LayoutError> {
+        ty.validate().map_err(|err| invalid(err.to_string()))?;
         Ok(self.type_layout(ty, &mut BTreeSet::new())?.1)
     }
     pub fn struct_layout(&self, ty: &Type) -> Result<StructLayout, LayoutError> {
+        let layout = self.type_struct_layout(ty)?;
+        Ok(StructLayout {
+            size_bytes: layout.size_bytes.require_fixed()?,
+            alignment: layout.alignment,
+            field_offsets: layout
+                .field_offsets
+                .into_iter()
+                .map(TypeSize::require_fixed)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+    pub fn type_struct_layout(&self, ty: &Type) -> Result<StructLayout<TypeSize>, LayoutError> {
+        ty.validate().map_err(|err| invalid(err.to_string()))?;
         self.struct_layout_inner(ty, &mut BTreeSet::new())
     }
 
     /// Resolve a chain of named types to its first concrete definition.
     pub fn resolve_named(&self, ty: &Type) -> Result<Type, LayoutError> {
+        Ok(self.resolve_named_ref(ty)?.clone())
+    }
+
+    fn resolve_named_ref<'a>(&'a self, ty: &'a Type) -> Result<&'a Type, LayoutError> {
         let mut current = ty;
         let mut visited = BTreeSet::new();
         while let Type::Named(name) = current {
@@ -279,14 +377,14 @@ impl DataLayout {
                 .as_ref()
                 .ok_or_else(|| invalid("opaque struct has no layout"))?;
         }
-        Ok(current.clone())
+        Ok(current)
     }
 
     fn type_layout(
         &self,
         ty: &Type,
         visiting: &mut BTreeSet<String>,
-    ) -> Result<(u64, u64), LayoutError> {
+    ) -> Result<(TypeSize, u64), LayoutError> {
         match ty {
             Type::Integer(bits) | Type::Byte(bits) => {
                 if *bits == 0 {
@@ -298,11 +396,11 @@ impl DataLayout {
                     .next()
                     .map(|(width, _)| *width)
                     .unwrap_or(*self.integers.keys().next_back().unwrap());
-                Ok((u64::from(*bits), self.integers[&width]))
+                Ok((TypeSize::Fixed(u64::from(*bits)), self.integers[&width]))
             }
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
                 let pointer = self.pointer(*address_space)?;
-                Ok((pointer.bits, pointer.alignment))
+                Ok((TypeSize::Fixed(pointer.bits), pointer.alignment))
             }
             Type::Half
             | Type::BFloat
@@ -319,13 +417,21 @@ impl DataLayout {
                     _ => 128,
                 };
                 let natural = bits.div_ceil(8).next_power_of_two();
-                Ok((bits, *self.floats.get(&bits).unwrap_or(&natural)))
+                Ok((
+                    TypeSize::Fixed(bits),
+                    *self.floats.get(&bits).unwrap_or(&natural),
+                ))
+            }
+            Type::X86Mmx => Ok((TypeSize::Fixed(64), *self.vectors.get(&64).unwrap_or(&8))),
+            Type::X86Amx => Ok((TypeSize::Fixed(8192), 64)),
+            Type::TargetExt { .. } => {
+                self.type_layout(&ty.target_extension_layout().unwrap(), visiting)
             }
             Type::Array { count, element } => {
                 let (bits, alignment) = self.type_layout(element, visiting)?;
-                let stride = align_up(bits.div_ceil(8), alignment)?;
-                let size = count
-                    .checked_mul(stride)
+                let stride = bits.bytes().aligned(alignment)?;
+                let size = stride
+                    .checked_mul(*count)
                     .and_then(|n| n.checked_mul(8))
                     .ok_or_else(|| invalid("array size overflow"))?;
                 Ok((size, alignment))
@@ -335,14 +441,12 @@ impl DataLayout {
                 scalable,
                 element,
             } => {
-                if *scalable {
-                    return Err(invalid("scalable vector has no fixed layout"));
-                }
                 if *count == 0 {
                     return Err(invalid("vector element count must be positive"));
                 }
+                let element = self.resolve_named_ref(element)?;
                 if !matches!(
-                    element.as_ref(),
+                    element,
                     Type::Integer(_)
                         | Type::Byte(_)
                         | Type::Pointer { .. }
@@ -359,6 +463,7 @@ impl DataLayout {
                 }
                 let (element_bits, element_alignment) = self.type_layout(element, visiting)?;
                 let bits = element_bits
+                    .require_fixed()?
                     .checked_mul(*count)
                     .ok_or_else(|| invalid("vector size overflow"))?;
                 let natural = bits.div_ceil(8).next_power_of_two();
@@ -367,7 +472,12 @@ impl DataLayout {
                 } else {
                     natural
                 };
-                Ok((bits, *self.vectors.get(&bits).unwrap_or(&fallback)))
+                let size = if *scalable {
+                    TypeSize::Scalable(bits)
+                } else {
+                    TypeSize::Fixed(bits)
+                };
+                Ok((size, *self.vectors.get(&bits).unwrap_or(&fallback)))
             }
             Type::Struct { packed, .. } => {
                 let layout = self.struct_layout_inner(ty, visiting)?;
@@ -394,11 +504,12 @@ impl DataLayout {
                     .ok_or_else(|| invalid(format!("unknown named type %{name}")))?
                     .as_ref()
                     .ok_or_else(|| invalid("opaque struct has no layout"))?;
+                body.validate().map_err(|err| invalid(err.to_string()))?;
                 let result = self.type_layout(body, visiting);
                 visiting.remove(name);
                 result
             }
-            _ => Err(invalid("type has no supported fixed layout")),
+            _ => Err(invalid("type has no supported layout")),
         }
     }
 
@@ -406,7 +517,7 @@ impl DataLayout {
         &self,
         ty: &Type,
         visiting: &mut BTreeSet<String>,
-    ) -> Result<StructLayout, LayoutError> {
+    ) -> Result<StructLayout<TypeSize>, LayoutError> {
         if let Type::Named(name) = ty {
             if !visiting.insert(name.clone()) {
                 return Err(invalid("recursive by-value struct"));
@@ -417,6 +528,7 @@ impl DataLayout {
                 .ok_or_else(|| invalid(format!("unknown named type %{name}")))?
                 .as_ref()
                 .ok_or_else(|| invalid("opaque struct has no layout"))?;
+            body.validate().map_err(|err| invalid(err.to_string()))?;
             let result = self.struct_layout_inner(body, visiting);
             visiting.remove(name);
             return result;
@@ -425,24 +537,61 @@ impl DataLayout {
             return Err(invalid("expected struct type"));
         };
         let mut offsets = Vec::new();
-        let mut size = 0u64;
+        let homogeneous = self.homogeneous_scalable_vectors(fields)?;
+        let mut size = if homogeneous {
+            TypeSize::Scalable(0)
+        } else {
+            TypeSize::Fixed(0)
+        };
         let mut alignment = 1u64;
         for field in fields {
             let (bits, field_abi) = self.type_layout(field, visiting)?;
+            if bits.is_scalable() && !homogeneous {
+                return Err(invalid("mixed or nested scalable struct is unsized"));
+            }
             let field_alignment = if *packed { 1 } else { field_abi };
             alignment = alignment.max(field_alignment);
-            size = align_up(size, field_alignment)?;
+            size = size.aligned(field_alignment)?;
             offsets.push(size);
-            let field_size = align_up(bits.div_ceil(8), field_abi)?;
+            let field_size = bits.bytes().aligned(field_abi)?;
             size = size
                 .checked_add(field_size)
                 .ok_or_else(|| invalid("struct size overflow"))?;
         }
         Ok(StructLayout {
-            size_bytes: align_up(size, alignment)?,
+            size_bytes: size.aligned(alignment)?,
             alignment,
             field_offsets: offsets,
         })
+    }
+
+    fn homogeneous_scalable_vectors(&self, fields: &[Type]) -> Result<bool, LayoutError> {
+        let Some(first) = fields.first() else {
+            return Ok(false);
+        };
+        let Type::Vector {
+            count,
+            scalable: true,
+            element,
+        } = self.resolve_named_ref(first)?
+        else {
+            return Ok(false);
+        };
+        let element = self.resolve_named_ref(element)?;
+        for field in &fields[1..] {
+            let Type::Vector {
+                count: other_count,
+                scalable: true,
+                element: other_element,
+            } = self.resolve_named_ref(field)?
+            else {
+                return Ok(false);
+            };
+            if count != other_count || element != self.resolve_named_ref(other_element)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 

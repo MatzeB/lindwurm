@@ -56,6 +56,26 @@ pub enum Type {
 }
 
 impl Type {
+    /// Storage representation used by the local LLVM target extension rules.
+    /// Unknown extensions have a void (unsized) layout. Non-extension types
+    /// return None.
+    pub fn target_extension_layout(&self) -> Option<Self> {
+        let Self::TargetExt { name, .. } = self else {
+            return None;
+        };
+        Some(if name.starts_with(b"spirv.") {
+            Self::Pointer { address_space: 0 }
+        } else if name == b"aarch64.svcount" {
+            Self::Vector {
+                count: 16,
+                scalable: true,
+                element: Box::new(Self::Integer(1)),
+            }
+        } else {
+            Self::Void
+        })
+    }
+
     /// Canonical LLVM IR type used by the editable value graph.
     pub fn into_opaque_pointers(self) -> Self {
         match self {
