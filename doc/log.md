@@ -851,3 +851,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   differs from Python only in blank lines and trailing whitespace on the empty
   PHI. Strict verification remains enabled by default; verified fixtures cover
   valid funclets, edge-defined call results, landingpads, and resumption.
+
+## 2026-10-15 — Ordered debug records
+
+- Blocks now expose ordered items containing instructions and distinct debug
+  records. Their instruction-only sequence remains available to CFG and SSA
+  analyses. Insertion, erasure, and link verification keep both views aligned.
+- All four debug record kinds have linked metadata arguments. Forward values
+  and DIArgList inputs participate in replacement and reverse uses without
+  imposing executable-instruction dominance.
+- A focused record fixture prints exactly like Python. The original debug
+  fixture now reaches its use-list-order directive at line 16; module-level
+  use-list directives, escaped metadata kind names, and ThinLTO summaries remain.

@@ -6,6 +6,56 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn debug_records_are_ordered_block_items_with_linked_metadata_arguments() {
+    use llparse::llvm_ir::{BlockItem, DebugRecordKind};
+    let source = include_str!("fixtures/value_graph_debug_records.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let x = function.arguments()[0];
+    let block = function.blocks()[0];
+    let instructions = module.block(block).unwrap().instructions().to_vec();
+    let items = module.block(block).unwrap().items();
+    assert_eq!(instructions.len(), 3);
+    assert!(matches!(items[0], BlockItem::DebugRecord(_)));
+    assert_eq!(items[1], BlockItem::Instruction(instructions[0]));
+    let records: Vec<_> = items
+        .iter()
+        .filter_map(|item| {
+            if let BlockItem::DebugRecord(id) = item {
+                Some(*id)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(records.len(), 6);
+    let label_inputs: Vec<_> = module
+        .debug_record(records[3])
+        .unwrap()
+        .operands()
+        .iter()
+        .map(|&slot| module.operand(slot).unwrap().value.unwrap())
+        .collect();
+    let inserted = module
+        .insert_debug_record_before(instructions[1], DebugRecordKind::Label)
+        .unwrap();
+    let slots = module.debug_record(inserted).unwrap().operands().to_vec();
+    for (slot, value) in slots.into_iter().zip(label_inputs) {
+        module.set_operand(slot, value).unwrap();
+    }
+    assert_eq!(module.verify(), Ok(()));
+    module.erase_debug_record(inserted).unwrap();
+    let sum = module.instruction(instructions[1]).unwrap().result.unwrap();
+    module.replace_all_uses(sum, x).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("!DIArgList(i32 %x, i32 %x)"));
+    assert!(printed.contains("ret i32 %x"));
+    assert_eq!(module.verify(), Ok(()));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
 fn funclets_link_parent_tokens_arguments_and_control_flow() {
     let source = include_str!("fixtures/value_graph_funclets.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

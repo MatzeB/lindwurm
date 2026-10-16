@@ -4,6 +4,7 @@
 mod atomic;
 mod calling_convention;
 mod data_layout;
+mod debug;
 mod float_format;
 mod names;
 mod opcode;
@@ -14,6 +15,7 @@ mod verify;
 pub use atomic::{AtomicOrdering, AtomicRmwOperation};
 pub use calling_convention::CallingConvention;
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
+pub use debug::DebugRecordKind;
 pub use float_format::{format_floating_bits, parse_floating_bits};
 pub use names::{
     decode_llvm_bytes, decode_llvm_string, decode_name, format_llvm_bytes, format_llvm_string,
@@ -23,19 +25,19 @@ pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use types::{AddressSpaces, Type, TypeError, parse_type, parse_type_with_address_spaces};
 pub use value_graph::{
     AllocaProperties, AsmDialect, AtomicAccess, AtomicRmwProperties, Attribute, AttributeGroup,
-    AttributeGroupId, BlockId, CallProperties, CastFlags, CastProperties, CatchSwitchProperties,
-    CmpXchgProperties, ComdatSelectionKind, DllStorage, FastMathFlags, FcmpProperties,
-    FenceProperties, FunctionData, FunctionDataKind, FunctionId, FunctionProperties, GepProperties,
-    GlobalId, GlobalProperties, GlobalSanitizer, GraphBlock, GraphConstant, GraphError,
-    GraphFunction, GraphGlobal, GraphIndirectSymbol, GraphInstruction, IcmpProperties,
-    IndirectSymbolId, IndirectSymbolKind, IndirectSymbolProperties, InlineAsm, InlineAsmId,
-    InlineAsmProperties, InstructionData, InstructionForm, InstructionId, IntegerFlags,
-    IntegerValue, LandingPadClause, LandingPadProperties, Linkage, MemoryProperties,
-    MetadataAsValue, MetadataAsValueData, MetadataAsValueId, MetadataAttachment, MetadataId,
-    MetadataNode, MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition,
-    Operand, OperandBundle, OperandId, OperandOwner, SymbolModifierKind, SyncScopeId, TailCallKind,
-    ThreadLocalMode, UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem,
-    Visibility,
+    AttributeGroupId, BlockId, BlockItem, CallProperties, CastFlags, CastProperties,
+    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, DebugRecord, DebugRecordId,
+    DllStorage, FastMathFlags, FcmpProperties, FenceProperties, FunctionData, FunctionDataKind,
+    FunctionId, FunctionProperties, GepProperties, GlobalId, GlobalProperties, GlobalSanitizer,
+    GraphBlock, GraphConstant, GraphError, GraphFunction, GraphGlobal, GraphIndirectSymbol,
+    GraphInstruction, IcmpProperties, IndirectSymbolId, IndirectSymbolKind,
+    IndirectSymbolProperties, InlineAsm, InlineAsmId, InlineAsmProperties, InstructionData,
+    InstructionForm, InstructionId, IntegerFlags, IntegerValue, LandingPadClause,
+    LandingPadProperties, Linkage, MemoryProperties, MetadataAsValue, MetadataAsValueData,
+    MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode, MetadataNodeData,
+    MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand, OperandBundle,
+    OperandId, OperandOwner, SymbolModifierKind, SyncScopeId, TailCallKind, ThreadLocalMode,
+    UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

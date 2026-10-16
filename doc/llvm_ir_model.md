@@ -168,6 +168,10 @@ destinations are operand links. Verification checks normal-edge availability
 for invoke/callbr results and funclet parent tags and nesting. The default
 parser and printer verify semantics; explicit unverified entry points support
 inspection of linked intermediate modules that fail the semantic verifier.
+Blocks expose an ordered item sequence for instructions and distinct debug
+records, alongside the instruction sequence used by analyses. Debug-record
+arguments are linked metadata values, and their insertion and erasure maintain
+ordinary reverse uses without becoming executable CFG instructions.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

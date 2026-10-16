@@ -1,7 +1,7 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{
-    AtomicOrdering, AtomicRmwOperation, CallingConvention, FcmpPredicate, IcmpPredicate, Opcode,
-    Type, parse_floating_bits,
+    AtomicOrdering, AtomicRmwOperation, CallingConvention, DebugRecordKind, FcmpPredicate,
+    IcmpPredicate, Opcode, Type, parse_floating_bits,
 };
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
@@ -33,6 +33,7 @@ handle!(IndirectSymbolId);
 handle!(InlineAsmId);
 handle!(MetadataAsValueId);
 handle!(SyncScopeId);
+handle!(DebugRecordId);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MetadataAsValueData {
@@ -496,6 +497,7 @@ pub enum OperandOwner {
     Constant(ValueId),
     Metadata(MetadataId),
     MetadataAsValue(MetadataAsValueId),
+    DebugRecord(DebugRecordId),
 }
 
 #[derive(Debug)]
@@ -1292,9 +1294,32 @@ pub struct GraphBlock {
     pub parent: FunctionId,
     pub value: ValueId,
     instructions: Vec<InstructionId>,
+    items: Vec<BlockItem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockItem {
+    Instruction(InstructionId),
+    DebugRecord(DebugRecordId),
+}
+
+#[derive(Debug)]
+pub struct DebugRecord {
+    pub parent: BlockId,
+    pub kind: DebugRecordKind,
+    operands: Vec<OperandId>,
+}
+
+impl DebugRecord {
+    pub fn operands(&self) -> &[OperandId] {
+        &self.operands
+    }
 }
 
 impl GraphBlock {
+    pub fn items(&self) -> &[BlockItem] {
+        &self.items
+    }
     pub fn instructions(&self) -> &[InstructionId] {
         &self.instructions
     }
@@ -1705,6 +1730,7 @@ pub enum GraphError {
     InvalidFunctionProperties,
     InvalidAtomic,
     InvalidException,
+    InvalidDebugRecord,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1728,6 +1754,7 @@ pub struct ValueModule {
     metadata_values: Vec<Option<MetadataAsValue>>,
     sync_scopes: Vec<Vec<u8>>,
     sync_scope_ids: HashMap<Vec<u8>, SyncScopeId>,
+    debug_records: Vec<Option<DebugRecord>>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
@@ -1766,6 +1793,7 @@ impl ValueModule {
             metadata_values: Vec::new(),
             sync_scopes: Vec::new(),
             sync_scope_ids: HashMap::new(),
+            debug_records: Vec::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
@@ -2547,6 +2575,95 @@ impl ValueModule {
     pub fn block(&self, id: BlockId) -> Result<&GraphBlock, GraphError> {
         self.check(id.module)?;
         self.blocks.get(id.slot).ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn debug_record(&self, id: DebugRecordId) -> Result<&DebugRecord, GraphError> {
+        self.check(id.module)?;
+        self.debug_records
+            .get(id.slot)
+            .and_then(Option::as_ref)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn append_debug_record(
+        &mut self,
+        block: BlockId,
+        kind: DebugRecordKind,
+    ) -> Result<DebugRecordId, GraphError> {
+        let position = self.block(block)?.items.len();
+        self.allocate_debug_record(block, position, kind)
+    }
+
+    pub fn insert_debug_record_before(
+        &mut self,
+        instruction: InstructionId,
+        kind: DebugRecordKind,
+    ) -> Result<DebugRecordId, GraphError> {
+        let block = self.instruction(instruction)?.parent;
+        let position = self
+            .block(block)?
+            .items
+            .iter()
+            .position(|item| *item == BlockItem::Instruction(instruction))
+            .ok_or(GraphError::BrokenLink)?;
+        self.allocate_debug_record(block, position, kind)
+    }
+
+    fn allocate_debug_record(
+        &mut self,
+        block: BlockId,
+        position: usize,
+        kind: DebugRecordKind,
+    ) -> Result<DebugRecordId, GraphError> {
+        self.block(block)?;
+        let id = DebugRecordId {
+            module: self.id,
+            slot: self.debug_records.len(),
+        };
+        let operands = (0..kind.argument_count())
+            .map(|index| {
+                let slot = OperandId {
+                    module: self.id,
+                    slot: self.operands.len(),
+                };
+                self.operands.push(Some(Operand {
+                    owner: OperandOwner::DebugRecord(id),
+                    index,
+                    value: None,
+                }));
+                slot
+            })
+            .collect();
+        self.debug_records.push(Some(DebugRecord {
+            parent: block,
+            kind,
+            operands,
+        }));
+        self.blocks[block.slot]
+            .items
+            .insert(position, BlockItem::DebugRecord(id));
+        Ok(id)
+    }
+
+    pub fn erase_debug_record(&mut self, id: DebugRecordId) -> Result<(), GraphError> {
+        let record = self.debug_record(id)?;
+        let parent = record.parent;
+        let operands = record.operands.clone();
+        for slot in operands {
+            if let Some(value) = self.operands[slot.slot]
+                .take()
+                .and_then(|operand| operand.value)
+            {
+                self.values[value.slot]
+                    .uses
+                    .retain(|&use_id| use_id != slot);
+            }
+        }
+        self.blocks[parent.slot]
+            .items
+            .retain(|item| *item != BlockItem::DebugRecord(id));
+        self.debug_records[id.slot] = None;
+        Ok(())
     }
 
     pub fn instruction(&self, id: InstructionId) -> Result<&GraphInstruction, GraphError> {
@@ -3466,6 +3583,7 @@ impl ValueModule {
             parent: function,
             value,
             instructions: Vec::new(),
+            items: Vec::new(),
         });
         self.functions[function.slot].blocks.push(id);
         Ok(id)
@@ -3588,6 +3706,19 @@ impl ValueModule {
             metadata: Vec::new(),
         }));
         self.blocks[block.slot].instructions.insert(position, id);
+        let item_position = self.blocks[block.slot]
+            .instructions
+            .get(position + 1)
+            .and_then(|next| {
+                self.blocks[block.slot]
+                    .items
+                    .iter()
+                    .position(|item| *item == BlockItem::Instruction(*next))
+            })
+            .unwrap_or(self.blocks[block.slot].items.len());
+        self.blocks[block.slot]
+            .items
+            .insert(item_position, BlockItem::Instruction(id));
         Ok(id)
     }
 
@@ -5444,6 +5575,23 @@ impl ValueModule {
                 }
                 self.check_operand_type(id, value)
             }
+            OperandOwner::DebugRecord(owner) => {
+                let record = self.debug_record(owner)?;
+                if record.operands.get(operand.index) != Some(&id) {
+                    return Err(GraphError::BrokenLink);
+                }
+                if candidate.ty != Type::Metadata {
+                    return Err(GraphError::TypeMismatch);
+                }
+                let function = self.block(record.parent)?.parent;
+                if self
+                    .value_function(value)?
+                    .is_some_and(|scope| scope != function)
+                {
+                    return Err(GraphError::CrossFunction);
+                }
+                Ok(())
+            }
             OperandOwner::Global(owner) => {
                 if self.value_function(value)?.is_some() {
                     return Err(GraphError::CrossFunction);
@@ -5890,11 +6038,52 @@ impl ValueModule {
         self.blocks[block.slot]
             .instructions
             .retain(|&instruction| instruction != id);
+        self.blocks[block.slot]
+            .items
+            .retain(|item| *item != BlockItem::Instruction(id));
         self.instructions[id.slot] = None;
         Ok(())
     }
 
     pub fn verify_links(&self) -> Result<(), GraphError> {
+        let mut record_items = HashSet::new();
+        for (slot, block) in self.blocks.iter().enumerate() {
+            let id = BlockId {
+                module: self.id,
+                slot,
+            };
+            let instructions: Vec<_> = block
+                .items
+                .iter()
+                .filter_map(|item| {
+                    if let BlockItem::Instruction(id) = item {
+                        Some(*id)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if instructions != block.instructions {
+                return Err(GraphError::BrokenLink);
+            }
+            for item in &block.items {
+                if let BlockItem::DebugRecord(record) = item
+                    && (self.debug_record(*record)?.parent != id || !record_items.insert(*record))
+                {
+                    return Err(GraphError::BrokenLink);
+                }
+            }
+        }
+        for (slot, record) in self.debug_records.iter().enumerate() {
+            if record.is_some()
+                && !record_items.contains(&DebugRecordId {
+                    module: self.id,
+                    slot,
+                })
+            {
+                return Err(GraphError::BrokenLink);
+            }
+        }
         for (slot, value) in self.values.iter().enumerate() {
             if value.kind == ValueKind::Erased {
                 if !value.uses.is_empty() {
@@ -5921,6 +6110,11 @@ impl ValueModule {
             match operand.owner {
                 OperandOwner::Instruction(owner) => {
                     if self.instruction(owner)?.operands.get(operand.index) != Some(&id) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                }
+                OperandOwner::DebugRecord(owner) => {
+                    if self.debug_record(owner)?.operands.get(operand.index) != Some(&id) {
                         return Err(GraphError::BrokenLink);
                     }
                 }
@@ -6002,6 +6196,17 @@ impl ValueModule {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), GraphError> {
         self.verify_links()?;
+        for record in self.debug_records.iter().flatten() {
+            if record.operands.len() != record.kind.argument_count() {
+                return Err(GraphError::InvalidDebugRecord);
+            }
+            for &slot in &record.operands {
+                self.check_operand_assignment(
+                    slot,
+                    self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?,
+                )?;
+            }
+        }
         for (slot, wrapper) in self.metadata_values.iter().enumerate() {
             let Some(wrapper) = wrapper else { continue };
             let id = MetadataAsValueId {
@@ -6344,6 +6549,18 @@ impl ValueModule {
                 let block = self.block(block_id)?;
                 if block.parent != function_id {
                     return Err(GraphError::BrokenLink);
+                }
+                let mut past_terminator = false;
+                for item in block.items() {
+                    match item {
+                        BlockItem::Instruction(id) => {
+                            past_terminator |= self.instruction(*id)?.opcode.is_terminator();
+                        }
+                        BlockItem::DebugRecord(_) if past_terminator => {
+                            return Err(GraphError::InvalidDebugRecord);
+                        }
+                        _ => {}
+                    }
                 }
                 let Some(&last) = block.instructions().last() else {
                     return Err(GraphError::BrokenLink);

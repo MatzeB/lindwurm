@@ -1,6 +1,6 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    AsmDialect, AtomicOrdering, Attribute, CallingConvention, DataLayout, DllStorage,
+    AsmDialect, AtomicOrdering, Attribute, BlockItem, CallingConvention, DataLayout, DllStorage,
     FastMathFlags, GraphConstant, GraphError, IndirectSymbolKind, Linkage, MetadataAsValueData,
     MetadataId, MetadataNodeData, MetadataValue, Opcode, SyncScopeId, ThreadLocalMode, Type,
     UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_bytes,
@@ -789,7 +789,24 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 format_name(module.name(block.value)?.ok_or(GraphError::MissingName)?)
             )
             .unwrap();
-            for &instruction_id in block.instructions() {
+            for item in block.items() {
+                let instruction_id = match *item {
+                    BlockItem::Instruction(id) => id,
+                    BlockItem::DebugRecord(id) => {
+                        let record = module.debug_record(id)?;
+                        write!(out, "  #{}(", record.kind.as_str()).unwrap();
+                        for (index, &slot) in record.operands().iter().enumerate() {
+                            if index != 0 {
+                                out.push_str(", ");
+                            }
+                            let value =
+                                module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                            out.push_str(&spelling(module, value)?);
+                        }
+                        out.push_str(")\n");
+                        continue;
+                    }
+                };
                 let instruction = module.instruction(instruction_id)?;
                 let operands: Vec<_> = instruction
                     .operands()

@@ -3,10 +3,10 @@ use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment
 use crate::llvm_ir::{
     AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
-    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, DataLayout, DllStorage,
-    FastMathFlags, FcmpPredicate, FcmpProperties, FenceProperties, FunctionDataKind,
-    FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer, GraphConstant,
-    IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties,
+    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, DataLayout, DebugRecordId,
+    DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, FenceProperties,
+    FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer,
+    GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties,
     InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue, LandingPadClause,
     LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId,
     MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId, SymbolModifierKind,
@@ -208,6 +208,13 @@ struct PendingInstruction {
 struct PendingFunction {
     named: HashMap<String, ValueId>,
     instructions: Vec<PendingInstruction>,
+    debug_records: Vec<PendingDebugRecord>,
+}
+
+struct PendingDebugRecord {
+    id: DebugRecordId,
+    arguments: Vec<String>,
+    line: usize,
 }
 
 fn intrinsic_type_suffix(ty: &Type) -> String {
@@ -3587,6 +3594,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             continue;
         }
         let mut pending = Vec::new();
+        let mut pending_debug_records = Vec::new();
         let metadata_start = pending_metadata_values.len();
         let mut current_block = None;
         let mut closed = false;
@@ -3627,6 +3635,35 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                 current_block = Some(block);
                 block
             };
+            if text.starts_with("#dbg_") {
+                let open = text
+                    .find('(')
+                    .ok_or_else(|| error(line, "missing debug record arguments"))?;
+                let kind = text[1..open]
+                    .parse::<DebugRecordKind>()
+                    .map_err(|_| error(line, "unknown debug record kind"))?;
+                let close = closing_delimiter(text, open, b'(', b')')
+                    .ok_or_else(|| error(line, "unclosed debug record"))?;
+                if !text[close + 1..].trim().is_empty() {
+                    return Err(error(line, "unexpected debug record suffix"));
+                }
+                let arguments: Vec<_> = split_top_level(&text[open + 1..close], ',')
+                    .into_iter()
+                    .map(|text| text.trim().to_string())
+                    .collect();
+                if arguments.len() != kind.argument_count() {
+                    return Err(error(line, "wrong debug record argument count"));
+                }
+                let id = graph
+                    .append_debug_record(block, kind)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+                pending_debug_records.push(PendingDebugRecord {
+                    id,
+                    arguments,
+                    line,
+                });
+                continue;
+            }
             let mut instruction_text = text.to_string();
             let body = text.split_once(" = ").map_or(text, |(_, body)| body);
             if body.starts_with("landingpad ") {
@@ -3789,6 +3826,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         pending_functions.push(PendingFunction {
             named,
             instructions: pending,
+            debug_records: pending_debug_records,
         });
     }
     let inferred_targets =
@@ -3820,6 +3858,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
     for PendingFunction {
         named,
         instructions,
+        debug_records,
     } in pending_functions
     {
         for PendingInstruction { id, operands, line } in instructions {
@@ -3883,6 +3922,30 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                         format!("operand {spelling} has the wrong type"),
                     ));
                 }
+                graph
+                    .set_operand(slot, value)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+        }
+        for PendingDebugRecord {
+            id,
+            arguments,
+            line,
+        } in debug_records
+        {
+            let record = graph.debug_record(id).unwrap();
+            let slots = record.operands().to_vec();
+            let scope = graph.block(record.parent).unwrap().parent;
+            for (slot, spelling) in slots.into_iter().zip(arguments) {
+                let value = resolve_metadata_operand(
+                    &mut graph,
+                    &global_names,
+                    &named,
+                    scope,
+                    &spelling,
+                    line,
+                    &mut pending_metadata_values,
+                )?;
                 graph
                     .set_operand(slot, value)
                     .map_err(|err| error(line, format!("{err:?}")))?;
