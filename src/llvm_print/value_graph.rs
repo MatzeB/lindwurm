@@ -1,7 +1,8 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    FastMathFlags, GraphConstant, GraphError, Opcode, Type, ValueId, ValueKind, ValueModule,
-    ValueModuleItem, format_llvm_string, format_name,
+    DllStorage, FastMathFlags, GraphConstant, GraphError, Linkage, Opcode, ThreadLocalMode, Type,
+    UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_string,
+    format_name,
 };
 use std::fmt::Write;
 
@@ -221,9 +222,46 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
             ValueModuleItem::Function(id) => module.function(*id)?,
             ValueModuleItem::Global(id) => {
                 let global = module.global(*id)?;
+                let properties = global.properties();
                 write!(out, "{} = ", spelling(module, global.value)?).unwrap();
-                if global.initializer.is_none() {
+                if global.initializer.is_none() && properties.linkage == Linkage::External {
                     out.push_str("external ");
+                }
+                if properties.linkage != Linkage::External {
+                    out.push_str(properties.linkage.as_str());
+                    out.push(' ');
+                }
+                if properties.dso_local && !properties.implicit_dso_local() {
+                    out.push_str("dso_local ");
+                }
+                match properties.visibility {
+                    Visibility::Default => {}
+                    Visibility::Hidden => out.push_str("hidden "),
+                    Visibility::Protected => out.push_str("protected "),
+                }
+                match properties.dll_storage {
+                    DllStorage::Default => {}
+                    DllStorage::Import => out.push_str("dllimport "),
+                    DllStorage::Export => out.push_str("dllexport "),
+                }
+                if let Some(mode) = properties.thread_local {
+                    out.push_str(match mode {
+                        ThreadLocalMode::GeneralDynamic => "thread_local ",
+                        ThreadLocalMode::LocalDynamic => "thread_local(localdynamic) ",
+                        ThreadLocalMode::InitialExec => "thread_local(initialexec) ",
+                        ThreadLocalMode::LocalExec => "thread_local(localexec) ",
+                    });
+                }
+                match properties.unnamed_addr {
+                    UnnamedAddr::None => {}
+                    UnnamedAddr::Global => out.push_str("unnamed_addr "),
+                    UnnamedAddr::Local => out.push_str("local_unnamed_addr "),
+                }
+                if properties.address_space != 0 {
+                    write!(out, "addrspace({}) ", properties.address_space).unwrap();
+                }
+                if properties.externally_initialized {
+                    out.push_str("externally_initialized ");
                 }
                 out.push_str(if global.constant {
                     "constant "
@@ -234,6 +272,25 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                 if let Some(slot) = global.initializer {
                     let value = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
                     write!(out, " {}", spelling(module, value)?).unwrap();
+                }
+                if let Some(section) = &properties.section {
+                    write!(out, ", section {}", format_llvm_string(section)).unwrap();
+                }
+                if let Some(partition) = &properties.partition {
+                    write!(out, ", partition {}", format_llvm_string(partition)).unwrap();
+                }
+                if let Some(code_model) = &properties.code_model {
+                    write!(out, ", code_model {}", format_llvm_string(code_model)).unwrap();
+                }
+                if let Some(index) = properties.comdat {
+                    let comdat = module.comdats().get(index).ok_or(GraphError::BrokenLink)?;
+                    out.push_str(", comdat");
+                    if module.name(global.value)? != Some(comdat.name.as_str()) {
+                        write!(out, "(${})", format_name(&comdat.name)).unwrap();
+                    }
+                }
+                for flag in &properties.sanitizers {
+                    write!(out, ", {}", flag.as_str()).unwrap();
                 }
                 if let Some(align) = global.alignment {
                     write!(out, ", align {align}").unwrap();

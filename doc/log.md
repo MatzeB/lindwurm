@@ -638,3 +638,13 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - A directive and comdat fixture matches Python llparse; mutation tests check
   target triple printing and data layout use. The original `globals.ll` now
   advances through all of its basic constants to global linkage properties.
+
+## 2026-10-15 — Typed global properties
+
+- Global variables now hold typed linkage, visibility, DLL storage, TLS mode,
+  unnamed address, address space, external initialization, section, partition,
+  code model, comdat, and sanitizer properties. The graph validates edits and
+  keeps global pointer types aligned with their address spaces.
+- A fixture covering linkage and property combinations matches Python
+  llparse. The original `globals.ll` now reaches metadata attachments; Rust
+  tests, formatting, and Clippy pass in Nix.

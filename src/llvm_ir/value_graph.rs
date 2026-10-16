@@ -894,6 +894,147 @@ pub struct GraphGlobal {
     pub constant: bool,
     pub initializer: Option<OperandId>,
     pub alignment: Option<u32>,
+    properties: GlobalProperties,
+}
+
+impl GraphGlobal {
+    pub fn properties(&self) -> &GlobalProperties {
+        &self.properties
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Linkage {
+    Private,
+    Internal,
+    Weak,
+    WeakOdr,
+    LinkOnce,
+    LinkOnceOdr,
+    AvailableExternally,
+    Appending,
+    Common,
+    ExternWeak,
+    #[default]
+    External,
+}
+
+impl Linkage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Private => "private",
+            Self::Internal => "internal",
+            Self::Weak => "weak",
+            Self::WeakOdr => "weak_odr",
+            Self::LinkOnce => "linkonce",
+            Self::LinkOnceOdr => "linkonce_odr",
+            Self::AvailableExternally => "available_externally",
+            Self::Appending => "appending",
+            Self::Common => "common",
+            Self::ExternWeak => "extern_weak",
+            Self::External => "external",
+        }
+    }
+
+    pub fn is_local(self) -> bool {
+        matches!(self, Self::Private | Self::Internal)
+    }
+}
+
+impl std::str::FromStr for Linkage {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(match value {
+            "private" => Self::Private,
+            "internal" => Self::Internal,
+            "weak" => Self::Weak,
+            "weak_odr" => Self::WeakOdr,
+            "linkonce" => Self::LinkOnce,
+            "linkonce_odr" => Self::LinkOnceOdr,
+            "available_externally" => Self::AvailableExternally,
+            "appending" => Self::Appending,
+            "common" => Self::Common,
+            "extern_weak" => Self::ExternWeak,
+            "external" => Self::External,
+            _ => return Err(()),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Visibility {
+    #[default]
+    Default,
+    Hidden,
+    Protected,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DllStorage {
+    #[default]
+    Default,
+    Import,
+    Export,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThreadLocalMode {
+    GeneralDynamic,
+    LocalDynamic,
+    InitialExec,
+    LocalExec,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnnamedAddr {
+    #[default]
+    None,
+    Global,
+    Local,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlobalSanitizer {
+    NoAddress,
+    NoHardwareAddress,
+    MemoryTag,
+    AddressDynamicInit,
+}
+
+impl GlobalSanitizer {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NoAddress => "no_sanitize_address",
+            Self::NoHardwareAddress => "no_sanitize_hwaddress",
+            Self::MemoryTag => "sanitize_memtag",
+            Self::AddressDynamicInit => "sanitize_address_dyninit",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GlobalProperties {
+    pub linkage: Linkage,
+    pub visibility: Visibility,
+    pub dll_storage: DllStorage,
+    pub dso_local: bool,
+    pub thread_local: Option<ThreadLocalMode>,
+    pub unnamed_addr: UnnamedAddr,
+    pub address_space: u32,
+    pub externally_initialized: bool,
+    pub section: Option<String>,
+    pub partition: Option<String>,
+    pub code_model: Option<String>,
+    pub comdat: Option<usize>,
+    pub sanitizers: Vec<GlobalSanitizer>,
+}
+
+impl GlobalProperties {
+    pub fn implicit_dso_local(&self) -> bool {
+        self.linkage.is_local()
+            || self.visibility != Visibility::Default && self.linkage != Linkage::ExternWeak
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -992,6 +1133,7 @@ pub enum GraphError {
     InvalidAlignment,
     InvalidDeclaration,
     InvalidCall,
+    InvalidGlobalProperties,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1109,6 +1251,10 @@ impl ValueModule {
         self.comdat_indices
             .get(name)
             .map(|&index| &self.comdats[index])
+    }
+
+    pub fn comdat_index(&self, name: &str) -> Option<usize> {
+        self.comdat_indices.get(name).copied()
     }
 
     pub fn add_comdat(
@@ -1300,7 +1446,13 @@ impl ValueModule {
         value_type: Type,
         constant: bool,
     ) -> GlobalId {
-        self.add_global(name.into(), value_type, constant, true)
+        self.add_global(
+            name.into(),
+            value_type,
+            constant,
+            true,
+            GlobalProperties::default(),
+        )
     }
 
     pub fn add_global_declaration(
@@ -1309,7 +1461,25 @@ impl ValueModule {
         value_type: Type,
         constant: bool,
     ) -> GlobalId {
-        self.add_global(name.into(), value_type, constant, false)
+        self.add_global(
+            name.into(),
+            value_type,
+            constant,
+            false,
+            GlobalProperties::default(),
+        )
+    }
+
+    pub fn add_global_with_properties(
+        &mut self,
+        name: impl Into<String>,
+        value_type: Type,
+        constant: bool,
+        definition: bool,
+        properties: GlobalProperties,
+    ) -> Result<GlobalId, GraphError> {
+        self.check_global_properties(&properties, definition)?;
+        Ok(self.add_global(name.into(), value_type, constant, definition, properties))
     }
 
     fn add_global(
@@ -1318,13 +1488,16 @@ impl ValueModule {
         value_type: Type,
         constant: bool,
         definition: bool,
+        properties: GlobalProperties,
     ) -> GlobalId {
         let id = GlobalId {
             module: self.id,
             slot: self.globals.len(),
         };
         let value = self.add_value(
-            Type::Pointer { address_space: 0 },
+            Type::Pointer {
+                address_space: properties.address_space,
+            },
             Some(name),
             ValueKind::Global(id),
         );
@@ -1346,9 +1519,52 @@ impl ValueModule {
             constant,
             initializer,
             alignment: None,
+            properties,
         });
         self.items.push(ValueModuleItem::Global(id));
         id
+    }
+
+    fn check_global_properties(
+        &self,
+        properties: &GlobalProperties,
+        definition: bool,
+    ) -> Result<(), GraphError> {
+        if !definition && !matches!(properties.linkage, Linkage::External | Linkage::ExternWeak)
+            || properties.linkage.is_local()
+                && (properties.visibility != Visibility::Default
+                    || properties.dll_storage != DllStorage::Default)
+            || properties.dso_local && properties.dll_storage == DllStorage::Import
+            || properties
+                .comdat
+                .is_some_and(|index| index >= self.comdats.len())
+            || properties
+                .sanitizers
+                .iter()
+                .enumerate()
+                .any(|(index, flag)| properties.sanitizers[..index].contains(flag))
+        {
+            return Err(GraphError::InvalidGlobalProperties);
+        }
+        Ok(())
+    }
+
+    pub fn set_global_properties(
+        &mut self,
+        id: GlobalId,
+        properties: GlobalProperties,
+    ) -> Result<(), GraphError> {
+        let global = self.global(id)?;
+        self.check_global_properties(&properties, global.initializer.is_some())?;
+        if self.value(global.value)?.ty
+            != (Type::Pointer {
+                address_space: properties.address_space,
+            })
+        {
+            return Err(GraphError::TypeMismatch);
+        }
+        self.globals[id.slot].properties = properties;
+        Ok(())
     }
 
     pub fn set_global_alignment(
@@ -3451,6 +3667,14 @@ impl ValueModule {
             }
         }
         for (_, global) in self.globals() {
+            self.check_global_properties(global.properties(), global.initializer.is_some())?;
+            if self.value(global.value)?.ty
+                != (Type::Pointer {
+                    address_space: global.properties.address_space,
+                })
+            {
+                return Err(GraphError::TypeMismatch);
+            }
             if global
                 .alignment
                 .is_some_and(|align| !align.is_power_of_two())

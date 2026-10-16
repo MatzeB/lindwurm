@@ -18,11 +18,12 @@ pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{
     AllocaProperties, BlockId, CallProperties, CastFlags, CastProperties, ComdatSelectionKind,
-    FastMathFlags, FcmpProperties, FunctionId, GepProperties, GlobalId, GraphBlock, GraphConstant,
-    GraphError, GraphFunction, GraphGlobal, GraphInstruction, IcmpProperties, InstructionData,
-    InstructionForm, InstructionId, IntegerFlags, IntegerValue, MemoryProperties, NamedComdat,
-    NamedTypeDefinition, Operand, OperandId, OperandOwner, TailCallKind, Value, ValueId, ValueKind,
-    ValueModule, ValueModuleItem,
+    DllStorage, FastMathFlags, FcmpProperties, FunctionId, GepProperties, GlobalId,
+    GlobalProperties, GlobalSanitizer, GraphBlock, GraphConstant, GraphError, GraphFunction,
+    GraphGlobal, GraphInstruction, IcmpProperties, InstructionData, InstructionForm, InstructionId,
+    IntegerFlags, IntegerValue, Linkage, MemoryProperties, NamedComdat, NamedTypeDefinition,
+    Operand, OperandId, OperandOwner, TailCallKind, ThreadLocalMode, UnnamedAddr, Value, ValueId,
+    ValueKind, ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

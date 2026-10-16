@@ -394,6 +394,59 @@ fn module_directives_and_comdats_are_ordered_properties() {
 }
 
 #[test]
+fn global_linkage_and_placement_are_typed_and_mutable() {
+    let source = include_str!("fixtures/value_graph_global_properties.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let canonical = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&canonical).unwrap())
+            .unwrap(),
+        canonical
+    );
+    let (id, global) = module
+        .globals()
+        .find(|(_, global)| module.name(global.value).unwrap() == Some("everything"))
+        .unwrap();
+    assert_eq!(
+        global.properties().linkage,
+        llparse::llvm_ir::Linkage::Internal
+    );
+    assert_eq!(
+        global.properties().thread_local,
+        Some(llparse::llvm_ir::ThreadLocalMode::LocalExec)
+    );
+    assert_eq!(
+        module.value(global.value).unwrap().ty,
+        Type::Pointer { address_space: 2 }
+    );
+    let mut properties = global.properties().clone();
+    properties.visibility = llparse::llvm_ir::Visibility::Hidden;
+    assert_eq!(
+        module.set_global_properties(id, properties.clone()),
+        Err(GraphError::InvalidGlobalProperties)
+    );
+    properties.visibility = llparse::llvm_ir::Visibility::Default;
+    properties.address_space = 3;
+    assert_eq!(
+        module.set_global_properties(id, properties.clone()),
+        Err(GraphError::TypeMismatch)
+    );
+    properties.address_space = 2;
+    properties.section = Some("new section".into());
+    module.set_global_properties(id, properties).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("section \"new section\", partition \"p\""));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+    assert!(
+        llvm_parse::parse_value_module(&source.replace(
+            "@extern_weak = extern_weak global i32",
+            "@extern_weak = private global i32"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";

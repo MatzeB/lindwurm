@@ -1,10 +1,11 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AllocaProperties, CallProperties, CastFlags, ComdatSelectionKind, FastMathFlags, FcmpPredicate,
-    FcmpProperties, GepProperties, GraphConstant, IcmpPredicate, IcmpProperties, InstructionId,
-    IntegerFlags, IntegerValue, MemoryProperties, Opcode, TailCallKind, Type, ValueId, ValueModule,
-    decode_llvm_string, decode_name, parse_type, quoted_name_end,
+    AllocaProperties, CallProperties, CastFlags, ComdatSelectionKind, DataLayout, DllStorage,
+    FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties, GlobalProperties, GlobalSanitizer,
+    GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags, IntegerValue,
+    Linkage, MemoryProperties, Opcode, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId,
+    ValueModule, Visibility, decode_llvm_string, decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -146,6 +147,7 @@ struct ParsedGlobal {
     constant: bool,
     initializer: Option<String>,
     alignment: Option<u32>,
+    properties: GlobalProperties,
 }
 
 fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
@@ -413,41 +415,155 @@ fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u3
     Ok(Some(alignment))
 }
 
-fn parse_global(text: &str, line: usize) -> Result<ParsedGlobal, ParseError> {
+fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGlobal, ParseError> {
     let after = text
         .strip_prefix('@')
         .ok_or_else(|| error(line, "expected global name"))?;
     let (name, remainder) = split_name(after, " = ", line, "global")?;
-    let body = &remainder[3..];
-    let (declaration, body) = if let Some(body) = body.strip_prefix("external ") {
-        (true, body)
-    } else {
-        (false, body)
-    };
-    let (constant, body) = if let Some(body) = body.strip_prefix("constant ") {
-        (true, body)
-    } else if let Some(body) = body.strip_prefix("global ") {
-        (false, body)
-    } else {
-        return Err(error(line, "unsupported global kind"));
-    };
-    let fields = split_top_level(body, ',');
-    if fields.is_empty() || fields.len() > 2 {
-        return Err(error(line, "unsupported global suffix"));
+    let mut body = &remainder[3..];
+    let mut properties = GlobalProperties::default();
+    let mut explicit_linkage = false;
+    let constant;
+    loop {
+        let (word, tail) = body
+            .split_once(char::is_whitespace)
+            .ok_or_else(|| error(line, "expected global type"))?;
+        match word {
+            "global" => {
+                constant = false;
+                body = tail.trim_start();
+                break;
+            }
+            "constant" => {
+                constant = true;
+                body = tail.trim_start();
+                break;
+            }
+            "dso_local" => properties.dso_local = true,
+            "dso_preemptable" => properties.dso_local = false,
+            "hidden" => properties.visibility = Visibility::Hidden,
+            "protected" => properties.visibility = Visibility::Protected,
+            "default" => properties.visibility = Visibility::Default,
+            "dllimport" => properties.dll_storage = DllStorage::Import,
+            "dllexport" => properties.dll_storage = DllStorage::Export,
+            "thread_local" => properties.thread_local = Some(ThreadLocalMode::GeneralDynamic),
+            "thread_local(localdynamic)" => {
+                properties.thread_local = Some(ThreadLocalMode::LocalDynamic)
+            }
+            "thread_local(initialexec)" => {
+                properties.thread_local = Some(ThreadLocalMode::InitialExec)
+            }
+            "thread_local(localexec)" => properties.thread_local = Some(ThreadLocalMode::LocalExec),
+            "unnamed_addr" => properties.unnamed_addr = UnnamedAddr::Global,
+            "local_unnamed_addr" => properties.unnamed_addr = UnnamedAddr::Local,
+            "externally_initialized" => properties.externally_initialized = true,
+            _ if word.starts_with("addrspace(") && word.ends_with(')') => {
+                let value = &word[10..word.len() - 1];
+                properties.address_space = match value {
+                    "\"G\"" => {
+                        DataLayout::for_value_module(graph)
+                            .map_err(|err| error(line, err.to_string()))?
+                            .globals_address_space
+                    }
+                    "\"A\"" => {
+                        DataLayout::for_value_module(graph)
+                            .map_err(|err| error(line, err.to_string()))?
+                            .alloca_address_space
+                    }
+                    "\"P\"" => {
+                        DataLayout::for_value_module(graph)
+                            .map_err(|err| error(line, err.to_string()))?
+                            .program_address_space
+                    }
+                    _ => value
+                        .parse::<u32>()
+                        .map_err(|_| error(line, "invalid global address space"))?,
+                };
+            }
+            _ => {
+                properties.linkage = word
+                    .parse::<Linkage>()
+                    .map_err(|_| error(line, "unsupported global kind"))?;
+                if explicit_linkage {
+                    return Err(error(line, "duplicate global linkage"));
+                }
+                explicit_linkage = true;
+            }
+        }
+        body = tail.trim_start();
     }
+    let fields = split_top_level(body, ',');
     let field = fields[0].trim();
     let (ty, consumed) = parse_type(field).map_err(|err| error(line, err.to_string()))?;
     let initializer = field[consumed..].trim();
-    if (declaration && !initializer.is_empty()) || (!declaration && initializer.is_empty()) {
+    let declaration = initializer.is_empty();
+    if declaration
+        && (!explicit_linkage
+            || !matches!(properties.linkage, Linkage::External | Linkage::ExternWeak))
+        || !declaration
+            && explicit_linkage
+            && matches!(properties.linkage, Linkage::External | Linkage::ExternWeak)
+    {
         return Err(error(line, "global initializer does not match declaration"));
     }
-    let alignment = parse_memory_alignment(fields.get(1), line)?;
+    let mut alignment = None;
+    for field in fields.into_iter().skip(1) {
+        let field = field.trim();
+        if field.starts_with("align ") {
+            alignment = parse_memory_alignment(Some(&field), line)?;
+        } else if let Some(value) = field.strip_prefix("section ") {
+            properties.section = Some(
+                decode_llvm_string(value).ok_or_else(|| error(line, "invalid global section"))?,
+            );
+        } else if let Some(value) = field.strip_prefix("partition ") {
+            properties.partition = Some(
+                decode_llvm_string(value).ok_or_else(|| error(line, "invalid global partition"))?,
+            );
+        } else if let Some(value) = field.strip_prefix("code_model ") {
+            let value = decode_llvm_string(value)
+                .ok_or_else(|| error(line, "invalid global code model"))?;
+            if !matches!(
+                value.as_str(),
+                "tiny" | "small" | "kernel" | "medium" | "large"
+            ) {
+                return Err(error(line, "invalid global code model"));
+            }
+            properties.code_model = Some(value);
+        } else if field == "comdat" || field.starts_with("comdat(") {
+            let comdat_name = if field == "comdat" {
+                name.clone()
+            } else {
+                let text = field
+                    .strip_prefix("comdat($")
+                    .and_then(|text| text.strip_suffix(')'))
+                    .ok_or_else(|| error(line, "invalid comdat reference"))?;
+                parsed_name(text, line, "comdat", false)?
+            };
+            properties.comdat = Some(
+                graph
+                    .comdat_index(&comdat_name)
+                    .ok_or_else(|| error(line, "undefined comdat"))?,
+            );
+        } else {
+            let flag = match field {
+                "no_sanitize_address" => GlobalSanitizer::NoAddress,
+                "no_sanitize_hwaddress" => GlobalSanitizer::NoHardwareAddress,
+                "sanitize_memtag" => GlobalSanitizer::MemoryTag,
+                "sanitize_address_dyninit" => GlobalSanitizer::AddressDynamicInit,
+                _ => return Err(error(line, "unsupported global suffix")),
+            };
+            if !properties.sanitizers.contains(&flag) {
+                properties.sanitizers.push(flag);
+            }
+        }
+    }
     Ok(ParsedGlobal {
         name,
         ty,
         constant,
         initializer: (!declaration).then(|| initializer.to_string()),
         alignment,
+        properties,
     })
 }
 
@@ -1572,15 +1688,20 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 constant,
                 initializer,
                 alignment,
-            } = parse_global(text, line)?;
+                properties,
+            } = parse_global(text, line, &graph)?;
             if global_names.contains_key(&name) {
                 return Err(error(line, format!("duplicate global @{name}")));
             }
-            let id = if initializer.is_some() {
-                graph.add_global_definition(name.clone(), ty.clone(), constant)
-            } else {
-                graph.add_global_declaration(name.clone(), ty.clone(), constant)
-            };
+            let id = graph
+                .add_global_with_properties(
+                    name.clone(),
+                    ty.clone(),
+                    constant,
+                    initializer.is_some(),
+                    properties,
+                )
+                .map_err(|err| error(line, format!("{err:?}")))?;
             graph
                 .set_global_alignment(id, alignment)
                 .map_err(|err| error(line, format!("{err:?}")))?;
