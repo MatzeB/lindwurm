@@ -1124,7 +1124,10 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         write!(
                             out,
                             " {} {}(",
-                            properties.return_type,
+                            properties
+                                .function_type
+                                .as_ref()
+                                .unwrap_or(&properties.return_type),
                             spelling(module, *callee)?
                         )
                         .unwrap();
@@ -1139,6 +1142,12 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                                 spelling(module, argument)?
                             )
                             .unwrap();
+                        }
+                        if properties.forward_varargs {
+                            if !arguments.is_empty() {
+                                out.push_str(", ");
+                            }
+                            out.push_str("...");
                         }
                         out.push(')');
                     }

@@ -144,6 +144,26 @@ fn undeclared_intrinsic_overloads_get_distinct_linked_declarations() {
 }
 
 #[test]
+fn calls_keep_explicit_signatures_and_variadic_forwarding() {
+    let source = "declare void @target(ptr, ...)\ndefine void @forward(ptr %p, ...) {\nentry:\n  musttail call void (ptr, ...) @target(ptr %p, ...)\n  ret void\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().nth(1).unwrap();
+    let call = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let properties = module.instruction(call).unwrap().call_properties().unwrap();
+    assert!(properties.forward_varargs);
+    assert!(matches!(
+        properties.function_type,
+        Some(Type::Function { variadic: true, .. })
+    ));
+    assert!(llvm_parse::parse_value_module(&source.replace("musttail call", "call")).is_err());
+    assert!(
+        llvm_parse::parse_value_module(&source.replace("void (ptr, ...)", "void (i32, ...)"))
+            .is_err()
+    );
+}
+
+#[test]
 fn metadata_nodes_attach_and_link_typed_values() {
     let source = "@g = global i32 1, !type !0\ndefine void @f() {\nentry:\n  ret void, !dbg !2\n}\n!named.md = !{!0, !1}\n!0 = !{ptr @g, !1}\n!1 = distinct !DIFile(filename: \"x.c\", directory: \"/\", flags: DIFlagArtificial | DIFlagPrototyped)\n!2 = !{!2}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

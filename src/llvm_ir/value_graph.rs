@@ -478,6 +478,8 @@ pub struct CallProperties {
     pub tail_kind: TailCallKind,
     pub calling_convention: CallingConvention,
     pub address_space: u32,
+    pub function_type: Option<Type>,
+    pub forward_varargs: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3590,6 +3592,7 @@ impl ValueModule {
         properties: CallProperties,
     ) -> Result<(), GraphError> {
         let instruction = self.instruction(id)?;
+        self.check_call_properties(instruction, &properties)?;
         if instruction.opcode != Opcode::Call
             || instruction.operands.len() != properties.argument_types.len() + 1
         {
@@ -3631,6 +3634,7 @@ impl ValueModule {
         let properties = instruction
             .call_properties()
             .ok_or(GraphError::InvalidCall)?;
+        self.check_call_properties(instruction, properties)?;
         if properties.fast_math != FastMathFlags::default()
             && !supports_fast_math_type(&properties.return_type)
         {
@@ -3641,6 +3645,48 @@ impl ValueModule {
             .value
             .ok_or(GraphError::BrokenLink)?;
         self.check_call_target(callee, properties)
+    }
+
+    fn check_call_properties(
+        &self,
+        instruction: &GraphInstruction,
+        properties: &CallProperties,
+    ) -> Result<(), GraphError> {
+        if let Some(function_type) = &properties.function_type {
+            let Type::Function {
+                result,
+                parameters,
+                variadic,
+            } = function_type
+            else {
+                return Err(GraphError::InvalidCall);
+            };
+            if result.as_ref() != &properties.return_type
+                || parameters.len() > properties.argument_types.len()
+                || !variadic && parameters.len() != properties.argument_types.len()
+            {
+                return Err(GraphError::InvalidCall);
+            }
+            if parameters
+                .iter()
+                .zip(&properties.argument_types)
+                .any(|(expected, actual)| expected != actual)
+            {
+                return Err(GraphError::TypeMismatch);
+            }
+            if properties.forward_varargs && !variadic {
+                return Err(GraphError::InvalidCall);
+            }
+        } else if properties.forward_varargs {
+            return Err(GraphError::InvalidCall);
+        }
+        if properties.forward_varargs {
+            let parent = self.block(instruction.parent)?.parent;
+            if properties.tail_kind != TailCallKind::MustTail || !self.function(parent)?.variadic {
+                return Err(GraphError::InvalidCall);
+            }
+        }
+        Ok(())
     }
 
     fn check_call_target(

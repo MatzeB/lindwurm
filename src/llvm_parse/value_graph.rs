@@ -2604,8 +2604,13 @@ fn parse_instruction(
                 (spaces.program, rest)
             };
             fast_math_flags = parsed_fast;
-            let (return_type, consumed) =
+            let (parsed_type, consumed) =
                 parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+            let (return_type, function_type) = if let Type::Function { result, .. } = &parsed_type {
+                ((**result).clone(), Some(parsed_type))
+            } else {
+                (parsed_type, None)
+            };
             let tail = rest[consumed..].trim_start();
             let open = tail
                 .find('(')
@@ -2621,8 +2626,17 @@ fn parse_instruction(
             }
             let mut operands = vec![(Type::Pointer { address_space }, callee.to_string())];
             let contents = tail[open + 1..close].trim();
+            let mut forward_varargs = false;
             if !contents.is_empty() {
-                for field in split_top_level(contents, ',') {
+                let fields = split_top_level(contents, ',');
+                for (index, field) in fields.iter().enumerate() {
+                    if field.trim() == "..." {
+                        if index + 1 != fields.len() {
+                            return Err(error(line, "variadic forwarding must be last"));
+                        }
+                        forward_varargs = true;
+                        continue;
+                    }
                     operands.push(typed_value(field.trim(), line)?);
                 }
             }
@@ -2633,6 +2647,8 @@ fn parse_instruction(
                 tail_kind,
                 calling_convention,
                 address_space,
+                function_type,
+                forward_varargs,
             });
             (
                 if return_type == Type::Void {

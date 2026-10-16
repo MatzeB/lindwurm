@@ -755,3 +755,10 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   its canonical output matches Python exactly. A fresh corpus sweep confirms
   nine of 14 original fixtures passing. Earlier counts above are corrected
   to match the actual file list.
+
+## 2026-10-15 — Explicit call signatures and variadic forwarding
+
+- Calls can carry a typed explicit function signature and a variadic
+  forwarding flag. Forwarding is checked against the musttail marker, caller
+  signature, and variadic callee signature; it is not represented as a value.
+- The original calls fixture now reaches inline assembly at line 30.
