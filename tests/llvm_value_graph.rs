@@ -33,6 +33,10 @@ fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";
     assert!(llvm_parse::parse_value_module(unresolved).is_err());
+    assert_eq!(
+        llvm_parse::parse_value_module(unresolved).unwrap_err().line,
+        3
+    );
     let wrong_type = "define i32 @f(i1 %condition) {\nentry:\n  ret i32 %condition\n}\n";
     assert!(llvm_parse::parse_value_module(wrong_type).is_err());
 
@@ -48,6 +52,21 @@ fn value_parser_rejects_unresolved_or_mistyped_operands() {
     assert_eq!(
         llvm_print::print_value_module(&module),
         Err(GraphError::TypeMismatch)
+    );
+
+    let unterminated = "define void @f() {\nentry:\n  ret void\n";
+    assert!(
+        llvm_parse::parse_value_module(unterminated)
+            .unwrap_err()
+            .message
+            .contains("unterminated")
+    );
+    let duplicate = "define void @f() {\nentry:\n  br label %entry\nentry:\n  ret void\n}\n";
+    assert!(
+        llvm_parse::parse_value_module(duplicate)
+            .unwrap_err()
+            .message
+            .contains("duplicate local")
     );
 }
 

@@ -1,10 +1,7 @@
-//! Resolve the first structured LLVM instruction forms into module-owned values.
-use super::{ParseError, error, parse, split_top_level};
-use crate::llvm_ir::{
-    FunctionId, InstructionId, IntegerFlags, Item, Opcode, Type, ValueId, ValueModule, parse_type,
-    verify_module,
-};
-use std::collections::HashMap;
+//! Direct parser for the structured, module-owned LLVM value subset.
+use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
+use crate::llvm_ir::{InstructionId, IntegerFlags, Opcode, Type, ValueId, ValueModule, parse_type};
+use std::collections::{HashMap, HashSet};
 
 fn bare_name(name: &str) -> bool {
     !name.is_empty()
@@ -13,254 +10,307 @@ fn bare_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-'))
 }
 
-fn body(text: &str, result: bool) -> &str {
-    if result {
-        text.split_once(" = ").map_or(text, |(_, body)| body)
-    } else {
-        text
-    }
+type TypedOperand = (Type, String);
+
+struct ParsedHeader {
+    name: String,
+    return_type: Type,
+    parameters: Vec<TypedOperand>,
 }
 
-fn phi_incomings(rest: &str) -> Option<Vec<(&str, &str)>> {
-    let (ty, consumed) = parse_type(rest).ok()?;
-    if ty == Type::Void {
-        return None;
-    }
-    let mut incoming = Vec::new();
-    for field in split_top_level(rest[consumed..].trim(), ',') {
-        let contents = field.trim().strip_prefix('[')?.strip_suffix(']')?;
-        let fields = split_top_level(contents, ',');
-        let [value, block] = fields.as_slice() else {
-            return None;
-        };
-        incoming.push((value.trim(), block.trim()));
-    }
-    Some(incoming)
+struct ParsedInstruction {
+    name: Option<String>,
+    opcode: Opcode,
+    result_type: Option<Type>,
+    operands: Vec<TypedOperand>,
+    flags: IntegerFlags,
 }
 
-fn arithmetic_rest<'a>(opcode: &Opcode, mut rest: &'a str) -> Option<(IntegerFlags, &'a str)> {
-    let mut flags = IntegerFlags::default();
-    if matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
-        loop {
-            if let Some(tail) = rest.strip_prefix("nuw ") {
-                if flags.nuw {
-                    return None;
-                }
-                flags.nuw = true;
-                rest = tail;
-            } else if let Some(tail) = rest.strip_prefix("nsw ") {
-                if flags.nsw {
-                    return None;
-                }
-                flags.nsw = true;
-                rest = tail;
-            } else {
-                break;
+struct PendingInstruction {
+    id: InstructionId,
+    operands: Vec<TypedOperand>,
+    line: usize,
+}
+
+fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
+    let (ty, consumed) = parse_type(text).map_err(|err| error(line, err.to_string()))?;
+    let value = text[consumed..].trim();
+    if value.is_empty() || value.contains(char::is_whitespace) {
+        return Err(error(line, "expected one LLVM value"));
+    }
+    Ok((ty, value.to_string()))
+}
+
+fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
+    let rest = text
+        .strip_prefix("define ")
+        .ok_or_else(|| error(line, "expected a function definition"))?;
+    let (return_type, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+    let after = rest[consumed..].trim_start();
+    let after = after
+        .strip_prefix('@')
+        .ok_or_else(|| error(line, "expected function name"))?;
+    let open = after
+        .find('(')
+        .ok_or_else(|| error(line, "expected parameter list"))?;
+    let name = &after[..open];
+    if !bare_name(name) {
+        return Err(error(line, "unsupported function name"));
+    }
+    let close = closing_delimiter(after, open, b'(', b')')
+        .ok_or_else(|| error(line, "unclosed parameter list"))?;
+    if after[close + 1..].trim() != "{" {
+        return Err(error(line, "unsupported function header"));
+    }
+    let mut parameters = Vec::new();
+    let contents = after[open + 1..close].trim();
+    if !contents.is_empty() {
+        for field in split_top_level(contents, ',') {
+            let (ty, spelling) = typed_value(field.trim(), line)?;
+            let name = spelling
+                .strip_prefix('%')
+                .ok_or_else(|| error(line, "expected named parameter"))?;
+            if !bare_name(name) {
+                return Err(error(line, "unsupported parameter name"));
             }
+            parameters.push((ty, name.to_string()));
         }
     }
-    Some((flags, rest))
+    Ok(ParsedHeader {
+        name: name.to_string(),
+        return_type,
+        parameters,
+    })
 }
 
-fn operands(opcode: &Opcode, text: &str, result: bool) -> Option<(Vec<String>, IntegerFlags)> {
-    let body = body(text, result);
-    let rest = body.strip_prefix(opcode.as_str())?.trim_start();
-    let no_flags = IntegerFlags::default();
-    match opcode {
-        Opcode::Ret if rest == "void" => Some((Vec::new(), no_flags)),
-        Opcode::Ret => {
-            let (_, consumed) = parse_type(rest).ok()?;
-            Some((vec![rest[consumed..].trim().to_string()], no_flags))
+fn parse_flags(mut rest: &str, line: usize) -> Result<(IntegerFlags, &str), ParseError> {
+    let mut flags = IntegerFlags::default();
+    loop {
+        if let Some(tail) = rest.strip_prefix("nuw ") {
+            if flags.nuw {
+                return Err(error(line, "duplicate nuw flag"));
+            }
+            flags.nuw = true;
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("nsw ") {
+            if flags.nsw {
+                return Err(error(line, "duplicate nsw flag"));
+            }
+            flags.nsw = true;
+            rest = tail;
+        } else {
+            return Ok((flags, rest));
         }
-        Opcode::Br if rest.starts_with("label ") => Some((
-            vec![rest.strip_prefix("label ")?.trim().to_string()],
-            no_flags,
-        )),
+    }
+}
+
+fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, ParseError> {
+    let (name, body) = if text.starts_with('%') {
+        let (name, body) = text
+            .split_once(" = ")
+            .ok_or_else(|| error(line, "expected result assignment"))?;
+        let name = name
+            .strip_prefix('%')
+            .ok_or_else(|| error(line, "expected result name"))?;
+        if !bare_name(name) {
+            return Err(error(line, "unsupported result name"));
+        }
+        (Some(name.to_string()), body)
+    } else {
+        (None, text)
+    };
+    let spelling = body
+        .split_whitespace()
+        .next()
+        .ok_or_else(|| error(line, "empty instruction"))?;
+    let opcode = Opcode::from(spelling);
+    let rest = body[spelling.len()..].trim_start();
+    let mut flags = IntegerFlags::default();
+    let (result_type, operands) = match opcode {
+        Opcode::Ret if rest == "void" => (None, Vec::new()),
+        Opcode::Ret => (None, vec![typed_value(rest, line)?]),
+        Opcode::Br if rest.starts_with("label ") => {
+            (None, vec![(Type::Label, rest[6..].trim().to_string())])
+        }
         Opcode::Br if rest.starts_with("i1 ") => {
             let fields = split_top_level(rest, ',');
             let [condition, yes, no] = fields.as_slice() else {
-                return None;
+                return Err(error(line, "expected conditional branch operands"));
             };
-            Some((
-                vec![
-                    condition.trim().strip_prefix("i1 ")?.to_string(),
-                    yes.trim().strip_prefix("label ")?.to_string(),
-                    no.trim().strip_prefix("label ")?.to_string(),
-                ],
-                no_flags,
-            ))
+            let condition = typed_value(condition.trim(), line)?;
+            let yes = typed_value(yes.trim(), line)?;
+            let no = typed_value(no.trim(), line)?;
+            if condition.0 != Type::Integer(1) || yes.0 != Type::Label || no.0 != Type::Label {
+                return Err(error(line, "branch operand types are invalid"));
+            }
+            (None, vec![condition, yes, no])
         }
-        Opcode::Phi => Some((
-            phi_incomings(rest)?
-                .into_iter()
-                .flat_map(|(value, block)| [value.to_string(), block.to_string()])
-                .collect(),
-            no_flags,
-        )),
+        Opcode::Phi => {
+            let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+            let mut operands = Vec::new();
+            for field in split_top_level(rest[consumed..].trim(), ',') {
+                let contents = field
+                    .trim()
+                    .strip_prefix('[')
+                    .and_then(|text| text.strip_suffix(']'))
+                    .ok_or_else(|| error(line, "expected phi incoming pair"))?;
+                let fields = split_top_level(contents, ',');
+                let [value, block] = fields.as_slice() else {
+                    return Err(error(line, "expected phi value and block"));
+                };
+                operands.push((ty.clone(), value.trim().to_string()));
+                operands.push((Type::Label, block.trim().to_string()));
+            }
+            (Some(ty), operands)
+        }
         Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor => {
-            let (flags, rest) = arithmetic_rest(opcode, rest)?;
-            let (_, consumed) = parse_type(rest).ok()?;
+            let rest = if matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
+                let (parsed, tail) = parse_flags(rest, line)?;
+                flags = parsed;
+                tail
+            } else {
+                rest
+            };
+            let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+            if !matches!(ty, Type::Integer(_)) {
+                return Err(error(line, "integer arithmetic requires an integer type"));
+            }
             let fields = split_top_level(rest[consumed..].trim(), ',');
             let [left, right] = fields.as_slice() else {
-                return None;
+                return Err(error(line, "expected two arithmetic operands"));
             };
-            Some((
-                vec![left.trim().to_string(), right.trim().to_string()],
-                flags,
-            ))
+            (
+                Some(ty.clone()),
+                vec![
+                    (ty.clone(), left.trim().to_string()),
+                    (ty, right.trim().to_string()),
+                ],
+            )
         }
-        _ => None,
+        _ => return Err(error(line, format!("unsupported value opcode: {spelling}"))),
+    };
+    if name.is_some() != result_type.is_some() {
+        return Err(error(line, "instruction result does not match its opcode"));
     }
+    if operands.iter().any(|(_, value)| value.is_empty()) {
+        return Err(error(line, "missing operand"));
+    }
+    Ok(ParsedInstruction {
+        name,
+        opcode,
+        result_type,
+        operands,
+        flags,
+    })
 }
 
-fn operand_type(
-    graph: &ValueModule,
-    function: FunctionId,
-    instruction: InstructionId,
-    index: usize,
-) -> Option<Type> {
-    let instruction = graph.instruction(instruction).ok()?;
-    match instruction.opcode {
-        Opcode::Ret => Some(graph.function(function).ok()?.return_type.clone()),
-        Opcode::Br => Some(if instruction.operands().len() == 3 && index == 0 {
-            Type::Integer(1)
-        } else {
-            Type::Label
-        }),
-        Opcode::Phi if index % 2 == 1 => Some(Type::Label),
-        Opcode::Phi
-        | Opcode::Add
-        | Opcode::Sub
-        | Opcode::Mul
-        | Opcode::And
-        | Opcode::Or
-        | Opcode::Xor => Some(graph.value(instruction.result?).ok()?.ty.clone()),
-        _ => None,
-    }
-}
-
-/// Parse the supported structured subset directly into a use-def graph.
-/// Unsupported syntax is an error; the broader source-retaining parser remains
-/// available while opcode-specific lowering is extended.
+/// Parse the supported subset directly into a use-def graph. The parser does
+/// not build or retain the older syntax module or instruction text.
 pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
-    let syntax = parse(input)?;
-    verify_module(&syntax).map_err(|err| error(1, err.to_string()))?;
     let mut graph = ValueModule::new();
-    for item in &syntax.items {
-        let Item::Function(function) = item else {
-            return Err(error(1, "module item is not supported by the value parser"));
-        };
-        if function.declaration || function.variadic {
-            return Err(error(
-                1,
-                "function declaration is not supported by the value parser",
-            ));
+    let mut lines = input.lines().enumerate().peekable();
+    let mut function_names = HashSet::new();
+    while let Some((index, source)) = lines.next() {
+        let line = index + 1;
+        let text = strip_comment(source).trim();
+        if text.is_empty() {
+            continue;
         }
-        if !bare_name(&function.name) {
-            return Err(error(
-                1,
-                "quoted function name is not supported by the value parser",
-            ));
+        let ParsedHeader {
+            name,
+            return_type,
+            parameters,
+        } = parse_header(text, line)?;
+        if !function_names.insert(name.clone()) {
+            return Err(error(line, format!("duplicate function @{name}")));
         }
-        let function_id =
-            graph.add_function_with_type(&function.name, function.return_type.clone());
+        let function = graph.add_function_with_type(name, return_type);
         let mut named: HashMap<String, ValueId> = HashMap::new();
-        for parameter in &function.parameters {
-            let Some(name) = &parameter.name else {
-                return Err(error(
-                    1,
-                    "unnamed parameter is not supported by the value parser",
-                ));
-            };
-            if !bare_name(name) {
-                return Err(error(
-                    1,
-                    "quoted parameter name is not supported by the value parser",
-                ));
-            }
+        for (ty, name) in parameters {
             let value = graph
-                .add_argument(function_id, parameter.ty.clone(), Some(name.clone()))
-                .map_err(|err| error(1, format!("{err:?}")))?;
-            named.insert(name.clone(), value);
+                .add_argument(function, ty, Some(name.clone()))
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            if named.insert(name.clone(), value).is_some() {
+                return Err(error(line, format!("duplicate local %{name}")));
+            }
         }
         let mut pending = Vec::new();
-        for block in &function.blocks {
-            let Some(label) = &block.label else {
-                return Err(error(
-                    1,
-                    "unnamed block is not supported by the value parser",
-                ));
-            };
-            if !bare_name(label) {
-                return Err(error(
-                    1,
-                    "quoted block name is not supported by the value parser",
-                ));
+        let mut current_block = None;
+        let mut closed = false;
+        for (index, source) in lines.by_ref() {
+            let line = index + 1;
+            let text = strip_comment(source).trim();
+            if text.is_empty() {
+                continue;
             }
-            let block_id = graph
-                .append_block(function_id, Some(label.clone()))
-                .map_err(|err| error(1, format!("{err:?}")))?;
-            named.insert(label.clone(), graph.block(block_id).unwrap().value);
-            for instruction in &block.instructions {
-                let Some((operands, flags)) = operands(
-                    &instruction.opcode,
-                    &instruction.text,
-                    instruction.result.is_some(),
-                ) else {
-                    return Err(error(
-                        1,
-                        format!(
-                            "unsupported value opcode or form: {}",
-                            instruction.opcode.as_str()
-                        ),
-                    ));
-                };
-                let result = match (&instruction.result, &instruction.result_type) {
-                    (Some(name), Some(ty)) if bare_name(name) => {
-                        Some((ty.clone(), Some(name.clone())))
-                    }
-                    (None, None) => None,
-                    _ => return Err(error(1, "instruction result type is unavailable")),
-                };
-                let id = graph
-                    .append_instruction(
-                        block_id,
-                        instruction.opcode.clone(),
-                        result,
-                        operands.len(),
-                    )
-                    .map_err(|err| error(1, format!("{err:?}")))?;
-                graph
-                    .set_integer_flags(id, flags)
-                    .map_err(|err| error(1, format!("{err:?}")))?;
-                if let Some(name) = &instruction.result {
-                    named.insert(name.clone(), graph.instruction(id).unwrap().result.unwrap());
+            if text == "}" {
+                closed = true;
+                break;
+            }
+            if let Some(label) = text.strip_suffix(':') {
+                if !bare_name(label) {
+                    return Err(error(line, "unsupported block name"));
                 }
-                pending.push((id, operands));
+                let block = graph
+                    .append_block(function, Some(label.to_string()))
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+                let value = graph.block(block).unwrap().value;
+                if named.insert(label.to_string(), value).is_some() {
+                    return Err(error(line, format!("duplicate local %{label}")));
+                }
+                current_block = Some(block);
+                continue;
             }
+            let block = current_block.ok_or_else(|| error(line, "instruction has no block"))?;
+            let parsed = parse_instruction(text, line)?;
+            let result = parsed
+                .result_type
+                .zip(parsed.name.as_ref().cloned())
+                .map(|(ty, name)| (ty, Some(name)));
+            let id = graph
+                .append_instruction(block, parsed.opcode, result, parsed.operands.len())
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            graph
+                .set_integer_flags(id, parsed.flags)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            if let Some(name) = parsed.name {
+                let value = graph.instruction(id).unwrap().result.unwrap();
+                if named.insert(name.clone(), value).is_some() {
+                    return Err(error(line, format!("duplicate local %{name}")));
+                }
+            }
+            pending.push(PendingInstruction {
+                id,
+                operands: parsed.operands,
+                line,
+            });
         }
-        for (id, operands) in pending {
+        if !closed {
+            return Err(error(line, "unterminated function body"));
+        }
+        for PendingInstruction { id, operands, line } in pending {
             let slots = graph.instruction(id).unwrap().operands().to_vec();
-            for (index, (slot, spelling)) in slots.into_iter().zip(operands).enumerate() {
-                let expected = operand_type(&graph, function_id, id, index)
-                    .ok_or_else(|| error(1, "operand type is unavailable"))?;
+            for (slot, (expected, spelling)) in slots.into_iter().zip(operands) {
                 let value = if let Some(name) = spelling.strip_prefix('%') {
                     *named
                         .get(name)
-                        .ok_or_else(|| error(1, format!("unknown value %{name}")))?
+                        .ok_or_else(|| error(line, format!("unknown value %{name}")))?
                 } else if expected == Type::Label {
-                    return Err(error(1, "block operand must name a block"));
+                    return Err(error(line, "block operand must name a block"));
                 } else {
                     graph
                         .add_literal_constant(expected.clone(), &spelling)
-                        .map_err(|err| error(1, format!("{err:?}: {spelling}")))?
+                        .map_err(|err| error(line, format!("{err:?}: {spelling}")))?
                 };
                 if graph.value(value).unwrap().ty != expected {
-                    return Err(error(1, format!("operand {spelling} has the wrong type")));
+                    return Err(error(
+                        line,
+                        format!("operand {spelling} has the wrong type"),
+                    ));
                 }
                 graph
                     .set_operand(slot, value)
-                    .map_err(|err| error(1, format!("{err:?}")))?;
+                    .map_err(|err| error(line, format!("{err:?}")))?;
             }
         }
     }

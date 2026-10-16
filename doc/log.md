@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Direct value-graph parser
+
+- Reworked `parse_value_module` to read its supported function subset directly
+  from `.ll` lines. It allocates definitions, resolves forward operand tokens,
+  and verifies the graph without constructing the old syntax/text model.
+- The direct path reports source line numbers for unknown values and rejects
+  duplicate locals and unterminated functions. Its printed output still
+  matches Python on both value-graph fixtures. The broad legacy parser remains
+  in place for unsupported LLVM syntax while coverage grows.
+
 ## 2026-10-15 — Literal values, flags, and name side table
 
 - The value parser now resolves integer, boolean, null, undef, and poison

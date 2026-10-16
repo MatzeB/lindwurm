@@ -40,9 +40,10 @@ edits cannot silently leave label references stale.
 
 ## Parsing and printing
 
-Keep the present source-retaining syntax model for roundtrip coverage. Lower
-it to the editable arena in two passes: allocate globals, functions, blocks,
-arguments, and instruction results first; resolve operands second. This
+Keep the present source-retaining syntax reader available during migration for
+roundtrip coverage. The value parser now reads a small function grammar
+directly and builds the editable arena in two passes: allocate functions,
+blocks, arguments, and instruction results first; resolve operands second. This
 handles forward references and loop phis without placeholder names. Constants
 and constant expressions become value nodes in the module arena, including
 their own operands and uses.
@@ -58,9 +59,10 @@ preserves broad `.ll` roundtrips while keeping the pass model trustworthy.
 
 1. Add the module-owned arenas and mutation/verification API with tests for
    repeated uses, forward links, RAUW, erasure, and cross-module handles.
-2. Resolve a small opcode subset from syntax IR into the arena, and print it
-   back through operand links. The first `ret`/`br`/`phi`/arithmetic slice is
-   implemented; extend coverage and compare Python on representative functions.
+2. Parse a small opcode subset into the arena and print it back through
+   operand links. The first `ret`/`br`/`phi`/arithmetic slice is implemented
+   directly, without constructing the old syntax model; extend coverage and
+   compare Python on representative functions.
 3. Expand opcode properties and constant graphs. Move passes onto arena
    operations; remove text-based use rewrites as each pass migrates.
 4. Retire the old name-only `ValueRef` model once editable conversion covers
