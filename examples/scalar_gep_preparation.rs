@@ -1,58 +1,51 @@
-//! Run scalar GEP preparation on one LLVM module.
+//! Lower scalar GEPs through the linked LLVM IR API.
 use llparse::llvm_ir::DataLayout;
-use llparse::llvm_ir::syntax::Item;
 use llparse::{llvm_parse, llvm_passes, llvm_print};
-use std::{env, fs, process};
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let (selected, path) = match args.as_slice() {
+        [path] => (None, path),
+        [flag, name, path] if flag == "--function" => (Some(name.as_str()), path),
+        _ => return Err("usage: scalar_gep_preparation [--function NAME] input.ll".into()),
+    };
+    let mut module = llvm_parse::parse(&std::fs::read_to_string(path)?)?;
+    let layout =
+        DataLayout::for_module_with_default(&module, llvm_passes::X86_DEFAULT_DATA_LAYOUT)?;
+    if let Some(name) = selected {
+        let function = module
+            .functions()
+            .find(|(_, function)| {
+                !function.declaration && module.name(function.value).ok().flatten() == Some(name)
+            })
+            .map(|(id, _)| id)
+            .ok_or_else(|| format!("no definition of @{name}"))?;
+        llvm_passes::lower_scalar_geps(&mut module, function, &layout)?;
+    } else {
+        llvm_passes::lower_scalar_geps_in_module(&mut module, &layout)?;
+    }
+    let output = llvm_print::print_module(&module)?;
+    let reparsed = llvm_parse::parse(&output)?;
+    if llvm_print::print_module(&reparsed)? != output {
+        return Err("printer output changed after reparsing".into());
+    }
+    print!("{output}");
+    Ok(())
+}
 
 fn main() {
-    let args: Vec<_> = env::args().skip(1).collect();
-    let (selected, path) = match args.as_slice() {
-        [path] => (None, path.as_str()),
-        [flag, name, path] if flag == "--function" => (Some(name.as_str()), path.as_str()),
-        _ => {
-            eprintln!("usage: scalar_gep_preparation [--function NAME] input.ll");
-            process::exit(2);
+    if let Err(error) = run() {
+        if matches!(
+            error.downcast_ref::<llvm_passes::GepPreparationError>(),
+            Some(
+                llvm_passes::GepPreparationError::Decomposition(_)
+                    | llvm_passes::GepPreparationError::NonLiteralConstantIndex(_)
+            )
+        ) {
+            eprintln!("scalar GEP preparation is not supported: {error}");
+        } else {
+            eprintln!("{error}");
         }
-    };
-    let input = fs::read_to_string(path).unwrap_or_else(|error| {
-        eprintln!("{path}: {error}");
-        process::exit(1);
-    });
-    let mut module = llvm_parse::syntax::parse(&input).unwrap_or_else(|error| {
-        eprintln!("{path}: {error}");
-        process::exit(1);
-    });
-    let layout =
-        DataLayout::for_syntax_module_with_default(&module, llvm_passes::X86_DEFAULT_DATA_LAYOUT)
-            .unwrap_or_else(|error| {
-                eprintln!("{path}: {error}");
-                process::exit(1);
-            });
-    let mut found = false;
-    for item in &mut module.items {
-        if let Item::Function(function) = item
-            && !function.declaration
-            && selected.is_none_or(|name| function.name == name)
-        {
-            found = true;
-            llvm_passes::prepare_scalar_geps_with_layout(function, &layout).unwrap_or_else(
-                |error| {
-                    eprintln!("{path}: {error}");
-                    process::exit(1);
-                },
-            );
-        }
+        std::process::exit(1);
     }
-    if let Some(name) = selected
-        && !found
-    {
-        eprintln!("{path}: no definition of @{name}");
-        process::exit(1);
-    }
-    let printed = llvm_print::syntax::print_module(&module);
-    if llvm_parse::syntax::parse(&printed).as_ref() != Ok(&module) {
-        eprintln!("{path}: parse/print/parse changed the module");
-        process::exit(1);
-    }
-    print!("{printed}");
 }

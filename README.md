@@ -166,6 +166,12 @@ read are counted separately.
 
 ## First codegen stage
 
+Standalone scalar GEP preparation now runs on linked IR through
+`llvm_passes::lower_scalar_geps` or `lower_scalar_geps_in_module`. It uses the
+module layout to emit casts, scaling, and byte GEPs, preserving shared constants
+outside the selected function. The `scalar_gep_preparation` example uses this
+API; `scalar_gep_syntax_preparation` retains the earlier implementation.
+
 `llvm_passes::x86_strength_reduce` is the first stage of Python's `cg_test.py`
 pipeline. It accepts loop-free functions and rewrites a simple count-up loop
 into a countdown. In a simple loop without induction phis, it also lowers

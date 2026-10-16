@@ -1361,3 +1361,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full Rust tests, formatting, Clippy, and example builds pass. These are the
   analysis/rebuilding prerequisites; the linked GEP lowering pass itself is
   still being migrated.
+
+## 2026-10-16 — Linked scalar GEP lowering
+
+- Added lower_scalar_geps and lower_scalar_geps_in_module. The pass uses typed
+  properties, operand handles, insertion, RAUW, and erasure to emit index-width
+  casts, scaling with GEP-derived wrap flags, and byte GEP chains. It retains
+  vector-result GEPs and recognizes already canonical byte GEPs on subsequent
+  runs, preserving their handles and reporting no change.
+- Constant graphs are walked iteratively and rebuilt for the selected function.
+  Globals and other functions retain the original shared constants. All GEP
+  decompositions, including nested constants, are planned before mutation;
+  unsupported scalable layouts and nonliteral constant-expression indices are
+  rejected before modifying a function or module. Pass boundaries verify IR.
+- Result names, unique temporary names, and debug locations are preserved.
+  Debug records and metadata references follow RAUW through the common graph.
+  Narrow address-space index widths and arbitrary-precision constant offsets
+  are covered by the same decomposition used for analysis.
+- The primary scalar_gep_preparation CLI now uses linked IR; the previous CLI
+  is scalar_gep_syntax_preparation. The Python pass comparison driver supports
+  replaying the established corpus reports.
+- Eight lowering tests cover aggregates, multiple terms, casts and flags,
+  constant sharing, debug references, name collisions, unsupported-input
+  preflight, vectors, wide indices, cycles, and repeated application.
+- Full pass output matches Python on all 250 benchmark files, with zero
+  unsupported inputs or mismatches. Comparison output is recorded at
+  /tmp/llparse_linked_gep_comparison.txt. The four preparation fixtures also match.
+- Confirmed a Python bug with tests/fixtures/gep_unreachable_zero_cycle.ll:
+  lower_geps raises AssertionError after erasing one member of a valid
+  unreachable zero-offset GEP cycle. Rust initially failed with LiveUses on the
+  same input. It now breaks the resulting unreachable self-alias with undef,
+  updates debug references, and erases the cycle. Regression coverage includes
+  direct self references and multi-instruction cycles.
+- Full Rust tests, formatting, Clippy, and all example builds pass. The older
+  syntax-based strength-reduction pipeline still needs migration to this API.

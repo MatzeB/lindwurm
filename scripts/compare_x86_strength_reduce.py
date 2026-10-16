@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import difflib
+import json
 import subprocess
 import sys
 from io import StringIO
@@ -17,7 +18,8 @@ from pathlib import Path
 
 def main() -> int:
     options = argparse.ArgumentParser(description=__doc__)
-    options.add_argument("paths", nargs="+", type=Path)
+    options.add_argument("paths", nargs="*", type=Path)
+    options.add_argument("--replay", type=Path, help="Use paths from a corpus probe JSON report")
     options.add_argument("--stage", choices=("strength", "geps"), default="strength")
     options.add_argument("--per-function", action="store_true")
     options.add_argument("--max-functions", type=int, metavar="N", help="check at most N definitions per file in per-function mode")
@@ -64,9 +66,14 @@ def main() -> int:
                 raise ValueError("Python parser returned no module")
             return [function.name for function in module.functions if function.basic_blocks]
 
-    files = sorted(
-        {file for path in args.paths for file in (path.rglob("*.ll") if path.is_dir() else [path])}
-    )
+    if args.replay:
+        files = [Path(row["path"]) for row in json.loads(args.replay.read_text())["results"]]
+    else:
+        if not args.paths:
+            options.error("provide input paths or --replay")
+        files = sorted(
+            {file for path in args.paths for file in (path.rglob("*.ll") if path.is_dir() else [path])}
+        )
     if args.max_bytes is not None:
         files = [file for file in files if file.stat().st_size <= args.max_bytes]
     if args.sample_files is not None and len(files) > args.sample_files:

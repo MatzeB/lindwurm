@@ -104,6 +104,13 @@ offset. Arithmetic uses arbitrary precision. Consumers must sign-extend or
 truncate each original index before scaling; decomposition does not distribute
 that conversion through its producer. Vector results, scalable layouts, and
 bit-addressed vector elements have explicit errors.
+`lower_scalar_geps` and its module-wide variant use this analysis to insert
+casts, scaling, and byte GEP chains through handles. They retain vector-result
+GEPs, rebuild shared constant trees locally, transfer result names and debug
+locations, and replace debug references through ordinary RAUW. They validate
+all decompositions before mutation and verify the completed module. Repeating
+the pass leaves its canonical byte GEPs unchanged. Unreachable zero-offset GEP
+cycles are broken with undef before erasure.
 
 ## Parsing and printing
 
