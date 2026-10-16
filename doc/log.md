@@ -1207,3 +1207,13 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   enabled (zero removals in these optimized inputs). Report:
   /tmp/llparse_graph_shared_constants_250_dce.json. Full Rust tests, formatting,
   and Clippy pass, including 112 graph tests.
+
+## 2026-10-16 — Attribute assignment spacing
+
+- Attribute tokenization retains assignments as one borrowed source slice when
+  whitespace surrounds the equals sign. String and integer attribute parsing
+  trim assignment separators while preserving decoded name/value bytes.
+- Regression coverage includes globals, functions, calls, groups, embedded
+  equals signs, byte escapes, empty values, and malformed assignments.
+- LLVM's globalvariable-attributes fixture now passes verified stable
+  roundtrips and matches Python. Full Rust tests, formatting, and Clippy pass.

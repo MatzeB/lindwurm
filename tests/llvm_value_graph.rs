@@ -2068,6 +2068,31 @@ fn metadata_strings_preserve_non_utf8_bytes() {
 }
 
 #[test]
+fn attribute_assignments_ignore_whitespace_around_equals() {
+    let canonical = "@g = global i32 1 \"key=part\"=\"value=part\"\ndeclare void @callee()\ndefine void @f() \"function\"=\"value\" {\nentry:\n  call void @callee() \"call\"=\"value\"\n  ret void\n}\nattributes #0 = { \"\\FF\"=\"\\00\" \"empty\"=\"\" \"flag\" }\n";
+    for assignment in ["=", " =", "= ", " = ", "\t=\t"] {
+        // Replace only assignment separators, retaining '=' inside byte strings.
+        let source = canonical.replace("\"=\"", &format!("\"{assignment}\""));
+        let module = llvm_parse::parse_value_module(&source).unwrap();
+        let output = llvm_print::print_value_module(&module).unwrap();
+        assert_eq!(output, canonical);
+        assert_eq!(
+            llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap())
+                .unwrap(),
+            output
+        );
+    }
+    for invalid in [
+        "\"key\" =",
+        "\"key\" = nounwind",
+        "\"key\" = \"value\" = \"extra\"",
+    ] {
+        let source = format!("attributes #0 = {{ {invalid} }}\n");
+        assert!(llvm_parse::parse_value_module(&source).is_err());
+    }
+}
+
+#[test]
 fn global_attributes_use_shared_forward_groups() {
     let source = "@g = global i32 1 #0 \"inline\"=\"value\" \"flag\"\n@h = global i32 2, !dbg !0 #0\nattributes #0 = { \"key\"=\"value\" \"bare\" }\n!0 = !{}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

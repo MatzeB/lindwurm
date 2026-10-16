@@ -503,14 +503,14 @@ struct ParsedGlobal {
 }
 
 fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
-    let mut result = Vec::new();
+    let mut ranges = Vec::new();
     let mut start = None;
     let mut depth = 0_i32;
     let mut quoted = false;
     for (index, ch) in text.char_indices() {
         if ch.is_whitespace() && !quoted && depth == 0 {
             if let Some(begin) = start.take() {
-                result.push(&text[begin..index]);
+                ranges.push(begin..index);
             }
             continue;
         }
@@ -537,7 +537,24 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
         return Err(error(line, "unterminated attribute"));
     }
     if let Some(begin) = start {
-        result.push(&text[begin..]);
+        ranges.push(begin..text.len());
+    }
+    // Assignment is one attribute even when whitespace surrounds '='. Keep
+    // borrowed slices spanning that whitespace so callers can consume the
+    // exact source prefix without reconstructing text.
+    let mut result = Vec::new();
+    let mut index = 0;
+    while index < ranges.len() {
+        let begin = ranges[index].start;
+        let mut end = ranges[index].end;
+        while index + 1 < ranges.len()
+            && (text[begin..end].ends_with('=') || text[ranges[index + 1].clone()].starts_with('='))
+        {
+            index += 1;
+            end = ranges[index].end;
+        }
+        result.push(&text[begin..end]);
+        index += 1;
     }
     Ok(result)
 }
@@ -560,8 +577,10 @@ fn parse_attribute(
             None
         } else {
             let value = token[end..]
+                .trim_start()
                 .strip_prefix('=')
-                .ok_or_else(|| error(line, "invalid string attribute"))?;
+                .ok_or_else(|| error(line, "invalid string attribute"))?
+                .trim_start();
             Some(
                 decode_llvm_bytes(value)
                     .ok_or_else(|| error(line, "invalid string attribute value"))?,
@@ -570,10 +589,10 @@ fn parse_attribute(
         return Ok(Attribute::String { name, value });
     }
     if let Some((name, number)) = token.split_once('=') {
-        let value = IntegerValue::from_decimal(number)
+        let value = IntegerValue::from_decimal(number.trim())
             .ok_or_else(|| error(line, "invalid integer attribute"))?;
         return Ok(Attribute::Integer {
-            name: name.to_string(),
+            name: name.trim().to_string(),
             value,
         });
     }
