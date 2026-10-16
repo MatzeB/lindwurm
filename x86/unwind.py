@@ -31,7 +31,7 @@ call some location; none at a call is an error.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import partial
@@ -201,16 +201,20 @@ def _slot(operation: Operation, name: str, frame: _Frame) -> int | None:
     if it is a constant distance from RSP or RBP and that one's is known."""
     address = getattr(operation.properties, name)
     assert isinstance(address, AddressProperties)
+    displacement = address.address
     if (
         address.base < 0
         or address.index >= 0
         or address.segment is not None
-        or address.address is None
-        or address.address.symbol_or_stackaddress is not None
+        or (
+            displacement is not None and displacement.symbol_or_stackaddress is not None
+        )
     ):
         return None
     base = _offset_of(assigned_register(operation.operands[address.base].value), frame)
-    return None if base is None else base + address.address.offset
+    if base is None:
+        return None
+    return base + (0 if displacement is None else displacement.offset)
 
 
 def _register(value_register: Register | None) -> Register | None:
@@ -338,36 +342,73 @@ def _step(operation: Operation, state: _State) -> _State:
     return _State(after, tuple(locations))
 
 
-def _meet(a: _State, b: _State) -> _State:
+def _solve[T](
+    function: MIFunction,
+    entry: T,
+    step: Callable[[Block, T], T],
+    meet: Callable[[T, T], T],
+) -> dict[Block, T]:
+    """A forward data flow's value at the top of each block reachable from
+    the entry, starting optimistically from what the first path brings."""
+    order = list(reversed(postorder((function.entry(),), successor_blocks)))
+    at_entry: dict[Block, T] = {function.entry(): entry}
+    changed = True
+    while changed:
+        changed = False
+        for block in order:
+            value = at_entry.get(block)
+            if value is None:
+                continue
+            value = step(block, value)
+            for successor in successor_blocks(block):
+                known = at_entry.get(successor)
+                merged = value if known is None else meet(known, value)
+                if merged != known:
+                    at_entry[successor] = merged
+                    changed = True
+    return at_entry
+
+
+def _frame_through(block: Block, frame: _Frame) -> _Frame:
+    for operation in _instructions(block):
+        frame = _step_frame(operation, frame)
+    return frame
+
+
+def _meet_frames(a: _Frame, b: _Frame) -> _Frame:
+    return _Frame(a.rsp if a.rsp == b.rsp else None, a.rbp if a.rbp == b.rbp else None)
+
+
+def _locations_through(
+    frames: dict[Block, _Frame], block: Block, state: _State
+) -> _State:
+    """Through `block`, from its frame as `frames` has it."""
+    state = _State(frames[block], state.locations)
+    for operation in _instructions(block):
+        state = _step(operation, state)
+    return state
+
+
+def _meet_locations(a: _State, b: _State) -> _State:
+    """Both states enter one block, whose frame is already known."""
     return _State(
-        _Frame(
-            a.frame.rsp if a.frame.rsp == b.frame.rsp else None,
-            a.frame.rbp if a.frame.rbp == b.frame.rbp else None,
-        ),
+        a.frame,
         tuple(x & y for x, y in zip(a.locations, b.locations, strict=True)),
     )
 
 
 def _states_at_entry(function: MIFunction) -> dict[Block, _State]:
-    """The state at the top of each block reachable from the entry."""
-    order = list(reversed(postorder((function.entry(),), successor_blocks)))
-    at_entry: dict[Block, _State] = {function.entry(): _ENTRY}
-    changed = True
-    while changed:
-        changed = False
-        for block in order:
-            state = at_entry.get(block)
-            if state is None:
-                continue
-            for operation in _instructions(block):
-                state = _step(operation, state)
-            for successor in successor_blocks(block):
-                known = at_entry.get(successor)
-                merged = state if known is None else _meet(known, state)
-                if merged != known:
-                    at_entry[successor] = merged
-                    changed = True
-    return at_entry
+    """The state at the top of each block reachable from the entry. The
+    frame comes first, to its fixed point: which stores reach which slots
+    depends on it, and a location removed by a frame a later path disproves
+    would not come back."""
+    frames = _solve(function, _ENTRY.frame, _frame_through, _meet_frames)
+    states = _solve(
+        function, _ENTRY, partial(_locations_through, frames), _meet_locations
+    )
+    return {
+        block: _State(frames[block], state.locations) for block, state in states.items()
+    }
 
 
 def _instructions(block: Block) -> Iterable[Operation]:

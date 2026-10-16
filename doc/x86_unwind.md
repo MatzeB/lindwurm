@@ -295,7 +295,9 @@ save slot and slots addressed through RBP alike.
 
 This tracks what the locations physically hold rather than what SSA
 liveness says, so it needs no bookkeeping from earlier passes and also
-serves as a check of them. Frame slots are written only by stores the code
+serves as a check of them. The CFA's data flow is solved first: which
+slot a store relative to RBP reaches depends on what RBP is, and a slot
+removed for a frame that another path later disproves would not come back. Frame slots are written only by stores the code
 shows: a store relative to RSP, or to RBP where it is the frame pointer, at
 a constant distance. Spill slots and the locals sharing their offsets are
 accessed only that way (x86/stack_ssa.py); a store through any other

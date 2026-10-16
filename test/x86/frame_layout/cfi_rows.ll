@@ -84,6 +84,33 @@ loop:
   br label %loop
 }
 
+; RBP holds the address of a local on the first iteration, which a store
+; without displacement writes through: neither it nor the arrays reach the
+; slots of the pushes, which stay the caller's values' locations at the
+; calls. From MiBench/office-ispell's makepossibilities, reduced.
+@count = external global i32
+
+define void @stack_pointer_in_rbp(ptr %out) {
+entry:
+  %n = alloca i32, align 4
+  %table = alloca [10 x [120 x i8]], align 16
+  %word = alloca [121 x i8], align 16
+  %second = getelementptr i8, ptr %word, i64 1
+  %r = call ptr null(ptr %second, ptr null)
+  %base = ptrtoint ptr %word to i64
+  br label %loop
+loop:
+  %p = phi ptr [ %second, %entry ], [ null, %loop ]
+  store i8 0, ptr %p, align 1
+  call fastcc void null(ptr null, ptr null, i32 0, i32 0, i32 0, i32 0, ptr null, ptr null, ptr null, ptr %table, ptr %n)
+  %i = ptrtoint ptr %p to i64
+  %j = or i64 %i, %base
+  %q = getelementptr [10 x [120 x i8]], ptr %out, i64 0, i64 0, i64 %j
+  store i8 0, ptr %q, align 1
+  %c = load i32, ptr @count, align 4
+  br label %loop
+}
+
 ; No tables: nounwind and no uwtable.
 define i64 @no_tables(i64 %a) nounwind {
   %r = call i64 @g(i64 %a)
