@@ -1469,6 +1469,9 @@ impl ValueModule {
     }
 
     fn valid_cast_types(opcode: &Opcode, source: &Type, dest: &Type) -> bool {
+        if *opcode == Opcode::BitCast {
+            return Self::valid_bitcast_types(source, dest);
+        }
         if let (
             Type::Vector {
                 count: source_count,
@@ -1512,11 +1515,52 @@ impl ValueModule {
                 pointer(source) && matches!(dest, Type::Integer(_))
             }
             Opcode::AddrSpaceCast => pointer(source) && pointer(dest) && source != dest,
-            Opcode::BitCast => match (source, dest) {
-                (Type::Integer(a), Type::Integer(b)) => a == b,
-                _ => pointer(source) && source == dest,
-            },
             _ => false,
+        }
+    }
+
+    fn valid_bitcast_types(source: &Type, dest: &Type) -> bool {
+        fn pointer_lanes(ty: &Type) -> Option<(u32, u64, bool)> {
+            match ty {
+                Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
+                    Some((*address_space, 1, false))
+                }
+                Type::Vector {
+                    count,
+                    scalable,
+                    element,
+                } => {
+                    let (address_space, _, _) = pointer_lanes(element)?;
+                    Some((address_space, *count, *scalable))
+                }
+                _ => None,
+            }
+        }
+        fn primitive_width(ty: &Type) -> Option<u128> {
+            match ty {
+                Type::Integer(bits) | Type::Byte(bits) => Some(u128::from(*bits)),
+                _ => float_width(ty).map(u128::from),
+            }
+        }
+        fn numeric_width(ty: &Type) -> Option<(u128, bool)> {
+            match ty {
+                Type::Vector {
+                    count,
+                    scalable,
+                    element,
+                } => Some((
+                    primitive_width(element)?.checked_mul(u128::from(*count))?,
+                    *scalable,
+                )),
+                _ => Some((primitive_width(ty)?, false)),
+            }
+        }
+        match (pointer_lanes(source), pointer_lanes(dest)) {
+            (Some(source), Some(dest)) => source == dest,
+            (Some(_), None) | (None, Some(_)) => false,
+            (None, None) => numeric_width(source)
+                .zip(numeric_width(dest))
+                .is_some_and(|(source, dest)| source == dest),
         }
     }
 

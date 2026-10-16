@@ -92,6 +92,10 @@ scalars, vectors, and supported homogeneous float aggregates.
 Scalar constant casts also own a linked source operand. The graph validates
 their source and destination types on construction and replacement, and
 rejects cycles between constants before a mutation can make printing recurse.
+`bitcast` validation uses the total bit width for numeric scalars and vectors,
+so it supports equal-width vector regrouping and vector-to-scalar casts in both
+instruction and constant expressions. Pointer bitcasts require matching
+address spaces and pointer lane counts.
 Scalar integer `add`, `sub`, and `xor` constant expressions likewise own two
 linked operands. Their wrap flags are typed properties checked by the graph.
 The same scalar cast type checks now apply to instruction operands, including

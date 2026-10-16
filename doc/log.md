@@ -598,3 +598,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - A vector GEP fixture matches Python llparse. The original
   `instruction_types.ll` now advances through vector GEP to its vector
   bitcast constant expressions.
+
+## 2026-10-15 — Vector bitcasts
+
+- Shared cast validation now permits equal-width numeric vector regrouping
+  and vector-to-scalar bitcasts. Pointer casts retain address-space and lane
+  checks. The same rule applies to linked constant expressions and
+  instructions, including operand replacement.
+- A fixture with vector bitcast globals and instructions matches Python
+  llparse. The original `instruction_types.ll` next reaches floating literals.

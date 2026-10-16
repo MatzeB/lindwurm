@@ -258,6 +258,46 @@ fn vector_gep_lanes_follow_base_and_index_operands() {
 }
 
 #[test]
+fn vector_bitcasts_check_total_width_and_keep_constant_links() {
+    let source = include_str!("fixtures/value_graph_vector_bitcasts.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, scalar_global) = module.globals().next().unwrap();
+    let cast = module
+        .operand(scalar_global.initializer.unwrap())
+        .unwrap()
+        .value
+        .unwrap();
+    let GraphConstant::Cast { opcode, operand } =
+        module.value(cast).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!("expected linked bitcast constant");
+    };
+    assert_eq!(*opcode, Opcode::BitCast);
+    let operand = *operand;
+    let original = module.operand(operand).unwrap().value.unwrap();
+    assert_eq!(module.value(original).unwrap().uses(), &[operand]);
+    let replacement = module
+        .add_literal_constant(Type::Integer(128), "7")
+        .unwrap();
+    module.set_operand(operand, replacement).unwrap();
+    assert_eq!(module.value(original).unwrap().uses().len(), 0);
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("@scalar = global i128 bitcast (i128 7 to i128)")
+    );
+    assert!(llvm_parse::parse_value_module(&source.replace("to i128", "to i64")).is_err());
+    assert!(
+        llvm_parse::parse_value_module(&source.replace(
+            "bitcast <2 x i64> %bits to i128",
+            "bitcast <2 x i64> %bits to ptr"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";
