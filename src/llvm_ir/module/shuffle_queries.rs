@@ -55,7 +55,15 @@ impl Module {
             Some(Constant::Aggregate(elements)) if !scalable => *elements
                 .get(usize::try_from(lane).map_err(|_| IrError::InvalidShuffleMask)?)
                 .ok_or(IrError::InvalidShuffleMask)?,
-            Some(Constant::Binary { .. } | Constant::Compare { .. } | Constant::Cast { .. }) => {
+            Some(
+                Constant::Binary { .. }
+                | Constant::Compare { .. }
+                | Constant::Cast { .. }
+                | Constant::VectorOperation {
+                    opcode: Opcode::InsertElement,
+                    ..
+                },
+            ) => {
                 return Self::decoded_shuffle_lane(folder.fold_lane(mask, lane)?);
             }
             _ => return Err(IrError::InvalidShuffleMask),
@@ -156,12 +164,11 @@ impl Module {
                 | Constant::Compare { .. }
                 | Constant::Cast { .. },
             ) if *scalable => {
-                match self.shuffle_mask_lane_with_replacement(
-                    mask,
-                    0,
-                    replacement,
-                    &mut IntegerFolder::new(self),
-                )? {
+                let mut folder = IntegerFolder::new(self);
+                if !folder.uniform_vector_expression(mask)? {
+                    return Err(IrError::InvalidShuffleMask);
+                }
+                match self.shuffle_mask_lane_with_replacement(mask, 0, replacement, &mut folder)? {
                     ShuffleMaskLane::Index(0)
                     | ShuffleMaskLane::Undef
                     | ShuffleMaskLane::Poison => Ok(()),
@@ -172,7 +179,11 @@ impl Module {
                 Constant::Aggregate(_)
                 | Constant::Binary { .. }
                 | Constant::Compare { .. }
-                | Constant::Cast { .. },
+                | Constant::Cast { .. }
+                | Constant::VectorOperation {
+                    opcode: Opcode::InsertElement,
+                    ..
+                },
             ) if !scalable => {
                 let Type::Vector { count: lanes, .. } = value.ty else {
                     unreachable!()

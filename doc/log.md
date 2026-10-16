@@ -2794,3 +2794,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   results: /tmp/llparse_llvm_vector_folding_2000.json and
   /tmp/llparse_llvm_vector_folding_1500.json. No external checkout was modified
   and no LLVM binary ran. Broader IR coverage remains ongoing.
+
+## 2026-10-16 — Dynamic extract/insert constant queries
+
+- Integer scalar queries now evaluate extractelement by folding its index and
+  following a selected vector lane. Vector-lane queries evaluate insertelement
+  by selecting the inserted scalar or an original input lane. Dependencies
+  revealed by index folding resume explicit evaluator frames, preserving DAG
+  memoization and cycle checks without recursive graph evaluation.
+- Arbitrary-width index values use their unsigned bit pattern. Fixed out-of-
+  bounds and undef indices produce poison, while scalable indices beyond the
+  minimum group remain unevaluated. Within that group, insertion/extraction
+  supports known nonuniform lanes. Literal poison/undef and zero-insertion
+  refinements follow the order in local LLVM ConstantFoldExtractElementInstruction
+  and ConstantFoldInsertElementInstruction, including zero insertion before
+  non-undef index bounds checks.
+- Fixed shuffle masks can use insertion expressions and scalar extracts in
+  their lanes. Transitive input edits revalidate dependent masks with rollback.
+  Added a structural uniformity proof for scalable expression masks: insertions
+  nested in arithmetic cannot pass merely because minimum lane zero looks valid.
+  Insertions are conservatively excluded from this proof, even where additional
+  whole-vector simplification could establish uniformity.
+- Six tests cover nested operations, arbitrary-width indices, bounds, undef/
+  poison/refinement ordering, insertion into poison, minimum scalable lanes,
+  a one-lane scalable uniformity trap through native and parser APIs, dependent
+  selector edits/rollback, symbolic indices, and a 512-level shared dependency DAG.
+- Python parses the fixture's ordinary extract/insert global values but rejects
+  its insertion-expression instruction mask at line 6. Evidence:
+  /tmp/llparse_elements_python.log. Whole-fixture output parity is not claimed.
+  Vector shuffle evaluation, lane repacking, vector pointer/floating casts, and
+  broader constant evaluation remain unfinished.
+- Full Rust tests, six final focused tests, existing scalar/vector/mask query
+  tests, formatting, Clippy across all targets, and diff checks pass. The
+  extract/insert global subset matches Python's canonical roundtrip:
+  /tmp/llparse_elements_values_comparison.log. Corpus replays remain 1977/2000
+  and 1477/1500 with identical per-file results:
+  /tmp/llparse_llvm_element_folding_2000.json and
+  /tmp/llparse_llvm_element_folding_1500.json. No external checkout was modified,
+  and no LLVM binary ran. Broader IR coverage remains ongoing.

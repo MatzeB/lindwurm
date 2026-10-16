@@ -403,14 +403,18 @@ i32 bit pattern; the query does not check bounds against an input vector or
 validate other lanes. The lane number must be within the fixed count or the
 known minimum group of a scalable vector. Zero/undef/poison masks, explicit
 fixed lanes, and scalable splats are supported, including scalar integer
-expressions in their lanes. Lane-wise vector arithmetic and integer truncation
-also decode through the integer folder. Queries preserve handles and use lists.
-Symbolic lanes and unsupported whole-vector expressions return an explicit error.
+expressions in their lanes. Lane-wise vector arithmetic, integer truncation,
+and fixed-vector insertions also decode through the integer folder. Queries
+preserve handles and use lists. Symbolic lanes and unsupported whole-vector expressions return an explicit error.
 
 Shuffle validation uses the same decoder and shares folded scalar subgraphs
 across lanes. Fixed indices must select from the concatenated inputs; scalable
-masks must be uniformly zero, undef, or poison. Input and mask scalability must
-match for both instruction and constant shuffles. Dependent users revalidate
+masks must be uniformly zero, undef, or poison. Scalable expression masks
+require a structural proof of uniformity through splats, whole-vector forms,
+and supported lane-wise operations; sampling minimum lanes is insufficient.
+Insertions are conservatively excluded from that proof, including insertions
+nested inside arithmetic. Input and mask scalability must match for both
+instruction and constant shuffles. Dependent users revalidate
 after expression edits, with rollback on invalid bounds or scalable selectors.
 
 `rebuild_constant` constructs a constant with new input handles while preserving
@@ -489,19 +493,28 @@ filter checks use the same folding after transactional constant edits.
 for an integer vector lane, without materializing a new vector. Literal fixed
 vectors and scalable splats, whole-vector zero/undef/poison, lane-wise supported
 integer arithmetic/comparisons, integer truncation, and integer bitcasts that
-preserve lane shape are supported. Arithmetic and predicates use the element
-width. The lane must lie in the fixed count or the known minimum scalable
+preserve lane shape are supported. `extractelement` folds its scalar index and
+follows the selected lane into these expressions. `insertelement` queries
+select the inserted scalar or the corresponding original vector lane. Index
+values use their own unsigned bit pattern, including arbitrary widths. Fixed
+out-of-bounds and undef indices produce poison, subject to LLVM's constructor
+refinements (such as zero insertion into a zero vector). Extracting from undef
+also follows LLVM's refinement order. Known indices in the minimum scalable
+group are usable; indices beyond it remain unevaluated because the runtime
+length is unknown. Dynamic dependencies resume explicit evaluator frames;
+nested extract/insert chains do not recurse through the Rust call stack.
+Arithmetic and predicates use the element width. The lane must lie in the fixed count or the known minimum scalable
 group. Non-vector/non-integer roots, non-constant values, foreign handles, and
 invalid lane numbers produce explicit errors. Scalar and lane queries share an
 iterative evaluator memoized by value and optional lane; queries do not change
 operands, uses, names, or flags. Shuffle validation uses these lane results.
 
-Symbolic pointers, vector element operations, lane-repacking bitcasts, vector
+Symbolic pointers/indices, vector shuffles, lane-repacking bitcasts, vector
 pointer/floating casts, floating arithmetic/comparisons, general pointer-cast
 chains, and other unsupported expressions may remain unevaluated.
 Nonzero ppc_fp128-to-integer bitcasts remain unevaluated because their layout
-needs target endianness. This is a scalar constant folder, with explicit gaps
-for broader constant evaluation. Non-integer/non-constant roots, foreign
+needs target endianness. These scalar/lane queries have explicit gaps for
+broader constant evaluation. Non-integer/non-constant roots, foreign
 handles, and missing supported input links have explicit errors.
 
 ### Complete instruction construction

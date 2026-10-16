@@ -1,7 +1,7 @@
 //! Integer scalar/lane constant-expression folding without graph mutation.
 use super::{
-    Constant, ConstantPredicate, IcmpPredicate, IntegerValue, IrError, Module, Opcode, Type,
-    ValueId, ValueKind,
+    Constant, ConstantPredicate, IcmpPredicate, IntegerValue, IrError, Module, Opcode, OperandId,
+    Type, ValueId, ValueKind,
 };
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
@@ -22,6 +22,11 @@ pub enum IntegerConstantFold {
 struct FoldKey {
     value: ValueId,
     lane: Option<u64>,
+}
+
+enum ElementFold {
+    Ready(IntegerConstantFold),
+    Need(FoldKey),
 }
 
 pub(super) struct IntegerFolder<'a> {
@@ -64,7 +69,8 @@ impl Module {
     /// constructors: flagged literal overflow can fold to a wrapped value.
     /// This is constant folding, so the result may refine poison/undef behavior.
     /// The root must be a scalar integer constant. Integer results depending on
-    /// symbolic pointers, vectors, or unsupported expressions may be Unevaluated.
+    /// symbolic pointers or unsupported expressions may be Unevaluated.
+    /// Extractelement follows a folded index into supported vector expressions.
     pub fn fold_integer_constant(&self, root: ValueId) -> Result<IntegerConstantFold, IrError> {
         if width(
             self,
@@ -86,7 +92,7 @@ impl Module {
     /// Fold one integer vector lane without materializing or modifying the vector.
     /// `lane` must be in the fixed count or known minimum scalable group.
     /// Literal aggregates/splats, lane-wise integer arithmetic/comparisons,
-    /// truncation, and equal-width integer lane bitcasts are supported.
+    /// truncation, insertelement, and equal-width integer lane bitcasts are supported.
     /// Unsupported expressions (including lane repacking) return Unevaluated.
     pub fn fold_integer_vector_lane(
         &self,
@@ -146,6 +152,27 @@ impl<'a> IntegerFolder<'a> {
                 continue;
             }
             let node = self.module.value(id.value)?;
+            if let Some(Constant::VectorOperation { opcode, operands }) = &node.constant
+                && matches!(
+                    (opcode, id.lane),
+                    (Opcode::ExtractElement, None) | (Opcode::InsertElement, Some(_))
+                )
+            {
+                if !expanded && !active.insert(id) {
+                    return Err(IrError::InvalidConstant);
+                }
+                match self.element_operation(id, opcode, operands)? {
+                    ElementFold::Ready(folded) => {
+                        self.memo.insert(id, folded);
+                        active.remove(&id);
+                    }
+                    ElementFold::Need(input) => {
+                        pending.push((id, true));
+                        pending.push((input, false));
+                    }
+                }
+                continue;
+            }
             let mut child_lane = id.lane;
             let children = match &node.constant {
                 Some(Constant::Aggregate(slots)) if id.lane.is_some() => {
@@ -274,6 +301,169 @@ impl<'a> IntegerFolder<'a> {
             .get(&root)
             .cloned()
             .ok_or(IrError::InvalidConstant)
+    }
+
+    // These forms admit the same folded value in every runtime lane. An
+    // insertion can make even the known minimum group look uniform while
+    // leaving later runtime lanes different, so lane sampling is insufficient.
+    pub(super) fn uniform_vector_expression(&self, root: ValueId) -> Result<bool, IrError> {
+        let mut pending = vec![root];
+        let mut seen = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let value = self.module.value(id)?;
+            let Type::Vector {
+                count, scalable, ..
+            } = &value.ty
+            else {
+                return Ok(false);
+            };
+            let slots = match &value.constant {
+                Some(
+                    Constant::ZeroInitializer
+                    | Constant::Undef
+                    | Constant::Poison
+                    | Constant::Splat(_),
+                ) => continue,
+                Some(Constant::Binary { operands, .. } | Constant::Compare { operands, .. }) => {
+                    operands.as_slice()
+                }
+                Some(Constant::Cast {
+                    opcode: Opcode::Trunc | Opcode::BitCast,
+                    operand,
+                }) => {
+                    let source = self
+                        .module
+                        .operand(*operand)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?;
+                    if !matches!(&self.module.value(source)?.ty, Type::Vector { count: n, scalable: s, .. } if n == count && s == scalable)
+                    {
+                        return Ok(false);
+                    }
+                    std::slice::from_ref(operand)
+                }
+                _ => return Ok(false),
+            };
+            for &slot in slots {
+                pending.push(
+                    self.module
+                        .operand(slot)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?,
+                );
+            }
+        }
+        Ok(true)
+    }
+
+    fn follow(&self, key: FoldKey) -> ElementFold {
+        match self.memo.get(&key) {
+            Some(folded) => ElementFold::Ready(folded.clone()),
+            None => ElementFold::Need(key),
+        }
+    }
+
+    // Index folding may reveal a new lane dependency. Resuming the parent
+    // frame resolves that dependency without recursing through expression DAGs.
+    fn element_operation(
+        &self,
+        key: FoldKey,
+        opcode: &Opcode,
+        slots: &[OperandId],
+    ) -> Result<ElementFold, IrError> {
+        use IntegerConstantFold::*;
+        let input = |slot| -> Result<ValueId, IrError> {
+            self.module.operand(slot)?.value.ok_or(IrError::BrokenLink)
+        };
+        let (vector, element, index) = match (opcode, slots) {
+            (Opcode::ExtractElement, [vector, index]) => (input(*vector)?, None, input(*index)?),
+            (Opcode::InsertElement, [vector, element, index]) => {
+                (input(*vector)?, Some(input(*element)?), input(*index)?)
+            }
+            _ => return Err(IrError::InvalidOperandCount),
+        };
+        let vector_value = self.module.value(vector)?;
+        let Type::Vector {
+            count, scalable, ..
+        } = &vector_value.ty
+        else {
+            return Err(IrError::TypeMismatch);
+        };
+        let ready = |value| Ok(ElementFold::Ready(value));
+        if *opcode == Opcode::ExtractElement
+            && matches!(vector_value.constant, Some(Constant::Poison))
+        {
+            return ready(Poison);
+        }
+        let index = FoldKey {
+            value: index,
+            lane: None,
+        };
+        let Some(folded) = self.memo.get(&index) else {
+            return Ok(ElementFold::Need(index));
+        };
+        if matches!(folded, Undef) {
+            return ready(Poison);
+        }
+        // Its constructor refines insertion of zero into a zero vector back
+        // to that vector, before testing a known/poison/oversized index. Undef
+        // indices are handled above and produce poison first.
+        if let Some(element) = element
+            && matches!(vector_value.constant, Some(Constant::ZeroInitializer))
+        {
+            let element = FoldKey {
+                value: element,
+                lane: None,
+            };
+            let Some(folded_element) = self.memo.get(&element) else {
+                return Ok(ElementFold::Need(element));
+            };
+            if matches!(folded_element, Value(integer) if integer.to_bigint().is_zero()) {
+                return Ok(self.follow(FoldKey {
+                    value: vector,
+                    lane: key.lane,
+                }));
+            }
+        }
+        // LLVM permits this undef refinement even for a poison or unknown index.
+        if *opcode == Opcode::ExtractElement
+            && matches!(vector_value.constant, Some(Constant::Undef))
+        {
+            return ready(Undef);
+        }
+        let number = match folded {
+            Poison => return ready(Poison),
+            Unevaluated => return ready(Unevaluated),
+            Value(integer) => unsigned(
+                integer,
+                width(self.module, index)?.ok_or(IrError::TypeMismatch)?,
+            ),
+            Undef => unreachable!(),
+        };
+        if number >= BigInt::from(*count) {
+            // The runtime length of a scalable vector is unknown beyond its
+            // minimum group, so an index here is not provably out of bounds.
+            return ready(if *scalable { Unevaluated } else { Poison });
+        }
+        let lane = number.to_u64().ok_or(IrError::InvalidAggregateIndex)?;
+        let selected = match element {
+            Some(element) if key.lane == Some(lane) => FoldKey {
+                value: element,
+                lane: None,
+            },
+            Some(_) => FoldKey {
+                value: vector,
+                lane: key.lane,
+            },
+            None => FoldKey {
+                value: vector,
+                lane: Some(lane),
+            },
+        };
+        Ok(self.follow(selected))
     }
 
     fn binary(
