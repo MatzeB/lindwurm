@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — LoopSimplify preheader subpass
+
+- Added a callable, atomic preheader split for reachable self-loops entered
+  from a block that also branches elsewhere. It redirects the entry edge and
+  moves each phi's incoming pair to the order Python's LoopSimplify emits.
+- The standalone `loop_preheader` example matches Python's `simplify_loop`
+  after canonical printing on a focused fixture and on the source of
+  `test_loop_without_preheader`. This subpass is not yet part of the accepted
+  full strength-reduction cases. Full Rust tests and Clippy pass in Nix.
+
 ## 2026-10-15 — Zero-offset GEP aliases
 
 - GEP preparation now removes an all-zero GEP and rewrites its users to the

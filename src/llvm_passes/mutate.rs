@@ -2,7 +2,12 @@
 use crate::llvm_ir::Function;
 use crate::llvm_parse::{ParseError, find_next_sigil, parse_instruction, sigil_name};
 
-fn replace_text_uses(text: &str, definition: Option<&str>, old: &str, replacement: &str) -> String {
+pub(super) fn replace_text_uses(
+    text: &str,
+    definition: Option<&str>,
+    old: &str,
+    replacement: &str,
+) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
     while let Some(at) = find_next_sigil(text, cursor) {

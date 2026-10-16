@@ -1,7 +1,7 @@
 use llparse::llvm_ir::DataLayout;
 use llparse::llvm_passes::{
     AffineRecurrence, StrengthReduceError, replace_all_local_uses, simple_affine_recurrences,
-    x86_strength_reduce, x86_strength_reduce_with_layout,
+    split_self_loop_preheader, x86_strength_reduce, x86_strength_reduce_with_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -355,6 +355,27 @@ fn self_loop_with_shared_exit_gets_dedicated_exit() {
     let printed = llvm_print::print_module(&module);
     assert!(printed.contains("body.loopexit:\n  br label %exit"));
     assert!(printed.contains("br i1 %c, label %body, label %body.loopexit"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn branching_entry_gets_a_dedicated_loop_preheader() {
+    let source = include_str!("fixtures/strength_reduce_preheader.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(split_self_loop_preheader(function), Some(true));
+    assert_eq!(split_self_loop_preheader(function), Some(false));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("br i1 %skip, label %done, label %loop.preheader"));
+    assert!(printed.contains("loop.preheader:\n  br label %loop"));
+    assert!(printed.contains("%i = phi i64 [%next, %loop], [0, %loop.preheader]"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
 }
 

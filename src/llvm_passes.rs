@@ -11,6 +11,7 @@ mod gep;
 use gep::lower_simple_scalar_geps;
 mod loop_simplify;
 use loop_simplify::simplify_self_loop_exit;
+pub use loop_simplify::split_self_loop_preheader;
 mod recurrence;
 pub use recurrence::{AffineRecurrence, simple_affine_recurrences};
 mod countdown_two_block;
