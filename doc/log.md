@@ -1482,3 +1482,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   LoopSimplify/2012-03-20-indirectbr.ll fixture now roundtrips and matches Python.
   Replaying the 1,000 selected Transform fixtures gives 988 stable verified
   roundtrips; report: /tmp/llparse_transforms_indirectbr.json.
+
+## 2026-10-16 — Instruction keyword token boundaries
+
+- Instruction opcodes and integer, cast, fast-math, and GEP flags now recognize
+  keyword boundaries at punctuation, rather than requiring a literal space.
+  Compact vector/aggregate operands and tab-separated flags parse correctly.
+- Added regression coverage for structured parsing and canonical printing of
+  adjacent vector and array types, casts, arithmetic flags, and GEP flags.
+  Longer identifier tokens such as addnuw remain invalid.
+- Three previously failing LLVM InstCombine fixtures now roundtrip and match
+  Python: vector_insertelt_shuffle.ll, its inseltpoison variant, and
+  matrix-multiplication-negation.ll. Full Rust tests and Clippy pass.

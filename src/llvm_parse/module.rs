@@ -1554,36 +1554,34 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
     })
 }
 
+/// Separate a keyword from the following token, which may begin with punctuation
+/// rather than whitespace (for example `fneg fast<4 x float>`).
+fn keyword_prefix(text: &str) -> (&str, &str) {
+    let end = text
+        .bytes()
+        .take_while(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'$' | b'-')
+        })
+        .count();
+    (&text[..end], text[end..].trim_start())
+}
+
 fn parse_flags(mut rest: &str, line: usize) -> Result<(IntegerFlags, &str), ParseError> {
     let mut flags = IntegerFlags::default();
     loop {
-        if let Some(tail) = rest.strip_prefix("nuw ") {
-            if flags.nuw {
-                return Err(error(line, "duplicate nuw flag"));
-            }
-            flags.nuw = true;
-            rest = tail;
-        } else if let Some(tail) = rest.strip_prefix("nsw ") {
-            if flags.nsw {
-                return Err(error(line, "duplicate nsw flag"));
-            }
-            flags.nsw = true;
-            rest = tail;
-        } else if let Some(tail) = rest.strip_prefix("exact ") {
-            if flags.exact {
-                return Err(error(line, "duplicate exact flag"));
-            }
-            flags.exact = true;
-            rest = tail;
-        } else if let Some(tail) = rest.strip_prefix("disjoint ") {
-            if flags.disjoint {
-                return Err(error(line, "duplicate disjoint flag"));
-            }
-            flags.disjoint = true;
-            rest = tail;
-        } else {
-            return Ok((flags, rest));
+        let (field, tail) = keyword_prefix(rest);
+        let flag = match field {
+            "nuw" => &mut flags.nuw,
+            "nsw" => &mut flags.nsw,
+            "exact" => &mut flags.exact,
+            "disjoint" => &mut flags.disjoint,
+            _ => return Ok((flags, rest)),
+        };
+        if *flag {
+            return Err(error(line, format!("duplicate {field} flag")));
         }
+        *flag = true;
+        rest = tail;
     }
 }
 
@@ -1594,10 +1592,7 @@ fn parse_cast_flags(
     let mut flags = CastFlags::default();
     let mut fast_math = FastMathFlags::default();
     loop {
-        let (field, tail) = match rest.split_once(char::is_whitespace) {
-            Some(fields) => fields,
-            None => return Ok((flags, fast_math, rest)),
-        };
+        let (field, tail) = keyword_prefix(rest);
         if field == "fast" {
             if fast_math != FastMathFlags::default() {
                 return Err(error(line, "duplicate cast flag"));
@@ -1634,9 +1629,7 @@ fn parse_fast_math_flags(
 ) -> Result<(FastMathFlags, &str), ParseError> {
     let mut flags = FastMathFlags::default();
     loop {
-        let Some((field, tail)) = rest.split_once(char::is_whitespace) else {
-            return Ok((flags, rest));
-        };
+        let (field, tail) = keyword_prefix(rest);
         if field == "fast" {
             flags = FastMathFlags::fast();
             rest = tail.trim_start();
@@ -1660,27 +1653,18 @@ fn parse_fast_math_flags(
 fn parse_gep_flags(mut rest: &str, line: usize) -> Result<(bool, bool, bool, &str), ParseError> {
     let (mut inbounds, mut nusw, mut nuw) = (false, false, false);
     loop {
-        if let Some(tail) = rest.strip_prefix("inbounds ") {
-            if inbounds {
-                return Err(error(line, "duplicate inbounds flag"));
-            }
-            inbounds = true;
-            rest = tail;
-        } else if let Some(tail) = rest.strip_prefix("nusw ") {
-            if nusw {
-                return Err(error(line, "duplicate nusw flag"));
-            }
-            nusw = true;
-            rest = tail;
-        } else if let Some(tail) = rest.strip_prefix("nuw ") {
-            if nuw {
-                return Err(error(line, "duplicate nuw flag"));
-            }
-            nuw = true;
-            rest = tail;
-        } else {
-            return Ok((inbounds, nusw, nuw, rest));
+        let (field, tail) = keyword_prefix(rest);
+        let flag = match field {
+            "inbounds" => &mut inbounds,
+            "nusw" => &mut nusw,
+            "nuw" => &mut nuw,
+            _ => return Ok((inbounds, nusw, nuw, rest)),
+        };
+        if *flag {
+            return Err(error(line, format!("duplicate {field} flag")));
         }
+        *flag = true;
+        rest = tail;
     }
 }
 
@@ -2680,15 +2664,14 @@ fn parse_instruction(
     } else {
         (TailCallKind::None, body)
     };
-    let spelling = body
-        .split_whitespace()
-        .next()
-        .ok_or_else(|| error(line, "empty instruction"))?;
+    let (spelling, rest) = keyword_prefix(body);
+    if spelling.is_empty() {
+        return Err(error(line, "empty instruction"));
+    }
     let opcode = Opcode::from(spelling);
     if tail_kind != TailCallKind::None && opcode != Opcode::Call {
         return Err(error(line, "tail marker requires call"));
     }
-    let rest = body[spelling.len()..].trim_start();
     let mut flags = IntegerFlags::default();
     let mut fast_math_flags = FastMathFlags::default();
     let mut cast_flags = CastFlags::default();
