@@ -1,0 +1,426 @@
+//! Module-owned LLVM values and reciprocal operand/use links.
+use super::{Opcode, Type};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_MODULE: AtomicU64 = AtomicU64::new(1);
+
+macro_rules! handle {
+    ($name:ident) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct $name {
+            module: u64,
+            slot: usize,
+        }
+    };
+}
+
+handle!(FunctionId);
+handle!(BlockId);
+handle!(InstructionId);
+handle!(ValueId);
+handle!(OperandId);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueKind {
+    Erased,
+    Global,
+    Function(FunctionId),
+    Constant,
+    Argument { function: FunctionId, index: usize },
+    Block(BlockId),
+    Instruction(InstructionId),
+}
+
+#[derive(Debug)]
+pub struct Value {
+    pub ty: Type,
+    pub name: Option<String>,
+    pub kind: ValueKind,
+    uses: Vec<OperandId>,
+}
+
+impl Value {
+    pub fn uses(&self) -> &[OperandId] {
+        &self.uses
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Operand {
+    pub owner: InstructionId,
+    pub index: usize,
+    pub value: Option<ValueId>,
+}
+
+#[derive(Debug)]
+pub struct GraphInstruction {
+    pub opcode: Opcode,
+    pub parent: BlockId,
+    operands: Vec<OperandId>,
+    pub result: Option<ValueId>,
+}
+
+impl GraphInstruction {
+    pub fn operands(&self) -> &[OperandId] {
+        &self.operands
+    }
+}
+
+#[derive(Debug)]
+pub struct GraphBlock {
+    pub name: Option<String>,
+    pub parent: FunctionId,
+    pub value: ValueId,
+    instructions: Vec<InstructionId>,
+}
+
+impl GraphBlock {
+    pub fn instructions(&self) -> &[InstructionId] {
+        &self.instructions
+    }
+}
+
+#[derive(Debug)]
+pub struct GraphFunction {
+    pub name: String,
+    pub value: ValueId,
+    arguments: Vec<ValueId>,
+    blocks: Vec<BlockId>,
+}
+
+impl GraphFunction {
+    pub fn arguments(&self) -> &[ValueId] {
+        &self.arguments
+    }
+
+    pub fn blocks(&self) -> &[BlockId] {
+        &self.blocks
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphError {
+    ForeignHandle,
+    InvalidHandle,
+    TypeMismatch,
+    CrossFunction,
+    LiveUses,
+    BrokenLink,
+}
+
+/// The semantic value graph for one LLVM module. Handles from another graph
+/// are rejected, including when their slot numbers happen to match.
+#[derive(Debug)]
+pub struct ValueModule {
+    id: u64,
+    functions: Vec<GraphFunction>,
+    blocks: Vec<GraphBlock>,
+    instructions: Vec<Option<GraphInstruction>>,
+    values: Vec<Value>,
+    operands: Vec<Operand>,
+}
+
+impl Default for ValueModule {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ValueModule {
+    pub fn new() -> Self {
+        Self {
+            id: NEXT_MODULE.fetch_add(1, Ordering::Relaxed),
+            functions: Vec::new(),
+            blocks: Vec::new(),
+            instructions: Vec::new(),
+            values: Vec::new(),
+            operands: Vec::new(),
+        }
+    }
+
+    fn check(&self, module: u64) -> Result<(), GraphError> {
+        if module == self.id {
+            Ok(())
+        } else {
+            Err(GraphError::ForeignHandle)
+        }
+    }
+
+    pub fn function(&self, id: FunctionId) -> Result<&GraphFunction, GraphError> {
+        self.check(id.module)?;
+        self.functions.get(id.slot).ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn block(&self, id: BlockId) -> Result<&GraphBlock, GraphError> {
+        self.check(id.module)?;
+        self.blocks.get(id.slot).ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn instruction(&self, id: InstructionId) -> Result<&GraphInstruction, GraphError> {
+        self.check(id.module)?;
+        self.instructions
+            .get(id.slot)
+            .and_then(Option::as_ref)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn value(&self, id: ValueId) -> Result<&Value, GraphError> {
+        self.check(id.module)?;
+        self.values
+            .get(id.slot)
+            .filter(|value| value.kind != ValueKind::Erased)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn operand(&self, id: OperandId) -> Result<&Operand, GraphError> {
+        self.check(id.module)?;
+        self.operands.get(id.slot).ok_or(GraphError::InvalidHandle)
+    }
+
+    fn add_value(&mut self, ty: Type, name: Option<String>, kind: ValueKind) -> ValueId {
+        let id = ValueId {
+            module: self.id,
+            slot: self.values.len(),
+        };
+        self.values.push(Value {
+            ty,
+            name,
+            kind,
+            uses: Vec::new(),
+        });
+        id
+    }
+
+    pub fn add_function(&mut self, name: impl Into<String>) -> FunctionId {
+        let name = name.into();
+        let id = FunctionId {
+            module: self.id,
+            slot: self.functions.len(),
+        };
+        let value = self.add_value(
+            Type::Pointer { address_space: 0 },
+            Some(name.clone()),
+            ValueKind::Function(id),
+        );
+        self.functions.push(GraphFunction {
+            name,
+            value,
+            arguments: Vec::new(),
+            blocks: Vec::new(),
+        });
+        id
+    }
+
+    pub fn add_global(&mut self, ty: Type, name: impl Into<String>) -> ValueId {
+        self.add_value(ty, Some(name.into()), ValueKind::Global)
+    }
+
+    pub fn add_constant(&mut self, ty: Type) -> ValueId {
+        self.add_value(ty, None, ValueKind::Constant)
+    }
+
+    pub fn add_argument(
+        &mut self,
+        function: FunctionId,
+        ty: Type,
+        name: Option<String>,
+    ) -> Result<ValueId, GraphError> {
+        let index = self.function(function)?.arguments.len();
+        let value = self.add_value(ty, name, ValueKind::Argument { function, index });
+        self.functions[function.slot].arguments.push(value);
+        Ok(value)
+    }
+
+    pub fn append_block(
+        &mut self,
+        function: FunctionId,
+        name: Option<String>,
+    ) -> Result<BlockId, GraphError> {
+        self.function(function)?;
+        let id = BlockId {
+            module: self.id,
+            slot: self.blocks.len(),
+        };
+        let value = self.add_value(Type::Label, name.clone(), ValueKind::Block(id));
+        self.blocks.push(GraphBlock {
+            name,
+            parent: function,
+            value,
+            instructions: Vec::new(),
+        });
+        self.functions[function.slot].blocks.push(id);
+        Ok(id)
+    }
+
+    /// Allocate an instruction and its operand slots. Slots can be filled
+    /// after all definitions exist, including backedges and forward uses.
+    pub fn append_instruction(
+        &mut self,
+        block: BlockId,
+        opcode: Opcode,
+        result: Option<(Type, Option<String>)>,
+        operand_count: usize,
+    ) -> Result<InstructionId, GraphError> {
+        self.block(block)?;
+        let id = InstructionId {
+            module: self.id,
+            slot: self.instructions.len(),
+        };
+        let result = result.map(|(ty, name)| self.add_value(ty, name, ValueKind::Instruction(id)));
+        let operands = (0..operand_count)
+            .map(|index| {
+                let operand = OperandId {
+                    module: self.id,
+                    slot: self.operands.len(),
+                };
+                self.operands.push(Operand {
+                    owner: id,
+                    index,
+                    value: None,
+                });
+                operand
+            })
+            .collect();
+        self.instructions.push(Some(GraphInstruction {
+            opcode,
+            parent: block,
+            operands,
+            result,
+        }));
+        self.blocks[block.slot].instructions.push(id);
+        Ok(id)
+    }
+
+    fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, GraphError> {
+        Ok(match self.value(id)?.kind {
+            ValueKind::Erased => return Err(GraphError::InvalidHandle),
+            ValueKind::Global | ValueKind::Function(_) | ValueKind::Constant => None,
+            ValueKind::Argument { function, .. } => Some(function),
+            ValueKind::Block(block) => Some(self.block(block)?.parent),
+            ValueKind::Instruction(instruction) => {
+                Some(self.block(self.instruction(instruction)?.parent)?.parent)
+            }
+        })
+    }
+
+    pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
+        let old = *self.operand(id)?;
+        self.value(value)?;
+        let function = self.block(self.instruction(old.owner)?.parent)?.parent;
+        if self
+            .value_function(value)?
+            .is_some_and(|owner| owner != function)
+        {
+            return Err(GraphError::CrossFunction);
+        }
+        if old.value == Some(value) {
+            return Ok(());
+        }
+        if let Some(previous) = old.value {
+            self.values[previous.slot]
+                .uses
+                .retain(|&use_id| use_id != id);
+        }
+        self.operands[id.slot].value = Some(value);
+        self.values[value.slot].uses.push(id);
+        Ok(())
+    }
+
+    pub fn replace_all_uses(&mut self, old: ValueId, new: ValueId) -> Result<(), GraphError> {
+        if self.value(old)?.ty != self.value(new)?.ty {
+            return Err(GraphError::TypeMismatch);
+        }
+        if old == new {
+            return Ok(());
+        }
+        let uses = self.value(old)?.uses.clone();
+        for &operand in &uses {
+            let owner = self.operand(operand)?.owner;
+            let function = self.block(self.instruction(owner)?.parent)?.parent;
+            if self
+                .value_function(new)?
+                .is_some_and(|other| other != function)
+            {
+                return Err(GraphError::CrossFunction);
+            }
+        }
+        for operand in uses {
+            self.set_operand(operand, new)?;
+        }
+        Ok(())
+    }
+
+    pub fn erase_instruction(&mut self, id: InstructionId) -> Result<(), GraphError> {
+        let instruction = self.instruction(id)?;
+        if instruction
+            .result
+            .is_some_and(|result| !self.values[result.slot].uses.is_empty())
+        {
+            return Err(GraphError::LiveUses);
+        }
+        let block = instruction.parent;
+        let operands = instruction.operands.clone();
+        for operand in operands {
+            if let Some(value) = self.operands[operand.slot].value.take() {
+                self.values[value.slot]
+                    .uses
+                    .retain(|&use_id| use_id != operand);
+            }
+        }
+        if let Some(result) = self.instructions[id.slot]
+            .as_ref()
+            .and_then(|instruction| instruction.result)
+        {
+            self.values[result.slot].kind = ValueKind::Erased;
+        }
+        self.blocks[block.slot]
+            .instructions
+            .retain(|&instruction| instruction != id);
+        self.instructions[id.slot] = None;
+        Ok(())
+    }
+
+    pub fn verify_links(&self) -> Result<(), GraphError> {
+        for (slot, value) in self.values.iter().enumerate() {
+            if value.kind == ValueKind::Erased {
+                if !value.uses.is_empty() {
+                    return Err(GraphError::BrokenLink);
+                }
+                continue;
+            }
+            let id = ValueId {
+                module: self.id,
+                slot,
+            };
+            for &use_id in &value.uses {
+                if self.operand(use_id)?.value != Some(id) {
+                    return Err(GraphError::BrokenLink);
+                }
+            }
+        }
+        for (slot, operand) in self.operands.iter().enumerate() {
+            if self.instructions[operand.owner.slot].is_none() {
+                continue;
+            }
+            let id = OperandId {
+                module: self.id,
+                slot,
+            };
+            if self.instruction(operand.owner)?.operands.get(operand.index) != Some(&id) {
+                return Err(GraphError::BrokenLink);
+            }
+            if let Some(value) = operand.value
+                && self
+                    .value(value)?
+                    .uses
+                    .iter()
+                    .filter(|&&use_id| use_id == id)
+                    .count()
+                    != 1
+            {
+                return Err(GraphError::BrokenLink);
+            }
+        }
+        Ok(())
+    }
+}

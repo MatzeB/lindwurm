@@ -1,0 +1,69 @@
+# LLVM IR value model
+
+The current `.ll` reader is a lossless syntax reader. Its `ValueRef` records a
+spelling, while `Instruction.text` is the effective source of truth. A pass
+therefore has to search text, rewrite names, and reparse instructions. That is
+the wrong interface for strength reduction.
+
+## Ownership and identity
+
+An editable module owns arenas for functions, blocks, instructions, values,
+and operand slots. Handles such as `ValueId` and `InstructionId` contain an
+arena identity and a slot number. They are stable for the life of the module;
+erased objects leave tombstones. No `Rc<RefCell<_>>` or borrowed pointers are
+needed, and a handle from another module is rejected.
+
+Every entity usable as an operand has a `ValueId`: globals, functions,
+arguments, basic blocks, instruction results, and constants. The value stores
+its type, optional printed name, a `ValueKind` tag, and reverse uses. The tag
+lets a pass distinguish an argument, block, instruction result, constant, or
+global without interpreting the printed name. Void instructions
+have an `InstructionId` and no result value. An instruction stores ordered
+`OperandId`s, not names. Each operand slot stores its owner, position, and
+`ValueId`. A repeated operand creates two distinct uses.
+
+```text
+ValueId -> Value { type, kind: ValueKind, uses: [OperandId] }
+OperandId -> Operand { owner: InstructionId, position, value: ValueId }
+InstructionId -> Instruction { opcode, parent: BlockId, operands, result }
+```
+
+The module is the only writer of links. `set_operand` removes the old reverse
+use, changes the slot, and registers the new reverse use. `replace_all_uses`
+does the same for every slot and checks type compatibility. Erasing an
+instruction requires its result to have no uses and disconnects its operands.
+Verifier checks both sides of every link, ownership, types, and SSA dominance.
+Basic block targets and phi incoming blocks are operands as well, so CFG
+edits cannot silently leave label references stale.
+
+## Parsing and printing
+
+Keep the present source-retaining syntax model for roundtrip coverage. Lower
+it to the editable arena in two passes: allocate globals, functions, blocks,
+arguments, and instruction results first; resolve operands second. This
+handles forward references and loop phis without placeholder names. Constants
+and constant expressions become value nodes in the module arena, including
+their own operands and uses.
+
+The editable model must print from opcode properties and linked operands.
+Original spelling may be retained as formatting hints, but changing an
+operand must immediately change the printed IR. Syntax that cannot yet be
+resolved stays in the syntax model; conversion to editable IR reports an
+unsupported construct instead of fabricating incomplete use lists. This
+preserves broad `.ll` roundtrips while keeping the pass model trustworthy.
+
+## Migration order
+
+1. Add the module-owned arenas and mutation/verification API with tests for
+   repeated uses, forward links, RAUW, erasure, and cross-module handles.
+2. Resolve a small opcode subset from syntax IR into the arena, and print it
+   back through operand links. Compare Python on those functions.
+3. Expand opcode properties and constant graphs. Move passes onto arena
+   operations; remove text-based use rewrites as each pass migrates.
+4. Retire the old name-only `ValueRef` model once editable conversion covers
+   the required corpus.
+
+The generic `ir::Context` already implements stable IDs, operand slots, and
+reverse uses. LLVM needs its own module ownership and value producers for
+globals, constants, arguments, and blocks, so the first slice follows that
+pattern without tying LLVM to Machine IR properties.

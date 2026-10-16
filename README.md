@@ -121,6 +121,10 @@ LLVM types, module declarations, globals and typed constants, function
 signatures, basic blocks, typed `Opcode` values, result types, references and CFG
 successors. `DataLayout` provides fixed type sizes, ABI alignment, pointer
 widths, and struct offsets. `verify_module()` checks basic structural rules.
+`ValueModule` is the new editable value graph: it owns typed values, operand
+slots and reverse uses, with checked operand mutation. Syntax-to-graph
+resolution and pass migration are in progress; see
+[LLVM IR value model](doc/llvm_ir_model.md).
 
 ```rust
 use llparse::{llvm_ir::verify_module, llvm_parse, llvm_print};

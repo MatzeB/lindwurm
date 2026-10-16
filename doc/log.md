@@ -3,6 +3,18 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — LLVM value graph foundation
+
+- Documented the migration from the source-retaining syntax model to a
+  module-owned value graph in `doc/llvm_ir_model.md`.
+- Added `ValueModule` with stable, module-checked handles, `ValueKind` tags,
+  instruction operand slots, reverse uses, checked `set_operand` and RAUW,
+  erasure, and reciprocal-link verification. Forward and cyclic links can be
+  filled after definitions are allocated.
+- Focused tests cover repeated uses, RAUW, a loop backedge, erasure, and
+  rejection of cross-function and cross-module operands. The syntax parser
+  and existing strength-reduction passes have not yet been migrated.
+
 ## 2026-10-15 — Typed LLVM opcodes
 
 - Replaced string opcode fields in LLVM instructions and constant expressions

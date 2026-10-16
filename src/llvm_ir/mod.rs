@@ -4,11 +4,16 @@
 mod data_layout;
 mod opcode;
 mod types;
+mod value_graph;
 mod verify;
 
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use opcode::Opcode;
 pub use types::{Type, TypeError, parse_type};
+pub use value_graph::{
+    BlockId, FunctionId, GraphBlock, GraphError, GraphFunction, GraphInstruction, InstructionId,
+    Operand, OperandId, Value, ValueId, ValueKind, ValueModule,
+};
 pub use verify::{VerifyError, verify_function, verify_module};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

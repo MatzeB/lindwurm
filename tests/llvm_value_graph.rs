@@ -1,0 +1,118 @@
+use llparse::llvm_ir::{GraphError, Opcode, Type, ValueKind, ValueModule};
+
+#[test]
+fn values_track_each_operand_use_and_replacement() {
+    let mut module = ValueModule::new();
+    let function = module.add_function("f");
+    let block = module.append_block(function, Some("entry".into())).unwrap();
+    let left = module
+        .add_argument(function, Type::Integer(32), Some("left".into()))
+        .unwrap();
+    let right = module
+        .add_argument(function, Type::Integer(32), Some("right".into()))
+        .unwrap();
+    let add = module
+        .append_instruction(
+            block,
+            Opcode::Add,
+            Some((Type::Integer(32), Some("sum".into()))),
+            2,
+        )
+        .unwrap();
+    let operands = module.instruction(add).unwrap().operands().to_vec();
+    module.set_operand(operands[0], left).unwrap();
+    module.set_operand(operands[1], left).unwrap();
+    assert_eq!(module.value(left).unwrap().uses(), operands);
+    assert_eq!(
+        module.value(left).unwrap().kind,
+        ValueKind::Argument { function, index: 0 }
+    );
+    let wrong_type = module.add_constant(Type::Integer(64));
+    assert_eq!(
+        module.replace_all_uses(left, wrong_type),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.value(left).unwrap().uses(), operands);
+    module.replace_all_uses(left, right).unwrap();
+    assert!(module.value(left).unwrap().uses().is_empty());
+    assert_eq!(module.value(right).unwrap().uses(), operands);
+    assert_eq!(module.operand(operands[0]).unwrap().value, Some(right));
+    assert_eq!(module.operand(operands[1]).unwrap().value, Some(right));
+    assert_eq!(module.verify_links(), Ok(()));
+}
+
+#[test]
+fn forward_and_backedge_values_and_erasure() {
+    let mut module = ValueModule::new();
+    let function = module.add_function("loop");
+    let block = module.append_block(function, Some("loop".into())).unwrap();
+    let phi = module
+        .append_instruction(
+            block,
+            Opcode::Phi,
+            Some((Type::Integer(64), Some("i".into()))),
+            2,
+        )
+        .unwrap();
+    let update = module
+        .append_instruction(
+            block,
+            Opcode::Add,
+            Some((Type::Integer(64), Some("next".into()))),
+            1,
+        )
+        .unwrap();
+    let phi_value = module.instruction(phi).unwrap().result.unwrap();
+    let update_value = module.instruction(update).unwrap().result.unwrap();
+    let phi_operands = module.instruction(phi).unwrap().operands().to_vec();
+    let update_operand = module.instruction(update).unwrap().operands()[0];
+    module.set_operand(phi_operands[0], update_value).unwrap();
+    module
+        .set_operand(phi_operands[1], module.block(block).unwrap().value)
+        .unwrap();
+    module.set_operand(update_operand, phi_value).unwrap();
+    assert_eq!(module.erase_instruction(update), Err(GraphError::LiveUses));
+    assert_eq!(module.verify_links(), Ok(()));
+    let zero = module.add_constant(Type::Integer(64));
+    module.replace_all_uses(update_value, zero).unwrap();
+    module.erase_instruction(update).unwrap();
+    assert!(matches!(
+        module.value(update_value),
+        Err(GraphError::InvalidHandle)
+    ));
+    assert_eq!(module.value(phi_value).unwrap().uses().len(), 0);
+    assert_eq!(module.verify_links(), Ok(()));
+}
+
+#[test]
+fn handles_and_local_values_cannot_cross_modules_or_functions() {
+    let mut first = ValueModule::new();
+    let mut second = ValueModule::new();
+    let first_function = first.add_function("first");
+    let other_function = first.add_function("other");
+    let first_block = first.append_block(first_function, None).unwrap();
+    let local = first
+        .add_argument(other_function, Type::Integer(8), None)
+        .unwrap();
+    let instruction = first
+        .append_instruction(first_block, Opcode::Add, None, 1)
+        .unwrap();
+    let operand = first.instruction(instruction).unwrap().operands()[0];
+    assert_eq!(
+        first.set_operand(operand, local),
+        Err(GraphError::CrossFunction)
+    );
+    let foreign_function = second.add_function("foreign");
+    let foreign = second
+        .add_argument(foreign_function, Type::Integer(8), None)
+        .unwrap();
+    assert_eq!(
+        first.set_operand(operand, foreign),
+        Err(GraphError::ForeignHandle)
+    );
+    assert!(matches!(
+        first.value(foreign),
+        Err(GraphError::ForeignHandle)
+    ));
+    assert_eq!(first.verify_links(), Ok(()));
+}
