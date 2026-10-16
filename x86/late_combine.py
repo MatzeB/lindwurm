@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from mir.arbitrary import ARBITRARY, ArbitraryProperties
+from mir.arbitrary import arbitrary_value
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MIOperationName,
@@ -278,21 +278,6 @@ def _is_slot_adjustment(operation: Operation) -> bool:
     )
 
 
-def _arbitrary_gr64(function: MIFunction) -> Value:
-    """The function's ARBITRARY value of GR64, made at the entry if needed."""
-    entry = function.entry()
-    for operation in entry.operations:
-        if (
-            operation.name is ARBITRARY
-            and operation.properties.register_class is CLS_GR64
-        ):
-            return operation.results[0]
-    operation = Operation(ARBITRARY, entry, ArbitraryProperties(CLS_GR64))
-    value = operation.add_result(RegisterClassResult(CLS_GR64))
-    entry.operations.insert(0, operation)
-    return value
-
-
 def _replace_adjustment(
     adjustment: Operation, replacement: Operation, stack_pointer: Value, state: Value
 ) -> None:
@@ -308,7 +293,7 @@ def _push_slot(function: MIFunction, sub: Operation) -> None:
     push = Operation(I_PUSH64r, INVALID_BLOCK, I_PUSH64r.properties_type())
     add_state_op(push, I_PUSH64r.OP_state, sub.operands[1].value)
     add_reg_op(push, I_PUSH64r.OP_RSP, sub.operands[0].value)
-    add_reg_op(push, I_PUSH64r.OP_reg, _arbitrary_gr64(function))
+    add_reg_op(push, I_PUSH64r.OP_reg, arbitrary_value(function, CLS_GR64))
     state = add_state_res(push, I_PUSH64r.RES_state)
     stack_pointer = add_reg_res(push, I_PUSH64r.RES_RSP)
     _replace_adjustment(sub, push, stack_pointer, state)

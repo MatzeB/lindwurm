@@ -3425,7 +3425,9 @@ def _allocate_block(
     while index < num_operations:
         operation: MIOperation = operations[index]
         state.next_uses.move(operation)
-        operation = _fold_reload(state, last_uses, operation)
+        # One operand at a time: a trap may read several from their slots.
+        while (folded := _fold_reload(state, last_uses, operation)) is not operation:
+            operation = folded
         _allocate_operation(state, last_uses, operation)
         if state.instructions_inserted:
             index = operations.index(operation)

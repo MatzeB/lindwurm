@@ -157,33 +157,40 @@ same rows (see "Mach-O").
 In a function with tables, the caller's value of every callee-saved register
 must be recoverable at every point: in a register or in a stack slot. Paths
 that return already guarantee it, as the value flows to the return's fixed
-register operand. For the others, every `NORETURN` terminator (`TRAP`) of
-such a function takes the caller's values as operands too: the entry
-arguments, which SSA construction during selection maps to whichever value
-holds the caller's value on that path, as it does for the returns'
-operands (`isel_add_callee_save_return_operands()`).
+register operand. For the others, selection makes `unreachable` a
+`TRAP_KEEP` (x86/trap.py) rather than `TRAP` in such a function: `ud2` with
+one GR64 operand per callee-saved register, reading the entry argument, which
+the allocator follows to whatever value holds the caller's value on that
+path. Functions without tables keep the plain `TRAP`: nothing can unwind
+them or read their rows.
 
-These operands must not force the values back into their registers, as the
-returns' fixed-register operands do. A reload in front of `ud2` after
-`__cxa_throw` is dead code, and for a function pushing six registers it
-would be six of them on every path to `abort()` or `__assert_fail()`. So
-the operands get a new constraint, **recoverable**: a use for liveness, so
-the value survives up to here, but satisfied by whatever location the value
-has. The allocator neither reloads for it nor counts it as a near use
-(spilling such a value first is the right choice); afterwards the operand
-names the value's register copy or, if it is only in a slot, the slot's
-contents value (doc/stack_coloring.md), and verification accepts either.
-`--check-regalloc` checks it like any other use, against the location the
-operand names. Prologue lowering keeps what these operands read, and
-`remove_unused()` in x86/callee_saves.py counts them as needed.
+Not every trap strictly needs this. Correctness asks for it after a call
+that may throw, which an exception unwinds through while the call runs. A
+trap after a `nounwind` noreturn call (`abort`, `exit`, `__assert_fail`) or
+with no call before it only serves a debugger or profiler stopping on the
+way, which then sees correct callee-saved registers in every frame. LLVM
+gives that everywhere, its prologue saving each register once for all
+paths, so every trap of a function with tables keeps the values; the cost
+is only register pressure on cold paths that may no longer hand those
+registers to other values.
+
+The operands must not force the values back into their registers, as the
+returns' fixed-register operands do: `ud2` never runs, so a reload in front
+of it would be dead code, on every path to `abort()`. They need not: the
+allocator folds them, as it folds a reload into an instruction's memory form
+(`_fold_reload()` in regalloc/regalloc.py). Where a caller's value is only
+in its slot when the trap is reached, the trap reads the slot instead, one
+operand at a time: the operand reads the function's ARBITRARY value from
+then on, and the trap's properties name the slot by the operand's position
+(MIR prints `x.TRAP_KEEP [6: stack] ...`). `--check-regalloc` follows the
+folds like those of memory forms, stack contents reconstruction has the trap
+read each slot, so that coloring cannot reuse it before the call, and where
+frame layout turns the slot into a push, the trap reads the push's contents.
 
 This is LLVM's rule per path rather than per function. Where LLVM saves a
 register once in the prologue for every path, we keep its caller's value on
 the paths that need it, which costs nothing on paths where it stays in its
-register anyway. Functions without tables keep today's behavior: their
-values may die on paths without a return, as LLVM's generic rule allows for
-`noreturn nounwind` functions without `uwtable`. Nothing can observe it,
-since nothing can unwind them.
+register anyway, and the allocator decides where it is cheapest.
 
 Rejected alternatives:
 
@@ -194,9 +201,9 @@ Rejected alternatives:
   never leaves its register, and duplicates slots the allocator already
   made.
 
-Selection adds the operands in their own step, which makes their cost
-visible on its own: the allocator then saves RBX where `blowup()` reused it,
-as llc's push does.
+The fold is one case of an operand that needs its value to exist but is
+satisfied by a known stack slot as well as by a register. Statepoints and
+stack maps for garbage-collected languages want the same; TODO.md has it.
 
 ## Reading the rows off the final code
 
@@ -349,8 +356,8 @@ for Darwin, would not help: our callee-saved values move in the body.
   dynamic alloca, a caller's value pushed, in another register, spilled
   without a push, and moving between them. The existing `.t` assembly tests
   show the emitted spelling.
-- `.mi` tests of selection and allocation show the recoverable operands on
-  `TRAP` and the allocator keeping the caller's values there.
+- `.mi` tests of allocation and of the frame show `TRAP_KEEP` keeping the
+  caller's values, folded into a slot and then into a push's contents.
 - The LSDA's tables are derived at emission the same way, so an analysis
   prints them in `.mi` tests too: call sites on the invokes, actions and
   types on the landing pads. During development, the row table that
@@ -381,12 +388,11 @@ Each step leaves the suite green and is committed on its own.
    the directives (most test inputs lack `nounwind`,
    so they get tables, as with llc). Check: the row tables of a sample of
    functions against llc's.
-2. **Recoverable callee-saved values.** The recoverable operand constraint:
-   selection adds it to `TRAP` in functions with tables, the allocator,
-   verifier, regalloc checker, printer and parser handle it, prologue
-   lowering keeps what it reads. `.mi` tests of selection and allocation,
-   with `blowup()` reduced. Check: the benchmark set still passes, and the
-   static instruction counts show the cost.
+2. **Recoverable callee-saved values.** `TRAP_KEEP` in functions with
+   tables, its fold into slots in the allocator, the regalloc checker and
+   stack contents reconstruction following the folds, MIR printing and
+   parsing. `.mi` tests of allocation and of the frame. Check: the benchmark
+   set still passes, and the static instruction counts show the cost.
 3. **Callee-saved register rows.** The location data flow, the rows and the
    error at calls that may throw. `.mi` tests of each location kind; the
    first runtime test, through our frames into a catcher compiled by clang.
@@ -406,10 +412,6 @@ Each step leaves the suite green and is committed on its own.
 
 ## Open questions
 
-- How the allocator represents a recoverable use whose value is only in a
-  slot is decided in step 2; if naming the contents value proves awkward,
-  the operand can be dropped after allocation and the rows' data flow
-  serve as the only check.
 - Functions in comdats are only made `.weak` today (doc/x86_emit.md); once
   they go into section groups, their LSDAs need to go into the group's
   `.gcc_except_table.<name>` as llc does.

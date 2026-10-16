@@ -92,6 +92,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
+from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
 from target.registers import RegisterClass
 from x86.isel.abi_phases import ABIPlan
@@ -99,6 +100,7 @@ from x86.isel.legalize import prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
 
 from .. import vex
+from ..callee_saves import PUSH_ORDER
 from ..cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
 from ..extension import x86_extension_rule
 from ..frame import STACK_ALIGNMENT
@@ -368,6 +370,7 @@ from ..operands import (
     adjust_register_operand,
     ccode_needs_parity,
 )
+from ..trap import I_TRAP_KEEP
 from . import (
     _isel_bswap,
     _isel_dynamic_stack,
@@ -2373,13 +2376,23 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
 
 def _isel_unreachable(ctx: X86ISel, llvm_unreachable: Operation) -> Value:
     """Trap: reaching this is undefined, and `ud2` makes it a fault rather than
-    a run into whatever comes next. The block gets no edge, so nothing, the
-    callee-saved values included, has to survive up to here."""
+    a run into whatever comes next. The block gets no edge, so nothing has to
+    survive up to here, but in a function with unwind tables the caller's
+    values of the callee-saved registers do: the trap keeps them
+    (x86/trap.py)."""
     source_block = g.value_block(llvm_unreachable)
     block = isel_block(ctx, source_block)
-    operation = new_mi_operation(I_TRAP, block)
+    opcode = I_TRAP_KEEP if ctx.policy.unwind_table else I_TRAP
+    operation = new_mi_operation(opcode, block)
     state_input = _state_input(ctx, llvm_unreachable)
     _isel_state_op(ctx, operation, I_TRAP.OP_state, state_input)
+    if opcode is I_TRAP_KEEP:
+        entries = {
+            assigned_register(callee_saved.entry): callee_saved.entry
+            for callee_saved in ctx.callee_saves
+        }
+        for register in PUSH_ORDER:
+            add_mi_operand(operation, RegisterClassOperand(CLS_GR64), entries[register])
     return add_state_res(operation, I_TRAP.RES_state)
 
 

@@ -672,7 +672,7 @@ def test_tail_call_requires_matching_result_and_exit_constraints() -> None:
 def test_trap_uses_state_dependency_in_unscheduled_mir() -> None:
     source, function = _prepare("""
         declare void @llvm.trap()
-        define void @f() {
+        define void @f() nounwind {
           call void @llvm.trap()
           unreachable
         }

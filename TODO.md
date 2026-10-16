@@ -669,12 +669,28 @@ provide their backend lowering.
 
 ## Unwind information
 
-No `.cfi_*` directives, `.eh_frame` or exception tables are emitted, so an
-exception cannot unwind through any function we compile: the unwinder finds
-no frame description and calls `std::terminate`. doc/x86_unwind.md has the
-design and a plan in six steps: CFA rows, keeping callee-saved values
-recoverable on paths without a return, callee-saved register rows, the LSDA,
+Functions with unwind tables get CFA rows, and their traps keep the
+caller's values of the callee-saved registers (`TRAP_KEEP`), but the rows do
+not yet say where those values are and no exception tables are emitted, so an
+exception still cannot unwind through our functions. doc/x86_unwind.md has
+the design and the remaining steps: callee-saved register rows, the LSDA,
 Mach-O, and size.
+
+`TRAP_KEEP` is worth revisiting:
+
+- Every trap of a function with tables keeps the values, though only those
+  after a call that may throw need them for correctness; the others serve
+  debuggers and profilers, as LLVM's prologue saves do. Narrow it if the
+  register pressure on cold paths shows up in measurements.
+- Its fold is one instance of a general operand kind: the value has to exist
+  at this point, but a known stack slot satisfies it as well as a register,
+  and nothing reloads it. Statepoints and stack maps for garbage-collected
+  languages want exactly this (LLVM's `gc-live` and `deopt` operands of
+  `gc.statepoint`, `llvm.experimental.stackmap`), and inline assembly's
+  `rm` operands, which take a register or memory, come close. Make it a
+  constraint the allocator knows,
+  rather than a special opcode with a target fold, once a second user
+  appears.
 
 `Shootout-C++/EH/except.cpp` throws on purpose and cannot pass before this.
 wordfreq and spellcheck have landing pads but pass, as nothing throws; of the

@@ -1,8 +1,11 @@
 // RUN: --run-pass=x86.isel.x86_select_instructions
-// checked/pressure select a state-threaded TRAP after the abort call.
+// checked/pressure select a state-threaded trap after the abort call.
 // never selects TRAP alone, with no outgoing edge.
-// TRAP has no outgoing edge, so no callee-saved return operands are live on
-// the trapping path. Final frame teardown/UD2 emission stays in the shell test.
+// A trap has no outgoing edge, so no callee-saved return operands are live
+// on the trapping path. In a function with unwind tables the trap is
+// TRAP_KEEP, reading the caller's values instead (x86/trap.py); never has no
+// tables and gets the plain TRAP. Final frame teardown/UD2 emission stays in
+// the shell test.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
@@ -37,15 +40,21 @@ func @checked {
 //     > ^live %0
 //   ^dead(%11:state):
 //     %12:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %11:state, %9:state
-//     %13:state = x.TRAP %12:state
+//     %13:state = x.TRAP_KEEP %12:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
 //   ^live(%14:state):
 //     x.RET64
 //     > ^exit %14, %1, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
-// Select a successor-free TRAP for the entire function.
+// Select a successor-free TRAP for the entire function, which has no unwind
+// tables.
 func @never {
+  context {
+    policy: {
+      unwind_table: false,
+    },
+  }
   ^entry(%0:state):
     g.unreachable %0
   ^exit(%1:state):
@@ -100,7 +109,7 @@ func @pressure {
 //     > ^loop.preheader %13
 //   ^dead(%15:state):
 //     %16:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
-//     %17:state = x.TRAP %16:state
+//     %17:state = x.TRAP_KEEP %16:state, %6:x.gr64, %10:x.gr64, %9:x.gr64, %8:x.gr64, %7:x.gr64, %5:x.gr64
 //   ^exit.0(%18:state):
 //     x.RET64
 //     > ^exit %18, %21, %4, %5, %6, %7, %8, %9, %10

@@ -371,7 +371,7 @@ func @trap {
 // ```output
 // func @trap {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = x.TRAP %0:state
+//     %8:state = x.TRAP_KEEP %0:state, %3:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %4:x.gr64, %2:x.gr64
 //   ^exit(%9:state, %10:x.rsp, %11:x.rbx, %12:x.rbp, %13:x.r12, %14:x.r13, %15:x.r14, %16:x.r15):
 // }
 // ```

@@ -17,6 +17,7 @@ from mir.print import print_context as mir_print_context
 from target.registers import RegisterClass
 
 from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
+from .trap import TrapProperties
 
 
 def _constant_address_str(address: ConstantAddress, function: MIFunction | None) -> str:
@@ -139,6 +140,17 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         return
     properties = operation.properties
     if not is_dataclass(properties) or isinstance(properties, type):
+        return
+    if isinstance(properties, TrapProperties):
+        if properties.slots:
+            function = operation_function(operation)
+            kept = ", ".join(
+                f"{position}: {get_stack_object_name(function, slot)}"
+                for position, slot in zip(
+                    properties.folded, properties.slots, strict=True
+                )
+            )
+            out.write(f" [{kept}]")
         return
 
     function = operation_function(operation)

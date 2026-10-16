@@ -22,6 +22,7 @@ from regalloc.stack_ssa import (
 from .frame import stack_addresses
 from .operands import AddressOperand, AddressProperties
 from .traits import MAY_LOAD, MAY_STORE
+from .trap import TrapProperties
 
 # Only ordinary stores are known to overwrite every byte they address. Other
 # writes conservatively read old contents too (masked/conditional writes, RMW).
@@ -156,7 +157,31 @@ def stack_accesses(function: MIFunction) -> list[StackAccess]:
     for slot in candidates - rejected:
         slot.does_not_escape = True
         slot.model = StackModel.DIRECT_ACCESSES
-    return [access for access in accesses if access.stack_object not in rejected]
+    accesses = [access for access in accesses if access.stack_object not in rejected]
+    return _with_trap_reads(function, accesses)
+
+
+def _with_trap_reads(
+    function: MIFunction, accesses: list[StackAccess]
+) -> list[StackAccess]:
+    """`accesses` with the slot reads of the traps that keep the caller's
+    values (x86/trap.py), in schedule order: a slot such a trap reads stays
+    alive up to it."""
+    reads = [
+        StackAccess(operation, slot, reads=True, writes=False)
+        for block in function.blocks
+        for operation in block.operations
+        if isinstance(operation.properties, TrapProperties)
+        for slot in operation.properties.slots
+    ]
+    if not reads:
+        return accesses
+    position = {
+        operation: (block_index, operation_index)
+        for block_index, block in enumerate(function.blocks)
+        for operation_index, operation in enumerate(block.operations)
+    }
+    return sorted([*accesses, *reads], key=lambda access: position[access.operation])
 
 
 def x86_reconstruct_stack_contents(function: MIFunction) -> None:

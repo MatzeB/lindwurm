@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING
 from ir.ir import KEEP, Operation, Value
 from target.registers import RegisterClass
 
-from .mioperation import MIOperationProperties, mioperation_name
+from .mioperation import MIOperationProperties, RegisterClassResult, mioperation_name
 from .mistate import StateType, type_state
 from .traits import UNSCHEDULED
 
@@ -78,3 +78,19 @@ def arbitrary_state(function: MIFunction) -> Value:
     operation = Operation(ARBITRARY, entry, ArbitraryProperties())
     entry.operations.insert(0, operation)
     return operation.add_result(type_state)
+
+
+def arbitrary_value(function: MIFunction, register_class: RegisterClass) -> Value:
+    """The function's ARBITRARY value of `register_class`, made in the start
+    block if it has none yet."""
+    entry = function.entry()
+    for operation in entry.operations:
+        if (
+            operation.name is ARBITRARY
+            and operation.properties.register_class is register_class
+        ):
+            return operation.results[0]
+    operation = Operation(ARBITRARY, entry, ArbitraryProperties(register_class))
+    value = operation.add_result(RegisterClassResult(register_class))
+    entry.operations.insert(0, operation)
+    return value

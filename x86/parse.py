@@ -19,7 +19,7 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
-from mir.mistack import FRAME_SETUP
+from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import type_state
 from mir.parse import ParseContext, Parser, parse_file
 from mir.print import format_register_class
@@ -56,6 +56,7 @@ from .operands import (
     Segment,
 )
 from .setcc import I_SETCC32r
+from .trap import I_TRAP_KEEP, TrapProperties
 
 
 def _operation_names() -> dict[str, OperationName]:
@@ -70,6 +71,7 @@ def _operation_names() -> dict[str, OperationName]:
         FRAME_SETUP.name: FRAME_SETUP,
         STATE_JOIN.name: STATE_JOIN,
         ARBITRARY.name: ARBITRARY,
+        I_TRAP_KEEP.name: I_TRAP_KEEP,
         I_SETCC32r.name: I_SETCC32r,
     }
     for value in vars(instructions).values():
@@ -351,11 +353,45 @@ def _parse_successor_probabilities(
     properties.successor_probabilities = parse.successor_probabilities()
 
 
+def _parse_trap(parse: Parser) -> TrapProperties:
+    """`[1: stack, 3: stack.1]`: the operand each folded slot stands for and
+    the slot, or nothing before folding (x86/trap.py)."""
+    properties = TrapProperties()
+    if not parse.maybe(LBRACKET):
+        return properties
+    folded: list[int] = []
+    names: list[str] = []
+    while True:
+        folded.append(parse.expect_number("the folded operand's position"))
+        parse.expect(COLON)
+        names.append(parse.expect_name("a stack slot"))
+        if not parse.maybe(COMMA):
+            break
+    parse.expect(RBRACKET)
+    properties.folded = tuple(folded)
+    parse.defer(lambda: _resolve_trap_slots(parse, properties, names))
+    return properties
+
+
+def _resolve_trap_slots(
+    parse: Parser, properties: TrapProperties, names: list[str]
+) -> None:
+    slots: list[StackObject] = []
+    for name in names:
+        slot = parse.stack_object_named(name)
+        if slot is None:
+            raise parse.fail(f"unknown stack slot '{name}'")
+        slots.append(slot)
+    properties.slots = tuple(slots)
+
+
 def parse_properties(parse: Parser, name: OperationName) -> Any:
     """The `print_attributes` hook read backwards: `[value, ...]` in field
     order, for an opcode with properties."""
     if not isinstance(name, MIOperationName):
         return generic_parse.parse_properties(parse, name)
+    if name is I_TRAP_KEEP:
+        return _parse_trap(parse)
 
     # `MIOperationName.properties_type` is declared as a bare `type`; every
     # opcode's is in fact a properties dataclass, which is what makes the

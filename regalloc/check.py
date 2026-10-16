@@ -145,6 +145,9 @@ class ValueFlowSnapshot:
     # The operation and name that define each register result: the allocator
     # may replace an operation, moving its results to the replacement.
     definitions: dict[Value, Operation] = field(default_factory=dict)
+    # The same for other results, such as state, which find the replacement
+    # of an operation without register results.
+    producers: dict[Value, Operation] = field(default_factory=dict)
     operation_names: dict[Operation, OperationName] = field(default_factory=dict)
     # Per edge, the value it feeds into each register argument of its target,
     # where that is not ARBITRARY.
@@ -227,6 +230,8 @@ def snapshot_value_flow(
             for result in operation.results:
                 if _is_register_value(result):
                     snapshot.definitions[result] = operation
+                else:
+                    snapshot.producers[result] = operation
             if swaps := hooks.commutable(operation):
                 snapshot.commutable[operation] = swaps
             # Without an effect an operation may go once nothing reads it,
@@ -464,9 +469,9 @@ class _Checker:
                 continue
             replaced = next(
                 (
-                    snapshot.definitions[result]
+                    snapshot.definitions.get(result) or snapshot.producers[result]
                     for result in operation.results
-                    if result in snapshot.definitions
+                    if result in snapshot.definitions or result in snapshot.producers
                 ),
                 None,
             )

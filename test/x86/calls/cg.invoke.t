@@ -27,12 +27,12 @@ Keep: landing-pad allocation, cleanup restoration and resume emission.
   \tmovl\t$1, %ecx (esc)
   .LBB0_4:
   \tmovq\t(%rsp), %rdi (esc)
-  \tmovq\t%rcx, %rbx (esc)
-  \tmovq\t%rax, %r14 (esc)
+  \tmovq\t%rax, (%rsp) (esc)
+  \tmovq\t%rcx, 8(%rsp) (esc)
   \tcallq\tdestroy@PLT (esc)
-  \tmovq\t%rbx, %rdi (esc)
+  \tmovq\t8(%rsp), %rdi (esc)
   \tcallq\tmay_throw@PLT (esc)
-  \tmovq\t%r14, %rdi (esc)
+  \tmovq\t(%rsp), %rdi (esc)
   \tcallq\t_Unwind_Resume@PLT (esc)
   \tud2 (esc)
   .LBB0_5:

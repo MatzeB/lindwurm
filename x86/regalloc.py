@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from analysis.register_pressure import PressureBank
+from ir.ir import Operation, OperationName
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
-from regalloc.check import ValueFlowHooks
+from mir.mioperation import MIOperation, MIOperationName
+from mir.mistack import StackObject
+from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 from regalloc.two_phase import allocate_two_phase
@@ -28,6 +32,7 @@ from .mutate import (
     swap,
 )
 from .policy import X86Policy, function_policy
+from .trap import I_TRAP_KEEP, fold_trap, trap_operands
 from .vex import use_vex_moves
 
 RESERVED = (
@@ -44,11 +49,31 @@ RESERVED = (
 # live range.
 UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
 
+
+def _fold_reload(
+    operation: Operation, index: int, slot: StackObject
+) -> tuple[MIOperation, dict[int, int]] | None:
+    """A memory form reading operand `index` from `slot`, the trap after a
+    noreturn call included (x86/trap.py)."""
+    if operation.name is I_TRAP_KEEP:
+        return fold_trap(operation, index, slot)
+    return fold_reload(operation, index, slot)
+
+
+def _replacement_operands(
+    original: OperationName, operation: Operation
+) -> Sequence[tuple[OperandSource, ...]]:
+    if operation.name is I_TRAP_KEEP:
+        assert isinstance(original, MIOperationName)
+        return trap_operands(original, operation)
+    return replacement_operands(original, operation)
+
+
 # For checking allocation's value flow (regalloc/check.py).
 VALUE_FLOW_HOOKS = ValueFlowHooks(
     classify_transfer,
     commutable_operands,
-    replacement_operands,
+    _replacement_operands,
     recreated_constants,
 )
 
@@ -85,7 +110,7 @@ def x86_allocate_registers(
         make_copy=make_copy,
         rematerialize=rematerialize,
         can_commute=can_commute,
-        fold_reload=fold_reload,
+        fold_reload=_fold_reload,
         make_spill_slot=make_spill_slot,
         spill=spill,
         reload=reload,
