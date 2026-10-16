@@ -3,6 +3,15 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Structured function declarations
+
+- Added declaration and variadic flags to graph functions. The direct parser
+  accepts unnamed declaration parameters and prints definitions and
+  declarations from the same ordered module item list.
+- Verification rejects blocks on declarations and empty definitions. The
+  declaration fixture matches Python's canonical output; full Rust tests,
+  formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Mutable phi incoming pairs
 
 - Added `append_phi_incoming` and `remove_phi_incoming` to support CFG edits.

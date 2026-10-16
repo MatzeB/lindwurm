@@ -330,6 +330,23 @@ fn typed_pointer_memory_operations_check_pointee_type() {
 }
 
 #[test]
+fn declarations_and_variadic_signatures_are_module_items() {
+    let source = include_str!("fixtures/value_graph_declarations.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let functions: Vec<_> = module.functions().collect();
+    assert!(functions[0].1.declaration);
+    assert!(!functions[0].1.variadic);
+    assert!(functions[1].1.declaration && functions[1].1.variadic);
+    assert!(!functions[2].1.declaration);
+    assert_eq!(
+        module.append_block(functions[0].0, None),
+        Err(GraphError::InvalidDeclaration)
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

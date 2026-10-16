@@ -40,7 +40,12 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
         };
         write!(
             out,
-            "define {} @{}(",
+            "{} {} @{}(",
+            if function.declaration {
+                "declare"
+            } else {
+                "define"
+            },
             function.return_type,
             module
                 .name(function.value)?
@@ -51,13 +56,22 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
             if index != 0 {
                 out.push_str(", ");
             }
-            write!(
-                out,
-                "{} {}",
-                module.value(argument)?.ty,
-                spelling(module, argument)?
-            )
-            .unwrap();
+            write!(out, "{}", module.value(argument)?.ty).unwrap();
+            if module.name(argument)?.is_some() {
+                write!(out, " {}", spelling(module, argument)?).unwrap();
+            } else if !function.declaration {
+                return Err(GraphError::MissingName);
+            }
+        }
+        if function.variadic {
+            if !function.arguments().is_empty() {
+                out.push_str(", ");
+            }
+            out.push_str("...");
+        }
+        if function.declaration {
+            out.push_str(")\n");
+            continue;
         }
         out.push_str(") {\n");
         for &block_id in function.blocks() {

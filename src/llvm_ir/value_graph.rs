@@ -352,6 +352,8 @@ impl GraphBlock {
 pub struct GraphFunction {
     pub value: ValueId,
     pub return_type: Type,
+    pub variadic: bool,
+    pub declaration: bool,
     arguments: Vec<ValueId>,
     blocks: Vec<BlockId>,
 }
@@ -397,6 +399,7 @@ pub enum GraphError {
     InvalidGep,
     DuplicateName,
     InvalidAlignment,
+    InvalidDeclaration,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -565,6 +568,16 @@ impl ValueModule {
         name: impl Into<String>,
         return_type: Type,
     ) -> FunctionId {
+        self.add_function_signature(name, return_type, false, false)
+    }
+
+    pub fn add_function_signature(
+        &mut self,
+        name: impl Into<String>,
+        return_type: Type,
+        variadic: bool,
+        declaration: bool,
+    ) -> FunctionId {
         let name = name.into();
         let id = FunctionId {
             module: self.id,
@@ -579,6 +592,8 @@ impl ValueModule {
         self.functions.push(GraphFunction {
             value,
             return_type,
+            variadic,
+            declaration,
             arguments: Vec::new(),
             blocks: Vec::new(),
         });
@@ -629,7 +644,9 @@ impl ValueModule {
         function: FunctionId,
         name: Option<String>,
     ) -> Result<BlockId, GraphError> {
-        self.function(function)?;
+        if self.function(function)?.declaration {
+            return Err(GraphError::InvalidDeclaration);
+        }
         let id = BlockId {
             module: self.id,
             slot: self.blocks.len(),
@@ -1349,6 +1366,15 @@ impl ValueModule {
             }
         }
         for (function_id, function) in self.functions() {
+            if function.declaration {
+                if !function.blocks().is_empty() {
+                    return Err(GraphError::InvalidDeclaration);
+                }
+                continue;
+            }
+            if function.blocks().is_empty() {
+                return Err(GraphError::InvalidDeclaration);
+            }
             for &block_id in function.blocks() {
                 let block = self.block(block_id)?;
                 if block.parent != function_id {

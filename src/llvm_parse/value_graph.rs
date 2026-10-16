@@ -18,7 +18,9 @@ type TypedOperand = (Type, String);
 struct ParsedHeader {
     name: String,
     return_type: Type,
-    parameters: Vec<TypedOperand>,
+    parameters: Vec<(Type, Option<String>)>,
+    variadic: bool,
+    declaration: bool,
 }
 
 struct ParsedInstruction {
@@ -48,9 +50,13 @@ fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
 }
 
 fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
-    let rest = text
-        .strip_prefix("define ")
-        .ok_or_else(|| error(line, "expected a function definition"))?;
+    let (declaration, rest) = if let Some(rest) = text.strip_prefix("declare ") {
+        (true, rest)
+    } else if let Some(rest) = text.strip_prefix("define ") {
+        (false, rest)
+    } else {
+        return Err(error(line, "expected a function definition or declaration"));
+    };
     let (return_type, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
     let after = rest[consumed..].trim_start();
     let after = after
@@ -65,27 +71,44 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
     }
     let close = closing_delimiter(after, open, b'(', b')')
         .ok_or_else(|| error(line, "unclosed parameter list"))?;
-    if after[close + 1..].trim() != "{" {
+    if after[close + 1..].trim() != if declaration { "" } else { "{" } {
         return Err(error(line, "unsupported function header"));
     }
     let mut parameters = Vec::new();
+    let mut variadic = false;
     let contents = after[open + 1..close].trim();
     if !contents.is_empty() {
-        for field in split_top_level(contents, ',') {
-            let (ty, spelling) = typed_value(field.trim(), line)?;
-            let name = spelling
-                .strip_prefix('%')
-                .ok_or_else(|| error(line, "expected named parameter"))?;
-            if !bare_name(name) {
-                return Err(error(line, "unsupported parameter name"));
+        let fields = split_top_level(contents, ',');
+        for (index, field) in fields.iter().enumerate() {
+            let field = field.trim();
+            if field == "..." {
+                if index + 1 != fields.len() {
+                    return Err(error(line, "variadic marker must be last"));
+                }
+                variadic = true;
+                continue;
             }
-            parameters.push((ty, name.to_string()));
+            let (ty, consumed) = parse_type(field).map_err(|err| error(line, err.to_string()))?;
+            let rest = field[consumed..].trim();
+            let name = if let Some(name) = rest.strip_prefix('%') {
+                if !bare_name(name) {
+                    return Err(error(line, "unsupported parameter name"));
+                }
+                Some(name.to_string())
+            } else if declaration && rest.is_empty() {
+                None
+            } else {
+                return Err(error(line, "expected named parameter"));
+            };
+            parameters.push((ty, name));
         }
     }
     Ok(ParsedHeader {
         name: name.to_string(),
         return_type,
         parameters,
+        variadic,
+        declaration,
     })
 }
 
@@ -399,19 +422,26 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             name,
             return_type,
             parameters,
+            variadic,
+            declaration,
         } = parse_header(text, line)?;
         if !function_names.insert(name.clone()) {
             return Err(error(line, format!("duplicate function @{name}")));
         }
-        let function = graph.add_function_with_type(name, return_type);
+        let function = graph.add_function_signature(name, return_type, variadic, declaration);
         let mut named: HashMap<String, ValueId> = HashMap::new();
         for (ty, name) in parameters {
             let value = graph
-                .add_argument(function, ty, Some(name.clone()))
+                .add_argument(function, ty, name.clone())
                 .map_err(|err| error(line, format!("{err:?}")))?;
-            if named.insert(name.clone(), value).is_some() {
+            if let Some(name) = name
+                && named.insert(name.clone(), value).is_some()
+            {
                 return Err(error(line, format!("duplicate local %{name}")));
             }
+        }
+        if declaration {
+            continue;
         }
         let mut pending = Vec::new();
         let mut current_block = None;
