@@ -40,6 +40,13 @@ instructions. `set_operand` removes the old reverse
 use, changes the slot, and registers the new reverse use. `replace_all_uses`
 does the same for every slot and checks type compatibility. Erasing an
 instruction requires its result to have no uses and disconnects its operands.
+`set_operands` updates a related set against its final state, supporting changes
+such as replacing both comparison inputs with a different integer width or
+retargeting both inputs of a block address to another function. Validation
+failure restores links, reverse-use order, and formatting hints. RAUW uses this
+batch operation, so shared constant inputs change together. Edits to constants
+also validate their dependent constant and instruction users, including GEP
+struct selectors and shuffle masks. CFG/dominance repair remains the pass's job.
 `clear_operand` disconnects one input while retaining its slot; an instruction
 can also drop all input references for teardown. Batch instruction erasure
 first rejects every result use outside the selected set, then disconnects the

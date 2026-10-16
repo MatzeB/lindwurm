@@ -1280,3 +1280,27 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   these optimized inputs). Report:
   /tmp/llparse_graph_typed_constraints_250_dce.json. Full Rust tests, formatting,
   and Clippy pass, including 119 graph tests.
+
+## 2026-10-16 — Atomic operand batches and dependent constant validation
+
+- Added set_operands for coordinated changes validated against their final
+  state. It accepts repeated identical assignments, rejects conflicts and
+  foreign handles, and restores operand links, reverse-use ordering, and active
+  use-order hints on validation failure. It also fills unassigned slots during
+  construction. CFG/dominance repair remains the transformation's responsibility.
+- RAUW now uses the batch API. Removing changed slots from each affected reverse
+  use list once avoids repeatedly scanning that list for large replacements.
+- Edits to shared constants recheck their dependent constant and instruction
+  users. Direct instruction GEP edits now validate complete index paths, fixing
+  accepted out-of-range selectors; edits inside a shared struct-index vector
+  cannot silently make a GEP invalid. Whole-vector replacements are validated
+  together, so a valid uniform replacement is not rejected halfway through.
+- Tests cover coordinated comparison type changes, blockaddress retargeting
+  across functions, shared constant/instruction GEP users, failed constant
+  cycles, incomplete-slot restoration, duplicate requests, foreign values, and
+  preservation/invalidation of formatting hints.
+- Full Rust tests, formatting, and Clippy pass, including 124 graph tests.
+  The selected LLVM Assembler audit remains 216/216 and the benchmark replay
+  with DCE remains 250/250 (zero removals). Reports:
+  /tmp/llparse_assembler_batch_edits.json and
+  /tmp/llparse_graph_batch_edits_250_dce.json.

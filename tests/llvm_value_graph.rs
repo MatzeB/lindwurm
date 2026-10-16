@@ -3059,6 +3059,199 @@ fn gep_source_type_flags_and_indices_are_structured() {
 }
 
 #[test]
+fn batch_updates_can_retarget_a_block_address_to_another_function() {
+    let source = "@address = global ptr blockaddress(@f, %body)\ndefine void @f() {\nentry:\n  br label %body\nbody:\n  ret void\n}\ndefine void @g() {\nentry:\n  br label %body\nbody:\n  ret void\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let constant = module
+        .operand(module.globals().next().unwrap().1.initializer.unwrap())
+        .unwrap()
+        .value
+        .unwrap();
+    let GraphConstant::BlockAddress(slots) =
+        *module.value(constant).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!()
+    };
+    let (function, target) = module.functions().nth(1).unwrap();
+    let function_value = target.value;
+    let block = target.blocks()[1];
+    let block_value = module.block(block).unwrap().value;
+    assert_eq!(
+        module.set_operand(slots[0], function_value),
+        Err(GraphError::InvalidBlockAddress)
+    );
+    assert_eq!(
+        module.set_operand(slots[1], block_value),
+        Err(GraphError::InvalidBlockAddress)
+    );
+    module
+        .set_operands(&[(slots[0], function_value), (slots[1], block_value)])
+        .unwrap();
+    assert_eq!(
+        module.add_block_address_constant(function, block),
+        Ok(constant)
+    );
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("@address = global ptr blockaddress(@g, %body)"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+}
+
+#[test]
+fn batch_operand_updates_validate_final_types_and_support_unfilled_slots() {
+    let source = "define i1 @f(i32 %x, i32 %y, i64 %a, i64 %b) {\nentry:\n  %cmp = icmp eq i32 %x, %y\n  ret i1 %cmp\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let args = function.arguments().to_vec();
+    let cmp = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let slots = module.instruction(cmp).unwrap().operands().to_vec();
+    assert_eq!(
+        module.set_operand(slots[0], args[2]),
+        Err(GraphError::TypeMismatch)
+    );
+    module
+        .set_operands(&[
+            (slots[0], args[2]),
+            (slots[1], args[3]),
+            (slots[0], args[2]),
+        ])
+        .unwrap();
+    assert!(module.value(args[0]).unwrap().uses().is_empty());
+    assert!(module.value(args[1]).unwrap().uses().is_empty());
+    assert_eq!(module.value(args[2]).unwrap().uses(), &[slots[0]]);
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("%cmp = icmp eq i64 %a, %b"));
+    assert_eq!(
+        module.set_operands(&[(slots[0], args[0]), (slots[0], args[2])]),
+        Err(GraphError::ConflictingOperandAssignment)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), output);
+    // Failure after staging must restore an empty slot as well as existing uses.
+    module.clear_operand(slots[1]).unwrap();
+    assert_eq!(
+        module.set_operands(&[(slots[0], args[0]), (slots[1], args[3])]),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.operand(slots[1]).unwrap().value, None);
+    assert_eq!(module.value(args[2]).unwrap().uses(), &[slots[0]]);
+    module
+        .set_operands(&[(slots[0], args[0]), (slots[1], args[1])])
+        .unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+}
+
+#[test]
+fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
+    use llparse::llvm_ir::ValueModuleItem;
+    let source = "@a = global i64 add (i64 1, i64 1)\n@b = global i64 add (i64 2, i64 2)\nuselistorder i64 1, { 1, 0 }\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let constants: Vec<_> = module
+        .globals()
+        .map(|(_, global)| {
+            module
+                .operand(global.initializer.unwrap())
+                .unwrap()
+                .value
+                .unwrap()
+        })
+        .collect();
+    let slots: Vec<_> = constants
+        .iter()
+        .map(|&constant| {
+            module
+                .value(constant)
+                .unwrap()
+                .constant
+                .as_ref()
+                .unwrap()
+                .operands()[0]
+        })
+        .collect();
+    let one = module.operand(slots[0]).unwrap().value.unwrap();
+    let uses = module.value(one).unwrap().uses().to_vec();
+    let hint = module
+        .items()
+        .iter()
+        .find_map(|item| match item {
+            ValueModuleItem::UseListOrder(id) => Some(*id),
+            _ => None,
+        })
+        .unwrap();
+    module
+        .set_operands(&[(slots[0], one), (slots[0], one)])
+        .unwrap();
+    assert!(module.use_list_order_is_active(hint).unwrap());
+    // Each assignment is acyclic on its own; together they would form a cycle.
+    assert_eq!(
+        module.set_operands(&[(slots[0], constants[1]), (slots[1], constants[0])]),
+        Err(GraphError::InvalidConstant)
+    );
+    assert_eq!(module.value(one).unwrap().uses(), uses);
+    assert!(module.use_list_order_is_active(hint).unwrap());
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let mut other = ValueModule::new();
+    let foreign = other.add_literal_constant(Type::Integer(64), "3").unwrap();
+    assert_eq!(
+        module.set_operands(&[(slots[0], constants[1]), (slots[1], foreign)]),
+        Err(GraphError::ForeignHandle)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    module.set_operands(&[(slots[0], constants[1])]).unwrap();
+    assert!(!module.use_list_order_is_active(hint).unwrap());
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
+fn editing_struct_selector_constants_rechecks_gep_users_without_mutation_on_failure() {
+    let source = "@g = global { i32, i32 } zeroinitializer\n@p = global <2 x ptr> getelementptr ({ i32, i32 }, ptr @g, i32 0, <2 x i32> <i32 0, i32 0>)\ndefine <2 x ptr> @f(ptr %base) {\nentry:\n  %p = getelementptr { i32, i32 }, ptr %base, i32 0, <2 x i32> <i32 0, i32 0>\n  ret <2 x ptr> %p\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let gep = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let index = module
+        .operand(module.instruction(gep).unwrap().operands()[2])
+        .unwrap()
+        .value
+        .unwrap();
+    let GraphConstant::Aggregate(slots) = module.value(index).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!()
+    };
+    let slots = slots.clone();
+    let zero = module.operand(slots[0]).unwrap().value.unwrap();
+    let uses = module.value(zero).unwrap().uses().to_vec();
+    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    assert_eq!(
+        module.set_operand(slots[0], one),
+        Err(GraphError::InvalidGep)
+    );
+    assert_eq!(module.value(zero).unwrap().uses(), uses);
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    module.replace_all_uses(zero, one).unwrap();
+    assert_eq!(module.verify(), Ok(()));
+    assert!(module.value(zero).unwrap().uses().is_empty());
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("<2 x i32> <i32 1, i32 1>"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+}
+
+#[test]
+fn checked_gep_operand_edits_reject_out_of_range_struct_members() {
+    let source = "define ptr @f(ptr %base) {\nentry:\n  %p = getelementptr { i32, i32 }, ptr %base, i32 0, i32 0\n  ret ptr %p\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let gep = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let slot = module.instruction(gep).unwrap().operands()[2];
+    let bad = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    assert_eq!(module.set_operand(slot, bad), Err(GraphError::InvalidGep));
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+}
+
+#[test]
 fn struct_gep_indices_accept_fixed_zero_vectors_and_reject_nonuniform_values() {
     let source = "@g = global { i32, i32 } zeroinitializer\n@vector = global <2 x ptr> getelementptr ({ i32, i32 }, ptr @g, i32 0, <2 x i32> zeroinitializer)\ndefine <2 x ptr> @f(ptr %base) {\nentry:\n  %p = getelementptr { i32, i32 }, ptr %base, i32 0, <2 x i32> zeroinitializer\n  ret <2 x ptr> %p\n}\n";
     let module = llvm_parse::parse_value_module(source).unwrap();

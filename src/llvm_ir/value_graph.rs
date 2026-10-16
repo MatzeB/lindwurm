@@ -1961,6 +1961,7 @@ pub enum GraphError {
     InvalidConstant,
     InvalidFlags,
     InvalidOperandCount,
+    ConflictingOperandAssignment,
     InvalidPredicate,
     InvalidPhi,
     NonDominatingUse,
@@ -6089,6 +6090,21 @@ impl ValueModule {
                 if complete && observed_shape != result_shape {
                     return Err(GraphError::TypeMismatch);
                 }
+                if complete && let Some(properties) = instruction.gep_properties() {
+                    let indices = instruction
+                        .operands
+                        .iter()
+                        .skip(1)
+                        .map(|&slot| {
+                            if slot == id {
+                                Ok(value)
+                            } else {
+                                self.operand(slot)?.value.ok_or(GraphError::BrokenLink)
+                            }
+                        })
+                        .collect::<Result<Vec<_>, GraphError>>()?;
+                    self.check_gep_path_values(properties, &indices)?;
+                }
                 if operand.index == 0 {
                     let (address_space, shape) =
                         gep_pointer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
@@ -6986,6 +7002,12 @@ impl ValueModule {
 
     pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
         let old = *self.operand(id)?;
+        if old.value != Some(value)
+            && let OperandOwner::Constant(owner) = old.owner
+            && !self.value(owner)?.uses().is_empty()
+        {
+            return self.set_operands(&[(id, value)]);
+        }
         self.check_operand_assignment(id, value)?;
         if old.value == Some(value) {
             return Ok(());
@@ -7001,6 +7023,94 @@ impl ValueModule {
             .ok_or(GraphError::InvalidHandle)?
             .value = Some(value);
         self.values[value.slot].uses.push(id);
+        Ok(())
+    }
+
+    /// Assign related operands against their final state. Failed validation
+    /// restores all operand links, reverse-use ordering, and formatting hints.
+    /// Identical duplicate assignments are ignored; conflicting ones fail.
+    /// CFG/dominance repair still belongs to the transformation, as with
+    /// set_operand. This also supports construction with unfilled inputs.
+    pub fn set_operands(&mut self, assignments: &[(OperandId, ValueId)]) -> Result<(), GraphError> {
+        let mut requested = HashMap::new();
+        let mut normalized = Vec::new();
+        for &(slot, value) in assignments {
+            self.operand(slot)?;
+            self.value(value)?;
+            if let Some(previous) = requested.insert(slot, value) {
+                if previous != value {
+                    return Err(GraphError::ConflictingOperandAssignment);
+                }
+            } else {
+                normalized.push((slot, value));
+            }
+        }
+        let mut changes = Vec::new();
+        let mut original_uses = HashMap::new();
+        let mut constant_roots = HashSet::new();
+        for &(slot, value) in &normalized {
+            let operand = self.operand(slot)?;
+            if operand.value == Some(value) {
+                continue;
+            }
+            for affected in operand.value.into_iter().chain(std::iter::once(value)) {
+                original_uses
+                    .entry(affected)
+                    .or_insert_with(|| self.values[affected.slot].uses.clone());
+            }
+            if let OperandOwner::Constant(owner) = operand.owner {
+                constant_roots.insert(owner);
+            }
+            changes.push((slot, operand.value, value));
+        }
+        let changed_slots: HashSet<_> = changes.iter().map(|&(slot, _, _)| slot).collect();
+        for &value in original_uses.keys() {
+            self.values[value.slot]
+                .uses
+                .retain(|slot| !changed_slots.contains(slot));
+        }
+        for &(slot, _, value) in &changes {
+            self.operands[slot.slot].as_mut().unwrap().value = Some(value);
+            self.values[value.slot].uses.push(slot);
+        }
+        let validation = (|| {
+            for &(slot, value) in &normalized {
+                self.check_operand_assignment(slot, value)?;
+            }
+            self.check_dependent_constant_uses(constant_roots)
+        })();
+        if let Err(error) = validation {
+            for &(slot, previous, _) in &changes {
+                self.operands[slot.slot].as_mut().unwrap().value = previous;
+            }
+            for (value, uses) in original_uses {
+                self.values[value.slot].uses = uses;
+            }
+            return Err(error);
+        }
+        if !changes.is_empty() {
+            self.discard_use_list_orders();
+        }
+        Ok(())
+    }
+
+    fn check_dependent_constant_uses(
+        &self,
+        roots: impl IntoIterator<Item = ValueId>,
+    ) -> Result<(), GraphError> {
+        let mut pending: Vec<_> = roots.into_iter().collect();
+        let mut seen = HashSet::new();
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            for &slot in self.value(value)?.uses() {
+                self.check_operand_assignment(slot, value)?;
+                if let OperandOwner::Constant(owner) = self.operand(slot)?.owner {
+                    pending.push(owner);
+                }
+            }
+        }
         Ok(())
     }
 
@@ -7164,14 +7274,13 @@ impl ValueModule {
         if old == new {
             return Ok(());
         }
-        let uses = self.value(old)?.uses.clone();
-        for &operand in &uses {
-            self.check_operand_assignment(operand, new)?;
-        }
-        for operand in uses {
-            self.set_operand(operand, new)?;
-        }
-        Ok(())
+        let assignments: Vec<_> = self
+            .value(old)?
+            .uses
+            .iter()
+            .map(|&slot| (slot, new))
+            .collect();
+        self.set_operands(&assignments)
     }
 
     pub fn erase_instruction(&mut self, id: InstructionId) -> Result<(), GraphError> {
