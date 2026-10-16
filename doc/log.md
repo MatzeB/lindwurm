@@ -2362,3 +2362,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_type_aliases_1500.json. Native scalar GEP output matches
   Python for all 250 benchmark cases, with no unsupported inputs or failures:
   /tmp/llparse_geps_type_aliases_comparison.txt.
+## 2026-10-16 — Instruction continuations across physical lines
+
+- Replaced separate landingpad/invoke/callbr/switch continuation rules with a
+  shared body reader that gathers incomplete instructions and recognized opcode
+  suffixes. Calls can split their type, target, argument list, attributes, and
+  operand bundles across lines. Multiline inline assembly strings retain their
+  literal newlines and semicolons. Temporary reader text is discarded after
+  structured properties and operand links are built.
+- Instruction/block/debug/use-list boundaries remain distinct after a complete
+  instruction. Constant-expression opcode prefixes are incomplete until their
+  arguments arrive. Unknown following instructions retain their physical error
+  line instead of becoming part of a preceding operand.
+- Attribute tokenization now keeps built-in names and parenthesized arguments
+  together across whitespace, preserving borrowed source spans. Required
+  attribute arguments are checked during reading; legacy optional type-attribute
+  forms remain supported.
+- Three tests and a fixture cover call/type/target/arguments, split memory
+  attributes, inline assembly and literal comments, operand bundles, GEPs,
+  split constant expressions, invoke destinations, landingpad clauses, stable
+  graph/printer roundtrips, and following-instruction diagnostics.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Python roundtrip comparison matches all six selected inputs: the fixture,
+  Thumb2 inlineasm-mve, AMDGPU machine-function-info-long-branch-reg, BPF
+  store-undo-align, X86 statepoint-spill-slot-size-promotion, and LoopSimplify
+  dbg-loc. The original Python checkout was unchanged.
+- Fresh LLVM sample improves 1466/1500 to 1471/1500, fixing the five original
+  inputs above without regressions. Earlier corpora remain Assembler 216/216
+  and Transform 999/1000 (the known incomplete raw GCOV input). Reports:
+  /tmp/llparse_llvm_continuations_1500.json,
+  /tmp/llparse_assembler_continuations.json,
+  /tmp/llparse_transforms_continuations.json,
+  /tmp/llparse_continuations_python.log. Remaining failures include templates
+  and separate syntax/semantic gaps; these counts do not establish complete
+  LLVM coverage.

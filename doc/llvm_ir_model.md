@@ -12,6 +12,13 @@ and its supporting passes still use this model until their migration to handles
 is complete. Changes to syntax fields still require text rewrites there;
 transformations on the primary model update operand links and properties.
 
+The primary reader assembles lexical continuations before linking values. Calls,
+inline assembly, operand bundles, attributes, constant-expression operands, and
+exception clauses may span physical lines. Instruction suffixes use the parsed
+opcode and bounded attribute kinds; a following instruction or block label is
+kept separate. Source errors retain the starting physical line. These temporary
+reader strings are discarded; the module stores structured data and links.
+
 ## Ownership and identity
 
 An editable module owns arenas for functions, blocks, instructions, values,

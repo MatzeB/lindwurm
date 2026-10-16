@@ -2,7 +2,7 @@
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
     AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
-    AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
+    AtomicRmwProperties, Attribute, AttributeKind, CallProperties, CallingConvention, CastFlags,
     CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, Constant, ConstantPredicate,
     DataLayout, DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate,
     FcmpProperties, FenceProperties, FunctionDataKind, FunctionProperties, GepInRange,
@@ -585,16 +585,19 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
     if let Some(begin) = start {
         ranges.push(begin..text.len());
     }
-    // Assignment is one attribute even when whitespace surrounds '='. Keep
-    // borrowed slices spanning that whitespace so callers can consume the
-    // exact source prefix without reconstructing text.
+    // Keep assignments and built-in parenthesized attributes together across
+    // whitespace. Borrow source spans so leading-attribute readers can consume
+    // the exact prefix without reconstructing text.
     let mut result = Vec::new();
     let mut index = 0;
     while index < ranges.len() {
         let begin = ranges[index].start;
         let mut end = ranges[index].end;
         while index + 1 < ranges.len()
-            && (text[begin..end].ends_with('=') || text[ranges[index + 1].clone()].starts_with('='))
+            && (text[begin..end].ends_with('=')
+                || text[ranges[index + 1].clone()].starts_with('=')
+                || text[begin..end].parse::<AttributeKind>().is_ok()
+                    && text[ranges[index + 1].clone()].starts_with('('))
         {
             index += 1;
             end = ranges[index].end;
@@ -653,6 +656,7 @@ fn parse_attribute(
         });
     }
     if let Some((name, arg)) = token.split_once('(') {
+        let name = name.trim_end();
         let arg = arg
             .strip_suffix(')')
             .ok_or_else(|| error(line, "invalid attribute argument"))?;
@@ -852,11 +856,15 @@ fn parse_attribute(
     {
         return Err(error(line, "invalid attribute"));
     }
-    Ok(Attribute::Flag(
+    let attribute = Attribute::Flag(
         token
             .parse()
             .map_err(|_| error(line, "unknown attribute kind"))?,
-    ))
+    );
+    if !attribute.is_well_formed() {
+        return Err(error(line, "InvalidAttribute: expected attribute argument"));
+    }
+    Ok(attribute)
 }
 
 fn parse_attribute_suffix(
@@ -3927,6 +3935,48 @@ fn body_statement_end(text: &str, graph: &Module, line: usize) -> usize {
     text.len()
 }
 
+/// A new body item can start after a complete instruction. Constant-expression
+/// opcodes can also start operands, so callers must check the preceding grammar.
+fn body_item_start(text: &str) -> bool {
+    let end = source_token_end(text, 0);
+    let token = &text[..end];
+    let tail = text[end..].trim_start();
+    text == "}"
+        || text.starts_with("#dbg_")
+        || text.starts_with("uselistorder ")
+        || text.starts_with("uselistorder_bb ")
+        || token.starts_with('%') && tail.starts_with('=')
+        || tail.starts_with(':')
+        || !matches!(Opcode::from(token), Opcode::Unknown(_))
+        || matches!(token, "tail" | "musttail" | "notail")
+}
+
+fn parsed_instruction_complete(instruction: &ParsedInstruction) -> bool {
+    instruction.operands.iter().all(|(_, spelling)| {
+        let (head, tail) = keyword_prefix(spelling.trim());
+        if !matches!(Opcode::from(head), Opcode::Unknown(_))
+            || matches!(head, "blockaddress" | "ptrauth" | "splat")
+        {
+            spelling.contains('(')
+        } else if matches!(head, "no_cfi" | "dso_local_equivalent") {
+            !tail.is_empty()
+        } else {
+            !spelling.trim().is_empty()
+        }
+    })
+}
+
+fn instruction_suffix_start(instruction: &ParsedInstruction, text: &str) -> bool {
+    match instruction.opcode {
+        Opcode::Call | Opcode::Invoke | Opcode::CallBr => {
+            text.starts_with(['[', '#', '"'])
+                || keyword_prefix(text).0.parse::<AttributeKind>().is_ok()
+        }
+        Opcode::LandingPad => matches!(keyword_prefix(text).0, "cleanup" | "catch" | "filter"),
+        _ => false,
+    }
+}
+
 /// Assemble lexical continuations while keeping physical source locations.
 /// The resulting strings are parser input only; the value graph stores no
 /// statement text. Function bodies continue to expose individual instructions.
@@ -4506,36 +4556,25 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 continue;
             }
             let mut instruction_text = text.to_string();
-            let body = text.split_once(" = ").map_or(text, |(_, body)| body);
-            if body.starts_with("landingpad ") {
-                while lines.front().is_some_and(|(_, source)| {
-                    let tail = strip_comment(source).trim();
-                    tail == "cleanup" || tail.starts_with("catch ") || tail.starts_with("filter ")
-                }) {
-                    let (_, continuation) = lines.pop_front().unwrap();
-                    instruction_text.push(' ');
-                    instruction_text.push_str(strip_comment(&continuation).trim());
+            // Newlines are whitespace in LLVM assembly. Continue incomplete
+            // instructions and complete instructions whose next line extends
+            // their grammar (attributes, operand bundles, or EH clauses).
+            while let Some((_, next)) = lines.front() {
+                let next = strip_comment(next).trim();
+                if next == "}" {
+                    break;
                 }
-            }
-            if body.starts_with("invoke ") || body.starts_with("callbr ") {
-                while lines.front().is_some_and(|(_, source)| {
-                    let tail = strip_comment(source).trim();
-                    tail.starts_with("to ") || tail.starts_with("unwind ")
-                }) {
-                    let (_, continuation) = lines.pop_front().unwrap();
-                    instruction_text.push(' ');
-                    instruction_text.push_str(strip_comment(&continuation).trim());
-                }
-            }
-            if text.starts_with("switch ") && !text.contains(']') {
-                while let Some((_, continuation)) = lines.pop_front() {
-                    let continuation = strip_comment(&continuation).trim();
-                    instruction_text.push(' ');
-                    instruction_text.push_str(continuation);
-                    if continuation.contains(']') {
+                let parsed = parse_instruction(&instruction_text, line, &graph);
+                let complete = parsed.as_ref().is_ok_and(parsed_instruction_complete);
+                if complete {
+                    let instruction = parsed.as_ref().unwrap();
+                    if body_item_start(next) || !instruction_suffix_start(instruction, next) {
                         break;
                     }
                 }
+                let combined = format!("{instruction_text} {next}");
+                lines.pop_front();
+                instruction_text = combined;
             }
             let end = body_statement_end(&instruction_text, &graph, line);
             if end < instruction_text.len() {
