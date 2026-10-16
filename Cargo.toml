@@ -6,3 +6,5 @@ description = "Rust port of llparse's SSA IR, machine IR, and graph utilities"
 publish = false
 
 [dependencies]
+num-bigint = "0.4"
+num-traits = "0.2"

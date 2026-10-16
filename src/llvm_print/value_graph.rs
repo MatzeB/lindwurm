@@ -45,6 +45,10 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                 spelling(module, block)?
             ));
         }
+        if let GraphConstant::Floating(bits) = constant {
+            return crate::llvm_ir::format_floating_bits(&value.ty, *bits)
+                .ok_or(GraphError::InvalidConstant);
+        }
         if let GraphConstant::Binary {
             opcode,
             flags,

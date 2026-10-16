@@ -1,5 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
-use super::{FcmpPredicate, IcmpPredicate, Opcode, Type};
+use super::{FcmpPredicate, IcmpPredicate, Opcode, Type, parse_floating_bits};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
@@ -123,6 +123,7 @@ impl std::fmt::Display for IntegerValue {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GraphConstant {
     Integer(IntegerValue),
+    Floating(u128),
     Bool(bool),
     Null,
     Undef,
@@ -150,6 +151,7 @@ impl GraphConstant {
     pub fn fits_type(&self, ty: &Type) -> bool {
         match self {
             Self::Integer(_) => matches!(ty, Type::Integer(_)),
+            Self::Floating(bits) => super::float_format::valid_floating_bits(ty, *bits),
             Self::Bool(_) => *ty == Type::Integer(1),
             Self::Null => matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }),
             Self::Undef | Self::Poison | Self::ZeroInitializer => true,
@@ -195,6 +197,9 @@ impl GraphConstant {
             (Type::Integer(1), "true") => Some(Self::Bool(true)),
             (Type::Integer(1), "false") => Some(Self::Bool(false)),
             (Type::Integer(_), digits) => Some(Self::Integer(IntegerValue::from_decimal(digits)?)),
+            (ty, literal) if super::float_format::floating_type(ty) => {
+                Some(Self::Floating(parse_floating_bits(ty, literal)?))
+            }
             _ => None,
         }
     }
@@ -202,6 +207,7 @@ impl GraphConstant {
     pub fn spelling(&self) -> Option<String> {
         match self {
             Self::Integer(value) => Some(value.to_string()),
+            Self::Floating(_) => None,
             Self::Bool(true) => Some("true".into()),
             Self::Bool(false) => Some("false".into()),
             Self::Null => Some("null".into()),

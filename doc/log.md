@@ -607,3 +607,13 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   instructions, including operand replacement.
 - A fixture with vector bitcast globals and instructions matches Python
   llparse. The original `instruction_types.ll` next reaches floating literals.
+
+## 2026-10-15 — Bit-exact floating constants
+
+- Added typed floating graph constants that store bits for LLVM half, bfloat,
+  float, double, x86 extended, IEEE quad, and PowerPC double-double formats.
+  Decimal and C-style hexadecimal input uses round-to-nearest-even with
+  arbitrary precision integers; LLVM bit-pattern literals preserve payloads.
+- Canonical output matches Python llparse on a fixture covering all formats,
+  infinities, NaNs, hex literals, and comparison operands. The original
+  `instruction_types.ll` next reaches a quoted local label.

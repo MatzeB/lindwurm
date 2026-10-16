@@ -51,6 +51,10 @@ queries include each destination in operand order, including repeated labels.
 `blockaddress` constants link a function value and one of its block values.
 They can appear in global aggregates or instruction operands, and replacing a
 block updates their printed references through the same use lists.
+Floating constants store their exact bits in the module arena. Parsing decimal
+and hexadecimal forms rounds with integer arithmetic for each LLVM format;
+printing preserves signed zero and NaN payloads. Passes can inspect or replace
+those constants without depending on source spellings.
 
 ## Parsing and printing
 

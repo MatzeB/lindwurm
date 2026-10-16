@@ -298,6 +298,44 @@ fn vector_bitcasts_check_total_width_and_keep_constant_links() {
 }
 
 #[test]
+fn floating_literals_store_exact_bits_and_print_canonically() {
+    let source = include_str!("fixtures/value_graph_float_literals.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("@float = global float 1.000000e+00"));
+    assert!(printed.contains("@snan = global float 0x7FF0000020000000"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+    let (_, global) = module.globals().nth(2).unwrap();
+    let slot = global.initializer.unwrap();
+    let original = module.operand(slot).unwrap().value.unwrap();
+    assert_eq!(
+        module.value(original).unwrap().constant,
+        Some(GraphConstant::Floating(0x3f80_0000))
+    );
+    let negative_zero = module.add_literal_constant(Type::Float, "-0.0").unwrap();
+    module.set_operand(slot, negative_zero).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("@float = global float -0.000000e+00")
+    );
+    assert_eq!(module.value(original).unwrap().uses().len(), 0);
+    assert!(
+        module
+            .add_constant_value(Type::Half, GraphConstant::Floating(0x1_0000))
+            .is_err()
+    );
+    assert!(
+        module
+            .add_literal_constant(Type::Float, "1.0e+100")
+            .is_err()
+    );
+}
+
+#[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";
