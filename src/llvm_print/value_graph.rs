@@ -13,7 +13,7 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     }
     let name = module.name(id)?.ok_or(GraphError::MissingName)?;
     let sigil = match value.kind {
-        ValueKind::Global | ValueKind::Function(_) => '@',
+        ValueKind::Global(_) | ValueKind::Function(_) => '@',
         ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
         ValueKind::Constant | ValueKind::Erased => return Err(GraphError::UnsupportedOpcode),
     };
@@ -37,6 +37,28 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                 continue;
             }
             ValueModuleItem::Function(id) => module.function(*id)?,
+            ValueModuleItem::Global(id) => {
+                let global = module.global(*id)?;
+                write!(out, "{} = ", spelling(module, global.value)?).unwrap();
+                if global.initializer.is_none() {
+                    out.push_str("external ");
+                }
+                out.push_str(if global.constant {
+                    "constant "
+                } else {
+                    "global "
+                });
+                write!(out, "{}", global.value_type).unwrap();
+                if let Some(slot) = global.initializer {
+                    let value = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                    write!(out, " {}", spelling(module, value)?).unwrap();
+                }
+                if let Some(align) = global.alignment {
+                    write!(out, ", align {align}").unwrap();
+                }
+                out.push('\n');
+                continue;
+            }
         };
         write!(
             out,

@@ -386,6 +386,46 @@ fn direct_indirect_and_variadic_calls_use_linked_callees() {
 }
 
 #[test]
+fn global_initializers_are_operand_users_and_resolve_forward_symbols() {
+    let source = include_str!("fixtures/value_graph_globals.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module.globals().collect();
+    let forward = globals[2].1;
+    let copy = globals[3].1;
+    let later = globals[4].1.value;
+    let target = module.functions().next().unwrap().1.value;
+    let initializer = forward.initializer.unwrap();
+    assert_eq!(
+        module.operand(initializer).unwrap().owner,
+        llparse::llvm_ir::OperandOwner::Global(globals[2].0)
+    );
+    assert_eq!(module.value(target).unwrap().uses(), &[initializer]);
+    assert_eq!(
+        module.value(later).unwrap().uses(),
+        &[copy.initializer.unwrap()]
+    );
+    let read = module.functions().nth(1).unwrap().1;
+    let local = module
+        .instruction(module.block(read.blocks()[0]).unwrap().instructions()[0])
+        .unwrap()
+        .result
+        .unwrap();
+    assert_eq!(
+        module.set_operand(initializer, local),
+        Err(GraphError::CrossFunction)
+    );
+    assert_eq!(module.verify(), Ok(()));
+    module.replace_all_uses(later, target).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("@copy = global ptr @target"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

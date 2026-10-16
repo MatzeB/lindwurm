@@ -17,6 +17,7 @@ macro_rules! handle {
 }
 
 handle!(FunctionId);
+handle!(GlobalId);
 handle!(BlockId);
 handle!(InstructionId);
 handle!(ValueId);
@@ -25,7 +26,7 @@ handle!(OperandId);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueKind {
     Erased,
-    Global,
+    Global(GlobalId),
     Function(FunctionId),
     Constant,
     Argument { function: FunctionId, index: usize },
@@ -156,9 +157,15 @@ impl Value {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Operand {
-    pub owner: InstructionId,
+    pub owner: OperandOwner,
     pub index: usize,
     pub value: Option<ValueId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperandOwner {
+    Instruction(InstructionId),
+    Global(GlobalId),
 }
 
 #[derive(Debug)]
@@ -374,6 +381,15 @@ pub struct GraphFunction {
     blocks: Vec<BlockId>,
 }
 
+#[derive(Debug)]
+pub struct GraphGlobal {
+    pub value: ValueId,
+    pub value_type: Type,
+    pub constant: bool,
+    pub initializer: Option<OperandId>,
+    pub alignment: Option<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedTypeDefinition {
     pub name: String,
@@ -384,6 +400,7 @@ pub struct NamedTypeDefinition {
 pub enum ValueModuleItem {
     TypeDefinition(usize),
     Function(FunctionId),
+    Global(GlobalId),
 }
 
 impl GraphFunction {
@@ -428,6 +445,7 @@ pub struct ValueModule {
     named_types: Vec<NamedTypeDefinition>,
     type_indices: HashMap<String, usize>,
     functions: Vec<GraphFunction>,
+    globals: Vec<GraphGlobal>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
@@ -449,6 +467,7 @@ impl ValueModule {
             named_types: Vec::new(),
             type_indices: HashMap::new(),
             functions: Vec::new(),
+            globals: Vec::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
@@ -511,6 +530,23 @@ impl ValueModule {
                     slot,
                 },
                 function,
+            )
+        })
+    }
+
+    pub fn global(&self, id: GlobalId) -> Result<&GraphGlobal, GraphError> {
+        self.check(id.module)?;
+        self.globals.get(id.slot).ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn globals(&self) -> impl Iterator<Item = (GlobalId, &GraphGlobal)> {
+        self.globals.iter().enumerate().map(|(slot, global)| {
+            (
+                GlobalId {
+                    module: self.id,
+                    slot,
+                },
+                global,
             )
         })
     }
@@ -617,8 +653,74 @@ impl ValueModule {
         id
     }
 
-    pub fn add_global(&mut self, ty: Type, name: impl Into<String>) -> ValueId {
-        self.add_value(ty, Some(name.into()), ValueKind::Global)
+    pub fn add_global_definition(
+        &mut self,
+        name: impl Into<String>,
+        value_type: Type,
+        constant: bool,
+    ) -> GlobalId {
+        self.add_global(name.into(), value_type, constant, true)
+    }
+
+    pub fn add_global_declaration(
+        &mut self,
+        name: impl Into<String>,
+        value_type: Type,
+        constant: bool,
+    ) -> GlobalId {
+        self.add_global(name.into(), value_type, constant, false)
+    }
+
+    fn add_global(
+        &mut self,
+        name: String,
+        value_type: Type,
+        constant: bool,
+        definition: bool,
+    ) -> GlobalId {
+        let id = GlobalId {
+            module: self.id,
+            slot: self.globals.len(),
+        };
+        let value = self.add_value(
+            Type::Pointer { address_space: 0 },
+            Some(name),
+            ValueKind::Global(id),
+        );
+        let initializer = definition.then(|| {
+            let slot = OperandId {
+                module: self.id,
+                slot: self.operands.len(),
+            };
+            self.operands.push(Some(Operand {
+                owner: OperandOwner::Global(id),
+                index: 0,
+                value: None,
+            }));
+            slot
+        });
+        self.globals.push(GraphGlobal {
+            value,
+            value_type,
+            constant,
+            initializer,
+            alignment: None,
+        });
+        self.items.push(ValueModuleItem::Global(id));
+        id
+    }
+
+    pub fn set_global_alignment(
+        &mut self,
+        id: GlobalId,
+        alignment: Option<u32>,
+    ) -> Result<(), GraphError> {
+        if alignment.is_some_and(|align| !align.is_power_of_two()) {
+            return Err(GraphError::InvalidAlignment);
+        }
+        self.global(id)?;
+        self.globals[id.slot].alignment = alignment;
+        Ok(())
     }
 
     pub fn add_constant(&mut self, ty: Type) -> ValueId {
@@ -733,7 +835,7 @@ impl ValueModule {
                     slot: self.operands.len(),
                 };
                 self.operands.push(Some(Operand {
-                    owner: id,
+                    owner: OperandOwner::Instruction(id),
                     index,
                     value: None,
                 }));
@@ -1039,7 +1141,7 @@ impl ValueModule {
     fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, GraphError> {
         Ok(match self.value(id)?.kind {
             ValueKind::Erased => return Err(GraphError::InvalidHandle),
-            ValueKind::Global | ValueKind::Function(_) | ValueKind::Constant => None,
+            ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::Constant => None,
             ValueKind::Argument { function, .. } => Some(function),
             ValueKind::Block(block) => Some(self.block(block)?.parent),
             ValueKind::Instruction(instruction) => {
@@ -1059,14 +1161,17 @@ impl ValueModule {
 
     fn check_operand_type(&self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
         let operand = self.operand(id)?;
-        let instruction = self.instruction(operand.owner)?;
+        let OperandOwner::Instruction(owner) = operand.owner else {
+            return Err(GraphError::BrokenLink);
+        };
+        let instruction = self.instruction(owner)?;
         let function = self.block(instruction.parent)?.parent;
         let candidate = self.value(value)?;
         let result_type = instruction
             .result
             .map(|result| self.value(result).map(|value| &value.ty))
             .transpose()?;
-        let expected = match self.instruction_form(operand.owner)? {
+        let expected = match self.instruction_form(owner)? {
             InstructionForm::ReturnVoid | InstructionForm::Unreachable => {
                 return Err(GraphError::InvalidOperandCount);
             }
@@ -1238,17 +1343,39 @@ impl ValueModule {
         Ok(())
     }
 
+    fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
+        let operand = self.operand(id)?;
+        let candidate = self.value(value)?;
+        match operand.owner {
+            OperandOwner::Instruction(owner) => {
+                let function = self.block(self.instruction(owner)?.parent)?.parent;
+                if self
+                    .value_function(value)?
+                    .is_some_and(|owner| owner != function)
+                {
+                    return Err(GraphError::CrossFunction);
+                }
+                self.check_operand_type(id, value)
+            }
+            OperandOwner::Global(owner) => {
+                if self.value_function(value)?.is_some() {
+                    return Err(GraphError::CrossFunction);
+                }
+                let global = self.global(owner)?;
+                if global.initializer != Some(id) {
+                    return Err(GraphError::BrokenLink);
+                }
+                if candidate.ty != global.value_type {
+                    return Err(GraphError::TypeMismatch);
+                }
+                Ok(())
+            }
+        }
+    }
+
     pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
         let old = *self.operand(id)?;
-        self.value(value)?;
-        let function = self.block(self.instruction(old.owner)?.parent)?.parent;
-        if self
-            .value_function(value)?
-            .is_some_and(|owner| owner != function)
-        {
-            return Err(GraphError::CrossFunction);
-        }
-        self.check_operand_type(id, value)?;
+        self.check_operand_assignment(id, value)?;
         if old.value == Some(value) {
             return Ok(());
         }
@@ -1300,7 +1427,7 @@ impl ValueModule {
                 slot: self.operands.len(),
             };
             self.operands.push(Some(Operand {
-                owner: phi,
+                owner: OperandOwner::Instruction(phi),
                 index: start + offset,
                 value: None,
             }));
@@ -1372,15 +1499,7 @@ impl ValueModule {
         }
         let uses = self.value(old)?.uses.clone();
         for &operand in &uses {
-            let owner = self.operand(operand)?.owner;
-            let function = self.block(self.instruction(owner)?.parent)?.parent;
-            if self
-                .value_function(new)?
-                .is_some_and(|other| other != function)
-            {
-                return Err(GraphError::CrossFunction);
-            }
-            self.check_operand_type(operand, new)?;
+            self.check_operand_assignment(operand, new)?;
         }
         for operand in uses {
             self.set_operand(operand, new)?;
@@ -1442,15 +1561,21 @@ impl ValueModule {
         }
         for (slot, operand) in self.operands.iter().enumerate() {
             let Some(operand) = operand else { continue };
-            if self.instructions[operand.owner.slot].is_none() {
-                continue;
-            }
             let id = OperandId {
                 module: self.id,
                 slot,
             };
-            if self.instruction(operand.owner)?.operands.get(operand.index) != Some(&id) {
-                return Err(GraphError::BrokenLink);
+            match operand.owner {
+                OperandOwner::Instruction(owner) => {
+                    if self.instruction(owner)?.operands.get(operand.index) != Some(&id) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                }
+                OperandOwner::Global(owner) => {
+                    if operand.index != 0 || self.global(owner)?.initializer != Some(id) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                }
             }
             if let Some(value) = operand.value
                 && self
@@ -1478,6 +1603,20 @@ impl ValueModule {
                     .is_some_and(|constant| constant.fits_type(&value.ty))
             {
                 return Err(GraphError::InvalidConstant);
+            }
+        }
+        for (_, global) in self.globals() {
+            if global
+                .alignment
+                .is_some_and(|align| !align.is_power_of_two())
+            {
+                return Err(GraphError::InvalidAlignment);
+            }
+            if let Some(slot) = global.initializer {
+                self.check_operand_assignment(
+                    slot,
+                    self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?,
+                )?;
             }
         }
         for (function_id, function) in self.functions() {

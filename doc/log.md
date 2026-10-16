@@ -3,6 +3,18 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Globals as graph users
+
+- Added module-owned global definitions and declarations with type,
+  constness, optional alignment, and an initializer operand. Operand owners
+  now distinguish instructions from globals, so a function or global used by
+  an initializer has a reciprocal use and participates in RAUW.
+- The parser resolves forward global/function references in initializers;
+  the printer emits linked values. The global fixture matches Python, and
+  tests cover cross-function rejection and global use replacement.
+- Full Rust tests and formatting passed; Clippy passed after factoring the
+  parsed-global fields into a named type.
+
 ## 2026-10-15 — Linked direct and indirect calls
 
 - Added typed call properties for return and argument types. Callees and

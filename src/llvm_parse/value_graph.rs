@@ -46,6 +46,21 @@ struct PendingFunction {
     instructions: Vec<PendingInstruction>,
 }
 
+struct PendingGlobal {
+    slot: crate::llvm_ir::OperandId,
+    ty: Type,
+    spelling: String,
+    line: usize,
+}
+
+struct ParsedGlobal {
+    name: String,
+    ty: Type,
+    constant: bool,
+    initializer: Option<String>,
+    alignment: Option<u32>,
+}
+
 fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
     let (ty, consumed) = parse_type(text).map_err(|err| error(line, err.to_string()))?;
     let value = text[consumed..].trim();
@@ -152,6 +167,51 @@ fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u3
         return Err(error(line, "invalid memory alignment"));
     }
     Ok(Some(alignment))
+}
+
+fn parse_global(text: &str, line: usize) -> Result<ParsedGlobal, ParseError> {
+    let (name, body) = text
+        .split_once(" = ")
+        .ok_or_else(|| error(line, "expected global definition"))?;
+    let name = name
+        .strip_prefix('@')
+        .ok_or_else(|| error(line, "expected global name"))?;
+    if !bare_name(name) {
+        return Err(error(line, "unsupported global name"));
+    }
+    let (declaration, body) = if let Some(body) = body.strip_prefix("external ") {
+        (true, body)
+    } else {
+        (false, body)
+    };
+    let (constant, body) = if let Some(body) = body.strip_prefix("constant ") {
+        (true, body)
+    } else if let Some(body) = body.strip_prefix("global ") {
+        (false, body)
+    } else {
+        return Err(error(line, "unsupported global kind"));
+    };
+    let fields = split_top_level(body, ',');
+    if fields.is_empty() || fields.len() > 2 {
+        return Err(error(line, "unsupported global suffix"));
+    }
+    let field = fields[0].trim();
+    let (ty, consumed) = parse_type(field).map_err(|err| error(line, err.to_string()))?;
+    let initializer = field[consumed..].trim();
+    if (declaration && !initializer.is_empty()) || (!declaration && initializer.is_empty()) {
+        return Err(error(line, "global initializer does not match declaration"));
+    }
+    if initializer.contains(char::is_whitespace) {
+        return Err(error(line, "unsupported global initializer"));
+    }
+    let alignment = parse_memory_alignment(fields.get(1), line)?;
+    Ok(ParsedGlobal {
+        name: name.to_string(),
+        ty,
+        constant,
+        initializer: (!declaration).then(|| initializer.to_string()),
+        alignment,
+    })
 }
 
 fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, ParseError> {
@@ -432,6 +492,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
     let mut function_names = HashSet::new();
     let mut global_names = HashMap::new();
     let mut pending_functions = Vec::new();
+    let mut pending_globals = Vec::new();
     while let Some((index, source)) = lines.next() {
         let line = index + 1;
         let text = strip_comment(source).trim();
@@ -464,6 +525,36 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }
+        if text.starts_with('@') {
+            let ParsedGlobal {
+                name,
+                ty,
+                constant,
+                initializer,
+                alignment,
+            } = parse_global(text, line)?;
+            if global_names.contains_key(&name) {
+                return Err(error(line, format!("duplicate global @{name}")));
+            }
+            let id = if initializer.is_some() {
+                graph.add_global_definition(name.clone(), ty.clone(), constant)
+            } else {
+                graph.add_global_declaration(name.clone(), ty.clone(), constant)
+            };
+            graph
+                .set_global_alignment(id, alignment)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            global_names.insert(name, graph.global(id).unwrap().value);
+            if let Some(spelling) = initializer {
+                pending_globals.push(PendingGlobal {
+                    slot: graph.global(id).unwrap().initializer.unwrap(),
+                    ty,
+                    spelling,
+                    line,
+                });
+            }
+            continue;
+        }
         let ParsedHeader {
             name,
             return_type,
@@ -471,7 +562,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             variadic,
             declaration,
         } = parse_header(text, line)?;
-        if !function_names.insert(name.clone()) {
+        if !function_names.insert(name.clone()) || global_names.contains_key(&name) {
             return Err(error(line, format!("duplicate function @{name}")));
         }
         let function = graph.add_function_signature(name, return_type, variadic, declaration);
@@ -572,6 +663,29 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             named,
             instructions: pending,
         });
+    }
+    for PendingGlobal {
+        slot,
+        ty,
+        spelling,
+        line,
+    } in pending_globals
+    {
+        let value = if let Some(name) = spelling.strip_prefix('@') {
+            *global_names
+                .get(name)
+                .ok_or_else(|| error(line, format!("unknown global @{name}")))?
+        } else {
+            graph
+                .add_literal_constant(ty.clone(), &spelling)
+                .map_err(|err| error(line, format!("{err:?}: {spelling}")))?
+        };
+        if graph.value(value).unwrap().ty != ty {
+            return Err(error(line, "global initializer type mismatch"));
+        }
+        graph
+            .set_operand(slot, value)
+            .map_err(|err| error(line, format!("{err:?}")))?;
     }
     for PendingFunction {
         named,
