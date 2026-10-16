@@ -18,6 +18,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   accepted-output mismatches. Python changed 341 of the unsupported modules.
 - Full Rust tests, formatting, and Clippy passed inside `nix develop`.
 
+## 2026-10-15 — Scaled load and nonzero store forms
+
+- Extended the same one-recurrence address rewrite to integer loads and
+  nonzero or parameter-valued stores, and to count updates without overflow
+  flags. Both new forms matched Python on targeted programs.
+- The 500-file benchmark sample remained at 151 matches and zero
+  accepted-output mismatches; no sampled module gained this narrow form.
+
 ## 2026-10-15 — Per-function strength-reduction comparison
 
 - Added function selection to the Rust stage runner and `--per-function` to

@@ -261,3 +261,24 @@ fn scaled_store_address_uses_a_shift() {
     assert!(printed.contains("%scevgep = getelementptr i8, ptr %p, i64 %lsr.shl"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
 }
+
+#[test]
+fn scaled_load_address_uses_a_shift_without_add_flags() {
+    let source = include_str!("fixtures/strength_reduce_scaled_address.ll")
+        .replace("store i32 0, ptr %a", "%x = load i32, ptr %a")
+        .replace("add nuw nsw", "add");
+    let mut module = llvm_parse::parse(&source).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%x = load i32, ptr %scevgep"));
+    assert!(printed.contains("%i.next = add i64 %i, 1"));
+}

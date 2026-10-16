@@ -6,7 +6,8 @@ pub(super) fn rewrite_scaled_address_loop(function: &mut Function) -> bool {
     let [entry, loop_block, exit] = function.blocks.as_slice() else {
         return false;
     };
-    let [pointer, limit] = function.parameters.as_slice() else {
+    let (Some(pointer), Some(limit)) = (function.parameters.first(), function.parameters.get(1))
+    else {
         return false;
     };
     if !matches!(pointer.ty, Type::Pointer { address_space: 0 }) || limit.ty != Type::Integer(64) {
@@ -22,7 +23,7 @@ pub(super) fn rewrite_scaled_address_loop(function: &mut Function) -> bool {
     ) else {
         return false;
     };
-    let [phi, scale, gep, store, next, stop, branch] = loop_block.instructions.as_slice() else {
+    let [phi, scale, gep, access, next, stop, branch] = loop_block.instructions.as_slice() else {
         return false;
     };
     let (Some(index), Some(scale_name), Some(gep_name), Some(next_name), Some(stop_name)) = (
@@ -44,16 +45,32 @@ pub(super) fn rewrite_scaled_address_loop(function: &mut Function) -> bool {
     {
         return false;
     }
-    let (store_bits, shift) = [(16, 1), (32, 2), (64, 3)]
+    let (access_bits, shift) = [(16, 1), (32, 2), (64, 3)]
         .into_iter()
         .find(|(bits, shift)| {
             let stride = 1u32 << shift;
             (scale.text == format!("%{scale_name} = mul i64 %{index}, {stride}")
                 || scale.text == format!("%{scale_name} = mul nsw i64 %{index}, {stride}"))
-                && store.text == format!("store i{bits} 0, ptr %{gep_name}")
+                && (access.text.starts_with(&format!("store i{bits} "))
+                    || access.text.contains(&format!(" = load i{bits}, ptr ")))
         })
         .unwrap_or((0, 0));
-    if store_bits == 0
+    let address = format!("ptr %{gep_name}");
+    let replacement = match access.text.rsplit_once(&address) {
+        Some((head, "")) if head.ends_with(", ") => {
+            let head = head.trim_end_matches(", ");
+            if (access.opcode == "store" && head.starts_with(&format!("store i{access_bits} ")))
+                || (access.opcode == "load" && head.ends_with(&format!(" = load i{access_bits}")))
+            {
+                Some(format!("{head}, ptr %scevgep"))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    if access_bits == 0
+        || replacement.is_none()
         || entry.instructions.len() != 1
         || entry.instructions[0].text != format!("br label %{loop_name}")
         || exit.instructions.len() != 1
@@ -70,7 +87,9 @@ pub(super) fn rewrite_scaled_address_loop(function: &mut Function) -> bool {
                     && recurrence.step == 1
             })
         || gep.text != format!("%{gep_name} = getelementptr i8, ptr %{pointer}, i64 %{scale_name}")
-        || next.text != format!("%{next_name} = add nuw nsw i64 %{index}, 1")
+        || !["add", "add nuw", "add nsw", "add nuw nsw"]
+            .iter()
+            .any(|opcode| next.text == format!("%{next_name} = {opcode} i64 %{index}, 1"))
         || stop.text != format!("%{stop_name} = icmp eq i64 %{next_name}, %{limit}")
         || branch.text != format!("br i1 %{stop_name}, label %{exit_name}, label %{loop_name}")
     {
@@ -82,7 +101,7 @@ pub(super) fn rewrite_scaled_address_loop(function: &mut Function) -> bool {
         parsed(&format!(
             "%scevgep = getelementptr i8, ptr %{pointer}, i64 %lsr.shl"
         )),
-        parsed(&format!("store i{store_bits} 0, ptr %scevgep")),
+        parsed(&replacement.unwrap()),
         next.clone(),
         parsed(&format!(
             "%{stop_name} = icmp eq i64 %{limit}, %{next_name}"
