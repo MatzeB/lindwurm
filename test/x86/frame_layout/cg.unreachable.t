@@ -64,13 +64,13 @@ value across the call in front of it and does not tear down the frame.
   \tmovq\t%rcx, %rax (esc)
   \tmovq\t16(%rsp), %r14 (esc)
   \tmovq\t24(%rsp), %r15 (esc)
-  \t.cfi_restore %r15 (esc)
-  \t.cfi_restore %r14 (esc)
   \taddq\t$40, %rsp (esc)
   \t.cfi_def_cfa_offset 8 (esc)
   \tretq (esc)
   .LBB2_4:
   \t.cfi_def_cfa_offset 48 (esc)
+  \t.cfi_restore %r15 (esc)
+  \t.cfi_restore %r14 (esc)
   \tcallq\tabort@PLT (esc)
   \tud2 (esc)
   .Lfunc_end2:

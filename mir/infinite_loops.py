@@ -9,12 +9,15 @@ such as the caller's values of callee-saved registers in a function with
 unwind tables (doc/x86_unwind.md), stays alive through the loop as well.
 The background is in doc/infinite_loops.md. Being generic, the operation is
 the same before and after instruction selection; emission writes the jump
-along its first edge.
+along its first edge, and leaves out the block behind the second
+(`emitted_blocks()`).
 """
 
 from __future__ import annotations
 
-from ir.ir import TERMINATOR
+from collections.abc import Iterable
+
+from ir.ir import TERMINATOR, Block
 
 from .mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
 
@@ -34,3 +37,22 @@ INFINITE_LOOP_SCALE = 4096
 # What the never-taken edge gets, as a numerator over 2^31 like every
 # successor probability: 1 in INFINITE_LOOP_SCALE.
 NEVER_PROBABILITY = (1 << 31) // INFINITE_LOOP_SCALE
+
+
+def never_reached(block: Block) -> bool:
+    """Whether only the never-taken edge of a LOOP_INFINITE leads to
+    `block`: its trap is not emitted, as nothing can reach it."""
+    if len(block.ins) != 1:
+        return False
+    (edge,) = block.ins
+    source = edge.source
+    return (
+        bool(source.operations)
+        and source.operations[-1].name is LOOP_INFINITE
+        and source.outs[1] is edge
+    )
+
+
+def emitted_blocks(blocks: Iterable[Block]) -> list[Block]:
+    """The laid-out blocks that code is emitted for."""
+    return [block for block in blocks if not never_reached(block)]

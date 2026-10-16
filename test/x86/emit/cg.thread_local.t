@@ -231,7 +231,6 @@ its @DTPOFF in it; @lib_ie asks for initial exec.
   \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %rbx (esc)
   \tretq (esc)
   .Lfunc_end0:
 
@@ -550,7 +549,6 @@ general dynamic sequence drops a data16 to stay at 16 bytes.
   \tmovq\t%rbx, %rax (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %rbx (esc)
   \tretq (esc)
   .Lfunc_end0:
 

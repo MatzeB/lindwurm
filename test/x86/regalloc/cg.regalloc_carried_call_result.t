@@ -41,9 +41,9 @@ edge, and the rare edge's constant stays out of the loop header.
   \tincl\t%eax (esc)
   \tpopq\t%r15 (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %r15 (esc)
   \tretq (esc)
   .LBB0_7:
+  \t.cfi_restore %r15 (esc)
   \tleal\t1(%rsi), %eax (esc)
   \tretq (esc)
   .Lfunc_end0:

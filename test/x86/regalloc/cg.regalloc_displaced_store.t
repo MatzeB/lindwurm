@@ -34,12 +34,12 @@ Keep: shrink wrapping, shared RSP joins and frame setup/teardown interact.
   \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 16 (esc)
-  \t.cfi_restore %rbx (esc)
   \tpopq\t%r15 (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %r15 (esc)
   \tretq (esc)
   .LBB0_4:
+  \t.cfi_restore %r15 (esc)
+  \t.cfi_restore %rbx (esc)
   \tmovl\t$1, %eax (esc)
   \tretq (esc)
   .Lfunc_end0:

@@ -79,7 +79,6 @@ original return address and RSP alignment.
   \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %rbx (esc)
   \tjmp\tvariadic_sink@PLT (esc)
   .Lfunc_end6:
 

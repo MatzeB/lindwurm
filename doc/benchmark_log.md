@@ -35,6 +35,31 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-16: unwind information and exception tables
+
+doc/x86_unwind.md, steps 1-6 on claude_3 (step 6's commit). Measured on 80
+files of the corpus whose IR has `unreachable` (`clang -O3 -march=native`,
+the benchmark set's IR of 2026-10-09), each compiled by `cg_test.py` and by
+`llc -O2 -relocation-model=pic` and assembled with llvm-mc; section sizes
+in bytes, summed:
+
+| Section | llpc | llc |
+|---|---:|---:|
+| `.text` | 295079 | 213953 |
+| `.eh_frame` | 28560 | 30136 |
+| `.gcc_except_table` | 3079 | 1896 |
+
+Before step 6 our `.eh_frame` took 31152 bytes: rows naming the callee-saved
+registers' own registers again after each pop, which llc does not write,
+and which the red zone now spares. The exception tables are larger as they
+cover stretches whose calls are all `nounwind` (TODO.md).
+
+Keeping the caller's values on paths without a return (step 2, traps that
+keep them) cost 181 of 62584 static instructions (0.29%) on the same files,
+spills moving on paths into noreturn calls. All 240 programs of the
+benchmark set pass with steps 1-3, and the unlisted programs that built
+before still do; `Shootout-C++/EH/except` passes from step 4 on.
+
 ## 2026-10-14: LLVM's static branch probabilities
 
 `dd8f7c2` against `26dd15d`, static only: neither run nor timed. Assembly

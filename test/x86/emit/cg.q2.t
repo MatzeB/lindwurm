@@ -125,10 +125,8 @@ value flow through all of these joins.
   \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 16 (esc)
-  \t.cfi_restore %rbx (esc)
   \tpopq\t%rbp (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %rbp (esc)
   \tretq (esc)
   .Lfunc_end0:
 

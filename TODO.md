@@ -675,11 +675,12 @@ the traps (`TRAP_KEEP`) and the never-taken ways out of infinite loops
 (`LOOP_INFINITE`). Functions with landing pads get exception tables, so
 exceptions are thrown, caught and cleaned up after in code we compile.
 doc/x86_unwind.md has the design; ELF and Mach-O are done, the size of the
-tables is left (step 6). MIR captured before selection lacks the
-personality, so a function compiled from such a capture gets no exception
-table; the context could carry it. The trap behind a `LOOP_INFINITE` is
-emitted although nothing reaches it: two bytes each, to drop together with
-the rows' size work.
+tables is measured in doc/benchmark_log.md. MIR captured before selection
+lacks the personality, so a function compiled from such a capture gets no
+exception table; the context could carry it. The call-site tables cover
+every stretch between invokes that holds a call, also where all its calls
+are `nounwind`, which llc leaves out: carrying `nounwind` on calls to
+emission would make the tables about a third smaller.
 
 `TRAP_KEEP` is worth revisiting:
 

@@ -204,8 +204,8 @@ leads to a block holding an `unreachable`, which selection makes a
 no return or trap is reachable and which cannot be left; one way out each
 suffices, as every block that cannot reach an end reaches one of them. A
 loop whose blocks all end in conditional branches gets a block of its own
-on one of its edges for it. Emission writes the jump onwards and the trap's
-`ud2`, which nothing reaches. doc/infinite_loops.md has the background: how
+on one of its edges for it. Emission writes the jump onwards and leaves out
+the trap, which nothing reaches. doc/infinite_loops.md has the background: how
 other compilers model such loops, the pitfalls of a never-taken branch, and
 how this one meets them.
 
@@ -288,9 +288,13 @@ save slot and slots addressed through RBP alike.
 - An instruction writing a register or a slot removes it from every set;
   a call removes the registers it clobbers. A copy, store, reload, push or
   pop that moves the caller's value adds its destination.
-- A slot that ends up below RSP is removed: a signal handler's frame may
-  overwrite it. Where RSP's distance from the CFA is unknown, after a
-  dynamic alloca, RSP is below the whole frame.
+- A slot that ends up more than 128 bytes below RSP is removed: a signal
+  handler's frame may overwrite it, but the System V ABI keeps it out of
+  the red zone right below RSP, so a pop leaves its slot valid, and the
+  rows need no `.cfi_restore` after it, as llc's do not. A call removes
+  every slot below RSP, its return address and the callee's frame going
+  there. Where RSP's distance from the CFA is unknown, after a dynamic
+  alloca, RSP is below the whole frame.
 - Where paths meet: the intersection.
 
 This tracks what the locations physically hold rather than what SSA

@@ -22,6 +22,7 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, is_arbitrary
+from mir.infinite_loops import emitted_blocks
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -951,7 +952,7 @@ def x86_emit_function(
             f"\t.cfi_lsda {format.lsda_encoding}, {exception_label}\n"
         )
 
-    layout = function.blocks[:-1]
+    layout = emitted_blocks(function.blocks[:-1])
     referenced_blocks = _referenced_blocks(layout)
     block_labels = {
         block: format.private_label(f"BB{function_number}_{index}")

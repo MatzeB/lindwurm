@@ -52,10 +52,8 @@ nest inside those of the callee-saved registers.
   \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%r14 (esc)
   \t.cfi_def_cfa_offset 16 (esc)
-  \t.cfi_restore %r14 (esc)
   \tpopq\t%r15 (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %r15 (esc)
   \tretq (esc)
   .Lfunc_end5:
   .size\tafter_saves, .Lfunc_end5-after_saves (esc)

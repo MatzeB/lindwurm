@@ -38,6 +38,7 @@ from functools import partial
 
 from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, Value, successor_blocks
+from mir.infinite_loops import emitted_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
 from mir.mioperation import MI_CLOBBERS, MIOperationName, clobbered_register_units
 from mir.notes import Notes
@@ -112,6 +113,9 @@ class CFIRows:
 # The return address the call pushed: on entry RSP is 8 below the CFA.
 _ENTRY_OFFSET = -8
 _SLOT = 8
+# The bytes below RSP that the System V x86-64 ABI keeps signal handlers
+# from overwriting.
+_RED_ZONE = 128
 
 # Where a caller's value is: a full 64-bit register, or the 8-byte frame slot
 # at this offset from the CFA.
@@ -284,6 +288,7 @@ def _kept(
     units: int,
     ranges: list[tuple[int, int]] | None,
     rsp: int | None,
+    call: bool,
 ) -> bool:
     if isinstance(location, Register):
         return not location.register_units & units
@@ -291,9 +296,13 @@ def _kept(
         return False
     if any(start < location + _SLOT and location < end for start, end in ranges):
         return False
-    # Below RSP, a signal handler's frame may overwrite it. Where RSP's
-    # distance is unknown, a dynamic alloca has moved it below the frame.
-    return rsp is None or location >= rsp
+    # Where RSP's distance is unknown, a dynamic alloca has moved it below
+    # the frame. Below RSP, a call's return address and the callee's frame
+    # overwrite a slot; a signal handler's frame does only beyond the red
+    # zone, as the System V ABI promises, so a pop leaves its slot valid.
+    if rsp is None:
+        return True
+    return location >= (rsp if call else rsp - _RED_ZONE)
 
 
 def _copied(
@@ -333,10 +342,13 @@ def _step(operation: Operation, state: _State) -> _State:
     frame = state.frame
     after = _step_frame(operation, frame)
     units, ranges = _written(operation, frame)
+    call = operation.has_trait(MI_CLOBBERS)
     locations: list[frozenset[Location]] = []
     for held in state.locations:
         kept = {
-            location for location in held if _kept(location, units, ranges, after.rsp)
+            location
+            for location in held
+            if _kept(location, units, ranges, after.rsp, call)
         }
         locations.append(frozenset(kept | _copied(operation, frame, held)))
     return _State(after, tuple(locations))
@@ -494,7 +506,7 @@ def cfi_rows(function: MIFunction) -> CFIRows:
     rows = CFIRows()
     at_entry = _states_at_entry(function)
     emitted = _INITIAL_ROW
-    for block in function.blocks[:-1]:
+    for block in emitted_blocks(function.blocks[:-1]):
         state = at_entry.get(block)
         if state is None:
             continue

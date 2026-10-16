@@ -192,7 +192,6 @@ func @vla scheduled registers_assigned frame_layouted frame_lowered blocks_layou
 //     %24:x.gr64[x.rsp] = x.LEA64r [0(#0)] %13:x.gr64
 //     // cfi_rows: .cfi_def_cfa_register %rsp
 //     %25:state, %26:x.gr64[x.rbp] = x.MOV64rm [0(#1)] %23:state, %13:x.gr64
-//     // cfi_rows: .cfi_restore %rbp
 //     %27:state, %28:x.gr64[x.rax], %29:x.rsp = x.POP64r %25:state, %24:x.rsp
 //     // cfi_rows: .cfi_def_cfa_offset 8
 //     x.RET64 %27:state
@@ -270,7 +269,6 @@ func @pushes scheduled registers_assigned frame_layouted frame_lowered blocks_la
 //     // cfi_rows: .cfi_def_cfa_offset 16
 //     %44:state, %45:x.gr64[x.rbx], %46:x.rsp = x.POP64r %43:state, %41:x.rsp, %12:contents(stack)
 //     // cfi_rows: .cfi_def_cfa_offset 8
-//     // cfi_rows: .cfi_restore %rbx
 //     x.RET64 %44:state
 //     > ^exit %44, %39, %46, %45, %5, %6, %7, %8, %9
 //   ^exit(%47:state, %48:x.rax, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):

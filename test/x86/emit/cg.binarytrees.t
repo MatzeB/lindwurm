@@ -57,19 +57,13 @@ The default bound is 12; an explicit bound below 4 prints a zero total.
   \t.cfi_def_cfa_offset 32 (esc)
   \tpopq\t%r13 (esc)
   \t.cfi_def_cfa_offset 24 (esc)
-  \t.cfi_restore %r13 (esc)
   \tpopq\t%r14 (esc)
   \t.cfi_def_cfa_offset 16 (esc)
-  \t.cfi_restore %r14 (esc)
   \tpopq\t%r15 (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %r15 (esc)
   \tretq (esc)
   .LBB0_5:
   \t.cfi_def_cfa_offset 48 (esc)
-  \t.cfi_offset %r15, -16 (esc)
-  \t.cfi_offset %r14, -24 (esc)
-  \t.cfi_offset %r13, -32 (esc)
   \txorl\t%r14d, %r14d (esc)
   \tjmp\t.LBB0_4 (esc)
   .Lfunc_end0:
@@ -109,7 +103,6 @@ stores; in particular, the second recursion must not overwrite the first.
   \t.cfi_def_cfa_offset 16 (esc)
   \tpopq\t%rbx (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %rbx (esc)
   \tretq (esc)
   .Lfunc_end1:
 
@@ -148,12 +141,12 @@ survive the recursive call in distinct preserved registers.
   \t.cfi_def_cfa_offset 24 (esc)
   \tpopq\t%r14 (esc)
   \t.cfi_def_cfa_offset 16 (esc)
-  \t.cfi_restore %r14 (esc)
   \tpopq\t%r15 (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \t.cfi_restore %r15 (esc)
   \tretq (esc)
   .LBB2_4:
+  \t.cfi_restore %r15 (esc)
+  \t.cfi_restore %r14 (esc)
   \tmovl\t$1, %eax (esc)
   \tretq (esc)
   .Lfunc_end2:
