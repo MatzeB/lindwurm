@@ -2045,6 +2045,7 @@ pub struct Module {
     values: Vec<Value>,
     literal_constants: HashMap<(Type, LiteralConstantKey), ValueId>,
     names: HashMap<ValueId, super::ValueName>,
+    global_names: HashMap<Vec<u8>, ValueId>,
     operands: Vec<Option<Operand>>,
     metadata_nodes: Vec<MetadataNode>,
     metadata_numbers: HashMap<u64, MetadataId>,
@@ -2088,6 +2089,7 @@ impl Module {
             values: Vec::new(),
             literal_constants: HashMap::new(),
             names: HashMap::new(),
+            global_names: HashMap::new(),
             operands: Vec::new(),
             metadata_nodes: Vec::new(),
             metadata_numbers: HashMap::new(),
@@ -3288,6 +3290,12 @@ impl Module {
         Ok(self.names.get(&id))
     }
 
+    /// Look up a named global variable, function, alias, or ifunc by its actual
+    /// byte-valued symbol name. Numeric assembly slots are not symbol names.
+    pub fn named_global(&self, name: &[u8]) -> Option<ValueId> {
+        self.global_names.get(name).copied()
+    }
+
     pub(crate) fn discard_source_numbers(&mut self) {
         self.names
             .retain(|_, name| matches!(name, super::ValueName::Named(_)));
@@ -3297,13 +3305,42 @@ impl Module {
         self.set_value_name(id, name.map(Into::into))
     }
 
+    /// Assign a debug name, or an actual symbol name for globals/functions.
+    /// Global symbols share one unique namespace; collisions acquire a numeric
+    /// suffix. Local debug names may repeat: printing chooses unique assembly
+    /// names without changing this map. Empty names clear the assignment.
     pub fn set_value_name(
         &mut self,
         id: ValueId,
         name: Option<super::ValueName>,
     ) -> Result<(), IrError> {
-        self.value(id)?;
-        if let Some(name) = name.filter(|name| name.as_bytes() != Some(&[][..])) {
+        let symbol = matches!(
+            self.value(id)?.kind,
+            ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
+        );
+        let mut name = name.filter(|name| name.as_bytes() != Some(&[][..]));
+        if symbol {
+            if let Some(super::ValueName::Named(previous)) = self.names.get(&id) {
+                self.global_names.remove(previous);
+            }
+            if let Some(super::ValueName::Named(requested)) = &mut name {
+                if self.global_names.contains_key(requested) {
+                    let base = requested.clone();
+                    let mut serial = 1_u64;
+                    loop {
+                        let mut candidate = base.clone();
+                        candidate.extend_from_slice(format!(".{serial}").as_bytes());
+                        if !self.global_names.contains_key(&candidate) {
+                            *requested = candidate;
+                            break;
+                        }
+                        serial += 1;
+                    }
+                }
+                self.global_names.insert(requested.clone(), id);
+            }
+        }
+        if let Some(name) = name {
             self.names.insert(id, name);
         } else {
             self.names.remove(&id);
@@ -3330,9 +3367,8 @@ impl Module {
             constant: None,
             uses: Vec::new(),
         });
-        if let Some(name) = name.filter(|name| name.as_bytes() != Some(&[][..])) {
-            self.names.insert(id, name);
-        }
+        self.set_value_name(id, name)
+            .expect("a newly allocated value has a valid handle");
         id
     }
 
@@ -7524,6 +7560,26 @@ impl Module {
     }
 
     pub fn verify_links(&self) -> Result<(), IrError> {
+        for (name, &value) in &self.global_names {
+            if self.value_name(value)?.and_then(super::ValueName::as_bytes) != Some(name.as_slice())
+                || !matches!(
+                    self.value(value)?.kind,
+                    ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
+                )
+            {
+                return Err(IrError::BrokenLink);
+            }
+        }
+        for (&value, name) in &self.names {
+            if matches!(
+                self.values[value.slot].kind,
+                ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
+            ) && let super::ValueName::Named(name) = name
+                && self.global_names.get(name) != Some(&value)
+            {
+                return Err(IrError::BrokenLink);
+            }
+        }
         let mut record_items = HashSet::new();
         for (slot, block) in self.blocks.iter().enumerate() {
             let id = BlockId {

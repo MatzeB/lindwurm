@@ -6,7 +6,7 @@ use crate::llvm_ir::{
     SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget,
     ValueId, ValueKind, ValueName, Visibility, format_llvm_bytes, format_llvm_string, format_name,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 /// Assembly slots are derived from current module order, never value identity.
@@ -32,6 +32,41 @@ impl<'a> ValuePrintContext<'a> {
             context.assign(value, &mut number)?;
         }
         for (_, function) in module.functions() {
+            let mut locals = function.arguments().to_vec();
+            for &block in function.blocks() {
+                let block = module.block(block)?;
+                locals.push(block.value);
+                for &instruction in block.instructions() {
+                    locals.extend(module.instruction(instruction)?.result);
+                }
+            }
+            let mut reserved = HashSet::new();
+            for &value in &locals {
+                if let Some(ValueName::Named(bytes)) = module.value_name(value)? {
+                    reserved.insert(bytes.clone());
+                }
+            }
+            let mut used = HashSet::new();
+            let mut suffixes = HashMap::new();
+            for value in locals {
+                let Some(ValueName::Named(bytes)) = module.value_name(value)? else {
+                    continue;
+                };
+                let name = if used.insert(bytes.clone()) {
+                    bytes.clone()
+                } else {
+                    let serial = suffixes.entry(bytes.clone()).or_insert(1_u64);
+                    loop {
+                        let mut candidate = bytes.clone();
+                        candidate.extend_from_slice(format!(".{serial}").as_bytes());
+                        *serial += 1;
+                        if !reserved.contains(&candidate) && used.insert(candidate.clone()) {
+                            break candidate;
+                        }
+                    }
+                };
+                context.names.insert(value, ValueName::Named(name));
+            }
             let mut number = 0;
             for &argument in function.arguments() {
                 if function.declaration && module.value_name(argument)?.is_none() {
@@ -54,6 +89,9 @@ impl<'a> ValuePrintContext<'a> {
     }
 
     fn assign(&mut self, value: ValueId, number: &mut u64) -> Result<(), IrError> {
+        if self.names.contains_key(&value) {
+            return Ok(());
+        }
         let name = match self.module.value_name(value)? {
             Some(name @ ValueName::Named(_)) => name.clone(),
             _ => {

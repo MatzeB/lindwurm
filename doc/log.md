@@ -1417,3 +1417,25 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full Rust tests, formatting, and Clippy pass, including eight CFG-edit tests.
   The selected LLVM Assembler audit remains 216/216. Report:
   /tmp/llparse_assembler_cfg_edits.json.
+
+## 2026-10-16 — Unique symbols and collision-safe local printing
+
+- Added a module-owned byte-name index for global variables, functions, aliases,
+  and ifuncs, exposed through named_global. These actual symbol names share one
+  namespace. Construction and renaming resolve collisions with numeric suffixes;
+  clearing or changing a name removes the old lookup. Link verification checks
+  both directions of the symbol-name index.
+- Local names remain debug labels. The printer assigns unique assembly names
+  across arguments, blocks, and instruction results within each function while
+  leaving the context's requested names and operand/use links untouched. It
+  reserves all explicit names before generating suffixes, so an existing x.1
+  is not displaced by a second value named x.
+- Byte-valued and quoted numeric names retain their identity and remain separate
+  from unnamed numeric slots. Each function has an independent printing scope;
+  global symbols do not consume local names.
+- Five new tests cover mixed global-kind collisions, lookup and alias references
+  after renaming, clearing and reusing symbol names, non-UTF-8 names, numeric
+  assembly slots, local collisions across value kinds, reserved suffixes, and
+  stable printing without context mutation.
+- Full Rust tests, formatting, and Clippy pass. The selected LLVM Assembler
+  audit remains 216/216; report: /tmp/llparse_assembler_name_scopes.json.

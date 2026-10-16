@@ -135,8 +135,16 @@ numeric gap advances that namespace's next ID. After resolving uses to handles,
 the parser discards the source numbers. A temporary
 print context assigns canonical slots from the current module/function order,
 including unnamed arguments, blocks, and results. It never mutates the module.
+The same context disambiguates repeated local debug names with suffixes. It
+reserves explicitly requested names first, so a generated suffix does not steal
+another value's debug name. Arguments, blocks, and results share one namespace
+per function; byte names and quoted numeric names remain distinct from slots.
 Explicit numeric gaps therefore do not become part of value identity or
 survive as formatting constraints.
+Global variable, function, alias, and ifunc names are actual symbol names, not
+SSA debug labels. The module keeps them unique during construction and renaming
+and maintains byte-valued lookup through `named_global`. Symbol collisions gain
+a numeric suffix; clearing a name removes it from the symbol index.
 Quoted function, global, local, and block names decode to bytes for lookup and
 escape again when printed. This includes non-UTF-8 names and named values such
 as `"0"` that must not alias slot 0. Names remain in the module name map;
