@@ -323,7 +323,14 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                     }
                     (Opcode::Phi, incoming) if incoming.len() >= 2 && incoming.len() % 2 == 0 => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
-                        write!(out, "phi {} ", module.value(result)?.ty).unwrap();
+                        out.push_str("phi");
+                        write_fast_math_flags(
+                            &mut out,
+                            instruction
+                                .fast_math_flags()
+                                .ok_or(GraphError::InvalidFlags)?,
+                        );
+                        write!(out, " {} ", module.value(result)?.ty).unwrap();
                         for (index, pair) in incoming.chunks_exact(2).enumerate() {
                             if index != 0 {
                                 out.push_str(", ");
@@ -636,9 +643,15 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         let properties = instruction
                             .call_properties()
                             .ok_or(GraphError::InvalidCall)?;
+                        if properties.tail_kind != crate::llvm_ir::TailCallKind::None {
+                            out.push_str(properties.tail_kind.as_str());
+                            out.push(' ');
+                        }
+                        out.push_str("call");
+                        write_fast_math_flags(&mut out, properties.fast_math);
                         write!(
                             out,
-                            "call {} {}(",
+                            " {} {}(",
                             properties.return_type,
                             spelling(module, *callee)?
                         )

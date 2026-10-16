@@ -15,7 +15,7 @@ pub use value_graph::{
     FcmpProperties, FunctionId, GepProperties, GlobalId, GraphBlock, GraphConstant, GraphError,
     GraphFunction, GraphGlobal, GraphInstruction, IcmpProperties, InstructionData, InstructionForm,
     InstructionId, IntegerFlags, IntegerValue, MemoryProperties, NamedTypeDefinition, Operand,
-    OperandId, OperandOwner, Value, ValueId, ValueKind, ValueModule, ValueModuleItem,
+    OperandId, OperandOwner, TailCallKind, Value, ValueId, ValueKind, ValueModule, ValueModuleItem,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

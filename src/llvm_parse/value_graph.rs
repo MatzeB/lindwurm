@@ -3,7 +3,7 @@ use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment
 use crate::llvm_ir::{
     AllocaProperties, CallProperties, CastFlags, FastMathFlags, FcmpPredicate, FcmpProperties,
     GepProperties, GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags,
-    IntegerValue, MemoryProperties, Opcode, Type, ValueId, ValueModule, parse_type,
+    IntegerValue, MemoryProperties, Opcode, TailCallKind, Type, ValueId, ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -800,11 +800,23 @@ fn parse_instruction(
     } else {
         (None, text)
     };
+    let (tail_kind, body) = if let Some(rest) = body.strip_prefix("tail ") {
+        (TailCallKind::Tail, rest)
+    } else if let Some(rest) = body.strip_prefix("musttail ") {
+        (TailCallKind::MustTail, rest)
+    } else if let Some(rest) = body.strip_prefix("notail ") {
+        (TailCallKind::NoTail, rest)
+    } else {
+        (TailCallKind::None, body)
+    };
     let spelling = body
         .split_whitespace()
         .next()
         .ok_or_else(|| error(line, "empty instruction"))?;
     let opcode = Opcode::from(spelling);
+    if tail_kind != TailCallKind::None && opcode != Opcode::Call {
+        return Err(error(line, "tail marker requires call"));
+    }
     let rest = body[spelling.len()..].trim_start();
     let mut flags = IntegerFlags::default();
     let mut fast_math_flags = FastMathFlags::default();
@@ -893,6 +905,8 @@ fn parse_instruction(
             (None, operands)
         }
         Opcode::Phi => {
+            let (parsed, rest) = parse_fast_math_flags(rest, line)?;
+            fast_math_flags = parsed;
             let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
             let mut operands = Vec::new();
             for field in split_top_level(rest[consumed..].trim(), ',') {
@@ -1325,6 +1339,8 @@ fn parse_instruction(
             )
         }
         Opcode::Call => {
+            let (parsed_fast, rest) = parse_fast_math_flags(rest, line)?;
+            fast_math_flags = parsed_fast;
             let (return_type, consumed) =
                 parse_type(rest).map_err(|err| error(line, err.to_string()))?;
             let tail = rest[consumed..].trim_start();
@@ -1350,6 +1366,8 @@ fn parse_instruction(
             call_properties = Some(CallProperties {
                 return_type: return_type.clone(),
                 argument_types: operands.iter().skip(1).map(|(ty, _)| ty.clone()).collect(),
+                fast_math: parsed_fast,
+                tail_kind,
             });
             (
                 if return_type == Type::Void {
@@ -1595,7 +1613,9 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .set_integer_flags(id, parsed.flags)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
-            if parsed.fast_math_flags != FastMathFlags::default() {
+            if parsed.fast_math_flags != FastMathFlags::default()
+                && parsed.call_properties.is_none()
+            {
                 graph
                     .set_fast_math_flags(id, parsed.fast_math_flags)
                     .map_err(|err| error(line, format!("{err:?}")))?;

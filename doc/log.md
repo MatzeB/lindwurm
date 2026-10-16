@@ -580,3 +580,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The graph rejects fast math flags on unsupported cast opcodes and on
   nonfloating selects. A dedicated fixture matches Python llparse, and the
   original `instruction_flags.ll` now reaches calls with fast math flags.
+
+## 2026-10-15 — Call and phi fast math
+
+- Calls now carry typed fast math flags and tail call kind. Phi nodes carry
+  typed fast math flags, with result type checks for floating scalars, vectors,
+  and homogeneous float aggregates.
+- A fixture with calls, a tail call, aggregate and vector results, and a fast
+  phi matches Python llparse. The original `instruction_flags.ll` now matches
+  Python llparse end to end.

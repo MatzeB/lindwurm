@@ -150,6 +150,65 @@ fn floating_cast_and_select_flags_are_editable() {
 }
 
 #[test]
+fn fast_math_calls_and_phi_keep_typed_properties() {
+    let source = include_str!("fixtures/value_graph_fast_math_call.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, calls) = module.functions().nth(3).unwrap();
+    let instructions = module
+        .block(calls.blocks()[0])
+        .unwrap()
+        .instructions()
+        .to_vec();
+    let tail = instructions[1];
+    assert_eq!(
+        module
+            .instruction(tail)
+            .unwrap()
+            .call_properties()
+            .unwrap()
+            .tail_kind,
+        llparse::llvm_ir::TailCallKind::Tail
+    );
+    let mut properties = module
+        .instruction(tail)
+        .unwrap()
+        .call_properties()
+        .unwrap()
+        .clone();
+    properties.fast_math = FastMathFlags::fast();
+    module.set_call_properties(tail, properties).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("tail call fast float")
+    );
+    assert_eq!(
+        module.set_fast_math_flags(instructions[2], FastMathFlags::fast()),
+        Ok(())
+    );
+    let (_, phi_function) = module.functions().nth(4).unwrap();
+    let phi = module
+        .block(phi_function.blocks()[3])
+        .unwrap()
+        .instructions()[0];
+    assert_eq!(
+        module.instruction(phi).unwrap().fast_math_flags(),
+        Some(FastMathFlags::fast())
+    );
+    module
+        .set_fast_math_flags(phi, FastMathFlags::default())
+        .unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("%chosen = phi float")
+    );
+    let bad = source.replace("phi fast float", "phi fast i32");
+    assert!(llvm_parse::parse_value_module(&bad).is_err());
+}
+
+#[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";

@@ -299,6 +299,7 @@ pub enum InstructionData {
     Plain,
     IntegerArithmetic(IntegerFlags),
     FloatingArithmetic(FastMathFlags),
+    Phi(FastMathFlags),
     Cast(CastProperties),
     Select(FastMathFlags),
     IntegerCompare(Option<IcmpProperties>),
@@ -314,6 +315,28 @@ pub enum InstructionData {
 pub struct CallProperties {
     pub return_type: Type,
     pub argument_types: Vec<Type>,
+    pub fast_math: FastMathFlags,
+    pub tail_kind: TailCallKind,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TailCallKind {
+    #[default]
+    None,
+    Tail,
+    MustTail,
+    NoTail,
+}
+
+impl TailCallKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Tail => "tail",
+            Self::MustTail => "musttail",
+            Self::NoTail => "notail",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -371,6 +394,18 @@ fn float_type(ty: &Type) -> bool {
     match ty {
         Type::Vector { element, .. } => float_width(element).is_some(),
         _ => float_width(ty).is_some(),
+    }
+}
+
+fn supports_fast_math_type(ty: &Type) -> bool {
+    match ty {
+        Type::Array { element, .. } => supports_fast_math_type(element),
+        Type::Struct { fields, .. }
+            if !fields.is_empty() && fields.iter().all(|field| field == &fields[0]) =>
+        {
+            supports_fast_math_type(&fields[0])
+        }
+        _ => float_type(ty),
     }
 }
 
@@ -744,10 +779,11 @@ impl GraphInstruction {
 
     pub fn fast_math_flags(&self) -> Option<FastMathFlags> {
         match self.data {
-            InstructionData::FloatingArithmetic(flags) | InstructionData::Select(flags) => {
-                Some(flags)
-            }
+            InstructionData::FloatingArithmetic(flags)
+            | InstructionData::Select(flags)
+            | InstructionData::Phi(flags) => Some(flags),
             InstructionData::Cast(properties) => Some(properties.fast_math),
+            InstructionData::Call(Some(ref properties)) => Some(properties.fast_math),
             _ => None,
         }
     }
@@ -1624,6 +1660,7 @@ impl ValueModule {
             | Opcode::BitCast
             | Opcode::AddrSpaceCast => InstructionData::Cast(CastProperties::default()),
             Opcode::Select => InstructionData::Select(FastMathFlags::default()),
+            Opcode::Phi => InstructionData::Phi(FastMathFlags::default()),
             Opcode::ICmp => InstructionData::IntegerCompare(None),
             Opcode::FCmp => InstructionData::FloatingCompare(None),
             Opcode::FNeg
@@ -1914,10 +1951,20 @@ impl ValueModule {
             Opcode::Select
                 if flags == FastMathFlags::default()
                     || instruction.result.is_some_and(|result| {
-                        self.value(result).is_ok_and(|value| float_type(&value.ty))
+                        self.value(result)
+                            .is_ok_and(|value| supports_fast_math_type(&value.ty))
                     }) =>
             {
                 InstructionData::Select(flags)
+            }
+            Opcode::Phi
+                if flags == FastMathFlags::default()
+                    || instruction.result.is_some_and(|result| {
+                        self.value(result)
+                            .is_ok_and(|value| supports_fast_math_type(&value.ty))
+                    }) =>
+            {
+                InstructionData::Phi(flags)
             }
             _ if instruction.cast_properties().is_some()
                 && valid_cast_fast_math(&instruction.opcode, flags) =>
@@ -1927,6 +1974,19 @@ impl ValueModule {
                     .ok_or(GraphError::InvalidFlags)?;
                 properties.fast_math = flags;
                 InstructionData::Cast(properties)
+            }
+            Opcode::Call => {
+                let mut properties = instruction
+                    .call_properties()
+                    .ok_or(GraphError::InvalidCall)?
+                    .clone();
+                if flags != FastMathFlags::default()
+                    && !supports_fast_math_type(&properties.return_type)
+                {
+                    return Err(GraphError::InvalidFlags);
+                }
+                properties.fast_math = flags;
+                InstructionData::Call(Some(properties))
             }
             _ => return Err(GraphError::InvalidFlags),
         };
@@ -2102,6 +2162,11 @@ impl ValueModule {
         {
             return Err(GraphError::TypeMismatch);
         }
+        if properties.fast_math != FastMathFlags::default()
+            && !supports_fast_math_type(&properties.return_type)
+        {
+            return Err(GraphError::InvalidFlags);
+        }
         if let Some(callee) = self.operand(instruction.operands[0])?.value {
             self.check_call_target(callee, &properties)?;
         }
@@ -2123,6 +2188,11 @@ impl ValueModule {
         let properties = instruction
             .call_properties()
             .ok_or(GraphError::InvalidCall)?;
+        if properties.fast_math != FastMathFlags::default()
+            && !supports_fast_math_type(&properties.return_type)
+        {
+            return Err(GraphError::InvalidFlags);
+        }
         let callee = self
             .operand(instruction.operands[0])?
             .value
@@ -3229,9 +3299,17 @@ impl ValueModule {
                         (Opcode::Select, InstructionData::Select(flags))
                             if *flags == FastMathFlags::default()
                                 || instruction.result.is_some_and(|result| {
-                                    self.value(result).is_ok_and(|value| float_type(&value.ty))
+                                    self.value(result)
+                                        .is_ok_and(|value| supports_fast_math_type(&value.ty))
                                 }) => {}
                         (Opcode::Select, _) => return Err(GraphError::InvalidFlags),
+                        (Opcode::Phi, InstructionData::Phi(flags))
+                            if *flags == FastMathFlags::default()
+                                || instruction.result.is_some_and(|result| {
+                                    self.value(result)
+                                        .is_ok_and(|value| supports_fast_math_type(&value.ty))
+                                }) => {}
+                        (Opcode::Phi, _) => return Err(GraphError::InvalidFlags),
                         (
                             Opcode::Trunc
                             | Opcode::ZExt
