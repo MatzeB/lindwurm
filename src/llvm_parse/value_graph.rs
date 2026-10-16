@@ -2900,7 +2900,7 @@ fn parse_instruction(
                 count.into_iter().collect(),
             )
         }
-        Opcode::Call => {
+        Opcode::Call | Opcode::Invoke | Opcode::CallBr => {
             let (parsed_fast, rest) = parse_fast_math_flags(rest, line)?;
             let (calling_convention, rest) = parse_calling_convention(rest, line)?;
             let (address_space, rest) = if let Some(tail) = rest.strip_prefix("addrspace(") {
@@ -2931,7 +2931,47 @@ fn parse_instruction(
             }
             let close = closing_delimiter(tail, open, b'(', b')')
                 .ok_or_else(|| error(line, "unclosed call argument list"))?;
-            let suffix = attribute_tokens(tail[close + 1..].trim(), line)?;
+            let suffix_tokens = attribute_tokens(tail[close + 1..].trim(), line)?;
+            let control_start = if opcode == Opcode::Call {
+                suffix_tokens.len()
+            } else {
+                suffix_tokens
+                    .iter()
+                    .position(|&token| token == "to")
+                    .ok_or_else(|| error(line, "missing call continuation"))?
+            };
+            let suffix = &suffix_tokens[..control_start];
+            let control = &suffix_tokens[control_start..];
+            let mut destinations = Vec::new();
+            if opcode == Opcode::Invoke {
+                let ["to", "label", normal, "unwind", "label", unwind] = control else {
+                    return Err(error(line, "expected normal and unwind destinations"));
+                };
+                destinations.push((Type::Label, normal.to_string()));
+                destinations.push((Type::Label, unwind.to_string()));
+            } else if opcode == Opcode::CallBr {
+                let ["to", "label", fallthrough, indirect] = control else {
+                    return Err(error(
+                        line,
+                        "expected callbr fallthrough and indirect destinations",
+                    ));
+                };
+                destinations.push((Type::Label, fallthrough.to_string()));
+                let indirect = indirect
+                    .strip_prefix('[')
+                    .and_then(|text| text.strip_suffix(']'))
+                    .ok_or_else(|| error(line, "expected indirect destination list"))?
+                    .trim();
+                if !indirect.is_empty() {
+                    for target in split_top_level(indirect, ',') {
+                        let target = typed_value(target.trim(), line)?;
+                        if target.0 != Type::Label {
+                            return Err(error(line, "callbr destination must be a label"));
+                        }
+                        destinations.push(target);
+                    }
+                }
+            }
             let bundle_start = suffix
                 .iter()
                 .position(|token| token.starts_with('['))
@@ -3009,6 +3049,7 @@ fn parse_instruction(
                 attributes,
                 attribute_groups: Vec::new(),
             });
+            operands.extend(destinations);
             (
                 if return_type == Type::Void {
                     None
@@ -3463,6 +3504,17 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 block
             };
             let mut instruction_text = text.to_string();
+            let body = text.split_once(" = ").map_or(text, |(_, body)| body);
+            if body.starts_with("invoke ") || body.starts_with("callbr ") {
+                while lines.peek().is_some_and(|(_, source)| {
+                    let tail = strip_comment(source).trim();
+                    tail.starts_with("to ") || tail.starts_with("unwind ")
+                }) {
+                    let (_, continuation) = lines.next().unwrap();
+                    instruction_text.push(' ');
+                    instruction_text.push_str(strip_comment(continuation).trim());
+                }
+            }
             if text.starts_with("switch ") && !text.contains(']') {
                 for (_, continuation) in lines.by_ref() {
                     let continuation = strip_comment(continuation).trim();
@@ -3635,7 +3687,10 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     value
                 } else if graph.operand(slot).unwrap().index == 0
                     && spelling.starts_with("asm ")
-                    && graph.instruction(id).unwrap().opcode == Opcode::Call
+                    && matches!(
+                        graph.instruction(id).unwrap().opcode,
+                        Opcode::Call | Opcode::Invoke | Opcode::CallBr
+                    )
                 {
                     let properties = graph
                         .instruction(id)

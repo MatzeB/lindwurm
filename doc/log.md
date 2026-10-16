@@ -813,3 +813,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The original `misc_instructions.ll` passes graph parse, print, and reparse;
   output matches Python exactly. Twelve of 14 original fixtures now pass,
   leaving exceptions and debug records as the remaining unsupported files.
+
+## 2026-10-15 — Call terminators and edge-defined results
+
+- `invoke` and `callbr` share typed call properties and link every continuation
+  through block operand slots. CFG successors and predecessors include those
+  edges, including repeated destinations.
+- Result verification checks availability on the normal or fallthrough edge,
+  including PHI edge uses and paths that bypass the normal edge. The original
+  exception fixture now reaches its first landingpad at line 21.
+- Calling-convention equality is enforced for musttail caller/call pairs, as
+  in LLVM's verifier, rather than rejecting ordinary calls whose convention
+  differs from a declaration.

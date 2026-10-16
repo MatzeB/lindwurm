@@ -1285,7 +1285,10 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             write!(out, ", align {alignment}").unwrap();
                         }
                     }
-                    (Opcode::Call, [callee, arguments @ ..]) => {
+                    (
+                        opcode @ (Opcode::Call | Opcode::Invoke | Opcode::CallBr),
+                        [callee, arguments @ ..],
+                    ) => {
                         let properties = instruction
                             .call_properties()
                             .ok_or(GraphError::InvalidCall)?;
@@ -1296,7 +1299,7 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             out.push_str(properties.tail_kind.as_str());
                             out.push(' ');
                         }
-                        out.push_str("call");
+                        out.push_str(opcode.as_str());
                         write_fast_math_flags(&mut out, properties.fast_math);
                         if properties.calling_convention != CallingConvention::C {
                             write!(out, " {}", properties.calling_convention).unwrap();
@@ -1370,6 +1373,30 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                                 out.push(')');
                             }
                             out.push_str(" ]");
+                        }
+                        if let Some(destinations) = instruction.call_destinations() {
+                            let mut values = Vec::new();
+                            for &slot in destinations {
+                                values.push(
+                                    module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?,
+                                );
+                            }
+                            let normal = *values.first().ok_or(GraphError::InvalidCall)?;
+                            write!(out, "\n          to label {}", spelling(module, normal)?)
+                                .unwrap();
+                            if *opcode == Opcode::Invoke {
+                                let unwind = *values.get(1).ok_or(GraphError::InvalidCall)?;
+                                write!(out, " unwind label {}", spelling(module, unwind)?).unwrap();
+                            } else {
+                                out.push_str(" [");
+                                for (index, &target) in values.iter().skip(1).enumerate() {
+                                    if index != 0 {
+                                        out.push_str(", ");
+                                    }
+                                    write!(out, "label {}", spelling(module, target)?).unwrap();
+                                }
+                                out.push(']');
+                            }
                         }
                     }
                     (

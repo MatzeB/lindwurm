@@ -513,6 +513,14 @@ impl GraphInstruction {
         self.operands
             .get(self.call_properties()?.bundle_operand_range(index)?)
     }
+
+    pub fn call_destinations(&self) -> Option<&[OperandId]> {
+        if !matches!(self.opcode, Opcode::Invoke | Opcode::CallBr) {
+            return None;
+        }
+        self.operands
+            .get(1 + self.call_properties()?.input_types().count()..)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -862,6 +870,8 @@ pub enum InstructionForm {
     CmpXchg,
     AtomicRmw,
     Call,
+    Invoke,
+    CallBr,
 }
 
 impl InstructionForm {
@@ -915,6 +925,8 @@ impl InstructionForm {
             (Opcode::CmpXchg, 3) => Self::CmpXchg,
             (Opcode::AtomicRmw, 2) => Self::AtomicRmw,
             (Opcode::Call, count) if count >= 1 => Self::Call,
+            (Opcode::Invoke, count) if count >= 3 => Self::Invoke,
+            (Opcode::CallBr, count) if count >= 2 => Self::CallBr,
             (
                 Opcode::Add
                 | Opcode::Sub
@@ -990,6 +1002,8 @@ impl InstructionForm {
                 | Opcode::Load
                 | Opcode::Store
                 | Opcode::Call
+                | Opcode::Invoke
+                | Opcode::CallBr
                 | Opcode::Fence
                 | Opcode::CmpXchg
                 | Opcode::AtomicRmw,
@@ -3477,7 +3491,7 @@ impl ValueModule {
             Opcode::Fence => InstructionData::Fence(None),
             Opcode::CmpXchg => InstructionData::CmpXchg(None),
             Opcode::AtomicRmw => InstructionData::AtomicRmw(None),
-            Opcode::Call => InstructionData::Call(None),
+            Opcode::Call | Opcode::Invoke | Opcode::CallBr => InstructionData::Call(None),
             _ => InstructionData::Plain,
         };
         self.instructions.push(Some(GraphInstruction {
@@ -3516,9 +3530,16 @@ impl ValueModule {
                 }
                 return Ok(targets);
             }
-            InstructionForm::IndirectBranch => {
+            InstructionForm::IndirectBranch | InstructionForm::Invoke | InstructionForm::CallBr => {
                 let mut targets = Vec::new();
-                for &slot in instruction.operands.iter().skip(1) {
+                let operands = if instruction.opcode == Opcode::IndirectBr {
+                    &instruction.operands[1..]
+                } else {
+                    instruction
+                        .call_destinations()
+                        .ok_or(GraphError::InvalidCall)?
+                };
+                for &slot in operands {
                     let operand = self.operand(slot)?;
                     let value = self.value(operand.value.ok_or(GraphError::BrokenLink)?)?;
                     let ValueKind::Block(target) = value.kind else {
@@ -3598,10 +3619,35 @@ impl ValueModule {
         )))
     }
 
+    fn reachable_without_edge(
+        &self,
+        function: FunctionId,
+        source: BlockId,
+        edge: usize,
+    ) -> Result<HashSet<BlockId>, GraphError> {
+        let Some(&entry) = self.function(function)?.blocks().first() else {
+            return Ok(HashSet::new());
+        };
+        let mut seen = HashSet::new();
+        let mut pending = vec![entry];
+        while let Some(block) = pending.pop() {
+            if !seen.insert(block) {
+                continue;
+            }
+            for (index, successor) in self.successors(block)?.into_iter().enumerate() {
+                if block != source || index != edge {
+                    pending.push(successor);
+                }
+            }
+        }
+        Ok(seen)
+    }
+
     fn verify_dominance(&self, function: FunctionId) -> Result<(), GraphError> {
         let Some(tree) = self.dominator_tree(function)? else {
             return Ok(());
         };
+        let mut bypass_reachability: HashMap<InstructionId, HashSet<BlockId>> = HashMap::new();
         for &block_id in self.function(function)?.blocks() {
             let block = self.block(block_id)?;
             let positions: HashMap<_, _> = block
@@ -3633,6 +3679,34 @@ impl ValueModule {
                     } else {
                         block_id
                     };
+                    if matches!(
+                        self.instruction(producer_id)?.opcode,
+                        Opcode::Invoke | Opcode::CallBr
+                    ) {
+                        let normal = *self
+                            .successors(producer_block)?
+                            .first()
+                            .ok_or(GraphError::InvalidCall)?;
+                        if user.opcode == Opcode::Phi && use_block == producer_block {
+                            if block_id != normal {
+                                return Err(GraphError::NonDominatingUse);
+                            }
+                        } else if tree.is_reachable(use_block) {
+                            if let std::collections::hash_map::Entry::Vacant(entry) =
+                                bypass_reachability.entry(producer_id)
+                            {
+                                entry.insert(self.reachable_without_edge(
+                                    function,
+                                    producer_block,
+                                    0,
+                                )?);
+                            }
+                            if bypass_reachability[&producer_id].contains(&use_block) {
+                                return Err(GraphError::NonDominatingUse);
+                            }
+                        }
+                        continue;
+                    }
                     if producer_block == use_block {
                         if user.opcode != Opcode::Phi
                             && positions
@@ -3780,7 +3854,7 @@ impl ValueModule {
                 properties.fast_math = flags;
                 InstructionData::Cast(properties)
             }
-            Opcode::Call => {
+            Opcode::Call | Opcode::Invoke | Opcode::CallBr => {
                 let mut properties = instruction
                     .call_properties()
                     .ok_or(GraphError::InvalidCall)?
@@ -4113,9 +4187,10 @@ impl ValueModule {
     ) -> Result<(), GraphError> {
         let instruction = self.instruction(id)?;
         self.check_call_properties(instruction, &properties)?;
-        if instruction.opcode != Opcode::Call
-            || instruction.operands.len() != properties.input_types().count() + 1
-        {
+        if !matches!(
+            instruction.opcode,
+            Opcode::Call | Opcode::Invoke | Opcode::CallBr
+        ) {
             return Err(GraphError::InvalidCall);
         }
         let result_type = instruction
@@ -4177,8 +4252,23 @@ impl ValueModule {
         instruction: &GraphInstruction,
         properties: &CallProperties,
     ) -> Result<(), GraphError> {
-        if instruction.operands.len() != properties.input_types().count() + 1 {
+        let input_count = properties.input_types().count() + 1;
+        let count_valid = match instruction.opcode {
+            Opcode::Call => instruction.operands.len() == input_count,
+            Opcode::Invoke => instruction.operands.len() == input_count + 2,
+            Opcode::CallBr => instruction.operands.len() > input_count,
+            _ => false,
+        };
+        if !count_valid
+            || instruction.opcode != Opcode::Call && properties.tail_kind != TailCallKind::None
+        {
             return Err(GraphError::InvalidCall);
+        }
+        if properties.tail_kind == TailCallKind::MustTail {
+            let caller = self.function(self.block(instruction.parent)?.parent)?;
+            if caller.calling_convention != properties.calling_convention {
+                return Err(GraphError::InvalidCall);
+            }
         }
         for &group in &properties.attribute_groups {
             self.attribute_group(group)?;
@@ -4258,7 +4348,6 @@ impl ValueModule {
             let function = self.function(function_id)?;
             let fixed = function.arguments.len();
             if properties.return_type != function.return_type
-                || properties.calling_convention != function.calling_convention
                 || properties.argument_types.len() < fixed
                 || (!function.variadic && properties.argument_types.len() != fixed)
             {
@@ -4685,7 +4774,7 @@ impl ValueModule {
                     memory_type
                 }
             }
-            InstructionForm::Call => {
+            InstructionForm::Call | InstructionForm::Invoke | InstructionForm::CallBr => {
                 if operand.index == 0 {
                     if !matches!(
                         candidate.ty,
@@ -4704,10 +4793,13 @@ impl ValueModule {
                     let properties = instruction
                         .call_properties()
                         .ok_or(GraphError::InvalidCall)?;
-                    properties
-                        .input_types()
-                        .nth(operand.index - 1)
-                        .ok_or(GraphError::InvalidCall)?
+                    if let Some(ty) = properties.input_types().nth(operand.index - 1) {
+                        ty
+                    } else if matches!(instruction.opcode, Opcode::Invoke | Opcode::CallBr) {
+                        &Type::Label
+                    } else {
+                        return Err(GraphError::InvalidCall);
+                    }
                 }
             }
         };
@@ -6087,10 +6179,15 @@ impl ValueModule {
                         (Opcode::Fence | Opcode::CmpXchg | Opcode::AtomicRmw, _) => {
                             return Err(GraphError::InvalidAtomic);
                         }
-                        (Opcode::Call, InstructionData::Call(Some(_))) => {
+                        (
+                            Opcode::Call | Opcode::Invoke | Opcode::CallBr,
+                            InstructionData::Call(Some(_)),
+                        ) => {
                             self.verify_call_signature(instruction)?;
                         }
-                        (Opcode::Call, _) => return Err(GraphError::InvalidCall),
+                        (Opcode::Call | Opcode::Invoke | Opcode::CallBr, _) => {
+                            return Err(GraphError::InvalidCall);
+                        }
                         (_, InstructionData::Plain) => {}
                         (_, InstructionData::IntegerArithmetic(_)) => {
                             return Err(GraphError::InvalidFlags);

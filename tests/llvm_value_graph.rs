@@ -6,6 +6,49 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn call_terminators_link_cfg_edges_and_limit_result_availability() {
+    let source = include_str!("fixtures/value_graph_call_terminators.ll");
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    for (_, function) in module.functions().skip(1) {
+        let entry = function.blocks()[0];
+        assert_eq!(module.successors(entry).unwrap(), function.blocks()[1..]);
+        for &target in &function.blocks()[1..] {
+            assert_eq!(module.predecessors(target).unwrap(), vec![entry]);
+        }
+        let instruction = module.block(entry).unwrap().instructions()[0];
+        assert_eq!(
+            module
+                .instruction(instruction)
+                .unwrap()
+                .call_destinations()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+    let invalid = source.replace("ret i32 0", "ret i32 %result");
+    assert!(
+        llvm_parse::parse_value_module(&invalid)
+            .unwrap_err()
+            .message
+            .contains("NonDominatingUse")
+    );
+    let alternate_path = "declare i32 @callee()\ndefine i32 @f() {\nentry:\n  %result = invoke i32 @callee() to label %normal unwind label %exception\nnormal:\n  ret i32 %result\nexception:\n  br label %normal\n}\n";
+    assert!(
+        llvm_parse::parse_value_module(alternate_path)
+            .unwrap_err()
+            .message
+            .contains("NonDominatingUse")
+    );
+    let edge_phi = alternate_path.replace(
+        "normal:\n  ret i32 %result",
+        "normal:\n  %merged = phi i32 [ %result, %entry ], [ 0, %exception ]\n  ret i32 %merged",
+    );
+    assert!(llvm_parse::parse_value_module(&edge_phi).is_ok());
+}
+
+#[test]
 fn va_arg_has_a_checked_pointer_operand_and_result_type() {
     let source = "define i32 @read(ptr %list, ptr %other, i32 %x, ...) {\nentry:\n  %result = va_arg ptr %list, i32\n  ret i32 %result\n}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();
@@ -214,7 +257,7 @@ fn calling_conventions_are_shared_numeric_properties() {
     module
         .set_function_calling_convention(functions[0], CallingConvention::C)
         .unwrap();
-    assert_eq!(module.verify(), Err(GraphError::InvalidCall));
+    assert_eq!(module.verify(), Ok(()));
     let mut properties = module
         .instruction(call)
         .unwrap()
@@ -222,6 +265,12 @@ fn calling_conventions_are_shared_numeric_properties() {
         .unwrap()
         .clone();
     properties.calling_convention = CallingConvention::C;
+    properties.tail_kind = llparse::llvm_ir::TailCallKind::MustTail;
+    assert_eq!(
+        module.set_call_properties(call, properties.clone()),
+        Err(GraphError::InvalidCall)
+    );
+    properties.tail_kind = llparse::llvm_ir::TailCallKind::None;
     module.set_call_properties(call, properties).unwrap();
     assert_eq!(module.verify(), Ok(()));
     assert!(llvm_parse::parse_value_module("declare cc 1024 void @bad()\n").is_err());
