@@ -396,6 +396,22 @@ Scalable vector splats retain one linked scalar operand without expanding a
 runtime-sized vector. Fixed splats normalize to ordinary aggregate element
 slots. Scalar edits preserve element types and recheck dependent shuffle-mask
 users, including constant-expression users.
+
+`Module::shuffle_mask_lane(mask, lane)` decodes a vector-of-i32 mask lane as
+`ShuffleMaskLane::Index(u32)`, `Undef`, or `Poison`. Indices use their unsigned
+i32 bit pattern; the query does not check bounds against an input vector or
+validate other lanes. The lane number must be within the fixed count or the
+known minimum group of a scalable vector. Zero/undef/poison masks, explicit
+fixed lanes, and scalable splats are supported, including scalar integer
+expressions in their lanes. Queries preserve handles and use lists. Symbolic
+lanes and unsupported whole-vector expressions return an explicit error.
+
+Shuffle validation uses the same decoder and shares folded scalar subgraphs
+across lanes. Fixed indices must select from the concatenated inputs; scalable
+masks must be uniformly zero, undef, or poison. Input and mask scalability must
+match for both instruction and constant shuffles. Dependent users revalidate
+after expression edits, with rollback on invalid bounds or scalable selectors.
+
 `rebuild_constant` constructs a constant with new input handles while preserving
 its type and properties. Existing users keep the original constant; an identical
 rebuild reuses an existing value. This supports function-local rewrites of

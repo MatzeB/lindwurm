@@ -10,6 +10,7 @@ mod gep_queries;
 mod integer_folding;
 mod operand_views;
 mod rewrites;
+mod shuffle_queries;
 mod signature_attributes;
 mod type_aliases;
 mod type_binding;
@@ -30,6 +31,7 @@ pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
     SwitchCase, SwitchOperands,
 };
+pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
@@ -7103,102 +7105,6 @@ impl Module {
             };
         }
         Ok(current.clone())
-    }
-
-    fn check_shuffle_mask(&self, mask: ValueId, source: &Type) -> Result<(), IrError> {
-        self.check_shuffle_mask_with_replacement(mask, source, None)
-    }
-
-    fn check_shuffle_mask_users_with_replacement(
-        &self,
-        mask: ValueId,
-        slot: OperandId,
-        value: ValueId,
-    ) -> Result<(), IrError> {
-        for &use_slot in self.value(mask)?.uses() {
-            let use_operand = self.operand(use_slot)?;
-            if use_operand.index != 2 {
-                continue;
-            }
-            let source = match use_operand.owner {
-                OperandOwner::Instruction(user)
-                    if self.instruction(user)?.opcode == Opcode::ShuffleVector =>
-                {
-                    self.instruction(user)?.operands()[0]
-                }
-                OperandOwner::Constant(user) => {
-                    let Some(Constant::VectorOperation {
-                        opcode: Opcode::ShuffleVector,
-                        operands,
-                    }) = self.value(user)?.constant.as_ref()
-                    else {
-                        continue;
-                    };
-                    operands[0]
-                }
-                _ => continue,
-            };
-            if let Some(source) = self.operand(source)?.value {
-                self.check_shuffle_mask_with_replacement(
-                    mask,
-                    &self.value(source)?.ty,
-                    Some((slot, value)),
-                )?;
-            }
-        }
-        Ok(())
-    }
-
-    fn check_shuffle_mask_with_replacement(
-        &self,
-        mask: ValueId,
-        source: &Type,
-        replacement: Option<(OperandId, ValueId)>,
-    ) -> Result<(), IrError> {
-        let Type::Vector {
-            count, scalable, ..
-        } = source
-        else {
-            return Err(IrError::TypeMismatch);
-        };
-        let value = self.value(mask)?;
-        match value.constant.as_ref() {
-            Some(Constant::ZeroInitializer | Constant::Undef | Constant::Poison) => Ok(()),
-            Some(Constant::Splat(slot)) if *scalable => {
-                let child = if let Some((changed, value)) = replacement
-                    && changed == *slot
-                {
-                    value
-                } else {
-                    self.operand(*slot)?.value.ok_or(IrError::BrokenLink)?
-                };
-                match self.value(child)?.constant.as_ref() {
-                    Some(Constant::Integer(index)) if index.to_usize() == Some(0) => Ok(()),
-                    Some(Constant::Undef | Constant::Poison) => Ok(()),
-                    _ => Err(IrError::InvalidShuffleMask),
-                }
-            }
-            Some(Constant::Aggregate(elements)) if !scalable => {
-                let limit = count.checked_mul(2).ok_or(IrError::InvalidShuffleMask)?;
-                for &slot in elements {
-                    let child = if let Some((changed, value)) = replacement
-                        && changed == slot
-                    {
-                        value
-                    } else {
-                        self.operand(slot)?.value.ok_or(IrError::BrokenLink)?
-                    };
-                    match self.value(child)?.constant.as_ref() {
-                        Some(Constant::Integer(index))
-                            if index.to_usize().is_some_and(|index| (index as u64) < limit) => {}
-                        Some(Constant::Undef | Constant::Poison) => {}
-                        _ => return Err(IrError::InvalidShuffleMask),
-                    }
-                }
-                Ok(())
-            }
-            _ => Err(IrError::InvalidShuffleMask),
-        }
     }
 
     fn check_gep_path_values(

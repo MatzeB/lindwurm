@@ -2721,3 +2721,38 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_switch_folding_1500.json. No external checkout was modified,
   and no LLVM binary ran. Unsupported constant evaluation and broader IR
   coverage remain ongoing work.
+
+## 2026-10-16 — Typed shuffle lanes and folded mask validation
+
+- Added Module::shuffle_mask_lane and ShuffleMaskLane::{Index, Undef, Poison}.
+  The query decodes one vector-of-i32 lane without rewriting values or expanding
+  whole-vector zero/undef/poison constants. Index uses the unsigned i32 bit
+  pattern. The query checks the requested fixed/minimum scalable lane number;
+  input bounds and other lanes remain the caller's responsibility.
+- Fixed mask lanes and scalable splats now fold supported scalar expressions.
+  A shared integer folder memoizes scalar subgraphs across fixed lanes during
+  validation. Scalable selectors must become zero, undef, or poison; fixed
+  numeric selectors must be in the concatenated input range. Unsupported
+  whole-vector expressions and symbolic scalar lanes remain explicit errors.
+  Local LLVM ShuffleVectorInst::isValidOperands and constant construction rules
+  provide the reference behavior.
+- Moved shuffle queries/validation out of the main module implementation.
+  Instruction and constant users share the decoder and dependent-expression
+  validation. Native constant shuffles now reject mismatched input/mask
+  scalability in both directions; the earlier zero-mask fast path missed this.
+- Five tests cover folded fixed/scalable masks, undef/poison refinements,
+  unsigned index decoding versus source bounds, whole-mask forms, symbolic
+  limits, handle ownership, immutable queries, transitive rollback and batch
+  edits, shared constant users after instruction erasure, scalable splat edits,
+  and native constant-shuffle scalability.
+- Python rejects the modern-syntax fixture's instruction masks as invalid
+  shufflevector operands (lines 4 and 9), although their lane expressions fold
+  to legal selectors under LLVM construction rules. There is no Python output
+  parity claim for this fixture. Evidence: /tmp/llparse_shuffle_python.log.
+- Full Rust tests, five final focused tests, formatting, Clippy across all
+  targets, and diff checks pass. LLVM corpus replays remain 1977/2000 and
+  1477/1500 with identical per-file results. Reports:
+  /tmp/llparse_llvm_shuffle_folding_2000.json and
+  /tmp/llparse_llvm_shuffle_folding_1500.json. No external checkout was modified
+  and no LLVM binary ran. Whole-vector constant evaluation and broader IR
+  coverage remain ongoing work.

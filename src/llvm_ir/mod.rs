@@ -59,9 +59,9 @@ pub use module::{
     MetadataAsValueData, MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode,
     MetadataNodeData, MetadataValue, Module, ModuleItem, NamedComdat, NamedMetadata,
     NamedTypeDefinition, NamedTypeId, Operand, OperandBundle, OperandId, OperandOwner, PhiIncoming,
-    PhiOperands, SummaryId, SwitchCase, SwitchOperands, SymbolModifierKind, SyncScopeId,
-    TailCallKind, ThreadLocalMode, TypeQueryError, TypeSizeKind, UnnamedAddr, UseListOrder,
-    UseListOrderId, UseListTarget, Value, ValueId, ValueKind, Visibility,
+    PhiOperands, ShuffleMaskLane, SummaryId, SwitchCase, SwitchOperands, SymbolModifierKind,
+    SyncScopeId, TailCallKind, ThreadLocalMode, TypeQueryError, TypeSizeKind, UnnamedAddr,
+    UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind, Visibility,
 };
 pub use names::{
     ComdatName, MetadataName, TypeName, ValueName, decode_llvm_bytes, decode_llvm_string,
