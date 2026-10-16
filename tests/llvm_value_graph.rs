@@ -6,6 +6,56 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn floating_class_masks_and_unwind_table_kinds_are_typed() {
+    use llparse::llvm_ir::{FpClass, FpClassMask, UnwindTableKind};
+    let source = "declare nofpclass(nan inf) double @f(double nofpclass(96)) uwtable(sync)\ndeclare void @g() uwtable(async)\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let (function, data) = module.functions().next().unwrap();
+    assert_eq!(
+        data.return_attributes(),
+        &[Attribute::NoFpClass(
+            FpClassMask::NAN | FpClassMask::INFINITY
+        )]
+    );
+    assert_eq!(
+        data.attributes(),
+        &[Attribute::UnwindTable(UnwindTableKind::Synchronous)]
+    );
+    let mask: FpClassMask = "nan nzero".parse().unwrap();
+    assert!(mask.contains(FpClass::SignalingNan));
+    assert!(mask.contains(FpClass::QuietNan));
+    assert!(mask.contains(FpClass::NegativeZero));
+    assert!(!mask.contains(FpClass::PositiveZero));
+    module
+        .set_return_attributes(function, vec![Attribute::NoFpClass(mask)])
+        .unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(
+        printed.contains(
+            "declare nofpclass(nan nzero) double @f(double nofpclass(zero)) uwtable(sync)"
+        )
+    );
+    assert!(printed.contains("declare void @g() uwtable\n"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+    assert_eq!(
+        module.set_return_attributes(function, vec![Attribute::NoFpClass(FpClassMask::default())]),
+        Err(GraphError::InvalidAttribute)
+    );
+    for mask in 1..=1023 {
+        let mask = FpClassMask::from_bits(mask).unwrap();
+        assert_eq!(mask.to_string().parse::<FpClassMask>(), Ok(mask));
+    }
+    for invalid in ["0", "1024", "-1", "none", "nan 4", "unknown"] {
+        let text = format!("declare void @bad(float nofpclass({invalid}))\n");
+        assert!(llvm_parse::parse_value_module(&text).is_err(), "{invalid}");
+    }
+    assert!(llvm_parse::parse_value_module("declare void @bad() uwtable(unsync)\n").is_err());
+}
+
+#[test]
 fn comparison_constants_link_operands_and_validate_predicate_edits() {
     use llparse::llvm_ir::{ConstantPredicate, IcmpPredicate};
     let source = include_str!("fixtures/value_graph_compare_constants.ll");

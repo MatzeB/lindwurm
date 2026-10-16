@@ -124,6 +124,8 @@ pub enum Attribute {
     Captures(Vec<CaptureClause>),
     Initializes(Vec<InitializationRange>),
     AllocationKind(Vec<super::AllocationKind>),
+    NoFpClass(super::FpClassMask),
+    UnwindTable(super::UnwindTableKind),
     Range {
         bit_width: u32,
         lower: IntegerValue,
@@ -136,6 +138,7 @@ impl Attribute {
     pub fn is_well_formed(&self) -> bool {
         match self {
             Self::Memory(_) => true,
+            Self::NoFpClass(mask) => !mask.is_empty(),
             Self::AllocationKind(kinds) => {
                 use super::AllocationKind::*;
                 kinds

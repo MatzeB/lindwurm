@@ -590,6 +590,11 @@ fn parse_attribute(
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<Attribute, ParseError> {
+    if token == "uwtable" {
+        return Ok(Attribute::UnwindTable(
+            crate::llvm_ir::UnwindTableKind::Asynchronous,
+        ));
+    }
     if token.starts_with('"') {
         let end = quoted_name_end(token).ok_or_else(|| error(line, "invalid string attribute"))?;
         let name = decode_llvm_bytes(&token[..end])
@@ -620,6 +625,16 @@ fn parse_attribute(
             .strip_suffix(')')
             .ok_or_else(|| error(line, "invalid attribute argument"))?;
         let structured = match name {
+            "nofpclass" => {
+                Some(Attribute::NoFpClass(arg.parse().map_err(|_| {
+                    error(line, "invalid floating point class mask")
+                })?))
+            }
+            "uwtable" => Some(Attribute::UnwindTable(
+                arg.trim()
+                    .parse()
+                    .map_err(|_| error(line, "invalid unwind table kind"))?,
+            )),
             "allockind" => {
                 let text = decode_llvm_string(arg)
                     .ok_or_else(|| error(line, "expected allocation kind string"))?;

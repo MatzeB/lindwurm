@@ -1007,3 +1007,17 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   roundtrips. Python matches ConstantExprFoldCast; it deliberately rejects the
   other four because they contain removed constant-expression forms. This is
   compatibility with the local older LLVM checkout, not a Python parser bug.
+
+## 2026-10-16 — Floating class masks and unwind table kinds
+
+- Added typed floating point classes and class masks with membership/union
+  operations. `nofpclass` accepts numeric and keyword masks and prints LLVM's
+  canonical class names. The attribute rejects empty or out-of-range masks.
+- Unwind tables have explicit synchronous/asynchronous kinds; bare `uwtable`
+  and `uwtable(async)` normalize to the same asynchronous property.
+- The complete LLVM nofpclass fixture passes a verified stable roundtrip.
+  Python also parses it but preserves mask spelling/order/repetition, so the
+  textual comparison reports expected normalization differences. The class
+  names and mask mapping follow the local LLVM reader/writer. Tests cover all
+  1,023 nonempty masks, property edits, and invalid input. Full tests, formatting,
+  and Clippy pass.

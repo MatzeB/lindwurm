@@ -131,6 +131,9 @@ fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
             );
             format!("memory({})", fields.join(", "))
         }
+        Attribute::NoFpClass(mask) => format!("nofpclass({mask})"),
+        Attribute::UnwindTable(crate::llvm_ir::UnwindTableKind::Asynchronous) => "uwtable".into(),
+        Attribute::UnwindTable(kind) => format!("uwtable({kind})"),
         Attribute::AllocationKind(kinds) => format!(
             "allockind({})",
             format_llvm_bytes(
