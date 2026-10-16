@@ -426,10 +426,36 @@ Landingpad filters use this classification: ordinary element arrays and zero
 aggregates are permitted regardless of element type, while known packed data,
 undef, and poison forms are rejected, following LLVM's constant/verifier rules.
 Dependent constant-user validation applies the same check after element edits,
-so an invalid class transition rolls back the operand transaction. Expressions
-remain accepted as unevaluated aggregate inputs; this query does not predict
-folding of arbitrary constant expressions, and the filter verifier does not
-prove their eventual folded class. That remains a constant-evaluation gap.
+so an invalid class transition rolls back the operand transaction. Supported
+scalar integer expressions are folded when classifying their array elements.
+Other expressions remain `Unevaluated`; the filter verifier does not prove the
+final class of unsupported expressions.
+
+### Scalar integer constant folding
+
+`Module::fold_integer_constant(value)` returns `IntegerConstantFold::Value`,
+`Undef`, `Poison`, or `Unevaluated`, without editing the graph. The root is a
+scalar integer constant. Supported native constant-expression families include
+add/sub/mul/shl/xor, truncation, scalar bitcasts, null ptrtoint, and integer
+comparisons. Arithmetic uses arbitrary precision with the declared width;
+comparisons distinguish signed and unsigned interpretations. Values follow
+`IntegerValue`'s signed width-normalized convention, including -1 for i1 true.
+`IntegerValue::to_bigint` and `from_bigint` provide typed arbitrary-precision
+conversion for clients; module builders apply the destination width.
+
+Folding follows local LLVM constant-construction rules and returns a legal
+replacement/refinement. Undef choices and flagged literal overflow may become
+concrete wrapped values, matching those constructors. The original expressions,
+flags, operand IDs, names, and use lists stay unchanged. Iterative traversal and
+memoization share work across an array's integer expression subgraphs. Dependent
+filter checks use the same folding after transactional constant edits.
+
+Symbolic pointers, vector operations, floating arithmetic/comparisons, general
+pointer-cast chains, and other unsupported expressions may remain unevaluated.
+Nonzero ppc_fp128-to-integer bitcasts remain unevaluated because their layout
+needs target endianness. This is a scalar constant folder, with explicit gaps
+for broader constant evaluation. Non-integer/non-constant roots, foreign
+handles, and missing supported input links have explicit errors.
 
 ### Complete instruction construction
 

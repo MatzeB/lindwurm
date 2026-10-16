@@ -2622,3 +2622,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Reports: /tmp/llparse_preprocessed_23_report.json and
   /tmp/llparse_preprocessed_23_python.log. Original checkouts were unchanged;
   no LLVM binary ran. Overall IR coverage and constant evaluation remain ongoing.
+## 2026-10-16 — Scalar integer constant folding over value links
+
+- Added Module::fold_integer_constant and IntegerConstantFold with Value, Undef,
+  Poison, and Unevaluated results. Supported native scalar families include
+  add/sub/mul/shl/xor, truncation, scalar bitcasts, null ptrtoint, and integer
+  comparisons. Arbitrary-precision arithmetic wraps to the declared width;
+  signed and unsigned predicates use the operand width. Results retain the
+  module's signed IntegerValue convention, including -1 for i1 true.
+- The query returns a legal replacement/refinement following local LLVM
+  ConstantFold.cpp and ConstantExpr::get construction behavior. Undef choices,
+  identity ordering, poison propagation, overshifts, and literal no-wrap
+  refinements are explicit. LLVM's constructor folds literal arithmetic before
+  retaining flags, so flagged overflow can yield a wrapped value. The native
+  expression, flags, handles, and use lists remain unchanged by queries.
+- Iterative traversal and memoization share work over expression DAGs. Array
+  classification reuses one folder across its scalar subgraphs, closing the
+  earlier gap for supported integer expression inputs. Filter users revalidate
+  after expression edits, including rollback when a zero array becomes packed
+  data and successful related-input edits against their final state.
+- Exposed IntegerValue::to_bigint/from_bigint for typed arbitrary-precision use
+  by client passes. No new dependency was added.
+- Six new tests and updated array-query coverage exercise widths 1/8/65/129,
+  wraparound, literal flags, casts/bit patterns, all integer predicates,
+  undef/poison/overshift rules, symbolic and target-dependent limits, ownership,
+  immutable queries, dependent-user rollback, batch edits, and public numeric
+  conversion. Nonzero ppc_fp128 bitcasts remain unevaluated, following LLVM's
+  requirement for target endianness. General pointer-cast chains, vectors,
+  floating arithmetic/comparisons, and other unsupported forms remain gaps.
+- Full Rust tests, focused final API tests, formatting, Clippy across all targets,
+  and diff checks pass. Corpus replays remain 1977/2000 and 1477/1500 with no
+  regressions. Reports: /tmp/llparse_llvm_integer_folding_2000.json and
+  /tmp/llparse_llvm_integer_folding_1500.json. No external checkout was modified,
+  and no LLVM binary ran. This is not complete constant evaluation or full IR
+  coverage; those remain ongoing work.

@@ -1,4 +1,5 @@
 //! Non-mutating classification of constant arrays and literal aggregate folding.
+use super::integer_folding::{IntegerConstantFold, IntegerFolder};
 use super::{Constant, IrError, Module, Type, ValueId, ValueKind};
 use std::collections::{HashMap, HashSet};
 
@@ -43,8 +44,9 @@ impl Module {
     /// Empty/all-zero, all-undef, and all-poison aggregates are recognized
     /// recursively. Scalar integer/floating data arrays are distinguished from
     /// ordinary element arrays, following LLVM's constant construction rules.
-    /// Expressions yield Unevaluated; this query does not fold them or mutate
-    /// values, slots, interning, names, or use lists. Non-array/non-constant roots
+    /// Supported scalar integer expressions are folded for classification;
+    /// other expressions yield Unevaluated. Values, slots, interning, names,
+    /// and use lists are unchanged. Non-array/non-constant roots
     /// and missing links have explicit errors. Shared subgraphs are memoized.
     pub fn array_constant_form(&self, value: ValueId) -> Result<ArrayConstantForm, IrError> {
         let root = self.value(value)?;
@@ -73,6 +75,7 @@ impl Module {
 
     fn literal_category(&self, root: ValueId) -> Result<LiteralCategory, IrError> {
         use LiteralCategory::*;
+        let mut folder = IntegerFolder::new(self);
         let mut pending = vec![(root, false)];
         let mut active = HashSet::new();
         let mut memo = HashMap::new();
@@ -152,6 +155,25 @@ impl Module {
                     _ => Other,
                 },
                 Some(Constant::BlockAddress(_)) => Other,
+                Some(_)
+                    if matches!(
+                        self.resolve_type(&value.ty)
+                            .map_err(|_| IrError::InvalidType)?,
+                        Type::Integer(_) | Type::Byte(_)
+                    ) =>
+                {
+                    match folder.fold(id)? {
+                        IntegerConstantFold::Value(integer)
+                            if integer.limbs.iter().all(|&limb| limb == 0) =>
+                        {
+                            Zero
+                        }
+                        IntegerConstantFold::Value(_) => Integer,
+                        IntegerConstantFold::Undef => Undef,
+                        IntegerConstantFold::Poison => Poison,
+                        IntegerConstantFold::Unevaluated => Unevaluated,
+                    }
+                }
                 Some(_) => Unevaluated,
                 None if matches!(
                     value.kind,

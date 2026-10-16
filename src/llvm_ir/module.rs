@@ -6,6 +6,7 @@ mod comdats;
 mod constant_queries;
 mod construction;
 mod dominance_queries;
+mod integer_folding;
 mod operand_views;
 mod rewrites;
 mod signature_attributes;
@@ -22,6 +23,7 @@ use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;
 pub use constant_queries::ArrayConstantForm;
 pub use dominance_queries::DominanceInfo;
+pub use integer_folding::IntegerConstantFold;
 use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
@@ -349,7 +351,8 @@ pub struct IntegerValue {
 }
 
 impl IntegerValue {
-    pub(crate) fn to_bigint(&self) -> BigInt {
+    /// Return the signed arbitrary-precision integer, without a width conversion.
+    pub fn to_bigint(&self) -> BigInt {
         let magnitude = self
             .limbs
             .iter()
@@ -360,7 +363,8 @@ impl IntegerValue {
         if self.negative { -magnitude } else { magnitude }
     }
 
-    pub(crate) fn from_bigint(value: &BigInt) -> Self {
+    /// Construct an arbitrary-precision integer; module builders apply type widths.
+    pub fn from_bigint(value: &BigInt) -> Self {
         Self::from_decimal(&value.to_string()).expect("BigInt prints a decimal integer")
     }
 

@@ -145,8 +145,19 @@ fn queries_bind_aliases_validate_ownership_and_expose_expression_limits() {
         .unwrap()
         .value
         .unwrap();
+    assert_eq!(module.array_constant_form(expression_array), Ok(Data));
+    let symbolic = llvm_parse::parse_module(
+        "@symbol = external global i8\n@g = global [1 x i64] [i64 ptrtoint (ptr @symbol to i64)]\n",
+    )
+    .unwrap();
+    let (_, global) = symbolic.globals().nth(1).unwrap();
+    let symbolic_array = symbolic
+        .operand(global.initializer.unwrap())
+        .unwrap()
+        .value
+        .unwrap();
     assert_eq!(
-        module.array_constant_form(expression_array),
+        symbolic.array_constant_form(symbolic_array),
         Ok(Unevaluated)
     );
     let mut other = Module::new();
