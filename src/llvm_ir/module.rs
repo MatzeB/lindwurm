@@ -6575,11 +6575,9 @@ impl Module {
     }
 
     fn switch_case_integer(&self, value: ValueId) -> Result<IntegerValue, IrError> {
-        match self.value(value)?.constant.as_ref() {
-            Some(Constant::Integer(value)) => Ok(value.clone()),
-            Some(Constant::Bool(value)) => {
-                Ok(IntegerValue::from_decimal(if *value { "1" } else { "0" }).unwrap())
-            }
+        self.value(value)?;
+        match self.fold_integer_constant(value) {
+            Ok(IntegerConstantFold::Value(integer)) => Ok(integer),
             _ => Err(IrError::InvalidSwitch),
         }
     }
@@ -6630,12 +6628,6 @@ impl Module {
                         .value
                         .map(|value| self.value(value).map(|value| &value.ty))
                         .transpose()?;
-                    if !matches!(
-                        candidate.constant,
-                        Some(Constant::Integer(_) | Constant::Bool(_))
-                    ) {
-                        return Err(IrError::InvalidSwitch);
-                    }
                     let candidate_integer = self.switch_case_integer(value)?;
                     for &case_slot in instruction.operands.iter().skip(2).step_by(2) {
                         if case_slot != id

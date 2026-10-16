@@ -2597,6 +2597,27 @@ fn resolve_binary_constant(
         .map_err(|err| error(line, format!("{err:?}")))
 }
 
+// Find a separator outside nested types/expressions and quoted names.
+fn split_once_top_level(text: &str, separator: char) -> Option<(&str, &str)> {
+    let mut depth = 0_i32;
+    let mut quoted = false;
+    for (position, ch) in text.char_indices() {
+        if ch == '"' {
+            quoted = !quoted;
+        } else if !quoted {
+            if depth == 0 && ch == separator {
+                return Some((&text[..position], &text[position + ch.len_utf8()..]));
+            }
+            match ch {
+                '(' | '[' | '{' | '<' => depth += 1,
+                ')' | ']' | '}' | '>' => depth -= 1,
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
 fn parse_switch_cases(mut rest: &str, line: usize) -> Result<Vec<TypedOperand>, ParseError> {
     let mut operands = Vec::new();
     loop {
@@ -2609,8 +2630,7 @@ fn parse_switch_cases(mut rest: &str, line: usize) -> Result<Vec<TypedOperand>, 
             return Err(error(line, "switch case requires an integer type"));
         }
         rest = rest[consumed..].trim_start();
-        let (case_value, tail) = rest
-            .split_once(',')
+        let (case_value, tail) = split_once_top_level(rest, ',')
             .ok_or_else(|| error(line, "expected switch case destination"))?;
         let case_value = case_value.trim();
         if case_value.is_empty() {
@@ -2624,7 +2644,12 @@ fn parse_switch_cases(mut rest: &str, line: usize) -> Result<Vec<TypedOperand>, 
             return Err(error(line, "switch case destination must be a label"));
         }
         rest = rest[consumed..].trim_start();
-        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let end = if let Some(quoted) = rest.strip_prefix('%').filter(|s| s.starts_with('"')) {
+            1 + quoted_name_end(quoted)
+                .ok_or_else(|| error(line, "unterminated switch destination name"))?
+        } else {
+            rest.find(char::is_whitespace).unwrap_or(rest.len())
+        };
         let target = &rest[..end];
         if !target.starts_with('%') {
             return Err(error(line, "expected named switch destination"));
@@ -2816,8 +2841,7 @@ fn parse_instruction(
             (None, vec![condition, yes, no])
         }
         Opcode::Switch => {
-            let (header, cases) = rest
-                .split_once('[')
+            let (header, cases) = split_once_top_level(rest, '[')
                 .ok_or_else(|| error(line, "expected switch case list"))?;
             let cases = cases
                 .trim()

@@ -375,7 +375,14 @@ correctness and repair any dominance violations introduced by new edges or
 incoming values.
 `switch` uses a linked condition and default target followed by linked
 case-value/target pairs. Successor queries preserve repeated edges, which the
-phi verifier needs when multiple switch arms reach the same block.
+phi verifier needs when multiple switch arms reach the same block. Case values
+may be supported scalar integer constant expressions: validation, duplicate
+checks, and case insertion use their folded width-normalized values while
+retaining the original linked expressions. Undef, poison, and unevaluated
+cases are invalid. Editing an expression revalidates dependent switches;
+transactions can swap case values against the complete final state.
+The reader handles nested expressions and quoted destination names when
+splitting the switch header and case table.
 `indirectbr` links its pointer address and destination labels; successor
 queries include each destination in operand order, including repeated labels.
 `blockaddress` constants link a function value and one of its block values.

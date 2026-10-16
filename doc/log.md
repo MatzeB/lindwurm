@@ -2690,3 +2690,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Native GEP pass comparison against Python matches all 250 benchmark cases,
   with zero mismatches, failures, or unsupported cases. Report:
   /tmp/llparse_geps_folded_indices_comparison.txt.
+
+## 2026-10-16 — Folded switch cases and expression-aware parsing
+
+- Switch validation and case insertion now use scalar integer folding rather
+  than literal constant tags. Supported expressions keep their linked inputs;
+  duplicate checks compare width-normalized results, including i1 true and
+  narrow truncation. Undef, poison, symbolic, and unsupported cases are rejected.
+  The local LLVM LLParser::parseSwitch requires ConstantInt cases and rejects
+  duplicates after its constant constructors have folded the inputs.
+- The switch reader finds header brackets and case commas outside nested
+  expressions/types and quoted names. Quoted case destinations may contain
+  whitespace, commas, or brackets. The fixture includes a condition containing
+  a GEP array type so its '[' cannot be confused with the case table.
+- Four tests cover valid parsing/printing with retained constant expressions,
+  folded duplicate detection, arbitrary-width truncation, booleans, invalid and
+  undecidable cases, transitive expression-edit rollback, swapping cases in one
+  batch, and native case insertion without CFG changes on failure.
+- Python parses the valid fixture. It also accepts two invalid variants with
+  duplicate folded case values (i8 add versus i129 truncation, and i1 truncation
+  versus true). Evidence: /tmp/llparse_switch_duplicates_python.log. The Rust
+  verifier rejects both. Legacy icmp constant-expression compatibility has an
+  additional Rust duplicate-detection test; the valid shared fixture uses trunc
+  so it does not depend on Python's unsupported legacy icmp syntax.
+- Full Rust tests, the final focused fixture tests, formatting, Clippy across
+  all targets, and diff checks pass. The valid fixture matches Python's
+  canonical roundtrip: /tmp/llparse_switch_fold_roundtrip_python.log. Corpus
+  replays remain 1977/2000 and 1477/1500 with identical per-file results:
+  /tmp/llparse_llvm_switch_folding_2000.json and
+  /tmp/llparse_llvm_switch_folding_1500.json. No external checkout was modified,
+  and no LLVM binary ran. Unsupported constant evaluation and broader IR
+  coverage remain ongoing work.
