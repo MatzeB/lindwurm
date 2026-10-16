@@ -948,3 +948,18 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   parse/print/reparse. This sample uses distinct basenames, files below 100 KB,
   sorted paths, and Python Random(42). It is not evidence of complete corpus or
   LLVM semantic coverage. Full tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Reproducible graph corpus probes
+
+- The graph probe now requires printed output to remain identical after
+  reparsing and reprinting. Added a corpus sampling script with size limits,
+  deterministic sampling, timeouts, JSON reports, and exact report replay.
+- A larger benchmark sample passes 250/250 verified stable roundtrips (500 KB
+  limit, distinct basenames, seed 42). The report is local at
+  `/tmp/llparse_graph_250.json`; reproduce with
+  `python3 scripts/probe_llvm_value_corpus.py ~/llparse_bench_state
+  --rust-binary ../llparse_rusty_target/debug/examples/llvm_value_roundtrip
+  --unique-name --report /tmp/llparse_graph_250.json`.
+- Compiler-generated benchmark files do not exercise the full language. The
+  next probe samples LLVM's Assembler tests, including deliberately invalid
+  inputs that must be distinguished from genuine support gaps.

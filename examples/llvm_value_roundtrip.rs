@@ -30,7 +30,12 @@ fn main() {
             .and_then(|source| {
                 let module = parse(&source).map_err(|error| format!("{error:?}"))?;
                 let printed = print_module(&module).map_err(|error| format!("{error:?}"))?;
-                parse(&printed).map_err(|error| format!("reparse: {error:?}"))?;
+                let reparsed = parse(&printed).map_err(|error| format!("reparse: {error:?}"))?;
+                let reprinted =
+                    print_module(&reparsed).map_err(|error| format!("reprint: {error:?}"))?;
+                if printed != reprinted {
+                    return Err("printer output changed after reparsing".to_string());
+                }
                 Ok(printed)
             });
         match result {
