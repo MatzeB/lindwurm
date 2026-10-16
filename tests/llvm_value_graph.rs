@@ -209,6 +209,55 @@ fn fast_math_calls_and_phi_keep_typed_properties() {
 }
 
 #[test]
+fn vector_gep_lanes_follow_base_and_index_operands() {
+    let source = include_str!("fixtures/value_graph_vector_gep.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let arguments = function.arguments().to_vec();
+    let instructions = module
+        .block(function.blocks()[0])
+        .unwrap()
+        .instructions()
+        .to_vec();
+    let first = instructions[0];
+    let result = module.instruction(first).unwrap().result.unwrap();
+    assert_eq!(
+        module.value(result).unwrap().ty,
+        Type::Vector {
+            count: 2,
+            scalable: false,
+            element: Box::new(Type::Pointer { address_space: 0 }),
+        }
+    );
+    let base_slot = module.instruction(first).unwrap().operands()[0];
+    module.set_operand(base_slot, arguments[1]).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("getelementptr i32, <2 x ptr> %ps, <2 x i64> %is")
+    );
+    let index_slot = module.instruction(first).unwrap().operands()[1];
+    assert_eq!(
+        module.set_operand(index_slot, arguments[1]),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(
+        module.operand(index_slot).unwrap().value,
+        Some(arguments[2])
+    );
+    let scalar_index = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    module.set_operand(index_slot, scalar_index).unwrap();
+    assert_eq!(
+        module.set_operand(base_slot, arguments[0]),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.operand(base_slot).unwrap().value, Some(arguments[1]));
+    let wrong_lanes = source.replace("<2 x i64> %is", "<4 x i64> %is");
+    assert!(llvm_parse::parse_value_module(&wrong_lanes).is_err());
+}
+
+#[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";

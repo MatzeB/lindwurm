@@ -425,6 +425,33 @@ fn float_comparison_result_type(operand: &Type) -> Option<Type> {
     }
 }
 
+fn gep_pointer_shape(ty: &Type) -> Option<(u32, Option<(u64, bool)>)> {
+    match ty {
+        Type::Pointer { address_space } => Some((*address_space, None)),
+        Type::Vector {
+            count,
+            scalable,
+            element,
+        } => match element.as_ref() {
+            Type::Pointer { address_space } => Some((*address_space, Some((*count, *scalable)))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn gep_integer_shape(ty: &Type) -> Option<Option<(u64, bool)>> {
+    match ty {
+        Type::Integer(_) => Some(None),
+        Type::Vector {
+            count,
+            scalable,
+            element,
+        } if matches!(element.as_ref(), Type::Integer(_)) => Some(Some((*count, *scalable))),
+        _ => None,
+    }
+}
+
 fn comparison_result_type(operand: &Type) -> Option<Type> {
     let integer_or_pointer = |ty: &Type| {
         matches!(
@@ -711,7 +738,7 @@ impl InstructionForm {
             Self::Alloca if !matches!(result_type, Some(Type::Pointer { .. })) => {
                 Err(GraphError::TypeMismatch)
             }
-            Self::GetElementPtr if !matches!(result_type, Some(Type::Pointer { .. })) => {
+            Self::GetElementPtr if result_type.is_none_or(|ty| gep_pointer_shape(ty).is_none()) => {
                 Err(GraphError::TypeMismatch)
             }
             Self::Load if result_type.is_none() => Err(GraphError::TypeMismatch),
@@ -2492,10 +2519,47 @@ impl ValueModule {
                 &candidate.ty
             }
             InstructionForm::GetElementPtr => {
+                let result = result_type.ok_or(GraphError::TypeMismatch)?;
+                let (result_address_space, result_shape) =
+                    gep_pointer_shape(result).ok_or(GraphError::TypeMismatch)?;
+                let mut observed_shape = None;
+                let mut complete = true;
+                for (index, &slot) in instruction.operands.iter().enumerate() {
+                    let ty = if slot == id {
+                        &candidate.ty
+                    } else if let Some(value) = self.operand(slot)?.value {
+                        &self.value(value)?.ty
+                    } else {
+                        complete = false;
+                        continue;
+                    };
+                    let shape = if index == 0 {
+                        gep_pointer_shape(ty).ok_or(GraphError::TypeMismatch)?.1
+                    } else {
+                        gep_integer_shape(ty).ok_or(GraphError::TypeMismatch)?
+                    };
+                    if let Some(shape) = shape {
+                        if observed_shape.is_some_and(|observed| observed != shape) {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                        observed_shape = Some(shape);
+                    }
+                }
+                if complete && observed_shape != result_shape {
+                    return Err(GraphError::TypeMismatch);
+                }
                 if operand.index == 0 {
-                    result_type.ok_or(GraphError::TypeMismatch)?
+                    let (address_space, shape) =
+                        gep_pointer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
+                    if address_space != result_address_space
+                        || shape.is_some_and(|shape| Some(shape) != result_shape)
+                    {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    &candidate.ty
                 } else {
-                    if !matches!(candidate.ty, Type::Integer(_)) {
+                    let shape = gep_integer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
+                    if shape.is_some_and(|shape| Some(shape) != result_shape) {
                         return Err(GraphError::TypeMismatch);
                     }
                     &candidate.ty
@@ -3340,6 +3404,37 @@ impl ValueModule {
                                 return Err(GraphError::InvalidGep);
                             }
                             self.verify_gep_path(properties, instruction.operands())?;
+                            let base = self
+                                .operand(instruction.operands[0])?
+                                .value
+                                .ok_or(GraphError::BrokenLink)?;
+                            let (address_space, mut shape) =
+                                gep_pointer_shape(&self.value(base)?.ty)
+                                    .ok_or(GraphError::InvalidGep)?;
+                            for &slot in instruction.operands.iter().skip(1) {
+                                let index =
+                                    self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                                if let Some(index_shape) = gep_integer_shape(&self.value(index)?.ty)
+                                    .ok_or(GraphError::InvalidGep)?
+                                {
+                                    if shape.is_some_and(|shape| shape != index_shape) {
+                                        return Err(GraphError::InvalidGep);
+                                    }
+                                    shape = Some(index_shape);
+                                }
+                            }
+                            let expected = match shape {
+                                Some((count, scalable)) => Type::Vector {
+                                    count,
+                                    scalable,
+                                    element: Box::new(Type::Pointer { address_space }),
+                                },
+                                None => Type::Pointer { address_space },
+                            };
+                            let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                            if self.value(result)?.ty != expected {
+                                return Err(GraphError::TypeMismatch);
+                            }
                         }
                         (Opcode::GetElementPtr, _) => return Err(GraphError::InvalidGep),
                         (

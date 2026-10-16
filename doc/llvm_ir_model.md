@@ -71,6 +71,9 @@ Instruction-specific data now uses a typed enum; GEP source types and flags
 are stored there, while base pointers and indices are operand links. GEP
 constant expressions share those typed properties and linked operands, so
 replacing a global updates nested constant expressions in the printed IR.
+Instruction GEPs also derive a vector of pointers from a vector base or
+vector index. The graph checks lane shape and address space when operands
+change, and verifies the result type against the complete operand list.
 Integer binary instructions share a typed operand contract for scalar and
 vector integers. Wrap, exactness, and disjointness flags are checked against
 the opcodes that permit them.

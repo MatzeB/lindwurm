@@ -164,6 +164,29 @@ fn floating_comparison_type(ty: &Type) -> Option<Type> {
     }
 }
 
+fn gep_shape(ty: &Type, pointer: bool) -> Option<Option<(u64, bool)>> {
+    let scalar = if pointer {
+        matches!(ty, Type::Pointer { .. })
+    } else {
+        matches!(ty, Type::Integer(_))
+    };
+    if scalar {
+        return Some(None);
+    }
+    match ty {
+        Type::Vector {
+            count,
+            scalable,
+            element,
+        } if (pointer && matches!(element.as_ref(), Type::Pointer { .. }))
+            || (!pointer && matches!(element.as_ref(), Type::Integer(_))) =>
+        {
+            Some(Some((*count, *scalable)))
+        }
+        _ => None,
+    }
+}
+
 fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
     let (declaration, rest) = if let Some(rest) = text.strip_prefix("declare ") {
         (true, rest)
@@ -1195,10 +1218,16 @@ fn parse_instruction(
                 return Err(error(line, "unexpected text after GEP source type"));
             }
             let base = typed_value(base.trim(), line)?;
-            if !matches!(base.0, Type::Pointer { .. }) {
-                return Err(error(line, "GEP base must be an opaque pointer"));
-            }
-            let result_type = base.0.clone();
+            let mut shape = gep_shape(&base.0, true)
+                .ok_or_else(|| error(line, "GEP base must be a pointer or vector of pointers"))?;
+            let address_space = match &base.0 {
+                Type::Pointer { address_space } => *address_space,
+                Type::Vector { element, .. } => match element.as_ref() {
+                    Type::Pointer { address_space } => *address_space,
+                    _ => unreachable!(),
+                },
+                _ => unreachable!(),
+            };
             let mut operands = vec![base];
             let mut inrange_index = None;
             for (index, field) in indices.iter().enumerate() {
@@ -1212,11 +1241,25 @@ fn parse_instruction(
                     field
                 };
                 let operand = typed_value(field, line)?;
-                if !matches!(operand.0, Type::Integer(_)) {
-                    return Err(error(line, "GEP index must be an integer"));
+                let index_shape = gep_shape(&operand.0, false).ok_or_else(|| {
+                    error(line, "GEP index must be an integer or vector of integers")
+                })?;
+                if let Some(index_shape) = index_shape {
+                    if shape.is_some_and(|shape| shape != index_shape) {
+                        return Err(error(line, "GEP vector lane mismatch"));
+                    }
+                    shape = Some(index_shape);
                 }
                 operands.push(operand);
             }
+            let result_type = match shape {
+                Some((count, scalable)) => Type::Vector {
+                    count,
+                    scalable,
+                    element: Box::new(Type::Pointer { address_space }),
+                },
+                None => Type::Pointer { address_space },
+            };
             gep_properties = Some(GepProperties {
                 source_element_type,
                 inbounds,

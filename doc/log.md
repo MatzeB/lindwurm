@@ -589,3 +589,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - A fixture with calls, a tail call, aggregate and vector results, and a fast
   phi matches Python llparse. The original `instruction_flags.ll` now matches
   Python llparse end to end.
+
+## 2026-10-15 — Vector GEP instructions
+
+- Instruction GEPs now accept vector pointer bases and vector integer indices.
+  Their result pointer lanes are derived from the operands, and mutation checks
+  reject inconsistent lane counts or a scalar-only result path.
+- A vector GEP fixture matches Python llparse. The original
+  `instruction_types.ll` now advances through vector GEP to its vector
+  bitcast constant expressions.
