@@ -1,6 +1,6 @@
 use super::{
-    BlockId, Constant, InstructionData, InstructionForm, InstructionId, IrError, Module, Opcode,
-    Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
+    BlockId, Constant, InstructionData, InstructionForm, InstructionId, InstructionOperands,
+    IrError, Module, Opcode, Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -188,6 +188,145 @@ impl Module {
         Ok(())
     }
 
+    /// Redirect one successor occurrence and repair PHIs in both destinations.
+    /// Incoming values must name every PHI in the new destination exactly once.
+    /// Parallel edges from the same source must carry the same values after
+    /// empty old-destination PHIs have been replaced with poison.
+    ///
+    /// Supports branches, switches, indirectbr, invoke's normal edge, and
+    /// callbr's default edge. CFG/PHI/result handles and the redirected slot stay
+    /// stable; PHIs losing every input are replaced with poison and erased.
+    /// Other values' dominance and semantic equivalence are the caller's job.
+    /// An unchanged destination needs no inputs, or a matching complete list;
+    /// such no-ops preserve metadata and use-list directives.
+    pub fn redirect_successor(
+        &mut self,
+        source: BlockId,
+        successor_index: usize,
+        destination: BlockId,
+        incoming: &[(InstructionId, ValueId)],
+    ) -> Result<OperandId, IrError> {
+        let terminator = self.checked_cfg_terminator(source)?;
+        let instruction = self.instruction(terminator)?;
+        let edge = match instruction.operand_roles() {
+            Some(InstructionOperands::Branch(branch)) => branch.destinations().nth(successor_index),
+            Some(InstructionOperands::Switch(switch)) => switch.destinations().nth(successor_index),
+            Some(InstructionOperands::IndirectBranch { destinations, .. }) => {
+                destinations.get(successor_index).copied()
+            }
+            Some(InstructionOperands::Call(call))
+                if matches!(instruction.opcode, Opcode::Invoke | Opcode::CallBr)
+                    && successor_index == 0 =>
+            {
+                call.destinations.first().copied()
+            }
+            _ => None,
+        }
+        .ok_or(IrError::InvalidEdgeSelection)?;
+        let function = self.block(source)?.parent;
+        let target = self.block(destination)?;
+        if target.parent != function {
+            return Err(IrError::CrossFunction);
+        }
+        let label = target.value;
+        let successors = self.successors(source)?;
+        let old_destination = successors[successor_index];
+        if destination == old_destination && incoming.is_empty() {
+            return Ok(edge);
+        }
+        if destination != old_destination
+            && self.function(function)?.blocks().first() == Some(&destination)
+        {
+            return Err(IrError::InvalidEdgeSelection);
+        }
+        self.check_operand_assignment(edge, label)?;
+        let occurrence = successors[..successor_index]
+            .iter()
+            .filter(|&&block| block == old_destination)
+            .count();
+        let removed = if destination == old_destination {
+            Vec::new()
+        } else {
+            self.plan_phi_edge_retention(source, &[old_destination], |_, index| {
+                index != occurrence
+            })?
+        };
+        let added = self.plan_phi_edge_retention(source, &[destination], |_, _| true)?;
+        let erased: HashSet<_> = removed
+            .iter()
+            .filter(|plan| plan.retained.is_empty())
+            .map(|plan| self.instruction(plan.instruction).unwrap().result.unwrap())
+            .collect();
+        let mut inputs = HashMap::new();
+        for &(phi, value) in incoming {
+            self.instruction(phi)?;
+            self.value(value)?;
+            if inputs.insert(phi, value).is_some() {
+                return Err(IrError::InvalidPhi);
+            }
+        }
+        if inputs.len() != added.len() {
+            return Err(IrError::InvalidPhi);
+        }
+        let source_label = self.block(source)?.value;
+        for plan in &added {
+            let value = *inputs.get(&plan.instruction).ok_or(IrError::InvalidPhi)?;
+            let phi = self.instruction(plan.instruction)?;
+            if self.value(value)?.ty != self.value(phi.result.ok_or(IrError::InvalidPhi)?)?.ty {
+                return Err(IrError::TypeMismatch);
+            }
+            if self
+                .value_function(value)?
+                .is_some_and(|owner| owner != function)
+            {
+                return Err(IrError::CrossFunction);
+            }
+            for input in phi.phi_incomings().ok_or(IrError::InvalidPhi)? {
+                if self.operand(input.predecessor)?.value == Some(source_label) {
+                    let existing = self
+                        .operand(input.value)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?;
+                    if existing != value
+                        && !(self.redirected_value_becomes_poison(existing, &erased)?
+                            && self.redirected_value_becomes_poison(value, &erased)?)
+                    {
+                        return Err(IrError::InvalidPhi);
+                    }
+                }
+            }
+        }
+        if destination == old_destination {
+            return Ok(edge);
+        }
+        // All checks precede edits. This shared helper transactionally replaces
+        // empty PHIs, returning the mapping needed for new incoming references.
+        let replacements = self.apply_phi_edge_plans(removed)?;
+        for plan in added {
+            let value = inputs[&plan.instruction];
+            self.append_cfg_operand(
+                plan.instruction,
+                replacements.get(&value).copied().unwrap_or(value),
+            );
+            self.append_cfg_operand(plan.instruction, source_label);
+        }
+        self.set_operand(edge, label)
+            .expect("preflighted successor assignment");
+        self.drop_switch_weights(terminator);
+        Ok(edge)
+    }
+
+    fn redirected_value_becomes_poison(
+        &self,
+        value: ValueId,
+        erased: &HashSet<ValueId>,
+    ) -> Result<bool, IrError> {
+        Ok(
+            erased.contains(&value)
+                || matches!(self.value(value)?.constant, Some(Constant::Poison)),
+        )
+    }
+
     fn checked_switch_source(&self, switch: InstructionId) -> Result<BlockId, IrError> {
         let instruction = self.instruction(switch)?;
         if self.instruction_form(switch)? != InstructionForm::Switch {
@@ -359,11 +498,15 @@ impl Module {
         Ok(plans)
     }
 
-    fn apply_phi_edge_plans(&mut self, plans: Vec<PhiPlan>) -> Result<(), IrError> {
+    fn apply_phi_edge_plans(
+        &mut self,
+        plans: Vec<PhiPlan>,
+    ) -> Result<HashMap<ValueId, ValueId>, IrError> {
         // Only RAUW may still fail after preflight. Its operand transaction
         // restores links; remove any newly interned poison literals as well.
         let value_count = self.values.len();
         let replacement = (|| {
+            let mut replacements = HashMap::new();
             let mut assignments = Vec::new();
             for plan in plans.iter().filter(|plan| plan.retained.is_empty()) {
                 let result = self
@@ -372,6 +515,7 @@ impl Module {
                     .ok_or(IrError::InvalidPhi)?;
                 let poison =
                     self.add_constant_value(self.value(result)?.ty.clone(), Constant::Poison)?;
+                replacements.insert(result, poison);
                 assignments.extend(
                     self.value(result)?
                         .uses()
@@ -379,14 +523,18 @@ impl Module {
                         .map(|&slot| (slot, poison)),
                 );
             }
-            self.set_operands(&assignments)
+            self.set_operands(&assignments)?;
+            Ok(replacements)
         })();
-        if let Err(error) = replacement {
-            self.literal_constants
-                .retain(|_, value| value.slot < value_count);
-            self.values.truncate(value_count);
-            return Err(error);
-        }
+        let replacements = match replacement {
+            Ok(replacements) => replacements,
+            Err(error) => {
+                self.literal_constants
+                    .retain(|_, value| value.slot < value_count);
+                self.values.truncate(value_count);
+                return Err(error);
+            }
+        };
         self.discard_use_list_orders();
         let empty: Vec<_> = plans
             .iter()
@@ -417,7 +565,7 @@ impl Module {
                 self.operands[slot.slot].as_mut().unwrap().index = index;
             }
         }
-        Ok(())
+        Ok(replacements)
     }
 
     fn retire_cfg_operand(&mut self, id: OperandId) {

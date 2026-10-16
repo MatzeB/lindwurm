@@ -275,6 +275,26 @@ debug references. Single-input PHIs, dead condition producers, and unreachable
 blocks remain for later simplification. The replacement branch retains only
 debug, loop, and annotation metadata. Unsupported terminators and malformed
 PHI edge multiplicities are rejected before mutation.
+`redirect_successor(source, index, destination, incoming)` changes one successor
+occurrence and repairs PHIs in both destinations. It supports branches,
+switches, indirectbr destinations, invoke normal edges, and callbr default
+edges; unwind/funclet and callbr indirect edges need their own repair paths.
+The caller supplies one `(phi, value)` entry for every PHI in the new destination.
+Parallel source edges must carry identical values after empty old-destination
+PHIs have been replaced with poison. References to erased PHIs in the supplied
+inputs are translated through that replacement map, including debug uses.
+New blocks may receive their first predecessor and staged zero-input PHIs.
+
+The terminator, redirected operand slot, and surviving PHI slots retain their
+handles; unrelated inputs and call properties/bundles are preserved. Redirects
+to a different target drop `prof` attachments and use-list directives. A target
+that already matches accepts no inputs or a matching complete list and leaves
+metadata/directives untouched. All validation precedes edits; malformed PHIs,
+missing/duplicate/wrong-type inputs, conflicting parallel values, foreign or
+cross-function handles, EH-pad destinations, and new edges into the function
+entry block fail without graph changes. Dominance of remaining values and the
+semantic justification for redirecting the edge are the caller's responsibility.
+
 `append_switch_case` adds a non-default case and its incoming pair in every
 destination PHI. Callers supply a list keyed by PHI handle, with every PHI
 present exactly once. Repeated edges from the same source must carry the same

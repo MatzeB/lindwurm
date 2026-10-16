@@ -2266,3 +2266,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Native scalar GEP output matches Python on all 250 benchmark files, with
   zero mismatches, unsupported inputs, or failures. Report:
   /tmp/llparse_geps_instruction_rewrites_comparison.txt.
+
+## 2026-10-16 — Successor redirection with PHI repair
+
+- Added redirect_successor for branches, switches, indirectbr destinations,
+  invoke normal edges, and callbr default edges. Callers supply incoming values
+  keyed by every PHI in the new destination. Redirection retains the terminator
+  and edge slot, repairs the old edge occurrence, and appends the new PHI pairs
+  while preserving existing slot identities and call properties/bundles.
+- Reused and extended empty-PHI cleanup to return its old-value-to-poison map.
+  New incoming values referencing erased PHIs translate through that map, and
+  parallel-edge checks compare their final poison values. Existing graph and
+  debug uses receive the same replacements. Self loops and first predecessors
+  for newly constructed blocks/staged PHIs are supported.
+- No-op destinations accept empty or matching complete incoming lists without
+  changes to metadata/use-list directives. Actual redirects discard profile
+  weights and use-list directives. Missing/duplicate/type-invalid inputs,
+  conflicting parallel values, malformed existing PHIs, foreign/cross-function
+  handles, EH-pad targets, and new edges into entry blocks fail before edits.
+  Other values' dominance and semantic equivalence remain the caller's job.
+- Eight tests and a fixture cover individual parallel occurrences, slot
+  retirement/retention, no-ops and rejected edits, poison translation/debug
+  uses, backedge redirection into/out of self loops, staged PHIs, normal/default
+  call edges, indirect branches, ownership errors, and malformed PHIs. The
+  existing CFG/switch edit tests also pass after the shared helper change.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  The new fixture matches Python's roundtrip output. No parser/printer behavior
+  changed, so the broad roundtrip/GEP corpus was not replayed for this native
+  graph-editing chunk.
