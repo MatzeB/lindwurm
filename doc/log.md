@@ -514,3 +514,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   graph rejects targets from another function.
 - A fixture with populated and empty destination lists matches Python
   llparse's canonical output.
+
+## 2026-10-15 — Linked block address constants
+
+- Added `blockaddress(@function, %block)` as a graph constant with function
+  and block operand links. Construction and operand replacement verify that
+  the block belongs to the function.
+- Global tables and instruction operands resolve forward block references
+  after function parsing. The fixture matches Python llparse's canonical
+  output and tests both replacement and rejected cross-function links.

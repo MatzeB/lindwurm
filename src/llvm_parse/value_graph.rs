@@ -257,6 +257,47 @@ fn resolve_constant(
         }
         return Ok(value);
     }
+    if let Some(contents) = spelling
+        .strip_prefix("blockaddress(")
+        .and_then(|text| text.strip_suffix(')'))
+    {
+        if ty != (Type::Pointer { address_space: 0 }) {
+            return Err(error(line, "blockaddress requires ptr type"));
+        }
+        let fields = split_top_level(contents, ',');
+        let [function_name, block_name] = fields.as_slice() else {
+            return Err(error(line, "expected function and block in blockaddress"));
+        };
+        let function_name = function_name
+            .trim()
+            .strip_prefix('@')
+            .ok_or_else(|| error(line, "expected function in blockaddress"))?;
+        let block_name = block_name
+            .trim()
+            .strip_prefix('%')
+            .ok_or_else(|| error(line, "expected block in blockaddress"))?;
+        let function_value = *symbols
+            .get(function_name)
+            .ok_or_else(|| error(line, "unknown blockaddress function"))?;
+        let crate::llvm_ir::ValueKind::Function(function) =
+            graph.value(function_value).unwrap().kind
+        else {
+            return Err(error(line, "blockaddress target is not a function"));
+        };
+        let block = graph
+            .function(function)
+            .unwrap()
+            .blocks()
+            .iter()
+            .copied()
+            .find(|&block| {
+                graph.name(graph.block(block).unwrap().value).ok().flatten() == Some(block_name)
+            })
+            .ok_or_else(|| error(line, "unknown blockaddress block"))?;
+        return graph
+            .add_block_address_constant(function, block)
+            .map_err(|err| error(line, format!("{err:?}")));
+    }
     if spelling.starts_with("getelementptr ") {
         return resolve_gep_constant(graph, symbols, ty, spelling, line);
     }

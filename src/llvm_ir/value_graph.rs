@@ -143,6 +143,7 @@ pub enum GraphConstant {
         flags: IntegerFlags,
         operands: [OperandId; 2],
     },
+    BlockAddress([OperandId; 2]),
 }
 
 impl GraphConstant {
@@ -161,6 +162,7 @@ impl GraphConstant {
             Self::GetElementPtr { .. } => matches!(ty, Type::Pointer { .. }),
             Self::Cast { .. } => true,
             Self::Binary { .. } => matches!(ty, Type::Integer(_)),
+            Self::BlockAddress(_) => *ty == Type::Pointer { address_space: 0 },
         }
     }
 
@@ -223,6 +225,7 @@ impl GraphConstant {
             Self::GetElementPtr { .. } => None,
             Self::Cast { .. } => None,
             Self::Binary { .. } => None,
+            Self::BlockAddress(_) => None,
         }
     }
 }
@@ -611,6 +614,7 @@ pub enum GraphError {
     InvalidShuffleMask,
     InvalidAlloca,
     InvalidSwitch,
+    InvalidBlockAddress,
     DuplicateName,
     InvalidAlignment,
     InvalidDeclaration,
@@ -920,6 +924,7 @@ impl ValueModule {
                 | GraphConstant::GetElementPtr { .. }
                 | GraphConstant::Cast { .. }
                 | GraphConstant::Binary { .. }
+                | GraphConstant::BlockAddress(_)
         ) {
             return Err(GraphError::InvalidConstant);
         }
@@ -1098,6 +1103,40 @@ impl ValueModule {
         Ok(id)
     }
 
+    pub fn add_block_address_constant(
+        &mut self,
+        function: FunctionId,
+        block: BlockId,
+    ) -> Result<ValueId, GraphError> {
+        let function_value = self.function(function)?.value;
+        let target = self.block(block)?;
+        if target.parent != function {
+            return Err(GraphError::InvalidBlockAddress);
+        }
+        let block_value = target.value;
+        let id = self.add_value(
+            Type::Pointer { address_space: 0 },
+            None,
+            ValueKind::Constant,
+        );
+        let operands = [0, 1].map(|index| {
+            let slot = OperandId {
+                module: self.id,
+                slot: self.operands.len(),
+            };
+            self.operands.push(Some(Operand {
+                owner: OperandOwner::Constant(id),
+                index,
+                value: None,
+            }));
+            slot
+        });
+        self.values[id.slot].constant = Some(GraphConstant::BlockAddress(operands));
+        self.set_operand(operands[0], function_value)?;
+        self.set_operand(operands[1], block_value)?;
+        Ok(id)
+    }
+
     fn valid_cast_types(opcode: &Opcode, source: &Type, dest: &Type) -> bool {
         let pointer = |ty: &Type| matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. });
         match opcode {
@@ -1132,6 +1171,7 @@ impl ValueModule {
                 Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
                 Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
                 Some(GraphConstant::Binary { operands, .. }) => operands,
+                Some(GraphConstant::BlockAddress(operands)) => operands,
                 _ => &[],
             };
             for &slot in slots {
@@ -2162,13 +2202,58 @@ impl ValueModule {
                 Ok(())
             }
             OperandOwner::Constant(owner) => {
+                let constant = self.value(owner)?;
+                if let Some(GraphConstant::BlockAddress(operands)) = &constant.constant {
+                    if operands.get(operand.index) != Some(&id) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                    if self.constant_reaches(value, owner)? {
+                        return Err(GraphError::InvalidConstant);
+                    }
+                    let function = if operand.index == 0 {
+                        match candidate.kind {
+                            ValueKind::Function(function) => function,
+                            _ => return Err(GraphError::InvalidBlockAddress),
+                        }
+                    } else {
+                        let other = self.operand(operands[0])?.value;
+                        match other
+                            .map(|id| self.value(id).map(|value| value.kind))
+                            .transpose()?
+                        {
+                            Some(ValueKind::Function(function)) => function,
+                            None => match candidate.kind {
+                                ValueKind::Block(block) => self.block(block)?.parent,
+                                _ => return Err(GraphError::InvalidBlockAddress),
+                            },
+                            _ => return Err(GraphError::InvalidBlockAddress),
+                        }
+                    };
+                    if operand.index == 0 {
+                        if let Some(block_value) = self.operand(operands[1])?.value {
+                            let ValueKind::Block(block) = self.value(block_value)?.kind else {
+                                return Err(GraphError::InvalidBlockAddress);
+                            };
+                            if self.block(block)?.parent != function {
+                                return Err(GraphError::InvalidBlockAddress);
+                            }
+                        }
+                    } else {
+                        let ValueKind::Block(block) = candidate.kind else {
+                            return Err(GraphError::InvalidBlockAddress);
+                        };
+                        if self.block(block)?.parent != function {
+                            return Err(GraphError::InvalidBlockAddress);
+                        }
+                    }
+                    return Ok(());
+                }
                 if self.value_function(value)?.is_some() {
                     return Err(GraphError::CrossFunction);
                 }
                 if self.constant_reaches(value, owner)? {
                     return Err(GraphError::InvalidConstant);
                 }
-                let constant = self.value(owner)?;
                 match &constant.constant {
                     Some(GraphConstant::Aggregate(slots)) => {
                         if slots.get(operand.index) != Some(&id) {
@@ -2456,6 +2541,7 @@ impl ValueModule {
                         Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
                         Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
                         Some(GraphConstant::Binary { operands, .. }) => operands,
+                        Some(GraphConstant::BlockAddress(operands)) => operands,
                         _ => return Err(GraphError::BrokenLink),
                     };
                     if slots.get(operand.index) != Some(&id) {
@@ -2561,6 +2647,21 @@ impl ValueModule {
                 {
                     return Err(GraphError::InvalidConstant);
                 }
+                let owner = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                for &operand in operands {
+                    if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                    self.check_operand_assignment(
+                        operand,
+                        self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
+                    )?;
+                }
+            }
+            if let Some(GraphConstant::BlockAddress(operands)) = &value.constant {
                 let owner = ValueId {
                     module: self.id,
                     slot,

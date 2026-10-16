@@ -48,6 +48,9 @@ case-value/target pairs. Successor queries preserve repeated edges, which the
 phi verifier needs when multiple switch arms reach the same block.
 `indirectbr` links its pointer address and destination labels; successor
 queries include each destination in operand order, including repeated labels.
+`blockaddress` constants link a function value and one of its block values.
+They can appear in global aggregates or instruction operands, and replacing a
+block updates their printed references through the same use lists.
 
 ## Parsing and printing
 

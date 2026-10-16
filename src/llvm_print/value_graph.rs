@@ -8,6 +8,21 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let value = module.value(id)?;
     if value.kind == ValueKind::Constant {
         let constant = value.constant.as_ref().ok_or(GraphError::InvalidConstant)?;
+        if let GraphConstant::BlockAddress([function, block]) = constant {
+            let function = module
+                .operand(*function)?
+                .value
+                .ok_or(GraphError::BrokenLink)?;
+            let block = module
+                .operand(*block)?
+                .value
+                .ok_or(GraphError::BrokenLink)?;
+            return Ok(format!(
+                "blockaddress({}, {})",
+                spelling(module, function)?,
+                spelling(module, block)?
+            ));
+        }
         if let GraphConstant::Binary {
             opcode,
             flags,
