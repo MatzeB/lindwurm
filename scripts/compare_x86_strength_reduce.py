@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the supported first cg_test.py stage with Python llparse.
+"""Compare supported cg_test.py stages with Python llparse.
 
 Report unsupported Rust inputs according to whether Python changes them.
 """
@@ -18,6 +18,7 @@ from pathlib import Path
 def main() -> int:
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("paths", nargs="+", type=Path)
+    options.add_argument("--stage", choices=("strength", "geps"), default="strength")
     options.add_argument("--per-function", action="store_true")
     options.add_argument("--max-functions", type=int, metavar="N", help="check at most N definitions per file in per-function mode")
     options.add_argument("--sample-files", type=int, metavar="N", help="sample N evenly spaced files from the sorted input")
@@ -26,8 +27,7 @@ def main() -> int:
     options.add_argument(
         "--rust-binary",
         type=Path,
-        default=Path(__file__).resolve().parent.parent
-        / "target/debug/examples/x86_strength_reduce",
+        default=None,
     )
     args = options.parse_args()
 
@@ -35,6 +35,7 @@ def main() -> int:
     from llvm_ir.data_layout import DataLayout  # noqa: PLC0415
     from llvm_parse.parser import parse  # noqa: PLC0415
     from llvm_print.print import print_context, print_module  # noqa: PLC0415
+    from isel.preparation import lower_geps  # noqa: PLC0415
     from x86.emit_data import DEFAULT_DATA_LAYOUT  # noqa: PLC0415
     from x86.policy import x86_policy  # noqa: PLC0415
     from x86.strength_reduction import x86_strength_reduce  # noqa: PLC0415
@@ -48,7 +49,10 @@ def main() -> int:
                 layout = DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT)
                 for function in module.functions:
                     if function.basic_blocks and (selected is None or function.name == selected):
-                        x86_strength_reduce(function, layout, x86_policy(function))
+                        if args.stage == "geps":
+                            lower_geps(function, layout, scalar_only=True)
+                        else:
+                            x86_strength_reduce(function, layout, x86_policy(function))
             output = StringIO()
             print_module(print_context(output, module), module)
             return output.getvalue()
@@ -94,13 +98,14 @@ def main() -> int:
                 counts["python_unsupported"] += 1
                 print(f"PYTHON ERROR {label}: {error}")
                 continue
-            command = [str(args.rust_binary)]
+            binary = args.rust_binary or (Path(__file__).resolve().parent.parent / "target/debug/examples" / ("scalar_gep_preparation" if args.stage == "geps" else "x86_strength_reduce"))
+            command = [str(binary)]
             if selected is not None:
                 command += ["--function", selected]
             command.append(str(path))
             result = subprocess.run(command, capture_output=True, text=True, check=False)
             if result.returncode:
-                if "loop strength reduction is not ported yet" in result.stderr:
+                if ("scalar GEP preparation is not supported" if args.stage == "geps" else "loop strength reduction is not ported yet") in result.stderr:
                     counts["rust_unsupported"] += 1
                     if expected == before:
                         counts["unsupported_unchanged"] += 1

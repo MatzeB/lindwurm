@@ -1,8 +1,8 @@
 use llparse::llvm_ir::DataLayout;
 use llparse::llvm_passes::{
-    AffineRecurrence, StrengthReduceError, form_simple_lcssa, replace_all_local_uses,
-    simple_affine_recurrences, split_self_loop_preheader, x86_strength_reduce,
-    x86_strength_reduce_with_layout,
+    AffineRecurrence, StrengthReduceError, form_simple_lcssa, prepare_scalar_geps_with_layout,
+    replace_all_local_uses, simple_affine_recurrences, split_self_loop_preheader,
+    x86_strength_reduce, x86_strength_reduce_with_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -265,6 +265,33 @@ fn aggregate_gep_combines_struct_and_array_offsets() {
     assert!(printed.contains("%gep.prep.0 = mul i64 %i, 40"));
     assert!(printed.contains("%gep.prep.1 = getelementptr i8, ptr %p, i64 %gep.prep.0"));
     assert!(printed.contains("%a = getelementptr i8, ptr %gep.prep.1, i64 24"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn scalar_gep_stage_rewrites_constant_expression_operands() {
+    let source = "@a = global [4 x i64] zeroinitializer\ndefine ptr @f() {\nentry:\n  %q = getelementptr i8, ptr getelementptr inbounds ([4 x i64], ptr @a, i64 0, i64 2), i64 1\n  ret ptr %q\n}\n";
+    let mut module = llvm_parse::parse(source).unwrap();
+    let layout =
+        DataLayout::for_module_with_default(&module, llparse::llvm_passes::X86_DEFAULT_DATA_LAYOUT)
+            .unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(prepare_scalar_geps_with_layout(function, &layout), Ok(true));
+    assert_eq!(
+        prepare_scalar_geps_with_layout(function, &layout),
+        Ok(false)
+    );
+    let printed = llvm_print::print_module(&module);
+    assert!(
+        printed.contains("%q = getelementptr i8, ptr getelementptr (i8, ptr @a, i64 16), i64 1")
+    );
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
 }
 

@@ -30,6 +30,7 @@ pub const X86_DEFAULT_DATA_LAYOUT: &str =
 pub enum StrengthReduceError {
     InvalidFunction(String),
     LoopUnsupported(String),
+    PreparationUnsupported(String),
 }
 
 impl fmt::Display for StrengthReduceError {
@@ -39,11 +40,30 @@ impl fmt::Display for StrengthReduceError {
             Self::LoopUnsupported(name) => {
                 write!(f, "@{name}: loop strength reduction is not ported yet")
             }
+            Self::PreparationUnsupported(name) => {
+                write!(f, "@{name}: scalar GEP preparation is not supported")
+            }
         }
     }
 }
 
 impl std::error::Error for StrengthReduceError {}
+
+/// Run the scalar GEP preparation subpass on one function, atomically.
+pub fn prepare_scalar_geps_with_layout(
+    function: &mut Function,
+    layout: &DataLayout,
+) -> Result<bool, StrengthReduceError> {
+    verify_function(function)
+        .map_err(|error| StrengthReduceError::InvalidFunction(error.to_string()))?;
+    let mut rewritten = function.clone();
+    let changed = lower_simple_scalar_geps(&mut rewritten, layout)
+        .map_err(|()| StrengthReduceError::PreparationUnsupported(function.name.clone()))?;
+    verify_function(&rewritten)
+        .map_err(|error| StrengthReduceError::InvalidFunction(error.to_string()))?;
+    *function = rewritten;
+    Ok(changed)
+}
 
 /// The first `cg_test.py` stage. Its initial loop rewrite covers the simple
 /// count-up recurrence that Python replaces with a countdown. Other loop

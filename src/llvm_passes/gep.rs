@@ -60,6 +60,8 @@ fn prepared(
         } else if let Some(tail) = body.strip_prefix("nuw ") {
             nuw = true;
             body = tail;
+        } else if let Some(tail) = body.strip_prefix("inrange(") {
+            body = tail.split_once(") ")?.1;
         } else {
             break;
         }
@@ -84,7 +86,7 @@ fn prepared(
         return None;
     };
     let base_value = base[consumed..].trim();
-    if !local_or_global(base_value) {
+    if !local_or_global(base_value) && !base_value.starts_with("getelementptr (") {
         return None;
     }
     let index_bits = u32::try_from(layout.index_size_bits(address_space).ok()?).ok()?;
@@ -202,6 +204,89 @@ fn prepared(
     Some(Prepared::Forms(output))
 }
 
+fn rewrite_constant_geps(text: &str, layout: &DataLayout) -> Option<String> {
+    let mut rewritten = text.to_string();
+    let mut search_end = rewritten.len();
+    loop {
+        let mut found = None;
+        for (start, _) in rewritten[..search_end]
+            .match_indices("getelementptr")
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+        {
+            let mut rest = &rewritten[start + "getelementptr".len()..];
+            loop {
+                if let Some(tail) = rest
+                    .strip_prefix(" inbounds")
+                    .or_else(|| rest.strip_prefix(" nusw"))
+                    .or_else(|| rest.strip_prefix(" nuw"))
+                {
+                    rest = tail;
+                } else if let Some(tail) = rest.strip_prefix(" inrange(") {
+                    rest = tail.split_once(')')?.1;
+                } else {
+                    break;
+                }
+            }
+            let Some(inner) = rest.strip_prefix(" (") else {
+                continue;
+            };
+            let open = rewritten.len() - inner.len() - 1;
+            let mut depth = 1usize;
+            let mut quoted = false;
+            let mut escaped = false;
+            let mut close = None;
+            for (offset, ch) in rewritten[open + 1..].char_indices() {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' && quoted {
+                    escaped = true;
+                } else if ch == '"' {
+                    quoted = !quoted;
+                } else if !quoted && ch == '(' {
+                    depth += 1;
+                } else if !quoted && ch == ')' {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + 1 + offset);
+                        break;
+                    }
+                }
+            }
+            found = Some((start, open, close?));
+            break;
+        }
+        let Some((start, open, close)) = found else {
+            return Some(rewritten);
+        };
+        let flags = &rewritten[start + "getelementptr".len()..open - 1];
+        let expression = format!(
+            "%constant = getelementptr{flags} {}",
+            &rewritten[open + 1..close]
+        );
+        let replacement = match prepared(&expression, layout, &mut HashSet::new(), &mut 0)? {
+            Prepared::Alias(base) => base,
+            Prepared::Forms(forms) if forms.len() == 1 => {
+                let form = forms.into_iter().next()?;
+                let (_, body) = form.split_once(" = ")?;
+                let (opcode, args) = body.split_once(' ')?;
+                if opcode != "getelementptr" {
+                    return None;
+                }
+                format!("getelementptr ({args})")
+            }
+            _ => return None,
+        };
+        if rewritten[start..=close] == replacement {
+            search_end = start;
+            continue;
+        }
+        rewritten.replace_range(start..=close, &replacement);
+        search_end = rewritten.len();
+    }
+}
+
 /// Lower the simple scalar one-index GEP forms that can be represented without
 /// changing an SSA graph. Return `Err(())` before mutation on an unknown form.
 pub(super) fn lower_simple_scalar_geps(
@@ -236,10 +321,15 @@ pub(super) fn lower_simple_scalar_geps(
                 rewritten.instructions.push(instruction.clone());
                 continue;
             }
+            let expanded = rewrite_constant_geps(&instruction.text, layout).ok_or(())?;
             if instruction.opcode != "getelementptr" {
-                return Err(());
+                rewritten
+                    .instructions
+                    .push(parse_instruction(&expanded, 0).map_err(|_| ())?);
+                changed |= expanded != instruction.text;
+                continue;
             }
-            match prepared(&instruction.text, layout, &mut names, &mut serial).ok_or(())? {
+            match prepared(&expanded, layout, &mut names, &mut serial).ok_or(())? {
                 Prepared::Forms(forms) => {
                     if forms.len() == 1 && forms[0] == instruction.text {
                         rewritten.instructions.push(instruction.clone());

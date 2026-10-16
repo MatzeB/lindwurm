@@ -3,6 +3,17 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Standalone scalar GEP preparation
+
+- Exposed scalar GEP preparation as a callable Rust pass and CLI example, and
+  added `--stage geps` to the Python comparison driver.
+- Lowered constant-expression GEP operands, including nested scalar GEP bases
+  and LLVM `inrange` spelling. The pass remains atomic and idempotent.
+- The preparation output matched Python for 190 of 193 original `.ll` files;
+  three unchanged Python cases remain unsupported. In 500 sampled benchmark
+  files at most 50 KB, 494 matched and six changing cases were unsupported,
+  with no mismatches or Rust failures.
+
 ## 2026-10-15 — Single-exit LCSSA subpass
 
 - Added a callable LCSSA helper for a self-loop with one dedicated exit. It
