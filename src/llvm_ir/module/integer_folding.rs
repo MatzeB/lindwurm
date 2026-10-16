@@ -29,9 +29,18 @@ enum ElementFold {
     Need(FoldKey),
 }
 
+#[derive(Clone, Copy)]
+enum PoisonMaskForm {
+    Scanning { next: u64, unknown: bool },
+    All,
+    Mixed,
+    Unevaluated,
+}
+
 pub(super) struct IntegerFolder<'a> {
     module: &'a Module,
     memo: HashMap<FoldKey, IntegerConstantFold>,
+    poison_masks: HashMap<ValueId, PoisonMaskForm>,
 }
 
 fn width(module: &Module, key: FoldKey) -> Result<Option<u32>, IrError> {
@@ -92,7 +101,7 @@ impl Module {
     /// Fold one integer vector lane without materializing or modifying the vector.
     /// `lane` must be in the fixed count or known minimum scalable group.
     /// Literal aggregates/splats, lane-wise integer arithmetic/comparisons,
-    /// truncation, insertelement, and equal-width integer lane bitcasts are supported.
+    /// truncation, insertelement/shufflevector, and integer lane bitcasts are supported.
     /// Unsupported expressions (including lane repacking) return Unevaluated.
     pub fn fold_integer_vector_lane(
         &self,
@@ -123,6 +132,7 @@ impl<'a> IntegerFolder<'a> {
         Self {
             module,
             memo: HashMap::new(),
+            poison_masks: HashMap::new(),
         }
     }
 
@@ -151,17 +161,24 @@ impl<'a> IntegerFolder<'a> {
             if self.memo.contains_key(&id) {
                 continue;
             }
-            let node = self.module.value(id.value)?;
+            let module = self.module;
+            let node = module.value(id.value)?;
             if let Some(Constant::VectorOperation { opcode, operands }) = &node.constant
                 && matches!(
                     (opcode, id.lane),
-                    (Opcode::ExtractElement, None) | (Opcode::InsertElement, Some(_))
+                    (Opcode::ExtractElement, None)
+                        | (Opcode::InsertElement | Opcode::ShuffleVector, Some(_))
                 )
             {
                 if !expanded && !active.insert(id) {
                     return Err(IrError::InvalidConstant);
                 }
-                match self.element_operation(id, opcode, operands)? {
+                let next = if *opcode == Opcode::ShuffleVector {
+                    self.shuffle_operation(id, operands)?
+                } else {
+                    self.element_operation(id, opcode, operands)?
+                };
+                match next {
                     ElementFold::Ready(folded) => {
                         self.memo.insert(id, folded);
                         active.remove(&id);
@@ -327,6 +344,12 @@ impl<'a> IntegerFolder<'a> {
                     | Constant::Poison
                     | Constant::Splat(_),
                 ) => continue,
+                // A validated scalable shuffle selects lane zero everywhere
+                // or has a wholly undef/poison mask, even for nonuniform inputs.
+                Some(Constant::VectorOperation {
+                    opcode: Opcode::ShuffleVector,
+                    ..
+                }) if *scalable => continue,
                 Some(Constant::Binary { operands, .. } | Constant::Compare { operands, .. }) => {
                     operands.as_slice()
                 }
@@ -464,6 +487,117 @@ impl<'a> IntegerFolder<'a> {
             },
         };
         Ok(self.follow(selected))
+    }
+
+    fn shuffle_operation(
+        &mut self,
+        key: FoldKey,
+        slots: &[OperandId],
+    ) -> Result<ElementFold, IrError> {
+        use IntegerConstantFold::*;
+        let [left, right, mask] = slots else {
+            return Err(IrError::InvalidOperandCount);
+        };
+        let input = |slot| -> Result<ValueId, IrError> {
+            self.module.operand(slot)?.value.ok_or(IrError::BrokenLink)
+        };
+        let (left, right, mask) = (input(*left)?, input(*right)?, input(*mask)?);
+        let Type::Vector {
+            count, scalable, ..
+        } = self.module.value(left)?.ty
+        else {
+            return Err(IrError::TypeMismatch);
+        };
+        let mask_lane = FoldKey {
+            value: mask,
+            lane: key.lane,
+        };
+        let Some(selector) = self.memo.get(&mask_lane) else {
+            return Ok(ElementFold::Need(mask_lane));
+        };
+        let selector = match selector {
+            Undef | Poison if scalable => return Ok(ElementFold::Ready(Poison)),
+            Undef | Poison => {
+                if self.uniform_vector_expression(mask)? {
+                    return Ok(ElementFold::Ready(Poison));
+                }
+                let Type::Vector { count, .. } = self.module.value(mask)?.ty else {
+                    return Err(IrError::TypeMismatch);
+                };
+                return Ok(self.poison_mask_lane(mask, count));
+            }
+            Unevaluated => return Ok(ElementFold::Ready(Unevaluated)),
+            Value(integer) => unsigned(integer, 32),
+        };
+        if scalable && !selector.is_zero() || selector >= BigInt::from(count) * 2_u8 {
+            return Err(IrError::InvalidShuffleMask);
+        }
+        let selector = selector.to_u64().ok_or(IrError::InvalidShuffleMask)?;
+        let (vector, lane) = if selector < count {
+            (left, selector)
+        } else {
+            (right, selector - count)
+        };
+        Ok(self.follow(FoldKey {
+            value: vector,
+            lane: Some(lane),
+        }))
+    }
+
+    // LLVM refines masked-off lanes to undef in a mixed fixed mask, while an
+    // entirely masked-off shuffle becomes poison. Cache scan progress so a
+    // demand for that classification visits each mask lane at most once.
+    fn poison_mask_lane(&mut self, mask: ValueId, count: u64) -> ElementFold {
+        use IntegerConstantFold::*;
+        loop {
+            let state = self
+                .poison_masks
+                .get(&mask)
+                .copied()
+                .unwrap_or(PoisonMaskForm::Scanning {
+                    next: 0,
+                    unknown: false,
+                });
+            let PoisonMaskForm::Scanning { next, unknown } = state else {
+                return ElementFold::Ready(match state {
+                    PoisonMaskForm::All => Poison,
+                    PoisonMaskForm::Mixed => Undef,
+                    PoisonMaskForm::Unevaluated => Unevaluated,
+                    PoisonMaskForm::Scanning { .. } => unreachable!(),
+                });
+            };
+            if next == count {
+                self.poison_masks.insert(
+                    mask,
+                    if unknown {
+                        PoisonMaskForm::Unevaluated
+                    } else {
+                        PoisonMaskForm::All
+                    },
+                );
+                continue;
+            }
+            let key = FoldKey {
+                value: mask,
+                lane: Some(next),
+            };
+            let Some(lane) = self.memo.get(&key) else {
+                self.poison_masks.insert(mask, state);
+                return ElementFold::Need(key);
+            };
+            let state = match lane {
+                Value(_) => PoisonMaskForm::Mixed,
+                Undef | Poison => PoisonMaskForm::Scanning {
+                    next: next + 1,
+                    unknown,
+                },
+                Unevaluated => PoisonMaskForm::Scanning {
+                    next: next + 1,
+                    unknown: true,
+                },
+            };
+            self.poison_masks.insert(mask, state);
+        }
     }
 
     fn binary(

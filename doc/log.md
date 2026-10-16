@@ -2832,3 +2832,40 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_element_folding_2000.json and
   /tmp/llparse_llvm_element_folding_1500.json. No external checkout was modified,
   and no LLVM binary ran. Broader IR coverage remains ongoing.
+
+## 2026-10-16 — Integer vector shuffle queries
+
+- Integer lane queries now evaluate shufflevector by folding a mask lane and
+  following the selected lane in either input. Scalar extracts can traverse
+  nested shuffles, including insert/arithmetical dependencies. Evaluation stays
+  iterative through the existing dynamic dependency frames and value/lane cache.
+- Followed local LLVM ConstantFoldShuffleVectorInstruction's refinement rule:
+  an entirely masked-off shuffle becomes poison, while masked-off lanes in a
+  mixed fixed mask become undef. A cached mask classification tracks scan
+  progress rather than rewalking prefixes when more dependencies are needed.
+  Uniform masked-off forms bypass scanning; a million-lane poison mask can be
+  queried without allocating a million lane entries.
+- Shuffle expressions can themselves serve as fixed or scalable masks.
+  Validated scalable zero-mask shuffles broadcast the first input lane, proving
+  uniformity even when that input is nonuniform. This provides a valid boundary
+  around insertions while retaining the previous rejection of unproven
+  nonuniform scalable arithmetic masks. Dependent input edits revalidate outer
+  mask consumers and roll back invalid selectors.
+- Six tests cover both inputs, result/source length differences, i129 values,
+  wholly versus partially masked-off refinement, nested scalar extracts,
+  immutable queries, dependent-user rollback/use ordering, scalable broadcasts
+  from insertions, invalid outer selectors, a 256-shuffle dependency chain,
+  symbolic selected values, and the million-lane compact-mask case.
+- Python parses the fixture's ordinary shuffle/extract globals, but rejects
+  nested shuffle expressions as instruction masks at lines 6 and 11. Evidence:
+  /tmp/llparse_shuffle_eval_python.log. Whole-fixture output parity is not claimed.
+  Lane-repacking bitcasts, vector pointer/floating casts, general pointer
+  constant evaluation, and broader IR coverage remain unfinished.
+- Full Rust tests, six new focused tests, existing vector/scalar/mask query
+  tests, formatting, Clippy across all targets, and diff checks pass. Ordinary
+  shuffle globals match Python's canonical roundtrip:
+  /tmp/llparse_shuffle_eval_values_comparison.log. Corpus replays remain
+  1977/2000 and 1477/1500 with identical per-file results:
+  /tmp/llparse_llvm_shuffle_eval_2000.json and
+  /tmp/llparse_llvm_shuffle_eval_1500.json. No external checkout was modified
+  and no LLVM binary ran. Broader IR work remains ongoing.

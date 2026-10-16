@@ -404,17 +404,18 @@ validate other lanes. The lane number must be within the fixed count or the
 known minimum group of a scalable vector. Zero/undef/poison masks, explicit
 fixed lanes, and scalable splats are supported, including scalar integer
 expressions in their lanes. Lane-wise vector arithmetic, integer truncation,
-and fixed-vector insertions also decode through the integer folder. Queries
-preserve handles and use lists. Symbolic lanes and unsupported whole-vector expressions return an explicit error.
+fixed-vector insertions, and vector shuffles also decode through the integer
+folder. Queries preserve handles and use lists. Symbolic lanes and unsupported
+whole-vector expressions return an explicit error.
 
 Shuffle validation uses the same decoder and shares folded scalar subgraphs
 across lanes. Fixed indices must select from the concatenated inputs; scalable
 masks must be uniformly zero, undef, or poison. Scalable expression masks
 require a structural proof of uniformity through splats, whole-vector forms,
-and supported lane-wise operations; sampling minimum lanes is insufficient.
-Insertions are conservatively excluded from that proof, including insertions
-nested inside arithmetic. Input and mask scalability must match for both
-instruction and constant shuffles. Dependent users revalidate
+supported lane-wise operations, and validated scalable broadcast shuffles;
+sampling minimum lanes is insufficient. Insertions without an intervening
+uniform broadcast do not establish uniformity. Input and mask scalability must
+match for both instruction and constant shuffles. Dependent users revalidate
 after expression edits, with rollback on invalid bounds or scalable selectors.
 
 `rebuild_constant` constructs a constant with new input handles while preserving
@@ -502,14 +503,22 @@ refinements (such as zero insertion into a zero vector). Extracting from undef
 also follows LLVM's refinement order. Known indices in the minimum scalable
 group are usable; indices beyond it remain unevaluated because the runtime
 length is unknown. Dynamic dependencies resume explicit evaluator frames;
-nested extract/insert chains do not recurse through the Rust call stack.
-Arithmetic and predicates use the element width. The lane must lie in the fixed count or the known minimum scalable
-group. Non-vector/non-integer roots, non-constant values, foreign handles, and
+nested extract/insert/shuffle chains do not recurse through the Rust call stack.
+
+Shuffle queries decode the selected mask lane and follow either input vector.
+Entirely undef/poison masks yield poison, while masked-off lanes of mixed fixed
+masks follow LLVM's undef refinement. A cached scan tracks that distinction
+without repeatedly walking mask prefixes; uniformly masked-off forms avoid
+expanding vector lanes. Scalable zero-mask shuffles broadcast input lane zero,
+which can establish uniformity even when the input itself is nonuniform.
+
+Arithmetic and predicates use the element width. The requested lane must lie
+in the fixed count or the known minimum scalable group. Non-vector/non-integer roots, non-constant values, foreign handles, and
 invalid lane numbers produce explicit errors. Scalar and lane queries share an
 iterative evaluator memoized by value and optional lane; queries do not change
 operands, uses, names, or flags. Shuffle validation uses these lane results.
 
-Symbolic pointers/indices, vector shuffles, lane-repacking bitcasts, vector
+Symbolic pointers/indices, lane-repacking bitcasts, vector
 pointer/floating casts, floating arithmetic/comparisons, general pointer-cast
 chains, and other unsupported expressions may remain unevaluated.
 Nonzero ppc_fp128-to-integer bitcasts remain unevaluated because their layout

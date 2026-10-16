@@ -60,7 +60,7 @@ impl Module {
                 | Constant::Compare { .. }
                 | Constant::Cast { .. }
                 | Constant::VectorOperation {
-                    opcode: Opcode::InsertElement,
+                    opcode: Opcode::InsertElement | Opcode::ShuffleVector,
                     ..
                 },
             ) => {
@@ -162,7 +162,11 @@ impl Module {
                 Constant::Splat(_)
                 | Constant::Binary { .. }
                 | Constant::Compare { .. }
-                | Constant::Cast { .. },
+                | Constant::Cast { .. }
+                | Constant::VectorOperation {
+                    opcode: Opcode::ShuffleVector,
+                    ..
+                },
             ) if *scalable => {
                 let mut folder = IntegerFolder::new(self);
                 if !folder.uniform_vector_expression(mask)? {
@@ -181,7 +185,7 @@ impl Module {
                 | Constant::Compare { .. }
                 | Constant::Cast { .. }
                 | Constant::VectorOperation {
-                    opcode: Opcode::InsertElement,
+                    opcode: Opcode::InsertElement | Opcode::ShuffleVector,
                     ..
                 },
             ) if !scalable => {
