@@ -40,9 +40,11 @@ pub enum Type {
         variadic: bool,
     },
     TargetExt {
-        name: String,
+        /// LLVM string bytes, including names that are not UTF-8.
+        name: Vec<u8>,
+        /// Type parameters precede integer parameters in assembly.
         type_parameters: Vec<Type>,
-        int_parameters: Vec<i64>,
+        int_parameters: Vec<u32>,
     },
     /// Older LLVM's typed pointer syntax.
     TypedPointer {
@@ -383,21 +385,25 @@ impl Parser<'_> {
     }
     fn target_ext(&mut self) -> Result<Type, TypeError> {
         self.require("(")?;
-        let name = self.quoted()?;
+        self.ws();
+        let consumed = super::names::quoted_name_end(self.rest())
+            .ok_or_else(|| self.error("expected quoted target type name".into()))?;
+        let name = super::names::decode_llvm_bytes(&self.rest()[..consumed])
+            .ok_or_else(|| self.error("invalid target type name".into()))?;
+        self.pos += consumed;
         let mut type_parameters = Vec::new();
         let mut int_parameters = Vec::new();
         while self.eat(",") {
             self.ws();
-            if self
-                .rest()
-                .starts_with(|c: char| c.is_ascii_digit() || c == '-')
-            {
-                let sign = if self.eat("-") { -1 } else { 1 };
+            if self.rest().starts_with(|c: char| c.is_ascii_digit()) {
                 let number = self.number()?;
-                let number = i64::try_from(number)
+                let number = u32::try_from(number)
                     .map_err(|_| self.error("target integer out of range".into()))?;
-                int_parameters.push(sign * number);
+                int_parameters.push(number);
             } else {
+                if !int_parameters.is_empty() {
+                    return Err(self.error("expected unsigned 32-bit target parameter".into()));
+                }
                 type_parameters.push(self.ty()?);
             }
         }
@@ -496,7 +502,7 @@ impl fmt::Display for Type {
                 type_parameters,
                 int_parameters,
             } => {
-                write!(f, "target(\"{name}\"")?;
+                write!(f, "target({}", super::names::format_llvm_bytes(name))?;
                 for ty in type_parameters {
                     write!(f, ", {ty}")?;
                 }

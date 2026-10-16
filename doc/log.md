@@ -1458,3 +1458,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Four representative files compared against Python yielded two matches and
   two Python-unsupported inputs, with no mismatches or Rust failures.
 - Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Target extension type parameters
+
+- TargetExt names now hold LLVM string bytes instead of UTF-8 strings. Printing
+  escapes quotes, backslashes, non-UTF-8 bytes, and NULs; empty names roundtrip.
+- Integer parameters use u32, matching LLParser::parseTargetExtType. The parser
+  rejects negative/overflowing integers and type parameters after integer
+  parameters, rather than silently reordering the supplied parameters.
+- Regression tests inspect the structured fields, nested and void parameters,
+  byte-name escaping, maximum integers, declaration roundtrips, and invalid
+  parameter ordering/ranges. Full Rust tests, formatting, and Clippy pass.
+

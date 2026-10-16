@@ -1,4 +1,4 @@
-use llparse::llvm_ir::{FunctionDataKind, IrError, Type};
+use llparse::llvm_ir::{FunctionDataKind, IrError, Type, parse_type};
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
@@ -67,5 +67,41 @@ fn mmx_and_amx_bitcasts_use_primitive_widths_without_pointer_conversions() {
         assert!(llvm_parse::parse(&invalid).is_err());
         let invalid = source.replace(&format!("bitcast {vector} %x"), "bitcast ptr null");
         assert!(llvm_parse::parse(&invalid).is_err());
+    }
+}
+
+#[test]
+fn target_extension_parameters_preserve_byte_names_and_unsigned_integers() {
+    let spelling = r#"target("a\22\5C\FF\00", void, target("", i32, 0), 4294967295)"#;
+    let (ty, consumed) = parse_type(spelling).unwrap();
+    assert_eq!(consumed, spelling.len());
+    let Type::TargetExt {
+        name,
+        type_parameters,
+        int_parameters,
+    } = &ty
+    else {
+        panic!("expected target extension type");
+    };
+    assert_eq!(name, b"a\"\\\xff\0");
+    assert_eq!(int_parameters, &[u32::MAX]);
+    assert_eq!(type_parameters.len(), 2);
+    assert_eq!(ty.to_string(), spelling);
+    assert_eq!(parse_type(&ty.to_string()).unwrap().0, ty);
+
+    let source = format!("declare {ty} @f({ty})\n");
+    let module = llvm_parse::parse(&source).unwrap();
+    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
+}
+
+#[test]
+fn target_extension_integer_parameters_reject_invalid_ranges_and_order() {
+    for spelling in [
+        r#"target("test", -1)"#,
+        r#"target("test", 4294967296)"#,
+        r#"target("test", 0, i32)"#,
+        r#"target("test", i32, 1, float)"#,
+    ] {
+        assert!(parse_type(spelling).is_err(), "{spelling}");
     }
 }
