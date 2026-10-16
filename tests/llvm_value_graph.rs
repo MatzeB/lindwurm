@@ -1817,7 +1817,7 @@ fn atomic_properties_and_scopes_are_typed_and_checked() {
         .unwrap()
         .cmpxchg_properties()
         .unwrap();
-    compare.failure = AtomicOrdering::SeqCst;
+    compare.failure = AtomicOrdering::Release;
     assert_eq!(
         module.set_cmpxchg_properties(instructions[3], compare),
         Err(IrError::InvalidAtomic)

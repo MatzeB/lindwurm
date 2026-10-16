@@ -2396,3 +2396,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_continuations_python.log. Remaining failures include templates
   and separate syntax/semantic gaps; these counts do not establish complete
   LLVM coverage.
+## 2026-10-16 — Independent cmpxchg outcome orderings
+
+- Corrected cmpxchg validation: success may use monotonic, acquire, release,
+  acq_rel, or seq_cst; failure independently may use monotonic, acquire, or
+  seq_cst. Rust previously imposed an extra relative-strength restriction and
+  rejected valid inputs such as monotonic acquire and release seq_cst.
+  Confirmed the rules in local LLVM LangRef, LLParser::parseAtomicCmpXchg,
+  and AtomicCmpXchgInst::isValidSuccessOrdering/isValidFailureOrdering. This
+  corrects a Rust gap; the selected original Python inputs already work.
+- Exposed valid_cmpxchg_success and valid_cmpxchg_failure predicates, preserving
+  permits_failure as the pair query with corrected semantics. Added
+  AtomicOrdering::cmpxchg_merged_ordering and
+  CmpXchgProperties::merged_ordering for analyses/passes needing an ordering
+  covering both outcomes. Invalid pairs return None; queries never modify the
+  stored orderings. Merging follows local LLVM getMergedOrdering, including
+  release+acquire -> acq_rel and any valid success+seq_cst -> seq_cst.
+- Three tests cover the full 36-pair acceptance matrix, roundtrips of all 15
+  valid pairs, all 15 valid merge results, native property edits and instruction
+  rewrites, stable result/operand identities, and atomic rejection of invalid
+  edits. Updated the old property-rejection test to use release failure, which
+  remains invalid, rather than seq_cst failure, which is valid.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  The fresh LLVM corpus improves 1471/1500 to 1474/1500 with no regressions,
+  fixing AArch64/aarch64_be cmpxchg-outline_atomics and CSKY atomic-cmpxchg.
+  All three outputs match Python canonical roundtrips. Reports:
+  /tmp/llparse_llvm_cmpxchg_1500.json and /tmp/llparse_cmpxchg_python.log.
+  The original Python checkout was unchanged; no LLVM binary ran. Remaining
+  raw corpus failures and broader IR/verification gaps are still ongoing work.

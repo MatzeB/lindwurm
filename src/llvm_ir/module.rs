@@ -1107,6 +1107,13 @@ pub struct CmpXchgProperties {
     pub alignment: Option<u64>,
 }
 
+impl CmpXchgProperties {
+    /// An ordering covering both outcomes, or None for invalid outcome orderings.
+    pub fn merged_ordering(self) -> Option<AtomicOrdering> {
+        self.success.cmpxchg_merged_ordering(self.failure)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AtomicRmwProperties {
     pub operation: AtomicRmwOperation,

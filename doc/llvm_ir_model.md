@@ -637,7 +637,14 @@ references do not impose ordinary instruction dominance.
 Atomic memory instructions use typed orderings and operation tags. Their
 synchronization scopes are interned module-owned byte strings. Property edits
 validate ordering combinations and memory types, and value operands retain
-the usual use, scope, and replacement checks.
+the usual use, scope, and replacement checks. For `cmpxchg`, success accepts
+monotonic/acquire/release/acq_rel/seq_cst; failure independently accepts
+monotonic/acquire/seq_cst, including an ordering stronger than success.
+`AtomicOrdering::valid_cmpxchg_success`, `valid_cmpxchg_failure`, and
+`permits_failure` expose these rules. `CmpXchgProperties::merged_ordering`
+returns an ordering at least as strong as both outcomes (or `None` for an
+invalid pair), without altering either stored ordering. The underlying
+`AtomicOrdering::cmpxchg_merged_ordering` also works without an instruction.
 Call terminator destinations, funclet parents, handler blocks, and unwind
 destinations are operand links. Verification checks normal-edge availability
 for invoke/callbr results and funclet parent tags and nesting. The default

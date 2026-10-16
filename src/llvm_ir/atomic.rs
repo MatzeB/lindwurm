@@ -43,14 +43,34 @@ impl AtomicOrdering {
             Self::Acquire | Self::Release | Self::AcqRel | Self::SeqCst
         )
     }
-    pub fn permits_failure(self, failure: Self) -> bool {
+    /// Valid ordering for the successful read-modify-write of a cmpxchg.
+    pub fn valid_cmpxchg_success(self) -> bool {
         self.valid_rmw()
-            && match failure {
-                Self::Monotonic => true,
-                Self::Acquire => matches!(self, Self::Acquire | Self::AcqRel | Self::SeqCst),
-                Self::SeqCst => self == Self::SeqCst,
-                _ => false,
-            }
+    }
+
+    /// Valid ordering for the load performed by a failed cmpxchg.
+    pub fn valid_cmpxchg_failure(self) -> bool {
+        matches!(self, Self::Monotonic | Self::Acquire | Self::SeqCst)
+    }
+
+    /// LLVM permits failure orderings stronger than the success ordering.
+    /// Each outcome must independently use an ordering valid for its operation.
+    pub fn permits_failure(self, failure: Self) -> bool {
+        self.valid_cmpxchg_success() && failure.valid_cmpxchg_failure()
+    }
+
+    /// An ordering at least as strong as both cmpxchg outcomes. Invalid ordering
+    /// pairs have no merged ordering. This does not change either outcome.
+    pub fn cmpxchg_merged_ordering(self, failure: Self) -> Option<Self> {
+        if !self.permits_failure(failure) {
+            return None;
+        }
+        Some(match (self, failure) {
+            (_, Self::SeqCst) => Self::SeqCst,
+            (Self::Monotonic, Self::Acquire) => Self::Acquire,
+            (Self::Release, Self::Acquire) => Self::AcqRel,
+            _ => self,
+        })
     }
 }
 
