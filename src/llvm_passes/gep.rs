@@ -1,7 +1,13 @@
 //! Scalar GEP preparation for the first codegen stage.
+use super::replace_all_local_uses;
 use crate::llvm_ir::{DataLayout, Function, Type, parse_type};
 use crate::llvm_parse::{parse_instruction, sigil_name, split_top_level};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+enum Prepared {
+    Forms(Vec<String>),
+    Alias(String),
+}
 
 fn local_or_global(value: &str) -> bool {
     matches!(value.as_bytes().first(), Some(b'%' | b'@'))
@@ -36,7 +42,7 @@ fn prepared(
     layout: &DataLayout,
     names: &mut HashSet<String>,
     serial: &mut usize,
-) -> Option<Vec<String>> {
+) -> Option<Prepared> {
     let (result, mut body) = text.split_once(" = getelementptr ")?;
     let result = result.strip_prefix('%')?;
     if result.is_empty() {
@@ -147,8 +153,7 @@ fn prepared(
     }
     let constant = signed(constant, index_bits)?;
     if terms.is_empty() && constant == 0 {
-        // This form aliases the base and needs a use rewrite, not a new GEP.
-        return None;
+        return Some(Prepared::Alias(base_value.to_string()));
     }
     let mut output = Vec::new();
     let pointer_spelling = base[..consumed].trim_end();
@@ -194,7 +199,7 @@ fn prepared(
             "%{result} = getelementptr i8, {pointer_spelling} {pointer}, i{index_bits} {constant}"
         ));
     }
-    Some(output)
+    Some(Prepared::Forms(output))
 }
 
 /// Lower the simple scalar one-index GEP forms that can be represented without
@@ -221,6 +226,7 @@ pub(super) fn lower_simple_scalar_geps(
         .collect();
     let mut serial = 0;
     let mut changed = false;
+    let mut aliases = HashMap::new();
     let mut new_blocks = Vec::with_capacity(function.blocks.len());
     for block in &function.blocks {
         let mut rewritten = block.clone();
@@ -233,20 +239,51 @@ pub(super) fn lower_simple_scalar_geps(
             if instruction.opcode != "getelementptr" {
                 return Err(());
             }
-            let forms = prepared(&instruction.text, layout, &mut names, &mut serial).ok_or(())?;
-            if forms.len() == 1 && forms[0] == instruction.text {
-                rewritten.instructions.push(instruction.clone());
-                continue;
-            }
-            for form in forms {
-                rewritten
-                    .instructions
-                    .push(parse_instruction(&form, 0).map_err(|_| ())?);
+            match prepared(&instruction.text, layout, &mut names, &mut serial).ok_or(())? {
+                Prepared::Forms(forms) => {
+                    if forms.len() == 1 && forms[0] == instruction.text {
+                        rewritten.instructions.push(instruction.clone());
+                        continue;
+                    }
+                    for form in forms {
+                        rewritten
+                            .instructions
+                            .push(parse_instruction(&form, 0).map_err(|_| ())?);
+                    }
+                }
+                Prepared::Alias(base) => {
+                    aliases.insert(instruction.result.clone().ok_or(())?, base);
+                }
             }
             changed = true;
         }
         new_blocks.push(rewritten);
     }
-    function.blocks = new_blocks;
+    let mut rewritten = function.clone();
+    rewritten.blocks = new_blocks;
+    for (old, base) in &aliases {
+        let mut target = base.as_str();
+        let mut seen = HashSet::new();
+        loop {
+            let Some((name, end)) = sigil_name(target, 0) else {
+                return Err(());
+            };
+            if end != target.len() || !local_or_global(target) {
+                return Err(());
+            }
+            if target.starts_with('@') {
+                break;
+            }
+            let Some(next) = aliases.get(&name) else {
+                break;
+            };
+            if !seen.insert(name) {
+                return Err(());
+            }
+            target = next;
+        }
+        replace_all_local_uses(&mut rewritten, old, target).map_err(|_| ())?;
+    }
+    *function = rewritten;
     Ok(changed)
 }

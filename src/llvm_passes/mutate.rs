@@ -23,7 +23,7 @@ fn replace_text_uses(text: &str, definition: Option<&str>, old: &str, replacemen
     output
 }
 
-/// Replace every local SSA use of `old` with a full `%name` spelling.
+/// Replace every local SSA use of `old` with a complete local or global name.
 /// Quoted strings, similarly prefixed names, and the defining result are left
 /// alone. Reparse all changed instructions before mutating the function.
 pub fn replace_all_local_uses(
@@ -31,12 +31,12 @@ pub fn replace_all_local_uses(
     old: &str,
     replacement: &str,
 ) -> Result<usize, ParseError> {
-    if !replacement.starts_with('%')
+    if !matches!(replacement.as_bytes().first(), Some(b'%' | b'@'))
         || sigil_name(replacement, 0).is_none_or(|(_, end)| end != replacement.len())
     {
         return Err(ParseError {
             line: 0,
-            message: "replacement must be a complete LLVM local name".into(),
+            message: "replacement must be a complete LLVM value name".into(),
         });
     }
     let mut updates = Vec::new();

@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Zero-offset GEP aliases
+
+- GEP preparation now removes an all-zero GEP and rewrites its users to the
+  base pointer, including chains of aliases and global bases. The function is
+  only updated after every replacement reparses successfully.
+- Local and global alias fixtures match Python. Full Rust tests and Clippy
+  pass in Nix. Across 205 original-plus-Rust fixtures, 136 match and 69 remain
+  explicitly unsupported, with zero mismatches. The 500-file benchmark sample
+  still has zero accepted-output mismatches.
+
 ## 2026-10-15 — Aggregate GEP preparation
 
 - Extended scalar GEP preparation through arrays, vectors, and named structs.

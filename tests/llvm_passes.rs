@@ -294,6 +294,51 @@ fn gep_preparation_keeps_names_unique_across_instructions() {
 }
 
 #[test]
+fn zero_offset_gep_chain_uses_its_original_base() {
+    let source = include_str!("fixtures/strength_reduce_zero_gep.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    assert_eq!(
+        x86_strength_reduce_with_layout(function, &layout),
+        Ok(false)
+    );
+    let printed = llvm_print::print_module(&module);
+    assert!(!printed.contains("getelementptr"));
+    assert!(printed.contains("store i32 1, ptr %p"));
+}
+
+#[test]
+fn zero_offset_gep_can_alias_a_global() {
+    let source = format!(
+        "@g = global i32 0\n{}",
+        include_str!("fixtures/strength_reduce_zero_gep.ll")
+            .replace("define void @f(ptr %p, i1 %c)", "define void @f(i1 %c)")
+            .replace("ptr %p, i64 0", "ptr @g, i64 0")
+    );
+    let mut module = llvm_parse::parse(&source).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    assert!(llvm_print::print_module(&module).contains("store i32 1, ptr @g"));
+}
+
+#[test]
 fn self_loop_with_shared_exit_gets_dedicated_exit() {
     let source = include_str!("fixtures/strength_reduce_exit_split.ll");
     let mut module = llvm_parse::parse(source).unwrap();
