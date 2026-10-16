@@ -1,4 +1,4 @@
-//! Scalar integer constant-expression folding without graph mutation.
+//! Integer scalar/lane constant-expression folding without graph mutation.
 use super::{
     Constant, ConstantPredicate, IcmpPredicate, IntegerValue, IrError, Module, Opcode, Type,
     ValueId, ValueKind,
@@ -18,21 +18,30 @@ pub enum IntegerConstantFold {
     Unevaluated,
 }
 
-pub(super) struct IntegerFolder<'a> {
-    module: &'a Module,
-    memo: HashMap<ValueId, IntegerConstantFold>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct FoldKey {
+    value: ValueId,
+    lane: Option<u64>,
 }
 
-fn width(module: &Module, id: ValueId) -> Result<Option<u32>, IrError> {
-    Ok(
-        match module
-            .resolve_type(&module.value(id)?.ty)
-            .map_err(|_| IrError::InvalidType)?
-        {
-            Type::Integer(bits) | Type::Byte(bits) => Some(*bits),
-            _ => None,
-        },
-    )
+pub(super) struct IntegerFolder<'a> {
+    module: &'a Module,
+    memo: HashMap<FoldKey, IntegerConstantFold>,
+}
+
+fn width(module: &Module, key: FoldKey) -> Result<Option<u32>, IrError> {
+    let ty = module
+        .resolve_type(&module.value(key.value)?.ty)
+        .map_err(|_| IrError::InvalidType)?;
+    let ty = match (key.lane, ty) {
+        (Some(lane), Type::Vector { count, element, .. }) if lane < *count => element.as_ref(),
+        (Some(_), _) => return Err(IrError::InvalidAggregateIndex),
+        (None, ty) => ty,
+    };
+    Ok(match ty {
+        Type::Integer(bits) | Type::Byte(bits) => Some(*bits),
+        _ => None,
+    })
 }
 fn value(bits: u32, raw: BigInt) -> IntegerConstantFold {
     IntegerConstantFold::Value(IntegerValue::from_bigint(
@@ -57,13 +66,49 @@ impl Module {
     /// The root must be a scalar integer constant. Integer results depending on
     /// symbolic pointers, vectors, or unsupported expressions may be Unevaluated.
     pub fn fold_integer_constant(&self, root: ValueId) -> Result<IntegerConstantFold, IrError> {
-        if width(self, root)?.is_none() {
+        if width(
+            self,
+            FoldKey {
+                value: root,
+                lane: None,
+            },
+        )?
+        .is_none()
+        {
             return Err(IrError::TypeMismatch);
         }
         if self.value(root)?.kind != ValueKind::Constant {
             return Err(IrError::InvalidConstant);
         }
         IntegerFolder::new(self).fold(root)
+    }
+
+    /// Fold one integer vector lane without materializing or modifying the vector.
+    /// `lane` must be in the fixed count or known minimum scalable group.
+    /// Literal aggregates/splats, lane-wise integer arithmetic/comparisons,
+    /// truncation, and equal-width integer lane bitcasts are supported.
+    /// Unsupported expressions (including lane repacking) return Unevaluated.
+    pub fn fold_integer_vector_lane(
+        &self,
+        root: ValueId,
+        lane: u64,
+    ) -> Result<IntegerConstantFold, IrError> {
+        let candidate = self.value(root)?;
+        if !matches!(&candidate.ty, Type::Vector { element, .. } if matches!(element.as_ref(), Type::Integer(_) | Type::Byte(_)))
+        {
+            return Err(IrError::TypeMismatch);
+        }
+        width(
+            self,
+            FoldKey {
+                value: root,
+                lane: Some(lane),
+            },
+        )?;
+        if candidate.kind != ValueKind::Constant {
+            return Err(IrError::InvalidConstant);
+        }
+        IntegerFolder::new(self).fold_lane(root, lane)
     }
 }
 
@@ -76,14 +121,43 @@ impl<'a> IntegerFolder<'a> {
     }
 
     pub(super) fn fold(&mut self, root: ValueId) -> Result<IntegerConstantFold, IrError> {
+        self.fold_key(FoldKey {
+            value: root,
+            lane: None,
+        })
+    }
+
+    pub(super) fn fold_lane(
+        &mut self,
+        root: ValueId,
+        lane: u64,
+    ) -> Result<IntegerConstantFold, IrError> {
+        self.fold_key(FoldKey {
+            value: root,
+            lane: Some(lane),
+        })
+    }
+
+    fn fold_key(&mut self, root: FoldKey) -> Result<IntegerConstantFold, IrError> {
         let mut pending = vec![(root, false)];
         let mut active = HashSet::new();
         while let Some((id, expanded)) = pending.pop() {
             if self.memo.contains_key(&id) {
                 continue;
             }
-            let node = self.module.value(id)?;
+            let node = self.module.value(id.value)?;
+            let mut child_lane = id.lane;
             let children = match &node.constant {
+                Some(Constant::Aggregate(slots)) if id.lane.is_some() => {
+                    child_lane = None;
+                    let lane = usize::try_from(id.lane.unwrap())
+                        .map_err(|_| IrError::InvalidAggregateIndex)?;
+                    std::slice::from_ref(slots.get(lane).ok_or(IrError::InvalidAggregateIndex)?)
+                }
+                Some(Constant::Splat(slot)) if id.lane.is_some() => {
+                    child_lane = None;
+                    std::slice::from_ref(slot)
+                }
                 Some(
                     Constant::Binary { operands, .. }
                     | Constant::Compare {
@@ -91,7 +165,43 @@ impl<'a> IntegerFolder<'a> {
                         operands,
                     },
                 ) => operands.as_slice(),
-                Some(Constant::Cast { operand, .. }) => std::slice::from_ref(operand),
+                Some(Constant::Cast { opcode, operand }) => {
+                    let source = self
+                        .module
+                        .operand(*operand)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?;
+                    // Lane repacking and vector pointer/FP casts need a broader
+                    // evaluator; do not assume the same numeric lane maps across.
+                    let supported = match (id.lane, &node.ty, &self.module.value(source)?.ty) {
+                        (None, _, _) => true,
+                        (
+                            Some(_),
+                            Type::Vector {
+                                count: a,
+                                scalable: sa,
+                                element: ea,
+                            },
+                            Type::Vector {
+                                count: b,
+                                scalable: sb,
+                                element: eb,
+                            },
+                        ) if a == b
+                            && sa == sb
+                            && matches!(ea.as_ref(), Type::Integer(_) | Type::Byte(_))
+                            && matches!(eb.as_ref(), Type::Integer(_) | Type::Byte(_)) =>
+                        {
+                            *opcode == Opcode::Trunc || *opcode == Opcode::BitCast && ea == eb
+                        }
+                        _ => false,
+                    };
+                    if supported {
+                        std::slice::from_ref(operand)
+                    } else {
+                        &[]
+                    }
+                }
                 _ => &[],
             };
             if !expanded {
@@ -101,10 +211,14 @@ impl<'a> IntegerFolder<'a> {
                 pending.push((id, true));
                 for &slot in children.iter().rev() {
                     pending.push((
-                        self.module
-                            .operand(slot)?
-                            .value
-                            .ok_or(IrError::BrokenLink)?,
+                        FoldKey {
+                            value: self
+                                .module
+                                .operand(slot)?
+                                .value
+                                .ok_or(IrError::BrokenLink)?,
+                            lane: child_lane,
+                        },
                         false,
                     ));
                 }
@@ -112,7 +226,16 @@ impl<'a> IntegerFolder<'a> {
             }
             let inputs = children
                 .iter()
-                .map(|&slot| self.module.operand(slot)?.value.ok_or(IrError::BrokenLink))
+                .map(|&slot| {
+                    Ok(FoldKey {
+                        value: self
+                            .module
+                            .operand(slot)?
+                            .value
+                            .ok_or(IrError::BrokenLink)?,
+                        lane: child_lane,
+                    })
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let bits = width(self.module, id)?;
             use IntegerConstantFold::*;
@@ -124,6 +247,11 @@ impl<'a> IntegerFolder<'a> {
                     value(bits, BigInt::from(u8::from(*boolean)))
                 }
                 (Some(Constant::ZeroInitializer), Some(bits)) => value(bits, BigInt::zero()),
+                (Some(Constant::Aggregate(_) | Constant::Splat(_)), Some(_))
+                    if id.lane.is_some() =>
+                {
+                    self.memo[&inputs[0]].clone()
+                }
                 (Some(Constant::Binary { opcode, .. }), Some(bits)) => {
                     self.binary(opcode, bits, &inputs)?
                 }
@@ -134,7 +262,7 @@ impl<'a> IntegerFolder<'a> {
                     }),
                     Some(bits),
                 ) => self.compare(*predicate, bits, &inputs)?,
-                (Some(Constant::Cast { opcode, .. }), Some(bits)) => {
+                (Some(Constant::Cast { opcode, .. }), Some(bits)) if !inputs.is_empty() => {
                     self.cast(opcode, bits, inputs[0])?
                 }
                 _ => Unevaluated,
@@ -152,7 +280,7 @@ impl<'a> IntegerFolder<'a> {
         &self,
         opcode: &Opcode,
         bits: u32,
-        inputs: &[ValueId],
+        inputs: &[FoldKey],
     ) -> Result<IntegerConstantFold, IrError> {
         use IntegerConstantFold::*;
         let [left, right] = inputs else {
@@ -225,7 +353,7 @@ impl<'a> IntegerFolder<'a> {
         &self,
         predicate: IcmpPredicate,
         bits: u32,
-        inputs: &[ValueId],
+        inputs: &[FoldKey],
     ) -> Result<IntegerConstantFold, IrError> {
         use IntegerConstantFold::*;
         let [left, right] = inputs else {
@@ -283,10 +411,10 @@ impl<'a> IntegerFolder<'a> {
         &self,
         opcode: &Opcode,
         bits: u32,
-        input: ValueId,
+        input: FoldKey,
     ) -> Result<IntegerConstantFold, IrError> {
         use IntegerConstantFold::*;
-        let source = self.module.value(input)?;
+        let source = self.module.value(input.value)?;
         match &self.memo[&input] {
             Poison => return Ok(Poison),
             Undef => return Ok(Undef),

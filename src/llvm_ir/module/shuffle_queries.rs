@@ -55,6 +55,9 @@ impl Module {
             Some(Constant::Aggregate(elements)) if !scalable => *elements
                 .get(usize::try_from(lane).map_err(|_| IrError::InvalidShuffleMask)?)
                 .ok_or(IrError::InvalidShuffleMask)?,
+            Some(Constant::Binary { .. } | Constant::Compare { .. } | Constant::Cast { .. }) => {
+                return Self::decoded_shuffle_lane(folder.fold_lane(mask, lane)?);
+            }
             _ => return Err(IrError::InvalidShuffleMask),
         };
         let child = if let Some((changed, value)) = replacement
@@ -67,7 +70,11 @@ impl Module {
         if self.value(child)?.ty != Type::Integer(32) {
             return Err(IrError::TypeMismatch);
         }
-        match folder.fold(child)? {
+        Self::decoded_shuffle_lane(folder.fold(child)?)
+    }
+
+    fn decoded_shuffle_lane(folded: IntegerConstantFold) -> Result<ShuffleMaskLane, IrError> {
+        match folded {
             IntegerConstantFold::Value(integer) => integer
                 .to_bigint()
                 .to_i32()
@@ -143,7 +150,12 @@ impl Module {
         }
         match value.constant.as_ref() {
             Some(Constant::ZeroInitializer | Constant::Undef | Constant::Poison) => Ok(()),
-            Some(Constant::Splat(_)) if *scalable => {
+            Some(
+                Constant::Splat(_)
+                | Constant::Binary { .. }
+                | Constant::Compare { .. }
+                | Constant::Cast { .. },
+            ) if *scalable => {
                 match self.shuffle_mask_lane_with_replacement(
                     mask,
                     0,
@@ -156,13 +168,21 @@ impl Module {
                     ShuffleMaskLane::Index(_) => Err(IrError::InvalidShuffleMask),
                 }
             }
-            Some(Constant::Aggregate(elements)) if !scalable => {
+            Some(
+                Constant::Aggregate(_)
+                | Constant::Binary { .. }
+                | Constant::Compare { .. }
+                | Constant::Cast { .. },
+            ) if !scalable => {
+                let Type::Vector { count: lanes, .. } = value.ty else {
+                    unreachable!()
+                };
                 let limit = count.checked_mul(2).ok_or(IrError::InvalidShuffleMask)?;
                 let mut folder = IntegerFolder::new(self);
-                for lane in 0..elements.len() {
+                for lane in 0..lanes {
                     if let ShuffleMaskLane::Index(index) = self.shuffle_mask_lane_with_replacement(
                         mask,
-                        lane as u64,
+                        lane,
                         replacement,
                         &mut folder,
                     )? && u64::from(index) >= limit

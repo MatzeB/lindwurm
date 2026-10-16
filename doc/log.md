@@ -2756,3 +2756,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_shuffle_folding_1500.json. No external checkout was modified
   and no LLVM binary ran. Whole-vector constant evaluation and broader IR
   coverage remain ongoing work.
+
+## 2026-10-16 — Integer vector lane folding
+
+- Added Module::fold_integer_vector_lane, returning the existing Value/Undef/
+  Poison/Unevaluated result for a requested fixed or minimum scalable lane.
+  Literal aggregates/splats, zero/undef/poison vectors, supported lane-wise
+  arithmetic and integer comparisons, truncation, and integer bitcasts that
+  preserve lane shape share the scalar evaluator's width/refinement rules.
+- The iterative evaluator now memoizes by value plus optional lane, sharing
+  scalar leaves across lanes without expanding or editing vector constants.
+  Comparison signedness uses the source element width; arithmetic and casts
+  normalize to their result element width. Scalar query behavior is preserved.
+- Shuffle masks can now be whole-vector arithmetic or supported cast
+  expressions. Fixed-mask validation checks every decoded lane against the
+  concatenated source range. Supported scalable expressions describe uniform
+  lanes and must fold to zero, undef, or poison. Dependent expression edits use
+  the same checks, including rollback and final-state batch edits.
+- Five tests cover i8 overflow, i129 truncation to i32, i65 signed/unsigned
+  comparisons and i1 normalization, scalable expressions/minimum bounds,
+  undef/poison, immutable queries, source bounds for every vector-cast mask
+  lane, transitive edit rollback, related input batches, type/ownership errors,
+  and explicit unevaluated lane repacking. Legacy comparison constexpr syntax
+  is exercised separately from the modern-syntax shared fixture.
+- Python parses the fixture's ordinary vector globals, but rejects its fixed
+  and scalable expression masks as invalid shufflevector operands (lines 6 and
+  11). Evidence: /tmp/llparse_vector_fold_python.log. Whole-fixture output parity
+  is therefore not claimed. Local LLVM ConstantFoldCastInstruction's element
+  conversion and ShuffleVectorInst's mask rules provide the reference behavior.
+- Vector extract/insert/shuffle evaluation, lane-repacking bitcasts, vector
+  pointer/floating casts, and broader constant evaluation remain unfinished.
+- Full Rust tests, five focused vector tests, existing scalar/mask query tests,
+  formatting, Clippy across all targets, and diff checks pass. The ordinary
+  vector-global subset matches Python's canonical roundtrip:
+  /tmp/llparse_vector_fold_values_comparison.log.
+- Corpus replays remain 1977/2000 and 1477/1500 with identical per-file
+  results: /tmp/llparse_llvm_vector_folding_2000.json and
+  /tmp/llparse_llvm_vector_folding_1500.json. No external checkout was modified
+  and no LLVM binary ran. Broader IR coverage remains ongoing.

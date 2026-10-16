@@ -403,8 +403,9 @@ i32 bit pattern; the query does not check bounds against an input vector or
 validate other lanes. The lane number must be within the fixed count or the
 known minimum group of a scalable vector. Zero/undef/poison masks, explicit
 fixed lanes, and scalable splats are supported, including scalar integer
-expressions in their lanes. Queries preserve handles and use lists. Symbolic
-lanes and unsupported whole-vector expressions return an explicit error.
+expressions in their lanes. Lane-wise vector arithmetic and integer truncation
+also decode through the integer folder. Queries preserve handles and use lists.
+Symbolic lanes and unsupported whole-vector expressions return an explicit error.
 
 Shuffle validation uses the same decoder and shares folded scalar subgraphs
 across lanes. Fixed indices must select from the concatenated inputs; scalable
@@ -465,7 +466,7 @@ scalar integer expressions are folded when classifying their array elements.
 Other expressions remain `Unevaluated`; the filter verifier does not prove the
 final class of unsupported expressions.
 
-### Scalar integer constant folding
+### Integer constant folding
 
 `Module::fold_integer_constant(value)` returns `IntegerConstantFold::Value`,
 `Undef`, `Poison`, or `Unevaluated`, without editing the graph. The root is a
@@ -484,8 +485,20 @@ flags, operand IDs, names, and use lists stay unchanged. Iterative traversal and
 memoization share work across an array's integer expression subgraphs. Dependent
 filter checks use the same folding after transactional constant edits.
 
-Symbolic pointers, vector operations, floating arithmetic/comparisons, general
-pointer-cast chains, and other unsupported expressions may remain unevaluated.
+`Module::fold_integer_vector_lane(value, lane)` returns the same result enum
+for an integer vector lane, without materializing a new vector. Literal fixed
+vectors and scalable splats, whole-vector zero/undef/poison, lane-wise supported
+integer arithmetic/comparisons, integer truncation, and integer bitcasts that
+preserve lane shape are supported. Arithmetic and predicates use the element
+width. The lane must lie in the fixed count or the known minimum scalable
+group. Non-vector/non-integer roots, non-constant values, foreign handles, and
+invalid lane numbers produce explicit errors. Scalar and lane queries share an
+iterative evaluator memoized by value and optional lane; queries do not change
+operands, uses, names, or flags. Shuffle validation uses these lane results.
+
+Symbolic pointers, vector element operations, lane-repacking bitcasts, vector
+pointer/floating casts, floating arithmetic/comparisons, general pointer-cast
+chains, and other unsupported expressions may remain unevaluated.
 Nonzero ppc_fp128-to-integer bitcasts remain unevaluated because their layout
 needs target endianness. This is a scalar constant folder, with explicit gaps
 for broader constant evaluation. Non-integer/non-constant roots, foreign
