@@ -2066,3 +2066,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Native scalar GEP output matches Python on all 250 benchmark files, with
   zero mismatches, unsupported inputs, or failures. Report:
   /tmp/llparse_geps_attribute_kinds_comparison.txt.
+
+## 2026-10-16 — Numeric attribute payloads with named fields and LLVM bounds
+
+- Replaced arbitrary-precision generic attribute integers with u64 payloads.
+  Alignment attributes now check powers of two and LLVM's 2^32 limit; stack
+  alignment checks the attribute builder's 256-byte limit. Dereferenceable
+  sizes must be nonzero. Parsing rejects negative values, explicit plus signs,
+  and overflow, including leading return/parameter alignment spellings.
+- Replaced generic integer lists with AllocationSize (u32 element-size index
+  and optional count index) and VScaleRange (u32 minimum and optional maximum).
+  Allocation indices must be distinct. Vscale bounds must be powers of two and
+  ordered; no maximum means unbounded, while a single written argument means
+  fixed. Equal explicit bounds canonicalize to the single-argument spelling.
+  These semantic fields deliberately do not retain which equivalent spelling
+  was used. Allocation index validity against a function signature and complete
+  attribute placement/type rules remain future work.
+- Four tests and a fixture cover native fields/edits, maximum alignment and
+  dereferenceable size, rejected edits preserving existing attributes, numeric
+  syntax/overflow failures, and fixed versus bounded/unbounded vscale meaning.
+  The valid boundary fixture matches Python's roundtrip output.
+- Confirmed additional validation gaps in the original Python parser/printer:
+  it accepts and reproduces align=3, dereferenceable(-1), allocsize(1, 1), and
+  vscale_range(4, 2). Rust now rejects them. Rules were checked against local
+  LLParser, Attributes.cpp builders, and Verifier.cpp; no LLVM binary ran.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus roundtrips remain Assembler 216/216 and Transform 999/1000, with the
+  known incomplete raw GCOV input as the only failure. Reports:
+  /tmp/llparse_assembler_numeric_attributes.json and
+  /tmp/llparse_transforms_numeric_attributes.json.

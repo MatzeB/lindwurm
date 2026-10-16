@@ -439,14 +439,21 @@ string, integer, or type entries. Built-in attributes use `AttributeKind`, with
 `as_str`, `FromStr`, and `ALL` for spelling and enumeration. `Attribute::kind()`
 returns their identity, including attributes with specialized payloads; quoted
 string attributes return `None` and retain an open byte-valued namespace.
-Generic integer, integer-list, and type entries carry `kind: AttributeKind`,
-and flags carry the kind directly. `AttributeKind::form()` describes the
+Generic integer and type entries carry `kind: AttributeKind`, and flags carry
+the kind directly. Integer payloads use `u64`, with power-of-two/maximum checks
+for alignments and a nonzero requirement for dereferenceable sizes.
+`AllocationSize` has named `u32` element-size and optional count argument
+indices, which must be distinct. `VScaleRange` has a `u32` minimum and optional
+maximum; `None` means unbounded. Bounds must be powers of two and ordered.
+A single written vscale argument denotes a fixed range; a second zero denotes
+an unbounded range. Printing canonicalizes equal bounds to the single argument
+form. `AttributeKind::form()` describes the
 expected payload category. Checked module setters reject mismatched categories
 before replacing existing attributes. Legacy bare `byval`, `sret`, and `inalloca`
 and old memory-effect flags remain explicit supported forms. Unknown bare
 attribute names are errors; extensions must use quoted string attributes.
-These structural checks do not yet cover complete placement, mutual exclusion,
-or all numeric payload constraints.
+These checks do not yet cover complete placement, mutual exclusion, allocation
+index validation against a function signature, or all type-specific rules.
 Aliases and ifuncs are distinct tagged values. Each owns a checked pointer
 target operand, so target replacement and reverse-use queries work like they
 do for global initializers and instruction operands.

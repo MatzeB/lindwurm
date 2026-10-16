@@ -226,14 +226,20 @@ fn print_attribute(
         }
         Attribute::Integer { kind, value } => format!("{kind}({value})"),
         Attribute::Type { kind, ty } => format!("{kind}({})", module.display_type(ty)?),
-        Attribute::IntegerList { kind, values } => format!(
-            "{kind}({})",
-            values
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
+        Attribute::AllocationSize {
+            element_size_argument,
+            number_of_elements_argument,
+        } => match number_of_elements_argument {
+            Some(count) => format!("allocsize({element_size_argument}, {count})"),
+            None => format!("allocsize({element_size_argument})"),
+        },
+        Attribute::VScaleRange { minimum, maximum } => {
+            if *maximum == Some(*minimum) {
+                format!("vscale_range({minimum})")
+            } else {
+                format!("vscale_range({minimum}, {})", maximum.unwrap_or(0))
+            }
+        }
         Attribute::Memory(effects) => {
             let mut fields = Vec::new();
             if effects.locations.is_empty() || effects.default != crate::llvm_ir::MemoryAccess::None

@@ -129,15 +129,20 @@ pub enum Attribute {
     },
     Integer {
         kind: AttributeKind,
-        value: IntegerValue,
+        value: u64,
     },
     Type {
         kind: AttributeKind,
         ty: Type,
     },
-    IntegerList {
-        kind: AttributeKind,
-        values: Vec<IntegerValue>,
+    AllocationSize {
+        element_size_argument: u32,
+        number_of_elements_argument: Option<u32>,
+    },
+    VScaleRange {
+        minimum: u32,
+        /// None means no upper bound. A single written argument means a fixed range.
+        maximum: Option<u32>,
     },
     Memory(MemoryEffects),
     Captures(Vec<CaptureClause>),
@@ -157,10 +162,9 @@ impl Attribute {
     pub fn kind(&self) -> Option<AttributeKind> {
         Some(match self {
             Self::String { .. } => return None,
-            Self::Flag(kind)
-            | Self::Integer { kind, .. }
-            | Self::Type { kind, .. }
-            | Self::IntegerList { kind, .. } => *kind,
+            Self::Flag(kind) | Self::Integer { kind, .. } | Self::Type { kind, .. } => *kind,
+            Self::AllocationSize { .. } => AttributeKind::AllocSize,
+            Self::VScaleRange { .. } => AttributeKind::VScaleRange,
             Self::Memory(_) => AttributeKind::Memory,
             Self::Captures(_) => AttributeKind::Captures,
             Self::Initializes(_) => AttributeKind::Initializes,
@@ -181,12 +185,22 @@ impl Attribute {
                         AttributeKind::ByVal | AttributeKind::StructRet | AttributeKind::InAlloca
                     )
             }
-            Self::Integer { kind, .. } => matches!(
-                kind.form(),
-                AttributeForm::Integer | AttributeForm::IntegerList
-            ),
-            Self::IntegerList { kind, values } => {
-                kind.form() == AttributeForm::IntegerList && (1..=2).contains(&values.len())
+            Self::Integer { kind, value } => match kind {
+                AttributeKind::Alignment => valid_alignment(*value),
+                AttributeKind::StackAlignment => value.is_power_of_two() && *value <= 256,
+                AttributeKind::Dereferenceable | AttributeKind::DereferenceableOrNull => {
+                    *value != 0
+                }
+                _ => false,
+            },
+            Self::AllocationSize {
+                element_size_argument,
+                number_of_elements_argument,
+            } => number_of_elements_argument.is_none_or(|count| count != *element_size_argument),
+            Self::VScaleRange { minimum, maximum } => {
+                minimum.is_power_of_two()
+                    && maximum
+                        .is_none_or(|maximum| maximum.is_power_of_two() && maximum >= *minimum)
             }
             Self::Type { kind, ty } => kind.form() == AttributeForm::Type && ty.validate().is_ok(),
             Self::Memory(_) => true,

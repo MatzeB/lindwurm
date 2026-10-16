@@ -575,6 +575,13 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
     Ok(result)
 }
 
+fn parse_attribute_integer(text: &str) -> Option<u64> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
 fn parse_attribute(
     token: &str,
     line: usize,
@@ -605,8 +612,8 @@ fn parse_attribute(
         return Ok(Attribute::String { name, value });
     }
     if let Some((name, number)) = token.split_once('=') {
-        let value = IntegerValue::from_decimal(number.trim())
-            .ok_or_else(|| error(line, "invalid integer attribute"))?;
+        let value = parse_attribute_integer(number.trim())
+            .ok_or_else(|| error(line, "invalid unsigned integer attribute"))?;
         return Ok(Attribute::Integer {
             kind: name
                 .trim()
@@ -758,26 +765,42 @@ fn parse_attribute(
             }
             return Ok(attribute);
         }
-        if let Some(value) = IntegerValue::from_decimal(arg) {
+        if matches!(name, "allocsize" | "vscale_range") {
+            let values = split_top_level(arg, ',')
+                .iter()
+                .map(|field| {
+                    parse_attribute_integer(field.trim()).and_then(|n| u32::try_from(n).ok())
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| error(line, "expected unsigned 32-bit attribute arguments"))?;
+            if !(1..=2).contains(&values.len()) {
+                return Err(error(line, "expected one or two attribute arguments"));
+            }
+            let attribute = if name == "allocsize" {
+                Attribute::AllocationSize {
+                    element_size_argument: values[0],
+                    number_of_elements_argument: values.get(1).copied(),
+                }
+            } else {
+                Attribute::VScaleRange {
+                    minimum: values[0],
+                    maximum: match values.get(1).copied().unwrap_or(values[0]) {
+                        0 => None,
+                        maximum => Some(maximum),
+                    },
+                }
+            };
+            if !attribute.is_well_formed() {
+                return Err(error(line, "invalid attribute arguments"));
+            }
+            return Ok(attribute);
+        }
+        if let Some(value) = parse_attribute_integer(arg) {
             return Ok(Attribute::Integer {
                 kind: name
                     .parse()
                     .map_err(|_| error(line, "unknown attribute kind"))?,
                 value,
-            });
-        }
-        let fields = split_top_level(arg, ',');
-        if fields.len() > 1
-            && let Some(values) = fields
-                .iter()
-                .map(|field| IntegerValue::from_decimal(field.trim()))
-                .collect::<Option<Vec<_>>>()
-        {
-            return Ok(Attribute::IntegerList {
-                kind: name
-                    .parse()
-                    .map_err(|_| error(line, "unknown attribute kind"))?,
-                values,
             });
         }
         if let Ok((ty, consumed)) = parse_graph_type(arg, spaces)
@@ -844,7 +867,7 @@ fn take_attribute(
     if matches!(*token, "align" | "alignstack")
         && let Some(value) = tokens
             .get(*index)
-            .and_then(|text| IntegerValue::from_decimal(text))
+            .and_then(|text| parse_attribute_integer(text))
     {
         *index += 1;
         return Ok(Attribute::Integer {
@@ -866,7 +889,9 @@ fn take_leading_attribute(
     if matches!(keyword, "align" | "alignstack") {
         let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
         if digits > 0 {
-            let value = IntegerValue::from_decimal(&tail[..digits]).unwrap();
+            let value = tail[..digits]
+                .parse::<u64>()
+                .map_err(|_| error(line, "integer attribute exceeds 64 bits"))?;
             return Ok((
                 Attribute::Integer {
                     kind: keyword

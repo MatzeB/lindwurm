@@ -1,4 +1,4 @@
-use llparse::llvm_ir::{Attribute, AttributeKind, IntegerValue, IrError, Module, Type};
+use llparse::llvm_ir::{Attribute, AttributeKind, IrError, Module, Type};
 use llparse::{llvm_parse, llvm_print};
 use std::collections::HashSet;
 
@@ -65,27 +65,23 @@ fn rejected_payload_edits_preserve_existing_attributes_and_graph() {
         },
         Attribute::Integer {
             kind: AttributeKind::ByVal,
-            value: IntegerValue::from_decimal("1").unwrap(),
+            value: 1,
         },
         Attribute::Integer {
             kind: AttributeKind::NoFPClass,
-            value: IntegerValue::from_decimal("1").unwrap(),
+            value: 1,
         },
-        Attribute::IntegerList {
-            kind: AttributeKind::Alignment,
-            values: vec![IntegerValue::from_decimal("8").unwrap()],
-        },
-        Attribute::IntegerList {
+        Attribute::Integer {
             kind: AttributeKind::AllocSize,
-            values: vec![],
+            value: 0,
         },
-        Attribute::IntegerList {
-            kind: AttributeKind::VScaleRange,
-            values: vec![
-                IntegerValue::from_decimal("1").unwrap(),
-                IntegerValue::from_decimal("2").unwrap(),
-                IntegerValue::from_decimal("3").unwrap(),
-            ],
+        Attribute::AllocationSize {
+            element_size_argument: 0,
+            number_of_elements_argument: Some(0),
+        },
+        Attribute::VScaleRange {
+            minimum: 0,
+            maximum: None,
         },
     ];
     for attribute in invalid {
@@ -142,7 +138,7 @@ fn enum_edits_bind_type_payloads_and_survive_type_renaming() {
                 },
                 Attribute::Integer {
                     kind: AttributeKind::Alignment,
-                    value: IntegerValue::from_decimal("4").unwrap(),
+                    value: 4,
                 },
             ],
         )
