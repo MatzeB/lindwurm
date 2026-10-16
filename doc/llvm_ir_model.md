@@ -18,6 +18,11 @@ exception clauses may span physical lines. Instruction suffixes use the parsed
 opcode and bounded attribute kinds; a following instruction or block label is
 kept separate. Source errors retain the starting physical line. These temporary
 reader strings are discarded; the module stores structured data and links.
+Memory/allocation flags and function/tail-call introducers recognize lexical
+keyword boundaries, including tabs and adjacent punctuation. Module directive
+assignments accept spacing around `=`. Compact numeric calling conventions such
+as `cc42` and spaced `cc 42` resolve to the same bounded `CallingConvention`;
+the printer uses its canonical spelling.
 
 ## Ownership and identity
 

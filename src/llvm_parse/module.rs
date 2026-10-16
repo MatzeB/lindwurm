@@ -1348,28 +1348,33 @@ fn parse_calling_convention(
     rest: &str,
     line: usize,
 ) -> Result<(CallingConvention, &str), ParseError> {
-    let word = rest.split_whitespace().next().unwrap_or("");
-    if word == "cc" {
+    let (word, tail) = keyword_prefix(rest);
+    if word == "cc"
+        || word
+            .strip_prefix("cc")
+            .is_some_and(|number| number.starts_with(|ch: char| ch.is_ascii_digit()))
+    {
         let tail = rest[2..].trim_start();
-        let number = tail
-            .split_whitespace()
-            .next()
-            .ok_or_else(|| error(line, "missing calling convention number"))?;
-        let convention = number
+        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+        let convention = tail[..digits]
             .parse::<u16>()
             .ok()
             .and_then(CallingConvention::from_number)
             .ok_or_else(|| error(line, "invalid calling convention number"))?;
-        return Ok((convention, tail[number.len()..].trim_start()));
+        return Ok((convention, tail[digits..].trim_start()));
+    }
+    if word == "riscv_vls_cc" {
+        let (length, tail) = tail
+            .strip_prefix('(')
+            .and_then(|tail| tail.split_once(')'))
+            .ok_or_else(|| error(line, "invalid RISC-V vector length calling convention"))?;
+        let convention =
+            CallingConvention::from_keyword(&format!("riscv_vls_cc({})", length.trim()))
+                .ok_or_else(|| error(line, "invalid RISC-V vector length calling convention"))?;
+        return Ok((convention, tail.trim_start()));
     }
     if let Some(convention) = CallingConvention::from_keyword(word) {
-        return Ok((convention, rest[word.len()..].trim_start()));
-    }
-    if word.starts_with("riscv_vls_cc(") {
-        return Err(error(
-            line,
-            "invalid RISC-V vector length calling convention",
-        ));
+        return Ok((convention, tail));
     }
     Ok((CallingConvention::C, rest))
 }
@@ -1401,9 +1406,9 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
     let mut comdat = None;
     let spaces = module_address_spaces(graph, line)?;
     let parse_type = |text: &str| parse_context_type(text, spaces, graph);
-    let (declaration, mut rest) = if let Some(rest) = text.strip_prefix("declare ") {
+    let (declaration, mut rest) = if let Some(rest) = strip_keyword(text, "declare") {
         (true, rest)
-    } else if let Some(rest) = text.strip_prefix("define ") {
+    } else if let Some(rest) = strip_keyword(text, "define") {
         (
             false,
             rest.strip_suffix('{')
@@ -1674,6 +1679,11 @@ fn keyword_prefix(text: &str) -> (&str, &str) {
         })
         .count();
     (&text[..end], text[end..].trim_start())
+}
+
+fn strip_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
+    let (head, tail) = keyword_prefix(text);
+    (head == keyword).then_some(tail)
 }
 
 fn parse_flags(mut rest: &str, line: usize) -> Result<(IntegerFlags, &str), ParseError> {
@@ -2751,11 +2761,11 @@ fn parse_instruction(
     } else {
         (None, text)
     };
-    let (tail_kind, body) = if let Some(rest) = body.strip_prefix("tail ") {
+    let (tail_kind, body) = if let Some(rest) = strip_keyword(body, "tail") {
         (TailCallKind::Tail, rest)
-    } else if let Some(rest) = body.strip_prefix("musttail ") {
+    } else if let Some(rest) = strip_keyword(body, "musttail") {
         (TailCallKind::MustTail, rest)
-    } else if let Some(rest) = body.strip_prefix("notail ") {
+    } else if let Some(rest) = strip_keyword(body, "notail") {
         (TailCallKind::NoTail, rest)
     } else {
         (TailCallKind::None, body)
@@ -3207,19 +3217,19 @@ fn parse_instruction(
             let mut atomic = false;
             let mut elementwise = false;
             loop {
-                if let Some(next) = tail.strip_prefix("atomic ") {
+                if let Some(next) = strip_keyword(tail, "atomic") {
                     if atomic {
                         return Err(error(line, "duplicate atomic marker"));
                     }
                     atomic = true;
                     tail = next;
-                } else if let Some(next) = tail.strip_prefix("volatile ") {
+                } else if let Some(next) = strip_keyword(tail, "volatile") {
                     if volatile {
                         return Err(error(line, "duplicate volatile marker"));
                     }
                     volatile = true;
                     tail = next;
-                } else if let Some(next) = tail.strip_prefix("elementwise ") {
+                } else if let Some(next) = strip_keyword(tail, "elementwise") {
                     if elementwise {
                         return Err(error(line, "duplicate elementwise marker"));
                     }
@@ -3403,13 +3413,13 @@ fn parse_instruction(
             let mut weak = false;
             let mut volatile = false;
             loop {
-                if let Some(next) = tail.strip_prefix("weak ") {
+                if let Some(next) = strip_keyword(tail, "weak") {
                     if weak {
                         return Err(error(line, "duplicate weak marker"));
                     }
                     weak = true;
                     tail = next;
-                } else if let Some(next) = tail.strip_prefix("volatile ") {
+                } else if let Some(next) = strip_keyword(tail, "volatile") {
                     if volatile {
                         return Err(error(line, "duplicate volatile marker"));
                     }
@@ -3453,13 +3463,13 @@ fn parse_instruction(
             let mut volatile = false;
             let mut elementwise = false;
             loop {
-                if let Some(next) = tail.strip_prefix("volatile ") {
+                if let Some(next) = strip_keyword(tail, "volatile") {
                     if volatile {
                         return Err(error(line, "duplicate volatile marker"));
                     }
                     volatile = true;
                     tail = next;
-                } else if let Some(next) = tail.strip_prefix("elementwise ") {
+                } else if let Some(next) = strip_keyword(tail, "elementwise") {
                     if elementwise {
                         return Err(error(line, "duplicate elementwise marker"));
                     }
@@ -3469,9 +3479,7 @@ fn parse_instruction(
                     break;
                 }
             }
-            let (operation, tail) = tail
-                .split_once(' ')
-                .ok_or_else(|| error(line, "missing atomicrmw operation"))?;
+            let (operation, tail) = keyword_prefix(tail);
             let operation = operation
                 .parse::<AtomicRmwOperation>()
                 .map_err(|_| error(line, "invalid atomicrmw operation"))?;
@@ -3504,13 +3512,13 @@ fn parse_instruction(
             let mut inalloca = false;
             let mut swifterror = false;
             loop {
-                if let Some(tail) = head.strip_prefix("inalloca ") {
+                if let Some(tail) = strip_keyword(head, "inalloca") {
                     if inalloca {
                         return Err(error(line, "duplicate inalloca flag"));
                     }
                     inalloca = true;
                     head = tail;
-                } else if let Some(tail) = head.strip_prefix("swifterror ") {
+                } else if let Some(tail) = strip_keyword(head, "swifterror") {
                     if swifterror {
                         return Err(error(line, "duplicate swifterror flag"));
                     }
@@ -3986,20 +3994,19 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
             text.as_bytes().first(),
             Some(b'@' | b'%' | b'!' | b'$' | b'^')
         ) && split_top_level(text, '=').len() > 1
-            || [
-                "declare ",
-                "define ",
-                "attributes ",
-                "source_filename",
-                "target ",
-                "module asm ",
-                "uselistorder ",
-                "uselistorder_bb ",
-                "global ",
-                "constant ",
-            ]
-            .iter()
-            .any(|prefix| text.starts_with(prefix))
+            || matches!(
+                keyword_prefix(text).0,
+                "declare"
+                    | "define"
+                    | "attributes"
+                    | "source_filename"
+                    | "target"
+                    | "module"
+                    | "uselistorder"
+                    | "uselistorder_bb"
+                    | "global"
+                    | "constant"
+            )
     }
     let mut lines = input.lines().enumerate().peekable();
     let mut statements = Vec::new();
@@ -4008,8 +4015,8 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
         if text.is_empty() {
             continue;
         }
-        let definition = text.starts_with("define ");
-        let declaration = text.starts_with("declare ");
+        let definition = strip_keyword(&text, "define").is_some();
+        let declaration = strip_keyword(&text, "declare").is_some();
         let global = text.starts_with('@') && split_top_level(&text, '=').len() > 1;
         loop {
             let quoted = super::quote_open(&text);
@@ -4115,26 +4122,37 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
         } else {
             text
         };
-        if let Some(value) = text.strip_prefix("source_filename = ") {
+        if let Some(tail) = strip_keyword(text, "source_filename") {
+            let value = tail
+                .strip_prefix('=')
+                .ok_or_else(|| error(line, "expected source filename assignment"))?
+                .trim_start();
             graph.set_source_filename(
                 decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid source filename"))?,
             );
             continue;
         }
-        if let Some(value) = text.strip_prefix("target datalayout = ") {
-            graph.set_target_data_layout(
-                decode_llvm_string(value)
-                    .ok_or_else(|| error(line, "invalid target datalayout"))?,
-            );
+        if let Some(tail) = strip_keyword(text, "target") {
+            let (kind, tail) = keyword_prefix(tail);
+            let value = tail
+                .strip_prefix('=')
+                .ok_or_else(|| error(line, "expected target assignment"))?
+                .trim_start();
+            match kind {
+                "datalayout" => graph.set_target_data_layout(
+                    decode_llvm_string(value)
+                        .ok_or_else(|| error(line, "invalid target datalayout"))?,
+                ),
+                "triple" => graph.set_target_triple(
+                    decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid target triple"))?,
+                ),
+                _ => return Err(error(line, "unknown target directive")),
+            }
             continue;
         }
-        if let Some(value) = text.strip_prefix("target triple = ") {
-            graph.set_target_triple(
-                decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid target triple"))?,
-            );
-            continue;
-        }
-        if let Some(value) = text.strip_prefix("module asm ") {
+        if let Some(value) =
+            strip_keyword(text, "module").and_then(|tail| strip_keyword(tail, "asm"))
+        {
             graph.add_module_asm(
                 decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid module asm"))?,
             );
@@ -4366,7 +4384,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             continue;
         }
         let header;
-        let text = if text.starts_with("define ")
+        let text = if strip_keyword(text, "define").is_some()
             && let Some(open) = function_body_start(text, &graph, line)
         {
             let body = text[open + 1..].trim();

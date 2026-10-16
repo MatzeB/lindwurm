@@ -2453,3 +2453,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_assembler_atomic_sizes.json,
   /tmp/llparse_transforms_atomic_sizes.json. Broader IR and verifier coverage
   remains ongoing work.
+## 2026-10-16 — Lexical keyword boundaries and compact calling conventions
+
+- Added a shared keyword-boundary reader for function/tail-call introducers,
+  memory/atomic flags, and alloca flags. These accept tabs and punctuation next
+  to a keyword, such as volatile<2 x i64>, without accepting longer identifiers
+  that merely share a prefix. Atomic RMW operation parsing uses the same lexical
+  keyword reader rather than requiring a literal space.
+- Module directives read assignment punctuation independently of spaces:
+  source_filename="...", target triple="...", tab-separated target directives,
+  and module asm"..." build the same structured properties. Module-item boundary
+  detection and header assembly recognize keyword tokens as well.
+- Numeric calling conventions accept compact cc42 and spaced cc 42 forms,
+  retaining the existing bounded typed CallingConvention representation and
+  canonical printer. RISC-V vector-length conventions allow whitespace around
+  their parenthesized length and keep the same length/range checks. Confirmed
+  compact cc-number handling in local LLVM LLLexer.cpp.
+- Three tests plus a fixture cover actual typed memory/call properties, native
+  convention numbers, canonical roundtrips, tabs and punctuation, allocation and
+  atomic flags, convention bounds, and invalid keyword prefixes/assignments.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Fresh LLVM sample improves 1474/1500 to 1477/1500 without regressions, fixing
+  Mips/msa/3r_splat, AArch64/sme2-intrinsics-fp-dots, and
+  Feature/callingconventions. All three plus the fixture match Python roundtrips.
+  Reports: /tmp/llparse_llvm_token_boundaries_1500.json and
+  /tmp/llparse_token_boundaries_python.log.
+- Inspected the remaining 23 raw failures: 21 require RUN-line substitutions
+  (iXLen, CODE_OBJECT_VERSION, ORDER) or uncommenting a WinEH function header;
+  two are legacy Bitcode syntax gaps. Created temporary copies of those 21,
+  choosing one concrete RUN-line variant per file (i64, version 600, seq_cst,
+  or the Cxx header). All 21 roundtrip and match Python. This checks those chosen
+  variants, not every RUN-line combination. Reports:
+  /tmp/llparse_preprocessed_21_report.json and
+  /tmp/llparse_preprocessed_21_python.log. Original LLVM/Python inputs remain
+  unchanged; no LLVM binary ran. Broader LLVM IR coverage is still unproven.
