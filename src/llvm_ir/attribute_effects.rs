@@ -24,6 +24,49 @@ keywords!(MemoryLocation {
     Argument => "argmem", Inaccessible => "inaccessiblemem", Errno => "errnomem",
     Target0 => "target_mem0", Target1 => "target_mem1"
 });
+
+impl MemoryAccess {
+    pub const fn may_read(self) -> bool {
+        matches!(self, Self::Read | Self::ReadWrite)
+    }
+
+    pub const fn may_write(self) -> bool {
+        matches!(self, Self::Write | Self::ReadWrite)
+    }
+
+    pub const fn union(self, other: Self) -> Self {
+        Self::from_permissions(
+            self.may_read() || other.may_read(),
+            self.may_write() || other.may_write(),
+        )
+    }
+
+    pub const fn intersection(self, other: Self) -> Self {
+        Self::from_permissions(
+            self.may_read() && other.may_read(),
+            self.may_write() && other.may_write(),
+        )
+    }
+
+    const fn from_permissions(read: bool, write: bool) -> Self {
+        match (read, write) {
+            (false, false) => Self::None,
+            (true, false) => Self::Read,
+            (false, true) => Self::Write,
+            (true, true) => Self::ReadWrite,
+        }
+    }
+}
+
+impl MemoryLocation {
+    pub const ALL: [Self; 5] = [
+        Self::Argument,
+        Self::Inaccessible,
+        Self::Errno,
+        Self::Target0,
+        Self::Target1,
+    ];
+}
 keywords!(CaptureComponent {
     None => "none", Address => "address", AddressIsNull => "address_is_null",
     Provenance => "provenance", ReadProvenance => "read_provenance"
@@ -156,12 +199,73 @@ pub struct MemoryEffects {
 }
 
 impl MemoryEffects {
+    pub const fn unknown() -> Self {
+        Self {
+            default: MemoryAccess::ReadWrite,
+            locations: Vec::new(),
+        }
+    }
+
+    pub const fn none() -> Self {
+        Self {
+            default: MemoryAccess::None,
+            locations: Vec::new(),
+        }
+    }
+
+    pub const fn read_only() -> Self {
+        Self {
+            default: MemoryAccess::Read,
+            locations: Vec::new(),
+        }
+    }
+
+    pub const fn write_only() -> Self {
+        Self {
+            default: MemoryAccess::Write,
+            locations: Vec::new(),
+        }
+    }
+
     pub fn access(&self, location: MemoryLocation) -> MemoryAccess {
         self.locations
             .iter()
             .rev()
             .find(|(kind, _)| *kind == location)
             .map_or(self.default, |(_, access)| *access)
+    }
+
+    /// Includes unclassified memory represented by the default access, even
+    /// when all currently named locations have explicit overrides.
+    pub fn overall_access(&self) -> MemoryAccess {
+        MemoryLocation::ALL
+            .into_iter()
+            .fold(self.default, |access, location| {
+                access.union(self.access(location))
+            })
+    }
+
+    /// Combine possible effects, retaining default behavior for new locations.
+    /// Results omit redundant overrides and contain each location at most once.
+    pub fn union(&self, other: &Self) -> Self {
+        self.combine(other, MemoryAccess::union)
+    }
+
+    /// Effects permitted by both independent restrictions, at each location.
+    pub fn intersection(&self, other: &Self) -> Self {
+        self.combine(other, MemoryAccess::intersection)
+    }
+
+    fn combine(&self, other: &Self, op: fn(MemoryAccess, MemoryAccess) -> MemoryAccess) -> Self {
+        let default = op(self.default, other.default);
+        let locations = MemoryLocation::ALL
+            .into_iter()
+            .filter_map(|location| {
+                let access = op(self.access(location), other.access(location));
+                (access != default).then_some((location, access))
+            })
+            .collect();
+        Self { default, locations }
     }
 }
 

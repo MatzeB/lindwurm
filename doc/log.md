@@ -3138,3 +3138,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_function_layout_clippy.log. No external checkout was changed.
   Broader IR coverage, intrinsic semantics, and legacy layout compatibility
   remain ongoing work.
+
+## 2026-10-16 — Memory effects for analyses and transformations
+
+- Added function_memory_effects, call_memory_effects, and
+  instruction_memory_access queries to the linked Module. Attribute groups and
+  legacy readnone/readonly/writeonly/location restrictions combine with modern
+  memory attributes. Parameter attributes do not become function-wide effects.
+- Calls combine call-site and direct-function restrictions using
+  CallSite & (Function | Bundles), following local LLVM Instructions.cpp and
+  LangRef. Deopt/funclet bundles can add reads, unknown bundles can add both
+  directions, ptrauth/kcfi add neither, and assume bundles describe facts.
+  Aliases, casts, and indirect callees retain conservative call-site effects;
+  effects are not inferred from function bodies or general intrinsic names.
+- MemoryAccess now supports read/write predicates and union/intersection.
+  MemoryEffects supplies common constructors, per-location combination, and
+  overall_access. Results retain unclassified-memory defaults, honor last
+  overrides, and normalize repeated/redundant entries without editing source
+  attributes. MemoryLocation::ALL enumerates currently named locations.
+- Instruction queries follow local LLVM Instruction.cpp dependency semantics:
+  ordinary/unordered loads read, stores write, but volatile/stronger atomic
+  accesses include both directions. Atomic RMW/cmpxchg, fences, va_arg,
+  catchpad/catchret, and unknown opcodes conservatively include both. These
+  queries do not establish removability or speculation safety; existing DCE
+  rules remain conservative for calls, control flow, and synchronization.
+- Seven tests cover access algebra, default/last-override handling, legacy and
+  modern location restrictions (including errno and target memory), groups,
+  disjoint call-site/callee locations, indirect calls/aliases, bundles, assume,
+  invoke/callbr/inline assembly/funclets, ordinary/ordered/volatile memory,
+  foreign handles, staged construction, native edits, and stable roundtrips.
+  Attribute and callee edits are reflected immediately without cached summaries;
+  unresolved groups and callees report errors. Load direction can be queried
+  before its pointer operand is filled.
+- The seven new tests and 19 existing attribute/DCE tests pass, as do formatting,
+  Clippy across all targets, and diff checks. The final fixture and existing
+  funclet/call-terminator fixtures match Python canonical roundtrips (3/3):
+  /tmp/llparse_memory_queries_final_comparison.log. Other logs:
+  /tmp/llparse_memory_queries_final_focused.log,
+  /tmp/llparse_memory_queries_existing.log,
+  /tmp/llparse_memory_queries_final_clippy.log. This chunk used focused tests;
+  the full Rust suite was not rerun. Semantics were checked against local LLVM
+  sources; no LLVM binary ran and no external checkout was changed. Full
+  intrinsic semantics and broader IR coverage remain ongoing work.

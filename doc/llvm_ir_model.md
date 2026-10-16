@@ -873,6 +873,37 @@ properties. Modern memory effects, pointer capture components, initialization
 intervals, allocation kinds, and integer ranges have typed payloads. Structural
 checks cover these payloads and their basic signature positions/types;
 intrinsic-specific and complete signature-wide verification remain future work.
+
+`Module::function_memory_effects(function)` resolves function attributes and
+groups into a `MemoryEffects` restriction, including legacy readnone/readonly/
+writeonly and argmem/inaccessiblemem forms. `call_memory_effects(instruction)`
+combines restrictions using `CallSite & (DirectFunction | OperandBundles)`.
+Indirect calls, aliases, and pointer casts retain the conservative call-site
+restriction rather than assuming the target's effects. Deopt/funclet bundles
+can add reads, unknown bundles can add reads and writes, and ptrauth/kcfi
+bundles add neither. Assume bundles describe facts without adding heap effects.
+Call-site restrictions still take precedence. Effects are not inferred from
+function bodies or general intrinsic names. Unresolved attribute groups and
+unfilled callees return errors; foreign handles retain their usual errors.
+Queries inspect current links and properties, so callee/attribute edits need no
+cache invalidation. Parameter memory attributes are separate from these
+function-wide restrictions.
+
+`MemoryAccess` exposes `may_read`, `may_write`, `union`, and `intersection`.
+`MemoryEffects` supplies unknown/none/read-only/write-only constructors, union,
+intersection, and `overall_access`. Combination works per location, preserves
+the default for unclassified and future location kinds, and normalizes redundant
+or repeated overrides without changing the original attribute payload.
+`MemoryLocation::ALL` enumerates current named locations.
+`Module::instruction_memory_access(instruction)` provides a coarse dependence
+query: ordinary/unordered loads read and stores write, while volatile or
+stronger atomic accesses include both directions. Fences, atomic RMW/cmpxchg,
+va_arg, catchpad/catchret, and unknown opcodes conservatively include both;
+calls use the combined effects above. These access results do not establish
+removability, speculatability, or the absence of unwinding, nontermination,
+control-flow, or synchronization effects. Existing DCE removal rules remain
+conservative for calls and synchronization.
+
 Inline assembly is a tagged value with a function type and structured flags;
 its users are ordinary call operand slots.
 Operand bundles describe byte-valued tags and typed input ranges in the call's

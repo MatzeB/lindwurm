@@ -8,6 +8,7 @@ mod construction;
 mod dominance_queries;
 mod gep_queries;
 mod integer_folding;
+mod memory_queries;
 mod operand_views;
 mod rewrites;
 mod shuffle_queries;
