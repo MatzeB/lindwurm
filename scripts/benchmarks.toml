@@ -705,6 +705,13 @@ path = "Misc-C++/stepanov_container.cpp"
 code_size = "small"
 timed = false
 
+# Prints to stderr, which only the suite's run collects.
+[[benchmark]]
+path = "Misc-C++-EH/spirit.cpp"
+code_size = "small"
+timed = false
+suite_settings = true
+
 [[benchmark]]
 path = "Misc/dt.c"
 code_size = "small"
