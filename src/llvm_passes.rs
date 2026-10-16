@@ -1,6 +1,6 @@
 //! LLVM passes ported from the first stage of `cg_test.py`.
 use crate::graph::loops::compute_loopinfo;
-use crate::llvm_ir::{DataLayout, Function, Instruction, Type, ValueRef, verify_function};
+use crate::llvm_ir::{DataLayout, Function, Instruction, Opcode, Type, ValueRef, verify_function};
 use crate::llvm_parse::parse_instruction;
 use std::collections::HashMap;
 use std::fmt;
@@ -145,7 +145,7 @@ fn is_simple_noninduction_loop(function: &Function) -> bool {
         && loop_block
             .instructions
             .iter()
-            .all(|instruction| instruction.opcode != "phi")
+            .all(|instruction| instruction.opcode != Opcode::Phi)
         && branch.text == format!("br i1 %{condition}, label %{exit_name}, label %{loop_name}")
         && exit.instructions.len() == 1
         && exit.instructions[0].text == "ret void"

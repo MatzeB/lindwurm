@@ -2,7 +2,7 @@
 //! opcodes and references while retaining each construct's source spelling.
 mod constants;
 use crate::llvm_ir::{
-    BasicBlock, Function, Global, GlobalKind, Instruction, Item, Module, Parameter, Type,
+    BasicBlock, Function, Global, GlobalKind, Instruction, Item, Module, Opcode, Parameter, Type,
     TypeDefinition, ValueRef, parse_type,
 };
 pub use constants::{constant_type, parse_constant};
@@ -181,11 +181,11 @@ pub fn parse(input: &str) -> Result<Module, ParseError> {
                             i += 1;
                         }
                     }
-                    if opcode == "invoke" || opcode == "callbr" {
+                    if matches!(opcode, Opcode::Invoke | Opcode::CallBr) {
                         while i < lines.len()
                             && (!text.contains("to label ")
-                                || (opcode == "invoke" && !text.contains("unwind label "))
-                                || (opcode == "callbr" && !text.contains(']')))
+                                || (opcode == Opcode::Invoke && !text.contains("unwind label "))
+                                || (opcode == Opcode::CallBr && !text.contains(']')))
                         {
                             let next = strip_comment(lines[i]).trim();
                             i += 1;
@@ -194,7 +194,7 @@ pub fn parse(input: &str) -> Result<Module, ParseError> {
                                 text.push_str(next);
                             }
                         }
-                    } else if opcode == "landingpad" {
+                    } else if opcode == Opcode::LandingPad {
                         while i < lines.len() {
                             let next = strip_comment(lines[i]).trim();
                             if next.is_empty() {
@@ -351,7 +351,8 @@ fn resolve_named_result_types(module: &mut Module) {
         };
         for block in &mut function.blocks {
             for instruction in &mut block.instructions {
-                if instruction.opcode != "extractelement" || instruction.result_type.is_some() {
+                if instruction.opcode != Opcode::ExtractElement || instruction.result_type.is_some()
+                {
                     continue;
                 }
                 let Some(start) = instruction.text.find("extractelement") else {
@@ -672,20 +673,8 @@ pub(crate) fn parse_instruction(text: &str, line: usize) -> Result<Instruction, 
             .next()
             .ok_or_else(|| error(line, "missing call opcode"))?;
     }
-    let terminator = matches!(
-        opcode,
-        "ret"
-            | "br"
-            | "switch"
-            | "indirectbr"
-            | "invoke"
-            | "callbr"
-            | "resume"
-            | "unreachable"
-            | "catchret"
-            | "cleanupret"
-            | "catchswitch"
-    );
+    let opcode = Opcode::from(opcode);
+    let terminator = opcode.is_terminator();
     let mut references = Vec::new();
     let mut offset = 0;
     while let Some(at) = find_next_sigil(text, offset) {
@@ -704,8 +693,8 @@ pub(crate) fn parse_instruction(text: &str, line: usize) -> Result<Instruction, 
     }
     let result_type = if result.is_some() {
         let body = &text[first.len() - rest.len()..];
-        let opcode_start = body.find(opcode).unwrap_or(0);
-        instruction_result_type(opcode, &body[opcode_start..])
+        let opcode_start = body.find(opcode.as_str()).unwrap_or(0);
+        instruction_result_type(&opcode, &body[opcode_start..])
     } else {
         None
     };
@@ -716,7 +705,7 @@ pub(crate) fn parse_instruction(text: &str, line: usize) -> Result<Instruction, 
     };
     Ok(Instruction {
         result,
-        opcode: opcode.to_string(),
+        opcode,
         result_type,
         references,
         successors,
@@ -743,32 +732,35 @@ fn parse_successors(text: &str) -> Vec<String> {
     result
 }
 
-fn instruction_result_type(opcode: &str, rest: &str) -> Option<Type> {
-    if matches!(opcode, "cleanuppad" | "catchpad" | "catchswitch") {
-        return Some(Type::Token);
-    }
-    let after = rest.strip_prefix(opcode)?.trim_start();
+fn instruction_result_type(opcode: &Opcode, rest: &str) -> Option<Type> {
     if matches!(
         opcode,
-        "trunc"
-            | "zext"
-            | "sext"
-            | "fptrunc"
-            | "fpext"
-            | "fptoui"
-            | "fptosi"
-            | "uitofp"
-            | "sitofp"
-            | "ptrtoint"
-            | "inttoptr"
-            | "bitcast"
-            | "addrspacecast"
-            | "ptrtoaddr"
+        Opcode::CleanupPad | Opcode::CatchPad | Opcode::CatchSwitch
+    ) {
+        return Some(Type::Token);
+    }
+    let after = rest.strip_prefix(opcode.as_str())?.trim_start();
+    if matches!(
+        opcode,
+        Opcode::Trunc
+            | Opcode::ZExt
+            | Opcode::SExt
+            | Opcode::FPTrunc
+            | Opcode::FPExt
+            | Opcode::FPToUI
+            | Opcode::FPToSI
+            | Opcode::UIToFP
+            | Opcode::SIToFP
+            | Opcode::PtrToInt
+            | Opcode::IntToPtr
+            | Opcode::BitCast
+            | Opcode::AddrSpaceCast
+            | Opcode::PtrToAddr
     ) {
         let to = after.rfind(" to ")?;
         return parse_type(&after[to + 4..]).ok().map(|(ty, _)| ty);
     }
-    if opcode == "alloca" {
+    if *opcode == Opcode::Alloca {
         let address_space = find_word(after, "addrspace")
             .and_then(|p| after[p + 9..].trim_start().strip_prefix('('))
             .and_then(|s| s.split_once(')'))
@@ -776,26 +768,26 @@ fn instruction_result_type(opcode: &str, rest: &str) -> Option<Type> {
             .unwrap_or(0);
         return Some(Type::Pointer { address_space });
     }
-    if opcode == "getelementptr" {
+    if *opcode == Opcode::GetElementPtr {
         let fields = split_top_level(after, ',');
         return fields
             .get(1)
             .and_then(|field| parse_type(field).ok().map(|(ty, _)| ty));
     }
-    if opcode == "select" {
+    if *opcode == Opcode::Select {
         let fields = split_top_level(after, ',');
         return fields
             .get(1)
             .and_then(|field| parse_type(field).ok().map(|(ty, _)| ty));
     }
-    if opcode == "extractelement" {
+    if *opcode == Opcode::ExtractElement {
         let (ty, _) = parse_type(after).ok()?;
         return match ty {
             Type::Vector { element, .. } => Some(*element),
             _ => None,
         };
     }
-    if opcode == "shufflevector" {
+    if *opcode == Opcode::ShuffleVector {
         let fields = split_top_level(after, ',');
         let (left, _) = parse_type(fields.first()?).ok()?;
         let (mask, _) = parse_type(fields.get(2)?).ok()?;
@@ -821,7 +813,7 @@ fn instruction_result_type(opcode: &str, rest: &str) -> Option<Type> {
         if let Ok((ty, _)) = parse_type(candidate) {
             return Some(match (opcode, ty) {
                 (
-                    "icmp" | "fcmp",
+                    Opcode::ICmp | Opcode::FCmp,
                     Type::Vector {
                         count, scalable, ..
                     },
@@ -830,7 +822,7 @@ fn instruction_result_type(opcode: &str, rest: &str) -> Option<Type> {
                     scalable,
                     element: Box::new(Type::Integer(1)),
                 },
-                ("icmp" | "fcmp", _) => Type::Integer(1),
+                (Opcode::ICmp | Opcode::FCmp, _) => Type::Integer(1),
                 (_, ty) => ty,
             });
         }

@@ -1,6 +1,6 @@
 //! The x86 LSR form for a single scaled store address and an exit count.
 use super::{parsed, simple_affine_recurrences};
-use crate::llvm_ir::{Function, Type};
+use crate::llvm_ir::{Function, Opcode, Type};
 
 pub(super) fn rewrite_scaled_address_loop(function: &mut Function) -> bool {
     let [entry, loop_block, exit] = function.blocks.as_slice() else {
@@ -59,8 +59,10 @@ pub(super) fn rewrite_scaled_address_loop(function: &mut Function) -> bool {
     let replacement = match access.text.rsplit_once(&address) {
         Some((head, "")) if head.ends_with(", ") => {
             let head = head.trim_end_matches(", ");
-            if (access.opcode == "store" && head.starts_with(&format!("store i{access_bits} ")))
-                || (access.opcode == "load" && head.ends_with(&format!(" = load i{access_bits}")))
+            if (access.opcode == Opcode::Store
+                && head.starts_with(&format!("store i{access_bits} ")))
+                || (access.opcode == Opcode::Load
+                    && head.ends_with(&format!(" = load i{access_bits}")))
             {
                 Some(format!("{head}, ptr %scevgep"))
             } else {

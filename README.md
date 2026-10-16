@@ -118,7 +118,7 @@ minimum cuts against exhaustive partitions, and demand placement budgets/scopes.
 `llvm_ir`, `llvm_parse`, and `llvm_print` provide a Rust representation and
 round-trip path for textual `.ll` files. The representation exposes recursive
 LLVM types, module declarations, globals and typed constants, function
-signatures, basic blocks, instruction opcodes, result types, references and CFG
+signatures, basic blocks, typed `Opcode` values, result types, references and CFG
 successors. `DataLayout` provides fixed type sizes, ABI alignment, pointer
 widths, and struct offsets. `verify_module()` checks basic structural rules.
 

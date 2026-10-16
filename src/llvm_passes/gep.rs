@@ -1,6 +1,6 @@
 //! Scalar GEP preparation for the first codegen stage.
 use super::replace_all_local_uses;
-use crate::llvm_ir::{DataLayout, Function, Type, parse_type};
+use crate::llvm_ir::{DataLayout, Function, Opcode, Type, parse_type};
 use crate::llvm_parse::{parse_instruction, sigil_name, split_top_level};
 use std::collections::{HashMap, HashSet};
 
@@ -271,7 +271,7 @@ fn rewrite_constant_geps(text: &str, layout: &DataLayout) -> Option<String> {
                 let form = forms.into_iter().next()?;
                 let (_, body) = form.split_once(" = ")?;
                 let (opcode, args) = body.split_once(' ')?;
-                if opcode != "getelementptr" {
+                if Opcode::from(opcode) != Opcode::GetElementPtr {
                     return None;
                 }
                 format!("getelementptr ({args})")
@@ -322,7 +322,7 @@ pub(super) fn lower_simple_scalar_geps(
                 continue;
             }
             let expanded = rewrite_constant_geps(&instruction.text, layout).ok_or(())?;
-            if instruction.opcode != "getelementptr" {
+            if instruction.opcode != Opcode::GetElementPtr {
                 rewritten
                     .instructions
                     .push(parse_instruction(&expanded, 0).map_err(|_| ())?);

@@ -1,5 +1,5 @@
 use super::{ParseError, error, sigil_name, split_top_level};
-use crate::llvm_ir::{Constant, Type, parse_type};
+use crate::llvm_ir::{Constant, Opcode, Type, parse_type};
 
 /// Parse a constant against an expected LLVM type. Numeric spellings are kept
 /// exactly, including integer widths beyond Rust's native integer types.
@@ -127,41 +127,41 @@ pub fn parse_constant(ty: &Type, text: &str) -> Result<Constant, ParseError> {
     if let Some(inner) = text.strip_prefix('<').and_then(|s| s.strip_suffix('>')) {
         return aggregate(ty, inner);
     }
-    if let Some(opcode) = text.split_whitespace().next()
+    if let Some(spelling) = text.split_whitespace().next()
         && matches!(
-            opcode,
-            "getelementptr"
-                | "ptrtoint"
-                | "inttoptr"
-                | "bitcast"
-                | "addrspacecast"
-                | "trunc"
-                | "zext"
-                | "sext"
-                | "fptrunc"
-                | "fpext"
-                | "fptoui"
-                | "fptosi"
-                | "uitofp"
-                | "sitofp"
-                | "add"
-                | "sub"
-                | "mul"
-                | "xor"
-                | "and"
-                | "or"
-                | "shl"
-                | "lshr"
-                | "ashr"
-                | "extractelement"
-                | "insertelement"
-                | "shufflevector"
-                | "ptradd"
+            Opcode::from(spelling),
+            Opcode::GetElementPtr
+                | Opcode::PtrToInt
+                | Opcode::IntToPtr
+                | Opcode::BitCast
+                | Opcode::AddrSpaceCast
+                | Opcode::Trunc
+                | Opcode::ZExt
+                | Opcode::SExt
+                | Opcode::FPTrunc
+                | Opcode::FPExt
+                | Opcode::FPToUI
+                | Opcode::FPToSI
+                | Opcode::UIToFP
+                | Opcode::SIToFP
+                | Opcode::Add
+                | Opcode::Sub
+                | Opcode::Mul
+                | Opcode::Xor
+                | Opcode::And
+                | Opcode::Or
+                | Opcode::Shl
+                | Opcode::LShr
+                | Opcode::AShr
+                | Opcode::ExtractElement
+                | Opcode::InsertElement
+                | Opcode::ShuffleVector
+                | Opcode::PtrAdd
         )
     {
         return Ok(Constant::Expression {
             ty: ty.clone(),
-            opcode: opcode.to_string(),
+            opcode: Opcode::from(spelling),
             text: text.to_string(),
         });
     }

@@ -1,6 +1,6 @@
 //! Simple integer recurrences for loop strength reduction.
 use crate::graph::loops::{LoopId, compute_loopinfo};
-use crate::llvm_ir::{Function, Instruction, Type, parse_type};
+use crate::llvm_ir::{Function, Instruction, Opcode, Type, parse_type};
 use crate::llvm_parse::split_top_level;
 use std::collections::{HashMap, HashSet};
 
@@ -155,7 +155,7 @@ pub fn simple_affine_recurrences(function: &Function) -> Vec<AffineRecurrence> {
         for phi in block
             .instructions
             .iter()
-            .take_while(|instruction| instruction.opcode == "phi")
+            .take_while(|instruction| instruction.opcode == Opcode::Phi)
         {
             let (Some(phi_name), Some((bits, fields))) = (phi.result.as_deref(), phi_fields(phi))
             else {

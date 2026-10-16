@@ -1,6 +1,6 @@
 //! The single-exit LCSSA form used before loop strength reduction.
 use super::mutate::replace_text_uses;
-use crate::llvm_ir::{Function, ValueRef, verify_function};
+use crate::llvm_ir::{Function, Opcode, ValueRef, verify_function};
 use crate::llvm_parse::parse_instruction;
 use std::collections::HashSet;
 
@@ -30,7 +30,7 @@ pub fn form_simple_lcssa(function: &mut Function) -> Option<bool> {
     if exit
         .instructions
         .iter()
-        .any(|instruction| instruction.opcode == "phi")
+        .any(|instruction| instruction.opcode == Opcode::Phi)
     {
         let defined: HashSet<_> = loop_block
             .instructions
@@ -40,7 +40,7 @@ pub fn form_simple_lcssa(function: &mut Function) -> Option<bool> {
         let escaped = exit
             .instructions
             .iter()
-            .filter(|instruction| instruction.opcode != "phi")
+            .filter(|instruction| instruction.opcode != Opcode::Phi)
             .any(|instruction| {
                 instruction.references.iter().any(|reference| {
                     matches!(reference, ValueRef::Local(name) if defined.contains(name.as_str()))

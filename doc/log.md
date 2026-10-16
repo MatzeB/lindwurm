@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Typed LLVM opcodes
+
+- Replaced string opcode fields in LLVM instructions and constant expressions
+  with an `Opcode` enum covering current LLVM IR operations. Instruction
+  dispatch, terminator detection, and pass opcode checks now use variants.
+- `Unknown(String)` keeps the source-retaining frontend able to roundtrip
+  newer opcode spellings. Existing parse/print behavior is preserved.
+
 ## 2026-10-15 — Standalone scalar GEP preparation
 
 - Exposed scalar GEP preparation as a callable Rust pass and CLI example, and

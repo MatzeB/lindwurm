@@ -315,7 +315,7 @@ fn inline_bodies_and_split_declarations() {
             .next()
             .unwrap()
             .opcode,
-        "ret"
+        llparse::llvm_ir::Opcode::Ret
     );
     assert_eq!(
         module
@@ -325,8 +325,37 @@ fn inline_bodies_and_split_declarations() {
             .next()
             .unwrap()
             .opcode,
-        "unreachable"
+        llparse::llvm_ir::Opcode::Unreachable
     );
+    assert_eq!(
+        llvm_parse::parse(&llvm_print::print_module(&module)).unwrap(),
+        module
+    );
+}
+
+#[test]
+fn instruction_opcodes_are_typed_and_unknown_spellings_roundtrip() {
+    use llparse::llvm_ir::Opcode;
+
+    let source = "define void @f() {\nentry:\n  %p = getelementptr i8, ptr null, i64 1\n  %x = futureop i64 1\n  br label %exit\nexit:\n  ret void\n}\n";
+    let module = llvm_parse::parse(source).unwrap();
+    let opcodes: Vec<_> = module
+        .function("f")
+        .unwrap()
+        .instructions()
+        .map(|instruction| instruction.opcode.clone())
+        .collect();
+    assert_eq!(
+        opcodes,
+        [
+            Opcode::GetElementPtr,
+            Opcode::Unknown("futureop".into()),
+            Opcode::Br,
+            Opcode::Ret,
+        ]
+    );
+    assert!(Opcode::Br.is_terminator());
+    assert!(!Opcode::GetElementPtr.is_terminator());
     assert_eq!(
         llvm_parse::parse(&llvm_print::print_module(&module)).unwrap(),
         module

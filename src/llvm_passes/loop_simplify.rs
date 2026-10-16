@@ -1,6 +1,6 @@
 //! One LoopSimplify edge split used before loop strength reduction.
 use super::mutate::replace_text_uses;
-use crate::llvm_ir::{BasicBlock, Function, ValueRef, parse_type, verify_function};
+use crate::llvm_ir::{BasicBlock, Function, Opcode, ValueRef, parse_type, verify_function};
 use crate::llvm_parse::{parse_instruction, split_top_level};
 use std::collections::{HashMap, HashSet};
 
@@ -79,7 +79,7 @@ pub fn split_self_loop_preheader(function: &mut Function) -> Option<bool> {
     }
     let &predecessor_index = names.get(predecessor_name.as_str())?;
     let branch = predecessor.terminator()?;
-    if branch.opcode != "br" {
+    if branch.opcode != Opcode::Br {
         return None;
     }
     let occupied: HashSet<_> = function
@@ -124,7 +124,7 @@ pub fn split_self_loop_preheader(function: &mut Function) -> Option<bool> {
     for phi in rewritten.blocks[loop_index]
         .instructions
         .iter_mut()
-        .take_while(|instruction| instruction.opcode == "phi")
+        .take_while(|instruction| instruction.opcode == Opcode::Phi)
     {
         let (result, body) = phi.text.split_once(" = phi ")?;
         let (ty, consumed) = parse_type(body).ok()?;
@@ -181,7 +181,7 @@ pub(super) fn simplify_self_loop_exit(function: &mut Function) -> Option<bool> {
         let Some(branch) = block.terminator() else {
             continue;
         };
-        if branch.opcode == "br"
+        if branch.opcode == Opcode::Br
             && branch.successors.len() == 2
             && branch.successors.iter().any(|successor| successor == name)
             && reachable(function, index, &names)
@@ -198,7 +198,7 @@ pub(super) fn simplify_self_loop_exit(function: &mut Function) -> Option<bool> {
     if block
         .instructions
         .iter()
-        .any(|instruction| instruction.opcode == "phi")
+        .any(|instruction| instruction.opcode == Opcode::Phi)
     {
         return None;
     }
@@ -226,7 +226,7 @@ pub(super) fn simplify_self_loop_exit(function: &mut Function) -> Option<bool> {
     if exit
         .instructions
         .iter()
-        .any(|instruction| instruction.opcode == "phi")
+        .any(|instruction| instruction.opcode == Opcode::Phi)
     {
         return None;
     }

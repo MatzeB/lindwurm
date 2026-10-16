@@ -2,10 +2,12 @@
 //! declarations and instructions so syntax outside the typed subset survives
 //! a parse/print cycle.
 mod data_layout;
+mod opcode;
 mod types;
 mod verify;
 
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
+pub use opcode::Opcode;
 pub use types::{Type, TypeError, parse_type};
 pub use verify::{VerifyError, verify_function, verify_module};
 
@@ -181,7 +183,7 @@ impl BasicBlock {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instruction {
     pub result: Option<String>,
-    pub opcode: String,
+    pub opcode: Opcode,
     pub result_type: Option<Type>,
     pub references: Vec<ValueRef>,
     pub successors: Vec<String>,
@@ -191,7 +193,7 @@ pub struct Instruction {
 
 impl Instruction {
     pub fn is_directive(&self) -> bool {
-        matches!(self.opcode.as_str(), "uselistorder" | "uselistorder_bb")
+        self.opcode.is_directive()
     }
 }
 
@@ -225,7 +227,7 @@ pub enum Constant {
     },
     Expression {
         ty: Type,
-        opcode: String,
+        opcode: Opcode,
         text: String,
     },
     ByteString {
