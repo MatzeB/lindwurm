@@ -3,7 +3,8 @@ use super::{
     is_simple_countdown, rewrite_simple_countdown, simple_affine_recurrences,
     split_self_loop_preheader,
 };
-use crate::llvm_ir::{Function, Type, ValueRef, verify_function};
+use crate::llvm_ir::Type;
+use crate::llvm_ir::syntax::{Function, ValueRef, verify_function};
 use std::collections::HashSet;
 
 fn isolated(function: &Function, finished: bool) -> Option<(Function, usize)> {

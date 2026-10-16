@@ -1,8 +1,10 @@
 //! LLVM passes ported from the first stage of `cg_test.py`.
-pub mod value_graph;
+mod dce;
 use crate::graph::loops::compute_loopinfo;
-use crate::llvm_ir::{DataLayout, Function, Instruction, Opcode, Type, ValueRef, verify_function};
+use crate::llvm_ir::syntax::{Function, Instruction, ValueRef, verify_function};
+use crate::llvm_ir::{DataLayout, Opcode, Type};
 use crate::llvm_parse::parse_instruction;
+pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
 use std::collections::HashMap;
 use std::fmt;
 

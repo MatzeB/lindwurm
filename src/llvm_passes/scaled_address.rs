@@ -1,6 +1,7 @@
 //! The x86 LSR form for a single scaled store address and an exit count.
 use super::{parsed, simple_affine_recurrences};
-use crate::llvm_ir::{Function, Opcode, Type};
+use crate::llvm_ir::syntax::Function;
+use crate::llvm_ir::{Opcode, Type};
 
 pub(super) fn rewrite_scaled_address_loop(function: &mut Function) -> bool {
     let [entry, loop_block, exit] = function.blocks.as_slice() else {

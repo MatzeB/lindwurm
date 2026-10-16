@@ -2,7 +2,8 @@
 use super::{
     parsed, phi_incomings, replace_all_local_uses, simple_affine_recurrences, single_global,
 };
-use crate::llvm_ir::{Function, Type};
+use crate::llvm_ir::Type;
+use crate::llvm_ir::syntax::Function;
 
 pub(super) fn rewrite_two_block_countdown(function: &mut Function) -> bool {
     let [entry, header, latch, exit] = function.blocks.as_slice() else {

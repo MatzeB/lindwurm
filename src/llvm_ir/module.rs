@@ -386,7 +386,7 @@ impl std::fmt::Display for IntegerValue {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GraphConstant {
+pub enum Constant {
     Integer(IntegerValue),
     Floating(u128),
     Bool(bool),
@@ -472,23 +472,23 @@ enum LiteralConstantKey {
 }
 
 impl LiteralConstantKey {
-    fn new(constant: &GraphConstant) -> Option<Self> {
+    fn new(constant: &Constant) -> Option<Self> {
         Some(match constant {
-            GraphConstant::Integer(value) => Self::Integer(value.clone()),
-            GraphConstant::Floating(value) => Self::Floating(*value),
-            GraphConstant::Bool(value) => Self::Bool(*value),
-            GraphConstant::Null => Self::Null,
-            GraphConstant::TokenNone => Self::TokenNone,
-            GraphConstant::Undef => Self::Undef,
-            GraphConstant::Poison => Self::Poison,
-            GraphConstant::ZeroInitializer => Self::ZeroInitializer,
-            GraphConstant::ByteString(value) => Self::ByteString(value.clone()),
+            Constant::Integer(value) => Self::Integer(value.clone()),
+            Constant::Floating(value) => Self::Floating(*value),
+            Constant::Bool(value) => Self::Bool(*value),
+            Constant::Null => Self::Null,
+            Constant::TokenNone => Self::TokenNone,
+            Constant::Undef => Self::Undef,
+            Constant::Poison => Self::Poison,
+            Constant::ZeroInitializer => Self::ZeroInitializer,
+            Constant::ByteString(value) => Self::ByteString(value.clone()),
             _ => return None,
         })
     }
 }
 
-impl GraphConstant {
+impl Constant {
     /// Ordered operand slots owned by this constant, with no synthetic uses.
     pub fn operands(&self) -> &[OperandId] {
         match self {
@@ -637,7 +637,7 @@ fn valid_integer_flags(opcode: &Opcode, flags: IntegerFlags) -> bool {
 pub struct Value {
     pub ty: Type,
     pub kind: ValueKind,
-    pub constant: Option<GraphConstant>,
+    pub constant: Option<Constant>,
     uses: Vec<OperandId>,
 }
 
@@ -667,7 +667,7 @@ pub enum OperandOwner {
 }
 
 #[derive(Debug)]
-pub struct GraphInstruction {
+pub struct Instruction {
     pub opcode: Opcode,
     pub parent: BlockId,
     operands: Vec<OperandId>,
@@ -676,7 +676,7 @@ pub struct GraphInstruction {
     metadata: Vec<MetadataAttachment>,
 }
 
-impl GraphInstruction {
+impl Instruction {
     pub fn metadata(&self) -> &[MetadataAttachment] {
         &self.metadata
     }
@@ -1107,7 +1107,7 @@ impl InstructionForm {
         opcode: &Opcode,
         result_type: Option<&Type>,
         operand_count: usize,
-    ) -> Result<Self, GraphError> {
+    ) -> Result<Self, IrError> {
         let form = match (opcode, operand_count) {
             (Opcode::Ret, 0) => Self::ReturnVoid,
             (Opcode::Ret, 1) => Self::ReturnValue,
@@ -1250,12 +1250,12 @@ impl InstructionForm {
                 | Opcode::AtomicRmw,
                 _,
             ) => {
-                return Err(GraphError::InvalidOperandCount);
+                return Err(IrError::InvalidOperandCount);
             }
             (Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem, _) => {
-                return Err(GraphError::InvalidOperandCount);
+                return Err(IrError::InvalidOperandCount);
             }
-            _ => return Err(GraphError::UnsupportedOpcode),
+            _ => return Err(IrError::UnsupportedOpcode),
         };
         match form {
             Self::ReturnVoid
@@ -1270,25 +1270,25 @@ impl InstructionForm {
             | Self::CleanupRet
                 if result_type.is_some() =>
             {
-                Err(GraphError::TypeMismatch)
+                Err(IrError::TypeMismatch)
             }
-            Self::Phi if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::Phi if result_type.is_none() => Err(IrError::TypeMismatch),
             Self::IntegerBinary if !result_type.is_some_and(integer_type) => {
-                Err(GraphError::TypeMismatch)
+                Err(IrError::TypeMismatch)
             }
             Self::FloatingNegate | Self::FloatingBinary if !result_type.is_some_and(float_type) => {
-                Err(GraphError::TypeMismatch)
+                Err(IrError::TypeMismatch)
             }
             Self::IntegerCompare if !result_type.is_some_and(|ty| {
                 *ty == Type::Integer(1)
                     || matches!(ty, Type::Vector { element, .. } if **element == Type::Integer(1))
             }) => {
-                Err(GraphError::TypeMismatch)
+                Err(IrError::TypeMismatch)
             }
             Self::FloatingCompare if !result_type.is_some_and(|ty| {
                 *ty == Type::Integer(1)
                     || matches!(ty, Type::Vector { element, .. } if **element == Type::Integer(1))
-            }) => Err(GraphError::TypeMismatch),
+            }) => Err(IrError::TypeMismatch),
             Self::Select
             | Self::Freeze
             | Self::ExtractValue
@@ -1298,16 +1298,16 @@ impl InstructionForm {
             | Self::ShuffleVector
                 if result_type.is_none() =>
             {
-                Err(GraphError::TypeMismatch)
+                Err(IrError::TypeMismatch)
             }
-            Self::Cast if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::Cast if result_type.is_none() => Err(IrError::TypeMismatch),
             Self::Alloca if !matches!(result_type, Some(Type::Pointer { .. })) => {
-                Err(GraphError::TypeMismatch)
+                Err(IrError::TypeMismatch)
             }
             Self::GetElementPtr if result_type.is_none_or(|ty| gep_pointer_shape(ty).is_none()) => {
-                Err(GraphError::TypeMismatch)
+                Err(IrError::TypeMismatch)
             }
-            Self::Load if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::Load if result_type.is_none() => Err(IrError::TypeMismatch),
             Self::Load
                 if result_type.is_some_and(|ty| {
                     matches!(
@@ -1320,20 +1320,20 @@ impl InstructionForm {
                     )
                 }) =>
             {
-                Err(GraphError::TypeMismatch)
+                Err(IrError::TypeMismatch)
             }
-            Self::Store | Self::Fence if result_type.is_some() => Err(GraphError::TypeMismatch),
-            Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == Type::Integer(1)) => Err(GraphError::TypeMismatch),
-            Self::AtomicRmw if result_type.is_none() => Err(GraphError::TypeMismatch),
-            Self::LandingPad if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Function { .. })) => Err(GraphError::TypeMismatch),
-            Self::CatchSwitch | Self::CatchPad | Self::CleanupPad if result_type != Some(&Type::Token) => Err(GraphError::TypeMismatch),
-            Self::VAArg if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(GraphError::TypeMismatch),
+            Self::Store | Self::Fence if result_type.is_some() => Err(IrError::TypeMismatch),
+            Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == Type::Integer(1)) => Err(IrError::TypeMismatch),
+            Self::AtomicRmw if result_type.is_none() => Err(IrError::TypeMismatch),
+            Self::LandingPad if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Function { .. })) => Err(IrError::TypeMismatch),
+            Self::CatchSwitch | Self::CatchPad | Self::CleanupPad if result_type != Some(&Type::Token) => Err(IrError::TypeMismatch),
+            Self::VAArg if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(IrError::TypeMismatch),
             _ => Ok(form),
         }
     }
 }
 
-impl GraphInstruction {
+impl Instruction {
     /// Conservative removal eligibility when the result has no semantic uses.
     /// Calls, synchronization, volatile memory, exception pads, and control
     /// flow require preservation. Ordinary unused loads may be removed.
@@ -1535,7 +1535,7 @@ impl GraphInstruction {
 }
 
 #[derive(Debug)]
-pub struct GraphBlock {
+pub struct Block {
     pub parent: FunctionId,
     pub value: ValueId,
     instructions: Vec<InstructionId>,
@@ -1561,7 +1561,7 @@ impl DebugRecord {
     }
 }
 
-impl GraphBlock {
+impl Block {
     pub fn items(&self) -> &[BlockItem] {
         &self.items
     }
@@ -1571,7 +1571,7 @@ impl GraphBlock {
 }
 
 #[derive(Debug)]
-pub struct GraphFunction {
+pub struct Function {
     pub value: ValueId,
     pub return_type: Type,
     pub variadic: bool,
@@ -1636,7 +1636,7 @@ pub struct FunctionData {
 }
 
 #[derive(Debug)]
-pub struct GraphGlobal {
+pub struct Global {
     pub value: ValueId,
     pub value_type: Type,
     pub constant: bool,
@@ -1681,7 +1681,7 @@ pub struct IndirectSymbolProperties {
 }
 
 #[derive(Debug)]
-pub struct GraphIndirectSymbol {
+pub struct IndirectSymbol {
     pub value: ValueId,
     pub kind: IndirectSymbolKind,
     pub value_type: Type,
@@ -1690,13 +1690,13 @@ pub struct GraphIndirectSymbol {
     metadata: Vec<MetadataAttachment>,
 }
 
-impl GraphIndirectSymbol {
+impl IndirectSymbol {
     pub fn metadata(&self) -> &[MetadataAttachment] {
         &self.metadata
     }
 }
 
-impl GraphGlobal {
+impl Global {
     pub fn properties(&self) -> &GlobalProperties {
         &self.properties
     }
@@ -1897,7 +1897,7 @@ pub struct NamedComdat {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ValueModuleItem {
+pub enum ModuleItem {
     SourceFilename,
     TargetDataLayout,
     TargetTriple,
@@ -1914,7 +1914,7 @@ pub enum ValueModuleItem {
     Summary(SummaryId),
 }
 
-impl GraphFunction {
+impl Function {
     pub fn use_list_orders(&self) -> &[UseListOrderId] {
         &self.use_list_orders
     }
@@ -1949,7 +1949,7 @@ impl GraphFunction {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GraphError {
+pub enum IrError {
     ForeignHandle,
     InvalidHandle,
     TypeMismatch,
@@ -1988,12 +1988,20 @@ pub enum GraphError {
     InvalidBlockSplit,
 }
 
+impl std::fmt::Display for IrError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{self:?}")
+    }
+}
+
+impl std::error::Error for IrError {}
+
 /// The semantic value graph for one LLVM module. Handles from another graph
 /// are rejected, including when their slot numbers happen to match.
 #[derive(Debug)]
-pub struct ValueModule {
+pub struct Module {
     id: u64,
-    items: Vec<ValueModuleItem>,
+    items: Vec<ModuleItem>,
     source_filename: Option<String>,
     target_data_layout: Option<String>,
     target_triple: Option<String>,
@@ -2002,9 +2010,9 @@ pub struct ValueModule {
     comdat_indices: HashMap<String, usize>,
     named_types: Vec<NamedTypeDefinition>,
     type_indices: HashMap<String, usize>,
-    functions: Vec<GraphFunction>,
-    globals: Vec<GraphGlobal>,
-    indirect_symbols: Vec<GraphIndirectSymbol>,
+    functions: Vec<Function>,
+    globals: Vec<Global>,
+    indirect_symbols: Vec<IndirectSymbol>,
     inline_asm: Vec<InlineAsm>,
     metadata_values: Vec<Option<MetadataAsValue>>,
     sync_scopes: Vec<Vec<u8>>,
@@ -2013,8 +2021,8 @@ pub struct ValueModule {
     use_list_orders: Vec<UseListOrder>,
     summaries: Vec<SummaryEntry>,
     summary_numbers: HashMap<u64, SummaryId>,
-    blocks: Vec<GraphBlock>,
-    instructions: Vec<Option<GraphInstruction>>,
+    blocks: Vec<Block>,
+    instructions: Vec<Option<Instruction>>,
     values: Vec<Value>,
     literal_constants: HashMap<(Type, LiteralConstantKey), ValueId>,
     names: HashMap<ValueId, super::ValueName>,
@@ -2026,13 +2034,13 @@ pub struct ValueModule {
     attribute_group_numbers: HashMap<u64, AttributeGroupId>,
 }
 
-impl Default for ValueModule {
+impl Default for Module {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl ValueModule {
+impl Module {
     pub fn new() -> Self {
         Self {
             id: NEXT_MODULE.fetch_add(1, Ordering::Relaxed),
@@ -2070,21 +2078,21 @@ impl ValueModule {
         }
     }
 
-    fn check(&self, module: u64) -> Result<(), GraphError> {
+    fn check(&self, module: u64) -> Result<(), IrError> {
         if module == self.id {
             Ok(())
         } else {
-            Err(GraphError::ForeignHandle)
+            Err(IrError::ForeignHandle)
         }
     }
 
-    pub fn items(&self) -> &[ValueModuleItem] {
+    pub fn items(&self) -> &[ModuleItem] {
         &self.items
     }
 
-    pub fn summary_entry(&self, id: SummaryId) -> Result<&SummaryEntry, GraphError> {
+    pub fn summary_entry(&self, id: SummaryId) -> Result<&SummaryEntry, IrError> {
         self.check(id.module)?;
-        self.summaries.get(id.slot).ok_or(GraphError::InvalidHandle)
+        self.summaries.get(id.slot).ok_or(IrError::InvalidHandle)
     }
 
     pub fn summary_entries(&self) -> impl Iterator<Item = (SummaryId, &SummaryEntry)> {
@@ -2119,11 +2127,11 @@ impl ValueModule {
         &self,
         value: &SummaryValue,
         require_definitions: bool,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         match value {
             SummaryValue::Reference { target: id, .. } => {
                 if require_definitions && self.summary_entry(*id)?.definition.is_none() {
-                    return Err(GraphError::InvalidSummary);
+                    return Err(IrError::InvalidSummary);
                 }
                 self.summary_entry(*id)?;
             }
@@ -2135,7 +2143,7 @@ impl ValueModule {
                                 byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
                             })
                     }) {
-                        return Err(GraphError::InvalidSummary);
+                        return Err(IrError::InvalidSummary);
                     }
                     self.check_summary_value(&field.value, require_definitions)?;
                 }
@@ -2146,7 +2154,7 @@ impl ValueModule {
                         byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
                     }) =>
             {
-                return Err(GraphError::InvalidSummary);
+                return Err(IrError::InvalidSummary);
             }
             _ => {}
         }
@@ -2157,7 +2165,7 @@ impl ValueModule {
         &self,
         definition: &SummaryDefinition,
         require_definitions: bool,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let valid = match definition.kind {
             SummaryKind::Flags | SummaryKind::BlockCount => {
                 matches!(&definition.value, SummaryValue::Integer(value) if !value.negative)
@@ -2165,7 +2173,7 @@ impl ValueModule {
             _ => matches!(definition.value, SummaryValue::Tuple(_)),
         };
         if !valid {
-            return Err(GraphError::InvalidSummary);
+            return Err(IrError::InvalidSummary);
         }
         self.check_summary_value(&definition.value, require_definitions)
     }
@@ -2175,15 +2183,15 @@ impl ValueModule {
         number: u64,
         kind: SummaryKind,
         value: SummaryValue,
-    ) -> Result<SummaryId, GraphError> {
+    ) -> Result<SummaryId, IrError> {
         let definition = SummaryDefinition { kind, value };
         self.check_summary_definition(&definition, false)?;
         let id = self.summary_reference(number);
         if self.summary_entry(id)?.definition.is_some() {
-            return Err(GraphError::InvalidSummary);
+            return Err(IrError::InvalidSummary);
         }
         self.summaries[id.slot].definition = Some(definition);
-        self.items.push(ValueModuleItem::Summary(id));
+        self.items.push(ModuleItem::Summary(id));
         Ok(id)
     }
 
@@ -2191,27 +2199,27 @@ impl ValueModule {
         &mut self,
         id: SummaryId,
         definition: SummaryDefinition,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if self.summary_entry(id)?.definition.is_none() {
-            return Err(GraphError::InvalidSummary);
+            return Err(IrError::InvalidSummary);
         }
         self.check_summary_definition(&definition, false)?;
         self.summaries[id.slot].definition = Some(definition);
         Ok(())
     }
 
-    pub fn use_list_order(&self, id: UseListOrderId) -> Result<&UseListOrder, GraphError> {
+    pub fn use_list_order(&self, id: UseListOrderId) -> Result<&UseListOrder, IrError> {
         self.check(id.module)?;
         self.use_list_orders
             .get(id.slot)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
     pub fn reserve_use_list_order(
         &mut self,
         scope: Option<FunctionId>,
         indices: Vec<u32>,
-    ) -> Result<UseListOrderId, GraphError> {
+    ) -> Result<UseListOrderId, IrError> {
         if let Some(scope) = scope {
             self.function(scope)?;
         }
@@ -2229,7 +2237,7 @@ impl ValueModule {
         if let Some(scope) = scope {
             self.functions[scope.slot].use_list_orders.push(id);
         } else {
-            self.items.push(ValueModuleItem::UseListOrder(id));
+            self.items.push(ModuleItem::UseListOrder(id));
         }
         Ok(id)
     }
@@ -2244,7 +2252,7 @@ impl ValueModule {
                 .any(|(position, &index)| position != index as usize)
     }
 
-    fn use_list_target_value(&self, target: UseListTarget) -> Result<ValueId, GraphError> {
+    fn use_list_target_value(&self, target: UseListTarget) -> Result<ValueId, IrError> {
         match target {
             UseListTarget::Value(value) => {
                 self.value(value)?;
@@ -2257,7 +2265,7 @@ impl ValueModule {
     /// LLVM User operands, excluding metadata/debug references and PHI incoming
     /// block links. Value::uses includes all of these auxiliary graph links so
     /// transformations can find and replace every reference.
-    pub fn ordinary_uses(&self, value: ValueId) -> Result<Vec<OperandId>, GraphError> {
+    pub fn ordinary_uses(&self, value: ValueId) -> Result<Vec<OperandId>, IrError> {
         let mut uses = Vec::new();
         for &slot in self.value(value)?.uses() {
             let operand = self.operand(slot)?;
@@ -2280,10 +2288,10 @@ impl ValueModule {
         &mut self,
         id: UseListOrderId,
         target: UseListTarget,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let order = self.use_list_order(id)?;
         if order.target.is_some() {
-            return Err(GraphError::InvalidUseListOrder);
+            return Err(IrError::InvalidUseListOrder);
         }
         let value = self.use_list_target_value(target)?;
         let previous: Vec<_> = self
@@ -2308,10 +2316,10 @@ impl ValueModule {
                 .value_function(value)?
                 .is_some_and(|scope| Some(scope) != order.scope)
         {
-            return Err(GraphError::CrossFunction);
+            return Err(IrError::CrossFunction);
         }
         if matches!(target, UseListTarget::Block(_)) && order.scope.is_some() {
-            return Err(GraphError::InvalidUseListOrder);
+            return Err(IrError::InvalidUseListOrder);
         }
         let ordinary = self.ordinary_uses(value)?;
         if Self::valid_use_list_indices(&order.indices) && order.indices.len() == ordinary.len() {
@@ -2339,10 +2347,10 @@ impl ValueModule {
         Ok(())
     }
 
-    pub fn use_list_order_is_active(&self, id: UseListOrderId) -> Result<bool, GraphError> {
+    pub fn use_list_order_is_active(&self, id: UseListOrderId) -> Result<bool, IrError> {
         let order = self.use_list_order(id)?;
         let Some(target) = order.target else {
-            return Err(GraphError::InvalidUseListOrder);
+            return Err(IrError::InvalidUseListOrder);
         };
         if order.discarded {
             return Ok(false);
@@ -2378,19 +2386,19 @@ impl ValueModule {
         id
     }
 
-    pub fn sync_scope(&self, id: SyncScopeId) -> Result<&[u8], GraphError> {
+    pub fn sync_scope(&self, id: SyncScopeId) -> Result<&[u8], IrError> {
         self.check(id.module)?;
         self.sync_scopes
             .get(id.slot)
             .map(Vec::as_slice)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
-    pub fn attribute_group(&self, id: AttributeGroupId) -> Result<&AttributeGroup, GraphError> {
+    pub fn attribute_group(&self, id: AttributeGroupId) -> Result<&AttributeGroup, IrError> {
         self.check(id.module)?;
         self.attribute_groups
             .get(id.slot)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
     pub fn attribute_group_reference(&mut self, number: u64) -> AttributeGroupId {
@@ -2413,20 +2421,20 @@ impl ValueModule {
         &mut self,
         number: u64,
         attributes: Vec<Attribute>,
-    ) -> Result<AttributeGroupId, GraphError> {
+    ) -> Result<AttributeGroupId, IrError> {
         if attributes.is_empty()
             || attributes
                 .iter()
                 .any(|attribute| !attribute.is_well_formed())
         {
-            return Err(GraphError::InvalidAttribute);
+            return Err(IrError::InvalidAttribute);
         }
         let id = self.attribute_group_reference(number);
         if let Some(existing) = self.attribute_groups[id.slot].attributes.as_mut() {
             existing.extend(attributes);
         } else {
             self.attribute_groups[id.slot].attributes = Some(attributes);
-            self.items.push(ValueModuleItem::AttributeGroup(id));
+            self.items.push(ModuleItem::AttributeGroup(id));
         }
         Ok(id)
     }
@@ -2435,7 +2443,7 @@ impl ValueModule {
         &mut self,
         global: GlobalId,
         group: AttributeGroupId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.global(global)?;
         self.attribute_group(group)?;
         self.globals[global.slot].attribute_groups.push(group);
@@ -2446,20 +2454,20 @@ impl ValueModule {
         &mut self,
         global: GlobalId,
         attribute: Attribute,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.global(global)?;
         if !attribute.is_well_formed() {
-            return Err(GraphError::InvalidAttribute);
+            return Err(IrError::InvalidAttribute);
         }
         self.globals[global.slot].attributes.push(attribute);
         Ok(())
     }
 
-    pub fn metadata_node(&self, id: MetadataId) -> Result<&MetadataNode, GraphError> {
+    pub fn metadata_node(&self, id: MetadataId) -> Result<&MetadataNode, IrError> {
         self.check(id.module)?;
         self.metadata_nodes
             .get(id.slot)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
     pub fn named_metadata(&self, index: usize) -> Option<&NamedMetadata> {
@@ -2488,15 +2496,15 @@ impl ValueModule {
         number: u64,
         distinct: bool,
         data: MetadataNodeData,
-    ) -> Result<MetadataId, GraphError> {
+    ) -> Result<MetadataId, IrError> {
         let id = self.metadata_reference(number);
         if self.metadata_nodes[id.slot].data.is_some() {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         self.discard_use_list_orders();
         self.metadata_nodes[id.slot].distinct = distinct;
         self.metadata_nodes[id.slot].data = Some(data);
-        self.items.push(ValueModuleItem::Metadata(id));
+        self.items.push(ModuleItem::Metadata(id));
         Ok(id)
     }
 
@@ -2531,12 +2539,12 @@ impl ValueModule {
         id: MetadataId,
         distinct: bool,
         data: MetadataNodeData,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.metadata_node(id)?;
         if self.metadata_nodes[id.slot].number.is_some()
             || self.metadata_nodes[id.slot].data.is_some()
         {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         self.metadata_nodes[id.slot].distinct = distinct;
         self.metadata_nodes[id.slot].data = Some(data);
@@ -2547,12 +2555,12 @@ impl ValueModule {
         &mut self,
         name: MetadataName,
         operands: Vec<MetadataId>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if name.is_empty() {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         if self.named_metadata.iter().any(|entry| entry.name == name) {
-            return Err(GraphError::DuplicateName);
+            return Err(IrError::DuplicateName);
         }
         for &operand in &operands {
             self.metadata_node(operand)?;
@@ -2561,7 +2569,7 @@ impl ValueModule {
         let index = self.named_metadata.len();
         self.discard_use_list_orders();
         self.named_metadata.push(NamedMetadata { name, operands });
-        self.items.push(ValueModuleItem::NamedMetadata(index));
+        self.items.push(ModuleItem::NamedMetadata(index));
         Ok(())
     }
 
@@ -2569,7 +2577,7 @@ impl ValueModule {
         &mut self,
         node: MetadataId,
         index: usize,
-    ) -> Result<OperandId, GraphError> {
+    ) -> Result<OperandId, IrError> {
         self.metadata_node(node)?;
         let id = OperandId {
             module: self.id,
@@ -2588,9 +2596,9 @@ impl ValueModule {
         global: GlobalId,
         kind: MetadataName,
         node: MetadataId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if kind.is_empty() {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, None)?;
@@ -2607,9 +2615,9 @@ impl ValueModule {
         instruction: InstructionId,
         kind: MetadataName,
         node: MetadataId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if kind.is_empty() {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         self.metadata_node(node)?;
         let function = self.block(self.instruction(instruction)?.parent)?.parent;
@@ -2620,7 +2628,7 @@ impl ValueModule {
             .iter()
             .any(|entry| entry.kind == kind)
         {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         self.discard_use_list_orders();
         self.instructions[instruction.slot]
@@ -2649,21 +2657,21 @@ impl ValueModule {
 
     pub fn set_source_filename(&mut self, value: String) {
         if self.source_filename.is_none() {
-            self.items.push(ValueModuleItem::SourceFilename);
+            self.items.push(ModuleItem::SourceFilename);
         }
         self.source_filename = Some(value);
     }
 
     pub fn set_target_data_layout(&mut self, value: String) {
         if self.target_data_layout.is_none() {
-            self.items.push(ValueModuleItem::TargetDataLayout);
+            self.items.push(ModuleItem::TargetDataLayout);
         }
         self.target_data_layout = Some(value);
     }
 
     pub fn set_target_triple(&mut self, value: String) {
         if self.target_triple.is_none() {
-            self.items.push(ValueModuleItem::TargetTriple);
+            self.items.push(ModuleItem::TargetTriple);
         }
         self.target_triple = Some(value);
     }
@@ -2671,7 +2679,7 @@ impl ValueModule {
     pub fn add_module_asm(&mut self, value: String) {
         let index = self.module_asm.len();
         self.module_asm.push(value);
-        self.items.push(ValueModuleItem::ModuleAsm(index));
+        self.items.push(ModuleItem::ModuleAsm(index));
     }
 
     pub fn comdats(&self) -> &[NamedComdat] {
@@ -2692,9 +2700,9 @@ impl ValueModule {
         &mut self,
         name: String,
         selection_kind: ComdatSelectionKind,
-    ) -> Result<usize, GraphError> {
+    ) -> Result<usize, IrError> {
         if self.comdat_indices.contains_key(&name) {
-            return Err(GraphError::DuplicateName);
+            return Err(IrError::DuplicateName);
         }
         let index = self.comdats.len();
         self.comdats.push(NamedComdat {
@@ -2702,7 +2710,7 @@ impl ValueModule {
             selection_kind,
         });
         self.comdat_indices.insert(name, index);
-        self.items.push(ValueModuleItem::Comdat(index));
+        self.items.push(ModuleItem::Comdat(index));
         Ok(index)
     }
 
@@ -2720,10 +2728,10 @@ impl ValueModule {
         &mut self,
         name: impl Into<String>,
         body: Option<Type>,
-    ) -> Result<usize, GraphError> {
+    ) -> Result<usize, IrError> {
         let name = name.into();
         if self.type_indices.contains_key(&name) {
-            return Err(GraphError::DuplicateName);
+            return Err(IrError::DuplicateName);
         }
         let index = self.named_types.len();
         self.named_types.push(NamedTypeDefinition {
@@ -2731,20 +2739,20 @@ impl ValueModule {
             body,
         });
         self.type_indices.insert(name, index);
-        self.items.push(ValueModuleItem::TypeDefinition(index));
+        self.items.push(ModuleItem::TypeDefinition(index));
         Ok(index)
     }
 
-    pub fn function(&self, id: FunctionId) -> Result<&GraphFunction, GraphError> {
+    pub fn function(&self, id: FunctionId) -> Result<&Function, IrError> {
         self.check(id.module)?;
-        self.functions.get(id.slot).ok_or(GraphError::InvalidHandle)
+        self.functions.get(id.slot).ok_or(IrError::InvalidHandle)
     }
 
     pub fn set_function_calling_convention(
         &mut self,
         id: FunctionId,
         convention: CallingConvention,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.function(id)?;
         self.functions[id.slot].calling_convention = convention;
         Ok(())
@@ -2754,25 +2762,25 @@ impl ValueModule {
         &mut self,
         id: FunctionId,
         properties: FunctionProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let value = self.function(id)?.value;
         if properties
             .alignment
             .is_some_and(|align| !valid_alignment(align))
         {
-            return Err(GraphError::InvalidAlignment);
+            return Err(IrError::InvalidAlignment);
         }
         if properties
             .comdat
             .is_some_and(|index| index >= self.comdats.len())
         {
-            return Err(GraphError::InvalidFunctionProperties);
+            return Err(IrError::InvalidFunctionProperties);
         }
         let ty = Type::Pointer {
             address_space: properties.address_space,
         };
         if self.value(value)?.ty != ty && !self.value(value)?.uses.is_empty() {
-            return Err(GraphError::LiveUses);
+            return Err(IrError::LiveUses);
         }
         self.values[value.slot].ty = ty;
         self.functions[id.slot].properties = properties;
@@ -2784,17 +2792,17 @@ impl ValueModule {
         function: FunctionId,
         kind: FunctionDataKind,
         ty: Type,
-    ) -> Result<OperandId, GraphError> {
+    ) -> Result<OperandId, IrError> {
         if self
             .function(function)?
             .data
             .iter()
             .any(|entry| entry.kind == kind)
         {
-            return Err(GraphError::InvalidFunctionProperties);
+            return Err(IrError::InvalidFunctionProperties);
         }
         if kind == FunctionDataKind::Personality && !matches!(ty, Type::Pointer { .. }) {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         let index = self.functions[function.slot].data.len();
         let operand = OperandId {
@@ -2816,13 +2824,13 @@ impl ValueModule {
         &mut self,
         function: FunctionId,
         attributes: Vec<Attribute>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.function(function)?;
         if attributes
             .iter()
             .any(|attribute| !attribute.is_well_formed())
         {
-            return Err(GraphError::InvalidAttribute);
+            return Err(IrError::InvalidAttribute);
         }
         self.functions[function.slot].attributes = attributes;
         Ok(())
@@ -2832,13 +2840,13 @@ impl ValueModule {
         &mut self,
         function: FunctionId,
         attributes: Vec<Attribute>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.function(function)?;
         if attributes
             .iter()
             .any(|attribute| !attribute.is_well_formed())
         {
-            return Err(GraphError::InvalidAttribute);
+            return Err(IrError::InvalidAttribute);
         }
         self.functions[function.slot].return_attributes = attributes;
         Ok(())
@@ -2849,18 +2857,18 @@ impl ValueModule {
         function: FunctionId,
         index: usize,
         attributes: Vec<Attribute>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.function(function)?;
         if attributes
             .iter()
             .any(|attribute| !attribute.is_well_formed())
         {
-            return Err(GraphError::InvalidAttribute);
+            return Err(IrError::InvalidAttribute);
         }
         let entry = self.functions[function.slot]
             .argument_attributes
             .get_mut(index)
-            .ok_or(GraphError::InvalidHandle)?;
+            .ok_or(IrError::InvalidHandle)?;
         *entry = attributes;
         Ok(())
     }
@@ -2869,7 +2877,7 @@ impl ValueModule {
         &mut self,
         function: FunctionId,
         group: AttributeGroupId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.function(function)?;
         self.attribute_group(group)?;
         self.functions[function.slot].attribute_groups.push(group);
@@ -2881,9 +2889,9 @@ impl ValueModule {
         function: FunctionId,
         kind: MetadataName,
         node: MetadataId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if kind.is_empty() {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         self.function(function)?;
         self.metadata_node(node)?;
@@ -2895,7 +2903,7 @@ impl ValueModule {
         Ok(())
     }
 
-    pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &GraphFunction)> {
+    pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &Function)> {
         self.functions.iter().enumerate().map(|(slot, function)| {
             (
                 FunctionId {
@@ -2907,12 +2915,12 @@ impl ValueModule {
         })
     }
 
-    pub fn global(&self, id: GlobalId) -> Result<&GraphGlobal, GraphError> {
+    pub fn global(&self, id: GlobalId) -> Result<&Global, IrError> {
         self.check(id.module)?;
-        self.globals.get(id.slot).ok_or(GraphError::InvalidHandle)
+        self.globals.get(id.slot).ok_or(IrError::InvalidHandle)
     }
 
-    pub fn globals(&self) -> impl Iterator<Item = (GlobalId, &GraphGlobal)> {
+    pub fn globals(&self) -> impl Iterator<Item = (GlobalId, &Global)> {
         self.globals.iter().enumerate().map(|(slot, global)| {
             (
                 GlobalId {
@@ -2924,19 +2932,19 @@ impl ValueModule {
         })
     }
 
-    pub fn metadata_as_value(&self, id: MetadataAsValueId) -> Result<&MetadataAsValue, GraphError> {
+    pub fn metadata_as_value(&self, id: MetadataAsValueId) -> Result<&MetadataAsValue, IrError> {
         self.check(id.module)?;
         self.metadata_values
             .get(id.slot)
             .and_then(Option::as_ref)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
     pub fn add_metadata_as_value(
         &mut self,
         scope: Option<FunctionId>,
         data: MetadataAsValueData,
-    ) -> Result<MetadataAsValueId, GraphError> {
+    ) -> Result<MetadataAsValueId, IrError> {
         if let Some(scope) = scope {
             self.function(scope)?;
         }
@@ -2945,7 +2953,7 @@ impl ValueModule {
                 self.metadata_node(*node)?;
                 self.check_metadata_attachment_scope(*node, scope)?;
             }
-            MetadataAsValueData::Value { .. } => return Err(GraphError::InvalidMetadata),
+            MetadataAsValueData::Value { .. } => return Err(IrError::InvalidMetadata),
             _ => {}
         }
         let id = MetadataAsValueId {
@@ -2958,13 +2966,10 @@ impl ValueModule {
         Ok(id)
     }
 
-    pub fn add_value_as_metadata(
-        &mut self,
-        target: ValueId,
-    ) -> Result<MetadataAsValueId, GraphError> {
+    pub fn add_value_as_metadata(&mut self, target: ValueId) -> Result<MetadataAsValueId, IrError> {
         let ty = self.value(target)?.ty.clone();
         if matches!(ty, Type::Void | Type::Metadata | Type::Function { .. }) {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         let scope = self.value_function(target)?;
         let id = MetadataAsValueId {
@@ -2990,11 +2995,11 @@ impl ValueModule {
         Ok(id)
     }
 
-    pub fn erase_metadata_as_value(&mut self, id: MetadataAsValueId) -> Result<(), GraphError> {
+    pub fn erase_metadata_as_value(&mut self, id: MetadataAsValueId) -> Result<(), IrError> {
         let wrapper = self.metadata_as_value(id)?;
         let value = wrapper.value;
         if !self.value(value)?.uses.is_empty() {
-            return Err(GraphError::LiveUses);
+            return Err(IrError::LiveUses);
         }
         if let MetadataAsValueData::Value { operand, .. } = wrapper.data {
             let linked = self.operands[operand.slot]
@@ -3012,11 +3017,9 @@ impl ValueModule {
         Ok(())
     }
 
-    pub fn inline_asm(&self, id: InlineAsmId) -> Result<&InlineAsm, GraphError> {
+    pub fn inline_asm(&self, id: InlineAsmId) -> Result<&InlineAsm, IrError> {
         self.check(id.module)?;
-        self.inline_asm
-            .get(id.slot)
-            .ok_or(GraphError::InvalidHandle)
+        self.inline_asm.get(id.slot).ok_or(IrError::InvalidHandle)
     }
 
     pub fn add_inline_asm(
@@ -3024,9 +3027,9 @@ impl ValueModule {
         function_type: Type,
         address_space: u32,
         properties: InlineAsmProperties,
-    ) -> Result<InlineAsmId, GraphError> {
+    ) -> Result<InlineAsmId, IrError> {
         if !matches!(function_type, Type::Function { .. }) {
-            return Err(GraphError::InvalidCall);
+            return Err(IrError::InvalidCall);
         }
         let id = InlineAsmId {
             module: self.id,
@@ -3045,19 +3048,14 @@ impl ValueModule {
         Ok(id)
     }
 
-    pub fn indirect_symbol(
-        &self,
-        id: IndirectSymbolId,
-    ) -> Result<&GraphIndirectSymbol, GraphError> {
+    pub fn indirect_symbol(&self, id: IndirectSymbolId) -> Result<&IndirectSymbol, IrError> {
         self.check(id.module)?;
         self.indirect_symbols
             .get(id.slot)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
-    pub fn indirect_symbols(
-        &self,
-    ) -> impl Iterator<Item = (IndirectSymbolId, &GraphIndirectSymbol)> {
+    pub fn indirect_symbols(&self) -> impl Iterator<Item = (IndirectSymbolId, &IndirectSymbol)> {
         self.indirect_symbols
             .iter()
             .enumerate()
@@ -3079,11 +3077,11 @@ impl ValueModule {
         value_type: Type,
         target_type: Type,
         properties: IndirectSymbolProperties,
-    ) -> Result<IndirectSymbolId, GraphError> {
+    ) -> Result<IndirectSymbolId, IrError> {
         if !matches!(target_type, Type::Pointer { .. })
             || kind == IndirectSymbolKind::IFunc && properties.thread_local.is_some()
         {
-            return Err(GraphError::InvalidIndirectSymbol);
+            return Err(IrError::InvalidIndirectSymbol);
         }
         if !matches!(
             properties.linkage,
@@ -3096,7 +3094,7 @@ impl ValueModule {
                 | Linkage::LinkOnceOdr
                 | Linkage::AvailableExternally
         ) {
-            return Err(GraphError::InvalidIndirectSymbol);
+            return Err(IrError::InvalidIndirectSymbol);
         }
         let id = IndirectSymbolId {
             module: self.id,
@@ -3116,7 +3114,7 @@ impl ValueModule {
             index: 0,
             value: None,
         }));
-        self.indirect_symbols.push(GraphIndirectSymbol {
+        self.indirect_symbols.push(IndirectSymbol {
             value,
             kind,
             value_type,
@@ -3124,7 +3122,7 @@ impl ValueModule {
             properties,
             metadata: Vec::new(),
         });
-        self.items.push(ValueModuleItem::IndirectSymbol(id));
+        self.items.push(ModuleItem::IndirectSymbol(id));
         Ok(id)
     }
 
@@ -3133,14 +3131,14 @@ impl ValueModule {
         symbol: IndirectSymbolId,
         kind: MetadataName,
         node: MetadataId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if kind.is_empty() {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, None)?;
         if self.indirect_symbol(symbol)?.kind != IndirectSymbolKind::IFunc {
-            return Err(GraphError::InvalidMetadata);
+            return Err(IrError::InvalidMetadata);
         }
         self.discard_use_list_orders();
         self.indirect_symbols[symbol.slot]
@@ -3149,24 +3147,24 @@ impl ValueModule {
         Ok(())
     }
 
-    pub fn block(&self, id: BlockId) -> Result<&GraphBlock, GraphError> {
+    pub fn block(&self, id: BlockId) -> Result<&Block, IrError> {
         self.check(id.module)?;
-        self.blocks.get(id.slot).ok_or(GraphError::InvalidHandle)
+        self.blocks.get(id.slot).ok_or(IrError::InvalidHandle)
     }
 
-    pub fn debug_record(&self, id: DebugRecordId) -> Result<&DebugRecord, GraphError> {
+    pub fn debug_record(&self, id: DebugRecordId) -> Result<&DebugRecord, IrError> {
         self.check(id.module)?;
         self.debug_records
             .get(id.slot)
             .and_then(Option::as_ref)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
     pub fn append_debug_record(
         &mut self,
         block: BlockId,
         kind: DebugRecordKind,
-    ) -> Result<DebugRecordId, GraphError> {
+    ) -> Result<DebugRecordId, IrError> {
         let position = self.block(block)?.items.len();
         self.allocate_debug_record(block, position, kind)
     }
@@ -3175,14 +3173,14 @@ impl ValueModule {
         &mut self,
         instruction: InstructionId,
         kind: DebugRecordKind,
-    ) -> Result<DebugRecordId, GraphError> {
+    ) -> Result<DebugRecordId, IrError> {
         let block = self.instruction(instruction)?.parent;
         let position = self
             .block(block)?
             .items
             .iter()
             .position(|item| *item == BlockItem::Instruction(instruction))
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         self.allocate_debug_record(block, position, kind)
     }
 
@@ -3191,7 +3189,7 @@ impl ValueModule {
         block: BlockId,
         position: usize,
         kind: DebugRecordKind,
-    ) -> Result<DebugRecordId, GraphError> {
+    ) -> Result<DebugRecordId, IrError> {
         self.block(block)?;
         let id = DebugRecordId {
             module: self.id,
@@ -3222,7 +3220,7 @@ impl ValueModule {
         Ok(id)
     }
 
-    pub fn erase_debug_record(&mut self, id: DebugRecordId) -> Result<(), GraphError> {
+    pub fn erase_debug_record(&mut self, id: DebugRecordId) -> Result<(), IrError> {
         let record = self.debug_record(id)?;
         let parent = record.parent;
         let operands = record.operands.clone();
@@ -3244,29 +3242,29 @@ impl ValueModule {
         Ok(())
     }
 
-    pub fn instruction(&self, id: InstructionId) -> Result<&GraphInstruction, GraphError> {
+    pub fn instruction(&self, id: InstructionId) -> Result<&Instruction, IrError> {
         self.check(id.module)?;
         self.instructions
             .get(id.slot)
             .and_then(Option::as_ref)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
-    pub fn value(&self, id: ValueId) -> Result<&Value, GraphError> {
+    pub fn value(&self, id: ValueId) -> Result<&Value, IrError> {
         self.check(id.module)?;
         self.values
             .get(id.slot)
             .filter(|value| value.kind != ValueKind::Erased)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
     /// UTF-8 debug name, when present. Numeric assembly slots and byte names
     /// that are not UTF-8 are available through `value_name` instead.
-    pub fn name(&self, id: ValueId) -> Result<Option<&str>, GraphError> {
+    pub fn name(&self, id: ValueId) -> Result<Option<&str>, IrError> {
         Ok(self.value_name(id)?.and_then(super::ValueName::as_str))
     }
 
-    pub fn value_name(&self, id: ValueId) -> Result<Option<&super::ValueName>, GraphError> {
+    pub fn value_name(&self, id: ValueId) -> Result<Option<&super::ValueName>, IrError> {
         self.value(id)?;
         Ok(self.names.get(&id))
     }
@@ -3276,7 +3274,7 @@ impl ValueModule {
             .retain(|_, name| matches!(name, super::ValueName::Named(_)));
     }
 
-    pub fn set_name(&mut self, id: ValueId, name: Option<String>) -> Result<(), GraphError> {
+    pub fn set_name(&mut self, id: ValueId, name: Option<String>) -> Result<(), IrError> {
         self.set_value_name(id, name.map(Into::into))
     }
 
@@ -3284,7 +3282,7 @@ impl ValueModule {
         &mut self,
         id: ValueId,
         name: Option<super::ValueName>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.value(id)?;
         if let Some(name) = name.filter(|name| name.as_bytes() != Some(&[][..])) {
             self.names.insert(id, name);
@@ -3294,12 +3292,12 @@ impl ValueModule {
         Ok(())
     }
 
-    pub fn operand(&self, id: OperandId) -> Result<&Operand, GraphError> {
+    pub fn operand(&self, id: OperandId) -> Result<&Operand, IrError> {
         self.check(id.module)?;
         self.operands
             .get(id.slot)
             .and_then(Option::as_ref)
-            .ok_or(GraphError::InvalidHandle)
+            .ok_or(IrError::InvalidHandle)
     }
 
     fn add_value(&mut self, ty: Type, name: Option<super::ValueName>, kind: ValueKind) -> ValueId {
@@ -3343,13 +3341,13 @@ impl ValueModule {
             module: self.id,
             slot: self.functions.len(),
         };
-        self.items.push(ValueModuleItem::Function(id));
+        self.items.push(ModuleItem::Function(id));
         let value = self.add_value(
             Type::Pointer { address_space: 0 },
             Some(name.clone()),
             ValueKind::Function(id),
         );
-        self.functions.push(GraphFunction {
+        self.functions.push(Function {
             value,
             return_type,
             variadic,
@@ -3382,9 +3380,7 @@ impl ValueModule {
             .rposition(|item| {
                 matches!(
                     item,
-                    ValueModuleItem::Function(_)
-                        | ValueModuleItem::Global(_)
-                        | ValueModuleItem::IndirectSymbol(_)
+                    ModuleItem::Function(_) | ModuleItem::Global(_) | ModuleItem::IndirectSymbol(_)
                 )
             })
             .map(|index| index + 1)
@@ -3394,15 +3390,14 @@ impl ValueModule {
                     .position(|item| {
                         matches!(
                             item,
-                            ValueModuleItem::AttributeGroup(_)
-                                | ValueModuleItem::NamedMetadata(_)
-                                | ValueModuleItem::Metadata(_)
+                            ModuleItem::AttributeGroup(_)
+                                | ModuleItem::NamedMetadata(_)
+                                | ModuleItem::Metadata(_)
                         )
                     })
                     .unwrap_or(self.items.len())
             });
-        self.items
-            .insert(position, ValueModuleItem::Function(function));
+        self.items.insert(position, ModuleItem::Function(function));
         function
     }
 
@@ -3443,7 +3438,7 @@ impl ValueModule {
         constant: bool,
         definition: bool,
         properties: GlobalProperties,
-    ) -> Result<GlobalId, GraphError> {
+    ) -> Result<GlobalId, IrError> {
         self.check_global_properties(&properties, definition)?;
         Ok(self.add_global(name.into(), value_type, constant, definition, properties))
     }
@@ -3479,7 +3474,7 @@ impl ValueModule {
             }));
             slot
         });
-        self.globals.push(GraphGlobal {
+        self.globals.push(Global {
             value,
             value_type,
             constant,
@@ -3490,7 +3485,7 @@ impl ValueModule {
             attribute_groups: Vec::new(),
             attributes: Vec::new(),
         });
-        self.items.push(ValueModuleItem::Global(id));
+        self.items.push(ModuleItem::Global(id));
         id
     }
 
@@ -3498,7 +3493,7 @@ impl ValueModule {
         &self,
         properties: &GlobalProperties,
         definition: bool,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if !definition && !matches!(properties.linkage, Linkage::External | Linkage::ExternWeak)
             || properties.linkage.is_local()
                 && (properties.visibility != Visibility::Default
@@ -3513,7 +3508,7 @@ impl ValueModule {
                 .enumerate()
                 .any(|(index, flag)| properties.sanitizers[..index].contains(flag))
         {
-            return Err(GraphError::InvalidGlobalProperties);
+            return Err(IrError::InvalidGlobalProperties);
         }
         Ok(())
     }
@@ -3522,7 +3517,7 @@ impl ValueModule {
         &mut self,
         id: GlobalId,
         properties: GlobalProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let global = self.global(id)?;
         self.check_global_properties(&properties, global.initializer.is_some())?;
         if self.value(global.value)?.ty
@@ -3530,7 +3525,7 @@ impl ValueModule {
                 address_space: properties.address_space,
             })
         {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         self.globals[id.slot].properties = properties;
         Ok(())
@@ -3540,9 +3535,9 @@ impl ValueModule {
         &mut self,
         id: GlobalId,
         alignment: Option<u64>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if alignment.is_some_and(|align| !valid_alignment(align)) {
-            return Err(GraphError::InvalidAlignment);
+            return Err(IrError::InvalidAlignment);
         }
         self.global(id)?;
         self.globals[id.slot].alignment = alignment;
@@ -3550,42 +3545,38 @@ impl ValueModule {
     }
 
     pub fn add_constant(&mut self, ty: Type) -> ValueId {
-        self.add_constant_value(ty, GraphConstant::Undef)
+        self.add_constant_value(ty, Constant::Undef)
             .expect("undef is valid for every LLVM type")
     }
 
     /// Return the module's shared value for an immutable literal constant.
     /// Integer values wrap to their bit width; scalar zero and i1 spellings
     /// normalize before interning. Constants with operands use separate builders.
-    pub fn add_constant_value(
-        &mut self,
-        ty: Type,
-        constant: GraphConstant,
-    ) -> Result<ValueId, GraphError> {
+    pub fn add_constant_value(&mut self, ty: Type, constant: Constant) -> Result<ValueId, IrError> {
         if !self.constant_fits_type(&constant, &ty) {
-            return Err(GraphError::InvalidConstant);
+            return Err(IrError::InvalidConstant);
         }
-        let constant = if constant == GraphConstant::ZeroInitializer {
-            GraphConstant::parse(&ty, "zeroinitializer").ok_or(GraphError::InvalidConstant)?
+        let constant = if constant == Constant::ZeroInitializer {
+            Constant::parse(&ty, "zeroinitializer").ok_or(IrError::InvalidConstant)?
         } else {
             constant
         };
         let constant = match (&ty, constant) {
-            (Type::Integer(bits) | Type::Byte(bits), GraphConstant::Integer(value)) => {
+            (Type::Integer(bits) | Type::Byte(bits), Constant::Integer(value)) => {
                 let value = value
                     .normalized_to_bits(*bits)
-                    .ok_or(GraphError::InvalidConstant)?;
+                    .ok_or(IrError::InvalidConstant)?;
                 if ty == Type::Integer(1) {
-                    GraphConstant::Bool(value != IntegerValue::from_decimal("0").unwrap())
+                    Constant::Bool(value != IntegerValue::from_decimal("0").unwrap())
                 } else {
-                    GraphConstant::Integer(value)
+                    Constant::Integer(value)
                 }
             }
             (_, constant) => constant,
         };
         let key = (
             ty.clone(),
-            LiteralConstantKey::new(&constant).ok_or(GraphError::InvalidConstant)?,
+            LiteralConstantKey::new(&constant).ok_or(IrError::InvalidConstant)?,
         );
         if let Some(&id) = self.literal_constants.get(&key) {
             return Ok(id);
@@ -3596,7 +3587,7 @@ impl ValueModule {
         Ok(id)
     }
 
-    fn constant_fits_type(&self, constant: &GraphConstant, ty: &Type) -> bool {
+    fn constant_fits_type(&self, constant: &Constant, ty: &Type) -> bool {
         if constant.fits_type(ty) {
             return true;
         }
@@ -3607,8 +3598,8 @@ impl ValueModule {
             .is_ok_and(|resolved| constant.fits_type(resolved))
     }
 
-    pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, GraphError> {
-        let constant = GraphConstant::parse(&ty, text).ok_or(GraphError::InvalidConstant)?;
+    pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, IrError> {
+        let constant = Constant::parse(&ty, text).ok_or(IrError::InvalidConstant)?;
         self.add_constant_value(ty, constant)
     }
 
@@ -3620,9 +3611,9 @@ impl ValueModule {
         &self,
         ty: &Type,
         values: &[ValueId],
-        same_properties: impl Fn(&GraphConstant) -> bool,
-    ) -> Result<Option<ValueId>, GraphError> {
-        let matches = |id| -> Result<bool, GraphError> {
+        same_properties: impl Fn(&Constant) -> bool,
+    ) -> Result<Option<ValueId>, IrError> {
+        let matches = |id| -> Result<bool, IrError> {
             let candidate = self.value(id)?;
             let Some(constant) = &candidate.constant else {
                 return Ok(false);
@@ -3673,34 +3664,30 @@ impl ValueModule {
 
     /// Repeat a scalar over a vector. Fixed vectors use ordinary aggregate
     /// element slots; scalable vectors retain one linked scalar operand.
-    pub fn add_splat_constant(
-        &mut self,
-        ty: Type,
-        element: ValueId,
-    ) -> Result<ValueId, GraphError> {
+    pub fn add_splat_constant(&mut self, ty: Type, element: ValueId) -> Result<ValueId, IrError> {
         let resolved = self
             .resolve_named_type(&ty)
-            .map_err(|_| GraphError::InvalidConstant)?;
+            .map_err(|_| IrError::InvalidConstant)?;
         let Type::Vector {
             count,
             scalable,
             element: element_type,
         } = resolved
         else {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         };
         if *count == 0 || self.value(element)?.ty != **element_type {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         if self.value_function(element)?.is_some() {
-            return Err(GraphError::CrossFunction);
+            return Err(IrError::CrossFunction);
         }
         if !scalable {
-            let count = usize::try_from(*count).map_err(|_| GraphError::InvalidConstant)?;
+            let count = usize::try_from(*count).map_err(|_| IrError::InvalidConstant)?;
             return self.add_aggregate_constant(ty, vec![element; count]);
         }
         if let Some(id) = self.find_operand_constant(&ty, &[element], |constant| {
-            matches!(constant, GraphConstant::Splat(_))
+            matches!(constant, Constant::Splat(_))
         })? {
             return Ok(id);
         }
@@ -3714,7 +3701,7 @@ impl ValueModule {
             index: 0,
             value: None,
         }));
-        self.values[id.slot].constant = Some(GraphConstant::Splat(operand));
+        self.values[id.slot].constant = Some(Constant::Splat(operand));
         self.set_operand(operand, element)?;
         Ok(id)
     }
@@ -3723,18 +3710,18 @@ impl ValueModule {
         &mut self,
         ty: Type,
         elements: Vec<ValueId>,
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         let expected = self.aggregate_element_types(&ty, elements.len())?;
         for (&element, ty) in elements.iter().zip(&expected) {
             if self.value(element)?.ty != *ty {
-                return Err(GraphError::TypeMismatch);
+                return Err(IrError::TypeMismatch);
             }
             if self.value_function(element)?.is_some() {
-                return Err(GraphError::CrossFunction);
+                return Err(IrError::CrossFunction);
             }
         }
         if let Some(id) = self.find_operand_constant(&ty, &elements, |constant| {
-            matches!(constant, GraphConstant::Aggregate(_))
+            matches!(constant, Constant::Aggregate(_))
         })? {
             return Ok(id);
         }
@@ -3753,7 +3740,7 @@ impl ValueModule {
                 slot
             })
             .collect();
-        self.values[id.slot].constant = Some(GraphConstant::Aggregate(slots.clone()));
+        self.values[id.slot].constant = Some(Constant::Aggregate(slots.clone()));
         for (slot, element) in slots.into_iter().zip(elements) {
             self.set_operand(slot, element)?;
         }
@@ -3765,7 +3752,7 @@ impl ValueModule {
         ty: Type,
         properties: GepProperties,
         values: Vec<ValueId>,
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         if gep_pointer_shape(&ty).is_none()
             || values.is_empty()
             || properties
@@ -3773,37 +3760,37 @@ impl ValueModule {
                 .as_ref()
                 .is_some_and(|inrange| !inrange.valid_for_indices(values.len() - 1))
         {
-            return Err(GraphError::InvalidGep);
+            return Err(IrError::InvalidGep);
         }
-        let (address_space, result_shape) = gep_pointer_shape(&ty).ok_or(GraphError::InvalidGep)?;
+        let (address_space, result_shape) = gep_pointer_shape(&ty).ok_or(IrError::InvalidGep)?;
         let mut observed_shape = None;
         for (index, &value) in values.iter().enumerate() {
             let candidate = self.value(value)?;
             let shape = if index == 0 {
                 let (candidate_address_space, shape) =
-                    gep_pointer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
+                    gep_pointer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?;
                 if candidate_address_space != address_space {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 shape
             } else {
-                gep_integer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?
+                gep_integer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?
             };
             if let Some(shape) = shape {
                 if observed_shape.is_some_and(|observed| observed != shape) {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 observed_shape = Some(shape);
             }
             if self.value_function(value)?.is_some() {
-                return Err(GraphError::CrossFunction);
+                return Err(IrError::CrossFunction);
             }
         }
         if observed_shape != result_shape {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         self.check_gep_path_values(&properties, &values[1..])?;
-        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, GraphConstant::GetElementPtr { properties: existing, .. } if *existing == properties))? {
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::GetElementPtr { properties: existing, .. } if *existing == properties))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -3821,7 +3808,7 @@ impl ValueModule {
                 slot
             })
             .collect();
-        self.values[id.slot].constant = Some(GraphConstant::GetElementPtr {
+        self.values[id.slot].constant = Some(Constant::GetElementPtr {
             properties,
             operands: slots.clone(),
         });
@@ -3836,14 +3823,14 @@ impl ValueModule {
         ty: Type,
         opcode: Opcode,
         values: Vec<ValueId>,
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         self.check_vector_constant_operands(&ty, opcode.clone(), &values)?;
         for &value in &values {
             if self.value_function(value)?.is_some() {
-                return Err(GraphError::CrossFunction);
+                return Err(IrError::CrossFunction);
             }
         }
-        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, GraphConstant::VectorOperation { opcode: existing, .. } if *existing == opcode))? {
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::VectorOperation { opcode: existing, .. } if *existing == opcode))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -3863,7 +3850,7 @@ impl ValueModule {
                 slot
             })
             .collect();
-        self.values[id.slot].constant = Some(GraphConstant::VectorOperation {
+        self.values[id.slot].constant = Some(Constant::VectorOperation {
             opcode,
             operands: operands.clone(),
         });
@@ -3878,14 +3865,14 @@ impl ValueModule {
         ty: &Type,
         opcode: Opcode,
         values: &[ValueId],
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         match (opcode, values) {
             (Opcode::ExtractElement, [vector, index]) => {
                 let Type::Vector { element, .. } = &self.value(*vector)?.ty else {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 };
                 if element.as_ref() != ty || !matches!(self.value(*index)?.ty, Type::Integer(_)) {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
             }
             (Opcode::InsertElement, [vector, element, index]) => {
@@ -3893,13 +3880,13 @@ impl ValueModule {
                     element: expected, ..
                 } = ty
                 else {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 };
                 if self.value(*vector)?.ty != *ty
                     || self.value(*element)?.ty != **expected
                     || !matches!(self.value(*index)?.ty, Type::Integer(_))
                 {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
             }
             (Opcode::ShuffleVector, [left, right, mask]) => {
@@ -3909,7 +3896,7 @@ impl ValueModule {
                     element,
                 } = ty
                 else {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 };
                 let source = &self.value(*left)?.ty;
                 let Type::Vector {
@@ -3917,10 +3904,10 @@ impl ValueModule {
                     ..
                 } = source
                 else {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 };
                 if self.value(*right)?.ty != *source || source_element != element {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 if self.value(*mask)?.ty
                     != (Type::Vector {
@@ -3929,11 +3916,11 @@ impl ValueModule {
                         element: Box::new(Type::Integer(32)),
                     })
                 {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 self.check_shuffle_mask(*mask, source)?;
             }
-            _ => return Err(GraphError::UnsupportedOpcode),
+            _ => return Err(IrError::UnsupportedOpcode),
         }
         Ok(())
     }
@@ -3942,12 +3929,12 @@ impl ValueModule {
         &mut self,
         kind: SymbolModifierKind,
         target: ValueId,
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         if !self.valid_symbol_modifier_target(kind, target)? {
-            return Err(GraphError::InvalidConstant);
+            return Err(IrError::InvalidConstant);
         }
         let ty = self.value(target)?.ty.clone();
-        if let Some(id) = self.find_operand_constant(&ty, &[target], |constant| matches!(constant, GraphConstant::SymbolModifier { kind: existing, .. } if *existing == kind))? {
+        if let Some(id) = self.find_operand_constant(&ty, &[target], |constant| matches!(constant, Constant::SymbolModifier { kind: existing, .. } if *existing == kind))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -3960,7 +3947,7 @@ impl ValueModule {
             index: 0,
             value: None,
         }));
-        self.values[id.slot].constant = Some(GraphConstant::SymbolModifier { kind, operand });
+        self.values[id.slot].constant = Some(Constant::SymbolModifier { kind, operand });
         self.set_operand(operand, target)?;
         Ok(id)
     }
@@ -3969,7 +3956,7 @@ impl ValueModule {
         &self,
         kind: SymbolModifierKind,
         target: ValueId,
-    ) -> Result<bool, GraphError> {
+    ) -> Result<bool, IrError> {
         Ok(match self.value(target)?.kind {
             ValueKind::Function(_) => true,
             ValueKind::Global(_) => kind == SymbolModifierKind::NoCfi,
@@ -3984,11 +3971,11 @@ impl ValueModule {
         })
     }
 
-    pub fn add_ptrauth_constant(&mut self, values: Vec<ValueId>) -> Result<ValueId, GraphError> {
+    pub fn add_ptrauth_constant(&mut self, values: Vec<ValueId>) -> Result<ValueId, IrError> {
         self.check_ptrauth_operands(&values)?;
         let ty = Type::Pointer { address_space: 0 };
         if let Some(id) = self.find_operand_constant(&ty, &values, |constant| {
-            matches!(constant, GraphConstant::PtrAuth(_))
+            matches!(constant, Constant::PtrAuth(_))
         })? {
             return Ok(id);
         }
@@ -4009,16 +3996,16 @@ impl ValueModule {
                 slot
             })
             .collect();
-        self.values[id.slot].constant = Some(GraphConstant::PtrAuth(operands.clone()));
+        self.values[id.slot].constant = Some(Constant::PtrAuth(operands.clone()));
         for (slot, value) in operands.into_iter().zip(values) {
             self.set_operand(slot, value)?;
         }
         Ok(id)
     }
 
-    fn check_ptrauth_operands(&self, values: &[ValueId]) -> Result<(), GraphError> {
+    fn check_ptrauth_operands(&self, values: &[ValueId]) -> Result<(), IrError> {
         if !matches!(values.len(), 2 | 4) {
-            return Err(GraphError::InvalidOperandCount);
+            return Err(IrError::InvalidOperandCount);
         }
         for (index, &value) in values.iter().enumerate() {
             let ty = &self.value(value)?.ty;
@@ -4029,10 +4016,10 @@ impl ValueModule {
                 _ => unreachable!(),
             };
             if *ty != expected {
-                return Err(GraphError::TypeMismatch);
+                return Err(IrError::TypeMismatch);
             }
             if self.value_function(value)?.is_some() {
-                return Err(GraphError::CrossFunction);
+                return Err(IrError::CrossFunction);
             }
         }
         Ok(())
@@ -4043,10 +4030,10 @@ impl ValueModule {
         ty: Type,
         opcode: Opcode,
         source: ValueId,
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         let source_type = &self.value(source)?.ty;
         if self.value_function(source)?.is_some() {
-            return Err(GraphError::CrossFunction);
+            return Err(IrError::CrossFunction);
         }
         if !matches!(
             opcode,
@@ -4058,9 +4045,9 @@ impl ValueModule {
                 | Opcode::PtrToAddr
         ) || !Self::valid_cast_types(&opcode, source_type, &ty)
         {
-            return Err(GraphError::InvalidConstant);
+            return Err(IrError::InvalidConstant);
         }
-        if let Some(id) = self.find_operand_constant(&ty, &[source], |constant| matches!(constant, GraphConstant::Cast { opcode: existing, .. } if *existing == opcode))? {
+        if let Some(id) = self.find_operand_constant(&ty, &[source], |constant| matches!(constant, Constant::Cast { opcode: existing, .. } if *existing == opcode))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -4073,7 +4060,7 @@ impl ValueModule {
             index: 0,
             value: None,
         }));
-        self.values[id.slot].constant = Some(GraphConstant::Cast { opcode, operand });
+        self.values[id.slot].constant = Some(Constant::Cast { opcode, operand });
         self.set_operand(operand, source)?;
         Ok(id)
     }
@@ -4084,7 +4071,7 @@ impl ValueModule {
         opcode: Opcode,
         flags: IntegerFlags,
         values: [ValueId; 2],
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         if !integer_type(&ty)
             || !matches!(
                 opcode,
@@ -4092,17 +4079,17 @@ impl ValueModule {
             )
             || !valid_integer_flags(&opcode, flags)
         {
-            return Err(GraphError::InvalidConstant);
+            return Err(IrError::InvalidConstant);
         }
         for &value in &values {
             if self.value(value)?.ty != ty {
-                return Err(GraphError::TypeMismatch);
+                return Err(IrError::TypeMismatch);
             }
             if self.value_function(value)?.is_some() {
-                return Err(GraphError::CrossFunction);
+                return Err(IrError::CrossFunction);
             }
         }
-        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, GraphConstant::Binary { opcode: existing_opcode, flags: existing_flags, .. } if *existing_opcode == opcode && *existing_flags == flags))? {
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::Binary { opcode: existing_opcode, flags: existing_flags, .. } if *existing_opcode == opcode && *existing_flags == flags))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -4118,7 +4105,7 @@ impl ValueModule {
             }));
             slot
         });
-        self.values[id.slot].constant = Some(GraphConstant::Binary {
+        self.values[id.slot].constant = Some(Constant::Binary {
             opcode,
             flags,
             operands,
@@ -4133,19 +4120,19 @@ impl ValueModule {
         &mut self,
         predicate: ConstantPredicate,
         values: [ValueId; 2],
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         let ty = predicate
             .result_type(&self.value(values[0])?.ty)
-            .ok_or(GraphError::TypeMismatch)?;
+            .ok_or(IrError::TypeMismatch)?;
         if self.value(values[0])?.ty != self.value(values[1])?.ty {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         for value in values {
             if self.value_function(value)?.is_some() {
-                return Err(GraphError::CrossFunction);
+                return Err(IrError::CrossFunction);
             }
         }
-        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, GraphConstant::Compare { predicate: existing, .. } if *existing == predicate))? {
+        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::Compare { predicate: existing, .. } if *existing == predicate))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -4161,7 +4148,7 @@ impl ValueModule {
             }));
             slot
         });
-        self.values[id.slot].constant = Some(GraphConstant::Compare {
+        self.values[id.slot].constant = Some(Constant::Compare {
             predicate,
             operands,
         });
@@ -4175,19 +4162,19 @@ impl ValueModule {
         &mut self,
         id: ValueId,
         predicate: ConstantPredicate,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let value = self.value(id)?;
-        let Some(GraphConstant::Compare { operands, .. }) = value.constant.as_ref() else {
-            return Err(GraphError::InvalidConstant);
+        let Some(Constant::Compare { operands, .. }) = value.constant.as_ref() else {
+            return Err(IrError::InvalidConstant);
         };
         let operand = self
             .operand(operands[0])?
             .value
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         if predicate.result_type(&self.value(operand)?.ty).as_ref() != Some(&value.ty) {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
-        if let Some(GraphConstant::Compare {
+        if let Some(Constant::Compare {
             predicate: stored, ..
         }) = self.values[id.slot].constant.as_mut()
         {
@@ -4200,17 +4187,17 @@ impl ValueModule {
         &mut self,
         function: FunctionId,
         block: BlockId,
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         let function_value = self.function(function)?.value;
         let target = self.block(block)?;
         if target.parent != function {
-            return Err(GraphError::InvalidBlockAddress);
+            return Err(IrError::InvalidBlockAddress);
         }
         let block_value = target.value;
         let ty = self.value(function_value)?.ty.clone();
         if let Some(id) =
             self.find_operand_constant(&ty, &[function_value, block_value], |constant| {
-                matches!(constant, GraphConstant::BlockAddress(_))
+                matches!(constant, Constant::BlockAddress(_))
             })?
         {
             return Ok(id);
@@ -4228,7 +4215,7 @@ impl ValueModule {
             }));
             slot
         });
-        self.values[id.slot].constant = Some(GraphConstant::BlockAddress(operands));
+        self.values[id.slot].constant = Some(Constant::BlockAddress(operands));
         self.set_operand(operands[0], function_value)?;
         self.set_operand(operands[1], block_value)?;
         Ok(id)
@@ -4330,7 +4317,7 @@ impl ValueModule {
         }
     }
 
-    fn constant_reaches(&self, start: ValueId, target: ValueId) -> Result<bool, GraphError> {
+    fn constant_reaches(&self, start: ValueId, target: ValueId) -> Result<bool, IrError> {
         let mut pending = vec![start];
         let mut seen = HashSet::new();
         while let Some(value) = pending.pop() {
@@ -4344,7 +4331,7 @@ impl ValueModule {
                 .value(value)?
                 .constant
                 .as_ref()
-                .map_or(&[][..], GraphConstant::operands);
+                .map_or(&[][..], Constant::operands);
             for &slot in slots {
                 if let Some(child) = self.operand(slot)?.value {
                     pending.push(child);
@@ -4354,10 +4341,10 @@ impl ValueModule {
         Ok(false)
     }
 
-    fn aggregate_element_types(&self, ty: &Type, count: usize) -> Result<Vec<Type>, GraphError> {
+    fn aggregate_element_types(&self, ty: &Type, count: usize) -> Result<Vec<Type>, IrError> {
         let ty = self
             .resolve_named_type(ty)
-            .map_err(|_| GraphError::InvalidConstant)?;
+            .map_err(|_| IrError::InvalidConstant)?;
         match ty {
             Type::Array {
                 count: size,
@@ -4369,7 +4356,7 @@ impl ValueModule {
                 element,
             } if usize::try_from(*size).ok() == Some(count) => Ok(vec![*element.clone(); count]),
             Type::Struct { fields, .. } if fields.len() == count => Ok(fields.clone()),
-            _ => Err(GraphError::InvalidConstant),
+            _ => Err(IrError::InvalidConstant),
         }
     }
 
@@ -4378,7 +4365,7 @@ impl ValueModule {
         function: FunctionId,
         ty: Type,
         name: Option<super::ValueName>,
-    ) -> Result<ValueId, GraphError> {
+    ) -> Result<ValueId, IrError> {
         let index = self.function(function)?.arguments.len();
         let value = self.add_value(ty, name, ValueKind::Argument { function, index });
         self.functions[function.slot].arguments.push(value);
@@ -4392,16 +4379,16 @@ impl ValueModule {
         &mut self,
         function: FunctionId,
         name: Option<super::ValueName>,
-    ) -> Result<BlockId, GraphError> {
+    ) -> Result<BlockId, IrError> {
         if self.function(function)?.declaration {
-            return Err(GraphError::InvalidDeclaration);
+            return Err(IrError::InvalidDeclaration);
         }
         let id = BlockId {
             module: self.id,
             slot: self.blocks.len(),
         };
         let value = self.add_value(Type::Label, name.clone(), ValueKind::Block(id));
-        self.blocks.push(GraphBlock {
+        self.blocks.push(Block {
             parent: function,
             value,
             instructions: Vec::new(),
@@ -4419,7 +4406,7 @@ impl ValueModule {
         opcode: Opcode,
         result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
-    ) -> Result<InstructionId, GraphError> {
+    ) -> Result<InstructionId, IrError> {
         self.block(block)?;
         let position = self.block(block)?.instructions.len();
         self.insert_instruction_at(block, position, opcode, result, operand_count)
@@ -4434,14 +4421,14 @@ impl ValueModule {
         opcode: Opcode,
         result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
-    ) -> Result<InstructionId, GraphError> {
+    ) -> Result<InstructionId, IrError> {
         let block = self.instruction(anchor)?.parent;
         let position = self
             .block(block)?
             .instructions
             .iter()
             .position(|&id| id == anchor)
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         self.insert_instruction_at(block, position, opcode, result, operand_count)
     }
 
@@ -4453,7 +4440,7 @@ impl ValueModule {
         &mut self,
         instruction: InstructionId,
         anchor: InstructionId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let target = self.instruction(anchor)?.parent;
         self.move_instruction_at(instruction, target, Some(anchor))
     }
@@ -4462,7 +4449,7 @@ impl ValueModule {
         &mut self,
         instruction: InstructionId,
         target: BlockId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.move_instruction_at(instruction, target, None)
     }
 
@@ -4471,23 +4458,23 @@ impl ValueModule {
         instruction: InstructionId,
         target: BlockId,
         anchor: Option<InstructionId>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let source = self.instruction(instruction)?.parent;
         if self.block(source)?.parent != self.block(target)?.parent {
-            return Err(GraphError::CrossFunction);
+            return Err(IrError::CrossFunction);
         }
         let source_index = self
             .block(source)?
             .instructions
             .iter()
             .position(|&id| id == instruction)
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         let source_item = self
             .block(source)?
             .items
             .iter()
             .position(|&item| item == BlockItem::Instruction(instruction))
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         if let Some(anchor) = anchor {
             if !self.block(target)?.instructions.contains(&anchor)
                 || !self
@@ -4495,7 +4482,7 @@ impl ValueModule {
                     .items
                     .contains(&BlockItem::Instruction(anchor))
             {
-                return Err(GraphError::BrokenLink);
+                return Err(IrError::BrokenLink);
             }
             if instruction == anchor {
                 return Ok(());
@@ -4538,7 +4525,7 @@ impl ValueModule {
         &mut self,
         anchor: InstructionId,
         name: Option<super::ValueName>,
-    ) -> Result<BlockId, GraphError> {
+    ) -> Result<BlockId, IrError> {
         let instruction = self.instruction(anchor)?;
         if matches!(
             instruction.opcode,
@@ -4548,7 +4535,7 @@ impl ValueModule {
                 | Opcode::CleanupPad
                 | Opcode::CatchSwitch
         ) {
-            return Err(GraphError::InvalidBlockSplit);
+            return Err(IrError::InvalidBlockSplit);
         }
         let source = instruction.parent;
         let block = self.block(source)?;
@@ -4558,18 +4545,18 @@ impl ValueModule {
             .instructions
             .iter()
             .position(|&id| id == anchor)
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         let item_index = block
             .items
             .iter()
             .position(|&item| item == BlockItem::Instruction(anchor))
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         let block_index = self
             .function(function)?
             .blocks
             .iter()
             .position(|&id| id == source)
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         let item_instructions: Vec<_> = block
             .items
             .iter()
@@ -4579,29 +4566,29 @@ impl ValueModule {
             })
             .collect();
         if item_instructions != block.instructions {
-            return Err(GraphError::BrokenLink);
+            return Err(IrError::BrokenLink);
         }
         for (position, &id) in block.instructions.iter().enumerate() {
             let instruction = self.instruction(id)?;
             if instruction.parent != source {
-                return Err(GraphError::BrokenLink);
+                return Err(IrError::BrokenLink);
             }
             if position < index
                 && instruction
                     .call_properties()
                     .is_some_and(|properties| properties.tail_kind == TailCallKind::MustTail)
             {
-                return Err(GraphError::InvalidBlockSplit);
+                return Err(IrError::InvalidBlockSplit);
             }
             if instruction.opcode.is_terminator() != (position + 1 == block.instructions.len()) {
-                return Err(GraphError::InvalidBlockSplit);
+                return Err(IrError::InvalidBlockSplit);
             }
         }
         for item in &block.items {
             if let BlockItem::DebugRecord(id) = *item
                 && self.debug_record(id)?.parent != source
             {
-                return Err(GraphError::BrokenLink);
+                return Err(IrError::BrokenLink);
             }
         }
         let mut phi_labels = Vec::new();
@@ -4656,7 +4643,7 @@ impl ValueModule {
         opcode: Opcode,
         result: Option<(Type, Option<super::ValueName>)>,
         operand_count: usize,
-    ) -> Result<InstructionId, GraphError> {
+    ) -> Result<InstructionId, IrError> {
         InstructionForm::for_signature(&opcode, result.as_ref().map(|(ty, _)| ty), operand_count)?;
         let id = InstructionId {
             module: self.id,
@@ -4723,7 +4710,7 @@ impl ValueModule {
             Opcode::Call | Opcode::Invoke | Opcode::CallBr => InstructionData::Call(None),
             _ => InstructionData::Plain,
         };
-        self.instructions.push(Some(GraphInstruction {
+        self.instructions.push(Some(Instruction {
             opcode,
             parent: block,
             operands,
@@ -4750,9 +4737,9 @@ impl ValueModule {
 
     /// Successor edges in terminator operand order. Duplicate targets remain
     /// duplicate edges, which matters for phi incoming multiplicity.
-    pub fn successors(&self, block: BlockId) -> Result<Vec<BlockId>, GraphError> {
+    pub fn successors(&self, block: BlockId) -> Result<Vec<BlockId>, IrError> {
         let block = self.block(block)?;
-        let terminator = *block.instructions.last().ok_or(GraphError::BrokenLink)?;
+        let terminator = *block.instructions.last().ok_or(IrError::BrokenLink)?;
         let instruction = self.instruction(terminator)?;
         let indices: &[usize] = match self.instruction_form(terminator)? {
             InstructionForm::Branch => &[0],
@@ -4761,12 +4748,12 @@ impl ValueModule {
                 let mut targets = Vec::new();
                 for index in (1..instruction.operands.len()).step_by(2) {
                     let operand = self.operand(instruction.operands[index])?;
-                    let value = self.value(operand.value.ok_or(GraphError::BrokenLink)?)?;
+                    let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
                     let ValueKind::Block(target) = value.kind else {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     };
                     if self.block(target)?.parent != block.parent {
-                        return Err(GraphError::CrossFunction);
+                        return Err(IrError::CrossFunction);
                     }
                     targets.push(target);
                 }
@@ -4790,16 +4777,16 @@ impl ValueModule {
                 } else {
                     instruction
                         .call_destinations()
-                        .ok_or(GraphError::InvalidCall)?
+                        .ok_or(IrError::InvalidCall)?
                 };
                 for &slot in operands {
                     let operand = self.operand(slot)?;
-                    let value = self.value(operand.value.ok_or(GraphError::BrokenLink)?)?;
+                    let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
                     let ValueKind::Block(target) = value.kind else {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     };
                     if self.block(target)?.parent != block.parent {
-                        return Err(GraphError::CrossFunction);
+                        return Err(IrError::CrossFunction);
                     }
                     targets.push(target);
                 }
@@ -4809,17 +4796,17 @@ impl ValueModule {
             | InstructionForm::ReturnValue
             | InstructionForm::Unreachable => &[],
             InstructionForm::Resume => &[],
-            _ => return Err(GraphError::BrokenLink),
+            _ => return Err(IrError::BrokenLink),
         };
         let mut targets = Vec::with_capacity(indices.len());
         for &index in indices {
             let operand = self.operand(instruction.operands[index])?;
-            let value = self.value(operand.value.ok_or(GraphError::BrokenLink)?)?;
+            let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
             let ValueKind::Block(target) = value.kind else {
-                return Err(GraphError::TypeMismatch);
+                return Err(IrError::TypeMismatch);
             };
             if self.block(target)?.parent != block.parent {
-                return Err(GraphError::CrossFunction);
+                return Err(IrError::CrossFunction);
             }
             targets.push(target);
         }
@@ -4827,7 +4814,7 @@ impl ValueModule {
     }
 
     /// Predecessor edges in function block order, preserving repeated edges.
-    pub fn predecessors(&self, block: BlockId) -> Result<Vec<BlockId>, GraphError> {
+    pub fn predecessors(&self, block: BlockId) -> Result<Vec<BlockId>, IrError> {
         let function = self.block(block)?.parent;
         let mut predecessors = Vec::new();
         for &candidate in self.function(function)?.blocks() {
@@ -4845,7 +4832,7 @@ impl ValueModule {
     pub fn dominator_tree(
         &self,
         function: FunctionId,
-    ) -> Result<Option<DominatorTree<BlockId>>, GraphError> {
+    ) -> Result<Option<DominatorTree<BlockId>>, IrError> {
         let blocks = self.function(function)?.blocks();
         let Some(&entry) = blocks.first() else {
             return Ok(None);
@@ -4861,7 +4848,7 @@ impl ValueModule {
             for &target in &targets {
                 predecessors
                     .get_mut(&target)
-                    .ok_or(GraphError::CrossFunction)?
+                    .ok_or(IrError::CrossFunction)?
                     .push(block);
             }
             successors.insert(block, targets);
@@ -4878,7 +4865,7 @@ impl ValueModule {
         function: FunctionId,
         source: BlockId,
         edge: usize,
-    ) -> Result<HashSet<BlockId>, GraphError> {
+    ) -> Result<HashSet<BlockId>, IrError> {
         let Some(&entry) = self.function(function)?.blocks().first() else {
             return Ok(HashSet::new());
         };
@@ -4897,7 +4884,7 @@ impl ValueModule {
         Ok(seen)
     }
 
-    fn first_non_phi(&self, block: BlockId) -> Result<InstructionId, GraphError> {
+    fn first_non_phi(&self, block: BlockId) -> Result<InstructionId, IrError> {
         self.block(block)?
             .instructions()
             .iter()
@@ -4906,10 +4893,10 @@ impl ValueModule {
                 self.instruction(id)
                     .is_ok_and(|instruction| instruction.opcode != Opcode::Phi)
             })
-            .ok_or(GraphError::InvalidException)
+            .ok_or(IrError::InvalidException)
     }
 
-    fn verify_exception_pads(&self, function: FunctionId) -> Result<(), GraphError> {
+    fn verify_exception_pads(&self, function: FunctionId) -> Result<(), IrError> {
         let owner = self.function(function)?;
         let mut exception_type = None;
         for &block in owner.blocks() {
@@ -4934,7 +4921,7 @@ impl ValueModule {
                         .iter()
                         .any(|data| data.kind == FunctionDataKind::Personality)
                     {
-                        return Err(GraphError::InvalidException);
+                        return Err(IrError::InvalidException);
                     }
                     if is_pad
                         && instructions[..index].iter().any(|&previous| {
@@ -4942,7 +4929,7 @@ impl ValueModule {
                                 .is_ok_and(|previous| previous.opcode != Opcode::Phi)
                         })
                     {
-                        return Err(GraphError::InvalidException);
+                        return Err(IrError::InvalidException);
                     }
                 }
                 if matches!(
@@ -4952,22 +4939,22 @@ impl ValueModule {
                     if instruction.opcode == Opcode::CatchSwitch {
                         for &slot in instruction
                             .catch_switch_handlers()
-                            .ok_or(GraphError::InvalidException)?
+                            .ok_or(IrError::InvalidException)?
                         {
-                            let target = self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                            let target = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                             let ValueKind::Block(block) = self.value(target)?.kind else {
-                                return Err(GraphError::InvalidException);
+                                return Err(IrError::InvalidException);
                             };
                             let pad = self.instruction(self.first_non_phi(block)?)?;
                             if pad.opcode != Opcode::CatchPad
                                 || self.operand(pad.operands[0])?.value != instruction.result
                             {
-                                return Err(GraphError::InvalidException);
+                                return Err(IrError::InvalidException);
                             }
                         }
                         if !instruction
                             .catch_switch_properties()
-                            .ok_or(GraphError::InvalidException)?
+                            .ok_or(IrError::InvalidException)?
                             .unwind_to_caller
                         {
                             let target = self
@@ -4975,18 +4962,18 @@ impl ValueModule {
                                     *instruction
                                         .operands
                                         .last()
-                                        .ok_or(GraphError::InvalidException)?,
+                                        .ok_or(IrError::InvalidException)?,
                                 )?
                                 .value
-                                .ok_or(GraphError::BrokenLink)?;
+                                .ok_or(IrError::BrokenLink)?;
                             let ValueKind::Block(block) = self.value(target)?.kind else {
-                                return Err(GraphError::InvalidException);
+                                return Err(IrError::InvalidException);
                             };
                             if !matches!(
                                 self.instruction(self.first_non_phi(block)?)?.opcode,
                                 Opcode::CatchSwitch | Opcode::CleanupPad
                             ) {
-                                return Err(GraphError::InvalidException);
+                                return Err(IrError::InvalidException);
                             }
                         }
                     }
@@ -4994,12 +4981,12 @@ impl ValueModule {
                     let mut current = id;
                     loop {
                         if !seen.insert(current) {
-                            return Err(GraphError::InvalidException);
+                            return Err(IrError::InvalidException);
                         }
                         let parent = self
                             .operand(self.instruction(current)?.operands[0])?
                             .value
-                            .ok_or(GraphError::BrokenLink)?;
+                            .ok_or(IrError::BrokenLink)?;
                         if let ValueKind::Instruction(parent) = self.value(parent)?.kind {
                             current = parent;
                         } else {
@@ -5010,7 +4997,7 @@ impl ValueModule {
                 let ty = match instruction.opcode {
                     Opcode::LandingPad => {
                         &self
-                            .value(instruction.result.ok_or(GraphError::InvalidException)?)?
+                            .value(instruction.result.ok_or(IrError::InvalidException)?)?
                             .ty
                     }
                     Opcode::Resume => {
@@ -5018,14 +5005,14 @@ impl ValueModule {
                             .value(
                                 self.operand(instruction.operands[0])?
                                     .value
-                                    .ok_or(GraphError::BrokenLink)?,
+                                    .ok_or(IrError::BrokenLink)?,
                             )?
                             .ty
                     }
                     _ => continue,
                 };
                 if exception_type.is_some_and(|existing| existing != ty) {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 exception_type = Some(ty);
             }
@@ -5033,7 +5020,7 @@ impl ValueModule {
         Ok(())
     }
 
-    fn verify_dominance(&self, function: FunctionId) -> Result<(), GraphError> {
+    fn verify_dominance(&self, function: FunctionId) -> Result<(), IrError> {
         let Some(tree) = self.dominator_tree(function)? else {
             return Ok(());
         };
@@ -5052,7 +5039,7 @@ impl ValueModule {
                     if user.opcode == Opcode::Phi && index % 2 == 1 {
                         continue;
                     }
-                    let value = self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                    let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                     let ValueKind::Instruction(producer_id) = self.value(value)?.kind else {
                         continue;
                     };
@@ -5061,9 +5048,9 @@ impl ValueModule {
                         let incoming = self
                             .operand(user.operands()[index + 1])?
                             .value
-                            .ok_or(GraphError::BrokenLink)?;
+                            .ok_or(IrError::BrokenLink)?;
                         let ValueKind::Block(predecessor) = self.value(incoming)?.kind else {
-                            return Err(GraphError::InvalidPhi);
+                            return Err(IrError::InvalidPhi);
                         };
                         predecessor
                     } else {
@@ -5076,7 +5063,7 @@ impl ValueModule {
                         continue;
                     }
                     if !tree.is_reachable(producer_block) {
-                        return Err(GraphError::NonDominatingUse);
+                        return Err(IrError::NonDominatingUse);
                     }
                     if matches!(
                         self.instruction(producer_id)?.opcode,
@@ -5085,10 +5072,10 @@ impl ValueModule {
                         let normal = *self
                             .successors(producer_block)?
                             .first()
-                            .ok_or(GraphError::InvalidCall)?;
+                            .ok_or(IrError::InvalidCall)?;
                         if user.opcode == Opcode::Phi && use_block == producer_block {
                             if block_id != normal {
-                                return Err(GraphError::NonDominatingUse);
+                                return Err(IrError::NonDominatingUse);
                             }
                         } else {
                             if let std::collections::hash_map::Entry::Vacant(entry) =
@@ -5101,7 +5088,7 @@ impl ValueModule {
                                 )?);
                             }
                             if bypass_reachability[&producer_id].contains(&use_block) {
-                                return Err(GraphError::NonDominatingUse);
+                                return Err(IrError::NonDominatingUse);
                             }
                         }
                         continue;
@@ -5112,10 +5099,10 @@ impl ValueModule {
                                 .get(&producer_id)
                                 .is_none_or(|&position| position >= use_position)
                         {
-                            return Err(GraphError::NonDominatingUse);
+                            return Err(IrError::NonDominatingUse);
                         }
                     } else if !tree.dominates(producer_block, use_block) {
-                        return Err(GraphError::NonDominatingUse);
+                        return Err(IrError::NonDominatingUse);
                     }
                 }
             }
@@ -5127,7 +5114,7 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         flags: IntegerFlags,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         if !matches!(
             instruction.opcode,
@@ -5142,33 +5129,27 @@ impl ValueModule {
                 | Opcode::Or
         ) || !valid_integer_flags(&instruction.opcode, flags)
         {
-            return Err(GraphError::InvalidFlags);
+            return Err(IrError::InvalidFlags);
         }
         let instruction = self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?;
+            .ok_or(IrError::InvalidHandle)?;
         instruction.data = InstructionData::IntegerArithmetic(flags);
         Ok(())
     }
 
-    pub fn set_cast_flags(
-        &mut self,
-        id: InstructionId,
-        flags: CastFlags,
-    ) -> Result<(), GraphError> {
+    pub fn set_cast_flags(&mut self, id: InstructionId, flags: CastFlags) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         if self.instruction_form(id)? != InstructionForm::Cast
             || !valid_cast_flags(&instruction.opcode, flags)
         {
-            return Err(GraphError::InvalidFlags);
+            return Err(IrError::InvalidFlags);
         }
-        let mut properties = instruction
-            .cast_properties()
-            .ok_or(GraphError::InvalidFlags)?;
+        let mut properties = instruction.cast_properties().ok_or(IrError::InvalidFlags)?;
         properties.flags = flags;
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::Cast(properties);
         Ok(())
     }
@@ -5177,9 +5158,9 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         predicate: IcmpPredicate,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if self.instruction(id)?.opcode != Opcode::ICmp {
-            return Err(GraphError::InvalidPredicate);
+            return Err(IrError::InvalidPredicate);
         }
         let samesign = self
             .instruction(id)?
@@ -5187,7 +5168,7 @@ impl ValueModule {
             .is_some_and(|properties| properties.samesign);
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::IntegerCompare(Some(IcmpProperties {
             predicate,
             samesign,
@@ -5199,13 +5180,13 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: IcmpProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if self.instruction(id)?.opcode != Opcode::ICmp {
-            return Err(GraphError::InvalidPredicate);
+            return Err(IrError::InvalidPredicate);
         }
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::IntegerCompare(Some(properties));
         Ok(())
     }
@@ -5214,7 +5195,7 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         flags: FastMathFlags,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         let data = match instruction.opcode {
             Opcode::FNeg
@@ -5244,30 +5225,28 @@ impl ValueModule {
             _ if instruction.cast_properties().is_some()
                 && valid_cast_fast_math(&instruction.opcode, flags) =>
             {
-                let mut properties = instruction
-                    .cast_properties()
-                    .ok_or(GraphError::InvalidFlags)?;
+                let mut properties = instruction.cast_properties().ok_or(IrError::InvalidFlags)?;
                 properties.fast_math = flags;
                 InstructionData::Cast(properties)
             }
             Opcode::Call | Opcode::Invoke | Opcode::CallBr => {
                 let mut properties = instruction
                     .call_properties()
-                    .ok_or(GraphError::InvalidCall)?
+                    .ok_or(IrError::InvalidCall)?
                     .clone();
                 if flags != FastMathFlags::default()
                     && !supports_fast_math_type(&properties.return_type)
                 {
-                    return Err(GraphError::InvalidFlags);
+                    return Err(IrError::InvalidFlags);
                 }
                 properties.fast_math = flags;
                 InstructionData::Call(Some(properties))
             }
-            _ => return Err(GraphError::InvalidFlags),
+            _ => return Err(IrError::InvalidFlags),
         };
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = data;
         Ok(())
     }
@@ -5276,13 +5255,13 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: FcmpProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if self.instruction(id)?.opcode != Opcode::FCmp {
-            return Err(GraphError::InvalidPredicate);
+            return Err(IrError::InvalidPredicate);
         }
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::FloatingCompare(Some(properties));
         Ok(())
     }
@@ -5291,14 +5270,14 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: GepProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         if instruction.opcode != Opcode::GetElementPtr || properties.inrange.is_some() {
-            return Err(GraphError::InvalidGep);
+            return Err(IrError::InvalidGep);
         }
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::GetElementPtr(Some(properties));
         Ok(())
     }
@@ -5309,9 +5288,9 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         indices: Vec<u64>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if indices.is_empty() {
-            return Err(GraphError::InvalidAggregateIndex);
+            return Err(IrError::InvalidAggregateIndex);
         }
         let instruction = self.instruction(id)?;
         let form = self.instruction_form(id)?;
@@ -5319,9 +5298,9 @@ impl ValueModule {
             form,
             InstructionForm::ExtractValue | InstructionForm::InsertValue
         ) {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
-        let result = instruction.result.ok_or(GraphError::TypeMismatch)?;
+        let result = instruction.result.ok_or(IrError::TypeMismatch)?;
         let result_type = &self.value(result)?.ty;
         let aggregate_type = if form == InstructionForm::InsertValue {
             result_type
@@ -5330,23 +5309,23 @@ impl ValueModule {
         } else {
             self.instructions[id.slot]
                 .as_mut()
-                .ok_or(GraphError::InvalidHandle)?
+                .ok_or(IrError::InvalidHandle)?
                 .data = InstructionData::AggregateIndices(Some(indices));
             return Ok(());
         };
         let member = self.aggregate_member_type(aggregate_type, &indices)?;
         if form == InstructionForm::ExtractValue && &member != result_type {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         if form == InstructionForm::InsertValue
             && let Some(inserted) = self.operand(instruction.operands[1])?.value
             && self.value(inserted)?.ty != member
         {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::AggregateIndices(Some(indices));
         Ok(())
     }
@@ -5355,7 +5334,7 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: AllocaProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         if instruction.opcode != Opcode::Alloca
             || properties
@@ -5367,25 +5346,25 @@ impl ValueModule {
                 Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. }
             )
         {
-            return Err(GraphError::InvalidAlloca);
+            return Err(IrError::InvalidAlloca);
         }
-        let result = instruction.result.ok_or(GraphError::TypeMismatch)?;
+        let result = instruction.result.ok_or(IrError::TypeMismatch)?;
         if self.value(result)?.ty
             != (Type::Pointer {
                 address_space: properties.address_space,
             })
         {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         if let Some(&slot) = instruction.operands.first()
             && let Some(count) = self.operand(slot)?.value
             && !matches!(self.value(count)?.ty, Type::Integer(_))
         {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::Alloca(Some(properties));
         Ok(())
     }
@@ -5394,13 +5373,13 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: CatchSwitchProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         if instruction.opcode != Opcode::CatchSwitch {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
         if instruction.operands.len() < if properties.unwind_to_caller { 2 } else { 3 } {
-            return Err(GraphError::InvalidException);
+            return Err(IrError::InvalidException);
         }
         self.instructions[id.slot].as_mut().unwrap().data =
             InstructionData::CatchSwitch(Some(properties));
@@ -5411,15 +5390,15 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: LandingPadProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         if instruction.opcode != Opcode::LandingPad {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
         if properties.clauses.len() != instruction.operands.len()
             || !properties.cleanup && properties.clauses.is_empty()
         {
-            return Err(GraphError::InvalidException);
+            return Err(IrError::InvalidException);
         }
         self.instructions[id.slot].as_mut().unwrap().data =
             InstructionData::LandingPad(Some(properties));
@@ -5430,11 +5409,11 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: MemoryProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.check_memory_properties(self.instruction(id)?, properties)?;
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::Memory(properties);
         Ok(())
     }
@@ -5443,12 +5422,12 @@ impl ValueModule {
         &self,
         scope: Option<SyncScopeId>,
         alignment: Option<u64>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if let Some(scope) = scope {
             self.sync_scope(scope)?;
         }
         if alignment.is_some_and(|align| !valid_alignment(align)) {
-            return Err(GraphError::InvalidAlignment);
+            return Err(IrError::InvalidAlignment);
         }
         Ok(())
     }
@@ -5469,11 +5448,11 @@ impl ValueModule {
 
     fn check_memory_properties(
         &self,
-        instruction: &GraphInstruction,
+        instruction: &Instruction,
         properties: MemoryProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if !matches!(instruction.opcode, Opcode::Load | Opcode::Store) {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
         self.check_atomic_scope_alignment(
             properties.atomic.and_then(|access| access.sync_scope),
@@ -5485,7 +5464,7 @@ impl ValueModule {
             } else {
                 access.ordering.valid_store()
             }) {
-                return Err(GraphError::InvalidAtomic);
+                return Err(IrError::InvalidAtomic);
             }
             let value = if instruction.opcode == Opcode::Load {
                 instruction.result
@@ -5494,7 +5473,7 @@ impl ValueModule {
             };
             if let Some(value) = value {
                 let element = Self::atomic_element_type(&self.value(value)?.ty, access.elementwise)
-                    .ok_or(GraphError::InvalidAtomic)?;
+                    .ok_or(IrError::InvalidAtomic)?;
                 if !matches!(
                     element,
                     Type::Integer(_)
@@ -5503,7 +5482,7 @@ impl ValueModule {
                         | Type::TypedPointer { .. }
                 ) && !float_type(element)
                 {
-                    return Err(GraphError::InvalidAtomic);
+                    return Err(IrError::InvalidAtomic);
                 }
             }
         }
@@ -5514,9 +5493,9 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: FenceProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if self.instruction(id)?.opcode != Opcode::Fence {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
         self.check_fence_properties(properties)?;
         self.instructions[id.slot].as_mut().unwrap().data =
@@ -5524,10 +5503,10 @@ impl ValueModule {
         Ok(())
     }
 
-    fn check_fence_properties(&self, properties: FenceProperties) -> Result<(), GraphError> {
+    fn check_fence_properties(&self, properties: FenceProperties) -> Result<(), IrError> {
         self.check_atomic_scope_alignment(properties.sync_scope, None)?;
         if !properties.ordering.valid_fence() {
-            return Err(GraphError::InvalidAtomic);
+            return Err(IrError::InvalidAtomic);
         }
         Ok(())
     }
@@ -5536,9 +5515,9 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: CmpXchgProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if self.instruction(id)?.opcode != Opcode::CmpXchg {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
         self.check_cmpxchg_properties(self.instruction(id)?, properties)?;
         self.instructions[id.slot].as_mut().unwrap().data =
@@ -5548,17 +5527,17 @@ impl ValueModule {
 
     fn check_cmpxchg_properties(
         &self,
-        instruction: &GraphInstruction,
+        instruction: &Instruction,
         properties: CmpXchgProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.check_atomic_scope_alignment(properties.sync_scope, properties.alignment)?;
         if !properties.success.permits_failure(properties.failure) {
-            return Err(GraphError::InvalidAtomic);
+            return Err(IrError::InvalidAtomic);
         }
-        let result = self.value(instruction.result.ok_or(GraphError::TypeMismatch)?)?;
+        let result = self.value(instruction.result.ok_or(IrError::TypeMismatch)?)?;
         if !matches!(&result.ty, Type::Struct { fields, packed: false } if fields.len() == 2 && fields[1] == Type::Integer(1) && matches!(fields[0], Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }))
         {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         Ok(())
     }
@@ -5567,9 +5546,9 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: AtomicRmwProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         if self.instruction(id)?.opcode != Opcode::AtomicRmw {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
         self.check_atomic_rmw_properties(self.instruction(id)?, properties)?;
         self.instructions[id.slot].as_mut().unwrap().data =
@@ -5579,18 +5558,18 @@ impl ValueModule {
 
     fn check_atomic_rmw_properties(
         &self,
-        instruction: &GraphInstruction,
+        instruction: &Instruction,
         properties: AtomicRmwProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         self.check_atomic_scope_alignment(properties.atomic.sync_scope, properties.alignment)?;
         if !properties.atomic.ordering.valid_rmw() {
-            return Err(GraphError::InvalidAtomic);
+            return Err(IrError::InvalidAtomic);
         }
         let ty = &self
-            .value(instruction.result.ok_or(GraphError::TypeMismatch)?)?
+            .value(instruction.result.ok_or(IrError::TypeMismatch)?)?
             .ty;
         let element = Self::atomic_element_type(ty, properties.atomic.elementwise)
-            .ok_or(GraphError::InvalidAtomic)?;
+            .ok_or(IrError::InvalidAtomic)?;
         let valid = if properties.operation == AtomicRmwOperation::Xchg {
             matches!(
                 element,
@@ -5602,7 +5581,7 @@ impl ValueModule {
             matches!(element, Type::Integer(_))
         };
         if !valid {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         Ok(())
     }
@@ -5611,14 +5590,14 @@ impl ValueModule {
         &mut self,
         id: InstructionId,
         properties: CallProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         self.check_call_properties(instruction, &properties)?;
         if !matches!(
             instruction.opcode,
             Opcode::Call | Opcode::Invoke | Opcode::CallBr
         ) {
-            return Err(GraphError::InvalidCall);
+            return Err(IrError::InvalidCall);
         }
         let result_type = instruction
             .result
@@ -5628,12 +5607,12 @@ impl ValueModule {
             || (properties.return_type != Type::Void
                 && result_type != Some(&properties.return_type))
         {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         if properties.fast_math != FastMathFlags::default()
             && !supports_fast_math_type(&properties.return_type)
         {
-            return Err(GraphError::InvalidFlags);
+            return Err(IrError::InvalidFlags);
         }
         if let Some(callee) = self.operand(instruction.operands[0])?.value {
             self.check_call_target(callee, &properties)?;
@@ -5647,38 +5626,36 @@ impl ValueModule {
             if let Some(value) = self.operand(slot)?.value
                 && &self.value(value)?.ty != expected
             {
-                return Err(GraphError::TypeMismatch);
+                return Err(IrError::TypeMismatch);
             }
         }
         self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::Call(Some(properties));
         Ok(())
     }
 
-    fn verify_call_signature(&self, instruction: &GraphInstruction) -> Result<(), GraphError> {
-        let properties = instruction
-            .call_properties()
-            .ok_or(GraphError::InvalidCall)?;
+    fn verify_call_signature(&self, instruction: &Instruction) -> Result<(), IrError> {
+        let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         self.check_call_properties(instruction, properties)?;
         if properties.fast_math != FastMathFlags::default()
             && !supports_fast_math_type(&properties.return_type)
         {
-            return Err(GraphError::InvalidFlags);
+            return Err(IrError::InvalidFlags);
         }
         let callee = self
             .operand(instruction.operands[0])?
             .value
-            .ok_or(GraphError::BrokenLink)?;
+            .ok_or(IrError::BrokenLink)?;
         self.check_call_target(callee, properties)
     }
 
     fn check_call_properties(
         &self,
-        instruction: &GraphInstruction,
+        instruction: &Instruction,
         properties: &CallProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let input_count = properties.input_types().count() + 1;
         if properties
             .attributes
@@ -5687,7 +5664,7 @@ impl ValueModule {
             .chain(properties.argument_attributes.iter().flatten())
             .any(|attribute| !attribute.is_well_formed())
         {
-            return Err(GraphError::InvalidAttribute);
+            return Err(IrError::InvalidAttribute);
         }
         let count_valid = match instruction.opcode {
             Opcode::Call => instruction.operands.len() == input_count,
@@ -5699,12 +5676,12 @@ impl ValueModule {
             || properties.argument_attributes.len() != properties.argument_types.len()
             || instruction.opcode != Opcode::Call && properties.tail_kind != TailCallKind::None
         {
-            return Err(GraphError::InvalidCall);
+            return Err(IrError::InvalidCall);
         }
         if properties.tail_kind == TailCallKind::MustTail {
             let caller = self.function(self.block(instruction.parent)?.parent)?;
             if caller.calling_convention != properties.calling_convention {
-                return Err(GraphError::InvalidCall);
+                return Err(IrError::InvalidCall);
             }
         }
         for &group in &properties.attribute_groups {
@@ -5717,31 +5694,31 @@ impl ValueModule {
                 variadic,
             } = function_type
             else {
-                return Err(GraphError::InvalidCall);
+                return Err(IrError::InvalidCall);
             };
             if result.as_ref() != &properties.return_type
                 || parameters.len() > properties.argument_types.len()
                 || !variadic && parameters.len() != properties.argument_types.len()
             {
-                return Err(GraphError::InvalidCall);
+                return Err(IrError::InvalidCall);
             }
             if parameters
                 .iter()
                 .zip(&properties.argument_types)
                 .any(|(expected, actual)| expected != actual)
             {
-                return Err(GraphError::TypeMismatch);
+                return Err(IrError::TypeMismatch);
             }
             if properties.forward_varargs && !variadic {
-                return Err(GraphError::InvalidCall);
+                return Err(IrError::InvalidCall);
             }
         } else if properties.forward_varargs {
-            return Err(GraphError::InvalidCall);
+            return Err(IrError::InvalidCall);
         }
         if properties.forward_varargs {
             let parent = self.block(instruction.parent)?.parent;
             if properties.tail_kind != TailCallKind::MustTail || !self.function(parent)?.variadic {
-                return Err(GraphError::InvalidCall);
+                return Err(IrError::InvalidCall);
             }
         }
         Ok(())
@@ -5751,15 +5728,15 @@ impl ValueModule {
         &self,
         callee: ValueId,
         properties: &CallProperties,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let address_space = match &self.value(callee)?.ty {
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
                 *address_space
             }
-            _ => return Err(GraphError::TypeMismatch),
+            _ => return Err(IrError::TypeMismatch),
         };
         if address_space != properties.address_space {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         if let ValueKind::InlineAsm(id) = self.value(callee)?.kind {
             let Type::Function {
@@ -5768,7 +5745,7 @@ impl ValueModule {
                 variadic,
             } = &self.inline_asm(id)?.function_type
             else {
-                return Err(GraphError::InvalidCall);
+                return Err(IrError::InvalidCall);
             };
             if result.as_ref() != &properties.return_type
                 || parameters.len() > properties.argument_types.len()
@@ -5778,7 +5755,7 @@ impl ValueModule {
                     .zip(&properties.argument_types)
                     .any(|(expected, actual)| expected != actual)
             {
-                return Err(GraphError::InvalidCall);
+                return Err(IrError::InvalidCall);
             }
         }
         // Opaque pointers do not carry the declaration's prototype. The call
@@ -5787,9 +5764,9 @@ impl ValueModule {
         Ok(())
     }
 
-    fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, GraphError> {
+    fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, IrError> {
         Ok(match self.value(id)?.kind {
-            ValueKind::Erased => return Err(GraphError::InvalidHandle),
+            ValueKind::Erased => return Err(IrError::InvalidHandle),
             ValueKind::Global(_)
             | ValueKind::Function(_)
             | ValueKind::IndirectSymbol(_)
@@ -5804,7 +5781,7 @@ impl ValueModule {
         })
     }
 
-    pub fn instruction_form(&self, id: InstructionId) -> Result<InstructionForm, GraphError> {
+    pub fn instruction_form(&self, id: InstructionId) -> Result<InstructionForm, IrError> {
         let instruction = self.instruction(id)?;
         let result_type = instruction
             .result
@@ -5813,20 +5790,20 @@ impl ValueModule {
         InstructionForm::for_signature(&instruction.opcode, result_type, instruction.operands.len())
     }
 
-    fn switch_case_integer(&self, value: ValueId) -> Result<IntegerValue, GraphError> {
+    fn switch_case_integer(&self, value: ValueId) -> Result<IntegerValue, IrError> {
         match self.value(value)?.constant.as_ref() {
-            Some(GraphConstant::Integer(value)) => Ok(value.clone()),
-            Some(GraphConstant::Bool(value)) => {
+            Some(Constant::Integer(value)) => Ok(value.clone()),
+            Some(Constant::Bool(value)) => {
                 Ok(IntegerValue::from_decimal(if *value { "1" } else { "0" }).unwrap())
             }
-            _ => Err(GraphError::InvalidSwitch),
+            _ => Err(IrError::InvalidSwitch),
         }
     }
 
-    fn check_operand_type(&self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
+    fn check_operand_type(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let OperandOwner::Instruction(owner) = operand.owner else {
-            return Err(GraphError::BrokenLink);
+            return Err(IrError::BrokenLink);
         };
         let instruction = self.instruction(owner)?;
         let function = self.block(instruction.parent)?.parent;
@@ -5837,7 +5814,7 @@ impl ValueModule {
             .transpose()?;
         let expected = match self.instruction_form(owner)? {
             InstructionForm::ReturnVoid | InstructionForm::Unreachable | InstructionForm::Fence => {
-                return Err(GraphError::InvalidOperandCount);
+                return Err(IrError::InvalidOperandCount);
             }
             InstructionForm::ReturnValue => &self.function(function)?.return_type,
             InstructionForm::Branch => &Type::Label,
@@ -5853,13 +5830,13 @@ impl ValueModule {
                     &Type::Label
                 } else if operand.index == 0 {
                     if !matches!(candidate.ty, Type::Integer(_)) {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     for &slot in instruction.operands.iter().skip(2).step_by(2) {
                         if let Some(case) = self.operand(slot)?.value
                             && self.value(case)?.ty != candidate.ty
                         {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                     }
                     &candidate.ty
@@ -5871,9 +5848,9 @@ impl ValueModule {
                         .transpose()?;
                     if !matches!(
                         candidate.constant,
-                        Some(GraphConstant::Integer(_) | GraphConstant::Bool(_))
+                        Some(Constant::Integer(_) | Constant::Bool(_))
                     ) {
-                        return Err(GraphError::InvalidSwitch);
+                        return Err(IrError::InvalidSwitch);
                     }
                     let candidate_integer = self.switch_case_integer(value)?;
                     for &case_slot in instruction.operands.iter().skip(2).step_by(2) {
@@ -5881,7 +5858,7 @@ impl ValueModule {
                             && let Some(other) = self.operand(case_slot)?.value
                             && self.switch_case_integer(other)? == candidate_integer
                         {
-                            return Err(GraphError::InvalidSwitch);
+                            return Err(IrError::InvalidSwitch);
                         }
                     }
                     condition_type.unwrap_or(&candidate.ty)
@@ -5893,7 +5870,7 @@ impl ValueModule {
                         candidate.ty,
                         Type::Pointer { .. } | Type::TypedPointer { .. }
                     ) {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     &candidate.ty
                 } else {
@@ -5902,36 +5879,36 @@ impl ValueModule {
             }
             InstructionForm::Phi => {
                 if operand.index % 2 == 0 {
-                    result_type.ok_or(GraphError::TypeMismatch)?
+                    result_type.ok_or(IrError::TypeMismatch)?
                 } else {
                     &Type::Label
                 }
             }
-            InstructionForm::IntegerBinary => result_type.ok_or(GraphError::TypeMismatch)?,
+            InstructionForm::IntegerBinary => result_type.ok_or(IrError::TypeMismatch)?,
             InstructionForm::FloatingNegate | InstructionForm::FloatingBinary => {
-                result_type.ok_or(GraphError::TypeMismatch)?
+                result_type.ok_or(IrError::TypeMismatch)?
             }
             InstructionForm::IntegerCompare => {
                 if comparison_result_type(&candidate.ty).as_ref() != result_type {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 let other = instruction.operands[1 - operand.index];
                 if let Some(other_value) = self.operand(other)?.value
                     && self.value(other_value)?.ty != candidate.ty
                 {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 &candidate.ty
             }
             InstructionForm::FloatingCompare => {
                 if float_comparison_result_type(&candidate.ty).as_ref() != result_type {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 let other = instruction.operands[1 - operand.index];
                 if let Some(other_value) = self.operand(other)?.value
                     && self.value(other_value)?.ty != candidate.ty
                 {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 &candidate.ty
             }
@@ -5939,37 +5916,37 @@ impl ValueModule {
                 if operand.index == 0 {
                     if !valid_select_condition(
                         &candidate.ty,
-                        result_type.ok_or(GraphError::TypeMismatch)?,
+                        result_type.ok_or(IrError::TypeMismatch)?,
                     ) {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     &candidate.ty
                 } else {
-                    result_type.ok_or(GraphError::TypeMismatch)?
+                    result_type.ok_or(IrError::TypeMismatch)?
                 }
             }
-            InstructionForm::Freeze => result_type.ok_or(GraphError::TypeMismatch)?,
+            InstructionForm::Freeze => result_type.ok_or(IrError::TypeMismatch)?,
             InstructionForm::ExtractValue => {
                 let indices = instruction
                     .aggregate_indices()
-                    .ok_or(GraphError::InvalidAggregateIndex)?;
+                    .ok_or(IrError::InvalidAggregateIndex)?;
                 let member = self.aggregate_member_type(&candidate.ty, indices)?;
                 if Some(&member) != result_type {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 &candidate.ty
             }
             InstructionForm::InsertValue => {
-                let aggregate = result_type.ok_or(GraphError::TypeMismatch)?;
+                let aggregate = result_type.ok_or(IrError::TypeMismatch)?;
                 let indices = instruction
                     .aggregate_indices()
-                    .ok_or(GraphError::InvalidAggregateIndex)?;
+                    .ok_or(IrError::InvalidAggregateIndex)?;
                 let member = self.aggregate_member_type(aggregate, indices)?;
                 if operand.index == 0 {
                     aggregate
                 } else {
                     if candidate.ty != member {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     &candidate.ty
                 }
@@ -5980,26 +5957,26 @@ impl ValueModule {
                         Type::Vector { element, .. } if Some(element.as_ref()) == result_type => {
                             &candidate.ty
                         }
-                        _ => return Err(GraphError::TypeMismatch),
+                        _ => return Err(IrError::TypeMismatch),
                     }
                 } else {
                     if !matches!(candidate.ty, Type::Integer(_)) {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     &candidate.ty
                 }
             }
             InstructionForm::InsertElement => {
-                let vector = result_type.ok_or(GraphError::TypeMismatch)?;
+                let vector = result_type.ok_or(IrError::TypeMismatch)?;
                 let Type::Vector { element, .. } = vector else {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 };
                 match operand.index {
                     0 => vector,
                     1 => element,
                     _ => {
                         if !matches!(candidate.ty, Type::Integer(_)) {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                         &candidate.ty
                     }
@@ -6010,9 +5987,9 @@ impl ValueModule {
                     count,
                     scalable,
                     element: result_element,
-                } = result_type.ok_or(GraphError::TypeMismatch)?
+                } = result_type.ok_or(IrError::TypeMismatch)?
                 else {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 };
                 if operand.index == 2 {
                     let mask = Type::Vector {
@@ -6021,7 +5998,7 @@ impl ValueModule {
                         element: Box::new(Type::Integer(32)),
                     };
                     if candidate.ty != mask {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     if let Some(source) = self.operand(instruction.operands[0])?.value {
                         self.check_shuffle_mask(value, &self.value(source)?.ty)?;
@@ -6030,13 +6007,13 @@ impl ValueModule {
                     if !matches!(&candidate.ty, Type::Vector { element, scalable: source_scalable, .. }
                         if element == result_element && source_scalable == scalable)
                     {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     let other = instruction.operands[1 - operand.index];
                     if let Some(other_value) = self.operand(other)?.value
                         && self.value(other_value)?.ty != candidate.ty
                     {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     if let Some(mask) = self.operand(instruction.operands[2])?.value {
                         self.check_shuffle_mask(mask, &candidate.ty)?;
@@ -6046,7 +6023,7 @@ impl ValueModule {
             }
             InstructionForm::Alloca => {
                 if !matches!(candidate.ty, Type::Integer(_)) {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 &candidate.ty
             }
@@ -6054,16 +6031,16 @@ impl ValueModule {
                 if !Self::valid_cast_types(
                     &instruction.opcode,
                     &candidate.ty,
-                    result_type.ok_or(GraphError::TypeMismatch)?,
+                    result_type.ok_or(IrError::TypeMismatch)?,
                 ) {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 &candidate.ty
             }
             InstructionForm::GetElementPtr => {
-                let result = result_type.ok_or(GraphError::TypeMismatch)?;
+                let result = result_type.ok_or(IrError::TypeMismatch)?;
                 let (result_address_space, result_shape) =
-                    gep_pointer_shape(result).ok_or(GraphError::TypeMismatch)?;
+                    gep_pointer_shape(result).ok_or(IrError::TypeMismatch)?;
                 let mut observed_shape = None;
                 let mut complete = true;
                 for (index, &slot) in instruction.operands.iter().enumerate() {
@@ -6076,19 +6053,19 @@ impl ValueModule {
                         continue;
                     };
                     let shape = if index == 0 {
-                        gep_pointer_shape(ty).ok_or(GraphError::TypeMismatch)?.1
+                        gep_pointer_shape(ty).ok_or(IrError::TypeMismatch)?.1
                     } else {
-                        gep_integer_shape(ty).ok_or(GraphError::TypeMismatch)?
+                        gep_integer_shape(ty).ok_or(IrError::TypeMismatch)?
                     };
                     if let Some(shape) = shape {
                         if observed_shape.is_some_and(|observed| observed != shape) {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                         observed_shape = Some(shape);
                     }
                 }
                 if complete && observed_shape != result_shape {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 if complete && let Some(properties) = instruction.gep_properties() {
                     let indices = instruction
@@ -6099,25 +6076,25 @@ impl ValueModule {
                             if slot == id {
                                 Ok(value)
                             } else {
-                                self.operand(slot)?.value.ok_or(GraphError::BrokenLink)
+                                self.operand(slot)?.value.ok_or(IrError::BrokenLink)
                             }
                         })
-                        .collect::<Result<Vec<_>, GraphError>>()?;
+                        .collect::<Result<Vec<_>, IrError>>()?;
                     self.check_gep_path_values(properties, &indices)?;
                 }
                 if operand.index == 0 {
                     let (address_space, shape) =
-                        gep_pointer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
+                        gep_pointer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?;
                     if address_space != result_address_space
                         || shape.is_some_and(|shape| Some(shape) != result_shape)
                     {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     &candidate.ty
                 } else {
-                    let shape = gep_integer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
+                    let shape = gep_integer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?;
                     if shape.is_some_and(|shape| Some(shape) != result_shape) {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     &candidate.ty
                 }
@@ -6134,11 +6111,11 @@ impl ValueModule {
                     let valid = if instruction.opcode == Opcode::CatchPad {
                         parent == Some(&Opcode::CatchSwitch)
                     } else {
-                        matches!(candidate.constant, Some(GraphConstant::TokenNone))
+                        matches!(candidate.constant, Some(Constant::TokenNone))
                             || matches!(parent, Some(Opcode::CatchPad | Opcode::CleanupPad))
                     };
                     if candidate.ty != Type::Token || !valid {
-                        return Err(GraphError::InvalidException);
+                        return Err(IrError::InvalidException);
                     }
                     &Type::Token
                 } else if instruction.opcode == Opcode::CatchSwitch {
@@ -6155,10 +6132,10 @@ impl ValueModule {
                         Opcode::CleanupPad
                     };
                     let ValueKind::Instruction(pad) = candidate.kind else {
-                        return Err(GraphError::InvalidException);
+                        return Err(IrError::InvalidException);
                     };
                     if self.instruction(pad)?.opcode != expected {
-                        return Err(GraphError::InvalidException);
+                        return Err(IrError::InvalidException);
                     }
                     &Type::Token
                 } else {
@@ -6169,11 +6146,11 @@ impl ValueModule {
             InstructionForm::LandingPad => {
                 let properties = instruction
                     .landing_pad_properties()
-                    .ok_or(GraphError::InvalidException)?;
+                    .ok_or(IrError::InvalidException)?;
                 match properties
                     .clauses
                     .get(operand.index)
-                    .ok_or(GraphError::BrokenLink)?
+                    .ok_or(IrError::BrokenLink)?
                 {
                     LandingPadClause::Catch => {
                         if !matches!(
@@ -6186,20 +6163,20 @@ impl ValueModule {
                                 | ValueKind::Function(_)
                                 | ValueKind::IndirectSymbol(_)
                         ) {
-                            return Err(GraphError::InvalidException);
+                            return Err(IrError::InvalidException);
                         }
                     }
                     LandingPadClause::Filter => {
                         let ty = self
                             .resolve_named_type(&candidate.ty)
-                            .map_err(|_| GraphError::InvalidException)?;
+                            .map_err(|_| IrError::InvalidException)?;
                         if !matches!(ty, Type::Array { element, .. } if matches!(element.as_ref(), Type::Pointer { .. } | Type::TypedPointer { .. }))
                             || !matches!(
                                 candidate.constant,
-                                Some(GraphConstant::Aggregate(_) | GraphConstant::ZeroInitializer)
+                                Some(Constant::Aggregate(_) | Constant::ZeroInitializer)
                             )
                         {
-                            return Err(GraphError::InvalidException);
+                            return Err(IrError::InvalidException);
                         }
                     }
                 }
@@ -6210,18 +6187,18 @@ impl ValueModule {
                     candidate.ty,
                     Type::Pointer { .. } | Type::TypedPointer { .. }
                 ) {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 &candidate.ty
             }
             InstructionForm::Load => {
-                let result_type = result_type.ok_or(GraphError::TypeMismatch)?;
+                let result_type = result_type.ok_or(IrError::TypeMismatch)?;
                 match &candidate.ty {
                     Type::Pointer { .. } => &candidate.ty,
                     Type::TypedPointer { pointee, .. } if **pointee == *result_type => {
                         &candidate.ty
                     }
-                    _ => return Err(GraphError::TypeMismatch),
+                    _ => return Err(IrError::TypeMismatch),
                 }
             }
             InstructionForm::Store => {
@@ -6231,7 +6208,7 @@ impl ValueModule {
                         .and_then(|properties| properties.atomic)
                     {
                         let element = Self::atomic_element_type(&candidate.ty, atomic.elementwise)
-                            .ok_or(GraphError::InvalidAtomic)?;
+                            .ok_or(IrError::InvalidAtomic)?;
                         if !matches!(
                             element,
                             Type::Integer(_)
@@ -6240,7 +6217,7 @@ impl ValueModule {
                                 | Type::TypedPointer { .. }
                         ) && !float_type(element)
                         {
-                            return Err(GraphError::InvalidAtomic);
+                            return Err(IrError::InvalidAtomic);
                         }
                     }
                     if matches!(
@@ -6251,13 +6228,13 @@ impl ValueModule {
                             | Type::Token
                             | Type::Function { .. }
                     ) {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     if let Some(pointer) = self.operand(instruction.operands[1])?.value
                         && let Type::TypedPointer { pointee, .. } = &self.value(pointer)?.ty
                         && **pointee != candidate.ty
                     {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     &candidate.ty
                 } else {
@@ -6271,15 +6248,15 @@ impl ValueModule {
                         {
                             &candidate.ty
                         }
-                        _ => return Err(GraphError::TypeMismatch),
+                        _ => return Err(IrError::TypeMismatch),
                     }
                 }
             }
             InstructionForm::CmpXchg | InstructionForm::AtomicRmw => {
-                let result = result_type.ok_or(GraphError::TypeMismatch)?;
+                let result = result_type.ok_or(IrError::TypeMismatch)?;
                 let memory_type = if instruction.opcode == Opcode::CmpXchg {
                     let Type::Struct { fields, .. } = result else {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     };
                     &fields[0]
                 } else {
@@ -6291,7 +6268,7 @@ impl ValueModule {
                         Type::TypedPointer { pointee, .. } if pointee.as_ref() == memory_type => {
                             &candidate.ty
                         }
-                        _ => return Err(GraphError::TypeMismatch),
+                        _ => return Err(IrError::TypeMismatch),
                     }
                 } else {
                     memory_type
@@ -6303,48 +6280,44 @@ impl ValueModule {
                         candidate.ty,
                         Type::Pointer { .. } | Type::TypedPointer { .. }
                     ) {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     self.check_call_target(
                         value,
-                        instruction
-                            .call_properties()
-                            .ok_or(GraphError::InvalidCall)?,
+                        instruction.call_properties().ok_or(IrError::InvalidCall)?,
                     )?;
                     &candidate.ty
                 } else {
-                    let properties = instruction
-                        .call_properties()
-                        .ok_or(GraphError::InvalidCall)?;
+                    let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
                     if let Some(ty) = properties.input_types().nth(operand.index - 1) {
                         ty
                     } else if matches!(instruction.opcode, Opcode::Invoke | Opcode::CallBr) {
                         &Type::Label
                     } else {
-                        return Err(GraphError::InvalidCall);
+                        return Err(IrError::InvalidCall);
                     }
                 }
             }
         };
         if candidate.ty != *expected {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         if *expected == Type::Label && !matches!(candidate.kind, ValueKind::Block(_)) {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         Ok(())
     }
 
-    fn resolve_named_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, GraphError> {
+    fn resolve_named_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, IrError> {
         let mut seen = HashSet::new();
         while let Type::Named(name) = ty {
             if !seen.insert(name.as_str()) {
-                return Err(GraphError::InvalidGep);
+                return Err(IrError::InvalidGep);
             }
             ty = self
                 .type_definition(name)
                 .and_then(|definition| definition.body.as_ref())
-                .ok_or(GraphError::InvalidGep)?;
+                .ok_or(IrError::InvalidGep)?;
         }
         Ok(ty)
     }
@@ -6353,27 +6326,27 @@ impl ValueModule {
         &self,
         aggregate: &Type,
         indices: &[u64],
-    ) -> Result<Type, GraphError> {
+    ) -> Result<Type, IrError> {
         if indices.is_empty() {
-            return Err(GraphError::InvalidAggregateIndex);
+            return Err(IrError::InvalidAggregateIndex);
         }
         let mut current = aggregate;
         for &index in indices {
             current = self
                 .resolve_named_type(current)
-                .map_err(|_| GraphError::InvalidAggregateIndex)?;
+                .map_err(|_| IrError::InvalidAggregateIndex)?;
             current = match current {
                 Type::Array { count, element } if index < *count => element,
                 Type::Struct { fields, .. } => fields
-                    .get(usize::try_from(index).map_err(|_| GraphError::InvalidAggregateIndex)?)
-                    .ok_or(GraphError::InvalidAggregateIndex)?,
-                _ => return Err(GraphError::InvalidAggregateIndex),
+                    .get(usize::try_from(index).map_err(|_| IrError::InvalidAggregateIndex)?)
+                    .ok_or(IrError::InvalidAggregateIndex)?,
+                _ => return Err(IrError::InvalidAggregateIndex),
             };
         }
         Ok(current.clone())
     }
 
-    fn check_shuffle_mask(&self, mask: ValueId, source: &Type) -> Result<(), GraphError> {
+    fn check_shuffle_mask(&self, mask: ValueId, source: &Type) -> Result<(), IrError> {
         self.check_shuffle_mask_with_replacement(mask, source, None)
     }
 
@@ -6382,7 +6355,7 @@ impl ValueModule {
         mask: ValueId,
         slot: OperandId,
         value: ValueId,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         for &use_slot in self.value(mask)?.uses() {
             let use_operand = self.operand(use_slot)?;
             if use_operand.index != 2 {
@@ -6395,7 +6368,7 @@ impl ValueModule {
                     self.instruction(user)?.operands()[0]
                 }
                 OperandOwner::Constant(user) => {
-                    let Some(GraphConstant::VectorOperation {
+                    let Some(Constant::VectorOperation {
                         opcode: Opcode::ShuffleVector,
                         operands,
                     }) = self.value(user)?.constant.as_ref()
@@ -6422,52 +6395,50 @@ impl ValueModule {
         mask: ValueId,
         source: &Type,
         replacement: Option<(OperandId, ValueId)>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let Type::Vector {
             count, scalable, ..
         } = source
         else {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         };
         let value = self.value(mask)?;
         match value.constant.as_ref() {
-            Some(GraphConstant::ZeroInitializer | GraphConstant::Undef | GraphConstant::Poison) => {
-                Ok(())
-            }
-            Some(GraphConstant::Splat(slot)) if *scalable => {
+            Some(Constant::ZeroInitializer | Constant::Undef | Constant::Poison) => Ok(()),
+            Some(Constant::Splat(slot)) if *scalable => {
                 let child = if let Some((changed, value)) = replacement
                     && changed == *slot
                 {
                     value
                 } else {
-                    self.operand(*slot)?.value.ok_or(GraphError::BrokenLink)?
+                    self.operand(*slot)?.value.ok_or(IrError::BrokenLink)?
                 };
                 match self.value(child)?.constant.as_ref() {
-                    Some(GraphConstant::Integer(index)) if index.to_usize() == Some(0) => Ok(()),
-                    Some(GraphConstant::Undef | GraphConstant::Poison) => Ok(()),
-                    _ => Err(GraphError::InvalidShuffleMask),
+                    Some(Constant::Integer(index)) if index.to_usize() == Some(0) => Ok(()),
+                    Some(Constant::Undef | Constant::Poison) => Ok(()),
+                    _ => Err(IrError::InvalidShuffleMask),
                 }
             }
-            Some(GraphConstant::Aggregate(elements)) if !scalable => {
-                let limit = count.checked_mul(2).ok_or(GraphError::InvalidShuffleMask)?;
+            Some(Constant::Aggregate(elements)) if !scalable => {
+                let limit = count.checked_mul(2).ok_or(IrError::InvalidShuffleMask)?;
                 for &slot in elements {
                     let child = if let Some((changed, value)) = replacement
                         && changed == slot
                     {
                         value
                     } else {
-                        self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?
+                        self.operand(slot)?.value.ok_or(IrError::BrokenLink)?
                     };
                     match self.value(child)?.constant.as_ref() {
-                        Some(GraphConstant::Integer(index))
+                        Some(Constant::Integer(index))
                             if index.to_usize().is_some_and(|index| (index as u64) < limit) => {}
-                        Some(GraphConstant::Undef | GraphConstant::Poison) => {}
-                        _ => return Err(GraphError::InvalidShuffleMask),
+                        Some(Constant::Undef | Constant::Poison) => {}
+                        _ => return Err(IrError::InvalidShuffleMask),
                     }
                 }
                 Ok(())
             }
-            _ => Err(GraphError::InvalidShuffleMask),
+            _ => Err(IrError::InvalidShuffleMask),
         }
     }
 
@@ -6475,7 +6446,7 @@ impl ValueModule {
         &self,
         properties: &GepProperties,
         indices: &[ValueId],
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let mut current = self.resolve_named_type(&properties.source_element_type)?;
         for &index in indices.iter().skip(1) {
             let value = self.value(index)?;
@@ -6483,24 +6454,24 @@ impl ValueModule {
                 Type::Array { element, .. } | Type::Vector { element, .. } => element,
                 Type::Struct { fields, .. } => {
                     let index = match &value.constant {
-                        Some(GraphConstant::Integer(index)) if value.ty == Type::Integer(32) => index.to_usize(),
-                        Some(GraphConstant::ZeroInitializer) if matches!(&value.ty, Type::Vector { count, scalable: false, element } if *count > 0 && **element == Type::Integer(32)) => Some(0),
-                        Some(GraphConstant::Aggregate(elements)) if matches!(&value.ty, Type::Vector { scalable: false, element, .. } if **element == Type::Integer(32)) => {
+                        Some(Constant::Integer(index)) if value.ty == Type::Integer(32) => index.to_usize(),
+                        Some(Constant::ZeroInitializer) if matches!(&value.ty, Type::Vector { count, scalable: false, element } if *count > 0 && **element == Type::Integer(32)) => Some(0),
+                        Some(Constant::Aggregate(elements)) if matches!(&value.ty, Type::Vector { scalable: false, element, .. } if **element == Type::Integer(32)) => {
                             let mut common = None;
                             for &slot in elements {
-                                let member = self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
-                                let Some(GraphConstant::Integer(integer)) = &self.value(member)?.constant else { return Err(GraphError::InvalidGep); };
-                                let number = integer.to_usize().ok_or(GraphError::InvalidGep)?;
-                                if common.is_some_and(|existing| existing != number) { return Err(GraphError::InvalidGep); }
+                                let member = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
+                                let Some(Constant::Integer(integer)) = &self.value(member)?.constant else { return Err(IrError::InvalidGep); };
+                                let number = integer.to_usize().ok_or(IrError::InvalidGep)?;
+                                if common.is_some_and(|existing| existing != number) { return Err(IrError::InvalidGep); }
                                 common = Some(number);
                             }
                             common
                         }
                         _ => None,
-                    }.ok_or(GraphError::InvalidGep)?;
-                    fields.get(index).ok_or(GraphError::InvalidGep)?
+                    }.ok_or(IrError::InvalidGep)?;
+                    fields.get(index).ok_or(IrError::InvalidGep)?
                 }
-                _ => return Err(GraphError::InvalidGep),
+                _ => return Err(IrError::InvalidGep),
             };
             current = self.resolve_named_type(current)?;
         }
@@ -6511,11 +6482,11 @@ impl ValueModule {
         &self,
         properties: &GepProperties,
         operands: &[OperandId],
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let indices = operands
             .iter()
             .skip(1)
-            .map(|&slot| self.operand(slot)?.value.ok_or(GraphError::BrokenLink))
+            .map(|&slot| self.operand(slot)?.value.ok_or(IrError::BrokenLink))
             .collect::<Result<Vec<_>, _>>()?;
         self.check_gep_path_values(properties, &indices)
     }
@@ -6525,7 +6496,7 @@ impl ValueModule {
         start: MetadataId,
         target: MetadataId,
         seen: &mut HashSet<MetadataId>,
-    ) -> Result<bool, GraphError> {
+    ) -> Result<bool, IrError> {
         if start == target {
             return Ok(true);
         }
@@ -6570,7 +6541,7 @@ impl ValueModule {
         &self,
         target: MetadataId,
         function: FunctionId,
-    ) -> Result<bool, GraphError> {
+    ) -> Result<bool, IrError> {
         let mut found = false;
         for wrapper in self.metadata_values.iter().flatten() {
             if let MetadataAsValueData::Node(node) = wrapper.data
@@ -6608,7 +6579,7 @@ impl ValueModule {
                 self.metadata_node(attachment.node)?
                     .data
                     .as_ref()
-                    .ok_or(GraphError::InvalidMetadata)?;
+                    .ok_or(IrError::InvalidMetadata)?;
             }
         }
         for instruction in self.instructions.iter().flatten() {
@@ -6638,7 +6609,7 @@ impl ValueModule {
         &self,
         node: MetadataId,
         function: Option<FunctionId>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         for operand in self.operands.iter().flatten() {
             let OperandOwner::Metadata(owner) = operand.owner else {
                 continue;
@@ -6650,13 +6621,13 @@ impl ValueModule {
             if self.metadata_reaches(node, owner, &mut HashSet::new())?
                 && function != Some(local_function)
             {
-                return Err(GraphError::CrossFunction);
+                return Err(IrError::CrossFunction);
             }
         }
         Ok(())
     }
 
-    fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
+    fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let candidate = self.value(value)?;
         match operand.owner {
@@ -6666,73 +6637,73 @@ impl ValueModule {
                     .value_function(value)?
                     .is_some_and(|owner| owner != function)
                 {
-                    return Err(GraphError::CrossFunction);
+                    return Err(IrError::CrossFunction);
                 }
                 self.check_operand_type(id, value)
             }
             OperandOwner::DebugRecord(owner) => {
                 let record = self.debug_record(owner)?;
                 if record.operands.get(operand.index) != Some(&id) {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 if candidate.ty != Type::Metadata {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 let function = self.block(record.parent)?.parent;
                 if self
                     .value_function(value)?
                     .is_some_and(|scope| scope != function)
                 {
-                    return Err(GraphError::CrossFunction);
+                    return Err(IrError::CrossFunction);
                 }
                 Ok(())
             }
             OperandOwner::Global(owner) => {
                 if self.value_function(value)?.is_some() {
-                    return Err(GraphError::CrossFunction);
+                    return Err(IrError::CrossFunction);
                 }
                 let global = self.global(owner)?;
                 if global.initializer != Some(id) {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 if candidate.ty != global.value_type {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 Ok(())
             }
             OperandOwner::Function(owner) => {
                 if self.value_function(value)?.is_some() {
-                    return Err(GraphError::CrossFunction);
+                    return Err(IrError::CrossFunction);
                 }
                 let data = self
                     .function(owner)?
                     .data
                     .get(operand.index)
-                    .ok_or(GraphError::BrokenLink)?;
+                    .ok_or(IrError::BrokenLink)?;
                 if data.operand != id {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 if data.ty != candidate.ty {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 Ok(())
             }
             OperandOwner::IndirectSymbol(owner) => {
                 if self.value_function(value)?.is_some() {
-                    return Err(GraphError::CrossFunction);
+                    return Err(IrError::CrossFunction);
                 }
                 let symbol = self.indirect_symbol(owner)?;
                 if symbol.target != id || operand.index != 0 {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 if candidate.ty != self.value(symbol.value)?.ty {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 Ok(())
             }
             OperandOwner::Metadata(owner) => {
                 let node = self.metadata_node(owner)?;
-                let data = node.data.as_ref().ok_or(GraphError::InvalidMetadata)?;
+                let data = node.data.as_ref().ok_or(IrError::InvalidMetadata)?;
                 let field = match data {
                     MetadataNodeData::Tuple { operands, .. } => operands.get(operand.index),
                     MetadataNodeData::Specialized { fields, .. } => {
@@ -6740,50 +6711,50 @@ impl ValueModule {
                     }
                 };
                 let Some(MetadataValue::TypedValue { ty, operand: slot }) = field else {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 };
                 if *slot != id || &candidate.ty != ty {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 if let Some(function) = self.value_function(value)?
                     && !self.metadata_local_scope(owner, function)?
                 {
-                    return Err(GraphError::CrossFunction);
+                    return Err(IrError::CrossFunction);
                 }
                 Ok(())
             }
             OperandOwner::MetadataAsValue(owner) => {
                 let wrapper = self.metadata_as_value(owner)?;
                 let MetadataAsValueData::Value { ty, operand: slot } = &wrapper.data else {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 };
                 if *slot != id || operand.index != 0 {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 if &candidate.ty != ty {
-                    return Err(GraphError::TypeMismatch);
+                    return Err(IrError::TypeMismatch);
                 }
                 if self
                     .value_function(value)?
                     .is_some_and(|scope| Some(scope) != wrapper.scope)
                 {
-                    return Err(GraphError::CrossFunction);
+                    return Err(IrError::CrossFunction);
                 }
                 Ok(())
             }
             OperandOwner::Constant(owner) => {
                 let constant = self.value(owner)?;
-                if let Some(GraphConstant::BlockAddress(operands)) = &constant.constant {
+                if let Some(Constant::BlockAddress(operands)) = &constant.constant {
                     if operands.get(operand.index) != Some(&id) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                     if self.constant_reaches(value, owner)? {
-                        return Err(GraphError::InvalidConstant);
+                        return Err(IrError::InvalidConstant);
                     }
                     let function = if operand.index == 0 {
                         match candidate.kind {
                             ValueKind::Function(function) => function,
-                            _ => return Err(GraphError::InvalidBlockAddress),
+                            _ => return Err(IrError::InvalidBlockAddress),
                         }
                     } else {
                         let other = self.operand(operands[0])?.value;
@@ -6794,43 +6765,43 @@ impl ValueModule {
                             Some(ValueKind::Function(function)) => function,
                             None => match candidate.kind {
                                 ValueKind::Block(block) => self.block(block)?.parent,
-                                _ => return Err(GraphError::InvalidBlockAddress),
+                                _ => return Err(IrError::InvalidBlockAddress),
                             },
-                            _ => return Err(GraphError::InvalidBlockAddress),
+                            _ => return Err(IrError::InvalidBlockAddress),
                         }
                     };
                     if self.value(self.function(function)?.value)?.ty != constant.ty {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     if operand.index == 0 {
                         if let Some(block_value) = self.operand(operands[1])?.value {
                             let ValueKind::Block(block) = self.value(block_value)?.kind else {
-                                return Err(GraphError::InvalidBlockAddress);
+                                return Err(IrError::InvalidBlockAddress);
                             };
                             if self.block(block)?.parent != function {
-                                return Err(GraphError::InvalidBlockAddress);
+                                return Err(IrError::InvalidBlockAddress);
                             }
                         }
                     } else {
                         let ValueKind::Block(block) = candidate.kind else {
-                            return Err(GraphError::InvalidBlockAddress);
+                            return Err(IrError::InvalidBlockAddress);
                         };
                         if self.block(block)?.parent != function {
-                            return Err(GraphError::InvalidBlockAddress);
+                            return Err(IrError::InvalidBlockAddress);
                         }
                     }
                     return Ok(());
                 }
                 if self.value_function(value)?.is_some() {
-                    return Err(GraphError::CrossFunction);
+                    return Err(IrError::CrossFunction);
                 }
                 if self.constant_reaches(value, owner)? {
-                    return Err(GraphError::InvalidConstant);
+                    return Err(IrError::InvalidConstant);
                 }
                 match &constant.constant {
-                    Some(GraphConstant::Splat(slot)) => {
+                    Some(Constant::Splat(slot)) => {
                         if operand.index != 0 || *slot != id {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         let Type::Vector {
                             element,
@@ -6838,44 +6809,44 @@ impl ValueModule {
                             ..
                         } = self.resolve_named_type(&constant.ty)?
                         else {
-                            return Err(GraphError::InvalidConstant);
+                            return Err(IrError::InvalidConstant);
                         };
                         if candidate.ty != **element {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                         self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
                     }
-                    Some(GraphConstant::Aggregate(slots)) => {
+                    Some(Constant::Aggregate(slots)) => {
                         if slots.get(operand.index) != Some(&id) {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         let types = self.aggregate_element_types(&constant.ty, slots.len())?;
                         if candidate.ty != types[operand.index] {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                         self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
                     }
-                    Some(GraphConstant::GetElementPtr {
+                    Some(Constant::GetElementPtr {
                         properties,
                         operands,
                     }) => {
                         if operands.get(operand.index) != Some(&id) {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         let (result_address_space, result_shape) =
-                            gep_pointer_shape(&constant.ty).ok_or(GraphError::InvalidGep)?;
+                            gep_pointer_shape(&constant.ty).ok_or(IrError::InvalidGep)?;
                         let shape = if operand.index == 0 {
                             let (address_space, shape) =
-                                gep_pointer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?;
+                                gep_pointer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?;
                             if address_space != result_address_space {
-                                return Err(GraphError::TypeMismatch);
+                                return Err(IrError::TypeMismatch);
                             }
                             shape
                         } else {
-                            gep_integer_shape(&candidate.ty).ok_or(GraphError::TypeMismatch)?
+                            gep_integer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?
                         };
                         if shape.is_some_and(|shape| Some(shape) != result_shape) {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                         let indices = operands
                             .iter()
@@ -6887,14 +6858,14 @@ impl ValueModule {
                                     Ok(self.operand(slot)?.value)
                                 }
                             })
-                            .collect::<Result<Option<Vec<_>>, GraphError>>()?;
+                            .collect::<Result<Option<Vec<_>>, IrError>>()?;
                         if let Some(indices) = indices {
                             self.check_gep_path_values(properties, &indices)?;
                         }
                     }
-                    Some(GraphConstant::VectorOperation { opcode, operands }) => {
+                    Some(Constant::VectorOperation { opcode, operands }) => {
                         if operands.get(operand.index) != Some(&id) {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         let values = operands
                             .iter()
@@ -6914,32 +6885,32 @@ impl ValueModule {
                             )?;
                         }
                     }
-                    Some(GraphConstant::SymbolModifier {
+                    Some(Constant::SymbolModifier {
                         kind,
                         operand: slot,
                     }) => {
                         if operand.index != 0 || *slot != id {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         if candidate.ty != constant.ty {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                         if !self.valid_symbol_modifier_target(*kind, value)? {
-                            return Err(GraphError::InvalidConstant);
+                            return Err(IrError::InvalidConstant);
                         }
                     }
-                    Some(GraphConstant::PtrAuth(operands)) => {
+                    Some(Constant::PtrAuth(operands)) => {
                         if operands.get(operand.index) != Some(&id) {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         let expected = match operand.index {
                             0 | 3 => Type::Pointer { address_space: 0 },
                             1 => Type::Integer(32),
                             2 => Type::Integer(64),
-                            _ => return Err(GraphError::InvalidOperandCount),
+                            _ => return Err(IrError::InvalidOperandCount),
                         };
                         if candidate.ty != expected {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                         let values = operands
                             .iter()
@@ -6955,52 +6926,52 @@ impl ValueModule {
                             self.check_ptrauth_operands(&values)?;
                         }
                     }
-                    Some(GraphConstant::Cast {
+                    Some(Constant::Cast {
                         opcode,
                         operand: slot,
                     }) => {
                         if operand.index != 0 || *slot != id {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         if !Self::valid_cast_types(opcode, &candidate.ty, &constant.ty) {
-                            return Err(GraphError::InvalidConstant);
+                            return Err(IrError::InvalidConstant);
                         }
                     }
-                    Some(GraphConstant::Binary { operands, .. }) => {
+                    Some(Constant::Binary { operands, .. }) => {
                         if operands.get(operand.index) != Some(&id) {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         if candidate.ty != constant.ty {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                     }
-                    Some(GraphConstant::Compare {
+                    Some(Constant::Compare {
                         predicate,
                         operands,
                     }) => {
                         if operands.get(operand.index) != Some(&id) {
-                            return Err(GraphError::BrokenLink);
+                            return Err(IrError::BrokenLink);
                         }
                         if predicate.result_type(&candidate.ty).as_ref() != Some(&constant.ty) {
-                            return Err(GraphError::TypeMismatch);
+                            return Err(IrError::TypeMismatch);
                         }
                         for &other in operands {
                             if other != id
                                 && let Some(value) = self.operand(other)?.value
                                 && self.value(value)?.ty != candidate.ty
                             {
-                                return Err(GraphError::TypeMismatch);
+                                return Err(IrError::TypeMismatch);
                             }
                         }
                     }
-                    _ => return Err(GraphError::InvalidConstant),
+                    _ => return Err(IrError::InvalidConstant),
                 }
                 Ok(())
             }
         }
     }
 
-    pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
+    pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), IrError> {
         let old = *self.operand(id)?;
         if old.value != Some(value)
             && let OperandOwner::Constant(owner) = old.owner
@@ -7020,7 +6991,7 @@ impl ValueModule {
         }
         self.operands[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .value = Some(value);
         self.values[value.slot].uses.push(id);
         Ok(())
@@ -7031,7 +7002,7 @@ impl ValueModule {
     /// Identical duplicate assignments are ignored; conflicting ones fail.
     /// CFG/dominance repair still belongs to the transformation, as with
     /// set_operand. This also supports construction with unfilled inputs.
-    pub fn set_operands(&mut self, assignments: &[(OperandId, ValueId)]) -> Result<(), GraphError> {
+    pub fn set_operands(&mut self, assignments: &[(OperandId, ValueId)]) -> Result<(), IrError> {
         let mut requested = HashMap::new();
         let mut normalized = Vec::new();
         for &(slot, value) in assignments {
@@ -7039,7 +7010,7 @@ impl ValueModule {
             self.value(value)?;
             if let Some(previous) = requested.insert(slot, value) {
                 if previous != value {
-                    return Err(GraphError::ConflictingOperandAssignment);
+                    return Err(IrError::ConflictingOperandAssignment);
                 }
             } else {
                 normalized.push((slot, value));
@@ -7097,7 +7068,7 @@ impl ValueModule {
     fn check_dependent_constant_uses(
         &self,
         roots: impl IntoIterator<Item = ValueId>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let mut pending: Vec<_> = roots.into_iter().collect();
         let mut seen = HashSet::new();
         while let Some(value) = pending.pop() {
@@ -7117,7 +7088,7 @@ impl ValueModule {
     /// Disconnect an operand while retaining its slot and owner. This is a
     /// construction/teardown operation: links remain reciprocal, but semantic
     /// verification requires the slot to be filled or its owner erased.
-    pub fn clear_operand(&mut self, id: OperandId) -> Result<Option<ValueId>, GraphError> {
+    pub fn clear_operand(&mut self, id: OperandId) -> Result<Option<ValueId>, IrError> {
         let previous = self.operand(id)?.value;
         if let Some(value) = previous {
             self.value(value)?;
@@ -7129,7 +7100,7 @@ impl ValueModule {
     }
 
     /// Disconnect an instruction's inputs without changing any handles.
-    pub fn drop_instruction_references(&mut self, id: InstructionId) -> Result<(), GraphError> {
+    pub fn drop_instruction_references(&mut self, id: InstructionId) -> Result<(), IrError> {
         let slots = self.instruction(id)?.operands.clone();
         for slot in slots {
             self.clear_operand(slot)?;
@@ -7141,7 +7112,7 @@ impl ValueModule {
     /// Every result use must be owned by an instruction in the set. Repeated
     /// IDs are ignored, and validation precedes all mutation. CFG/PHI repair
     /// beyond the erased operand links remains the transformation's job.
-    pub fn erase_instructions(&mut self, ids: &[InstructionId]) -> Result<(), GraphError> {
+    pub fn erase_instructions(&mut self, ids: &[InstructionId]) -> Result<(), IrError> {
         let mut selected = HashSet::new();
         let mut ordered = Vec::new();
         for &id in ids {
@@ -7155,7 +7126,7 @@ impl ValueModule {
                 for &slot in self.value(result)?.uses() {
                     if !matches!(self.operand(slot)?.owner, OperandOwner::Instruction(user) if selected.contains(&user))
                     {
-                        return Err(GraphError::LiveUses);
+                        return Err(IrError::LiveUses);
                     }
                 }
             }
@@ -7175,10 +7146,10 @@ impl ValueModule {
         phi: InstructionId,
         value: ValueId,
         predecessor: BlockId,
-    ) -> Result<[OperandId; 2], GraphError> {
+    ) -> Result<[OperandId; 2], IrError> {
         let instruction = self.instruction(phi)?;
         if instruction.opcode != Opcode::Phi {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
         let function = self.block(instruction.parent)?.parent;
         if self.block(predecessor)?.parent != function
@@ -7186,16 +7157,16 @@ impl ValueModule {
                 .value_function(value)?
                 .is_some_and(|owner| owner != function)
         {
-            return Err(GraphError::CrossFunction);
+            return Err(IrError::CrossFunction);
         }
-        let result = instruction.result.ok_or(GraphError::TypeMismatch)?;
+        let result = instruction.result.ok_or(IrError::TypeMismatch)?;
         if self.value(result)?.ty != self.value(value)?.ty {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         let label = self.block(predecessor)?.value;
         let start = self.instructions[phi.slot]
             .as_ref()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .operands
             .len();
         let slots = [0, 1].map(|offset| {
@@ -7212,7 +7183,7 @@ impl ValueModule {
         });
         self.instructions[phi.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .operands
             .extend(slots);
         self.set_operand(slots[0], value)?;
@@ -7226,20 +7197,20 @@ impl ValueModule {
         &mut self,
         phi: InstructionId,
         pair_index: usize,
-    ) -> Result<(), GraphError> {
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(phi)?;
         if instruction.opcode != Opcode::Phi {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
         let start = pair_index
             .checked_mul(2)
-            .ok_or(GraphError::InvalidOperandCount)?;
+            .ok_or(IrError::InvalidOperandCount)?;
         if instruction.operands.len() <= 2 || start + 1 >= instruction.operands.len() {
-            return Err(GraphError::InvalidOperandCount);
+            return Err(IrError::InvalidOperandCount);
         }
         let removed: Vec<_> = self.instructions[phi.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .operands
             .drain(start..start + 2)
             .collect();
@@ -7255,21 +7226,21 @@ impl ValueModule {
         }
         let remaining = self.instructions[phi.slot]
             .as_ref()
-            .ok_or(GraphError::InvalidHandle)?
+            .ok_or(IrError::InvalidHandle)?
             .operands
             .clone();
         for (index, slot) in remaining.into_iter().enumerate() {
             self.operands[slot.slot]
                 .as_mut()
-                .ok_or(GraphError::BrokenLink)?
+                .ok_or(IrError::BrokenLink)?
                 .index = index;
         }
         Ok(())
     }
 
-    pub fn replace_all_uses(&mut self, old: ValueId, new: ValueId) -> Result<(), GraphError> {
+    pub fn replace_all_uses(&mut self, old: ValueId, new: ValueId) -> Result<(), IrError> {
         if self.value(old)?.ty != self.value(new)?.ty {
-            return Err(GraphError::TypeMismatch);
+            return Err(IrError::TypeMismatch);
         }
         if old == new {
             return Ok(());
@@ -7283,13 +7254,13 @@ impl ValueModule {
         self.set_operands(&assignments)
     }
 
-    pub fn erase_instruction(&mut self, id: InstructionId) -> Result<(), GraphError> {
+    pub fn erase_instruction(&mut self, id: InstructionId) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
         if instruction
             .result
             .is_some_and(|result| !self.values[result.slot].uses.is_empty())
         {
-            return Err(GraphError::LiveUses);
+            return Err(IrError::LiveUses);
         }
         let block = instruction.parent;
         let operands = instruction.operands.clone();
@@ -7321,7 +7292,7 @@ impl ValueModule {
         Ok(())
     }
 
-    pub fn verify_links(&self) -> Result<(), GraphError> {
+    pub fn verify_links(&self) -> Result<(), IrError> {
         let mut record_items = HashSet::new();
         for (slot, block) in self.blocks.iter().enumerate() {
             let id = BlockId {
@@ -7340,13 +7311,13 @@ impl ValueModule {
                 })
                 .collect();
             if instructions != block.instructions {
-                return Err(GraphError::BrokenLink);
+                return Err(IrError::BrokenLink);
             }
             for item in &block.items {
                 if let BlockItem::DebugRecord(record) = item
                     && (self.debug_record(*record)?.parent != id || !record_items.insert(*record))
                 {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
             }
         }
@@ -7357,13 +7328,13 @@ impl ValueModule {
                     slot,
                 })
             {
-                return Err(GraphError::BrokenLink);
+                return Err(IrError::BrokenLink);
             }
         }
         for (slot, value) in self.values.iter().enumerate() {
             if value.kind == ValueKind::Erased {
                 if !value.uses.is_empty() {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 continue;
             }
@@ -7373,7 +7344,7 @@ impl ValueModule {
             };
             for &use_id in &value.uses {
                 if self.operand(use_id)?.value != Some(id) {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
             }
         }
@@ -7386,17 +7357,17 @@ impl ValueModule {
             match operand.owner {
                 OperandOwner::Instruction(owner) => {
                     if self.instruction(owner)?.operands.get(operand.index) != Some(&id) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                 }
                 OperandOwner::DebugRecord(owner) => {
                     if self.debug_record(owner)?.operands.get(operand.index) != Some(&id) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                 }
                 OperandOwner::Global(owner) => {
                     if operand.index != 0 || self.global(owner)?.initializer != Some(id) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                 }
                 OperandOwner::Function(owner) => {
@@ -7407,17 +7378,17 @@ impl ValueModule {
                         .map(|data| data.operand)
                         != Some(id)
                     {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                 }
                 OperandOwner::IndirectSymbol(owner) => {
                     if operand.index != 0 || self.indirect_symbol(owner)?.target != id {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                 }
                 OperandOwner::Metadata(owner) => {
                     let node = self.metadata_node(owner)?;
-                    let field = match node.data.as_ref().ok_or(GraphError::InvalidMetadata)? {
+                    let field = match node.data.as_ref().ok_or(IrError::InvalidMetadata)? {
                         MetadataNodeData::Tuple { operands, .. } => operands.get(operand.index),
                         MetadataNodeData::Specialized { fields, .. } => {
                             fields.get(operand.index).map(|(_, value)| value)
@@ -7425,14 +7396,14 @@ impl ValueModule {
                     };
                     if !matches!(field, Some(MetadataValue::TypedValue { operand: slot, .. }) if *slot == id)
                     {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                 }
                 OperandOwner::MetadataAsValue(owner) => {
                     if operand.index != 0
                         || !matches!(self.metadata_as_value(owner)?.data, MetadataAsValueData::Value { operand: slot, .. } if slot == id)
                     {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                 }
                 OperandOwner::Constant(owner) => {
@@ -7440,10 +7411,10 @@ impl ValueModule {
                         .value(owner)?
                         .constant
                         .as_ref()
-                        .ok_or(GraphError::BrokenLink)?
+                        .ok_or(IrError::BrokenLink)?
                         .operands();
                     if slots.get(operand.index) != Some(&id) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                 }
             }
@@ -7456,21 +7427,18 @@ impl ValueModule {
                     .count()
                     != 1
             {
-                return Err(GraphError::BrokenLink);
+                return Err(IrError::BrokenLink);
             }
         }
         Ok(())
     }
 
     /// Check complete operand links and the supported opcode contracts.
-    pub fn verify(&self) -> Result<(), GraphError> {
+    pub fn verify(&self) -> Result<(), IrError> {
         self.verify_links()?;
         for entry in &self.summaries {
             self.check_summary_definition(
-                entry
-                    .definition
-                    .as_ref()
-                    .ok_or(GraphError::InvalidSummary)?,
+                entry.definition.as_ref().ok_or(IrError::InvalidSummary)?,
                 true,
             )?;
         }
@@ -7480,23 +7448,23 @@ impl ValueModule {
                 slot,
             };
             if self.use_list_order_is_active(id)? {
-                let target = order.target.ok_or(GraphError::InvalidUseListOrder)?;
+                let target = order.target.ok_or(IrError::InvalidUseListOrder)?;
                 let value = self.use_list_target_value(target)?;
                 if !Self::valid_use_list_indices(&order.indices)
                     || order.indices.len() != self.ordinary_uses(value)?.len()
                 {
-                    return Err(GraphError::InvalidUseListOrder);
+                    return Err(IrError::InvalidUseListOrder);
                 }
             }
         }
         for record in self.debug_records.iter().flatten() {
             if record.operands.len() != record.kind.argument_count() {
-                return Err(GraphError::InvalidDebugRecord);
+                return Err(IrError::InvalidDebugRecord);
             }
             for &slot in &record.operands {
                 self.check_operand_assignment(
                     slot,
-                    self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?,
+                    self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
                 )?;
             }
         }
@@ -7509,7 +7477,7 @@ impl ValueModule {
             if self.value(wrapper.value)?.kind != ValueKind::MetadataAsValue(id)
                 || self.value(wrapper.value)?.ty != Type::Metadata
             {
-                return Err(GraphError::BrokenLink);
+                return Err(IrError::BrokenLink);
             }
             if let Some(scope) = wrapper.scope {
                 self.function(scope)?;
@@ -7519,34 +7487,32 @@ impl ValueModule {
                     self.metadata_node(*node)?
                         .data
                         .as_ref()
-                        .ok_or(GraphError::InvalidMetadata)?;
+                        .ok_or(IrError::InvalidMetadata)?;
                 }
                 MetadataAsValueData::Value { operand, .. } => {
                     self.check_operand_assignment(
                         *operand,
-                        self.operand(*operand)?
-                            .value
-                            .ok_or(GraphError::BrokenLink)?,
+                        self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
                 }
                 _ => {}
             }
         }
         for node in &self.metadata_nodes {
-            let data = node.data.as_ref().ok_or(GraphError::InvalidMetadata)?;
+            let data = node.data.as_ref().ok_or(IrError::InvalidMetadata)?;
             if let Some(number) = node.number {
                 let id = self
                     .metadata_numbers
                     .get(&number)
-                    .ok_or(GraphError::InvalidMetadata)?;
+                    .ok_or(IrError::InvalidMetadata)?;
                 if self
                     .items
                     .iter()
-                    .filter(|item| **item == ValueModuleItem::Metadata(*id))
+                    .filter(|item| **item == ModuleItem::Metadata(*id))
                     .count()
                     != 1
                 {
-                    return Err(GraphError::InvalidMetadata);
+                    return Err(IrError::InvalidMetadata);
                 }
             }
             let values: Vec<&MetadataValue> = match data {
@@ -7561,14 +7527,12 @@ impl ValueModule {
                         self.metadata_node(*id)?
                             .data
                             .as_ref()
-                            .ok_or(GraphError::InvalidMetadata)?;
+                            .ok_or(IrError::InvalidMetadata)?;
                     }
                     MetadataValue::TypedValue { operand, .. } => {
                         self.check_operand_assignment(
                             *operand,
-                            self.operand(*operand)?
-                                .value
-                                .ok_or(GraphError::BrokenLink)?,
+                            self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
                         )?;
                     }
                     _ => {}
@@ -7580,7 +7544,7 @@ impl ValueModule {
                 self.metadata_node(id)?
                     .data
                     .as_ref()
-                    .ok_or(GraphError::InvalidMetadata)?;
+                    .ok_or(IrError::InvalidMetadata)?;
             }
         }
         for global in &self.globals {
@@ -7588,7 +7552,7 @@ impl ValueModule {
                 self.metadata_node(attachment.node)?
                     .data
                     .as_ref()
-                    .ok_or(GraphError::InvalidMetadata)?;
+                    .ok_or(IrError::InvalidMetadata)?;
             }
         }
         for instruction in self.instructions.iter().flatten() {
@@ -7596,7 +7560,7 @@ impl ValueModule {
                 self.metadata_node(attachment.node)?
                     .data
                     .as_ref()
-                    .ok_or(GraphError::InvalidMetadata)?;
+                    .ok_or(IrError::InvalidMetadata)?;
             }
         }
         for (slot, value) in self.values.iter().enumerate() {
@@ -7606,9 +7570,9 @@ impl ValueModule {
                     .as_ref()
                     .is_some_and(|constant| self.constant_fits_type(constant, &value.ty))
             {
-                return Err(GraphError::InvalidConstant);
+                return Err(IrError::InvalidConstant);
             }
-            if let Some(GraphConstant::Aggregate(elements)) = &value.constant {
+            if let Some(Constant::Aggregate(elements)) = &value.constant {
                 let owner = ValueId {
                     module: self.id,
                     slot,
@@ -7616,15 +7580,15 @@ impl ValueModule {
                 self.aggregate_element_types(&value.ty, elements.len())?;
                 for &element in elements {
                     if self.operand(element)?.owner != OperandOwner::Constant(owner) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                     self.check_operand_assignment(
                         element,
-                        self.operand(element)?.value.ok_or(GraphError::BrokenLink)?,
+                        self.operand(element)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
                 }
             }
-            if let Some(GraphConstant::GetElementPtr {
+            if let Some(Constant::GetElementPtr {
                 properties,
                 operands,
             }) = &value.constant
@@ -7635,7 +7599,7 @@ impl ValueModule {
                         .as_ref()
                         .is_some_and(|inrange| !inrange.valid_for_indices(operands.len() - 1))
                 {
-                    return Err(GraphError::InvalidGep);
+                    return Err(IrError::InvalidGep);
                 }
                 let owner = ValueId {
                     module: self.id,
@@ -7643,33 +7607,30 @@ impl ValueModule {
                 };
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                     self.check_operand_assignment(
                         operand,
-                        self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
+                        self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
                 }
                 self.verify_gep_path(properties, operands)?;
             }
-            if let Some(GraphConstant::Cast { operand, .. } | GraphConstant::Splat(operand)) =
-                &value.constant
+            if let Some(Constant::Cast { operand, .. } | Constant::Splat(operand)) = &value.constant
             {
                 let owner = ValueId {
                     module: self.id,
                     slot,
                 };
                 if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 self.check_operand_assignment(
                     *operand,
-                    self.operand(*operand)?
-                        .value
-                        .ok_or(GraphError::BrokenLink)?,
+                    self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
                 )?;
             }
-            if let Some(GraphConstant::VectorOperation { opcode, operands }) = &value.constant {
+            if let Some(Constant::VectorOperation { opcode, operands }) = &value.constant {
                 let owner = ValueId {
                     module: self.id,
                     slot,
@@ -7677,30 +7638,28 @@ impl ValueModule {
                 let mut values = Vec::new();
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
-                    let linked = self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?;
+                    let linked = self.operand(operand)?.value.ok_or(IrError::BrokenLink)?;
                     self.check_operand_assignment(operand, linked)?;
                     values.push(linked);
                 }
                 self.check_vector_constant_operands(&value.ty, opcode.clone(), &values)?;
             }
-            if let Some(GraphConstant::SymbolModifier { operand, .. }) = &value.constant {
+            if let Some(Constant::SymbolModifier { operand, .. }) = &value.constant {
                 let owner = ValueId {
                     module: self.id,
                     slot,
                 };
                 if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 self.check_operand_assignment(
                     *operand,
-                    self.operand(*operand)?
-                        .value
-                        .ok_or(GraphError::BrokenLink)?,
+                    self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
                 )?;
             }
-            if let Some(GraphConstant::PtrAuth(operands)) = &value.constant {
+            if let Some(Constant::PtrAuth(operands)) = &value.constant {
                 let owner = ValueId {
                     module: self.id,
                     slot,
@@ -7708,15 +7667,15 @@ impl ValueModule {
                 let mut values = Vec::new();
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
-                    let linked = self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?;
+                    let linked = self.operand(operand)?.value.ok_or(IrError::BrokenLink)?;
                     self.check_operand_assignment(operand, linked)?;
                     values.push(linked);
                 }
                 self.check_ptrauth_operands(&values)?;
             }
-            if let Some(GraphConstant::Binary {
+            if let Some(Constant::Binary {
                 opcode,
                 flags,
                 operands,
@@ -7729,7 +7688,7 @@ impl ValueModule {
                     )
                     || !valid_integer_flags(opcode, *flags)
                 {
-                    return Err(GraphError::InvalidConstant);
+                    return Err(IrError::InvalidConstant);
                 }
                 let owner = ValueId {
                     module: self.id,
@@ -7737,17 +7696,16 @@ impl ValueModule {
                 };
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                     self.check_operand_assignment(
                         operand,
-                        self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
+                        self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
                 }
             }
-            if let Some(
-                GraphConstant::BlockAddress(operands) | GraphConstant::Compare { operands, .. },
-            ) = &value.constant
+            if let Some(Constant::BlockAddress(operands) | Constant::Compare { operands, .. }) =
+                &value.constant
             {
                 let owner = ValueId {
                     module: self.id,
@@ -7755,11 +7713,11 @@ impl ValueModule {
                 };
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                     self.check_operand_assignment(
                         operand,
-                        self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
+                        self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
                     )?;
                 }
             }
@@ -7771,18 +7729,18 @@ impl ValueModule {
                     address_space: global.properties.address_space,
                 })
             {
-                return Err(GraphError::TypeMismatch);
+                return Err(IrError::TypeMismatch);
             }
             if global
                 .alignment
                 .is_some_and(|align| !valid_alignment(align))
             {
-                return Err(GraphError::InvalidAlignment);
+                return Err(IrError::InvalidAlignment);
             }
             if let Some(slot) = global.initializer {
                 self.check_operand_assignment(
                     slot,
-                    self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?,
+                    self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
                 )?;
             }
         }
@@ -7791,13 +7749,13 @@ impl ValueModule {
                 || symbol.kind == IndirectSymbolKind::IFunc
                     && symbol.properties.thread_local.is_some()
             {
-                return Err(GraphError::InvalidIndirectSymbol);
+                return Err(IrError::InvalidIndirectSymbol);
             }
             self.check_operand_assignment(
                 symbol.target,
                 self.operand(symbol.target)?
                     .value
-                    .ok_or(GraphError::BrokenLink)?,
+                    .ok_or(IrError::BrokenLink)?,
             )?;
         }
         for (function_id, function) in self.functions() {
@@ -7806,48 +7764,48 @@ impl ValueModule {
                     address_space: function.properties.address_space,
                 })
             {
-                return Err(GraphError::TypeMismatch);
+                return Err(IrError::TypeMismatch);
             }
             if function
                 .properties
                 .alignment
                 .is_some_and(|align| !valid_alignment(align))
             {
-                return Err(GraphError::InvalidAlignment);
+                return Err(IrError::InvalidAlignment);
             }
             if function.argument_attributes.len() != function.arguments.len() {
-                return Err(GraphError::BrokenLink);
+                return Err(IrError::BrokenLink);
             }
             for data in function.data() {
                 self.check_operand_assignment(
                     data.operand,
                     self.operand(data.operand)?
                         .value
-                        .ok_or(GraphError::BrokenLink)?,
+                        .ok_or(IrError::BrokenLink)?,
                 )?;
             }
             for attachment in function.metadata() {
                 self.metadata_node(attachment.node)?
                     .data
                     .as_ref()
-                    .ok_or(GraphError::InvalidMetadata)?;
+                    .ok_or(IrError::InvalidMetadata)?;
             }
             for &group in function.attribute_groups() {
                 self.attribute_group(group)?;
             }
             if function.declaration {
                 if !function.blocks().is_empty() {
-                    return Err(GraphError::InvalidDeclaration);
+                    return Err(IrError::InvalidDeclaration);
                 }
                 continue;
             }
             if function.blocks().is_empty() {
-                return Err(GraphError::InvalidDeclaration);
+                return Err(IrError::InvalidDeclaration);
             }
             for &block_id in function.blocks() {
                 let block = self.block(block_id)?;
                 if block.parent != function_id {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 let mut past_terminator = false;
                 for item in block.items() {
@@ -7856,16 +7814,16 @@ impl ValueModule {
                             past_terminator |= self.instruction(*id)?.opcode.is_terminator();
                         }
                         BlockItem::DebugRecord(_) if past_terminator => {
-                            return Err(GraphError::InvalidDebugRecord);
+                            return Err(IrError::InvalidDebugRecord);
                         }
                         _ => {}
                     }
                 }
                 let Some(&last) = block.instructions().last() else {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 };
                 if !self.instruction(last)?.opcode.is_terminator() {
-                    return Err(GraphError::BrokenLink);
+                    return Err(IrError::BrokenLink);
                 }
                 for (index, &id) in block.instructions().iter().enumerate() {
                     let instruction = self.instruction(id)?;
@@ -7885,7 +7843,7 @@ impl ValueModule {
                         ) if valid_integer_flags(&instruction.opcode, *flags) => {}
                         (Opcode::ICmp, InstructionData::IntegerCompare(Some(_))) => {}
                         (Opcode::FCmp, InstructionData::FloatingCompare(Some(_))) => {}
-                        (Opcode::FCmp, _) => return Err(GraphError::InvalidPredicate),
+                        (Opcode::FCmp, _) => return Err(IrError::InvalidPredicate),
                         (
                             Opcode::FNeg
                             | Opcode::FAdd
@@ -7903,7 +7861,7 @@ impl ValueModule {
                             | Opcode::FDiv
                             | Opcode::FRem,
                             _,
-                        ) => return Err(GraphError::InvalidFlags),
+                        ) => return Err(IrError::InvalidFlags),
                         (
                             Opcode::Trunc
                             | Opcode::ZExt
@@ -7928,14 +7886,14 @@ impl ValueModule {
                                     self.value(result)
                                         .is_ok_and(|value| supports_fast_math_type(&value.ty))
                                 }) => {}
-                        (Opcode::Select, _) => return Err(GraphError::InvalidFlags),
+                        (Opcode::Select, _) => return Err(IrError::InvalidFlags),
                         (Opcode::Phi, InstructionData::Phi(flags))
                             if *flags == FastMathFlags::default()
                                 || instruction.result.is_some_and(|result| {
                                     self.value(result)
                                         .is_ok_and(|value| supports_fast_math_type(&value.ty))
                                 }) => {}
-                        (Opcode::Phi, _) => return Err(GraphError::InvalidFlags),
+                        (Opcode::Phi, _) => return Err(IrError::InvalidFlags),
                         (
                             Opcode::Trunc
                             | Opcode::ZExt
@@ -7952,31 +7910,30 @@ impl ValueModule {
                             | Opcode::BitCast
                             | Opcode::AddrSpaceCast,
                             _,
-                        ) => return Err(GraphError::InvalidFlags),
-                        (Opcode::ICmp, _) => return Err(GraphError::InvalidPredicate),
+                        ) => return Err(IrError::InvalidFlags),
+                        (Opcode::ICmp, _) => return Err(IrError::InvalidPredicate),
                         (
                             Opcode::GetElementPtr,
                             InstructionData::GetElementPtr(Some(properties)),
                         ) => {
                             if properties.inrange.is_some() {
-                                return Err(GraphError::InvalidGep);
+                                return Err(IrError::InvalidGep);
                             }
                             self.verify_gep_path(properties, instruction.operands())?;
                             let base = self
                                 .operand(instruction.operands[0])?
                                 .value
-                                .ok_or(GraphError::BrokenLink)?;
+                                .ok_or(IrError::BrokenLink)?;
                             let (address_space, mut shape) =
                                 gep_pointer_shape(&self.value(base)?.ty)
-                                    .ok_or(GraphError::InvalidGep)?;
+                                    .ok_or(IrError::InvalidGep)?;
                             for &slot in instruction.operands.iter().skip(1) {
-                                let index =
-                                    self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                                let index = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                                 if let Some(index_shape) = gep_integer_shape(&self.value(index)?.ty)
-                                    .ok_or(GraphError::InvalidGep)?
+                                    .ok_or(IrError::InvalidGep)?
                                 {
                                     if shape.is_some_and(|shape| shape != index_shape) {
-                                        return Err(GraphError::InvalidGep);
+                                        return Err(IrError::InvalidGep);
                                     }
                                     shape = Some(index_shape);
                                 }
@@ -7989,18 +7946,18 @@ impl ValueModule {
                                 },
                                 None => Type::Pointer { address_space },
                             };
-                            let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                            let result = instruction.result.ok_or(IrError::BrokenLink)?;
                             if self.value(result)?.ty != expected {
-                                return Err(GraphError::TypeMismatch);
+                                return Err(IrError::TypeMismatch);
                             }
                         }
-                        (Opcode::GetElementPtr, _) => return Err(GraphError::InvalidGep),
+                        (Opcode::GetElementPtr, _) => return Err(IrError::InvalidGep),
                         (
                             Opcode::ExtractValue | Opcode::InsertValue,
                             InstructionData::AggregateIndices(Some(indices)),
                         ) if !indices.is_empty() => {}
                         (Opcode::ExtractValue | Opcode::InsertValue, _) => {
-                            return Err(GraphError::InvalidAggregateIndex);
+                            return Err(IrError::InvalidAggregateIndex);
                         }
                         (Opcode::Alloca, InstructionData::Alloca(Some(properties))) => {
                             if properties
@@ -8024,10 +7981,10 @@ impl ValueModule {
                                     })
                                 })
                             {
-                                return Err(GraphError::InvalidAlloca);
+                                return Err(IrError::InvalidAlloca);
                             }
                         }
-                        (Opcode::Alloca, _) => return Err(GraphError::InvalidAlloca),
+                        (Opcode::Alloca, _) => return Err(IrError::InvalidAlloca),
                         (Opcode::Load | Opcode::Store, InstructionData::Memory(properties)) => {
                             self.check_memory_properties(instruction, *properties)?;
                         }
@@ -8041,7 +7998,7 @@ impl ValueModule {
                             self.check_atomic_rmw_properties(instruction, *properties)?
                         }
                         (Opcode::Fence | Opcode::CmpXchg | Opcode::AtomicRmw, _) => {
-                            return Err(GraphError::InvalidAtomic);
+                            return Err(IrError::InvalidAtomic);
                         }
                         (
                             Opcode::Call | Opcode::Invoke | Opcode::CallBr,
@@ -8050,45 +8007,45 @@ impl ValueModule {
                             self.verify_call_signature(instruction)?;
                         }
                         (Opcode::Call | Opcode::Invoke | Opcode::CallBr, _) => {
-                            return Err(GraphError::InvalidCall);
+                            return Err(IrError::InvalidCall);
                         }
                         (Opcode::LandingPad, InstructionData::LandingPad(Some(properties))) => {
                             if properties.clauses.len() != instruction.operands.len()
                                 || !properties.cleanup && properties.clauses.is_empty()
                             {
-                                return Err(GraphError::InvalidException);
+                                return Err(IrError::InvalidException);
                             }
                         }
-                        (Opcode::LandingPad, _) => return Err(GraphError::InvalidException),
+                        (Opcode::LandingPad, _) => return Err(IrError::InvalidException),
                         (Opcode::CatchSwitch, InstructionData::CatchSwitch(Some(properties))) => {
                             if instruction.operands.len()
                                 < if properties.unwind_to_caller { 2 } else { 3 }
                             {
-                                return Err(GraphError::InvalidException);
+                                return Err(IrError::InvalidException);
                             }
                         }
-                        (Opcode::CatchSwitch, _) => return Err(GraphError::InvalidException),
+                        (Opcode::CatchSwitch, _) => return Err(IrError::InvalidException),
                         (_, InstructionData::Plain) => {}
                         (_, InstructionData::IntegerArithmetic(_)) => {
-                            return Err(GraphError::InvalidFlags);
+                            return Err(IrError::InvalidFlags);
                         }
-                        _ => return Err(GraphError::BrokenLink),
+                        _ => return Err(IrError::BrokenLink),
                     }
                     if instruction.parent != block_id
                         || (instruction.opcode.is_terminator()
                             && index + 1 != block.instructions().len())
                     {
-                        return Err(GraphError::BrokenLink);
+                        return Err(IrError::BrokenLink);
                     }
                     if matches!(form, InstructionForm::ReturnVoid)
                         && function.return_type != Type::Void
                     {
-                        return Err(GraphError::TypeMismatch);
+                        return Err(IrError::TypeMismatch);
                     }
                     for &operand in instruction.operands() {
                         self.check_operand_type(
                             operand,
-                            self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
+                            self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
                         )?;
                     }
                 }
@@ -8107,18 +8064,18 @@ impl ValueModule {
                         continue;
                     }
                     if past_phis {
-                        return Err(GraphError::InvalidPhi);
+                        return Err(IrError::InvalidPhi);
                     }
                     let mut incoming = HashMap::<BlockId, usize>::new();
                     for pair in instruction.operands().chunks_exact(2) {
-                        let value = self.operand(pair[1])?.value.ok_or(GraphError::BrokenLink)?;
+                        let value = self.operand(pair[1])?.value.ok_or(IrError::BrokenLink)?;
                         let ValueKind::Block(predecessor) = self.value(value)?.kind else {
-                            return Err(GraphError::InvalidPhi);
+                            return Err(IrError::InvalidPhi);
                         };
                         *incoming.entry(predecessor).or_default() += 1;
                     }
                     if incoming != incoming_edges {
-                        return Err(GraphError::InvalidPhi);
+                        return Err(IrError::InvalidPhi);
                     }
                 }
             }

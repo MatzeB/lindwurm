@@ -1,6 +1,7 @@
 //! One LoopSimplify edge split used before loop strength reduction.
 use super::mutate::replace_text_uses;
-use crate::llvm_ir::{BasicBlock, Function, Opcode, ValueRef, parse_type, verify_function};
+use crate::llvm_ir::syntax::{BasicBlock, Function, ValueRef, verify_function};
+use crate::llvm_ir::{Opcode, parse_type};
 use crate::llvm_parse::{parse_instruction, split_top_level};
 use std::collections::{HashMap, HashSet};
 

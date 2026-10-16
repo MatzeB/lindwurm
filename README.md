@@ -115,33 +115,34 @@ minimum cuts against exhaustive partitions, and demand placement budgets/scopes.
 
 ## LLVM IR frontend
 
-`llvm_ir`, `llvm_parse`, and `llvm_print` provide a Rust representation and
-round-trip path for textual `.ll` files. The representation exposes recursive
-LLVM types, module declarations, globals and typed constants, function
-signatures, basic blocks, typed `Opcode` values, result types, references and CFG
-successors. `DataLayout` provides fixed type sizes, ABI alignment, pointer
-widths, and struct offsets. `verify_module()` checks basic structural rules.
-`ValueModule` is the new editable value graph: it owns typed values, operand
-slots, reverse uses, and a separate name map, with checked operand mutation. `parse_value_module`
-reads a small function subset directly into that graph, and `print_value_module`
-prints from the links. Wider syntax coverage and pass migration are in progress; see
-[LLVM IR value model](doc/llvm_ir_model.md).
+`llvm_ir::Module` owns typed values, instructions, blocks, globals, constants,
+operand slots, reverse uses, and a separate name map. `llvm_parse::parse` (also
+`parse_module`) builds this linked model directly. `llvm_print::print_module`
+prints from current properties and operand links; it verifies the module first.
+`DataLayout` provides fixed type sizes, ABI alignment, pointer widths, and
+struct offsets. Checked mutations include individual and batch operand edits,
+RAUW, instruction erasure, movement, and block splitting.
 
 ```rust
-use llparse::{llvm_ir::verify_module, llvm_parse, llvm_print};
+use llparse::{llvm_ir::Module, llvm_parse, llvm_print};
 
-let module = llvm_parse::parse("define i32 @id(i32 %x) {\n  ret i32 %x\n}\n")?;
-verify_module(&module)?;
-let text = llvm_print::print_module(&module);
+let module: Module = llvm_parse::parse("define i32 @id(i32 %x) {\n  ret i32 %x\n}\n")?;
+module.verify()?;
+let text = llvm_print::print_module(&module)?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-The printer retains source spellings for instructions and declarations, so
-parse/print is stable across syntax that has no structured Rust instruction
-variant yet. This is a reader and round-trip foundation: changing typed fields
-alone does not rewrite their stored text. Instruction-specific semantic checks,
-full metadata and attribute objects, and mutable SSA use-def links remain to
-be ported before it can replace the Python frontend for optimization passes.
+The core types are `Instruction`, `Block`, `Function`, `Global`, `Constant`, and
+`IndirectSymbol`, with stable handles such as `InstructionId` and `ValueId`.
+Module errors implement Rust's `Error` trait. Explicit `parse_module_unverified`
+and `print_module_unverified` entry points support linked intermediate IR while
+retaining handle and link checks.
+
+The older source-retaining model is available as `llvm_ir::syntax`, with
+`llvm_parse::syntax::parse` and `llvm_print::syntax::print_module`. The existing
+strength-reduction passes still use that namespace while pass migration
+continues. `llvm_syntax_roundtrip` is its corpus example. See the
+[LLVM IR model](doc/llvm_ir_model.md) for capabilities and remaining work.
 
 Run the corpus driver inside the Nix shell with one or more `.ll` paths:
 

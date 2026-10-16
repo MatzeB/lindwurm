@@ -1,5 +1,5 @@
 //! Source-preserving LLVM instruction edits until the full typed SSA model is ported.
-use crate::llvm_ir::Function;
+use crate::llvm_ir::syntax::Function;
 use crate::llvm_parse::{ParseError, find_next_sigil, parse_instruction, sigil_name};
 
 pub(super) fn replace_text_uses(

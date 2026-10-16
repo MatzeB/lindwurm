@@ -1,6 +1,7 @@
 //! The single-exit LCSSA form used before loop strength reduction.
 use super::mutate::replace_text_uses;
-use crate::llvm_ir::{Function, Opcode, ValueRef, verify_function};
+use crate::llvm_ir::Opcode;
+use crate::llvm_ir::syntax::{Function, ValueRef, verify_function};
 use crate::llvm_parse::parse_instruction;
 use std::collections::HashSet;
 

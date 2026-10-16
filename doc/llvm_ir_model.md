@@ -1,9 +1,16 @@
 # LLVM IR value model
 
-The current `.ll` reader is a lossless syntax reader. Its `ValueRef` records a
-spelling, while `Instruction.text` is the effective source of truth. A pass
-therefore has to search text, rewrite names, and reparse instructions. That is
-the wrong interface for strength reduction.
+The primary LLVM model is a module-owned value graph. `llvm_parse::parse`
+(or `parse_module`) builds it directly; `llvm_print::print_module` prints its
+current properties and operand links. Core types use plain names: `Module`,
+`Instruction`, `Block`, `Function`, `Global`, `Constant`, and `IndirectSymbol`.
+Rust import aliases can distinguish them from Machine IR types in one file.
+
+The earlier source-retaining model lives under `llvm_ir::syntax`, with explicit
+`llvm_parse::syntax` and `llvm_print::syntax` entry points. Strength reduction
+and its supporting passes still use this model until their migration to handles
+is complete. Changes to syntax fields still require text rewrites there;
+transformations on the primary model update operand links and properties.
 
 ## Ownership and identity
 
@@ -89,7 +96,7 @@ users, including constant-expression users.
 ## Parsing and printing
 
 Keep the present source-retaining syntax reader available during migration for
-roundtrip coverage. The value parser now reads a small function grammar
+roundtrip coverage. The primary parser reads LLVM statements
 directly and builds the editable arena in two passes: allocate functions,
 blocks, arguments, and instruction results first; resolve operands second. This
 handles forward references and loop phis without placeholder names. Constants
@@ -274,8 +281,9 @@ preserves broad `.ll` roundtrips while keeping the pass model trustworthy.
 4. Retire the old name-only `ValueRef` model once editable conversion covers
    the required corpus.
 
-The graph pass namespace (`llvm_passes::value_graph`) now contains dead-code
-elimination over operand handles. It follows live inputs and metadata, retains
+The primary pass API (`llvm_passes::eliminate_dead_code` and its module-wide
+variant) provides dead-code elimination over operand handles. It follows live
+inputs and metadata, retains
 effectful and structural instructions, removes dead SSA cycles, and replaces
 debug-only references to dead results with undef. Removal eligibility is a
 typed opcode/property query; calls are retained conservatively. Module-wide

@@ -1,5 +1,5 @@
 //! Add exit phis for supported self-loop values used after the loop.
-use llparse::llvm_ir::Item;
+use llparse::llvm_ir::syntax::Item;
 use llparse::{llvm_parse, llvm_passes, llvm_print};
 use std::{env, fs, process};
 
@@ -12,7 +12,7 @@ fn main() {
         eprintln!("{path}: {error}");
         process::exit(1);
     });
-    let mut module = llvm_parse::parse(&source).unwrap_or_else(|error| {
+    let mut module = llvm_parse::syntax::parse(&source).unwrap_or_else(|error| {
         eprintln!("{path}: {error}");
         process::exit(1);
     });
@@ -23,8 +23,8 @@ fn main() {
             llvm_passes::form_simple_lcssa(function);
         }
     }
-    let printed = llvm_print::print_module(&module);
-    if llvm_parse::parse(&printed).as_ref() != Ok(&module) {
+    let printed = llvm_print::syntax::print_module(&module);
+    if llvm_parse::syntax::parse(&printed).as_ref() != Ok(&module) {
         eprintln!("{path}: parse/print/parse changed the module");
         process::exit(1);
     }

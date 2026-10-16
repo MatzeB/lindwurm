@@ -1,14 +1,21 @@
-//! Parser for textual LLVM IR. The model exposes types, declarations, blocks,
-//! opcodes and references while retaining each construct's source spelling.
+//! Parse LLVM text into module-owned values with linked operands.
+//! [`syntax`] retains the older source-preserving reader for migration.
 mod constants;
-mod value_graph;
-use crate::llvm_ir::{
-    BasicBlock, Function, Global, GlobalKind, Instruction, Item, Module, Opcode, Parameter, Type,
-    TypeDefinition, ValueRef, parse_type,
+mod module;
+use crate::llvm_ir::syntax::{
+    BasicBlock, Function, Global, GlobalKind, Instruction, Item, Module, Parameter, TypeDefinition,
+    ValueRef,
 };
-pub use constants::{constant_type, parse_constant};
+use crate::llvm_ir::{Opcode, Type, parse_type};
+use constants::parse_constant;
+
+/// Source-retaining parser for callers awaiting migration to linked LLVM IR.
+pub mod syntax {
+    pub use super::constants::{constant_type, parse_constant};
+    pub use super::parse_syntax_module as parse;
+}
+pub use module::{parse_module, parse_module as parse, parse_module_unverified};
 use std::fmt;
-pub use value_graph::{parse_value_module, parse_value_module_unverified};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
@@ -31,7 +38,7 @@ fn error(line: usize, message: impl Into<String>) -> ParseError {
 
 /// Parse a module. Comments and blank lines are discarded; all declarations
 /// and instructions retain their original significant spelling.
-pub fn parse(input: &str) -> Result<Module, ParseError> {
+pub fn parse_syntax_module(input: &str) -> Result<Module, ParseError> {
     let lines: Vec<&str> = input.lines().collect();
     let mut module = Module::new();
     let mut i = 0;
@@ -534,10 +541,12 @@ fn parse_global(text: &str, line: usize) -> Result<Global, ParseError> {
                         parse_constant(&ty, first)
                     });
                     initializer =
-                        Some(parsed.unwrap_or_else(|_| crate::llvm_ir::Constant::Other {
-                            ty: ty.clone(),
-                            text: value_text.to_string(),
-                        }));
+                        Some(
+                            parsed.unwrap_or_else(|_| crate::llvm_ir::syntax::Constant::Other {
+                                ty: ty.clone(),
+                                text: value_text.to_string(),
+                            }),
+                        );
                 }
             }
             value_type = Some(ty);

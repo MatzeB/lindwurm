@@ -1304,3 +1304,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   with DCE remains 250/250 (zero removals). Reports:
   /tmp/llparse_assembler_batch_edits.json and
   /tmp/llparse_graph_batch_edits_250_dce.json.
+
+## 2026-10-16 — Primary linked IR API and plain entity names
+
+- The root LLVM IR API now exposes the linked Module, Instruction, Block,
+  Function, Global, Constant, and IndirectSymbol types, without Graph prefixes.
+  The former ValueModule/ValueModuleItem names are Module/ModuleItem, and
+  IrError implements Display and Rust's Error trait.
+- llvm_parse::parse (also parse_module) builds the linked IR; the primary
+  print_module prints and verifies it. Explicit unverified entry points retain
+  their link/handle checks. DataLayout::for_module and its default-layout variant
+  consume this model and resolve its named types.
+- Moved the old source-retaining model and verifier to llvm_ir::syntax, with
+  explicit llvm_parse::syntax and llvm_print::syntax APIs. Existing syntax-based
+  strength-reduction passes and examples import that namespace. They still need
+  migration to handles; this commit does not claim that work is complete.
+- Linked DCE is exported directly from llvm_passes. The primary corpus CLI is
+  llvm_roundtrip; the source-retaining CLI is llvm_syntax_roundtrip. Updated the
+  corpus probe default and the API documentation. This is an intentional API
+  change: callers using the old names must choose the linked or syntax model.
+- A compiled API example parses, edits uses, verifies, and prints with ordinary
+  Rust error propagation. Layout tests cover fallback settings, explicit module
+  overrides, and named aggregate layout.
+- Full tests (125 module tests and the compiled example), formatting, Clippy,
+  and all example builds pass. All 216 selected Assembler fixtures and all 250
+  benchmark inputs with DCE still roundtrip; the 14 original parser fixtures
+  also roundtrip through the syntax CLI. Representative primary CLI output
+  matches Python. Reports: /tmp/llparse_assembler_primary_api.json and
+  /tmp/llparse_primary_api_250_dce.json.

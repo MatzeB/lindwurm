@@ -1,5 +1,6 @@
 use super::{ParseError, error, sigil_name, split_top_level};
-use crate::llvm_ir::{Constant, Opcode, Type, parse_type};
+use crate::llvm_ir::syntax::Constant;
+use crate::llvm_ir::{Opcode, Type, parse_type};
 
 /// Parse a constant against an expected LLVM type. Numeric spellings are kept
 /// exactly, including integer widths beyond Rust's native integer types.

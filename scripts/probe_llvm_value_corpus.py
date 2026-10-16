@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sample .ll files and check verified graph parse/print/reparse stability.
 
-Build examples/llvm_value_roundtrip first. A JSON report records every selected
+Build examples/llvm_roundtrip first. A JSON report records every selected
 path and result so subsequent runs can replay exactly the same inputs.
 """
 
@@ -20,7 +20,7 @@ def main() -> int:
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("paths", nargs="*", type=Path)
     options.add_argument("--replay", type=Path, help="Read selected paths from a previous report")
-    options.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/llvm_value_roundtrip"))
+    options.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/llvm_roundtrip"))
     options.add_argument("--max-files", type=int, default=250)
     options.add_argument("--max-bytes", type=int, default=500_000)
     options.add_argument("--seed", type=int, default=42)

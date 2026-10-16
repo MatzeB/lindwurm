@@ -1,5 +1,6 @@
 //! Fixed LLVM type layout, using the module's data layout string.
-use super::{Item, Module, Type, ValueModule};
+use super::syntax::{Item, Module as SyntaxModule};
+use super::{Module, Type};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -86,12 +87,24 @@ impl DataLayout {
         Ok(layout)
     }
 
+    pub fn for_syntax_module(module: &SyntaxModule) -> Result<Self, LayoutError> {
+        Self::for_syntax_module_with_default(module, "")
+    }
+
     pub fn for_module(module: &Module) -> Result<Self, LayoutError> {
         Self::for_module_with_default(module, "")
     }
 
-    pub fn for_value_module(module: &ValueModule) -> Result<Self, LayoutError> {
-        let mut layout = Self::new(module.target_data_layout().unwrap_or(""))?;
+    pub fn for_module_with_default(
+        module: &Module,
+        default_specification: &str,
+    ) -> Result<Self, LayoutError> {
+        let mut layout = Self::new(
+            module
+                .target_data_layout()
+                .filter(|specification| !specification.is_empty())
+                .unwrap_or(default_specification),
+        )?;
         for definition in module.named_types() {
             layout
                 .named_structs
@@ -100,8 +113,8 @@ impl DataLayout {
         Ok(layout)
     }
 
-    pub fn for_module_with_default(
-        module: &Module,
+    pub fn for_syntax_module_with_default(
+        module: &SyntaxModule,
         default_specification: &str,
     ) -> Result<Self, LayoutError> {
         let mut layout = Self::new(

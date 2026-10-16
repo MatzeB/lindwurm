@@ -1,6 +1,7 @@
 //! Simple integer recurrences for loop strength reduction.
 use crate::graph::loops::{LoopId, compute_loopinfo};
-use crate::llvm_ir::{Function, Instruction, Opcode, Type, parse_type};
+use crate::llvm_ir::syntax::{Function, Instruction};
+use crate::llvm_ir::{Opcode, Type, parse_type};
 use crate::llvm_parse::split_top_level;
 use std::collections::{HashMap, HashSet};
 

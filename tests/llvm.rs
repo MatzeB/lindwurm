@@ -1,6 +1,5 @@
-use llparse::llvm_ir::{
-    Constant, DataLayout, GlobalKind, StructLayout, Type, parse_type, verify_module,
-};
+use llparse::llvm_ir::syntax::{Constant, GlobalKind, verify_module};
+use llparse::llvm_ir::{DataLayout, StructLayout, Type, parse_type};
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
@@ -52,7 +51,7 @@ done:
 !llvm.module.flags = !{!0}
 !0 = !{i32 1, !"PIC Level", i32 2}
 "#;
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     verify_module(&module).unwrap();
     assert_eq!(module.module_id.as_deref(), Some("'sample'"));
     assert_eq!(module.source_filename.as_deref(), Some("sample.c"));
@@ -70,14 +69,14 @@ done:
     );
     assert_eq!(functions[1].predecessors("done").len(), 2);
     assert_eq!(functions[1].uses_of("x").len(), 1);
-    let printed = llvm_print::print_module(&module);
-    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+    let printed = llvm_print::syntax::print_module(&module);
+    assert_eq!(llvm_parse::syntax::parse(&printed).unwrap(), module);
 }
 
 #[test]
 fn named_type_in_parameter_attribute_is_not_a_parameter_name() {
     let source = "%struct.Entry = type { i64 }\ndefine void @f(ptr byval(%struct.Entry) align 8 %0, ptr byval(%struct.Entry) align 8 %1) {\nentry:\n  ret void\n}\n";
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     verify_module(&module).unwrap();
     let function = module.function("f").unwrap();
     assert_eq!(function.parameters[0].name.as_deref(), Some("0"));
@@ -86,12 +85,12 @@ fn named_type_in_parameter_attribute_is_not_a_parameter_name() {
 
 #[test]
 fn malformed_constructs_report_lines() {
-    let err = llvm_parse::parse("define void @oops() {\n  ret void\n").unwrap_err();
+    let err = llvm_parse::syntax::parse("define void @oops() {\n  ret void\n").unwrap_err();
     assert_eq!(err.line, 1);
     assert!(err.message.contains("unterminated"));
-    let err = llvm_parse::parse("%x = type [2 x unknown]\n").unwrap_err();
+    let err = llvm_parse::syntax::parse("%x = type [2 x unknown]\n").unwrap_err();
     assert_eq!(err.line, 1);
-    let err = llvm_parse::parse("@x global i32 1\n").unwrap_err();
+    let err = llvm_parse::syntax::parse("@x global i32 1\n").unwrap_err();
     assert_eq!(err.line, 1);
 }
 
@@ -136,8 +135,8 @@ fn data_layout_matches_python_reference_cases() {
             field_offsets: vec![0, 8, 16]
         }
     );
-    let module = llvm_parse::parse("%s = type { i8, i64 }\n").unwrap();
-    let named = DataLayout::for_module(&module).unwrap();
+    let module = llvm_parse::syntax::parse("%s = type { i8, i64 }\n").unwrap();
+    let named = DataLayout::for_syntax_module(&module).unwrap();
     assert_eq!(named.alloc_size(&Type::Named("s".into())).unwrap(), 12);
     assert!(DataLayout::new("i8:16").is_err());
     assert!(
@@ -153,7 +152,7 @@ fn data_layout_matches_python_reference_cases() {
 
 #[test]
 fn typed_constants_and_aggregate_checks() {
-    let wide = llvm_parse::parse_constant(
+    let wide = llvm_parse::syntax::parse_constant(
         &Type::Integer(128),
         "170141183460469231731687303715884105727",
     )
@@ -163,12 +162,12 @@ fn typed_constants_and_aggregate_checks() {
         count: 2,
         element: Box::new(Type::Integer(8)),
     };
-    let array = llvm_parse::parse_constant(&ty, "[i8 1, i8 2]").unwrap();
+    let array = llvm_parse::syntax::parse_constant(&ty, "[i8 1, i8 2]").unwrap();
     assert!(matches!(array, Constant::Aggregate { elements, .. } if elements.len() == 2));
-    assert!(llvm_parse::parse_constant(&ty, "[i8 1]").is_err());
-    assert!(llvm_parse::parse_constant(&ty, "[i32 1, i8 2]").is_err());
-    assert!(llvm_parse::parse_constant(&Type::Integer(8), "null").is_err());
-    let module = llvm_parse::parse("@x = global i32 42\n@y = global ptr null\n").unwrap();
+    assert!(llvm_parse::syntax::parse_constant(&ty, "[i8 1]").is_err());
+    assert!(llvm_parse::syntax::parse_constant(&ty, "[i32 1, i8 2]").is_err());
+    assert!(llvm_parse::syntax::parse_constant(&Type::Integer(8), "null").is_err());
+    let module = llvm_parse::syntax::parse("@x = global i32 42\n@y = global ptr null\n").unwrap();
     assert!(matches!(
         module.globals().next().unwrap().initializer,
         Some(Constant::Integer { .. })
@@ -188,7 +187,7 @@ entry:
   %pick = select i1 true, ptr %next, ptr %p
   ret ptr %pick
 }"#;
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     let instructions: Vec<_> = module.functions().next().unwrap().instructions().collect();
     assert_eq!(
         instructions[0].result_type,
@@ -218,11 +217,11 @@ entry:
 #[test]
 fn structural_verification_reports_bad_cfg() {
     let source = "define void @bad() {\nentry:\n  br label %missing\n}\n";
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     let error = verify_module(&module).unwrap_err();
     assert!(error.to_string().contains("unknown successor %missing"));
     let source = "define void @bad() {\nentry:\n  ret void\n  ret void\n}\n";
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     assert!(
         verify_module(&module)
             .unwrap_err()
@@ -253,7 +252,7 @@ cleanup:
     cleanup
   resume { ptr, i32 } %lp
 }"#;
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     verify_module(&module).unwrap();
     assert!(
         module
@@ -285,7 +284,7 @@ cleanup:
         Some(Type::Integer(32))
     );
     assert_eq!(
-        llvm_parse::parse(&llvm_print::print_module(&module)).unwrap(),
+        llvm_parse::syntax::parse(&llvm_print::syntax::print_module(&module)).unwrap(),
         module
     );
 }
@@ -293,18 +292,18 @@ cleanup:
 #[test]
 fn multiline_inline_asm_keeps_spaces_inside_string() {
     let source = "define i32 @f(i1 %cond) {\nentry:\n  %x = call i32 asm sideeffect alignstack\n    \"push $$0\n         popf\n         mov $$13, $0\", \"=r,r,~{flags}\" (i1 %cond)\n  ret i32 %x\n}\n";
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     let function = module.function("f").unwrap();
     assert_eq!(function.instructions().count(), 2);
-    let printed = llvm_print::print_module(&module);
+    let printed = llvm_print::syntax::print_module(&module);
     assert!(printed.contains("push $$0\n         popf\n         mov $$13, $0"));
-    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+    assert_eq!(llvm_parse::syntax::parse(&printed).unwrap(), module);
 }
 
 #[test]
 fn inline_bodies_and_split_declarations() {
     let source = "declare { i32, ptr }\n  @pair(i32, ptr)\ndefine i32 @one() { ret i32 1 }\ndefine void @empty() { unreachable }\n";
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     assert_eq!(module.functions().count(), 3);
     assert_eq!(module.function("pair").unwrap().parameters.len(), 2);
     assert_eq!(
@@ -328,7 +327,7 @@ fn inline_bodies_and_split_declarations() {
         llparse::llvm_ir::Opcode::Unreachable
     );
     assert_eq!(
-        llvm_parse::parse(&llvm_print::print_module(&module)).unwrap(),
+        llvm_parse::syntax::parse(&llvm_print::syntax::print_module(&module)).unwrap(),
         module
     );
 }
@@ -338,7 +337,7 @@ fn instruction_opcodes_are_typed_and_unknown_spellings_roundtrip() {
     use llparse::llvm_ir::Opcode;
 
     let source = "define void @f() {\nentry:\n  %p = getelementptr i8, ptr null, i64 1\n  %x = futureop i64 1\n  br label %exit\nexit:\n  ret void\n}\n";
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     let opcodes: Vec<_> = module
         .function("f")
         .unwrap()
@@ -357,7 +356,7 @@ fn instruction_opcodes_are_typed_and_unknown_spellings_roundtrip() {
     assert!(Opcode::Br.is_terminator());
     assert!(!Opcode::GetElementPtr.is_terminator());
     assert_eq!(
-        llvm_parse::parse(&llvm_print::print_module(&module)).unwrap(),
+        llvm_parse::syntax::parse(&llvm_print::syntax::print_module(&module)).unwrap(),
         module
     );
 }
@@ -366,9 +365,9 @@ fn instruction_opcodes_are_typed_and_unknown_spellings_roundtrip() {
 fn backslash_before_closing_quote_in_metadata() {
     let source = r#"!1 = !DIFile(filename: "test.cpp", directory: "C:\")
 "#;
-    let module = llvm_parse::parse(source).unwrap();
+    let module = llvm_parse::syntax::parse(source).unwrap();
     assert_eq!(
-        llvm_parse::parse(&llvm_print::print_module(&module)).unwrap(),
+        llvm_parse::syntax::parse(&llvm_print::syntax::print_module(&module)).unwrap(),
         module
     );
 }
@@ -376,8 +375,8 @@ fn backslash_before_closing_quote_in_metadata() {
 #[test]
 fn multiline_metadata_string_preserves_indentation() {
     let source = "!0 = !DIFile(filename: \"x.c\", source: \"void f() {\n  // keep spaces\n}\n\")\n";
-    let module = llvm_parse::parse(source).unwrap();
-    let printed = llvm_print::print_module(&module);
+    let module = llvm_parse::syntax::parse(source).unwrap();
+    let printed = llvm_print::syntax::print_module(&module);
     assert!(printed.contains("\n  // keep spaces\n"));
-    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+    assert_eq!(llvm_parse::syntax::parse(&printed).unwrap(), module);
 }

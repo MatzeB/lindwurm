@@ -1,5 +1,6 @@
 //! Run the supported portion of cg_test.py's first stage on an LLVM module.
-use llparse::llvm_ir::{DataLayout, Item};
+use llparse::llvm_ir::DataLayout;
+use llparse::llvm_ir::syntax::Item;
 use llparse::{llvm_parse, llvm_passes, llvm_print};
 use std::{env, fs, process};
 
@@ -17,15 +18,16 @@ fn main() {
         eprintln!("{path}: {error}");
         process::exit(1);
     });
-    let mut module = llvm_parse::parse(&input).unwrap_or_else(|error| {
+    let mut module = llvm_parse::syntax::parse(&input).unwrap_or_else(|error| {
         eprintln!("{path}: {error}");
         process::exit(1);
     });
-    let layout = DataLayout::for_module_with_default(&module, llvm_passes::X86_DEFAULT_DATA_LAYOUT)
-        .unwrap_or_else(|error| {
-            eprintln!("{path}: {error}");
-            process::exit(1);
-        });
+    let layout =
+        DataLayout::for_syntax_module_with_default(&module, llvm_passes::X86_DEFAULT_DATA_LAYOUT)
+            .unwrap_or_else(|error| {
+                eprintln!("{path}: {error}");
+                process::exit(1);
+            });
     let mut found = false;
     for item in &mut module.items {
         if let Item::Function(function) = item
@@ -47,8 +49,8 @@ fn main() {
         eprintln!("{path}: no definition of @{name}");
         process::exit(1);
     }
-    let printed = llvm_print::print_module(&module);
-    if llvm_parse::parse(&printed).as_ref() != Ok(&module) {
+    let printed = llvm_print::syntax::print_module(&module);
+    if llvm_parse::syntax::parse(&printed).as_ref() != Ok(&module) {
         eprintln!("{path}: parse/print/parse changed the module");
         process::exit(1);
     }

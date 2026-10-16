@@ -1,23 +1,22 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    AsmDialect, AtomicOrdering, Attribute, BlockItem, CallingConvention, DataLayout, DllStorage,
-    FastMathFlags, GepInRange, GraphConstant, GraphError, IndirectSymbolKind, Linkage,
-    MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Opcode, SummaryValue,
-    SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId,
-    ValueKind, ValueModule, ValueModuleItem, ValueName, Visibility, format_llvm_bytes,
-    format_llvm_string, format_name,
+    AsmDialect, AtomicOrdering, Attribute, BlockItem, CallingConvention, Constant, DataLayout,
+    DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, IrError, Linkage,
+    MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module, ModuleItem, Opcode,
+    SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget,
+    ValueId, ValueKind, ValueName, Visibility, format_llvm_bytes, format_llvm_string, format_name,
 };
 use std::collections::HashMap;
 use std::fmt::Write;
 
 /// Assembly slots are derived from current module order, never value identity.
 struct ValuePrintContext<'a> {
-    module: &'a ValueModule,
+    module: &'a Module,
     names: HashMap<ValueId, ValueName>,
 }
 
 impl<'a> ValuePrintContext<'a> {
-    fn new(module: &'a ValueModule) -> Result<Self, GraphError> {
+    fn new(module: &'a Module) -> Result<Self, IrError> {
         let mut context = Self {
             module,
             names: HashMap::new(),
@@ -25,9 +24,9 @@ impl<'a> ValuePrintContext<'a> {
         let mut number = 0;
         for item in module.items() {
             let value = match *item {
-                ValueModuleItem::Function(id) => module.function(id)?.value,
-                ValueModuleItem::Global(id) => module.global(id)?.value,
-                ValueModuleItem::IndirectSymbol(id) => module.indirect_symbol(id)?.value,
+                ModuleItem::Function(id) => module.function(id)?.value,
+                ModuleItem::Global(id) => module.global(id)?.value,
+                ModuleItem::IndirectSymbol(id) => module.indirect_symbol(id)?.value,
                 _ => continue,
             };
             context.assign(value, &mut number)?;
@@ -54,7 +53,7 @@ impl<'a> ValuePrintContext<'a> {
         Ok(context)
     }
 
-    fn assign(&mut self, value: ValueId, number: &mut u64) -> Result<(), GraphError> {
+    fn assign(&mut self, value: ValueId, number: &mut u64) -> Result<(), IrError> {
         let name = match self.module.value_name(value)? {
             Some(name @ ValueName::Named(_)) => name.clone(),
             _ => {
@@ -67,17 +66,17 @@ impl<'a> ValuePrintContext<'a> {
         Ok(())
     }
 
-    fn name(&self, value: ValueId) -> Result<&ValueName, GraphError> {
-        self.names.get(&value).ok_or(GraphError::MissingName)
+    fn name(&self, value: ValueId) -> Result<&ValueName, IrError> {
+        self.names.get(&value).ok_or(IrError::MissingName)
     }
 }
 
 fn write_atomic_tail(
     out: &mut String,
-    module: &ValueModule,
+    module: &Module,
     scope: Option<SyncScopeId>,
     orderings: &[AtomicOrdering],
-) -> Result<(), GraphError> {
+) -> Result<(), IrError> {
     if let Some(scope) = scope {
         write!(
             out,
@@ -92,7 +91,7 @@ fn write_atomic_tail(
     Ok(())
 }
 
-fn print_summary_value(module: &ValueModule, value: &SummaryValue) -> Result<String, GraphError> {
+fn print_summary_value(module: &Module, value: &SummaryValue) -> Result<String, IrError> {
     Ok(match value {
         SummaryValue::Null => "null".into(),
         SummaryValue::Integer(value) => value.to_string(),
@@ -125,13 +124,13 @@ fn print_summary_value(module: &ValueModule, value: &SummaryValue) -> Result<Str
 fn print_use_list_order(
     context: &ValuePrintContext<'_>,
     id: UseListOrderId,
-) -> Result<Option<String>, GraphError> {
+) -> Result<Option<String>, IrError> {
     let module = context.module;
     if !module.use_list_order_is_active(id)? {
         return Ok(None);
     }
     let order = module.use_list_order(id)?;
-    let mut out = match order.target.ok_or(GraphError::InvalidUseListOrder)? {
+    let mut out = match order.target.ok_or(IrError::InvalidUseListOrder)? {
         UseListTarget::Value(value) => format!(
             "uselistorder {} {}, ",
             module.value(value)?.ty,
@@ -255,7 +254,7 @@ fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
 fn print_metadata_value(
     context: &ValuePrintContext<'_>,
     value: &MetadataValue,
-) -> Result<String, GraphError> {
+) -> Result<String, IrError> {
     let module = context.module;
     Ok(match value {
         MetadataValue::Null => "null".into(),
@@ -266,10 +265,7 @@ fn print_metadata_value(
         MetadataValue::Keyword(words) => words.join(" | "),
         MetadataValue::Node(id) => print_metadata_node(context, *id, false)?,
         MetadataValue::TypedValue { ty, operand } => {
-            let value = module
-                .operand(*operand)?
-                .value
-                .ok_or(GraphError::BrokenLink)?;
+            let value = module.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
             format!("{ty} {}", spelling(context, value)?)
         }
     })
@@ -279,7 +275,7 @@ fn print_metadata_node(
     context: &ValuePrintContext<'_>,
     id: MetadataId,
     definition: bool,
-) -> Result<String, GraphError> {
+) -> Result<String, IrError> {
     let module = context.module;
     let node = module.metadata_node(id)?;
     if let Some(number) = node.number
@@ -291,7 +287,7 @@ fn print_metadata_node(
     if node.distinct {
         out.push_str("distinct ");
     }
-    match node.data.as_ref().ok_or(GraphError::InvalidMetadata)? {
+    match node.data.as_ref().ok_or(IrError::InvalidMetadata)? {
         MetadataNodeData::Tuple { operands, bare } => {
             if !bare {
                 out.push('!');
@@ -343,7 +339,7 @@ fn write_fast_math_flags(out: &mut String, flags: FastMathFlags) {
     }
 }
 
-fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, GraphError> {
+fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrError> {
     let module = context.module;
     let value = module.value(id)?;
     if let ValueKind::MetadataAsValue(id) = value.kind {
@@ -352,10 +348,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             MetadataAsValueData::String(bytes) => format!("!{}", format_llvm_bytes(bytes)),
             MetadataAsValueData::Node(node) => print_metadata_node(context, *node, false)?,
             MetadataAsValueData::Value { ty, operand } => {
-                let value = module
-                    .operand(*operand)?
-                    .value
-                    .ok_or(GraphError::BrokenLink)?;
+                let value = module.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
                 format!("{ty} {}", spelling(context, value)?)
             }
         });
@@ -383,35 +376,32 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
         return Ok(out);
     }
     if value.kind == ValueKind::Constant {
-        let constant = value.constant.as_ref().ok_or(GraphError::InvalidConstant)?;
-        if let GraphConstant::BlockAddress([function, block]) = constant {
+        let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+        if let Constant::BlockAddress([function, block]) = constant {
             let function = module
                 .operand(*function)?
                 .value
-                .ok_or(GraphError::BrokenLink)?;
-            let block = module
-                .operand(*block)?
-                .value
-                .ok_or(GraphError::BrokenLink)?;
+                .ok_or(IrError::BrokenLink)?;
+            let block = module.operand(*block)?.value.ok_or(IrError::BrokenLink)?;
             return Ok(format!(
                 "blockaddress({}, {})",
                 spelling(context, function)?,
                 spelling(context, block)?
             ));
         }
-        if let GraphConstant::Splat(slot) = constant {
-            let child = module.operand(*slot)?.value.ok_or(GraphError::BrokenLink)?;
+        if let Constant::Splat(slot) = constant {
+            let child = module.operand(*slot)?.value.ok_or(IrError::BrokenLink)?;
             return Ok(format!(
                 "splat ({} {})",
                 module.value(child)?.ty,
                 spelling(context, child)?
             ));
         }
-        if let GraphConstant::Floating(bits) = constant {
+        if let Constant::Floating(bits) = constant {
             return crate::llvm_ir::format_floating_bits(&value.ty, *bits)
-                .ok_or(GraphError::InvalidConstant);
+                .ok_or(IrError::InvalidConstant);
         }
-        if let GraphConstant::Binary {
+        if let Constant::Binary {
             opcode,
             flags,
             operands,
@@ -429,7 +419,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
                 if index != 0 {
                     output.push_str(", ");
                 }
-                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                let child = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                 write!(
                     output,
                     "{} {}",
@@ -441,7 +431,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             output.push(')');
             return Ok(output);
         }
-        if let GraphConstant::Compare {
+        if let Constant::Compare {
             predicate,
             operands,
         } = constant
@@ -451,7 +441,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
                 if index != 0 {
                     output.push_str(", ");
                 }
-                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                let child = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                 write!(
                     output,
                     "{} {}",
@@ -463,11 +453,8 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             output.push(')');
             return Ok(output);
         }
-        if let GraphConstant::Cast { opcode, operand } = constant {
-            let child = module
-                .operand(*operand)?
-                .value
-                .ok_or(GraphError::BrokenLink)?;
+        if let Constant::Cast { opcode, operand } = constant {
+            let child = module.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
             return Ok(format!(
                 "{} ({} {} to {})",
                 opcode.as_str(),
@@ -476,13 +463,13 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
                 value.ty
             ));
         }
-        if let GraphConstant::VectorOperation { opcode, operands } = constant {
+        if let Constant::VectorOperation { opcode, operands } = constant {
             let mut output = format!("{} (", opcode.as_str());
             for (index, &slot) in operands.iter().enumerate() {
                 if index != 0 {
                     output.push_str(", ");
                 }
-                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                let child = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                 write!(
                     output,
                     "{} {}",
@@ -494,20 +481,17 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             output.push(')');
             return Ok(output);
         }
-        if let GraphConstant::SymbolModifier { kind, operand } = constant {
-            let target = module
-                .operand(*operand)?
-                .value
-                .ok_or(GraphError::BrokenLink)?;
+        if let Constant::SymbolModifier { kind, operand } = constant {
+            let target = module.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
             return Ok(format!("{} {}", kind.as_str(), spelling(context, target)?));
         }
-        if let GraphConstant::PtrAuth(operands) = constant {
+        if let Constant::PtrAuth(operands) = constant {
             let mut output = String::from("ptrauth (");
             for (index, &slot) in operands.iter().enumerate() {
                 if index != 0 {
                     output.push_str(", ");
                 }
-                let target = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                let target = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                 write!(
                     output,
                     "{} {}",
@@ -519,7 +503,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             output.push(')');
             return Ok(output);
         }
-        if let GraphConstant::GetElementPtr {
+        if let Constant::GetElementPtr {
             properties,
             operands,
         } = constant
@@ -538,7 +522,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             }
             write!(output, " ({}", properties.source_element_type).unwrap();
             for (index, &slot) in operands.iter().enumerate() {
-                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                let child = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                 output.push_str(", ");
                 if matches!(&properties.inrange, Some(GepInRange::Index(marked)) if index > 0 && *marked == index - 1)
                 {
@@ -555,13 +539,13 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             output.push(')');
             return Ok(output);
         }
-        if let GraphConstant::Aggregate(elements) = constant {
+        if let Constant::Aggregate(elements) = constant {
             let mut ty = &value.ty;
             while let Type::Named(name) = ty {
                 ty = module
                     .type_definition(name)
                     .and_then(|definition| definition.body.as_ref())
-                    .ok_or(GraphError::InvalidConstant)?;
+                    .ok_or(IrError::InvalidConstant)?;
             }
             let (open, close) = match ty {
                 Type::Array { .. } => ("[", "]"),
@@ -570,14 +554,14 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
                 Type::Struct { packed: true, .. } if elements.is_empty() => ("<{", "}>"),
                 Type::Struct { packed: false, .. } => ("{ ", " }"),
                 Type::Struct { packed: true, .. } => ("<{ ", " }>"),
-                _ => return Err(GraphError::InvalidConstant),
+                _ => return Err(IrError::InvalidConstant),
             };
             let mut output = String::from(open);
             for (index, &slot) in elements.iter().enumerate() {
                 if index != 0 {
                     output.push_str(", ");
                 }
-                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                let child = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                 write!(
                     output,
                     "{} {}",
@@ -589,7 +573,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             output.push_str(close);
             return Ok(output);
         }
-        return constant.spelling().ok_or(GraphError::InvalidConstant);
+        return constant.spelling().ok_or(IrError::InvalidConstant);
     }
     let name = context.name(id)?;
     let sigil = match value.kind {
@@ -599,41 +583,38 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
         | ValueKind::InlineAsm(_)
         | ValueKind::MetadataAsValue(_)
         | ValueKind::Erased => {
-            return Err(GraphError::UnsupportedOpcode);
+            return Err(IrError::UnsupportedOpcode);
         }
     };
     Ok(format!("{sigil}{name}"))
 }
 
 /// Print the structured opcode subset using the current operand links.
-pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
-    print_value_module_impl(module, true)
+pub fn print_module(module: &Module) -> Result<String, IrError> {
+    print_module_impl(module, true)
 }
 
 /// Print a linked intermediate module without requiring semantic validity.
-pub fn print_value_module_unverified(module: &ValueModule) -> Result<String, GraphError> {
-    print_value_module_impl(module, false)
+pub fn print_module_unverified(module: &Module) -> Result<String, IrError> {
+    print_module_impl(module, false)
 }
 
-fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String, GraphError> {
+fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
     if verify {
         module.verify()?;
     } else {
         module.verify_links()?;
     }
     let context = &ValuePrintContext::new(module)?;
-    let program_address_space = DataLayout::for_value_module(module)
-        .map_err(|_| GraphError::InvalidFunctionProperties)?
+    let program_address_space = DataLayout::for_module(module)
+        .map_err(|_| IrError::InvalidFunctionProperties)?
         .program_address_space;
     let mut out = String::new();
     for item in module.items() {
         let function = match item {
-            ValueModuleItem::Summary(id) => {
+            ModuleItem::Summary(id) => {
                 let entry = module.summary_entry(*id)?;
-                let definition = entry
-                    .definition
-                    .as_ref()
-                    .ok_or(GraphError::InvalidSummary)?;
+                let definition = entry.definition.as_ref().ok_or(IrError::InvalidSummary)?;
                 writeln!(
                     out,
                     "^{} = {}: {}",
@@ -644,37 +625,34 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 .unwrap();
                 continue;
             }
-            ValueModuleItem::UseListOrder(id) => {
+            ModuleItem::UseListOrder(id) => {
                 if let Some(text) = print_use_list_order(context, *id)? {
                     writeln!(out, "{text}").unwrap();
                 }
                 continue;
             }
-            ValueModuleItem::SourceFilename => {
-                let value = module.source_filename().ok_or(GraphError::BrokenLink)?;
+            ModuleItem::SourceFilename => {
+                let value = module.source_filename().ok_or(IrError::BrokenLink)?;
                 writeln!(out, "source_filename = {}", format_llvm_string(value)).unwrap();
                 continue;
             }
-            ValueModuleItem::TargetDataLayout => {
-                let value = module.target_data_layout().ok_or(GraphError::BrokenLink)?;
+            ModuleItem::TargetDataLayout => {
+                let value = module.target_data_layout().ok_or(IrError::BrokenLink)?;
                 writeln!(out, "target datalayout = {}", format_llvm_string(value)).unwrap();
                 continue;
             }
-            ValueModuleItem::TargetTriple => {
-                let value = module.target_triple().ok_or(GraphError::BrokenLink)?;
+            ModuleItem::TargetTriple => {
+                let value = module.target_triple().ok_or(IrError::BrokenLink)?;
                 writeln!(out, "target triple = {}", format_llvm_string(value)).unwrap();
                 continue;
             }
-            ValueModuleItem::ModuleAsm(index) => {
-                let value = module
-                    .module_asm()
-                    .get(*index)
-                    .ok_or(GraphError::BrokenLink)?;
+            ModuleItem::ModuleAsm(index) => {
+                let value = module.module_asm().get(*index).ok_or(IrError::BrokenLink)?;
                 writeln!(out, "module asm {}", format_llvm_string(value)).unwrap();
                 continue;
             }
-            ValueModuleItem::Comdat(index) => {
-                let value = module.comdats().get(*index).ok_or(GraphError::BrokenLink)?;
+            ModuleItem::Comdat(index) => {
+                let value = module.comdats().get(*index).ok_or(IrError::BrokenLink)?;
                 writeln!(
                     out,
                     "${} = comdat {}",
@@ -684,7 +662,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 .unwrap();
                 continue;
             }
-            ValueModuleItem::TypeDefinition(index) => {
+            ModuleItem::TypeDefinition(index) => {
                 let definition = &module.named_types()[*index];
                 write!(out, "%{} = type ", format_name(&definition.name)).unwrap();
                 if let Some(body) = &definition.body {
@@ -694,10 +672,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 }
                 continue;
             }
-            ValueModuleItem::NamedMetadata(index) => {
-                let named = module
-                    .named_metadata(*index)
-                    .ok_or(GraphError::BrokenLink)?;
+            ModuleItem::NamedMetadata(index) => {
+                let named = module.named_metadata(*index).ok_or(IrError::BrokenLink)?;
                 write!(out, "!{} = !{{", named.name).unwrap();
                 for (index, &node) in named.operands.iter().enumerate() {
                     if index > 0 {
@@ -708,11 +684,11 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 out.push_str("}\n");
                 continue;
             }
-            ValueModuleItem::Metadata(id) => {
+            ModuleItem::Metadata(id) => {
                 let number = module
                     .metadata_node(*id)?
                     .number
-                    .ok_or(GraphError::InvalidMetadata)?;
+                    .ok_or(IrError::InvalidMetadata)?;
                 writeln!(
                     out,
                     "!{number} = {}",
@@ -721,21 +697,17 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 .unwrap();
                 continue;
             }
-            ValueModuleItem::AttributeGroup(id) => {
+            ModuleItem::AttributeGroup(id) => {
                 let group = module.attribute_group(*id)?;
                 write!(out, "attributes #{} = {{", group.number).unwrap();
-                for attribute in group
-                    .attributes
-                    .as_ref()
-                    .ok_or(GraphError::InvalidAttribute)?
-                {
+                for attribute in group.attributes.as_ref().ok_or(IrError::InvalidAttribute)? {
                     write!(out, " {}", print_attribute(attribute, true)).unwrap();
                 }
                 out.push_str(" }\n");
                 continue;
             }
-            ValueModuleItem::Function(id) => module.function(*id)?,
-            ValueModuleItem::Global(id) => {
+            ModuleItem::Function(id) => module.function(*id)?,
+            ModuleItem::Global(id) => {
                 let global = module.global(*id)?;
                 let properties = global.properties();
                 write!(out, "{} = ", spelling(context, global.value)?).unwrap();
@@ -785,7 +757,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 });
                 write!(out, "{}", global.value_type).unwrap();
                 if let Some(slot) = global.initializer {
-                    let value = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                    let value = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                     write!(out, " {}", spelling(context, value)?).unwrap();
                 }
                 if let Some(section) = &properties.section {
@@ -798,7 +770,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     write!(out, ", code_model {}", format_llvm_string(code_model)).unwrap();
                 }
                 if let Some(index) = properties.comdat {
-                    let comdat = module.comdats().get(index).ok_or(GraphError::BrokenLink)?;
+                    let comdat = module.comdats().get(index).ok_or(IrError::BrokenLink)?;
                     out.push_str(", comdat");
                     if module.name(global.value)? != Some(comdat.name.as_str()) {
                         write!(out, "(${})", format_name(&comdat.name)).unwrap();
@@ -828,7 +800,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 out.push('\n');
                 continue;
             }
-            ValueModuleItem::IndirectSymbol(id) => {
+            ModuleItem::IndirectSymbol(id) => {
                 let symbol = module.indirect_symbol(*id)?;
                 let properties = &symbol.properties;
                 write!(out, "{} = ", spelling(context, symbol.value)?).unwrap();
@@ -870,14 +842,14 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 let target = module
                     .operand(symbol.target)?
                     .value
-                    .ok_or(GraphError::BrokenLink)?;
+                    .ok_or(IrError::BrokenLink)?;
                 let expression = matches!(
                     module.value(target)?.constant,
                     Some(
-                        GraphConstant::GetElementPtr { .. }
-                            | GraphConstant::Cast { .. }
-                            | GraphConstant::Binary { .. }
-                            | GraphConstant::BlockAddress(_)
+                        Constant::GetElementPtr { .. }
+                            | Constant::Cast { .. }
+                            | Constant::Binary { .. }
+                            | Constant::BlockAddress(_)
                     )
                 );
                 if !expression {
@@ -958,14 +930,14 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             write!(out, "{}", module.value(argument)?.ty).unwrap();
             for attribute in function
                 .argument_attributes(index)
-                .ok_or(GraphError::BrokenLink)?
+                .ok_or(IrError::BrokenLink)?
             {
                 write!(out, " {}", print_attribute(attribute, false)).unwrap();
             }
             if context.names.contains_key(&argument) {
                 write!(out, " {}", spelling(context, argument)?).unwrap();
             } else if !function.declaration {
-                return Err(GraphError::MissingName);
+                return Err(IrError::MissingName);
             }
         }
         if function.variadic {
@@ -999,7 +971,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             let comdat = module
                 .comdats()
                 .get(index)
-                .ok_or(GraphError::InvalidFunctionProperties)?;
+                .ok_or(IrError::InvalidFunctionProperties)?;
             out.push_str(" comdat");
             if module.name(function.value)? != Some(comdat.name.as_str()) {
                 write!(out, "(${})", format_name(&comdat.name)).unwrap();
@@ -1015,7 +987,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
             let value = module
                 .operand(data.operand)?
                 .value
-                .ok_or(GraphError::BrokenLink)?;
+                .ok_or(IrError::BrokenLink)?;
             write!(
                 out,
                 " {} {} {}",
@@ -1052,8 +1024,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             if index != 0 {
                                 out.push_str(", ");
                             }
-                            let value =
-                                module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                            let value = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                             out.push_str(&spelling(context, value)?);
                         }
                         out.push_str(")\n");
@@ -1064,7 +1035,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                 let operands: Vec<_> = instruction
                     .operands()
                     .iter()
-                    .map(|&id| module.operand(id)?.value.ok_or(GraphError::BrokenLink))
+                    .map(|&id| module.operand(id)?.value.ok_or(IrError::BrokenLink))
                     .collect::<Result<_, _>>()?;
                 out.push_str("  ");
                 if let Some(result) = instruction.result {
@@ -1133,13 +1104,11 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         out.push(']');
                     }
                     (Opcode::Phi, incoming) if incoming.len() % 2 == 0 => {
-                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        let result = instruction.result.ok_or(IrError::BrokenLink)?;
                         out.push_str("phi");
                         write_fast_math_flags(
                             &mut out,
-                            instruction
-                                .fast_math_flags()
-                                .ok_or(GraphError::InvalidFlags)?,
+                            instruction.fast_math_flags().ok_or(IrError::InvalidFlags)?,
                         );
                         write!(out, " {}", module.value(result)?.ty).unwrap();
                         if !incoming.is_empty() {
@@ -1161,7 +1130,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     (Opcode::ICmp, [left, right]) => {
                         let properties = instruction
                             .icmp_properties()
-                            .ok_or(GraphError::InvalidPredicate)?;
+                            .ok_or(IrError::InvalidPredicate)?;
                         out.push_str("icmp ");
                         if properties.samesign {
                             out.push_str("samesign ");
@@ -1179,7 +1148,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     (Opcode::FCmp, [left, right]) => {
                         let properties = instruction
                             .fcmp_properties()
-                            .ok_or(GraphError::InvalidPredicate)?;
+                            .ok_or(IrError::InvalidPredicate)?;
                         out.push_str("fcmp");
                         write_fast_math_flags(&mut out, properties.flags);
                         write!(
@@ -1193,9 +1162,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         .unwrap();
                     }
                     (Opcode::FNeg, [value]) => {
-                        let flags = instruction
-                            .fast_math_flags()
-                            .ok_or(GraphError::InvalidFlags)?;
+                        let flags = instruction.fast_math_flags().ok_or(IrError::InvalidFlags)?;
                         out.push_str("fneg");
                         write_fast_math_flags(&mut out, flags);
                         write!(
@@ -1210,9 +1177,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem,
                         [left, right],
                     ) => {
-                        let flags = instruction
-                            .fast_math_flags()
-                            .ok_or(GraphError::InvalidFlags)?;
+                        let flags = instruction.fast_math_flags().ok_or(IrError::InvalidFlags)?;
                         out.push_str(instruction.opcode.as_str());
                         write_fast_math_flags(&mut out, flags);
                         write!(
@@ -1225,9 +1190,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         .unwrap();
                     }
                     (Opcode::Select, [condition, yes, no]) => {
-                        let flags = instruction
-                            .fast_math_flags()
-                            .ok_or(GraphError::InvalidFlags)?;
+                        let flags = instruction.fast_math_flags().ok_or(IrError::InvalidFlags)?;
                         out.push_str("select");
                         write_fast_math_flags(&mut out, flags);
                         write!(
@@ -1261,7 +1224,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         .unwrap();
                         for index in instruction
                             .aggregate_indices()
-                            .ok_or(GraphError::InvalidAggregateIndex)?
+                            .ok_or(IrError::InvalidAggregateIndex)?
                         {
                             write!(out, ", {index}").unwrap();
                         }
@@ -1278,7 +1241,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         .unwrap();
                         for index in instruction
                             .aggregate_indices()
-                            .ok_or(GraphError::InvalidAggregateIndex)?
+                            .ok_or(IrError::InvalidAggregateIndex)?
                         {
                             write!(out, ", {index}").unwrap();
                         }
@@ -1321,11 +1284,10 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         | Opcode::AddrSpaceCast,
                         [value],
                     ) => {
-                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        let result = instruction.result.ok_or(IrError::BrokenLink)?;
                         out.push_str(instruction.opcode.as_str());
-                        let properties = instruction
-                            .cast_properties()
-                            .ok_or(GraphError::InvalidFlags)?;
+                        let properties =
+                            instruction.cast_properties().ok_or(IrError::InvalidFlags)?;
                         write_fast_math_flags(&mut out, properties.fast_math);
                         let flags = properties.flags;
                         if flags.nuw {
@@ -1350,8 +1312,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         .unwrap();
                     }
                     (Opcode::GetElementPtr, [base, indices @ ..]) => {
-                        let properties =
-                            instruction.gep_properties().ok_or(GraphError::InvalidGep)?;
+                        let properties = instruction.gep_properties().ok_or(IrError::InvalidGep)?;
                         out.push_str("getelementptr ");
                         if properties.inbounds {
                             out.push_str("inbounds ");
@@ -1383,7 +1344,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     (Opcode::Alloca, [] | [_]) => {
                         let properties = instruction
                             .alloca_properties()
-                            .ok_or(GraphError::InvalidAlloca)?;
+                            .ok_or(IrError::InvalidAlloca)?;
                         out.push_str("alloca ");
                         if properties.inalloca {
                             out.push_str("inalloca ");
@@ -1394,7 +1355,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         write!(out, "{}", properties.allocated_type).unwrap();
                         if let Some(&count) = operands.first()
                             && !(module.value(count)?.ty == Type::Integer(32)
-                                && matches!(&module.value(count)?.constant, Some(GraphConstant::Integer(value)) if value.to_usize() == Some(1)))
+                                && matches!(&module.value(count)?.constant, Some(Constant::Integer(value)) if value.to_usize() == Some(1)))
                         {
                             write!(
                                 out,
@@ -1412,10 +1373,9 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         }
                     }
                     (Opcode::Load, [pointer]) => {
-                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
-                        let properties = instruction
-                            .memory_properties()
-                            .ok_or(GraphError::BrokenLink)?;
+                        let result = instruction.result.ok_or(IrError::BrokenLink)?;
+                        let properties =
+                            instruction.memory_properties().ok_or(IrError::BrokenLink)?;
                         out.push_str("load ");
                         if properties.atomic.is_some() {
                             out.push_str("atomic ");
@@ -1447,9 +1407,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         }
                     }
                     (Opcode::Store, [value, pointer]) => {
-                        let properties = instruction
-                            .memory_properties()
-                            .ok_or(GraphError::BrokenLink)?;
+                        let properties =
+                            instruction.memory_properties().ok_or(IrError::BrokenLink)?;
                         out.push_str("store ");
                         if properties.atomic.is_some() {
                             out.push_str("atomic ");
@@ -1484,10 +1443,10 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     (Opcode::CatchSwitch, [parent, destinations @ ..]) => {
                         let properties = instruction
                             .catch_switch_properties()
-                            .ok_or(GraphError::InvalidException)?;
+                            .ok_or(IrError::InvalidException)?;
                         let handler_count = instruction
                             .catch_switch_handlers()
-                            .ok_or(GraphError::InvalidException)?
+                            .ok_or(IrError::InvalidException)?
                             .len();
                         write!(out, "catchswitch within {} [", spelling(context, *parent)?)
                             .unwrap();
@@ -1562,10 +1521,10 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         .unwrap();
                     }
                     (Opcode::LandingPad, clauses) => {
-                        let result = instruction.result.ok_or(GraphError::InvalidException)?;
+                        let result = instruction.result.ok_or(IrError::InvalidException)?;
                         let properties = instruction
                             .landing_pad_properties()
-                            .ok_or(GraphError::InvalidException)?;
+                            .ok_or(IrError::InvalidException)?;
                         write!(out, "landingpad {}", module.value(result)?.ty).unwrap();
                         if properties.cleanup {
                             out.push_str("\n          cleanup");
@@ -1582,7 +1541,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         }
                     }
                     (Opcode::VAArg, [pointer]) => {
-                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        let result = instruction.result.ok_or(IrError::BrokenLink)?;
                         write!(
                             out,
                             "va_arg {} {}, {}",
@@ -1595,7 +1554,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     (Opcode::Fence, []) => {
                         let properties = instruction
                             .fence_properties()
-                            .ok_or(GraphError::InvalidAtomic)?;
+                            .ok_or(IrError::InvalidAtomic)?;
                         out.push_str("fence");
                         write_atomic_tail(
                             &mut out,
@@ -1607,7 +1566,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     (Opcode::CmpXchg, [pointer, old, new]) => {
                         let properties = instruction
                             .cmpxchg_properties()
-                            .ok_or(GraphError::InvalidAtomic)?;
+                            .ok_or(IrError::InvalidAtomic)?;
                         out.push_str("cmpxchg ");
                         if properties.weak {
                             out.push_str("weak ");
@@ -1640,7 +1599,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     (Opcode::AtomicRmw, [pointer, value]) => {
                         let properties = instruction
                             .atomic_rmw_properties()
-                            .ok_or(GraphError::InvalidAtomic)?;
+                            .ok_or(IrError::InvalidAtomic)?;
                         out.push_str("atomicrmw ");
                         if properties.volatile {
                             out.push_str("volatile ");
@@ -1672,12 +1631,11 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         opcode @ (Opcode::Call | Opcode::Invoke | Opcode::CallBr),
                         [callee, arguments @ ..],
                     ) => {
-                        let properties = instruction
-                            .call_properties()
-                            .ok_or(GraphError::InvalidCall)?;
+                        let properties =
+                            instruction.call_properties().ok_or(IrError::InvalidCall)?;
                         let arguments = arguments
                             .get(..properties.argument_types.len())
-                            .ok_or(GraphError::InvalidCall)?;
+                            .ok_or(IrError::InvalidCall)?;
                         if properties.tail_kind != crate::llvm_ir::TailCallKind::None {
                             out.push_str(properties.tail_kind.as_str());
                             out.push(' ');
@@ -1735,17 +1693,15 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                                 write!(out, "{}(", format_llvm_bytes(&bundle.tag)).unwrap();
                                 for (index, &slot) in instruction
                                     .bundle_inputs(index)
-                                    .ok_or(GraphError::InvalidCall)?
+                                    .ok_or(IrError::InvalidCall)?
                                     .iter()
                                     .enumerate()
                                 {
                                     if index != 0 {
                                         out.push_str(", ");
                                     }
-                                    let value = module
-                                        .operand(slot)?
-                                        .value
-                                        .ok_or(GraphError::BrokenLink)?;
+                                    let value =
+                                        module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                                     write!(
                                         out,
                                         "{} {}",
@@ -1761,15 +1717,14 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         if let Some(destinations) = instruction.call_destinations() {
                             let mut values = Vec::new();
                             for &slot in destinations {
-                                values.push(
-                                    module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?,
-                                );
+                                values
+                                    .push(module.operand(slot)?.value.ok_or(IrError::BrokenLink)?);
                             }
-                            let normal = *values.first().ok_or(GraphError::InvalidCall)?;
+                            let normal = *values.first().ok_or(IrError::InvalidCall)?;
                             write!(out, "\n          to label {}", spelling(context, normal)?)
                                 .unwrap();
                             if *opcode == Opcode::Invoke {
-                                let unwind = *values.get(1).ok_or(GraphError::InvalidCall)?;
+                                let unwind = *values.get(1).ok_or(IrError::InvalidCall)?;
                                 write!(out, " unwind label {}", spelling(context, unwind)?)
                                     .unwrap();
                             } else {
@@ -1800,7 +1755,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         | Opcode::Xor),
                         [left, right],
                     ) => {
-                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        let result = instruction.result.ok_or(IrError::BrokenLink)?;
                         out.push_str(opcode.as_str());
                         let flags = instruction.integer_flags().unwrap_or_default();
                         if flags.nuw {
@@ -1824,7 +1779,7 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                         )
                         .unwrap();
                     }
-                    _ => return Err(GraphError::UnsupportedOpcode),
+                    _ => return Err(IrError::UnsupportedOpcode),
                 }
                 for attachment in instruction.metadata() {
                     write!(

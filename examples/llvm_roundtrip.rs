@@ -1,112 +1,62 @@
-use llparse::llvm_ir::{Constant, Item, verify_module};
+//! Probe files against the editable LLVM value graph.
 use llparse::{llvm_parse, llvm_print};
-use std::{env, fs, process};
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
-    if args.len() == 2 && args[0] == "--print" {
-        let input = fs::read_to_string(&args[1]).unwrap_or_else(|error| {
-            eprintln!("{}: {error}", args[1]);
-            process::exit(1);
-        });
-        let module = llvm_parse::parse(&input).unwrap_or_else(|error| {
-            eprintln!("{}: {error}", args[1]);
-            process::exit(1);
-        });
-        let printed = llvm_print::print_module(&module);
-        let reparsed = llvm_parse::parse(&printed).unwrap_or_else(|error| {
-            eprintln!("{}: reparse: {error}", args[1]);
-            process::exit(1);
-        });
-        if module != reparsed {
-            eprintln!("{}: parse/print/parse changed the module", args[1]);
-            process::exit(1);
+    let mut args = std::env::args().skip(1).peekable();
+    let mut print = false;
+    let mut unverified = false;
+    let mut dce = false;
+    loop {
+        match args.peek().map(String::as_str) {
+            Some("--print") => print = true,
+            Some("--unverified") => unverified = true,
+            Some("--dce") => dce = true,
+            _ => break,
         }
-        print!("{printed}");
-        return;
+        args.next();
     }
+    let parse = if unverified {
+        llvm_parse::parse_module_unverified
+    } else {
+        llvm_parse::parse_module
+    };
+    let print_module = if unverified {
+        llvm_print::print_module_unverified
+    } else {
+        llvm_print::print_module
+    };
     let mut failed = false;
-    let mut count = 0;
-    let mut functions = 0;
-    let mut instructions = 0;
-    let mut retained_items = 0;
-    let mut retained_constants = 0;
-    let mut unknown_result_types = 0;
     for path in args {
-        count += 1;
-        let result = (|| -> Result<(usize, usize, usize, usize, usize), String> {
-            let input = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-            let module = llvm_parse::parse(&input).map_err(|e| e.to_string())?;
-            if env::var_os("LLPARSE_VERIFY").is_some() {
-                verify_module(&module).map_err(|e| e.to_string())?;
-            }
-            let printed = llvm_print::print_module(&module);
-            let reparsed = llvm_parse::parse(&printed).map_err(|e| format!("reparse: {e}"))?;
-            if module != reparsed {
-                return Err("parse/print/parse changed the module".into());
-            }
-            if env::var_os("LLPARSE_DETAILS").is_some() {
-                for item in &module.items {
-                    if let Item::Other(text) = item {
-                        eprintln!("{path}: other item: {}", text.lines().next().unwrap_or(""));
-                    }
+        let result = std::fs::read_to_string(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|source| {
+                let mut module = parse(&source).map_err(|error| format!("{error:?}"))?;
+                let removed = if dce {
+                    llparse::llvm_passes::eliminate_dead_code_in_module(&mut module)
+                        .map_err(|error| format!("dce: {error:?}"))?
+                } else {
+                    0
+                };
+                let printed = print_module(&module).map_err(|error| format!("{error:?}"))?;
+                let reparsed = parse(&printed).map_err(|error| format!("reparse: {error:?}"))?;
+                let reprinted =
+                    print_module(&reparsed).map_err(|error| format!("reprint: {error:?}"))?;
+                if printed != reprinted {
+                    return Err("printer output changed after reparsing".to_string());
                 }
-                for global in module.globals() {
-                    if let Some(Constant::Other { text, .. }) = &global.initializer {
-                        eprintln!("{path}: other constant @{}: {text}", global.name);
-                    }
-                }
-                for function in module.functions() {
-                    for instruction in function.instructions() {
-                        if instruction.result.is_some() && instruction.result_type.is_none() {
-                            eprintln!(
-                                "{path}: unknown result type @{}: {}",
-                                function.name,
-                                instruction.text.lines().next().unwrap_or("")
-                            );
-                        }
-                    }
-                }
-            }
-            Ok((
-                module.functions().count(),
-                module.functions().map(|f| f.instructions().count()).sum(),
-                module
-                    .items
-                    .iter()
-                    .filter(|item| matches!(item, Item::Other(_)))
-                    .count(),
-                module
-                    .globals()
-                    .filter(|global| matches!(global.initializer, Some(Constant::Other { .. })))
-                    .count(),
-                module
-                    .functions()
-                    .flat_map(|function| function.instructions())
-                    .filter(|instruction| {
-                        instruction.result.is_some() && instruction.result_type.is_none()
-                    })
-                    .count(),
-            ))
-        })();
+                Ok((printed, removed))
+            });
         match result {
-            Ok((f, ins, others, constants, types)) => {
-                functions += f;
-                instructions += ins;
-                retained_items += others;
-                retained_constants += constants;
-                unknown_result_types += types;
-            }
-            Err(message) => {
-                eprintln!("{path}: {message}");
+            Ok((printed, _)) if print => print!("{printed}"),
+            Ok((_, removed)) if dce => println!("ok (dce removed={removed}) {path}"),
+            Ok(_) => println!("ok {}{path}", if unverified { "(unverified) " } else { "" }),
+            Err(error) => {
+                eprintln!("failed {path}: {error}");
                 failed = true;
             }
         }
     }
-    eprintln!(
-        "checked {count} files, {functions} functions, {instructions} instructions; {retained_items} other items, {retained_constants} other constants, {unknown_result_types} unknown result types"
-    );
     if failed {
-        process::exit(1);
+        std::process::exit(1);
     }
 }

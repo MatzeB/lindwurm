@@ -1,6 +1,7 @@
 //! Scalar GEP preparation for the first codegen stage.
 use super::replace_all_local_uses;
-use crate::llvm_ir::{DataLayout, Function, Opcode, Type, parse_type};
+use crate::llvm_ir::syntax::Function;
+use crate::llvm_ir::{DataLayout, Opcode, Type, parse_type};
 use crate::llvm_parse::{parse_instruction, sigil_name, split_top_level};
 use std::collections::{HashMap, HashSet};
 

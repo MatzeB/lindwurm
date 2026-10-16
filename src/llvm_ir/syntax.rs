@@ -1,0 +1,255 @@
+//! Source-retaining LLVM syntax used by passes awaiting migration.
+use super::{Opcode, Type};
+mod verify;
+pub use verify::{VerifyError, verify_function, verify_module};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Module {
+    pub module_id: Option<String>,
+    pub source_filename: Option<String>,
+    pub target_triple: Option<String>,
+    pub data_layout: Option<String>,
+    pub items: Vec<Item>,
+}
+
+impl Module {
+    pub fn new() -> Self {
+        Self {
+            module_id: None,
+            source_filename: None,
+            target_triple: None,
+            data_layout: None,
+            items: Vec::new(),
+        }
+    }
+
+    pub fn functions(&self) -> impl Iterator<Item = &Function> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Function(function) => Some(function),
+            _ => None,
+        })
+    }
+
+    pub fn globals(&self) -> impl Iterator<Item = &Global> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Global(global) => Some(global),
+            _ => None,
+        })
+    }
+
+    pub fn function(&self, name: &str) -> Option<&Function> {
+        self.functions().find(|function| function.name == name)
+    }
+
+    pub fn global(&self, name: &str) -> Option<&Global> {
+        self.globals().find(|global| global.name == name)
+    }
+}
+
+impl Default for Module {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Directive(String),
+    TypeDefinition(TypeDefinition),
+    Global(Global),
+    Function(Function),
+    AttributeGroup(String),
+    Metadata(String),
+    Comdat(String),
+    ModuleAsm(String),
+    UseListOrder(String),
+    Summary(String),
+    /// A syntactically complete construct not yet modeled in detail.
+    Other(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeDefinition {
+    pub name: String,
+    pub body: Option<Type>,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Global {
+    pub name: String,
+    pub kind: GlobalKind,
+    pub value_type: Option<Type>,
+    pub initializer: Option<Constant>,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlobalKind {
+    Variable,
+    Constant,
+    Alias,
+    IFunc,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Function {
+    pub name: String,
+    pub return_type: Type,
+    pub parameters: Vec<Parameter>,
+    pub variadic: bool,
+    pub declaration: bool,
+    /// Includes `define`/`declare` and all function attributes.
+    pub header: String,
+    pub blocks: Vec<BasicBlock>,
+    pub trailer: String,
+}
+
+impl Function {
+    pub fn instructions(&self) -> impl Iterator<Item = &Instruction> {
+        self.blocks
+            .iter()
+            .flat_map(|block| block.instructions.iter())
+    }
+
+    pub fn block(&self, label: &str) -> Option<&BasicBlock> {
+        self.blocks
+            .iter()
+            .find(|block| block.label.as_deref() == Some(label))
+    }
+
+    pub fn predecessors(&self, label: &str) -> Vec<&BasicBlock> {
+        self.blocks
+            .iter()
+            .flat_map(|block| {
+                block
+                    .successors()
+                    .iter()
+                    .filter(move |successor| *successor == label)
+                    .map(move |_| block)
+            })
+            .collect()
+    }
+
+    pub fn uses_of(&self, name: &str) -> Vec<&Instruction> {
+        self.instructions()
+            .filter(|instruction| {
+                instruction
+                    .references
+                    .iter()
+                    .any(|reference| matches!(reference, ValueRef::Local(local) if local == name))
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Parameter {
+    pub name: Option<String>,
+    pub ty: Type,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BasicBlock {
+    pub label: Option<String>,
+    pub label_text: Option<String>,
+    pub instructions: Vec<Instruction>,
+}
+
+impl BasicBlock {
+    pub fn terminator(&self) -> Option<&Instruction> {
+        self.instructions
+            .iter()
+            .rev()
+            .find(|instruction| !instruction.is_directive())
+            .filter(|instruction| instruction.terminator)
+    }
+
+    pub fn successors(&self) -> &[String] {
+        self.terminator()
+            .map_or(&[], |instruction| instruction.successors.as_slice())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instruction {
+    pub result: Option<String>,
+    pub opcode: Opcode,
+    pub result_type: Option<Type>,
+    pub references: Vec<ValueRef>,
+    pub successors: Vec<String>,
+    pub terminator: bool,
+    pub text: String,
+}
+
+impl Instruction {
+    pub fn is_directive(&self) -> bool {
+        self.opcode.is_directive()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValueRef {
+    Local(String),
+    Global(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Constant {
+    Integer {
+        ty: Type,
+        value: String,
+    },
+    Floating {
+        ty: Type,
+        bits_or_literal: String,
+    },
+    Null(Type),
+    Undef(Type),
+    Poison(Type),
+    Zero(Type),
+    Aggregate {
+        ty: Type,
+        elements: Vec<Constant>,
+    },
+    Symbol {
+        ty: Type,
+        name: String,
+    },
+    Expression {
+        ty: Type,
+        opcode: Opcode,
+        text: String,
+    },
+    ByteString {
+        ty: Type,
+        spelling: String,
+    },
+    Splat {
+        ty: Type,
+        element: Box<Constant>,
+    },
+    BlockAddress {
+        ty: Type,
+        function: String,
+        block: String,
+    },
+    DsoLocalEquivalent {
+        ty: Type,
+        name: String,
+    },
+    NoCfi {
+        ty: Type,
+        name: String,
+    },
+    PtrAuth {
+        ty: Type,
+        operands: String,
+    },
+    /// A constant form whose semantic structure is not yet modeled.
+    Other {
+        ty: Type,
+        text: String,
+    },
+}

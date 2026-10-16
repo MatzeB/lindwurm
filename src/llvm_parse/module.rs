@@ -4,17 +4,17 @@ use crate::llvm_ir::ValueName;
 use crate::llvm_ir::{
     AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
-    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, ConstantPredicate, DataLayout,
-    DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties,
-    FenceProperties, FunctionDataKind, FunctionProperties, GepInRange, GepProperties,
-    GlobalProperties, GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties,
+    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, Constant, ConstantPredicate,
+    DataLayout, DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate,
+    FcmpProperties, FenceProperties, FunctionDataKind, FunctionProperties, GepInRange,
+    GepProperties, GlobalProperties, GlobalSanitizer, IcmpPredicate, IcmpProperties,
     IndirectSymbolKind, IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags,
     IntegerValue, LandingPadClause, LandingPadProperties, Linkage, MemoryProperties,
-    MetadataAsValueData, MetadataId, MetadataName, MetadataNodeData, MetadataValue, Opcode,
+    MetadataAsValueData, MetadataId, MetadataName, MetadataNodeData, MetadataValue, Module, Opcode,
     OperandBundle, OperandId, SummaryAccess, SummaryField, SummaryKind, SummaryValue,
     SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
-    UseListTarget, ValueId, ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string,
-    decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
+    UseListTarget, ValueId, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name,
+    parse_type, parse_type_with_address_spaces, quoted_name_end,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
@@ -22,8 +22,8 @@ use crate::llvm_ir::{
 };
 use std::collections::{HashMap, HashSet};
 
-fn module_address_spaces(graph: &ValueModule, line: usize) -> Result<AddressSpaces, ParseError> {
-    let layout = DataLayout::for_value_module(graph).map_err(|err| error(line, err.to_string()))?;
+fn module_address_spaces(graph: &Module, line: usize) -> Result<AddressSpaces, ParseError> {
+    let layout = DataLayout::for_module(graph).map_err(|err| error(line, err.to_string()))?;
     Ok(AddressSpaces {
         globals: layout.globals_address_space,
         alloca: layout.alloca_address_space,
@@ -51,7 +51,7 @@ fn parse_graph_type(
 }
 
 fn parse_summary_value(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     text: &str,
     line: usize,
 ) -> Result<SummaryValue, ParseError> {
@@ -290,7 +290,7 @@ fn parse_use_list_order(
     text: &str,
     line: usize,
     scope: Option<crate::llvm_ir::FunctionId>,
-    graph: &mut ValueModule,
+    graph: &mut Module,
 ) -> Result<PendingUseListOrder, ParseError> {
     let (body, block_order) = if let Some(body) = text.strip_prefix("uselistorder_bb ") {
         (body, true)
@@ -389,7 +389,7 @@ fn intrinsic_type_suffix(ty: &Type) -> String {
 }
 
 fn infer_intrinsic_declarations(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     functions: &[PendingFunction],
     globals: &mut HashMap<ValueName, ValueId>,
 ) -> Result<HashMap<InstructionId, ValueId>, ParseError> {
@@ -971,7 +971,7 @@ fn attachment_field(text: &str) -> Option<(MetadataName, String)> {
 }
 
 fn parse_metadata_node(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     text: &str,
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
@@ -997,7 +997,7 @@ fn parse_metadata_node(
 }
 
 fn parse_metadata_data(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     owner: MetadataId,
     text: &str,
     line: usize,
@@ -1072,7 +1072,7 @@ fn parse_metadata_data(
 }
 
 fn parse_metadata_value(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     owner: MetadataId,
     index: usize,
     text: &str,
@@ -1144,7 +1144,7 @@ fn parse_metadata_value(
 }
 
 fn resolve_metadata_operand(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     globals: &HashMap<ValueName, ValueId>,
     named: &HashMap<ValueName, ValueId>,
     scope: crate::llvm_ir::FunctionId,
@@ -1292,7 +1292,7 @@ fn parse_calling_convention(
     Ok((CallingConvention::C, rest))
 }
 
-fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHeader, ParseError> {
+fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
     let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
     let (declaration, mut rest) = if let Some(rest) = text.strip_prefix("declare ") {
@@ -1309,7 +1309,7 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
     };
     let mut calling_convention = CallingConvention::C;
     let mut properties = FunctionProperties {
-        address_space: DataLayout::for_value_module(graph)
+        address_space: DataLayout::for_module(graph)
             .map_err(|err| error(line, err.to_string()))?
             .program_address_space,
         ..FunctionProperties::default()
@@ -1702,7 +1702,7 @@ fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u6
 fn parse_indirect_symbol(
     text: &str,
     line: usize,
-    graph: &ValueModule,
+    graph: &Module,
 ) -> Result<Option<ParsedIndirectSymbol>, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
     let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
@@ -1820,7 +1820,7 @@ fn parse_indirect_symbol(
     }))
 }
 
-fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGlobal, ParseError> {
+fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
     let after = text
         .strip_prefix('@')
@@ -1867,17 +1867,17 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
                 let value = &word[10..word.len() - 1];
                 properties.address_space = match value {
                     "\"G\"" => {
-                        DataLayout::for_value_module(graph)
+                        DataLayout::for_module(graph)
                             .map_err(|err| error(line, err.to_string()))?
                             .globals_address_space
                     }
                     "\"A\"" => {
-                        DataLayout::for_value_module(graph)
+                        DataLayout::for_module(graph)
                             .map_err(|err| error(line, err.to_string()))?
                             .alloca_address_space
                     }
                     "\"P\"" => {
-                        DataLayout::for_value_module(graph)
+                        DataLayout::for_module(graph)
                             .map_err(|err| error(line, err.to_string()))?
                             .program_address_space
                     }
@@ -2010,7 +2010,7 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
 }
 
 fn resolve_constant(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
     spelling: &str,
@@ -2218,7 +2218,7 @@ fn resolve_constant(
             .add_cast_constant(ty, opcode, value)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if let Some(constant) = GraphConstant::parse(&ty, spelling) {
+    if let Some(constant) = Constant::parse(&ty, spelling) {
         return graph
             .add_constant_value(ty, constant)
             .map_err(|err| error(line, format!("{err:?}")));
@@ -2234,7 +2234,7 @@ fn resolve_constant(
             .and_then(|definition| definition.body.clone())
             .ok_or_else(|| error(line, format!("unknown or opaque type %{name}")))?;
     }
-    if let Some(constant) = GraphConstant::parse(&resolved, spelling) {
+    if let Some(constant) = Constant::parse(&resolved, spelling) {
         return graph
             .add_constant_value(ty, constant)
             .map_err(|err| error(line, format!("{err:?}")));
@@ -2429,7 +2429,7 @@ fn parse_gep_constant_parts(
 }
 
 fn resolve_gep_constant(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
     spelling: &str,
@@ -2447,7 +2447,7 @@ fn resolve_gep_constant(
 }
 
 fn resolve_binary_constant(
-    graph: &mut ValueModule,
+    graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
     ty: Type,
     opcode: Opcode,
@@ -2646,7 +2646,7 @@ fn parse_inline_asm(text: &str, line: usize) -> Result<InlineAsmProperties, Pars
 fn parse_instruction(
     text: &str,
     line: usize,
-    graph: &ValueModule,
+    graph: &Module,
 ) -> Result<ParsedInstruction, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
     let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
@@ -3727,14 +3727,14 @@ fn parse_instruction(
 
 /// Parse the supported subset directly into a use-def graph. The parser does
 /// not build or retain the older syntax module or instruction text.
-pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
-    parse_value_module_impl(input, true)
+pub fn parse_module(input: &str) -> Result<Module, ParseError> {
+    parse_module_impl(input, true)
 }
 
 /// Construct a linked graph without running the final semantic verifier.
 /// Operand resolution and mutation contracts still apply during construction.
-pub fn parse_value_module_unverified(input: &str) -> Result<ValueModule, ParseError> {
-    parse_value_module_impl(input, false)
+pub fn parse_module_unverified(input: &str) -> Result<Module, ParseError> {
+    parse_module_impl(input, false)
 }
 
 /// Assemble lexical continuations while keeping physical source locations.
@@ -3808,8 +3808,8 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
     Ok(statements)
 }
 
-fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, ParseError> {
-    let mut graph = ValueModule::new();
+fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
+    let mut graph = Module::new();
     let statements = value_source_statements(input)?;
     let mut lines = statements
         .iter()
