@@ -315,6 +315,32 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         if text.is_empty() {
             continue;
         }
+        if text.starts_with('%') {
+            let (name, body) = text
+                .split_once(" = type ")
+                .ok_or_else(|| error(line, "expected named type definition"))?;
+            let name = name
+                .strip_prefix('%')
+                .ok_or_else(|| error(line, "expected type name"))?;
+            if !bare_name(name) {
+                return Err(error(line, "unsupported type name"));
+            }
+            let body = if body.trim() == "opaque" {
+                None
+            } else {
+                let body = body.trim();
+                let (ty, consumed) =
+                    parse_type(body).map_err(|err| error(line, err.to_string()))?;
+                if !body[consumed..].trim().is_empty() {
+                    return Err(error(line, "unexpected text after type definition"));
+                }
+                Some(ty)
+            };
+            graph
+                .add_type_definition(name, body)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            continue;
+        }
         let ParsedHeader {
             name,
             return_type,

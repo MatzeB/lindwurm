@@ -55,6 +55,8 @@ their own operands and uses.
 The editable model must print from opcode properties and linked operands.
 Instruction-specific data now uses a typed enum; GEP source types and flags
 are stored there, while base pointers and indices are operand links.
+Named type definitions are module-owned and resolved during GEP path checks;
+ordered top-level items preserve their placement relative to functions.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

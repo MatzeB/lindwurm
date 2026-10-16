@@ -233,6 +233,44 @@ fn gep_struct_indices_must_select_constant_i32_fields() {
 }
 
 #[test]
+fn named_types_resolve_gep_paths_and_keep_module_order() {
+    let source = include_str!("fixtures/value_graph_named_gep.ll");
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    assert_eq!(
+        module
+            .type_definition("pair")
+            .unwrap()
+            .body
+            .as_ref()
+            .unwrap()
+            .to_string(),
+        "{ i32, [4 x i64] }"
+    );
+    let wrong_field = source.replace("i32 1, i64 2", "i32 2, i64 2");
+    assert!(
+        llvm_parse::parse_value_module(&wrong_field)
+            .unwrap_err()
+            .message
+            .contains("InvalidGep")
+    );
+    let missing = source.replace("%pair = type { i32, [4 x i64] }\n", "");
+    assert!(
+        llvm_parse::parse_value_module(&missing)
+            .unwrap_err()
+            .message
+            .contains("InvalidGep")
+    );
+    let duplicate = format!("%pair = type opaque\n{source}");
+    assert!(
+        llvm_parse::parse_value_module(&duplicate)
+            .unwrap_err()
+            .message
+            .contains("DuplicateName")
+    );
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

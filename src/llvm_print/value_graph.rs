@@ -1,5 +1,5 @@
 //! LLVM text generated from linked values rather than retained instruction text.
-use crate::llvm_ir::{GraphError, Opcode, ValueId, ValueKind, ValueModule};
+use crate::llvm_ir::{GraphError, Opcode, ValueId, ValueKind, ValueModule, ValueModuleItem};
 use std::fmt::Write;
 
 fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
@@ -24,7 +24,20 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
 pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
     module.verify()?;
     let mut out = String::new();
-    for (_, function) in module.functions() {
+    for item in module.items() {
+        let function = match item {
+            ValueModuleItem::TypeDefinition(index) => {
+                let definition = &module.named_types()[*index];
+                write!(out, "%{} = type ", definition.name).unwrap();
+                if let Some(body) = &definition.body {
+                    writeln!(out, "{body}").unwrap();
+                } else {
+                    out.push_str("opaque\n");
+                }
+                continue;
+            }
+            ValueModuleItem::Function(id) => module.function(*id)?,
+        };
         write!(
             out,
             "define {} @{}(",

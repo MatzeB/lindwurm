@@ -1,7 +1,7 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{IcmpPredicate, Opcode, Type};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_MODULE: AtomicU64 = AtomicU64::new(1);
@@ -322,6 +322,18 @@ pub struct GraphFunction {
     blocks: Vec<BlockId>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedTypeDefinition {
+    pub name: String,
+    pub body: Option<Type>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueModuleItem {
+    TypeDefinition(usize),
+    Function(FunctionId),
+}
+
 impl GraphFunction {
     pub fn arguments(&self) -> &[ValueId] {
         &self.arguments
@@ -349,6 +361,7 @@ pub enum GraphError {
     InvalidPhi,
     NonDominatingUse,
     InvalidGep,
+    DuplicateName,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -356,6 +369,9 @@ pub enum GraphError {
 #[derive(Debug)]
 pub struct ValueModule {
     id: u64,
+    items: Vec<ValueModuleItem>,
+    named_types: Vec<NamedTypeDefinition>,
+    type_indices: HashMap<String, usize>,
     functions: Vec<GraphFunction>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
@@ -374,6 +390,9 @@ impl ValueModule {
     pub fn new() -> Self {
         Self {
             id: NEXT_MODULE.fetch_add(1, Ordering::Relaxed),
+            items: Vec::new(),
+            named_types: Vec::new(),
+            type_indices: HashMap::new(),
             functions: Vec::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
@@ -389,6 +408,39 @@ impl ValueModule {
         } else {
             Err(GraphError::ForeignHandle)
         }
+    }
+
+    pub fn items(&self) -> &[ValueModuleItem] {
+        &self.items
+    }
+
+    pub fn named_types(&self) -> &[NamedTypeDefinition] {
+        &self.named_types
+    }
+
+    pub fn type_definition(&self, name: &str) -> Option<&NamedTypeDefinition> {
+        self.type_indices
+            .get(name)
+            .map(|&index| &self.named_types[index])
+    }
+
+    pub fn add_type_definition(
+        &mut self,
+        name: impl Into<String>,
+        body: Option<Type>,
+    ) -> Result<usize, GraphError> {
+        let name = name.into();
+        if self.type_indices.contains_key(&name) {
+            return Err(GraphError::DuplicateName);
+        }
+        let index = self.named_types.len();
+        self.named_types.push(NamedTypeDefinition {
+            name: name.clone(),
+            body,
+        });
+        self.type_indices.insert(name, index);
+        self.items.push(ValueModuleItem::TypeDefinition(index));
+        Ok(index)
     }
 
     pub fn function(&self, id: FunctionId) -> Result<&GraphFunction, GraphError> {
@@ -480,6 +532,7 @@ impl ValueModule {
             module: self.id,
             slot: self.functions.len(),
         };
+        self.items.push(ValueModuleItem::Function(id));
         let value = self.add_value(
             Type::Pointer { address_space: 0 },
             Some(name.clone()),
@@ -910,9 +963,23 @@ impl ValueModule {
         Ok(())
     }
 
+    fn resolve_named_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, GraphError> {
+        let mut seen = HashSet::new();
+        while let Type::Named(name) = ty {
+            if !seen.insert(name.as_str()) {
+                return Err(GraphError::InvalidGep);
+            }
+            ty = self
+                .type_definition(name)
+                .and_then(|definition| definition.body.as_ref())
+                .ok_or(GraphError::InvalidGep)?;
+        }
+        Ok(ty)
+    }
+
     fn verify_gep_path(&self, instruction: &GraphInstruction) -> Result<(), GraphError> {
         let properties = instruction.gep_properties().ok_or(GraphError::InvalidGep)?;
-        let mut current = &properties.source_element_type;
+        let mut current = self.resolve_named_type(&properties.source_element_type)?;
         for &slot in instruction.operands.iter().skip(2) {
             let value = self.value(self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?)?;
             current = match current {
@@ -928,11 +995,9 @@ impl ValueModule {
                         .get(index.to_usize().ok_or(GraphError::InvalidGep)?)
                         .ok_or(GraphError::InvalidGep)?
                 }
-                // Named type definitions will be resolved when represented
-                // by the editable module.
-                Type::Named(_) => break,
                 _ => return Err(GraphError::InvalidGep),
             };
+            current = self.resolve_named_type(current)?;
         }
         Ok(())
     }

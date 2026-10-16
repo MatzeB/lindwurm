@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Named type definitions in the value module
+
+- Added module-owned named type definitions and ordered top-level items. The
+  direct graph parser and printer now retain the order of definitions and
+  functions, including forward type references and opaque definitions.
+- GEP verification resolves named types before checking aggregate index
+  paths, and rejects missing or opaque types used for indexing.
+- The named GEP fixture matches Python's canonical output. Full Rust tests,
+  formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Structured GEP instructions
 
 - Added editable `getelementptr` with a typed source element type, `inbounds`,
