@@ -339,6 +339,37 @@ pub enum GraphConstant {
     BlockAddress([OperandId; 2]),
 }
 
+/// Constants without operand slots are immutable and can share value identity.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum LiteralConstantKey {
+    Integer(IntegerValue),
+    Floating(u128),
+    Bool(bool),
+    Null,
+    TokenNone,
+    Undef,
+    Poison,
+    ZeroInitializer,
+    ByteString(Vec<u8>),
+}
+
+impl LiteralConstantKey {
+    fn new(constant: &GraphConstant) -> Option<Self> {
+        Some(match constant {
+            GraphConstant::Integer(value) => Self::Integer(value.clone()),
+            GraphConstant::Floating(value) => Self::Floating(*value),
+            GraphConstant::Bool(value) => Self::Bool(*value),
+            GraphConstant::Null => Self::Null,
+            GraphConstant::TokenNone => Self::TokenNone,
+            GraphConstant::Undef => Self::Undef,
+            GraphConstant::Poison => Self::Poison,
+            GraphConstant::ZeroInitializer => Self::ZeroInitializer,
+            GraphConstant::ByteString(value) => Self::ByteString(value.clone()),
+            _ => return None,
+        })
+    }
+}
+
 impl GraphConstant {
     pub fn fits_type(&self, ty: &Type) -> bool {
         match self {
@@ -1762,6 +1793,7 @@ pub struct ValueModule {
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
+    literal_constants: HashMap<(Type, LiteralConstantKey), ValueId>,
     names: HashMap<ValueId, String>,
     operands: Vec<Option<Operand>>,
     metadata_nodes: Vec<MetadataNode>,
@@ -1804,6 +1836,7 @@ impl ValueModule {
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
+            literal_constants: HashMap::new(),
             names: HashMap::new(),
             operands: Vec::new(),
             metadata_nodes: Vec::new(),
@@ -3200,29 +3233,45 @@ impl ValueModule {
             .expect("undef is valid for every LLVM type")
     }
 
+    /// Return the module's shared value for an immutable literal constant.
+    /// Integer values wrap to their bit width; scalar zero and i1 spellings
+    /// normalize before interning. Constants with operands use separate builders.
     pub fn add_constant_value(
         &mut self,
         ty: Type,
         constant: GraphConstant,
     ) -> Result<ValueId, GraphError> {
-        if matches!(
-            constant,
-            GraphConstant::Aggregate(_)
-                | GraphConstant::GetElementPtr { .. }
-                | GraphConstant::Cast { .. }
-                | GraphConstant::Binary { .. }
-                | GraphConstant::VectorOperation { .. }
-                | GraphConstant::SymbolModifier { .. }
-                | GraphConstant::PtrAuth(_)
-                | GraphConstant::BlockAddress(_)
-        ) {
-            return Err(GraphError::InvalidConstant);
-        }
         if !self.constant_fits_type(&constant, &ty) {
             return Err(GraphError::InvalidConstant);
         }
+        let constant = if constant == GraphConstant::ZeroInitializer {
+            GraphConstant::parse(&ty, "zeroinitializer").ok_or(GraphError::InvalidConstant)?
+        } else {
+            constant
+        };
+        let constant = match (&ty, constant) {
+            (Type::Integer(bits) | Type::Byte(bits), GraphConstant::Integer(value)) => {
+                let value = value
+                    .normalized_to_bits(*bits)
+                    .ok_or(GraphError::InvalidConstant)?;
+                if ty == Type::Integer(1) {
+                    GraphConstant::Bool(value != IntegerValue::from_decimal("0").unwrap())
+                } else {
+                    GraphConstant::Integer(value)
+                }
+            }
+            (_, constant) => constant,
+        };
+        let key = (
+            ty.clone(),
+            LiteralConstantKey::new(&constant).ok_or(GraphError::InvalidConstant)?,
+        );
+        if let Some(&id) = self.literal_constants.get(&key) {
+            return Ok(id);
+        }
         let id = self.add_value(ty, None, ValueKind::Constant);
         self.values[id.slot].constant = Some(constant);
+        self.literal_constants.insert(key, id);
         Ok(id)
     }
 

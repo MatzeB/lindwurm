@@ -176,6 +176,9 @@ Use-list directives are typed formatting hints with value or block handles and
 permutation indices. They reorder existing use slots without creating uses.
 A use snapshot deactivates a hint after transformations change the use list,
 so printing does not retain stale permutations.
+Immutable operand-free constants share value identity by type and normalized
+payload within a module. Composite constants currently retain distinct values
+and editable operands; uniquing them must account for changes to those links.
 ThinLTO summaries have module-owned handles and typed entry kinds. Nested
 field trees carry integers, byte strings, keywords, tuples, and linked summary
 references, including forward and recursive references. Edits validate handle

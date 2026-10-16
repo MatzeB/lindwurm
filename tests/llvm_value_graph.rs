@@ -6,6 +6,86 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn literal_constants_share_identity_and_use_lists_across_spellings() {
+    let source = "define i32 @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  %b = add i32 %a, 1\n  ret i32 %b\n}\nuselistorder i32 1, { 1, 0 }\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    assert_eq!(module.value(one).unwrap().uses().len(), 2);
+    let uses = module.value(one).unwrap().uses().to_vec();
+    assert_eq!(
+        module
+            .add_literal_constant(Type::Integer(32), "4294967297")
+            .unwrap(),
+        one
+    );
+    assert_eq!(
+        module
+            .add_constant_value(
+                Type::Integer(32),
+                GraphConstant::Integer(IntegerValue::from_decimal("4294967297").unwrap())
+            )
+            .unwrap(),
+        one
+    );
+    let mut other = ValueModule::new();
+    assert_ne!(
+        other.add_literal_constant(Type::Integer(32), "1").unwrap(),
+        one
+    );
+    let zero = module
+        .add_literal_constant(Type::Integer(32), "zeroinitializer")
+        .unwrap();
+    assert_eq!(
+        module.add_literal_constant(Type::Integer(32), "0").unwrap(),
+        zero
+    );
+    module.replace_all_uses(one, zero).unwrap();
+    assert!(module.value(one).unwrap().uses().is_empty());
+    assert!(
+        uses.iter()
+            .all(|&slot| module.operand(slot).unwrap().value == Some(zero))
+    );
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(!printed.contains("uselistorder"));
+    assert!(printed.contains("%a = add i32 %x, 0"));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+
+    for (ty, spellings) in [
+        (Type::Integer(1), vec!["true", "1", "-1"]),
+        (Type::Integer(1), vec!["false", "0", "zeroinitializer"]),
+        (Type::Float, vec!["0.0", "zeroinitializer"]),
+        (
+            Type::Pointer { address_space: 0 },
+            vec!["null", "zeroinitializer"],
+        ),
+        (Type::Integer(64), vec!["undef", "undef"]),
+        (Type::Integer(64), vec!["poison", "poison"]),
+        (
+            Type::Array {
+                count: 1,
+                element: Box::new(Type::Integer(8)),
+            },
+            vec!["c\"a\"", "c\"\\61\""],
+        ),
+    ] {
+        let id = module
+            .add_literal_constant(ty.clone(), spellings[0])
+            .unwrap();
+        for spelling in &spellings[1..] {
+            assert_eq!(
+                module.add_literal_constant(ty.clone(), spelling).unwrap(),
+                id
+            );
+        }
+    }
+    let positive_zero = module.add_literal_constant(Type::Float, "0.0").unwrap();
+    let negative_zero = module.add_literal_constant(Type::Float, "-0.0").unwrap();
+    assert_ne!(positive_zero, negative_zero);
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn summary_entries_have_typed_trees_and_linked_forward_references() {
     use llparse::llvm_ir::{SummaryDefinition, SummaryKind, SummaryValue};
     let source = include_str!("fixtures/value_graph_summaries.ll");
@@ -1321,13 +1401,18 @@ fn floating_literals_store_exact_bits_and_print_canonically() {
         Some(GraphConstant::Floating(0x3f80_0000))
     );
     let negative_zero = module.add_literal_constant(Type::Float, "-0.0").unwrap();
+    let original_use_count = module.value(original).unwrap().uses().len();
     module.set_operand(slot, negative_zero).unwrap();
     assert!(
         llvm_print::print_value_module(&module)
             .unwrap()
             .contains("@float = global float -0.000000e+00")
     );
-    assert_eq!(module.value(original).unwrap().uses().len(), 0);
+    assert_eq!(
+        module.value(original).unwrap().uses().len(),
+        original_use_count - 1
+    );
+    assert!(!module.value(original).unwrap().uses().contains(&slot));
     assert!(
         module
             .add_constant_value(Type::Half, GraphConstant::Floating(0x1_0000))

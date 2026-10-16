@@ -897,3 +897,17 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   verified parse/print/reparse checks. These exposed repeated global metadata
   attachments and LLVM's literal backslash rules, which are now supported.
 - Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Shared literal constant identity
+
+- Operand-free constants are now interned by type and semantic payload in the
+  owning module. Integer widths, boolean spellings, scalar zero initializers,
+  floating bits, and decoded byte strings determine identity. Positive and
+  negative floating zero remain distinct.
+- Literal use-list targets resolve to existing constants with their real uses.
+  Tests cover linked use-list ordering, replacement across repeated literals,
+  spelling normalization, and module isolation. Composite constants still have
+  separate identities and mutable operand slots; their uniquing needs a
+  mutation-aware design.
+- Full tests and Clippy pass; all 14 original parser fixtures continue to
+  roundtrip using the unverified inspection path.
