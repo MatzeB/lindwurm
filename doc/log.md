@@ -722,3 +722,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Shuffle masks now accept poison for an individual lane or the whole mask.
   The original `vector_ops.ll` fixture passes graph parse, print, and reparse,
   bringing the original corpus result to eight of 14 files.
+
+## 2026-10-15 — Calling convention identities
+
+- Functions and calls now share a checked numeric calling convention type.
+  Named LLVM conventions, `cc N`, and RISC-V vector length conventions parse
+  and print canonically. Direct calls verify against the function convention.
+- The original header fixture now reaches placement properties at line 16;
+  the call fixture reaches variadic argument forwarding at line 20.

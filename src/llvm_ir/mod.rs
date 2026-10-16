@@ -1,6 +1,7 @@
 //! LLVM level types and module structure. Textual spellings are retained on
 //! declarations and instructions so syntax outside the typed subset survives
 //! a parse/print cycle.
+mod calling_convention;
 mod data_layout;
 mod float_format;
 mod names;
@@ -9,6 +10,7 @@ mod types;
 mod value_graph;
 mod verify;
 
+pub use calling_convention::CallingConvention;
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use float_format::{format_floating_bits, parse_floating_bits};
 pub use names::{

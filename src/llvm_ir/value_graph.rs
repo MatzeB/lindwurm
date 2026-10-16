@@ -1,5 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
-use super::{FcmpPredicate, IcmpPredicate, Opcode, Type, parse_floating_bits};
+use super::{CallingConvention, FcmpPredicate, IcmpPredicate, Opcode, Type, parse_floating_bits};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
 use std::cmp::Ordering as CmpOrdering;
@@ -471,6 +471,7 @@ pub struct CallProperties {
     pub argument_types: Vec<Type>,
     pub fast_math: FastMathFlags,
     pub tail_kind: TailCallKind,
+    pub calling_convention: CallingConvention,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1031,6 +1032,7 @@ pub struct GraphFunction {
     pub return_type: Type,
     pub variadic: bool,
     pub declaration: bool,
+    pub calling_convention: CallingConvention,
     arguments: Vec<ValueId>,
     blocks: Vec<BlockId>,
 }
@@ -1771,6 +1773,16 @@ impl ValueModule {
         self.functions.get(id.slot).ok_or(GraphError::InvalidHandle)
     }
 
+    pub fn set_function_calling_convention(
+        &mut self,
+        id: FunctionId,
+        convention: CallingConvention,
+    ) -> Result<(), GraphError> {
+        self.function(id)?;
+        self.functions[id.slot].calling_convention = convention;
+        Ok(())
+    }
+
     pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &GraphFunction)> {
         self.functions.iter().enumerate().map(|(slot, function)| {
             (
@@ -1998,6 +2010,7 @@ impl ValueModule {
             return_type,
             variadic,
             declaration,
+            calling_convention: CallingConvention::C,
             arguments: Vec::new(),
             blocks: Vec::new(),
         });
@@ -3418,6 +3431,7 @@ impl ValueModule {
             let function = self.function(function_id)?;
             let fixed = function.arguments.len();
             if properties.return_type != function.return_type
+                || properties.calling_convention != function.calling_convention
                 || properties.argument_types.len() < fixed
                 || (!function.variadic && properties.argument_types.len() != fixed)
             {

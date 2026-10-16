@@ -1,9 +1,50 @@
 use llparse::llvm_ir::{
-    Attribute, FastMathFlags, FcmpPredicate, FcmpProperties, GraphConstant, GraphError,
-    InstructionForm, IntegerValue, MetadataNodeData, MetadataValue, Opcode, Type, ValueKind,
-    ValueModule,
+    Attribute, CallingConvention, FastMathFlags, FcmpPredicate, FcmpProperties, GraphConstant,
+    GraphError, InstructionForm, IntegerValue, MetadataNodeData, MetadataValue, Opcode, Type,
+    ValueKind, ValueModule,
 };
 use llparse::{llvm_parse, llvm_print};
+
+#[test]
+fn calling_conventions_are_shared_numeric_properties() {
+    let source = "declare fastcc i32 @target(i32)\ndeclare riscv_vls_cc(256) void @vector()\ndefine fastcc i32 @caller(i32 %x, ptr %fp) {\nentry:\n  %result = call fastcc i32 @target(i32 %x)\n  call cc 1023 void %fp()\n  ret i32 %result\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let functions: Vec<_> = module.functions().map(|(id, _)| id).collect();
+    assert_eq!(
+        module
+            .function(functions[0])
+            .unwrap()
+            .calling_convention
+            .number(),
+        8
+    );
+    assert_eq!(
+        module
+            .function(functions[1])
+            .unwrap()
+            .calling_convention
+            .number(),
+        115
+    );
+    let block = module.function(functions[2]).unwrap().blocks()[0];
+    let call = module.block(block).unwrap().instructions()[0];
+    module
+        .set_function_calling_convention(functions[0], CallingConvention::C)
+        .unwrap();
+    assert_eq!(module.verify(), Err(GraphError::InvalidCall));
+    let mut properties = module
+        .instruction(call)
+        .unwrap()
+        .call_properties()
+        .unwrap()
+        .clone();
+    properties.calling_convention = CallingConvention::C;
+    module.set_call_properties(call, properties).unwrap();
+    assert_eq!(module.verify(), Ok(()));
+    assert!(llvm_parse::parse_value_module("declare cc 1024 void @bad()\n").is_err());
+    assert!(llvm_parse::parse_value_module("declare riscv_vls_cc(48) void @bad()\n").is_err());
+}
 
 #[test]
 fn metadata_nodes_attach_and_link_typed_values() {

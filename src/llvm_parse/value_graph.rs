@@ -1,13 +1,13 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AllocaProperties, Attribute, CallProperties, CastFlags, ComdatSelectionKind, DataLayout,
-    DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties, GlobalProperties,
-    GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
-    IndirectSymbolProperties, InstructionId, IntegerFlags, IntegerValue, Linkage, MemoryProperties,
-    MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId, SymbolModifierKind,
-    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
-    decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, quoted_name_end,
+    AllocaProperties, Attribute, CallProperties, CallingConvention, CastFlags, ComdatSelectionKind,
+    DataLayout, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties,
+    GlobalProperties, GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties,
+    IndirectSymbolKind, IndirectSymbolProperties, InstructionId, IntegerFlags, IntegerValue,
+    Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId,
+    SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule,
+    Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -137,6 +137,7 @@ struct ParsedHeader {
     parameters: Vec<(Type, Option<String>)>,
     variadic: bool,
     declaration: bool,
+    calling_convention: CallingConvention,
 }
 
 struct ParsedInstruction {
@@ -608,6 +609,36 @@ fn gep_shape(ty: &Type, pointer: bool) -> Option<Option<(u64, bool)>> {
     }
 }
 
+fn parse_calling_convention(
+    rest: &str,
+    line: usize,
+) -> Result<(CallingConvention, &str), ParseError> {
+    let word = rest.split_whitespace().next().unwrap_or("");
+    if word == "cc" {
+        let tail = rest[2..].trim_start();
+        let number = tail
+            .split_whitespace()
+            .next()
+            .ok_or_else(|| error(line, "missing calling convention number"))?;
+        let convention = number
+            .parse::<u16>()
+            .ok()
+            .and_then(CallingConvention::from_number)
+            .ok_or_else(|| error(line, "invalid calling convention number"))?;
+        return Ok((convention, tail[number.len()..].trim_start()));
+    }
+    if let Some(convention) = CallingConvention::from_keyword(word) {
+        return Ok((convention, rest[word.len()..].trim_start()));
+    }
+    if word.starts_with("riscv_vls_cc(") {
+        return Err(error(
+            line,
+            "invalid RISC-V vector length calling convention",
+        ));
+    }
+    Ok((CallingConvention::C, rest))
+}
+
 fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
     let (declaration, rest) = if let Some(rest) = text.strip_prefix("declare ") {
         (true, rest)
@@ -616,6 +647,7 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
     } else {
         return Err(error(line, "expected a function definition or declaration"));
     };
+    let (calling_convention, rest) = parse_calling_convention(rest, line)?;
     let (return_type, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
     let after = rest[consumed..].trim_start();
     let after = after
@@ -660,6 +692,7 @@ fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
         parameters,
         variadic,
         declaration,
+        calling_convention,
     })
 }
 
@@ -2138,6 +2171,7 @@ fn parse_instruction(
         }
         Opcode::Call => {
             let (parsed_fast, rest) = parse_fast_math_flags(rest, line)?;
+            let (calling_convention, rest) = parse_calling_convention(rest, line)?;
             fast_math_flags = parsed_fast;
             let (return_type, consumed) =
                 parse_type(rest).map_err(|err| error(line, err.to_string()))?;
@@ -2166,6 +2200,7 @@ fn parse_instruction(
                 argument_types: operands.iter().skip(1).map(|(ty, _)| ty.clone()).collect(),
                 fast_math: parsed_fast,
                 tail_kind,
+                calling_convention,
             });
             (
                 if return_type == Type::Void {
@@ -2493,11 +2528,15 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             parameters,
             variadic,
             declaration,
+            calling_convention,
         } = parse_header(text, line)?;
         if !function_names.insert(name.clone()) || global_names.contains_key(&name) {
             return Err(error(line, format!("duplicate function @{name}")));
         }
         let function = graph.add_function_signature(name, return_type, variadic, declaration);
+        graph
+            .set_function_calling_convention(function, calling_convention)
+            .map_err(|err| error(line, format!("{err:?}")))?;
         let function_value = graph.function(function).unwrap().value;
         let symbol_name = graph.name(function_value).unwrap().unwrap().to_string();
         global_names.insert(symbol_name, function_value);

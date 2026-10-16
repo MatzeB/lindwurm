@@ -1,9 +1,9 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    Attribute, DllStorage, FastMathFlags, GraphConstant, GraphError, IndirectSymbolKind, Linkage,
-    MetadataId, MetadataNodeData, MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr,
-    ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_bytes,
-    format_llvm_string, format_name,
+    Attribute, CallingConvention, DllStorage, FastMathFlags, GraphConstant, GraphError,
+    IndirectSymbolKind, Linkage, MetadataId, MetadataNodeData, MetadataValue, Opcode,
+    ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem,
+    Visibility, format_llvm_bytes, format_llvm_string, format_name,
 };
 use std::fmt::Write;
 
@@ -554,12 +554,20 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
         };
         write!(
             out,
-            "{} {} @{}(",
+            "{} ",
             if function.declaration {
                 "declare"
             } else {
                 "define"
-            },
+            }
+        )
+        .unwrap();
+        if function.calling_convention != CallingConvention::C {
+            write!(out, "{} ", function.calling_convention).unwrap();
+        }
+        write!(
+            out,
+            "{} @{}(",
             function.return_type,
             format_name(
                 module
@@ -999,6 +1007,9 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         }
                         out.push_str("call");
                         write_fast_math_flags(&mut out, properties.fast_math);
+                        if properties.calling_convention != CallingConvention::C {
+                            write!(out, " {}", properties.calling_convention).unwrap();
+                        }
                         write!(
                             out,
                             " {} {}(",
