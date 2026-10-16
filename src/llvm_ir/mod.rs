@@ -18,6 +18,7 @@
 //! ```
 mod atomic;
 mod attribute_effects;
+mod attributes;
 mod calling_convention;
 mod data_layout;
 mod debug;
@@ -35,6 +36,7 @@ pub use attribute_effects::{
     AllocationKind, CaptureClause, CaptureComponent, CaptureLocation, FpClass, FpClassMask,
     InitializationRange, MemoryAccess, MemoryEffects, MemoryLocation, UnwindTableKind,
 };
+pub use attributes::{AttributeForm, AttributeKind};
 pub use calling_convention::CallingConvention;
 pub use data_layout::{DataLayout, LayoutError, StructLayout, TypeSize};
 pub use debug::DebugRecordKind;

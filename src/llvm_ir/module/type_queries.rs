@@ -1,6 +1,6 @@
 use super::{
-    Attribute, Instruction, IrError, Module, NamedTypeDefinition, NamedTypeId, Opcode, Type,
-    TypeName,
+    Attribute, AttributeKind, Instruction, IrError, Module, NamedTypeDefinition, NamedTypeId,
+    Opcode, Type, TypeName,
 };
 use crate::llvm_ir::TypeValidationError;
 use std::collections::HashSet;
@@ -73,11 +73,14 @@ impl Module {
             }
         }
         for attribute in attributes {
-            if let Attribute::Type { name, ty } = attribute {
+            if let Attribute::Type { kind, ty } = attribute {
                 self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
                 if matches!(
-                    name.as_str(),
-                    "byval" | "byref" | "inalloca" | "preallocated"
+                    kind,
+                    AttributeKind::ByVal
+                        | AttributeKind::ByRef
+                        | AttributeKind::InAlloca
+                        | AttributeKind::Preallocated
                 ) && !self.is_type_sized(ty).map_err(|_| IrError::InvalidType)?
                 {
                     return Err(IrError::UnsizedType);

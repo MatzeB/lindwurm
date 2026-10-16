@@ -608,7 +608,10 @@ fn parse_attribute(
         let value = IntegerValue::from_decimal(number.trim())
             .ok_or_else(|| error(line, "invalid integer attribute"))?;
         return Ok(Attribute::Integer {
-            name: name.trim().to_string(),
+            kind: name
+                .trim()
+                .parse()
+                .map_err(|_| error(line, "unknown attribute kind"))?,
             value,
         });
     }
@@ -757,7 +760,9 @@ fn parse_attribute(
         }
         if let Some(value) = IntegerValue::from_decimal(arg) {
             return Ok(Attribute::Integer {
-                name: name.to_string(),
+                kind: name
+                    .parse()
+                    .map_err(|_| error(line, "unknown attribute kind"))?,
                 value,
             });
         }
@@ -769,7 +774,9 @@ fn parse_attribute(
                 .collect::<Option<Vec<_>>>()
         {
             return Ok(Attribute::IntegerList {
-                name: name.to_string(),
+                kind: name
+                    .parse()
+                    .map_err(|_| error(line, "unknown attribute kind"))?,
                 values,
             });
         }
@@ -777,7 +784,9 @@ fn parse_attribute(
             && consumed == arg.len()
         {
             return Ok(Attribute::Type {
-                name: name.to_string(),
+                kind: name
+                    .parse()
+                    .map_err(|_| error(line, "unknown attribute kind"))?,
                 ty,
             });
         }
@@ -790,7 +799,11 @@ fn parse_attribute(
     {
         return Err(error(line, "invalid attribute"));
     }
-    Ok(Attribute::Flag(token.to_string()))
+    Ok(Attribute::Flag(
+        token
+            .parse()
+            .map_err(|_| error(line, "unknown attribute kind"))?,
+    ))
 }
 
 fn parse_attribute_suffix(
@@ -835,7 +848,9 @@ fn take_attribute(
     {
         *index += 1;
         return Ok(Attribute::Integer {
-            name: token.to_string(),
+            kind: token
+                .parse()
+                .map_err(|_| error(line, "unknown attribute kind"))?,
             value,
         });
     }
@@ -854,7 +869,9 @@ fn take_leading_attribute(
             let value = IntegerValue::from_decimal(&tail[..digits]).unwrap();
             return Ok((
                 Attribute::Integer {
-                    name: keyword.to_string(),
+                    kind: keyword
+                        .parse()
+                        .map_err(|_| error(line, "unknown attribute kind"))?,
                     value,
                 },
                 tail[digits..].trim_start(),

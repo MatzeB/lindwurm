@@ -6,7 +6,7 @@ entry:
   ret ptr %p
 }
 declare !note !0 void @annotated()
-define "on_return" void @attributes(i32 "plain" %a, i32 "key"="value" %b, ptr brand_new_attribute %p, ptr newer(1, 2) %q) {
+define "on_return" void @attributes(i32 "plain" %a, i32 "key"="value" %b, ptr "brand_new_attribute" %p, ptr "newer"="1, 2" %q) {
 entry:
   ret void
 }

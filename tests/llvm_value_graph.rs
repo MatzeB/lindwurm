@@ -1,7 +1,7 @@
 use llparse::llvm_ir::{
-    Attribute, CallingConvention, Constant, FastMathFlags, FcmpPredicate, FcmpProperties,
-    InstructionForm, IntegerValue, IrError, MetadataNodeData, MetadataValue, Module, Opcode, Type,
-    ValueKind,
+    Attribute, AttributeKind, CallingConvention, Constant, FastMathFlags, FcmpPredicate,
+    FcmpProperties, InstructionForm, IntegerValue, IrError, MetadataNodeData, MetadataValue,
+    Module, Opcode, Type, ValueKind,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -1129,8 +1129,8 @@ fn calls_keep_return_and_argument_attributes_separate_from_operand_values() {
     assert_eq!(
         properties.return_attributes,
         [
-            Attribute::Flag("noalias".into()),
-            Attribute::Flag("noundef".into())
+            Attribute::Flag(AttributeKind::NoAlias),
+            Attribute::Flag(AttributeKind::NoUndef)
         ]
     );
     assert_eq!(properties.argument_attributes[0].len(), 2);
@@ -1995,7 +1995,7 @@ fn function_properties_and_data_are_editable_graph_members() {
             .unwrap()
             .argument_attributes(0)
             .unwrap(),
-        &[Attribute::Flag("noundef".into())]
+        &[Attribute::Flag(AttributeKind::NoUndef)]
     );
     let scalar = module.add_literal_constant(Type::Integer(32), "7").unwrap();
     assert_eq!(

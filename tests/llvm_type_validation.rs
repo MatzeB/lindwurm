@@ -1,6 +1,6 @@
 use llparse::llvm_ir::{
-    AllocaProperties, Attribute, FunctionProperties, GepProperties, IrError, MetadataNodeData,
-    MetadataValue, Module, Opcode, Type, TypeValidationError, parse_type,
+    AllocaProperties, Attribute, AttributeKind, FunctionProperties, GepProperties, IrError,
+    MetadataNodeData, MetadataValue, Module, Opcode, Type, TypeValidationError, parse_type,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -178,7 +178,7 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
         module.set_function_attributes(
             function,
             vec![Attribute::Type {
-                name: "byval".into(),
+                kind: AttributeKind::ByVal,
                 ty: invalid.clone()
             }]
         ),

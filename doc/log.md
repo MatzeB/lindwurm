@@ -2032,3 +2032,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   the known raw incomplete GCOV input failing. Reports:
   /tmp/llparse_assembler_byte_properties.json and
   /tmp/llparse_transforms_byte_properties.json.
+
+## 2026-10-16 — Typed built-in attribute identities and payload categories
+
+- Added AttributeKind for LLVM's bounded built-in attribute names, with spelling
+  conversion, enumeration, and AttributeForm payload categories. Flag, integer,
+  integer-list, and type attributes now carry enum kinds. Attribute::kind also
+  exposes the identity of specialized memory/capture/initialization/allocation/
+  FP-class/unwind/range payloads. Quoted string attributes retain a separate,
+  open byte-valued namespace, including names that match built-in spellings.
+- Checked native setters and parsing reject mismatched built-in payloads, such
+  as nounwind(1), byval(4), or generic integer memory/nofpclass attributes.
+  Integer-list forms are bounded to one or two entries for allocsize and
+  vscale_range. Full numeric, placement, and mutual-exclusion rules remain
+  incomplete; this is structural validation rather than a complete verifier.
+- Retained legacy bare byval/sret/inalloca and explicit old memory-effect kinds.
+  Corpus replay identified argmemonly, inaccessiblememonly, and
+  inaccessiblemem_or_argmemonly outside current Attributes.td; LLVM's local
+  LLParser still accepts all three. Unknown bare attribute names now fail;
+  corrected an old synthetic fixture to use quoted extension attributes.
+- Five new tests cover unique kind spellings, separate string namespace and
+  bytes, specialized/legacy kind queries, invalid payload parsing, rejected
+  function/return/argument/call/group edits without graph changes, and native
+  typed byval edits retaining identified-type links across renaming.
+- The corrected function-properties fixture matches Python. Local Attributes.td
+  and LLParser definitions were inspected; no LLVM binary was executed. These
+  changes improve Rust's model and do not establish a new Python bug.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus roundtrips remain Assembler 216/216 and Transform 999/1000, with the
+  known incomplete raw GCOV input as the only failure. Reports:
+  /tmp/llparse_assembler_attribute_kinds.json and
+  /tmp/llparse_transforms_attribute_kinds.json.
+  Native scalar GEP output matches Python on all 250 benchmark files, with
+  zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_attribute_kinds_comparison.txt.

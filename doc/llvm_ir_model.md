@@ -435,7 +435,18 @@ Metadata strings and specialized string fields store bytes so LLVM hex escapes
 roundtrip even when their contents are not valid UTF-8.
 Attribute groups are module-owned and can be referenced before definition.
 Globals link to group handles and store inline attributes as typed flag,
-string, integer, or type entries; string attribute names and values are bytes.
+string, integer, or type entries. Built-in attributes use `AttributeKind`, with
+`as_str`, `FromStr`, and `ALL` for spelling and enumeration. `Attribute::kind()`
+returns their identity, including attributes with specialized payloads; quoted
+string attributes return `None` and retain an open byte-valued namespace.
+Generic integer, integer-list, and type entries carry `kind: AttributeKind`,
+and flags carry the kind directly. `AttributeKind::form()` describes the
+expected payload category. Checked module setters reject mismatched categories
+before replacing existing attributes. Legacy bare `byval`, `sret`, and `inalloca`
+and old memory-effect flags remain explicit supported forms. Unknown bare
+attribute names are errors; extensions must use quoted string attributes.
+These structural checks do not yet cover complete placement, mutual exclusion,
+or all numeric payload constraints.
 Aliases and ifuncs are distinct tagged values. Each owns a checked pointer
 target operand, so target replacement and reverse-use queries work like they
 do for global initializers and instruction operands.

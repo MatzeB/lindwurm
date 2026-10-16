@@ -5,10 +5,10 @@ mod operand_views;
 mod type_binding;
 mod type_queries;
 use super::{
-    AtomicOrdering, AtomicRmwOperation, CallingConvention, CaptureClause, CaptureComponent,
-    ComdatName, DebugRecordKind, FcmpPredicate, IcmpPredicate, InitializationRange, MemoryEffects,
-    MetadataName, Opcode, SummaryDefinition, SummaryEntry, SummaryKind, SummaryValue, Type,
-    TypeName, parse_floating_bits,
+    AtomicOrdering, AtomicRmwOperation, AttributeForm, AttributeKind, CallingConvention,
+    CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate, IcmpPredicate,
+    InitializationRange, MemoryEffects, MetadataName, Opcode, SummaryDefinition, SummaryEntry,
+    SummaryKind, SummaryValue, Type, TypeName, parse_floating_bits,
 };
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
@@ -122,21 +122,21 @@ pub struct InlineAsm {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Attribute {
-    Flag(String),
+    Flag(AttributeKind),
     String {
         name: Vec<u8>,
         value: Option<Vec<u8>>,
     },
     Integer {
-        name: String,
+        kind: AttributeKind,
         value: IntegerValue,
     },
     Type {
-        name: String,
+        kind: AttributeKind,
         ty: Type,
     },
     IntegerList {
-        name: String,
+        kind: AttributeKind,
         values: Vec<IntegerValue>,
     },
     Memory(MemoryEffects),
@@ -153,10 +153,42 @@ pub enum Attribute {
 }
 
 impl Attribute {
-    /// Structural validation of the modeled effect and range attributes.
+    /// Built-in kind, distinct from the quoted string-attribute namespace.
+    pub fn kind(&self) -> Option<AttributeKind> {
+        Some(match self {
+            Self::String { .. } => return None,
+            Self::Flag(kind)
+            | Self::Integer { kind, .. }
+            | Self::Type { kind, .. }
+            | Self::IntegerList { kind, .. } => *kind,
+            Self::Memory(_) => AttributeKind::Memory,
+            Self::Captures(_) => AttributeKind::Captures,
+            Self::Initializes(_) => AttributeKind::Initializes,
+            Self::AllocationKind(_) => AttributeKind::AllocKind,
+            Self::NoFpClass(_) => AttributeKind::NoFPClass,
+            Self::UnwindTable(_) => AttributeKind::UWTable,
+            Self::Range { .. } => AttributeKind::Range,
+        })
+    }
+
+    /// Structural payload validation, independent of attribute placement.
     pub fn is_well_formed(&self) -> bool {
         match self {
-            Self::Type { ty, .. } => ty.validate().is_ok(),
+            Self::Flag(kind) => {
+                kind.form() == AttributeForm::Flag
+                    || matches!(
+                        kind,
+                        AttributeKind::ByVal | AttributeKind::StructRet | AttributeKind::InAlloca
+                    )
+            }
+            Self::Integer { kind, .. } => matches!(
+                kind.form(),
+                AttributeForm::Integer | AttributeForm::IntegerList
+            ),
+            Self::IntegerList { kind, values } => {
+                kind.form() == AttributeForm::IntegerList && (1..=2).contains(&values.len())
+            }
+            Self::Type { kind, ty } => kind.form() == AttributeForm::Type && ty.validate().is_ok(),
             Self::Memory(_) => true,
             Self::NoFpClass(mask) => !mask.is_empty(),
             Self::AllocationKind(kinds) => {

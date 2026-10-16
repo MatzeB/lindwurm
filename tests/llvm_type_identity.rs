@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{
-    Attribute, Constant, DataLayout, IrError, Module, Opcode, Type, TypeQueryError,
+    Attribute, AttributeKind, Constant, DataLayout, IrError, Module, Opcode, Type, TypeQueryError,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -226,7 +226,7 @@ fn foreign_type_handles_fail_before_mutation_in_builders_and_properties() {
         module.set_function_attributes(
             function,
             vec![Attribute::Type {
-                name: "byval".into(),
+                kind: AttributeKind::ByVal,
                 ty: ty.clone()
             }]
         ),

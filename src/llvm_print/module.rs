@@ -1,7 +1,7 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    AsmDialect, AtomicOrdering, Attribute, BlockItem, CallingConvention, Constant, DataLayout,
-    DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, IrError, Linkage,
+    AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
+    DataLayout, DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, IrError, Linkage,
     MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module, ModuleItem, Opcode,
     SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget,
     ValueId, ValueKind, ValueName, Visibility, format_llvm_bytes, format_llvm_string,
@@ -200,7 +200,7 @@ fn print_attribute(
     in_group: bool,
 ) -> Result<String, IrError> {
     Ok(match attribute {
-        Attribute::Flag(name) => name.clone(),
+        Attribute::Flag(kind) => kind.to_string(),
         Attribute::String { name, value } => {
             let mut out = format_llvm_bytes(name);
             if let Some(value) = value {
@@ -209,20 +209,25 @@ fn print_attribute(
             }
             out
         }
-        Attribute::Integer { name, value }
+        Attribute::Integer { kind, value }
             if in_group
                 && matches!(
-                    name.as_str(),
-                    "align" | "alignstack" | "dereferenceable" | "dereferenceable_or_null"
+                    kind,
+                    AttributeKind::Alignment
+                        | AttributeKind::StackAlignment
+                        | AttributeKind::Dereferenceable
+                        | AttributeKind::DereferenceableOrNull
                 ) =>
         {
-            format!("{name}={value}")
+            format!("{kind}={value}")
         }
-        Attribute::Integer { name, value } if name == "align" => format!("{name} {value}"),
-        Attribute::Integer { name, value } => format!("{name}({value})"),
-        Attribute::Type { name, ty } => format!("{name}({})", module.display_type(ty)?),
-        Attribute::IntegerList { name, values } => format!(
-            "{name}({})",
+        Attribute::Integer { kind, value } if *kind == AttributeKind::Alignment => {
+            format!("{kind} {value}")
+        }
+        Attribute::Integer { kind, value } => format!("{kind}({value})"),
+        Attribute::Type { kind, ty } => format!("{kind}({})", module.display_type(ty)?),
+        Attribute::IntegerList { kind, values } => format!(
+            "{kind}({})",
             values
                 .iter()
                 .map(ToString::to_string)
