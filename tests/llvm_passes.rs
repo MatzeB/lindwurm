@@ -173,7 +173,9 @@ fn local_use_rewrite_is_token_aware_and_atomic() {
 fn simple_scalar_gep_is_prepared_inside_loop() {
     let source = include_str!("fixtures/strength_reduce_gep_loop.ll");
     let mut module = llvm_parse::parse(source).unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout =
+        DataLayout::for_module_with_default(&module, llparse::llvm_passes::X86_DEFAULT_DATA_LAYOUT)
+            .unwrap();
     let function = module
         .items
         .iter_mut()
@@ -216,6 +218,79 @@ fn narrow_inbounds_gep_sign_extends_before_scaling() {
     assert!(printed.contains("%gep.prep.1 = mul nsw i64 %gep.prep.0, 8"));
     assert!(printed.contains("%a = getelementptr i8, ptr %p, i64 %gep.prep.1"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn aggregate_gep_combines_struct_and_array_offsets() {
+    let source = include_str!("fixtures/strength_reduce_aggregate_gep.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let layout =
+        DataLayout::for_module_with_default(&module, llparse::llvm_passes::X86_DEFAULT_DATA_LAYOUT)
+            .unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    assert_eq!(
+        x86_strength_reduce_with_layout(function, &layout),
+        Ok(false)
+    );
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%gep.prep.0 = mul i64 %i, 40"));
+    assert!(printed.contains("%gep.prep.1 = getelementptr i8, ptr %p, i64 %gep.prep.0"));
+    assert!(printed.contains("%a = getelementptr i8, ptr %gep.prep.1, i64 24"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn aggregate_gep_keeps_two_variable_terms_in_order() {
+    let source = include_str!("fixtures/strength_reduce_two_indices.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    assert_eq!(
+        x86_strength_reduce_with_layout(function, &layout),
+        Ok(false)
+    );
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%gep.prep.0 = mul i64 %i, 24"));
+    assert!(printed.contains("%gep.prep.2 = mul i64 %j, 4"));
+    assert!(printed.contains("%a = getelementptr i8, ptr %gep.prep.1, i64 %gep.prep.2"));
+}
+
+#[test]
+fn gep_preparation_keeps_names_unique_across_instructions() {
+    let source = include_str!("fixtures/strength_reduce_gep_loop.ll").replace(
+        "  store i32 1, ptr %a",
+        "  %b = getelementptr i64, ptr %p, i64 %i\n  store i32 1, ptr %a\n  store i64 2, ptr %b",
+    );
+    let mut module = llvm_parse::parse(&source).unwrap();
+    let layout = DataLayout::for_module(&module).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce_with_layout(function, &layout), Ok(true));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%gep.prep.0 = mul i64 %i, 4"));
+    assert!(printed.contains("%gep.prep.2 = mul i64 %i, 8"));
 }
 
 #[test]

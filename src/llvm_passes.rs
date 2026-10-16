@@ -18,6 +18,9 @@ use countdown_two_block::{is_two_block_countdown, rewrite_two_block_countdown};
 mod scaled_address;
 use scaled_address::rewrite_scaled_address_loop;
 
+pub const X86_DEFAULT_DATA_LAYOUT: &str =
+    "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrengthReduceError {
     InvalidFunction(String),
@@ -41,7 +44,9 @@ impl std::error::Error for StrengthReduceError {}
 /// count-up recurrence that Python replaces with a countdown. Other loop
 /// shapes fail explicitly until their transformations are ported.
 pub fn x86_strength_reduce(function: &mut Function) -> Result<bool, StrengthReduceError> {
-    x86_strength_reduce_with_layout(function, &DataLayout::default())
+    let layout =
+        DataLayout::new(X86_DEFAULT_DATA_LAYOUT).expect("the built-in x86-64 data layout is valid");
+    x86_strength_reduce_with_layout(function, &layout)
 }
 
 pub fn x86_strength_reduce_with_layout(

@@ -87,7 +87,20 @@ impl DataLayout {
     }
 
     pub fn for_module(module: &Module) -> Result<Self, LayoutError> {
-        let mut layout = Self::new(module.data_layout.as_deref().unwrap_or(""))?;
+        Self::for_module_with_default(module, "")
+    }
+
+    pub fn for_module_with_default(
+        module: &Module,
+        default_specification: &str,
+    ) -> Result<Self, LayoutError> {
+        let mut layout = Self::new(
+            module
+                .data_layout
+                .as_deref()
+                .filter(|specification| !specification.is_empty())
+                .unwrap_or(default_specification),
+        )?;
         for item in &module.items {
             if let Item::TypeDefinition(def) = item {
                 layout
@@ -224,6 +237,24 @@ impl DataLayout {
     }
     pub fn struct_layout(&self, ty: &Type) -> Result<StructLayout, LayoutError> {
         self.struct_layout_inner(ty, &mut BTreeSet::new())
+    }
+
+    /// Resolve a chain of named types to its first concrete definition.
+    pub fn resolve_named(&self, ty: &Type) -> Result<Type, LayoutError> {
+        let mut current = ty;
+        let mut visited = BTreeSet::new();
+        while let Type::Named(name) = current {
+            if !visited.insert(name.as_str()) {
+                return Err(invalid("recursive named type"));
+            }
+            current = self
+                .named_structs
+                .get(name)
+                .ok_or_else(|| invalid(format!("unknown named type %{name}")))?
+                .as_ref()
+                .ok_or_else(|| invalid("opaque struct has no layout"))?;
+        }
+        Ok(current.clone())
     }
 
     fn type_layout(

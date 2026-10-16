@@ -21,10 +21,11 @@ fn main() {
         eprintln!("{path}: {error}");
         process::exit(1);
     });
-    let layout = DataLayout::for_module(&module).unwrap_or_else(|error| {
-        eprintln!("{path}: {error}");
-        process::exit(1);
-    });
+    let layout = DataLayout::for_module_with_default(&module, llvm_passes::X86_DEFAULT_DATA_LAYOUT)
+        .unwrap_or_else(|error| {
+            eprintln!("{path}: {error}");
+            process::exit(1);
+        });
     let mut found = false;
     for item in &mut module.items {
         if let Item::Function(function) = item

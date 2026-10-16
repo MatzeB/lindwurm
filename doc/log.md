@@ -3,6 +3,20 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Aggregate GEP preparation
+
+- Extended scalar GEP preparation through arrays, vectors, and named structs.
+  It emits variable byte strides in order, combines constant field/element
+  offsets, and keeps Python's `gep.prep.N` numbering across multiple GEPs.
+- The x86 stage runner now uses Python's x86-64 default data layout when a
+  module omits one; this matters for struct field offsets. Aggregate fixtures
+  with and without an explicit layout match Python.
+- All Rust tests and Clippy pass in `nix develop`. The 193 original files plus
+  11 Rust fixtures yield 135 matches, 69 explicitly unsupported modules, and
+  zero mismatches. Python's 18 inline unit sources now yield three matches and
+  15 unsupported, with zero accepted-output mismatches. A 500-file sample of
+  the new benchmark corpus still has zero accepted-output mismatches.
+
 ## 2026-10-15 — Scaled store addresses and benchmark corpus
 
 - Added the x86 LSR form for a simple count-up loop storing through a

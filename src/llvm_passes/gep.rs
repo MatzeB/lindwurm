@@ -62,17 +62,17 @@ fn prepared(
         .into_iter()
         .map(str::trim)
         .collect();
-    let [source, base, index] = fields.as_slice() else {
+    let [source, base, indices @ ..] = fields.as_slice() else {
         return None;
     };
-    let (source_type, consumed) = parse_type(source).ok()?;
+    if indices.is_empty() {
+        return None;
+    }
+    let (mut current, consumed) = parse_type(source).ok()?;
     if consumed != source.len() {
         return None;
     }
-    let stride = i64::try_from(layout.alloc_size(&source_type).ok()?).ok()?;
-    if stride == 0 {
-        return None;
-    }
+    layout.alloc_size(&current).ok()?;
     let (pointer_type, consumed) = parse_type(base).ok()?;
     let Type::Pointer { address_space } = pointer_type else {
         return None;
@@ -82,17 +82,82 @@ fn prepared(
         return None;
     }
     let index_bits = u32::try_from(layout.index_size_bits(address_space).ok()?).ok()?;
-    let (index_type, consumed) = parse_type(index).ok()?;
-    let Type::Integer(source_bits) = index_type else {
+    let mut terms = Vec::new();
+    let mut constant = 0i128;
+    for (position, field) in indices.iter().enumerate() {
+        let (index_type, consumed) = parse_type(field).ok()?;
+        let Type::Integer(source_bits) = index_type else {
+            return None;
+        };
+        let index = field[consumed..].trim();
+        let stride = if position == 0 {
+            layout.alloc_size(&current).ok()?
+        } else {
+            current = layout.resolve_named(&current).ok()?;
+            match current {
+                Type::Struct { ref fields, .. } => {
+                    if source_bits != 32 {
+                        return None;
+                    }
+                    let field = usize::try_from(signed(index.parse().ok()?, 32)?).ok()?;
+                    let offset = layout
+                        .struct_layout(&current)
+                        .ok()?
+                        .field_offsets
+                        .get(field)
+                        .copied()?;
+                    constant = constant.checked_add(i128::from(offset))?;
+                    current = fields.get(field)?.clone();
+                    continue;
+                }
+                Type::Array { ref element, .. } => {
+                    current = element.as_ref().clone();
+                    layout.alloc_size(&current).ok()?
+                }
+                Type::Vector {
+                    ref element,
+                    scalable: false,
+                    ..
+                } => {
+                    current = element.as_ref().clone();
+                    match &current {
+                        Type::Integer(bits) | Type::Byte(bits) if bits % 8 != 0 => return None,
+                        Type::Pointer { address_space }
+                        | Type::TypedPointer { address_space, .. }
+                            if layout.pointer_size_bits(*address_space).ok()? % 8 != 0 =>
+                        {
+                            return None;
+                        }
+                        _ => {}
+                    }
+                    layout.store_size(&current).ok()?
+                }
+                _ => return None,
+            }
+        };
+        let stride = signed(i128::from(stride), index_bits)?;
+        if index.starts_with('%') && local_or_global(index) {
+            if stride != 0 {
+                terms.push((index.to_string(), source_bits, stride));
+            }
+        } else {
+            let value = signed(index.parse().ok()?, source_bits)?;
+            constant = constant.checked_add(value.checked_mul(stride)?)?;
+        }
+    }
+    let constant = signed(constant, index_bits)?;
+    if terms.is_empty() && constant == 0 {
+        // This form aliases the base and needs a use rewrite, not a new GEP.
         return None;
-    };
-    let index = index[consumed..].trim();
+    }
     let mut output = Vec::new();
-    let offset = if index.starts_with('%') && local_or_global(index) {
-        let mut value = index.to_string();
-        if source_bits != index_bits {
+    let pointer_spelling = base[..consumed].trim_end();
+    let mut pointer = base_value.to_string();
+    for (term_index, (index, source_bits, stride)) in terms.iter().enumerate() {
+        let mut value = index.clone();
+        if *source_bits != index_bits {
             let name = fresh(names, serial);
-            let cast = if source_bits < index_bits {
+            let cast = if *source_bits < index_bits {
                 "sext"
             } else {
                 "trunc"
@@ -102,7 +167,7 @@ fn prepared(
             ));
             value = format!("%{name}");
         }
-        if stride != 1 {
+        if *stride != 1 {
             let name = fresh(names, serial);
             let flags = match (nsw, nuw) {
                 (true, true) => " nuw nsw",
@@ -115,15 +180,20 @@ fn prepared(
             ));
             value = format!("%{name}");
         }
-        value
-    } else {
-        let value = signed(index.parse::<i128>().ok()?, source_bits)?;
-        signed(value.checked_mul(stride as i128)?, index_bits)?.to_string()
-    };
-    output.push(format!(
-        "%{result} = getelementptr i8, {} {base_value}, i{index_bits} {offset}",
-        &base[..consumed]
-    ));
+        let generated = fresh(names, serial);
+        let last = term_index + 1 == terms.len() && constant == 0;
+        let name = if last { result } else { &generated };
+        output.push(format!(
+            "%{name} = getelementptr i8, {pointer_spelling} {pointer}, i{index_bits} {value}"
+        ));
+        pointer = format!("%{name}");
+    }
+    if constant != 0 {
+        let _ = fresh(names, serial);
+        output.push(format!(
+            "%{result} = getelementptr i8, {pointer_spelling} {pointer}, i{index_bits} {constant}"
+        ));
+    }
     Some(output)
 }
 
