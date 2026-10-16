@@ -1,11 +1,11 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, BlockItem, CallingConvention, DataLayout, DllStorage,
-    FastMathFlags, GraphConstant, GraphError, IndirectSymbolKind, Linkage, MetadataAsValueData,
-    MetadataId, MetadataNodeData, MetadataValue, Opcode, SummaryValue, SyncScopeId,
-    ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind,
-    ValueModule, ValueModuleItem, ValueName, Visibility, format_llvm_bytes, format_llvm_string,
-    format_name,
+    FastMathFlags, GepInRange, GraphConstant, GraphError, IndirectSymbolKind, Linkage,
+    MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Opcode, SummaryValue,
+    SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId,
+    ValueKind, ValueModule, ValueModuleItem, ValueName, Visibility, format_llvm_bytes,
+    format_llvm_string, format_name,
 };
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -533,15 +533,20 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, Grap
             if properties.nuw {
                 output.push_str(" nuw");
             }
-            if let Some((start, end)) = &properties.inrange_range {
+            if let Some(GepInRange::Range { start, end }) = &properties.inrange {
                 write!(output, " inrange({start}, {end})").unwrap();
             }
             write!(output, " ({}", properties.source_element_type).unwrap();
-            for &slot in operands {
+            for (index, &slot) in operands.iter().enumerate() {
                 let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                output.push_str(", ");
+                if matches!(&properties.inrange, Some(GepInRange::Index(marked)) if index > 0 && *marked == index - 1)
+                {
+                    output.push_str("inrange ");
+                }
                 write!(
                     output,
-                    ", {} {}",
+                    "{} {}",
                     module.value(child)?.ty,
                     spelling(context, child)?
                 )
@@ -1364,11 +1369,8 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                             spelling(context, *base)?
                         )
                         .unwrap();
-                        for (index, &value) in indices.iter().enumerate() {
+                        for &value in indices {
                             out.push_str(", ");
-                            if properties.inrange_index == Some(index) {
-                                out.push_str("inrange ");
-                            }
                             write!(
                                 out,
                                 "{} {}",

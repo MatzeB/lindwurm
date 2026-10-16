@@ -1240,3 +1240,23 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   opaque-ptr-intrinsic-remangling fixture now passes and matches Python. This
   preserves its input names/types; it does not perform LLVM's intrinsic upgrades.
 - Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Tagged GEP inrange constraints
+
+- Replaced separate optional index/range fields with one GepInRange enum.
+  Constant expressions support legacy index markers and modern byte bounds,
+  preserving their distinct semantics in printing and structural reuse.
+- Construction and verification check marker positions and range bounds;
+  parsing rejects base-pointer markers, duplicate markers, and mixed forms.
+  Inrange is restricted to constant expressions, as required by LLVM. This also
+  corrects an earlier test that accepted it on ordinary GEP instructions.
+- The full LLVM getelementptr fixture exposed a second verifier gap: fixed
+  zero-initialized i32 vectors are legal struct selectors. They now work in
+  instructions and constants. Nonuniform, out-of-range, negative, and scalable
+  struct selector vectors remain rejected, following the local LLVM Type.cpp.
+- Added typed-constraint, replacement, and selector regressions. The full LLVM
+  fixture now passes verified stable roundtrips. Python deliberately rejects
+  its legacy inrange syntax, so it cannot provide an output comparison.
+- The positive audit passes 215/216; report:
+  /tmp/llparse_assembler_gep_inrange.json. Full Rust tests, formatting, and
+  Clippy pass, including 117 graph tests.

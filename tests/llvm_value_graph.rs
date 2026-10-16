@@ -2963,7 +2963,7 @@ fn gep_source_type_flags_and_indices_are_structured() {
             .unwrap()
             .gep_properties()
             .unwrap()
-            .inrange_index,
+            .inrange,
         None
     );
     let row_index = module.instruction(row).unwrap().operands()[2];
@@ -2986,11 +2986,116 @@ fn gep_source_type_flags_and_indices_are_structured() {
         Ok(())
     );
     let inrange = source.replace("ptr %row, i32 0", "ptr %row, inrange i32 0");
-    let parsed_inrange = llvm_parse::parse_value_module(&inrange).unwrap();
+    assert!(llvm_parse::parse_value_module(&inrange).is_err());
+    let mut properties = module
+        .instruction(same)
+        .unwrap()
+        .gep_properties()
+        .unwrap()
+        .clone();
+    properties.inrange = Some(llparse::llvm_ir::GepInRange::Index(0));
     assert_eq!(
-        llvm_print::print_value_module(&parsed_inrange).unwrap(),
-        inrange
+        module.set_gep_properties(same, properties),
+        Err(GraphError::InvalidGep)
     );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
+fn struct_gep_indices_accept_fixed_zero_vectors_and_reject_nonuniform_values() {
+    let source = "@g = global { i32, i32 } zeroinitializer\n@vector = global <2 x ptr> getelementptr ({ i32, i32 }, ptr @g, i32 0, <2 x i32> zeroinitializer)\ndefine <2 x ptr> @f(ptr %base) {\nentry:\n  %p = getelementptr { i32, i32 }, ptr %base, i32 0, <2 x i32> zeroinitializer\n  ret <2 x ptr> %p\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    for index in ["<i32 0, i32 0>", "<i32 1, i32 1>"] {
+        let source = source.replace("<2 x i32> zeroinitializer", &format!("<2 x i32> {index}"));
+        assert_eq!(
+            llvm_parse::parse_value_module(&source).unwrap().verify(),
+            Ok(())
+        );
+    }
+    for index in ["<i32 0, i32 1>", "<i32 -1, i32 -1>", "<i32 2, i32 2>"] {
+        let source = source.replace("<2 x i32> zeroinitializer", &format!("<2 x i32> {index}"));
+        assert!(llvm_parse::parse_value_module(&source).is_err());
+    }
+    let scalable = source.replace("<2 x", "<vscale x 2 x");
+    assert!(
+        llvm_parse::parse_value_module(&scalable)
+            .unwrap_err()
+            .message
+            .contains("InvalidGep")
+    );
+}
+
+#[test]
+fn gep_constants_distinguish_legacy_index_and_modern_range_constraints() {
+    use llparse::llvm_ir::GepInRange;
+    let source = "@array = global [4 x i32] zeroinitializer\n@other = global [4 x i32] zeroinitializer\n@first = global ptr getelementptr inbounds ([4 x i32], ptr @array, inrange i64 0, i32 2)\n@second = global ptr getelementptr inbounds ([4 x i32], ptr @array, i64 0, inrange i32 2)\n@modern = global ptr getelementptr inbounds inrange(-8, 16) ([4 x i32], ptr @array, i64 0, i32 2)\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module.globals().map(|(_, global)| global.value).collect();
+    let constants: Vec<_> = module
+        .globals()
+        .skip(2)
+        .map(|(_, global)| {
+            module
+                .operand(global.initializer.unwrap())
+                .unwrap()
+                .value
+                .unwrap()
+        })
+        .collect();
+    assert_ne!(constants[0], constants[1]);
+    assert_ne!(constants[1], constants[2]);
+    let mut properties_and_values = Vec::new();
+    for &constant in &constants {
+        let GraphConstant::GetElementPtr {
+            properties,
+            operands,
+        } = module.value(constant).unwrap().constant.as_ref().unwrap()
+        else {
+            panic!()
+        };
+        let values: Vec<_> = operands
+            .iter()
+            .map(|&slot| module.operand(slot).unwrap().value.unwrap())
+            .collect();
+        properties_and_values.push((properties.clone(), values));
+    }
+    assert_eq!(
+        properties_and_values[0].0.inrange,
+        Some(GepInRange::Index(0))
+    );
+    assert_eq!(
+        properties_and_values[1].0.inrange,
+        Some(GepInRange::Index(1))
+    );
+    assert!(matches!(
+        properties_and_values[2].0.inrange,
+        Some(GepInRange::Range { .. })
+    ));
+    let (mut properties, values) = properties_and_values[0].clone();
+    properties.inrange = Some(GepInRange::Index(2));
+    assert_eq!(
+        module.add_gep_constant(Type::Pointer { address_space: 0 }, properties, values),
+        Err(GraphError::InvalidGep)
+    );
+    module.replace_all_uses(globals[0], globals[1]).unwrap();
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("ptr @other, inrange i64 0, i32 2)"));
+    assert!(output.contains("ptr @other, i64 0, inrange i32 2)"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+    for invalid in [
+        "getelementptr ([4 x i32], inrange ptr @array, i64 0)",
+        "getelementptr ([4 x i32], ptr @array, inrange i64 0, inrange i32 2)",
+        "getelementptr inrange(-8, 16) ([4 x i32], ptr @array, inrange i64 0)",
+    ] {
+        let source =
+            format!("@array = global [4 x i32] zeroinitializer\n@bad = global ptr {invalid}\n");
+        assert!(llvm_parse::parse_value_module(&source).is_err());
+    }
 }
 
 #[test]

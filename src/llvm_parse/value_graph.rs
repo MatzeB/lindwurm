@@ -6,15 +6,15 @@ use crate::llvm_ir::{
     AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
     CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, ConstantPredicate, DataLayout,
     DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties,
-    FenceProperties, FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties,
-    GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
-    IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue,
-    LandingPadClause, LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData,
-    MetadataId, MetadataName, MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId,
-    SummaryAccess, SummaryField, SummaryKind, SummaryValue, SymbolModifierKind, TailCallKind,
-    ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueModule,
-    Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
-    parse_type_with_address_spaces, quoted_name_end,
+    FenceProperties, FunctionDataKind, FunctionProperties, GepInRange, GepProperties,
+    GlobalProperties, GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties,
+    IndirectSymbolKind, IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags,
+    IntegerValue, LandingPadClause, LandingPadProperties, Linkage, MemoryProperties,
+    MetadataAsValueData, MetadataId, MetadataName, MetadataNodeData, MetadataValue, Opcode,
+    OperandBundle, OperandId, SummaryAccess, SummaryField, SummaryKind, SummaryValue,
+    SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
+    UseListTarget, ValueId, ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string,
+    decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
@@ -2331,8 +2331,12 @@ fn parse_gep_constant_parts(
         .ok_or_else(|| error(line, "expected getelementptr constant"))?
         .trim_start();
     let (inbounds, nusw, nuw, mut rest) = parse_gep_flags(rest, line)?;
-    let mut inrange_range = None;
-    if let Some(tail) = rest.strip_prefix("inrange(") {
+    let mut inrange = None;
+    if let Some(tail) = rest
+        .strip_prefix("inrange")
+        .map(str::trim_start)
+        .and_then(|tail| tail.strip_prefix('('))
+    {
         let close = tail
             .find(')')
             .ok_or_else(|| error(line, "unclosed GEP inrange"))?;
@@ -2347,7 +2351,7 @@ fn parse_gep_constant_parts(
         if start >= end {
             return Err(error(line, "GEP inrange end must exceed start"));
         }
-        inrange_range = Some((start, end));
+        inrange = Some(GepInRange::Range { start, end });
         rest = tail[close + 1..].trim_start();
     }
     let contents = rest
@@ -2365,8 +2369,20 @@ fn parse_gep_constant_parts(
         return Err(error(line, "unexpected text after GEP source type"));
     }
     let mut operands = Vec::new();
-    for field in fields.iter().skip(1) {
+    for (index, field) in fields.iter().skip(1).enumerate() {
         let field = field.trim();
+        let field = match field.split_once(char::is_whitespace) {
+            Some(("inrange", tail)) => {
+                if index == 0 {
+                    return Err(error(line, "GEP inrange cannot mark the base pointer"));
+                }
+                if inrange.replace(GepInRange::Index(index - 1)).is_some() {
+                    return Err(error(line, "duplicate GEP inrange constraint"));
+                }
+                tail.trim_start()
+            }
+            _ => field,
+        };
         let (operand_type, consumed) =
             parse_type(field).map_err(|err| error(line, err.to_string()))?;
         let value_text = field[consumed..].trim();
@@ -2381,8 +2397,7 @@ fn parse_gep_constant_parts(
             inbounds,
             nusw,
             nuw,
-            inrange_index: None,
-            inrange_range,
+            inrange,
         },
         operands,
     ))
@@ -3050,17 +3065,8 @@ fn parse_instruction(
                 _ => unreachable!(),
             };
             let mut operands = vec![base];
-            let mut inrange_index = None;
-            for (index, field) in indices.iter().enumerate() {
+            for field in indices.iter() {
                 let field = field.trim();
-                let field = if let Some(tail) = field.strip_prefix("inrange ") {
-                    if inrange_index.replace(index).is_some() {
-                        return Err(error(line, "duplicate GEP inrange index"));
-                    }
-                    tail
-                } else {
-                    field
-                };
                 let operand = typed_value(field, line)?;
                 let index_shape = gep_shape(&operand.0, false).ok_or_else(|| {
                     error(line, "GEP index must be an integer or vector of integers")
@@ -3086,8 +3092,7 @@ fn parse_instruction(
                 inbounds,
                 nusw,
                 nuw,
-                inrange_index,
-                inrange_range: None,
+                inrange: None,
             });
             (Some(result_type), operands)
         }

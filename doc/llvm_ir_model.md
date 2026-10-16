@@ -131,6 +131,9 @@ rejects cycles between constants before a mutation can make printing recurse.
 so it supports equal-width vector regrouping and vector-to-scalar casts in both
 instruction and constant expressions. Pointer bitcasts require matching
 address spaces and pointer lane counts.
+GEP constants have a tagged `GepInRange` constraint: a legacy index marker or
+modern byte bounds relative to the result. These forms remain distinct during
+printing and structural reuse. Instructions reject either inrange form.
 Scalar integer `add`, `sub`, and `xor` constant expressions likewise own two
 linked operands. Their wrap flags are typed properties checked by the graph.
 Integer binary constants also support vector lanes, multiplication, and shifts.
@@ -238,7 +241,9 @@ the module does not automatically merge them. Constant folding and complete
 normalization of equivalent spellings remain separate work.
 ThinLTO summaries have module-owned handles and typed entry kinds. Nested
 field trees carry integers, byte strings, keywords, tuples, and linked summary
-references, including forward and recursive references. Edits validate handle
+references, including forward and recursive references. References carry typed
+read/write access information; readonly/writeonly qualifiers do not obscure
+their linked targets. Edits validate handle
 ownership and basic entry shape; complete ThinLTO field-schema validation is
 not yet implemented.
 Original spelling may be retained as formatting hints, but changing an

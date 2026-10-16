@@ -1027,14 +1027,33 @@ pub struct AllocaProperties {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GepInRange {
+    /// Legacy marker on one index, numbered from zero after the base pointer.
+    Index(usize),
+    /// Modern byte bounds relative to the result pointer.
+    Range {
+        start: IntegerValue,
+        end: IntegerValue,
+    },
+}
+
+impl GepInRange {
+    fn valid_for_indices(&self, count: usize) -> bool {
+        match self {
+            Self::Index(index) => *index < count,
+            Self::Range { start, end } => start < end,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GepProperties {
     pub source_element_type: Type,
     pub inbounds: bool,
     pub nusw: bool,
     pub nuw: bool,
-    /// Zero-based position among the GEP indices, when present.
-    pub inrange_index: Option<usize>,
-    pub inrange_range: Option<(IntegerValue, IntegerValue)>,
+    /// Only constant expressions may have an inrange constraint.
+    pub inrange: Option<GepInRange>,
 }
 
 /// Operand layout of the instruction forms currently accepted by the editable
@@ -3748,11 +3767,10 @@ impl ValueModule {
     ) -> Result<ValueId, GraphError> {
         if gep_pointer_shape(&ty).is_none()
             || values.is_empty()
-            || properties.inrange_index.is_some()
             || properties
-                .inrange_range
+                .inrange
                 .as_ref()
-                .is_some_and(|(start, end)| start >= end)
+                .is_some_and(|inrange| !inrange.valid_for_indices(values.len() - 1))
         {
             return Err(GraphError::InvalidGep);
         }
@@ -5274,12 +5292,7 @@ impl ValueModule {
         properties: GepProperties,
     ) -> Result<(), GraphError> {
         let instruction = self.instruction(id)?;
-        if instruction.opcode != Opcode::GetElementPtr
-            || properties
-                .inrange_index
-                .is_some_and(|index| index >= instruction.operands.len() - 1)
-            || properties.inrange_range.is_some()
-        {
+        if instruction.opcode != Opcode::GetElementPtr || properties.inrange.is_some() {
             return Err(GraphError::InvalidGep);
         }
         self.instructions[id.slot]
@@ -6455,7 +6468,8 @@ impl ValueModule {
                 Type::Struct { fields, .. } => {
                     let index = match &value.constant {
                         Some(GraphConstant::Integer(index)) if value.ty == Type::Integer(32) => index.to_usize(),
-                        Some(GraphConstant::Aggregate(elements)) if matches!(&value.ty, Type::Vector { element, .. } if **element == Type::Integer(32)) => {
+                        Some(GraphConstant::ZeroInitializer) if matches!(&value.ty, Type::Vector { count, scalable: false, element } if *count > 0 && **element == Type::Integer(32)) => Some(0),
+                        Some(GraphConstant::Aggregate(elements)) if matches!(&value.ty, Type::Vector { scalable: false, element, .. } if **element == Type::Integer(32)) => {
                             let mut common = None;
                             for &slot in elements {
                                 let member = self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
@@ -7506,12 +7520,11 @@ impl ValueModule {
                 operands,
             }) = &value.constant
             {
-                if properties.inrange_index.is_some()
+                if operands.is_empty()
                     || properties
-                        .inrange_range
+                        .inrange
                         .as_ref()
-                        .is_some_and(|(start, end)| start >= end)
-                    || operands.is_empty()
+                        .is_some_and(|inrange| !inrange.valid_for_indices(operands.len() - 1))
                 {
                     return Err(GraphError::InvalidGep);
                 }
@@ -7836,11 +7849,7 @@ impl ValueModule {
                             Opcode::GetElementPtr,
                             InstructionData::GetElementPtr(Some(properties)),
                         ) => {
-                            if properties
-                                .inrange_index
-                                .is_some_and(|index| index >= instruction.operands.len() - 1)
-                                || properties.inrange_range.is_some()
-                            {
+                            if properties.inrange.is_some() {
                                 return Err(GraphError::InvalidGep);
                             }
                             self.verify_gep_path(properties, instruction.operands())?;
