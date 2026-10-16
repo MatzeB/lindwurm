@@ -164,6 +164,58 @@ fn calls_keep_explicit_signatures_and_variadic_forwarding() {
 }
 
 #[test]
+fn inline_assembly_is_a_typed_value_with_call_uses() {
+    let source = "define i32 @assembly(i32 %x) {\nentry:\n  call void asm sideeffect alignstack inteldialect unwind \"nop ( )\", \"~{flags}\"()\n  %y = call i32 asm \"bswap $0\", \"=r,r\"(i32 %x)\n  ret i32 %y\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let call = module.block(function.blocks()[0]).unwrap().instructions()[1];
+    let target_slot = module.instruction(call).unwrap().operands()[0];
+    let target = module.operand(target_slot).unwrap().value.unwrap();
+    let ValueKind::InlineAsm(id) = module.value(target).unwrap().kind else {
+        panic!("expected inline assembly")
+    };
+    let assembly = module.inline_asm(id).unwrap();
+    assert_eq!(assembly.properties.assembly, b"bswap $0");
+    let signature = assembly.function_type.clone();
+    assert_eq!(module.value(target).unwrap().uses(), &[target_slot]);
+    let replacement = module
+        .add_inline_asm(
+            signature,
+            0,
+            llparse::llvm_ir::InlineAsmProperties {
+                assembly: b"rol $0".to_vec(),
+                constraints: b"=r,r".to_vec(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let replacement_value = module.inline_asm(replacement).unwrap().value;
+    module.set_operand(target_slot, replacement_value).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("asm \"rol $0\", \"=r,r\"")
+    );
+    let invalid = module
+        .add_inline_asm(
+            Type::Function {
+                result: Box::new(Type::Void),
+                parameters: vec![],
+                variadic: false,
+            },
+            0,
+            Default::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        module.set_operand(target_slot, module.inline_asm(invalid).unwrap().value),
+        Err(GraphError::InvalidCall)
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn metadata_nodes_attach_and_link_typed_values() {
     let source = "@g = global i32 1, !type !0\ndefine void @f() {\nentry:\n  ret void, !dbg !2\n}\n!named.md = !{!0, !1}\n!0 = !{ptr @g, !1}\n!1 = distinct !DIFile(filename: \"x.c\", directory: \"/\", flags: DIFlagArtificial | DIFlagPrototyped)\n!2 = !{!2}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

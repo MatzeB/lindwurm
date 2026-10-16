@@ -20,16 +20,17 @@ pub use names::{
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use types::{AddressSpaces, Type, TypeError, parse_type, parse_type_with_address_spaces};
 pub use value_graph::{
-    AllocaProperties, Attribute, AttributeGroup, AttributeGroupId, BlockId, CallProperties,
-    CastFlags, CastProperties, ComdatSelectionKind, DllStorage, FastMathFlags, FcmpProperties,
-    FunctionData, FunctionDataKind, FunctionId, FunctionProperties, GepProperties, GlobalId,
-    GlobalProperties, GlobalSanitizer, GraphBlock, GraphConstant, GraphError, GraphFunction,
-    GraphGlobal, GraphIndirectSymbol, GraphInstruction, IcmpProperties, IndirectSymbolId,
-    IndirectSymbolKind, IndirectSymbolProperties, InstructionData, InstructionForm, InstructionId,
-    IntegerFlags, IntegerValue, Linkage, MemoryProperties, MetadataAttachment, MetadataId,
-    MetadataNode, MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition,
-    Operand, OperandId, OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode,
-    UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
+    AllocaProperties, AsmDialect, Attribute, AttributeGroup, AttributeGroupId, BlockId,
+    CallProperties, CastFlags, CastProperties, ComdatSelectionKind, DllStorage, FastMathFlags,
+    FcmpProperties, FunctionData, FunctionDataKind, FunctionId, FunctionProperties, GepProperties,
+    GlobalId, GlobalProperties, GlobalSanitizer, GraphBlock, GraphConstant, GraphError,
+    GraphFunction, GraphGlobal, GraphIndirectSymbol, GraphInstruction, IcmpProperties,
+    IndirectSymbolId, IndirectSymbolKind, IndirectSymbolProperties, InlineAsm, InlineAsmId,
+    InlineAsmProperties, InstructionData, InstructionForm, InstructionId, IntegerFlags,
+    IntegerValue, Linkage, MemoryProperties, MetadataAttachment, MetadataId, MetadataNode,
+    MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand,
+    OperandId, OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode, UnnamedAddr, Value,
+    ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

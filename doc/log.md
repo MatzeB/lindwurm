@@ -762,3 +762,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   forwarding flag. Forwarding is checked against the musttail marker, caller
   signature, and variadic callee signature; it is not represented as a value.
 - The original calls fixture now reaches inline assembly at line 30.
+
+## 2026-10-15 — Typed inline assembly values
+
+- Inline assembly is a tagged module-owned value with a function type, byte
+  strings, dialect, side-effect, stack alignment, and unwind properties.
+  Calls use the value through ordinary operand and reverse-use links.
+- Call parsing finds the argument list outside quoted names and assembly
+  strings. Replacing an assembly target checks the call signature.
+- The original calls fixture now reaches operand bundles at line 37.

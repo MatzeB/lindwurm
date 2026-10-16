@@ -27,6 +27,31 @@ handle!(OperandId);
 handle!(MetadataId);
 handle!(AttributeGroupId);
 handle!(IndirectSymbolId);
+handle!(InlineAsmId);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AsmDialect {
+    #[default]
+    Att,
+    Intel,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InlineAsmProperties {
+    pub assembly: Vec<u8>,
+    pub constraints: Vec<u8>,
+    pub side_effects: bool,
+    pub align_stack: bool,
+    pub dialect: AsmDialect,
+    pub can_unwind: bool,
+}
+
+#[derive(Debug)]
+pub struct InlineAsm {
+    pub value: ValueId,
+    pub function_type: Type,
+    pub properties: InlineAsmProperties,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Attribute {
@@ -104,6 +129,7 @@ pub enum ValueKind {
     Global(GlobalId),
     Function(FunctionId),
     IndirectSymbol(IndirectSymbolId),
+    InlineAsm(InlineAsmId),
     Constant,
     Argument { function: FunctionId, index: usize },
     Block(BlockId),
@@ -1456,6 +1482,7 @@ pub struct ValueModule {
     functions: Vec<GraphFunction>,
     globals: Vec<GraphGlobal>,
     indirect_symbols: Vec<GraphIndirectSymbol>,
+    inline_asm: Vec<InlineAsm>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
@@ -1490,6 +1517,7 @@ impl ValueModule {
             functions: Vec::new(),
             globals: Vec::new(),
             indirect_symbols: Vec::new(),
+            inline_asm: Vec::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
@@ -2023,6 +2051,39 @@ impl ValueModule {
                 global,
             )
         })
+    }
+
+    pub fn inline_asm(&self, id: InlineAsmId) -> Result<&InlineAsm, GraphError> {
+        self.check(id.module)?;
+        self.inline_asm
+            .get(id.slot)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn add_inline_asm(
+        &mut self,
+        function_type: Type,
+        address_space: u32,
+        properties: InlineAsmProperties,
+    ) -> Result<InlineAsmId, GraphError> {
+        if !matches!(function_type, Type::Function { .. }) {
+            return Err(GraphError::InvalidCall);
+        }
+        let id = InlineAsmId {
+            module: self.id,
+            slot: self.inline_asm.len(),
+        };
+        let value = self.add_value(
+            Type::Pointer { address_space },
+            None,
+            ValueKind::InlineAsm(id),
+        );
+        self.inline_asm.push(InlineAsm {
+            value,
+            function_type,
+            properties,
+        });
+        Ok(id)
     }
 
     pub fn indirect_symbol(
@@ -3703,6 +3764,26 @@ impl ValueModule {
         if address_space != properties.address_space {
             return Err(GraphError::TypeMismatch);
         }
+        if let ValueKind::InlineAsm(id) = self.value(callee)?.kind {
+            let Type::Function {
+                result,
+                parameters,
+                variadic,
+            } = &self.inline_asm(id)?.function_type
+            else {
+                return Err(GraphError::InvalidCall);
+            };
+            if result.as_ref() != &properties.return_type
+                || parameters.len() > properties.argument_types.len()
+                || !variadic && parameters.len() != properties.argument_types.len()
+                || parameters
+                    .iter()
+                    .zip(&properties.argument_types)
+                    .any(|(expected, actual)| expected != actual)
+            {
+                return Err(GraphError::InvalidCall);
+            }
+        }
         if let ValueKind::Function(function_id) = self.value(callee)?.kind {
             let function = self.function(function_id)?;
             let fixed = function.arguments.len();
@@ -3728,6 +3809,7 @@ impl ValueModule {
             ValueKind::Global(_)
             | ValueKind::Function(_)
             | ValueKind::IndirectSymbol(_)
+            | ValueKind::InlineAsm(_)
             | ValueKind::Constant => None,
             ValueKind::Argument { function, .. } => Some(function),
             ValueKind::Block(block) => Some(self.block(block)?.parent),

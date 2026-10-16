@@ -1,7 +1,7 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    Attribute, CallingConvention, DataLayout, DllStorage, FastMathFlags, GraphConstant, GraphError,
-    IndirectSymbolKind, Linkage, MetadataId, MetadataNodeData, MetadataValue, Opcode,
+    AsmDialect, Attribute, CallingConvention, DataLayout, DllStorage, FastMathFlags, GraphConstant,
+    GraphError, IndirectSymbolKind, Linkage, MetadataId, MetadataNodeData, MetadataValue, Opcode,
     ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem,
     Visibility, format_llvm_bytes, format_llvm_string, format_name,
 };
@@ -121,6 +121,28 @@ fn write_fast_math_flags(out: &mut String, flags: FastMathFlags) {
 
 fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let value = module.value(id)?;
+    if let ValueKind::InlineAsm(id) = value.kind {
+        let properties = &module.inline_asm(id)?.properties;
+        let mut out = String::from("asm ");
+        for (enabled, name) in [
+            (properties.side_effects, "sideeffect"),
+            (properties.align_stack, "alignstack"),
+            (properties.dialect == AsmDialect::Intel, "inteldialect"),
+            (properties.can_unwind, "unwind"),
+        ] {
+            if enabled {
+                write!(out, "{name} ").unwrap();
+            }
+        }
+        write!(
+            out,
+            "{}, {}",
+            format_llvm_bytes(&properties.assembly),
+            format_llvm_bytes(&properties.constraints)
+        )
+        .unwrap();
+        return Ok(out);
+    }
     if value.kind == ValueKind::Constant {
         let constant = value.constant.as_ref().ok_or(GraphError::InvalidConstant)?;
         if let GraphConstant::BlockAddress([function, block]) = constant {
@@ -299,7 +321,9 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let sigil = match value.kind {
         ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_) => '@',
         ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
-        ValueKind::Constant | ValueKind::Erased => return Err(GraphError::UnsupportedOpcode),
+        ValueKind::Constant | ValueKind::InlineAsm(_) | ValueKind::Erased => {
+            return Err(GraphError::UnsupportedOpcode);
+        }
     };
     Ok(format!("{sigil}{}", format_name(name)))
 }

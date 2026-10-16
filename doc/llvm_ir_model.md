@@ -152,6 +152,9 @@ Function and call pointer address spaces follow the module data layout and
 are checked when linking calls. Symbolic address spaces resolve through an
 explicit type parsing context. Undeclared LLVM intrinsics acquire linked
 declarations inferred from their call signatures.
+Explicit call signatures and variadic forwarding are typed call properties.
+Inline assembly is a tagged value with a function type and structured flags;
+its users are ordinary call operand slots.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

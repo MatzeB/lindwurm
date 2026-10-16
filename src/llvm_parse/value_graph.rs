@@ -1,14 +1,15 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AddressSpaces, AllocaProperties, Attribute, CallProperties, CallingConvention, CastFlags,
-    ComdatSelectionKind, DataLayout, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties,
-    FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer,
-    GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties,
-    InstructionId, IntegerFlags, IntegerValue, Linkage, MemoryProperties, MetadataId,
-    MetadataNodeData, MetadataValue, Opcode, OperandId, SymbolModifierKind, TailCallKind,
-    ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes,
-    decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
+    AddressSpaces, AllocaProperties, AsmDialect, Attribute, CallProperties, CallingConvention,
+    CastFlags, ComdatSelectionKind, DataLayout, DllStorage, FastMathFlags, FcmpPredicate,
+    FcmpProperties, FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties,
+    GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
+    IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue,
+    Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId,
+    SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule,
+    Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
+    parse_type_with_address_spaces, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -2007,6 +2008,48 @@ fn parse_switch_cases(mut rest: &str, line: usize) -> Result<Vec<TypedOperand>, 
     }
 }
 
+fn call_argument_start(text: &str) -> Option<usize> {
+    let mut quoted = false;
+    for (index, ch) in text.char_indices() {
+        if ch == '"' {
+            quoted = !quoted;
+        } else if ch == '(' && !quoted {
+            return Some(index);
+        }
+    }
+    None
+}
+
+fn parse_inline_asm(text: &str, line: usize) -> Result<InlineAsmProperties, ParseError> {
+    let body = text
+        .strip_prefix("asm ")
+        .ok_or_else(|| error(line, "expected inline assembly"))?;
+    let fields = split_top_level(body, ',');
+    let [assembly, constraints] = fields.as_slice() else {
+        return Err(error(line, "expected assembly string and constraints"));
+    };
+    let quote = assembly
+        .find('"')
+        .ok_or_else(|| error(line, "missing assembly string"))?;
+    let mut properties = InlineAsmProperties::default();
+    for flag in assembly[..quote].split_whitespace() {
+        match flag {
+            "sideeffect" if !properties.side_effects => properties.side_effects = true,
+            "alignstack" if !properties.align_stack => properties.align_stack = true,
+            "inteldialect" if properties.dialect == AsmDialect::Att => {
+                properties.dialect = AsmDialect::Intel
+            }
+            "unwind" if !properties.can_unwind => properties.can_unwind = true,
+            _ => return Err(error(line, "invalid or duplicate inline assembly flag")),
+        }
+    }
+    properties.assembly = decode_llvm_bytes(assembly[quote..].trim())
+        .ok_or_else(|| error(line, "invalid assembly string"))?;
+    properties.constraints = decode_llvm_bytes(constraints.trim())
+        .ok_or_else(|| error(line, "invalid assembly constraints"))?;
+    Ok(properties)
+}
+
 fn parse_instruction(
     text: &str,
     line: usize,
@@ -2612,11 +2655,10 @@ fn parse_instruction(
                 (parsed_type, None)
             };
             let tail = rest[consumed..].trim_start();
-            let open = tail
-                .find('(')
+            let open = call_argument_start(tail)
                 .ok_or_else(|| error(line, "expected call argument list"))?;
             let callee = tail[..open].trim();
-            if !callee.starts_with('@') && !callee.starts_with('%') {
+            if !callee.starts_with('@') && !callee.starts_with('%') && !callee.starts_with("asm ") {
                 return Err(error(line, "expected named call target"));
             }
             let close = closing_delimiter(tail, open, b'(', b')')
@@ -3266,6 +3308,27 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     && let Some(&value) = inferred_targets.get(&id)
                 {
                     value
+                } else if graph.operand(slot).unwrap().index == 0
+                    && spelling.starts_with("asm ")
+                    && graph.instruction(id).unwrap().opcode == Opcode::Call
+                {
+                    let properties = graph
+                        .instruction(id)
+                        .unwrap()
+                        .call_properties()
+                        .unwrap()
+                        .clone();
+                    let function_type =
+                        properties.function_type.unwrap_or_else(|| Type::Function {
+                            result: Box::new(properties.return_type),
+                            parameters: properties.argument_types,
+                            variadic: false,
+                        });
+                    let assembly = parse_inline_asm(&spelling, line)?;
+                    let asm = graph
+                        .add_inline_asm(function_type, properties.address_space, assembly)
+                        .map_err(|err| error(line, format!("{err:?}")))?;
+                    graph.inline_asm(asm).unwrap().value
                 } else if let Some(name) = spelling.strip_prefix('%') {
                     let name = parsed_name(name, line, "local", false)?;
                     *named
