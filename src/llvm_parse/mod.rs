@@ -645,7 +645,7 @@ fn parse_label(text: &str) -> Option<String> {
     Some(label.to_string())
 }
 
-fn parse_instruction(text: &str, line: usize) -> Result<Instruction, ParseError> {
+pub(crate) fn parse_instruction(text: &str, line: usize) -> Result<Instruction, ParseError> {
     let first = text.lines().next().unwrap_or("");
     let (result, rest) = if first.starts_with('%') {
         let (name, end) = sigil_name(first, 0).ok_or_else(|| error(line, "invalid result name"))?;

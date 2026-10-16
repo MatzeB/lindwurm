@@ -3,6 +3,17 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — First loop strength-reduction rewrite
+
+- Ported the narrow i64 count-up recurrence from Python's
+  `test_rewrite_counts_down`: a loop using `%n - %i` and exiting when
+  `%i.next == %n` becomes a countdown with `%lsr.iv`. Unrecognized loop shapes
+  still fail explicitly.
+- Added a fixture from the Python test and compared the post-pass printed
+  module through both parsers. Across that fixture and the 193 original `.ll`
+  files, 124 matched, 70 remained unsupported, and none mismatched.
+- The Rust test, format, and Clippy checks passed inside `nix develop`.
+
 ## 2026-10-15 — First `cg_test.py` stage boundary (`c9d5c00`)
 
 - Added `llvm_passes::x86_strength_reduce`, a Rust example, and a comparison
