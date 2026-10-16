@@ -451,6 +451,20 @@ def _integer_constant(anchor: Operation, lanes: list[bool | None], bits: int) ->
     )
 
 
+def _after_definition(ctx: _Context, value: Value) -> Operation:
+    """Where to put what all readers of mask `value` share: right after its
+    integer mask is defined, whose block dominates every reader; in front of
+    the first reader, readers in blocks it does not dominate would not see
+    it."""
+    new = ctx.new[value]
+    owner = new.owner
+    if isinstance(owner, Block):
+        return owner.operations[0]
+    assert isinstance(owner, Operation)
+    operations = owner.block.operations
+    return operations[operations.index(owner) + 1]
+
+
 def _mask(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Value:
     """`value`, a mask of the group or a constant one, as `bits`-bit lanes."""
     lanes = _constant_mask(value) if _is_constant(value) else None
@@ -466,8 +480,9 @@ def _mask(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Value:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     # The lanes are all ones or zeros: truncation and sign extension keep that.
+    # Every reader shares the conversion.
     result = _emit(
-        anchor,
+        _after_definition(ctx, value),
         ops.I_SExt if bits > width else ops.I_Trunc,
         VectorType(IntegerType(bits), typ.num_elements),
         [base],
@@ -691,7 +706,9 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         assert isinstance(vector, VectorType)
         bits = max(8, 1 << (vector.num_elements - 1).bit_length())
         if value not in ctx.bits:
-            ctx.bits[value] = _sign_bits(ctx, user, value, bits)
+            ctx.bits[value] = _sign_bits(
+                ctx, _after_definition(ctx, value), value, bits
+            )
         word = ctx.bits[value]
         index = g.int_constant(inputs[1])
         assert index is not None
