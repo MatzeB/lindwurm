@@ -206,6 +206,7 @@ struct ParsedHeader {
     declaration: bool,
     calling_convention: CallingConvention,
     properties: FunctionProperties,
+    comdat: Option<ComdatName>,
     data: Vec<(FunctionDataKind, Type, String)>,
     metadata: Vec<(MetadataName, String)>,
     attributes: Vec<Attribute>,
@@ -511,6 +512,7 @@ struct ParsedGlobal {
     initializer: Option<String>,
     alignment: Option<u64>,
     properties: GlobalProperties,
+    comdat: Option<ComdatName>,
     metadata: Vec<(MetadataName, String)>,
     attribute_groups: Vec<u64>,
     attributes: Vec<Attribute>,
@@ -1292,7 +1294,31 @@ fn parse_calling_convention(
     Ok((CallingConvention::C, rest))
 }
 
+fn parse_comdat_membership(
+    tail: &str,
+    implicit: &ValueName,
+    line: usize,
+) -> Result<ComdatName, ParseError> {
+    if tail.is_empty() {
+        return implicit
+            .as_bytes()
+            .filter(|bytes| !bytes.is_empty())
+            .map(|bytes| ComdatName::from(bytes.to_vec()))
+            .ok_or_else(|| error(line, "unnamed global/function cannot use implicit comdat"));
+    }
+    let name = tail
+        .strip_prefix('(')
+        .and_then(|tail| tail.strip_suffix(')'))
+        .map(str::trim)
+        .and_then(|name| name.strip_prefix('$'))
+        .filter(|name| !name.starts_with(char::is_whitespace))
+        .and_then(ComdatName::parse_llvm)
+        .ok_or_else(|| error(line, "invalid comdat reference"))?;
+    Ok(name)
+}
+
 fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader, ParseError> {
+    let mut comdat = None;
     let spaces = module_address_spaces(graph, line)?;
     let parse_type = |text: &str| parse_graph_type(text, spaces);
     let (declaration, mut rest) = if let Some(rest) = text.strip_prefix("declare ") {
@@ -1452,18 +1478,17 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
                 index += 1;
             }
             "comdat" => {
-                properties.comdat = Some(
-                    graph
-                        .comdat_index(ComdatName::from(
-                            name.as_bytes()
-                                .filter(|bytes| !bytes.is_empty())
-                                .ok_or_else(|| {
-                                    error(line, "unnamed function cannot use implicit comdat")
-                                })?
-                                .to_vec(),
-                        ))
-                        .ok_or_else(|| error(line, "undefined function comdat"))?,
-                )
+                let tail = if tokens
+                    .get(index)
+                    .is_some_and(|token| token.starts_with('('))
+                {
+                    let tail = tokens[index];
+                    index += 1;
+                    tail
+                } else {
+                    ""
+                };
+                comdat = Some(parse_comdat_membership(tail, &name, line)?);
             }
             "prefix" | "prologue" | "personality" => {
                 let joined = tokens[index..].join(" ");
@@ -1510,14 +1535,12 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
                 };
                 data.push((kind, ty, source));
             }
-            _ if token.starts_with("comdat($") && token.ends_with(')') => {
-                let comdat = ComdatName::parse_llvm(&token[8..token.len() - 1])
-                    .ok_or_else(|| error(line, "invalid comdat name"))?;
-                properties.comdat = Some(
-                    graph
-                        .comdat_index(&comdat)
-                        .ok_or_else(|| error(line, "undefined function comdat"))?,
-                );
+            _ if keyword_prefix(token).0 == "comdat" => {
+                comdat = Some(parse_comdat_membership(
+                    keyword_prefix(token).1,
+                    &name,
+                    line,
+                )?);
             }
             _ if token.starts_with("addrspace(") && token.ends_with(')') => {
                 properties.address_space =
@@ -1552,6 +1575,7 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
         declaration,
         calling_convention,
         properties,
+        comdat,
         data,
         metadata,
         attributes,
@@ -1811,6 +1835,7 @@ fn parse_indirect_symbol(
 }
 
 fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal, ParseError> {
+    let mut comdat = None;
     let spaces = module_address_spaces(graph, line)?;
     let after = text
         .strip_prefix('@')
@@ -1956,26 +1981,12 @@ fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal,
                 return Err(error(line, "invalid global code model"));
             }
             properties.code_model = Some(value);
-        } else if field == "comdat" || field.starts_with("comdat(") {
-            let comdat_name = if field == "comdat" {
-                ComdatName::from(
-                    name.as_bytes()
-                        .filter(|bytes| !bytes.is_empty())
-                        .ok_or_else(|| error(line, "unnamed global cannot use implicit comdat"))?
-                        .to_vec(),
-                )
-            } else {
-                let text = field
-                    .strip_prefix("comdat($")
-                    .and_then(|text| text.strip_suffix(')'))
-                    .ok_or_else(|| error(line, "invalid comdat reference"))?;
-                ComdatName::parse_llvm(text).ok_or_else(|| error(line, "invalid comdat name"))?
-            };
-            properties.comdat = Some(
-                graph
-                    .comdat_index(&comdat_name)
-                    .ok_or_else(|| error(line, "undefined comdat"))?,
-            );
+        } else if keyword_prefix(field).0 == "comdat" {
+            comdat = Some(parse_comdat_membership(
+                keyword_prefix(field).1,
+                &name,
+                line,
+            )?);
         } else {
             let flag = match field {
                 "no_sanitize_address" => GlobalSanitizer::NoAddress,
@@ -1996,6 +2007,7 @@ fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal,
         initializer: (!declaration).then(|| initializer.to_string()),
         alignment,
         properties,
+        comdat,
         metadata,
         attribute_groups,
         attributes,
@@ -4178,11 +4190,19 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 constant,
                 initializer,
                 alignment,
-                properties,
+                mut properties,
+                comdat,
                 metadata,
                 attribute_groups,
                 attributes,
             } = parse_global(text, line, &graph)?;
+            properties.comdat = comdat
+                .map(|name| {
+                    graph
+                        .comdat_reference(name)
+                        .map_err(|err| error(line, format!("{err:?}")))
+                })
+                .transpose()?;
             let name = source_value_name(Some(name), &mut next_unnamed_global, line)?;
             if global_names.contains_key(&name) {
                 return Err(error(line, format!("duplicate global @{name}")));
@@ -4248,13 +4268,21 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             variadic,
             declaration,
             calling_convention,
-            properties,
+            mut properties,
+            comdat,
             data,
             metadata,
             attributes,
             return_attributes,
             attribute_groups,
         } = parse_header(text, line, &graph)?;
+        properties.comdat = comdat
+            .map(|name| {
+                graph
+                    .comdat_reference(name)
+                    .map_err(|err| error(line, format!("{err:?}")))
+            })
+            .transpose()?;
         let name = source_value_name(Some(name), &mut next_unnamed_global, line)?;
         if !function_names.insert(name.clone()) || global_names.contains_key(&name) {
             return Err(error(line, format!("duplicate function @{name}")));

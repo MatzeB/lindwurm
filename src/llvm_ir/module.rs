@@ -1,5 +1,6 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 mod cfg_edits;
+mod comdats;
 mod operand_views;
 mod type_binding;
 mod type_queries;
@@ -54,6 +55,7 @@ handle!(DebugRecordId);
 handle!(UseListOrderId);
 handle!(SummaryId);
 handle!(NamedTypeId);
+handle!(ComdatId);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UseListTarget {
@@ -1676,7 +1678,7 @@ pub struct FunctionProperties {
     pub address_space: u32,
     pub section: Option<String>,
     pub partition: Option<String>,
-    pub comdat: Option<usize>,
+    pub comdat: Option<ComdatId>,
     pub alignment: Option<u64>,
     pub gc: Option<String>,
 }
@@ -1914,7 +1916,7 @@ pub struct GlobalProperties {
     pub section: Option<String>,
     pub partition: Option<String>,
     pub code_model: Option<String>,
-    pub comdat: Option<usize>,
+    pub comdat: Option<ComdatId>,
     pub sanitizers: Vec<GlobalSanitizer>,
 }
 
@@ -1970,7 +1972,7 @@ impl std::str::FromStr for ComdatSelectionKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedComdat {
     pub name: ComdatName,
-    pub selection_kind: ComdatSelectionKind,
+    pub selection_kind: Option<ComdatSelectionKind>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1979,7 +1981,7 @@ pub enum ModuleItem {
     TargetDataLayout,
     TargetTriple,
     ModuleAsm(usize),
-    Comdat(usize),
+    Comdat(ComdatId),
     TypeDefinition(NamedTypeId),
     Function(FunctionId),
     Global(GlobalId),
@@ -2038,6 +2040,7 @@ pub enum IrError {
     BrokenLink,
     MissingName,
     InvalidName,
+    InvalidComdat,
     UnsupportedOpcode,
     InvalidConstant,
     InvalidFlags,
@@ -2090,7 +2093,7 @@ pub struct Module {
     target_triple: Option<String>,
     module_asm: Vec<String>,
     comdats: Vec<NamedComdat>,
-    comdat_indices: HashMap<ComdatName, usize>,
+    comdat_indices: HashMap<ComdatName, ComdatId>,
     named_types: Vec<NamedTypeDefinition>,
     type_indices: HashMap<TypeName, usize>,
     defer_type_binding: bool,
@@ -2781,42 +2784,6 @@ impl Module {
         self.items.push(ModuleItem::ModuleAsm(index));
     }
 
-    pub fn comdats(&self) -> &[NamedComdat] {
-        &self.comdats
-    }
-
-    pub fn comdat(&self, name: impl Into<ComdatName>) -> Option<&NamedComdat> {
-        self.comdat_indices
-            .get(&name.into())
-            .map(|&index| &self.comdats[index])
-    }
-
-    pub fn comdat_index(&self, name: impl Into<ComdatName>) -> Option<usize> {
-        self.comdat_indices.get(&name.into()).copied()
-    }
-
-    pub fn add_comdat(
-        &mut self,
-        name: impl Into<ComdatName>,
-        selection_kind: ComdatSelectionKind,
-    ) -> Result<usize, IrError> {
-        let name = name.into();
-        if !name.is_valid() {
-            return Err(IrError::InvalidName);
-        }
-        if self.comdat_indices.contains_key(&name) {
-            return Err(IrError::DuplicateName);
-        }
-        let index = self.comdats.len();
-        self.comdats.push(NamedComdat {
-            name: name.clone(),
-            selection_kind,
-        });
-        self.comdat_indices.insert(name, index);
-        self.items.push(ModuleItem::Comdat(index));
-        Ok(index)
-    }
-
     pub fn named_types(&self) -> &[NamedTypeDefinition] {
         &self.named_types
     }
@@ -2956,11 +2923,8 @@ impl Module {
         {
             return Err(IrError::InvalidAlignment);
         }
-        if properties
-            .comdat
-            .is_some_and(|index| index >= self.comdats.len())
-        {
-            return Err(IrError::InvalidFunctionProperties);
+        if let Some(comdat) = properties.comdat {
+            self.named_comdat(comdat)?;
         }
         let ty = Type::Pointer {
             address_space: properties.address_space,
@@ -3754,6 +3718,9 @@ impl Module {
         properties: &GlobalProperties,
         definition: bool,
     ) -> Result<(), IrError> {
+        if let Some(comdat) = properties.comdat {
+            self.named_comdat(comdat)?;
+        }
         Type::Pointer {
             address_space: properties.address_space,
         }
@@ -3764,9 +3731,6 @@ impl Module {
                 && (properties.visibility != Visibility::Default
                     || properties.dll_storage != DllStorage::Default)
             || properties.dso_local && properties.dll_storage == DllStorage::Import
-            || properties
-                .comdat
-                .is_some_and(|index| index >= self.comdats.len())
             || properties
                 .sanitizers
                 .iter()
@@ -8001,6 +7965,7 @@ impl Module {
     }
 
     pub fn verify_links(&self) -> Result<(), IrError> {
+        self.verify_comdat_links()?;
         if self.type_indices.len() != self.named_types.len() {
             return Err(IrError::BrokenLink);
         }
@@ -8186,6 +8151,13 @@ impl Module {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), IrError> {
         self.verify_links()?;
+        if self
+            .comdats
+            .iter()
+            .any(|comdat| comdat.selection_kind.is_none())
+        {
+            return Err(IrError::InvalidComdat);
+        }
         for ty in self
             .values
             .iter()

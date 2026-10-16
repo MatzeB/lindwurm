@@ -131,18 +131,18 @@ entry:
             .comdat(vec![0x80, b'g', b'r', b'o', b'u', b'p'])
             .unwrap()
             .selection_kind,
-        ComdatSelectionKind::Largest
+        Some(ComdatSelectionKind::Largest)
     );
     assert_eq!(
         module.comdat("0").unwrap().selection_kind,
-        ComdatSelectionKind::NoDeduplicate
+        Some(ComdatSelectionKind::NoDeduplicate)
     );
     let global = module.globals().next().unwrap().1;
-    assert_eq!(global.properties().comdat, module.comdat_index(vec![0xff]));
+    assert_eq!(global.properties().comdat, module.comdat_id(vec![0xff]));
     let function = module.functions().next().unwrap().1;
     assert_eq!(
         function.properties().comdat,
-        module.comdat_index(vec![0x80, b'g', b'r', b'o', b'u', b'p'])
+        module.comdat_id(vec![0x80, b'g', b'r', b'o', b'u', b'p'])
     );
     let output = stable(&module);
     assert!(output.contains(r#"@"\FF" = linkonce_odr global i8 1, comdat"#));

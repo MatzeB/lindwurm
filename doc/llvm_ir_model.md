@@ -187,7 +187,7 @@ and larger numbers are rejected. The syntax compatibility reader and its
 layout map retain the same namespace tags.
 
 Comdat declarations use `ComdatName`, a byte-valued symbol without a numbered
-namespace. `comdat`, `comdat_index`, and `add_comdat` accept strings, byte
+namespace. `comdat`, `comdat_id`, and `add_comdat` accept strings, byte
 vectors/slices, or a `ComdatName`. Explicit references and implicit membership
 by a function/global name use bytes throughout. Numeric comdat names must be
 quoted in assembly (`$"0"`); `$0` is invalid. Empty quoted comdat names are
@@ -195,6 +195,25 @@ supported with explicit membership, while unnamed globals/functions cannot
 use implicit membership. Both type and comdat formatting preserve non-UTF-8
 names through LLVM byte escapes, and native name edits reject NULs before
 changing the module.
+
+Memberships and definition items carry module-checked `ComdatId` handles.
+`named_comdat(id)` reads the group; its `selection_kind` is `None` for an
+unresolved reference and `Some(kind)` for a definition. `comdat_reference`
+reserves or finds a group, and `define_comdat` fills it once at the current
+module item position. `add_comdat` can fulfill a previous forward reference.
+The parser supports definitions after their function/global users, including
+implicit and byte-valued names, and accepts whitespace around explicit
+membership parentheses. `verify_links` checks ownership, name lookup, and
+definition items while allowing staging; `verify` additionally rejects
+unresolved groups. Unverified printing keeps unresolved memberships without
+inventing a selection policy or definition.
+
+`rename_comdat` changes the group name while preserving memberships and
+handles; `set_comdat_selection_kind` edits an already defined group's policy.
+These edits affect linker grouping/policy as requested by the calling pass.
+Foreign handles, duplicate definitions/names, and invalid names fail before
+edits. Function/global property setters and global construction also reject
+comdat handles from another module, even when the arena slot matches.
 
 `DataLayout::type_size_in_bits`, `type_store_size`, and `type_alloc_size`
 return `TypeSize::Fixed(n)` or `TypeSize::Scalable(n)`; the latter means

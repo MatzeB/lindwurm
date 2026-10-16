@@ -1968,3 +1968,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Corpus roundtrips remain Assembler 216/216 and Transform 999/1000, with the
   known raw incomplete GCOV input as the sole failure. Reports:
   /tmp/llparse_assembler_type_names.json and /tmp/llparse_transforms_type_names.json.
+
+## 2026-10-16 — Comdat handles and forward-reference lifecycle
+
+- Replaced bare comdat indices in function/global properties and module items
+  with module-checked ComdatId handles. comdat_id replaces comdat_index, and
+  named_comdat reads a checked handle. Property setters and global construction
+  reject foreign handles before mutation, including another module's slot zero.
+- Added comdat_reference and define_comdat. Unresolved groups explicitly carry
+  selection_kind=None and have no definition item; add_comdat can fulfill an
+  earlier reference. Definitions enter module order where defined rather than
+  at first use. verify_links checks ownership, name lookup, memberships, and
+  item consistency while allowing staging; verify rejects unresolved groups.
+  Unverified printing preserves references without inventing an Any definition.
+- Added rename_comdat and set_comdat_selection_kind. Membership handles stay
+  stable across naming/policy edits and arena growth; duplicate definitions,
+  collisions, invalid names, and foreign handles fail without edits. Renaming
+  and policy changes intentionally affect linker grouping and selection.
+- Parser headers retain a temporary comdat name until the completed declaration
+  resolves it, so speculative header parsing stays read-only. Function/global
+  memberships now support forward definitions, explicit/implicit byte names,
+  and LLVM whitespace around membership parentheses. A shared parser helper
+  handles these spellings without relaxing the dollar-name token boundary.
+- Six new tests and a fixture cover definition order after users, compact
+  functions, byte names, missing definitions, staged printing, native reference/
+  definition/rename/policy edits, stable memberships and graph handles, arena
+  growth, foreign handles, duplicates, invalid names, and whitespace variants.
+- The forward-reference and whitespace probes both match Python. Source rules
+  were checked against local LLParser::getComdat, parseComdat, and EOF checks;
+  no LLVM binary was executed. This closes Rust gaps rather than a Python bug.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Native scalar GEP output still matches Python on all 250 benchmark files,
+  with zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_comdats_comparison.txt. Corpus roundtrips remain Assembler
+  216/216 and Transform 999/1000, with the known raw incomplete GCOV input as
+  the sole failure. Reports: /tmp/llparse_assembler_comdats.json and
+  /tmp/llparse_transforms_comdats.json.

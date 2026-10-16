@@ -703,12 +703,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 continue;
             }
             ModuleItem::Comdat(index) => {
-                let value = module.comdats().get(*index).ok_or(IrError::BrokenLink)?;
+                let value = module.named_comdat(*index)?;
                 writeln!(
                     out,
                     "${} = comdat {}",
                     value.name,
-                    value.selection_kind.as_str()
+                    value.selection_kind.ok_or(IrError::InvalidComdat)?.as_str()
                 )
                 .unwrap();
                 continue;
@@ -821,7 +821,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                     write!(out, ", code_model {}", format_llvm_string(code_model)).unwrap();
                 }
                 if let Some(index) = properties.comdat {
-                    let comdat = module.comdats().get(index).ok_or(IrError::BrokenLink)?;
+                    let comdat = module.named_comdat(index)?;
                     out.push_str(", comdat");
                     if module
                         .value_name(global.value)?
@@ -1024,10 +1024,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             write!(out, " partition {}", format_llvm_string(partition)).unwrap();
         }
         if let Some(index) = properties.comdat {
-            let comdat = module
-                .comdats()
-                .get(index)
-                .ok_or(IrError::InvalidFunctionProperties)?;
+            let comdat = module.named_comdat(index)?;
             out.push_str(" comdat");
             if module
                 .value_name(function.value)?
