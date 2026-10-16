@@ -31,6 +31,7 @@ struct ParsedInstruction {
     flags: IntegerFlags,
     predicate: Option<IcmpPredicate>,
     gep_properties: Option<GepProperties>,
+    aggregate_indices: Option<Vec<u64>>,
     memory_properties: Option<MemoryProperties>,
     call_properties: Option<CallProperties>,
 }
@@ -524,7 +525,11 @@ fn resolve_binary_constant(
         .map_err(|err| error(line, format!("{err:?}")))
 }
 
-fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, ParseError> {
+fn parse_instruction(
+    text: &str,
+    line: usize,
+    graph: &ValueModule,
+) -> Result<ParsedInstruction, ParseError> {
     let (name, body) = if text.starts_with('%') {
         let (name, body) = text
             .split_once(" = ")
@@ -548,6 +553,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
     let mut flags = IntegerFlags::default();
     let mut predicate = None;
     let mut gep_properties = None;
+    let mut aggregate_indices = None;
     let mut memory_properties = None;
     let mut call_properties = None;
     let (result_type, operands) = match opcode {
@@ -630,6 +636,52 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
         Opcode::Freeze => {
             let value = typed_value(rest, line)?;
             (Some(value.0.clone()), vec![value])
+        }
+        Opcode::ExtractValue | Opcode::InsertValue => {
+            let fields = split_top_level(rest, ',');
+            let aggregate = typed_value(
+                fields
+                    .first()
+                    .ok_or_else(|| error(line, "missing aggregate operand"))?
+                    .trim(),
+                line,
+            )?;
+            let mut index_start = 1;
+            let mut operands = vec![aggregate.clone()];
+            if opcode == Opcode::InsertValue {
+                let member = typed_value(
+                    fields
+                        .get(1)
+                        .ok_or_else(|| error(line, "missing inserted value"))?
+                        .trim(),
+                    line,
+                )?;
+                operands.push(member);
+                index_start = 2;
+            }
+            let indices = fields
+                .iter()
+                .skip(index_start)
+                .map(|field| {
+                    field
+                        .trim()
+                        .parse::<u64>()
+                        .map_err(|_| error(line, "invalid aggregate index"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let member_type = graph
+                .aggregate_member_type(&aggregate.0, &indices)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            let result = if opcode == Opcode::InsertValue {
+                if operands[1].0 != member_type {
+                    return Err(error(line, "inserted value type mismatch"));
+                }
+                aggregate.0
+            } else {
+                member_type
+            };
+            aggregate_indices = Some(indices);
+            (Some(result), operands)
         }
         Opcode::Trunc
         | Opcode::IntToPtr
@@ -806,6 +858,7 @@ fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, Parse
         flags,
         predicate,
         gep_properties,
+        aggregate_indices,
         memory_properties,
         call_properties,
     })
@@ -938,7 +991,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 continue;
             }
             let block = current_block.ok_or_else(|| error(line, "instruction has no block"))?;
-            let parsed = parse_instruction(text, line)?;
+            let parsed = parse_instruction(text, line, &graph)?;
             let result = parsed
                 .result_type
                 .zip(parsed.name.as_ref().cloned())
@@ -959,6 +1012,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             if let Some(properties) = parsed.gep_properties {
                 graph
                     .set_gep_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if let Some(indices) = parsed.aggregate_indices {
+                graph
+                    .set_aggregate_indices(id, indices)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             if let Some(properties) = parsed.memory_properties {

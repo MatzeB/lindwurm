@@ -66,6 +66,9 @@ Scalar integer `add`, `sub`, and `xor` constant expressions likewise own two
 linked operands. Their wrap flags are typed properties checked by the graph.
 The same scalar cast type checks now apply to instruction operands, including
 when a pass changes an operand after parsing.
+`extractvalue` and `insertvalue` store their array/struct index paths as typed
+instruction data. Their aggregate and inserted values are operand links; path
+validation resolves named types and checks the selected member type.
 Named type definitions are module-owned and resolved during GEP path checks;
 ordered top-level items preserve their placement relative to functions.
 Original spelling may be retained as formatting hints, but changing an

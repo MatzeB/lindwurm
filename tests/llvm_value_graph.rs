@@ -593,6 +593,46 @@ fn cast_instructions_check_types_and_use_links() {
 }
 
 #[test]
+fn aggregate_value_instructions_check_paths_and_links() {
+    let source = include_str!("fixtures/value_graph_aggregate_values.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let aggregate = function.arguments()[0];
+    let replacement = function.arguments()[1];
+    let block = function.blocks()[0];
+    let first = module.block(block).unwrap().instructions()[0];
+    let second = module.block(block).unwrap().instructions()[1];
+    assert_eq!(
+        module.instruction(second).unwrap().aggregate_indices(),
+        Some(&[1, 1][..])
+    );
+    assert_eq!(
+        module.set_aggregate_indices(first, vec![1]),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(
+        module.instruction(first).unwrap().aggregate_indices(),
+        Some(&[0][..])
+    );
+    assert_eq!(
+        module.set_aggregate_indices(second, vec![1, 9]),
+        Err(GraphError::InvalidAggregateIndex)
+    );
+    module.set_aggregate_indices(second, vec![1, 0]).unwrap();
+    module.replace_all_uses(aggregate, replacement).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("extractvalue %pair %other, 1, 0"));
+    assert_eq!(module.value(aggregate).unwrap().uses().len(), 0);
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let missing_index = source.replace("extractvalue %pair %agg, 0", "extractvalue %pair %agg");
+    assert!(llvm_parse::parse_value_module(&missing_index).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

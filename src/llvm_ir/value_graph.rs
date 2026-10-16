@@ -276,6 +276,7 @@ pub enum InstructionData {
     IntegerArithmetic(IntegerFlags),
     IntegerCompare(Option<IcmpPredicate>),
     GetElementPtr(Option<GepProperties>),
+    AggregateIndices(Option<Vec<u64>>),
     Memory(MemoryProperties),
     Call(Option<CallProperties>),
 }
@@ -318,6 +319,8 @@ pub enum InstructionForm {
     Select,
     Freeze,
     Cast,
+    ExtractValue,
+    InsertValue,
     Unreachable,
     GetElementPtr,
     Load,
@@ -340,6 +343,8 @@ impl InstructionForm {
             (Opcode::ICmp, 2) => Self::IntegerCompare,
             (Opcode::Select, 3) => Self::Select,
             (Opcode::Freeze, 1) => Self::Freeze,
+            (Opcode::ExtractValue, 1) => Self::ExtractValue,
+            (Opcode::InsertValue, 2) => Self::InsertValue,
             (
                 Opcode::Trunc
                 | Opcode::IntToPtr
@@ -365,6 +370,8 @@ impl InstructionForm {
                 | Opcode::ICmp
                 | Opcode::Select
                 | Opcode::Freeze
+                | Opcode::ExtractValue
+                | Opcode::InsertValue
                 | Opcode::Trunc
                 | Opcode::IntToPtr
                 | Opcode::PtrToInt
@@ -400,7 +407,11 @@ impl InstructionForm {
             Self::IntegerCompare if result_type != Some(&Type::Integer(1)) => {
                 Err(GraphError::TypeMismatch)
             }
-            Self::Select | Self::Freeze if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::Select | Self::Freeze | Self::ExtractValue | Self::InsertValue
+                if result_type.is_none() =>
+            {
+                Err(GraphError::TypeMismatch)
+            }
             Self::Cast if result_type.is_none() => Err(GraphError::TypeMismatch),
             Self::GetElementPtr if !matches!(result_type, Some(Type::Pointer { .. })) => {
                 Err(GraphError::TypeMismatch)
@@ -452,6 +463,13 @@ impl GraphInstruction {
     pub fn gep_properties(&self) -> Option<&GepProperties> {
         match &self.data {
             InstructionData::GetElementPtr(properties) => properties.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn aggregate_indices(&self) -> Option<&[u64]> {
+        match &self.data {
+            InstructionData::AggregateIndices(Some(indices)) => Some(indices),
             _ => None,
         }
     }
@@ -543,6 +561,7 @@ pub enum GraphError {
     InvalidPhi,
     NonDominatingUse,
     InvalidGep,
+    InvalidAggregateIndex,
     DuplicateName,
     InvalidAlignment,
     InvalidDeclaration,
@@ -1196,6 +1215,7 @@ impl ValueModule {
             }
             Opcode::ICmp => InstructionData::IntegerCompare(None),
             Opcode::GetElementPtr => InstructionData::GetElementPtr(None),
+            Opcode::ExtractValue | Opcode::InsertValue => InstructionData::AggregateIndices(None),
             Opcode::Load | Opcode::Store => InstructionData::Memory(MemoryProperties::default()),
             Opcode::Call => InstructionData::Call(None),
             _ => InstructionData::Plain,
@@ -1394,6 +1414,54 @@ impl ValueModule {
         Ok(())
     }
 
+    /// Set the constant path into an aggregate. The path is stored as
+    /// instruction data; aggregate and inserted values remain operand links.
+    pub fn set_aggregate_indices(
+        &mut self,
+        id: InstructionId,
+        indices: Vec<u64>,
+    ) -> Result<(), GraphError> {
+        if indices.is_empty() {
+            return Err(GraphError::InvalidAggregateIndex);
+        }
+        let instruction = self.instruction(id)?;
+        let form = self.instruction_form(id)?;
+        if !matches!(
+            form,
+            InstructionForm::ExtractValue | InstructionForm::InsertValue
+        ) {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        let result = instruction.result.ok_or(GraphError::TypeMismatch)?;
+        let result_type = &self.value(result)?.ty;
+        let aggregate_type = if form == InstructionForm::InsertValue {
+            result_type
+        } else if let Some(aggregate) = self.operand(instruction.operands[0])?.value {
+            &self.value(aggregate)?.ty
+        } else {
+            self.instructions[id.slot]
+                .as_mut()
+                .ok_or(GraphError::InvalidHandle)?
+                .data = InstructionData::AggregateIndices(Some(indices));
+            return Ok(());
+        };
+        let member = self.aggregate_member_type(aggregate_type, &indices)?;
+        if form == InstructionForm::ExtractValue && &member != result_type {
+            return Err(GraphError::TypeMismatch);
+        }
+        if form == InstructionForm::InsertValue
+            && let Some(inserted) = self.operand(instruction.operands[1])?.value
+            && self.value(inserted)?.ty != member
+        {
+            return Err(GraphError::TypeMismatch);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::AggregateIndices(Some(indices));
+        Ok(())
+    }
+
     pub fn set_memory_properties(
         &mut self,
         id: InstructionId,
@@ -1564,6 +1632,31 @@ impl ValueModule {
                 }
             }
             InstructionForm::Freeze => result_type.ok_or(GraphError::TypeMismatch)?,
+            InstructionForm::ExtractValue => {
+                let indices = instruction
+                    .aggregate_indices()
+                    .ok_or(GraphError::InvalidAggregateIndex)?;
+                let member = self.aggregate_member_type(&candidate.ty, indices)?;
+                if Some(&member) != result_type {
+                    return Err(GraphError::TypeMismatch);
+                }
+                &candidate.ty
+            }
+            InstructionForm::InsertValue => {
+                let aggregate = result_type.ok_or(GraphError::TypeMismatch)?;
+                let indices = instruction
+                    .aggregate_indices()
+                    .ok_or(GraphError::InvalidAggregateIndex)?;
+                let member = self.aggregate_member_type(aggregate, indices)?;
+                if operand.index == 0 {
+                    aggregate
+                } else {
+                    if candidate.ty != member {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    &candidate.ty
+                }
+            }
             InstructionForm::Cast => {
                 if !Self::valid_cast_types(
                     &instruction.opcode,
@@ -1675,6 +1768,30 @@ impl ValueModule {
                 .ok_or(GraphError::InvalidGep)?;
         }
         Ok(ty)
+    }
+
+    pub fn aggregate_member_type(
+        &self,
+        aggregate: &Type,
+        indices: &[u64],
+    ) -> Result<Type, GraphError> {
+        if indices.is_empty() {
+            return Err(GraphError::InvalidAggregateIndex);
+        }
+        let mut current = aggregate;
+        for &index in indices {
+            current = self
+                .resolve_named_type(current)
+                .map_err(|_| GraphError::InvalidAggregateIndex)?;
+            current = match current {
+                Type::Array { count, element } if index < *count => element,
+                Type::Struct { fields, .. } => fields
+                    .get(usize::try_from(index).map_err(|_| GraphError::InvalidAggregateIndex)?)
+                    .ok_or(GraphError::InvalidAggregateIndex)?,
+                _ => return Err(GraphError::InvalidAggregateIndex),
+            };
+        }
+        Ok(current.clone())
     }
 
     fn check_gep_path_values(
@@ -2204,6 +2321,13 @@ impl ValueModule {
                             self.verify_gep_path(properties, instruction.operands())?;
                         }
                         (Opcode::GetElementPtr, _) => return Err(GraphError::InvalidGep),
+                        (
+                            Opcode::ExtractValue | Opcode::InsertValue,
+                            InstructionData::AggregateIndices(Some(indices)),
+                        ) if !indices.is_empty() => {}
+                        (Opcode::ExtractValue | Opcode::InsertValue, _) => {
+                            return Err(GraphError::InvalidAggregateIndex);
+                        }
                         (Opcode::Load | Opcode::Store, InstructionData::Memory(properties)) => {
                             if properties
                                 .alignment

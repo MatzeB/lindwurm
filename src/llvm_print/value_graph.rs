@@ -298,6 +298,38 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         )
                         .unwrap();
                     }
+                    (Opcode::ExtractValue, [aggregate]) => {
+                        write!(
+                            out,
+                            "extractvalue {} {}",
+                            module.value(*aggregate)?.ty,
+                            spelling(module, *aggregate)?
+                        )
+                        .unwrap();
+                        for index in instruction
+                            .aggregate_indices()
+                            .ok_or(GraphError::InvalidAggregateIndex)?
+                        {
+                            write!(out, ", {index}").unwrap();
+                        }
+                    }
+                    (Opcode::InsertValue, [aggregate, member]) => {
+                        write!(
+                            out,
+                            "insertvalue {} {}, {} {}",
+                            module.value(*aggregate)?.ty,
+                            spelling(module, *aggregate)?,
+                            module.value(*member)?.ty,
+                            spelling(module, *member)?
+                        )
+                        .unwrap();
+                        for index in instruction
+                            .aggregate_indices()
+                            .ok_or(GraphError::InvalidAggregateIndex)?
+                        {
+                            write!(out, ", {index}").unwrap();
+                        }
+                    }
                     (
                         Opcode::Trunc
                         | Opcode::IntToPtr

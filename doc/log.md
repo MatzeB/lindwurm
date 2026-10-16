@@ -471,3 +471,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Operand mutation uses the same scalar cast type rules as constant casts.
 - A function fixture exercises linked results and replacement. Its canonical
   output matches Python llparse.
+
+## 2026-10-15 — Aggregate value instructions
+
+- Added linked `extractvalue` and `insertvalue` instructions with typed index
+  paths. The graph resolves named structs, checks array bounds and member
+  types, and validates index path changes before storing them.
+- A nested array/struct fixture roundtrips identically through Rust and Python
+  llparse. Mutation tests cover replacement and rejected invalid paths.
