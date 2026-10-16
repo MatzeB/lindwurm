@@ -156,3 +156,24 @@ nix develop path:. -c cargo build --example llvm_roundtrip
 The comparison checks Rust parse/print/parse stability and compares Python's
 canonical output for the input and Rust output. Files the Python parser cannot
 read are counted separately.
+
+## First codegen stage
+
+`llvm_passes::x86_strength_reduce` is the first stage of Python's `cg_test.py`
+pipeline. Its current Rust boundary verifies the function and accepts the
+loop-free case, which Python leaves unchanged. Reachable loops return an
+explicit unsupported error while the strength-reduction rewrites are being
+ported. Unreachable cycles follow Python's reachable-loop analysis and do not
+block the stage. This part does not need generated x86 registers or instruction
+definitions.
+
+Compare the supported stage against Python llparse with:
+
+```sh
+nix develop path:. -c cargo build --example x86_strength_reduce
+~/dev/llparse/.venv/bin/python scripts/compare_x86_strength_reduce.py ~/dev/llparse/test
+```
+
+The script reports matched files, loop-containing files awaiting the port,
+and parser failures separately. The Rust example also checks parse/print/parse
+after the stage.

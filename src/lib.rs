@@ -3,5 +3,6 @@ pub mod graph;
 pub mod ir;
 pub mod llvm_ir;
 pub mod llvm_parse;
+pub mod llvm_passes;
 pub mod llvm_print;
 pub mod mir;

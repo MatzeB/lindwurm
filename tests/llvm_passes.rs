@@ -1,0 +1,56 @@
+use llparse::llvm_passes::{StrengthReduceError, x86_strength_reduce};
+use llparse::{llvm_parse, llvm_print};
+
+#[test]
+fn loop_free_first_stage_matches_python_no_change() {
+    let source = "define i32 @choose(i1 %c, i32 %x) {\nentry:\n  br i1 %c, label %yes, label %no\nyes:\n  br label %exit\nno:\n  br label %exit\nexit:\n  %r = phi i32 [%x, %yes], [0, %no]\n  ret i32 %r\n}\n";
+    let mut module = llvm_parse::parse(source).unwrap();
+    let before = llvm_print::print_module(&module);
+    assert_eq!(
+        x86_strength_reduce(
+            module
+                .items
+                .iter_mut()
+                .find_map(|item| match item {
+                    llparse::llvm_ir::Item::Function(function) => Some(function),
+                    _ => None,
+                })
+                .unwrap()
+        ),
+        Ok(false)
+    );
+    assert_eq!(llvm_print::print_module(&module), before);
+}
+
+#[test]
+fn reachable_loop_is_reported_instead_of_silently_skipped() {
+    let source = "define void @f() {\nentry:\n  br label %loop\nloop:\n  br label %loop\n}\n";
+    let mut module = llvm_parse::parse(source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        x86_strength_reduce(function),
+        Err(StrengthReduceError::LoopUnsupported("f".into()))
+    );
+}
+
+#[test]
+fn unreachable_cycle_does_not_block_first_stage() {
+    let source = "define void @f() {\nentry:\n  ret void\ndead:\n  br label %dead\n}\n";
+    let mut module = llvm_parse::parse(source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce(function), Ok(false));
+}

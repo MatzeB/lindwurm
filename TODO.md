@@ -63,6 +63,10 @@ those semantics.
 The new standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
 `.ll` text but does not feed MIR yet. Its next steps are:
 
+- [ ] Port the loop transformations in the first `cg_test.py` stage,
+  `x86_strength_reduce`. Its loop-free boundary and Python comparison driver
+  are in place; reachable loops currently return an unsupported error.
+
 - [ ] Replace retained instruction text with structured opcode variants and
   operand roles, with SSA use lists and safe mutation/printing.
 - [ ] Port the Python parser's instruction and constant type checks, including
