@@ -73,3 +73,18 @@ fn repeated_module_properties_keep_the_last_assignment() {
         output
     );
 }
+
+#[test]
+fn global_initializers_and_references_can_start_on_the_next_line() {
+    let source = "@g = global i32\n  42\n@p = global ptr\n  @g\n@aggregate = constant <{ i32, ptr }>\n  <{ i32 1, ptr @g }>\n@external = external global i32\ndeclare void @callee()\n";
+    let module = llvm_parse::parse(source).unwrap();
+    let output = llvm_print::print_module(&module).unwrap();
+    assert_eq!(
+        output,
+        "@g = global i32 42\n@p = global ptr @g\n@aggregate = constant <{ i32, ptr }> <{ i32 1, ptr @g }>\n@external = external global i32\ndeclare void @callee()\n"
+    );
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+        output
+    );
+}

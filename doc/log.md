@@ -1530,3 +1530,17 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full Rust tests, formatting, and Clippy pass. The GCOV three-element-mdnode.ll
   fixture is not a complete standalone module: its RUN commands append !10,
   which explains its unresolved metadata failure in the raw corpus audit.
+
+## 2026-10-16 — Global initializer continuations
+
+- Global statement assembly now accepts continuations after a complete type,
+  including literals and global references on subsequent lines. A leading
+  symbol counts as a new module item only when it has an assignment, so a
+  standalone @reference remains part of its initializer.
+- Regression coverage includes scalar literals, symbol references, packed
+  aggregates, external declarations, and the next function declaration.
+- The LLVM coroutine fixture coro-async-addr-lifetime-infinite-loop-bug.ll
+  now roundtrips and matches Python. Full Rust tests, formatting, and Clippy
+  pass. Selected audits: 216/216 Assembler and 996/1,000 Transform fixtures.
+  Reports: /tmp/llparse_assembler_multiline_globals.json and
+  /tmp/llparse_transforms_multiline_globals.json.

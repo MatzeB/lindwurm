@@ -3746,20 +3746,21 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
         matches!(
             text.as_bytes().first(),
             Some(b'@' | b'%' | b'!' | b'$' | b'^')
-        ) || [
-            "declare ",
-            "define ",
-            "attributes ",
-            "source_filename",
-            "target ",
-            "module asm ",
-            "uselistorder ",
-            "uselistorder_bb ",
-            "global ",
-            "constant ",
-        ]
-        .iter()
-        .any(|prefix| text.starts_with(prefix))
+        ) && split_top_level(text, '=').len() > 1
+            || [
+                "declare ",
+                "define ",
+                "attributes ",
+                "source_filename",
+                "target ",
+                "module asm ",
+                "uselistorder ",
+                "uselistorder_bb ",
+                "global ",
+                "constant ",
+            ]
+            .iter()
+            .any(|prefix| text.starts_with(prefix))
     }
     let mut lines = input.lines().enumerate().peekable();
     let mut statements = Vec::new();
@@ -3770,6 +3771,7 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
         }
         let definition = text.starts_with("define ");
         let declaration = text.starts_with("declare ");
+        let global = text.starts_with('@') && split_top_level(&text, '=').len() > 1;
         loop {
             let quoted = super::quote_open(&text);
             let incomplete = if definition {
@@ -3782,12 +3784,12 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
                         || text.ends_with(',')
                         || text.ends_with('='))
             };
-            let continued_declaration = declaration
+            let continued_module_item = (declaration || global)
                 && lines.peek().is_some_and(|(_, next)| {
                     let next = strip_comment(next).trim();
                     next.is_empty() || !module_item_start(next)
                 });
-            if !incomplete && !continued_declaration {
+            if !incomplete && !continued_module_item {
                 break;
             }
             let Some((_, continuation)) = lines.next() else {
