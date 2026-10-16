@@ -1363,6 +1363,7 @@ impl ValueModule {
         }
         for &operand in &operands {
             self.metadata_node(operand)?;
+            self.check_metadata_attachment_scope(operand, None)?;
         }
         let index = self.named_metadata.len();
         self.named_metadata.push(NamedMetadata { name, operands });
@@ -1395,6 +1396,7 @@ impl ValueModule {
         node: MetadataId,
     ) -> Result<(), GraphError> {
         self.metadata_node(node)?;
+        self.check_metadata_attachment_scope(node, None)?;
         if self
             .global(global)?
             .metadata
@@ -1416,6 +1418,8 @@ impl ValueModule {
         node: MetadataId,
     ) -> Result<(), GraphError> {
         self.metadata_node(node)?;
+        let function = self.block(self.instruction(instruction)?.parent)?.parent;
+        self.check_metadata_attachment_scope(node, Some(function))?;
         if self
             .instruction(instruction)?
             .metadata
@@ -3395,6 +3399,107 @@ impl ValueModule {
         self.check_gep_path_values(properties, &indices)
     }
 
+    fn metadata_reaches(
+        &self,
+        start: MetadataId,
+        target: MetadataId,
+        seen: &mut HashSet<MetadataId>,
+    ) -> Result<bool, GraphError> {
+        if start == target {
+            return Ok(true);
+        }
+        if !seen.insert(start) {
+            return Ok(false);
+        }
+        let node = self.metadata_node(start)?;
+        let Some(data) = node.data.as_ref() else {
+            return Ok(false);
+        };
+        let children: Vec<MetadataId> = match data {
+            MetadataNodeData::Tuple { operands, .. } => operands
+                .iter()
+                .filter_map(|value| {
+                    if let MetadataValue::Node(id) = value {
+                        Some(*id)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+            MetadataNodeData::Specialized { fields, .. } => fields
+                .iter()
+                .filter_map(|(_, value)| {
+                    if let MetadataValue::Node(id) = value {
+                        Some(*id)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+        };
+        for child in children {
+            if self.metadata_reaches(child, target, seen)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn metadata_local_scope(
+        &self,
+        target: MetadataId,
+        function: FunctionId,
+    ) -> Result<bool, GraphError> {
+        let mut found = false;
+        for named in &self.named_metadata {
+            for &node in &named.operands {
+                if self.metadata_reaches(node, target, &mut HashSet::new())? {
+                    return Ok(false);
+                }
+            }
+        }
+        for global in &self.globals {
+            for attachment in &global.metadata {
+                if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
+                    return Ok(false);
+                }
+            }
+        }
+        for instruction in self.instructions.iter().flatten() {
+            for attachment in &instruction.metadata {
+                if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
+                    if self.block(instruction.parent)?.parent != function {
+                        return Ok(false);
+                    }
+                    found = true;
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    fn check_metadata_attachment_scope(
+        &self,
+        node: MetadataId,
+        function: Option<FunctionId>,
+    ) -> Result<(), GraphError> {
+        for operand in self.operands.iter().flatten() {
+            let OperandOwner::Metadata(owner) = operand.owner else {
+                continue;
+            };
+            let Some(value) = operand.value else { continue };
+            let Some(local_function) = self.value_function(value)? else {
+                continue;
+            };
+            if self.metadata_reaches(node, owner, &mut HashSet::new())?
+                && function != Some(local_function)
+            {
+                return Err(GraphError::CrossFunction);
+            }
+        }
+        Ok(())
+    }
+
     fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
         let operand = self.operand(id)?;
         let candidate = self.value(value)?;
@@ -3436,6 +3541,11 @@ impl ValueModule {
                 };
                 if *slot != id || &candidate.ty != ty {
                     return Err(GraphError::TypeMismatch);
+                }
+                if let Some(function) = self.value_function(value)?
+                    && !self.metadata_local_scope(owner, function)?
+                {
+                    return Err(GraphError::CrossFunction);
                 }
                 Ok(())
             }

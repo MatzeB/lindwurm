@@ -661,3 +661,6 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   rejects missing or duplicate numbered definitions.
 - LLVM attribute groups, aliases, and ifuncs in the original `globals.ll`
   fixture remain separate unsupported constructs after this metadata slice.
+- Metadata value links now reject cross-function replacements, including when
+  the value sits in a nested inline node. Attaching such a node to another
+  function or named module metadata is also rejected at mutation time.

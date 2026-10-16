@@ -47,6 +47,40 @@ fn inline_instruction_metadata_tracks_local_uses() {
 }
 
 #[test]
+fn metadata_rejects_cross_function_local_values() {
+    let source = "define void @a(i32 %x) {\nentry:\n  ret void, !trace !{!DIExpression(i32 %x)}\n}\ndefine void @b(i32 %y) {\nentry:\n  ret void\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let functions: Vec<_> = module
+        .functions()
+        .map(|(_, function)| function.arguments()[0])
+        .collect();
+    let metadata_use = module.value(functions[0]).unwrap().uses()[0];
+    assert_eq!(
+        module.set_operand(metadata_use, functions[1]),
+        Err(GraphError::CrossFunction)
+    );
+    let instructions: Vec<_> = module
+        .functions()
+        .map(|(_, function)| module.block(function.blocks()[0]).unwrap().instructions()[0])
+        .collect();
+    let node = module.instruction(instructions[0]).unwrap().metadata()[0].node;
+    assert_eq!(
+        module.attach_instruction_metadata(instructions[1], "trace".into(), node),
+        Err(GraphError::CrossFunction)
+    );
+    assert_eq!(
+        module.add_named_metadata("bad".into(), vec![node]),
+        Err(GraphError::CrossFunction)
+    );
+    assert_eq!(module.verify(), Ok(()));
+    let bad = source.replace(
+        "ret void, !trace !{!DIExpression(i32 %x)}",
+        "ret void, !trace !{!DIExpression(i32 %y)}",
+    );
+    assert!(llvm_parse::parse_value_module(&bad).is_err());
+}
+
+#[test]
 fn parsed_values_print_from_links_after_replacement() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();
