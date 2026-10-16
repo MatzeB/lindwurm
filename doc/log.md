@@ -2294,3 +2294,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   The new fixture matches Python's roundtrip output. No parser/printer behavior
   changed, so the broad roundtrip/GEP corpus was not replayed for this native
   graph-editing chunk.
+
+## 2026-10-16 — Borrowed CFG queries and entry-block verification
+
+- Added Module::control_flow_graph and a borrowed ControlFlowGraph with stable
+  block order, successor/predecessor slices preserving parallel occurrences,
+  entry/function queries, dominator construction, and reachability with one
+  edge occurrence omitted. Ownership/membership errors are checked. Declaration
+  views are empty; linked terminator targets are required while ordinary body
+  inputs may still be staged. The module borrow prevents concurrent IR edits.
+- Verification now builds adjacency once per function and reuses it for PHI
+  multiplicities, dominance, and invoke/callbr result availability. Public
+  Module::dominator_tree delegates to the same view. This removes the old
+  repeated whole-function predecessor scan for each block. On one generated
+  1,000-block PHI chain, debug parse/print/reparse runs measured about 0.875s
+  before and 0.440s after; this observation is not a timing gate.
+- Added InvalidEntryBlock verification when the first block has any CFG
+  predecessor, including an unreachable predecessor. The check reuses the
+  existing predecessor data and follows block identity/order rather than names.
+  Confirmed the original Python reader accepts/reprints an entry self-loop;
+  Rust now rejects it, following local LLVM Verifier.cpp's pred_empty rule.
+  The Python checkout was not modified, and no LLVM binary ran.
+- Six tests cover entry self-loops/other/unreachable/parallel/numbered
+  predecessors, ordinary loops in non-entry blocks, native CFG staging and
+  repair, reusable adjacency/parallel reachability queries, declarations,
+  foreign/other-function handles, and CFG queries before non-CFG input binding.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus roundtrips remain Assembler 216/216 and Transform 999/1000, with only
+  the known incomplete raw GCOV input failing. Reports:
+  /tmp/llparse_assembler_cfg_queries.json and
+  /tmp/llparse_transforms_cfg_queries.json.
+  Native scalar GEP output matches Python on all 250 benchmark files, with
+  zero mismatches, unsupported inputs, or failures. Report:
+  /tmp/llparse_geps_cfg_queries_comparison.txt.

@@ -69,6 +69,28 @@ unreachable use, including self and forward uses, following LLVM's policy.
 Basic block targets and phi incoming blocks are operands as well, so CFG
 edits cannot silently leave label references stale.
 
+### Reusable CFG analysis
+
+`Module::control_flow_graph(function)` builds a borrowed `ControlFlowGraph` with
+successor and predecessor slices for every block. Queries preserve successor
+operand order, predecessor function order, and parallel edge occurrences.
+The view exposes `function`, `entry`, `blocks`, `successors`, `predecessors`,
+`dominator_tree`, and `reachable_without_edge(source, occurrence)`. The last
+query removes one occurrence for reachability analysis while preserving other
+parallel occurrences; it does not mutate the module.
+
+The module borrow prevents edits while the view is in use. Terminator targets
+must be linked, but ordinary instruction inputs can remain under construction.
+Declarations have no entry or blocks and return no dominator tree. Queries for
+foreign or other-function blocks fail. Owned analysis results should be
+recomputed after edits that change their assumptions.
+
+Verification reuses one CFG view per function for PHI multiplicities, entry
+constraints, dominance, and call-result availability. This avoids rebuilding
+predecessors by scanning the entire function separately for every block.
+The first block may not have predecessors, including edges from unreachable
+blocks; the check follows function order/identity rather than debug names.
+
 ### Named operand roles
 
 Common instruction views expose roles without repeating operand offsets:

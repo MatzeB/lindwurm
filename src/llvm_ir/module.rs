@@ -1,6 +1,7 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 mod attribute_validation;
 mod cfg_edits;
+mod cfg_queries;
 mod comdats;
 mod operand_views;
 mod rewrites;
@@ -13,7 +14,8 @@ use super::{
     IcmpPredicate, InitializationRange, MemoryEffects, MetadataName, Opcode, SummaryDefinition,
     SummaryEntry, SummaryKind, SummaryValue, Type, TypeName, parse_floating_bits,
 };
-use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::graph::dominance::DominatorTree;
+pub use cfg_queries::ControlFlowGraph;
 use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
@@ -2149,6 +2151,7 @@ pub enum IrError {
     DuplicateName,
     InvalidAlignment,
     InvalidDeclaration,
+    InvalidEntryBlock,
     InvalidCall,
     InvalidGlobalProperties,
     InvalidMetadata,
@@ -5476,55 +5479,7 @@ impl Module {
         &self,
         function: FunctionId,
     ) -> Result<Option<DominatorTree<BlockId>>, IrError> {
-        let blocks = self.function(function)?.blocks();
-        let Some(&entry) = blocks.first() else {
-            return Ok(None);
-        };
-        let mut successors = HashMap::new();
-        let mut predecessors: HashMap<BlockId, Vec<BlockId>> = blocks
-            .iter()
-            .copied()
-            .map(|block| (block, Vec::new()))
-            .collect();
-        for &block in blocks {
-            let targets = self.successors(block)?;
-            for &target in &targets {
-                predecessors
-                    .get_mut(&target)
-                    .ok_or(IrError::CrossFunction)?
-                    .push(block);
-            }
-            successors.insert(block, targets);
-        }
-        Ok(Some(compute_dominator_tree(
-            entry,
-            |block| predecessors[&block].clone(),
-            |block| successors[&block].clone(),
-        )))
-    }
-
-    fn reachable_without_edge(
-        &self,
-        function: FunctionId,
-        source: BlockId,
-        edge: usize,
-    ) -> Result<HashSet<BlockId>, IrError> {
-        let Some(&entry) = self.function(function)?.blocks().first() else {
-            return Ok(HashSet::new());
-        };
-        let mut seen = HashSet::new();
-        let mut pending = vec![entry];
-        while let Some(block) = pending.pop() {
-            if !seen.insert(block) {
-                continue;
-            }
-            for (index, successor) in self.successors(block)?.into_iter().enumerate() {
-                if block != source || index != edge {
-                    pending.push(successor);
-                }
-            }
-        }
-        Ok(seen)
+        Ok(self.control_flow_graph(function)?.dominator_tree())
     }
 
     fn first_non_phi(&self, block: BlockId) -> Result<InstructionId, IrError> {
@@ -5663,8 +5618,9 @@ impl Module {
         Ok(())
     }
 
-    fn verify_dominance(&self, function: FunctionId) -> Result<(), IrError> {
-        let Some(tree) = self.dominator_tree(function)? else {
+    fn verify_dominance(&self, cfg: &ControlFlowGraph<'_>) -> Result<(), IrError> {
+        let function = cfg.function();
+        let Some(tree) = cfg.dominator_tree() else {
             return Ok(());
         };
         let mut bypass_reachability: HashMap<InstructionId, HashSet<BlockId>> = HashMap::new();
@@ -5712,7 +5668,7 @@ impl Module {
                         self.instruction(producer_id)?.opcode,
                         Opcode::Invoke | Opcode::CallBr
                     ) {
-                        let normal = *self
+                        let normal = *cfg
                             .successors(producer_block)?
                             .first()
                             .ok_or(IrError::InvalidCall)?;
@@ -5724,11 +5680,7 @@ impl Module {
                             if let std::collections::hash_map::Entry::Vacant(entry) =
                                 bypass_reachability.entry(producer_id)
                             {
-                                entry.insert(self.reachable_without_edge(
-                                    function,
-                                    producer_block,
-                                    0,
-                                )?);
+                                entry.insert(cfg.reachable_without_edge(producer_block, 0)?);
                             }
                             if bypass_reachability[&producer_id].contains(&use_block) {
                                 return Err(IrError::NonDominatingUse);
@@ -9026,11 +8978,15 @@ impl Module {
                     }
                 }
             }
-            for &block_id in function.blocks() {
+            let cfg = self.control_flow_graph(function_id)?;
+            for &block_id in cfg.blocks() {
                 let block = self.block(block_id)?;
                 let mut incoming_edges = HashMap::<BlockId, usize>::new();
-                for predecessor in self.predecessors(block_id)? {
+                for &predecessor in cfg.predecessors(block_id)? {
                     *incoming_edges.entry(predecessor).or_default() += 1;
+                }
+                if function.blocks().first() == Some(&block_id) && !incoming_edges.is_empty() {
+                    return Err(IrError::InvalidEntryBlock);
                 }
                 let mut past_phis = false;
                 for &id in block.instructions() {
@@ -9065,7 +9021,7 @@ impl Module {
                 }
             }
             self.verify_exception_pads(function_id)?;
-            self.verify_dominance(function_id)?;
+            self.verify_dominance(&cfg)?;
         }
         Ok(())
     }
