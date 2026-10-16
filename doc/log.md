@@ -1439,3 +1439,22 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   stable printing without context mutation.
 - Full Rust tests, formatting, and Clippy pass. The selected LLVM Assembler
   audit remains 216/216; report: /tmp/llparse_assembler_name_scopes.json.
+
+## 2026-10-16 — Personality constants and register bitcasts
+
+- Broadened the Transform corpus audit to 1,000 selected LLVM fixtures. The
+  initial result was 978 stable verified roundtrips. Integer personality
+  constants and MMX bitcasts exposed restrictions in the Rust type checks.
+- Function personality data now accepts nonpointer constants while retaining
+  typed operand updates and reciprocal uses. Function data rejects inline
+  assembly values even when their pointer type matches the operand slot.
+- Bitcasts account for the primitive widths of scalar x86_mmx (64 bits) and
+  x86_amx (8192 bits), matching the local LLVM implementation. Pointer casts
+  and unequal widths remain rejected.
+- Three regression tests cover parsing, printing, operand updates, rejected
+  replacements without mutation, and valid/invalid register bitcasts.
+- The same 1,000-file selection now passes 987 files; remaining failures need
+  individual investigation. Report: /tmp/llparse_transforms_personality_mmx.json.
+  Four representative files compared against Python yielded two matches and
+  two Python-unsupported inputs, with no mismatches or Rust failures.
+- Full Rust tests, formatting, and Clippy pass.

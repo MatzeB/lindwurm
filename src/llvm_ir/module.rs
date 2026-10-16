@@ -2822,9 +2822,6 @@ impl Module {
         {
             return Err(IrError::InvalidFunctionProperties);
         }
-        if kind == FunctionDataKind::Personality && !matches!(ty, Type::Pointer { .. }) {
-            return Err(IrError::TypeMismatch);
-        }
         let index = self.functions[function.slot].data.len();
         let operand = OperandId {
             module: self.id,
@@ -4434,6 +4431,8 @@ impl Module {
         }
         fn numeric_width(ty: &Type) -> Option<(u128, bool)> {
             match ty {
+                Type::X86Mmx => Some((64, false)),
+                Type::X86Amx => Some((8192, false)),
                 Type::Vector {
                     count,
                     scalable,
@@ -6941,6 +6940,15 @@ impl Module {
             OperandOwner::Function(owner) => {
                 if self.value_function(value)?.is_some() {
                     return Err(IrError::CrossFunction);
+                }
+                if !matches!(
+                    candidate.kind,
+                    ValueKind::Constant
+                        | ValueKind::Global(_)
+                        | ValueKind::Function(_)
+                        | ValueKind::IndirectSymbol(_)
+                ) {
+                    return Err(IrError::InvalidConstant);
                 }
                 let data = self
                     .function(owner)?
