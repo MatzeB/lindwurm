@@ -81,6 +81,27 @@ fn simple_count_up_loop_becomes_countdown() {
 }
 
 #[test]
+fn two_block_count_up_loop_becomes_countdown() {
+    let source = include_str!("fixtures/strength_reduce_two_block_countdown.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce(function), Ok(true));
+    assert_eq!(x86_strength_reduce(function), Ok(false));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%lsr.iv = phi i64 [%lsr.iv.next, %latch], [%n, %entry]"));
+    assert!(printed.contains("%lsr.iv.next = add i64 %lsr.iv, -1"));
+    assert!(printed.contains("call void @g(i64 %lsr.iv)"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
 fn countdown_rewrites_each_distance_user() {
     let source = include_str!("fixtures/strength_reduce_two_calls.ll");
     let mut module = llvm_parse::parse(source).unwrap();

@@ -35,6 +35,16 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   existing countdown and scaled-address pass tests still pass, along with
   Clippy in `nix develop`.
 
+## 2026-10-15 — Two-block countdown rewrite
+
+- Ported the `%n - %i` countdown rewrite when the phi and calls are in the
+  header and the increment and exit test are in a separate latch. The pass
+  checks all users before replacing the old values and recognizes its own
+  output on a second run.
+- The new fixture matches Python's printed result. Across the 193 original
+  files and nine Rust fixtures, 133 match, 69 complex-loop modules remain
+  unsupported, and none mismatch. Full Rust tests and Clippy passed in Nix.
+
 ## 2026-10-15 — Per-function strength-reduction comparison
 
 - Added function selection to the Rust stage runner and `--per-function` to

@@ -13,6 +13,8 @@ mod loop_simplify;
 use loop_simplify::simplify_self_loop_exit;
 mod recurrence;
 pub use recurrence::{AffineRecurrence, simple_affine_recurrences};
+mod countdown_two_block;
+use countdown_two_block::{is_two_block_countdown, rewrite_two_block_countdown};
 mod scaled_address;
 use scaled_address::rewrite_scaled_address_loop;
 
@@ -49,12 +51,12 @@ pub fn x86_strength_reduce_with_layout(
     verify_function(function)
         .map_err(|error| StrengthReduceError::InvalidFunction(error.to_string()))?;
     if has_reachable_loop(function) {
-        if rewrite_simple_countdown(function) {
+        if rewrite_simple_countdown(function) || rewrite_two_block_countdown(function) {
             verify_function(function)
                 .map_err(|error| StrengthReduceError::InvalidFunction(error.to_string()))?;
             return Ok(true);
         }
-        if is_simple_countdown(function) {
+        if is_simple_countdown(function) || is_two_block_countdown(function) {
             return Ok(false);
         }
         let mut rewritten = function.clone();
