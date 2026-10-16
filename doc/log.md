@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Dedicated exit for an inner self-loop
+
+- Ported the LoopSimplify exit-edge split for a reachable, single-block loop
+  whose exit is shared with other predecessors, provided the loop has no phis,
+  GEPs, or values used outside it. The edit is atomic and idempotent.
+- Python and Rust matched on `regalloc_carry_fixed.ll`, which had previously
+  been unsupported, and on a small new fixture. Across 198 files, 129 matched,
+  69 remained unsupported, and none mismatched.
+- Full Rust tests, formatting, and Clippy passed inside `nix develop`.
+
 ## 2026-10-15 — Narrow and flagged scalar GEPs
 
 - Extended one-index GEP preparation to use the pointer address space's index

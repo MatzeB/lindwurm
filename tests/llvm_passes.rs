@@ -171,3 +171,23 @@ fn narrow_inbounds_gep_sign_extends_before_scaling() {
     assert!(printed.contains("%a = getelementptr i8, ptr %p, i64 %gep.prep.1"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
 }
+
+#[test]
+fn self_loop_with_shared_exit_gets_dedicated_exit() {
+    let source = include_str!("fixtures/strength_reduce_exit_split.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(x86_strength_reduce(function), Ok(true));
+    assert_eq!(x86_strength_reduce(function), Ok(false));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("body.loopexit:\n  br label %exit"));
+    assert!(printed.contains("br i1 %c, label %body, label %body.loopexit"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}

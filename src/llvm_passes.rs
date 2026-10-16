@@ -9,6 +9,8 @@ mod mutate;
 pub use mutate::replace_all_local_uses;
 mod gep;
 use gep::lower_simple_scalar_geps;
+mod loop_simplify;
+use loop_simplify::simplify_self_loop_exit;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrengthReduceError {
@@ -59,6 +61,11 @@ pub fn x86_strength_reduce_with_layout(
                 *function = rewritten;
                 return Ok(changed);
             }
+        }
+        if let Some(changed) = simplify_self_loop_exit(function) {
+            verify_function(function)
+                .map_err(|error| StrengthReduceError::InvalidFunction(error.to_string()))?;
+            return Ok(changed);
         }
         return Err(StrengthReduceError::LoopUnsupported(function.name.clone()));
     }
