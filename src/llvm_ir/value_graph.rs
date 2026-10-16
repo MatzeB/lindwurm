@@ -3885,7 +3885,9 @@ impl ValueModule {
         };
         let value = self.value(mask)?;
         match value.constant.as_ref() {
-            Some(GraphConstant::ZeroInitializer | GraphConstant::Undef) => Ok(()),
+            Some(GraphConstant::ZeroInitializer | GraphConstant::Undef | GraphConstant::Poison) => {
+                Ok(())
+            }
             Some(GraphConstant::Aggregate(elements)) if !scalable => {
                 let limit = count.checked_mul(2).ok_or(GraphError::InvalidShuffleMask)?;
                 for &slot in elements {
@@ -3899,7 +3901,7 @@ impl ValueModule {
                     match self.value(child)?.constant.as_ref() {
                         Some(GraphConstant::Integer(index))
                             if index.to_usize().is_some_and(|index| (index as u64) < limit) => {}
-                        Some(GraphConstant::Undef) => {}
+                        Some(GraphConstant::Undef | GraphConstant::Poison) => {}
                         _ => return Err(GraphError::InvalidShuffleMask),
                     }
                 }

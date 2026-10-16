@@ -719,3 +719,6 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   differences: Rust retains `%array_alias` and its use, while Python inlines
   that alias and drops the definition. Rust also omits blank lines between
   blocks in two functions; the parsed graph does not retain blank lines.
+- Shuffle masks now accept poison for an individual lane or the whole mask.
+  The original `vector_ops.ll` fixture passes graph parse, print, and reparse,
+  bringing the original corpus result to eight of 14 files.

@@ -240,6 +240,13 @@ fn vector_constant_expressions_link_operands() {
 }
 
 #[test]
+fn shuffle_masks_accept_poison_lanes_and_whole_poison() {
+    let source = "define <2 x i32> @shuffle(<4 x i32> %a) {\nentry:\n  %lanes = shufflevector <4 x i32> %a, <4 x i32> poison, <2 x i32> <i32 poison, i32 1>\n  %whole = shufflevector <4 x i32> %a, <4 x i32> poison, <2 x i32> poison\n  ret <2 x i32> %whole\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+}
+
+#[test]
 fn symbol_modifier_and_ptrauth_constants_link_targets() {
     let source = "@data = global i32 1\n@local = global ptr dso_local_equivalent @callee\n@nocfi = global ptr no_cfi @callee\n@auth = global ptr ptrauth (ptr @callee, i32 1, i64 1234, ptr @data)\ndeclare ptr @callee()\ndeclare ptr @other()\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();
