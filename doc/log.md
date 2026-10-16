@@ -1229,3 +1229,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Tests inspect typed references, change access and targets, and check invalid
   qualifiers and stable roundtrips. The entire LLVM thinlto-summary fixture now
   passes and matches Python. Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Token-valued landing pads
+
+- Landing pads can produce token values, as accepted by the local LLVM parser
+  and verifier and used in its statepoint/remangling fixture. Tokens remain
+  linked results, including resume uses and per-function exception-type checks.
+- Added token landingpad/resume roundtrip coverage and rejection of mismatched
+  resume types or missing personalities. The LLVM
+  opaque-ptr-intrinsic-remangling fixture now passes and matches Python. This
+  preserves its input names/types; it does not perform LLVM's intrinsic upgrades.
+- Full Rust tests, formatting, and Clippy pass.

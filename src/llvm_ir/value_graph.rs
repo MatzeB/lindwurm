@@ -1306,7 +1306,7 @@ impl InstructionForm {
             Self::Store | Self::Fence if result_type.is_some() => Err(GraphError::TypeMismatch),
             Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == Type::Integer(1)) => Err(GraphError::TypeMismatch),
             Self::AtomicRmw if result_type.is_none() => Err(GraphError::TypeMismatch),
-            Self::LandingPad if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(GraphError::TypeMismatch),
+            Self::LandingPad if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Function { .. })) => Err(GraphError::TypeMismatch),
             Self::CatchSwitch | Self::CatchPad | Self::CleanupPad if result_type != Some(&Type::Token) => Err(GraphError::TypeMismatch),
             Self::VAArg if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(GraphError::TypeMismatch),
             _ => Ok(form),

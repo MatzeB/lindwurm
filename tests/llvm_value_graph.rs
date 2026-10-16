@@ -1580,6 +1580,31 @@ fn empty_phi_is_valid_only_without_predecessor_edges() {
 }
 
 #[test]
+fn landingpad_tokens_are_linked_exception_values() {
+    let source = "declare void @throwing()\ndeclare i32 @personality(...)\ndefine void @f() personality ptr @personality {\nentry:\n  invoke void @throwing() to label %exit unwind label %exception\nexit:\n  ret void\nexception:\n  %pad = landingpad token cleanup\n  resume token %pad\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let (_, function) = module.functions().nth(2).unwrap();
+    let instructions = module.block(function.blocks()[2]).unwrap().instructions();
+    let pad = module.instruction(instructions[0]).unwrap().result.unwrap();
+    assert_eq!(module.value(pad).unwrap().ty, Type::Token);
+    assert_eq!(module.value(pad).unwrap().uses().len(), 1);
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+    let mismatched_resume = source.replace("resume token %pad", "resume i32 0");
+    assert!(
+        llvm_parse::parse_value_module(&mismatched_resume)
+            .unwrap_err()
+            .message
+            .contains("TypeMismatch")
+    );
+    let missing_personality = source.replace(" personality ptr @personality", "");
+    assert!(llvm_parse::parse_value_module(&missing_personality).is_err());
+}
+
+#[test]
 fn landingpads_link_clauses_and_check_exception_value_types() {
     let source = include_str!("fixtures/value_graph_landingpad.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();
