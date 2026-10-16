@@ -142,6 +142,15 @@ repeated entries from one predecessor to reference the same value. Branches,
 switches, and invoke/callbr normal/default edges can be split this way. Indirect
 destinations and unwind edges require specialized transformations and are
 rejected before mutation. New branches inherit the source debug location.
+`select_successor` turns a branch or switch into an unconditional branch to
+one existing successor occurrence. The caller proves that choosing the edge
+is appropriate. It repairs successor PHIs, preserves the terminator and
+surviving operand handles, and handles parallel edges and self loops. PHIs
+losing every input are replaced with poison and erased, including updates to
+debug references. Single-input PHIs, dead condition producers, and unreachable
+blocks remain for later simplification. The replacement branch retains only
+debug, loop, and annotation metadata. Unsupported terminators and malformed
+PHI edge multiplicities are rejected before mutation.
 `switch` uses a linked condition and default target followed by linked
 case-value/target pairs. Successor queries preserve repeated edges, which the
 phi verifier needs when multiple switch arms reach the same block.

@@ -1758,3 +1758,24 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full Rust tests, formatting, and Clippy pass. Existing batch operand edits
   already support changing both comparison input types, so no separate property
   transaction was necessary for comparisons.
+
+## 2026-10-16 — Successor selection with PHI repair
+
+- Added select_successor for reducing a branch or switch to one existing
+  successor occurrence after a pass proves the choice appropriate. The
+  terminator and retained operand handles stay stable, including the selected
+  occurrence among parallel edges. Self-loop and successor PHIs are repaired;
+  PHIs losing every input are replaced with poison and erased through one
+  operand transaction, updating debug references and cyclic PHI uses.
+- Single-input PHIs, unreachable blocks, and dead condition producers remain
+  for later simplification. The branch retains debug, loop, and annotation
+  metadata, following local LLVM ConstantFoldTerminator. Empty-PHI poison
+  replacement follows PHINode::removeIncomingValue; LLVM binaries were not run.
+- Invalid selections, foreign blocks, unsupported terminators, malformed PHI
+  multiplicities, and unequal repeated predecessor values fail before edits.
+- Seven tests cover branches, switches, parallel edges, stable handles,
+  metadata, side-effecting conditions, debug records, self loops, fresh
+  dominance queries, cyclic empty PHIs, roundtrips, and rejection without
+  mutation. A test initially tried to read an erased value; the public API
+  correctly rejects that handle, and the assertion now checks rejection.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.

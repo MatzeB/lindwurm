@@ -1,4 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
+mod cfg_edits;
 mod type_queries;
 use super::{
     AtomicOrdering, AtomicRmwOperation, CallingConvention, CaptureClause, CaptureComponent,
@@ -2049,6 +2050,7 @@ pub enum IrError {
     InvalidSummary,
     InvalidBlockSplit,
     InvalidEdgeSplit,
+    InvalidEdgeSelection,
 }
 
 impl std::fmt::Display for IrError {
