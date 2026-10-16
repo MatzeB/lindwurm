@@ -1779,3 +1779,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   mutation. A test initially tried to read an erased value; the public API
   correctly rejects that handle, and the assertion now checks rejection.
 - Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+
+## 2026-10-16 — Checked switch case edits
+
+- Added append_switch_case and remove_switch_case over native instruction,
+  block, and value handles. Adding a case takes an explicit incoming value
+  for every destination PHI, keyed by PHI handle. Missing, extra, duplicate,
+  wrong-type, and cross-function inputs are rejected before mutation; parallel
+  edges must carry identical values. Case values must be unique integer
+  literals of the condition's type, including canonical boolean comparisons.
+- Removing a case repairs the matching incoming occurrence in each destination
+  PHI. Shared planning/application code with select_successor preserves surviving
+  handles, handles self loops, and replaces empty PHIs with poison through the
+  operand transaction, including debug users and cyclic PHIs. Surviving cases
+  retain their order; single-input PHIs and switches with no cases remain.
+- Both edits remove prof metadata because their branch weights would be stale.
+  Other attachments remain. Failed edits preserve use ordering and directives;
+  successful edits discard stale directives. Semantic correctness and any
+  dominance repair from newly introduced edges/inputs remain the caller's job.
+- Eight new tests cover parallel cases, a new predecessor with multiple PHIs,
+  arbitrary PHI input-list order, add/remove composition, stable handles,
+  poison/debug repair, self loops, boolean duplicates, invalid values and PHI
+  inputs, foreign handles, cross-function destinations, malformed existing PHIs,
+  wrong instruction kinds, metadata, directives, and verified roundtrips.
+- Checked switch operand ordering and case semantics against local LLVM
+  SwitchInst definitions. LLVM's raw removeCase moves the last case into the
+  removed slot; this API deliberately preserves surviving order and handles.
+  No LLVM binary was executed. Full Rust tests, formatting, Clippy across all
+  targets, and diff checks pass.

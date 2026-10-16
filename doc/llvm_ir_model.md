@@ -151,6 +151,19 @@ debug references. Single-input PHIs, dead condition producers, and unreachable
 blocks remain for later simplification. The replacement branch retains only
 debug, loop, and annotation metadata. Unsupported terminators and malformed
 PHI edge multiplicities are rejected before mutation.
+`append_switch_case` adds a non-default case and its incoming pair in every
+destination PHI. Callers supply a list keyed by PHI handle, with every PHI
+present exactly once. Repeated edges from the same source must carry the same
+value. `remove_switch_case` removes one case and the corresponding occurrence
+in each destination PHI, applying the same empty-PHI poison policy as
+successor selection. Case indices are zero-based and exclude the default;
+successor indices include it. Surviving cases keep their order, and all
+surviving instructions and operand slots keep their handles. Both operations
+drop `prof` metadata rather than retaining stale branch weights. They leave
+single-input PHIs, switches with no cases, and unreachable blocks for later
+simplification. Checks precede mutation; the calling pass must prove semantic
+correctness and repair any dominance violations introduced by new edges or
+incoming values.
 `switch` uses a linked condition and default target followed by linked
 case-value/target pairs. Successor queries preserve repeated edges, which the
 phi verifier needs when multiple switch arms reach the same block.

@@ -1,6 +1,6 @@
 use super::{
     BlockId, Constant, InstructionData, InstructionForm, InstructionId, IrError, Module, Opcode,
-    OperandId, Type, ValueKind,
+    Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -21,21 +21,7 @@ impl Module {
         source: BlockId,
         successor_index: usize,
     ) -> Result<InstructionId, IrError> {
-        let block = self.block(source)?;
-        let function = block.parent;
-        let source_value = block.value;
-        let terminator = *block
-            .instructions
-            .last()
-            .ok_or(IrError::InvalidEdgeSelection)?;
-        for (index, &id) in block.instructions.iter().enumerate() {
-            let instruction = self.instruction(id)?;
-            if instruction.parent != source
-                || instruction.opcode.is_terminator() != (index + 1 == block.instructions.len())
-            {
-                return Err(IrError::InvalidEdgeSelection);
-            }
-        }
+        let terminator = self.checked_cfg_terminator(source)?;
         let instruction = self.instruction(terminator)?;
         let form = self.instruction_form(terminator)?;
         let edge = match form {
@@ -52,12 +38,6 @@ impl Module {
                 .ok_or(IrError::InvalidEdgeSelection)?,
             _ => return Err(IrError::InvalidEdgeSelection),
         };
-        for &slot in &instruction.operands {
-            self.check_operand_assignment(
-                slot,
-                self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
-            )?;
-        }
         if form == InstructionForm::Branch {
             return Ok(terminator);
         }
@@ -69,13 +49,227 @@ impl Module {
             .iter()
             .filter(|&&block| block == target)
             .count();
+        let plans = self.plan_phi_edge_retention(source, &successors, |destination, index| {
+            destination == target && index == occurrence
+        })?;
+        self.apply_phi_edge_plans(plans)?;
+        let instruction = self.instructions[terminator.slot].as_mut().unwrap();
+        let old = std::mem::replace(&mut instruction.operands, vec![edge]);
+        instruction.opcode = Opcode::Br;
+        instruction.data = InstructionData::Plain;
+        instruction.metadata.retain(|attachment| {
+            matches!(
+                attachment.kind.as_bytes(),
+                b"dbg" | b"llvm.loop" | b"annotation"
+            )
+        });
+        for slot in old.into_iter().filter(|&slot| slot != edge) {
+            self.retire_cfg_operand(slot);
+        }
+        self.operands[edge.slot].as_mut().unwrap().index = 0;
+        Ok(terminator)
+    }
+
+    /// Append a switch case and one incoming pair to every destination PHI.
+    /// `incoming` must name every destination PHI exactly once. Parallel edges
+    /// must carry identical values. Existing handles remain stable. Branch
+    /// weights are dropped because no weight for the new edge was supplied.
+    /// The caller is responsible for semantics and dominance of new inputs.
+    /// Returns the zero-based case index (the default is not a case).
+    pub fn append_switch_case(
+        &mut self,
+        switch: InstructionId,
+        value: ValueId,
+        destination: BlockId,
+        incoming: &[(InstructionId, ValueId)],
+    ) -> Result<usize, IrError> {
+        let source = self.checked_switch_source(switch)?;
+        let instruction = self.instruction(switch)?;
+        let condition = self.operand(instruction.operands[0])?.value.unwrap();
+        if self.value(value)?.ty != self.value(condition)?.ty {
+            return Err(IrError::TypeMismatch);
+        }
+        let integer = self.switch_case_integer(value)?;
+        for &slot in instruction.operands.iter().skip(2).step_by(2) {
+            if self.switch_case_integer(self.operand(slot)?.value.unwrap())? == integer {
+                return Err(IrError::InvalidSwitch);
+            }
+        }
+        let case_index = instruction.operands.len() / 2 - 1;
+        let plans = self.plan_phi_edge_retention(source, &[destination], |_, _| true)?;
+        let mut inputs = HashMap::new();
+        for &(phi, value) in incoming {
+            self.instruction(phi)?;
+            self.value(value)?;
+            if inputs.insert(phi, value).is_some() {
+                return Err(IrError::InvalidPhi);
+            }
+        }
+        if inputs.len() != plans.len() {
+            return Err(IrError::InvalidPhi);
+        }
+        let function = self.block(source)?.parent;
+        let label = self.block(source)?.value;
+        for plan in &plans {
+            let value = *inputs.get(&plan.instruction).ok_or(IrError::InvalidPhi)?;
+            let phi = self.instruction(plan.instruction)?;
+            let result = phi.result.ok_or(IrError::InvalidPhi)?;
+            if self.value(value)?.ty != self.value(result)?.ty {
+                return Err(IrError::TypeMismatch);
+            }
+            if self
+                .value_function(value)?
+                .is_some_and(|owner| owner != function)
+            {
+                return Err(IrError::CrossFunction);
+            }
+            for pair in phi.operands.chunks_exact(2) {
+                if self.operand(pair[1])?.value == Some(label)
+                    && self.operand(pair[0])?.value != Some(value)
+                {
+                    return Err(IrError::InvalidPhi);
+                }
+            }
+        }
+        // All validation precedes allocation or changes to links and metadata.
+        self.discard_use_list_orders();
+        for plan in plans {
+            self.append_cfg_operand(plan.instruction, inputs[&plan.instruction]);
+            self.append_cfg_operand(plan.instruction, label);
+        }
+        self.append_cfg_operand(switch, value);
+        self.append_cfg_operand(switch, self.blocks[destination.slot].value);
+        self.drop_switch_weights(switch);
+        Ok(case_index)
+    }
+
+    /// Remove one zero-based non-default case and repair its destination PHIs.
+    /// Surviving cases retain their order and operand handles. Empty PHIs are
+    /// replaced with poison and erased; single-input PHIs and a switch with no
+    /// cases remain. Branch weights are dropped. The caller proves the edit
+    /// appropriate and remains responsible for any resulting dominance repair.
+    pub fn remove_switch_case(
+        &mut self,
+        switch: InstructionId,
+        case_index: usize,
+    ) -> Result<(), IrError> {
+        let source = self.checked_switch_source(switch)?;
+        let count = self.instruction(switch)?.operands.len() / 2 - 1;
+        if case_index >= count {
+            return Err(IrError::InvalidSwitch);
+        }
+        let successors = self.successors(source)?;
+        let edge_index = case_index + 1;
+        let destination = successors[edge_index];
+        let occurrence = successors[..edge_index]
+            .iter()
+            .filter(|&&block| block == destination)
+            .count();
+        let plans =
+            self.plan_phi_edge_retention(source, &[destination], |_, index| index != occurrence)?;
+        self.apply_phi_edge_plans(plans)?;
+        let start = 2 + case_index * 2;
+        let removed: Vec<_> = self.instructions[switch.slot]
+            .as_mut()
+            .unwrap()
+            .operands
+            .drain(start..start + 2)
+            .collect();
+        for slot in removed {
+            self.retire_cfg_operand(slot);
+        }
+        for (index, &slot) in self.instructions[switch.slot]
+            .as_ref()
+            .unwrap()
+            .operands
+            .iter()
+            .enumerate()
+        {
+            self.operands[slot.slot].as_mut().unwrap().index = index;
+        }
+        self.drop_switch_weights(switch);
+        Ok(())
+    }
+
+    fn checked_switch_source(&self, switch: InstructionId) -> Result<BlockId, IrError> {
+        let instruction = self.instruction(switch)?;
+        if self.instruction_form(switch)? != InstructionForm::Switch {
+            return Err(IrError::InvalidSwitch);
+        }
+        let source = instruction.parent;
+        if self.checked_cfg_terminator(source)? != switch {
+            return Err(IrError::InvalidEdgeSelection);
+        }
+        Ok(source)
+    }
+
+    fn checked_cfg_terminator(&self, source: BlockId) -> Result<InstructionId, IrError> {
+        let block = self.block(source)?;
+        let terminator = *block
+            .instructions
+            .last()
+            .ok_or(IrError::InvalidEdgeSelection)?;
+        for (index, &id) in block.instructions.iter().enumerate() {
+            let instruction = self.instruction(id)?;
+            if instruction.parent != source
+                || instruction.opcode.is_terminator() != (index + 1 == block.instructions.len())
+            {
+                return Err(IrError::InvalidEdgeSelection);
+            }
+        }
+        for &slot in &self.instruction(terminator)?.operands {
+            self.check_operand_assignment(
+                slot,
+                self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
+            )?;
+        }
+        Ok(terminator)
+    }
+
+    fn append_cfg_operand(&mut self, instruction: InstructionId, value: ValueId) -> OperandId {
+        let operands = &mut self.instructions[instruction.slot]
+            .as_mut()
+            .unwrap()
+            .operands;
+        let slot = OperandId {
+            module: self.id,
+            slot: self.operands.len(),
+        };
+        self.operands.push(Some(Operand {
+            owner: OperandOwner::Instruction(instruction),
+            index: operands.len(),
+            value: Some(value),
+        }));
+        operands.push(slot);
+        self.values[value.slot].uses.push(slot);
+        slot
+    }
+
+    fn drop_switch_weights(&mut self, switch: InstructionId) {
+        self.instructions[switch.slot]
+            .as_mut()
+            .unwrap()
+            .metadata
+            .retain(|attachment| attachment.kind.as_bytes() != b"prof");
+    }
+
+    fn plan_phi_edge_retention(
+        &self,
+        source: BlockId,
+        destinations: &[BlockId],
+        keep: impl Fn(BlockId, usize) -> bool,
+    ) -> Result<Vec<PhiPlan>, IrError> {
+        let block = self.block(source)?;
+        let function = block.parent;
+        let source_value = block.value;
+        let successors = self.successors(source)?;
         let mut multiplicities = HashMap::new();
         for &successor in &successors {
             *multiplicities.entry(successor).or_insert(0usize) += 1;
         }
         let mut plans = Vec::new();
         let mut seen = HashSet::new();
-        for destination in successors
+        for destination in destinations
             .iter()
             .copied()
             .filter(|block| seen.insert(*block))
@@ -127,13 +321,15 @@ impl Module {
                     if label != source_value {
                         retained.extend_from_slice(pair);
                     } else {
-                        if destination == target && source_occurrence == occurrence {
+                        if keep(destination, source_occurrence) {
                             retained.extend_from_slice(pair);
                         }
                         source_occurrence += 1;
                     }
                 }
-                if incoming != expected || source_occurrence != multiplicities[&destination] {
+                if incoming != expected
+                    || source_occurrence != multiplicities.get(&destination).copied().unwrap_or(0)
+                {
                     return Err(IrError::InvalidPhi);
                 }
                 if retained.is_empty() {
@@ -157,6 +353,10 @@ impl Module {
                 });
             }
         }
+        Ok(plans)
+    }
+
+    fn apply_phi_edge_plans(&mut self, plans: Vec<PhiPlan>) -> Result<(), IrError> {
         // Only RAUW may still fail after preflight. Its operand transaction
         // restores links; remove any newly interned poison literals as well.
         let value_count = self.values.len();
@@ -214,21 +414,7 @@ impl Module {
                 self.operands[slot.slot].as_mut().unwrap().index = index;
             }
         }
-        let instruction = self.instructions[terminator.slot].as_mut().unwrap();
-        let old = std::mem::replace(&mut instruction.operands, vec![edge]);
-        instruction.opcode = Opcode::Br;
-        instruction.data = InstructionData::Plain;
-        instruction.metadata.retain(|attachment| {
-            matches!(
-                attachment.kind.as_bytes(),
-                b"dbg" | b"llvm.loop" | b"annotation"
-            )
-        });
-        for slot in old.into_iter().filter(|&slot| slot != edge) {
-            self.retire_cfg_operand(slot);
-        }
-        self.operands[edge.slot].as_mut().unwrap().index = 0;
-        Ok(terminator)
+        Ok(())
     }
 
     fn retire_cfg_operand(&mut self, id: OperandId) {
