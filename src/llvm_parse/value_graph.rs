@@ -208,6 +208,18 @@ fn parse_flags(mut rest: &str, line: usize) -> Result<(IntegerFlags, &str), Pars
             }
             flags.nsw = true;
             rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("exact ") {
+            if flags.exact {
+                return Err(error(line, "duplicate exact flag"));
+            }
+            flags.exact = true;
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("disjoint ") {
+            if flags.disjoint {
+                return Err(error(line, "duplicate disjoint flag"));
+            }
+            flags.disjoint = true;
+            rest = tail;
         } else {
             return Ok((flags, rest));
         }
@@ -1147,16 +1159,25 @@ fn parse_instruction(
                 operands,
             )
         }
-        Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor => {
-            let rest = if matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
-                let (parsed, tail) = parse_flags(rest, line)?;
-                flags = parsed;
-                tail
-            } else {
-                rest
-            };
+        Opcode::Add
+        | Opcode::Sub
+        | Opcode::Mul
+        | Opcode::UDiv
+        | Opcode::SDiv
+        | Opcode::URem
+        | Opcode::SRem
+        | Opcode::Shl
+        | Opcode::LShr
+        | Opcode::AShr
+        | Opcode::And
+        | Opcode::Or
+        | Opcode::Xor => {
+            let (parsed, rest) = parse_flags(rest, line)?;
+            flags = parsed;
             let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
-            if !matches!(ty, Type::Integer(_)) {
+            if !(matches!(ty, Type::Integer(_))
+                || matches!(&ty, Type::Vector { element, .. } if matches!(element.as_ref(), Type::Integer(_))))
+            {
                 return Err(error(line, "integer arithmetic requires an integer type"));
             }
             let fields = split_top_level(rest[consumed..].trim(), ',');

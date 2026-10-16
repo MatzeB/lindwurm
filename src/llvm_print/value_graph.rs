@@ -556,6 +556,13 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         opcode @ (Opcode::Add
                         | Opcode::Sub
                         | Opcode::Mul
+                        | Opcode::UDiv
+                        | Opcode::SDiv
+                        | Opcode::URem
+                        | Opcode::SRem
+                        | Opcode::Shl
+                        | Opcode::LShr
+                        | Opcode::AShr
                         | Opcode::And
                         | Opcode::Or
                         | Opcode::Xor),
@@ -569,6 +576,12 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         }
                         if flags.nsw {
                             out.push_str(" nsw");
+                        }
+                        if flags.exact {
+                            out.push_str(" exact");
+                        }
+                        if flags.disjoint {
+                            out.push_str(" disjoint");
                         }
                         write!(
                             out,

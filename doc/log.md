@@ -534,3 +534,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   `numbering.ll`, match Python llparse's canonical output.
 - In the 14 original parser `.ll` fixtures, seven previously failed immediately
   because they lacked explicit entry labels; none now fail for that reason.
+
+## 2026-10-15 — Integer binary opcode families
+
+- Added linked integer division, remainder, and shift instructions, including
+  vector integer forms. Typed flags now include `exact` and `disjoint` and are
+  checked against the opcodes that permit them.
+- A fixture covering scalar and vector operations matches Python llparse's
+  canonical output; mutation tests reject invalid opcode/flag combinations.

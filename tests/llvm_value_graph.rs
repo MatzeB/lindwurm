@@ -897,6 +897,62 @@ fn implicit_blocks_and_unnamed_values_receive_canonical_numbers() {
 }
 
 #[test]
+fn integer_binary_families_and_flags_are_typed() {
+    let source = include_str!("fixtures/value_graph_integer_ops.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let block = function.blocks()[0];
+    let instructions = module.block(block).unwrap().instructions().to_vec();
+    assert!(
+        module
+            .instruction(instructions[0])
+            .unwrap()
+            .integer_flags()
+            .unwrap()
+            .nuw
+    );
+    assert!(
+        module
+            .instruction(instructions[2])
+            .unwrap()
+            .integer_flags()
+            .unwrap()
+            .exact
+    );
+    assert!(
+        module
+            .instruction(instructions[8])
+            .unwrap()
+            .integer_flags()
+            .unwrap()
+            .disjoint
+    );
+    let mut flags = module
+        .instruction(instructions[2])
+        .unwrap()
+        .integer_flags()
+        .unwrap();
+    flags.nuw = true;
+    assert_eq!(
+        module.set_integer_flags(instructions[2], flags),
+        Err(GraphError::InvalidFlags)
+    );
+    assert!(
+        module
+            .instruction(instructions[2])
+            .unwrap()
+            .integer_flags()
+            .unwrap()
+            .exact
+    );
+    let invalid = source.replace("or disjoint i32", "or exact i32");
+    assert!(llvm_parse::parse_value_module(&invalid).is_err());
+    let invalid_vector = source.replace("<2 x i32> %a, %b", "<2 x float> %a, %b");
+    assert!(llvm_parse::parse_value_module(&invalid_vector).is_err());
+}
+
+#[test]
 fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

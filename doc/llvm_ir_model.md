@@ -71,6 +71,9 @@ Instruction-specific data now uses a typed enum; GEP source types and flags
 are stored there, while base pointers and indices are operand links. GEP
 constant expressions share those typed properties and linked operands, so
 replacing a global updates nested constant expressions in the printed IR.
+Integer binary instructions share a typed operand contract for scalar and
+vector integers. Wrap, exactness, and disjointness flags are checked against
+the opcodes that permit them.
 Scalar constant casts also own a linked source operand. The graph validates
 their source and destination types on construction and replacement, and
 rejects cycles between constants before a mutation can make printing recurse.

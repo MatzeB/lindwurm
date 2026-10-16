@@ -234,6 +234,27 @@ impl GraphConstant {
 pub struct IntegerFlags {
     pub nuw: bool,
     pub nsw: bool,
+    pub exact: bool,
+    pub disjoint: bool,
+}
+
+fn integer_type(ty: &Type) -> bool {
+    match ty {
+        Type::Integer(_) => true,
+        Type::Vector { element, .. } => matches!(element.as_ref(), Type::Integer(_)),
+        _ => false,
+    }
+}
+
+fn valid_integer_flags(opcode: &Opcode, flags: IntegerFlags) -> bool {
+    match opcode {
+        Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl => !flags.exact && !flags.disjoint,
+        Opcode::UDiv | Opcode::SDiv | Opcode::LShr | Opcode::AShr => {
+            !flags.nuw && !flags.nsw && !flags.disjoint
+        }
+        Opcode::Or => !flags.nuw && !flags.nsw && !flags.exact,
+        _ => flags == IntegerFlags::default(),
+    }
 }
 
 #[derive(Debug)]
@@ -385,7 +406,19 @@ impl InstructionForm {
             (Opcode::Store, 2) => Self::Store,
             (Opcode::Call, count) if count >= 1 => Self::Call,
             (
-                Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
+                Opcode::Add
+                | Opcode::Sub
+                | Opcode::Mul
+                | Opcode::UDiv
+                | Opcode::SDiv
+                | Opcode::URem
+                | Opcode::SRem
+                | Opcode::Shl
+                | Opcode::LShr
+                | Opcode::AShr
+                | Opcode::And
+                | Opcode::Or
+                | Opcode::Xor,
                 2,
             ) => Self::IntegerBinary,
             (
@@ -413,7 +446,19 @@ impl InstructionForm {
                 _,
             )
             | (
-                Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
+                Opcode::Add
+                | Opcode::Sub
+                | Opcode::Mul
+                | Opcode::UDiv
+                | Opcode::SDiv
+                | Opcode::URem
+                | Opcode::SRem
+                | Opcode::Shl
+                | Opcode::LShr
+                | Opcode::AShr
+                | Opcode::And
+                | Opcode::Or
+                | Opcode::Xor,
                 _,
             )
             | (Opcode::GetElementPtr | Opcode::Load | Opcode::Store | Opcode::Call, _) => {
@@ -434,7 +479,7 @@ impl InstructionForm {
                 Err(GraphError::TypeMismatch)
             }
             Self::Phi if result_type.is_none() => Err(GraphError::TypeMismatch),
-            Self::IntegerBinary if !matches!(result_type, Some(Type::Integer(_))) => {
+            Self::IntegerBinary if !result_type.is_some_and(integer_type) => {
                 Err(GraphError::TypeMismatch)
             }
             Self::IntegerCompare if result_type != Some(&Type::Integer(1)) => {
@@ -1067,6 +1112,8 @@ impl ValueModule {
     ) -> Result<ValueId, GraphError> {
         if !matches!(ty, Type::Integer(_))
             || !matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Xor)
+            || flags.exact
+            || flags.disjoint
             || (opcode == Opcode::Xor && flags != IntegerFlags::default())
         {
             return Err(GraphError::InvalidConstant);
@@ -1299,9 +1346,15 @@ impl ValueModule {
             })
             .collect();
         let data = match opcode {
-            Opcode::Add | Opcode::Sub | Opcode::Mul => {
-                InstructionData::IntegerArithmetic(IntegerFlags::default())
-            }
+            Opcode::Add
+            | Opcode::Sub
+            | Opcode::Mul
+            | Opcode::Shl
+            | Opcode::UDiv
+            | Opcode::SDiv
+            | Opcode::LShr
+            | Opcode::AShr
+            | Opcode::Or => InstructionData::IntegerArithmetic(IntegerFlags::default()),
             Opcode::ICmp => InstructionData::IntegerCompare(None),
             Opcode::GetElementPtr => InstructionData::GetElementPtr(None),
             Opcode::ExtractValue | Opcode::InsertValue => InstructionData::AggregateIndices(None),
@@ -1488,7 +1541,19 @@ impl ValueModule {
         flags: IntegerFlags,
     ) -> Result<(), GraphError> {
         let instruction = self.instruction(id)?;
-        if !matches!(instruction.opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
+        if !matches!(
+            instruction.opcode,
+            Opcode::Add
+                | Opcode::Sub
+                | Opcode::Mul
+                | Opcode::Shl
+                | Opcode::UDiv
+                | Opcode::SDiv
+                | Opcode::LShr
+                | Opcode::AShr
+                | Opcode::Or
+        ) || !valid_integer_flags(&instruction.opcode, flags)
+        {
             return Err(GraphError::InvalidFlags);
         }
         let instruction = self.instructions[id.slot]
@@ -2643,6 +2708,8 @@ impl ValueModule {
             }) = &value.constant
             {
                 if !matches!(opcode, Opcode::Add | Opcode::Sub | Opcode::Xor)
+                    || flags.exact
+                    || flags.disjoint
                     || (*opcode == Opcode::Xor && *flags != IntegerFlags::default())
                 {
                     return Err(GraphError::InvalidConstant);
@@ -2717,9 +2784,17 @@ impl ValueModule {
                     let form = self.instruction_form(id)?;
                     match (&instruction.opcode, instruction.data()) {
                         (
-                            Opcode::Add | Opcode::Sub | Opcode::Mul,
-                            InstructionData::IntegerArithmetic(_),
-                        ) => {}
+                            Opcode::Add
+                            | Opcode::Sub
+                            | Opcode::Mul
+                            | Opcode::Shl
+                            | Opcode::UDiv
+                            | Opcode::SDiv
+                            | Opcode::LShr
+                            | Opcode::AShr
+                            | Opcode::Or,
+                            InstructionData::IntegerArithmetic(flags),
+                        ) if valid_integer_flags(&instruction.opcode, *flags) => {}
                         (Opcode::ICmp, InstructionData::IntegerCompare(Some(_))) => {}
                         (Opcode::ICmp, _) => return Err(GraphError::InvalidPredicate),
                         (
