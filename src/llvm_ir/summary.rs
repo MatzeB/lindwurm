@@ -40,13 +40,36 @@ impl FromStr for SummaryKind {
     }
 }
 
+/// Access information attached to a ThinLTO global-value reference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SummaryAccess {
+    /// No restriction on reads or writes is recorded.
+    #[default]
+    ReadWrite,
+    ReadOnly,
+    WriteOnly,
+}
+
+impl SummaryAccess {
+    pub fn qualifier(self) -> Option<&'static str> {
+        match self {
+            Self::ReadWrite => None,
+            Self::ReadOnly => Some("readonly"),
+            Self::WriteOnly => Some("writeonly"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SummaryValue {
     Null,
     Integer(IntegerValue),
     String(Vec<u8>),
     Keyword(String),
-    Reference(SummaryId),
+    Reference {
+        target: SummaryId,
+        access: SummaryAccess,
+    },
     Tuple(Vec<SummaryField>),
 }
 

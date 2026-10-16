@@ -1231,6 +1231,99 @@ fn literal_constants_share_identity_and_use_lists_across_spellings() {
 }
 
 #[test]
+fn summary_reference_access_is_typed_linked_and_editable() {
+    use llparse::llvm_ir::{SummaryAccess, SummaryField, SummaryValue};
+    fn field<'a>(value: &'a mut SummaryValue, name: &str) -> &'a mut SummaryValue {
+        let SummaryValue::Tuple(fields) = value else {
+            panic!()
+        };
+        &mut fields
+            .iter_mut()
+            .find(|field| field.name.as_deref() == Some(name))
+            .unwrap()
+            .value
+    }
+    let source = format!(
+        "{}^6 = gv: (name: \"g\", summaries: (variable: (module: ^0, flags: (linkage: external))))\n",
+        include_str!("fixtures/value_graph_summaries.ll")
+            .replace("refs: (^1)", "refs: (readonly ^6, writeonly ^1, ^1)")
+    );
+    let mut module = llvm_parse::parse_value_module(&source).unwrap();
+    let function = module.summary_reference(1);
+    let global = module.summary_reference(6);
+    let mut definition = module
+        .summary_entry(function)
+        .unwrap()
+        .definition
+        .clone()
+        .unwrap();
+    let refs = field(
+        field(field(&mut definition.value, "summaries"), "function"),
+        "refs",
+    );
+    let expected = [
+        (global, SummaryAccess::ReadOnly),
+        (function, SummaryAccess::WriteOnly),
+        (function, SummaryAccess::ReadWrite),
+    ];
+    assert_eq!(
+        *refs,
+        SummaryValue::Tuple(
+            expected
+                .iter()
+                .map(|&(target, access)| SummaryField {
+                    name: None,
+                    value: SummaryValue::Reference { target, access }
+                })
+                .collect()
+        )
+    );
+    *refs = SummaryValue::Tuple(vec![SummaryField {
+        name: None,
+        value: SummaryValue::Reference {
+            target: global,
+            access: SummaryAccess::WriteOnly,
+        },
+    }]);
+    module
+        .set_summary_definition(function, definition.clone())
+        .unwrap();
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(output.contains("refs: (writeonly ^6)"));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+
+    let mut other = ValueModule::new();
+    let foreign = other.summary_reference(6);
+    let refs = field(
+        field(field(&mut definition.value, "summaries"), "function"),
+        "refs",
+    );
+    *refs = SummaryValue::Tuple(vec![SummaryField {
+        name: None,
+        value: SummaryValue::Reference {
+            target: foreign,
+            access: SummaryAccess::ReadOnly,
+        },
+    }]);
+    assert_eq!(
+        module.set_summary_definition(function, definition),
+        Err(GraphError::ForeignHandle)
+    );
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), output);
+    for invalid in [
+        "readonly ^99",
+        "readonly writeonly ^6",
+        "writeonly nope",
+        "readonly ^6 extra",
+    ] {
+        assert!(llvm_parse::parse_value_module(&source.replace("readonly ^6", invalid)).is_err());
+    }
+}
+
+#[test]
 fn summary_entries_have_typed_trees_and_linked_forward_references() {
     use llparse::llvm_ir::{SummaryDefinition, SummaryKind, SummaryValue};
     let source = include_str!("fixtures/value_graph_summaries.ll");
@@ -1270,7 +1363,10 @@ fn summary_entries_have_typed_trees_and_linked_forward_references() {
                 kind: SummaryKind::GlobalValue,
                 value: SummaryValue::Tuple(vec![llparse::llvm_ir::SummaryField {
                     name: Some("module".into()),
-                    value: SummaryValue::Reference(foreign)
+                    value: SummaryValue::Reference {
+                        target: foreign,
+                        access: llparse::llvm_ir::SummaryAccess::ReadWrite
+                    }
                 }])
             }
         ),

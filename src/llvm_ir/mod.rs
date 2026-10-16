@@ -28,7 +28,9 @@ pub use names::{
     format_llvm_string, format_name, quoted_name_end,
 };
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
-pub use summary::{SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue};
+pub use summary::{
+    SummaryAccess, SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue,
+};
 pub use types::{AddressSpaces, Type, TypeError, parse_type, parse_type_with_address_spaces};
 pub use value_graph::MAX_ALIGNMENT;
 pub(crate) use value_graph::valid_alignment;

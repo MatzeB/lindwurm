@@ -2101,7 +2101,7 @@ impl ValueModule {
         require_definitions: bool,
     ) -> Result<(), GraphError> {
         match value {
-            SummaryValue::Reference(id) => {
+            SummaryValue::Reference { target: id, .. } => {
                 if require_definitions && self.summary_entry(*id)?.definition.is_none() {
                     return Err(GraphError::InvalidSummary);
                 }

@@ -98,7 +98,13 @@ fn print_summary_value(module: &ValueModule, value: &SummaryValue) -> Result<Str
         SummaryValue::Integer(value) => value.to_string(),
         SummaryValue::String(value) => format_llvm_bytes(value),
         SummaryValue::Keyword(value) => value.clone(),
-        SummaryValue::Reference(id) => format!("^{}", module.summary_entry(*id)?.number),
+        SummaryValue::Reference { target, access } => {
+            let number = module.summary_entry(*target)?.number;
+            match access.qualifier() {
+                Some(qualifier) => format!("{qualifier} ^{number}"),
+                None => format!("^{number}"),
+            }
+        }
         SummaryValue::Tuple(fields) => {
             let mut output = String::from("(");
             for (index, field) in fields.iter().enumerate() {

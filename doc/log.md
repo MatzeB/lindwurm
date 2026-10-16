@@ -1217,3 +1217,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   equals signs, byte escapes, empty values, and malformed assignments.
 - LLVM's globalvariable-attributes fixture now passes verified stable
   roundtrips and matches Python. Full Rust tests, formatting, and Clippy pass.
+
+## 2026-10-16 — Qualified ThinLTO summary references
+
+- Summary references now carry a linked target and typed ReadWrite, ReadOnly,
+  or WriteOnly access information. The default prints without a qualifier;
+  restricted references print readonly/writeonly before the summary ID.
+- Parsing, printing, and recursive handle validation preserve access qualifiers
+  through nested summaries and forward references. Edits reject foreign handles
+  without changing the definition; strict verification rejects missing targets.
+- Tests inspect typed references, change access and targets, and check invalid
+  qualifiers and stable roundtrips. The entire LLVM thinlto-summary fixture now
+  passes and matches Python. Full Rust tests, formatting, and Clippy pass.

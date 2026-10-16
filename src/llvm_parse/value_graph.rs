@@ -11,10 +11,10 @@ use crate::llvm_ir::{
     IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue,
     LandingPadClause, LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData,
     MetadataId, MetadataName, MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId,
-    SummaryField, SummaryKind, SummaryValue, SymbolModifierKind, TailCallKind, ThreadLocalMode,
-    Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueModule, Visibility,
-    decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces,
-    quoted_name_end,
+    SummaryAccess, SummaryField, SummaryKind, SummaryValue, SymbolModifierKind, TailCallKind,
+    ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueModule,
+    Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
+    parse_type_with_address_spaces, quoted_name_end,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
@@ -84,11 +84,19 @@ fn parse_summary_value(
             decode_llvm_bytes(text).ok_or_else(|| error(line, "invalid summary string"))?,
         ));
     }
-    if let Some(number) = text.strip_prefix('^') {
+    let (access, reference) = match text.split_once(char::is_whitespace) {
+        Some(("readonly", reference)) => (SummaryAccess::ReadOnly, reference.trim_start()),
+        Some(("writeonly", reference)) => (SummaryAccess::WriteOnly, reference.trim_start()),
+        _ => (SummaryAccess::ReadWrite, text),
+    };
+    if let Some(number) = reference.strip_prefix('^') {
         let number = number
             .parse::<u64>()
             .map_err(|_| error(line, "invalid summary reference"))?;
-        return Ok(SummaryValue::Reference(graph.summary_reference(number)));
+        return Ok(SummaryValue::Reference {
+            target: graph.summary_reference(number),
+            access,
+        });
     }
     if text == "null" {
         return Ok(SummaryValue::Null);
