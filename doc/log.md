@@ -3075,3 +3075,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_preferred_align_2000.json, /tmp/llparse_preferred_align_1500.json).
   No LLVM binary ran and no external checkout was changed. Broader IR coverage
   and intrinsic compatibility remain ongoing work.
+
+## 2026-10-16 — Native integer widths and non-integral pointer spaces
+
+- DataLayout snapshots now retain native integer widths (`n`) and non-integral
+  address spaces (`ni:`), previously validated then discarded. Added list,
+  exact-native-width, fits-native-width, address-space membership, and scalar
+  pointer-type queries. Repeated directives accumulate in source order with
+  duplicates retained, following local LLVM DataLayout.cpp/DataLayout.h.
+- Native width support is independent of alignment entries and type validity.
+  An empty native list provides no inferred widths. Non-integral membership
+  does not use address-space-zero layout fallback. The pointer-type predicate
+  recognizes opaque and legacy typed scalar pointers, excluding aggregates and
+  fixed/scalable vectors. Existing non-integral ptrtoint/inttoptr stay valid;
+  these queries expose the property needed when considering new casts.
+- Native widths and ni entries use LLVM's unsigned 32-bit numeric range rather
+  than the old shared 24-bit bound. Actual pointer types and p layout entries
+  keep their 24-bit address-space restriction. Tests distinguish these ranges
+  and reject zero, missing tokens, malformed separators, and unsigned overflow.
+- Four tests cover unordered/repeated native widths, exact versus fits queries,
+  empty defaults, large query values, non-integral membership versus pointer
+  size/index fallback, scalar/aggregate/vector distinctions, legacy pointers,
+  retained casts, module parse/print stability, and snapshots after layout edits.
+  Numeric and semantic rules were checked against local LLVM sources and the
+  Non-Integral Pointer Type section of its LangRef. No LLVM binary ran.
+- Full Rust tests (including doctests), the 12 focused layout tests, formatting,
+  Clippy across all targets, and diff checks pass. The final roundtrip binary
+  matches Python on the new fixture (1/1):
+  /tmp/llparse_layout_target_comparison.log. Verification logs:
+  /tmp/llparse_layout_target_full.log, /tmp/llparse_layout_target_focused.log,
+  /tmp/llparse_layout_target_clippy.log. No external checkout was changed.
+  Broader IR and intrinsic compatibility work remains ongoing.

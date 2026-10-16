@@ -340,6 +340,22 @@ rebuild a layout snapshot after changing the module's target layout; old snapsho
 retain the old ABI/preferred values. Unsized or unresolved storage types fail
 through the same layout checks as ABI queries.
 
+`DataLayout` also retains the target's `n` native integer widths and `ni:`
+non-integral address spaces. `native_integer_widths()` exposes the explicit
+list; `is_native_integer(width)` tests exact membership and
+`fits_native_integer(width)` tests whether some listed width can hold it.
+An absent list implies no native widths; alignment entries do not imply
+native arithmetic support. Other widths remain valid LLVM integer types.
+`non_integral_address_spaces()` exposes the explicit spaces, and
+`is_non_integral_address_space(space)` and `is_non_integral_pointer_type(type)`
+query membership. The latter tests scalar opaque or legacy typed pointers;
+vectors and aggregates containing pointers are not scalar pointers.
+Non-integrality does not follow pointer size/alignment fallback. Repeated
+directives accumulate and retain their input order and duplicates. These
+properties are immutable snapshots too. Existing non-integral pointer casts
+remain valid IR, but transformations generally cannot introduce new dynamic
+casts or assume stable integer representations solely from the pointer size.
+
 Instruction movement preserves result/operand handles and reverse uses, and
 stays within one function. These low-level moves may temporarily violate SSA
 or instruction placement; a completed transformation must verify the module.

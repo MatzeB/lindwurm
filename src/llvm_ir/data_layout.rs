@@ -123,6 +123,8 @@ pub struct DataLayout {
     vectors: BTreeMap<u64, Alignment>,
     pointers: BTreeMap<u32, PointerLayout>,
     aggregate_alignment: Alignment,
+    native_integer_widths: Vec<u32>,
+    non_integral_address_spaces: Vec<u32>,
     vectors_element_aligned: bool,
     named_structs: BTreeMap<TypeName, Option<Type>>,
     identified_names: HashMap<NamedTypeId, TypeName>,
@@ -155,6 +157,8 @@ impl Default for DataLayout {
             )]
             .into(),
             aggregate_alignment: Alignment::new(1, 8),
+            native_integer_widths: Vec::new(),
+            non_integral_address_spaces: Vec::new(),
             vectors_element_aligned: false,
             named_structs: BTreeMap::new(),
             identified_names: HashMap::new(),
@@ -310,12 +314,14 @@ impl DataLayout {
             }
             b'n' if component.starts_with("ni:") => {
                 for part in component[3..].split(':') {
-                    number(part, false)?;
+                    let address_space = nonzero_unsigned(part)?;
+                    self.non_integral_address_spaces.push(address_space);
                 }
             }
             b'n' => {
                 for part in rest.split(':') {
-                    number(part, false)?;
+                    let width = nonzero_unsigned(part)?;
+                    self.native_integer_widths.push(width);
                 }
             }
             b'F' if rest.starts_with('i') || rest.starts_with('n') => {
@@ -326,6 +332,49 @@ impl DataLayout {
             _ => return Err(invalid("unknown specification")),
         }
         Ok(())
+    }
+
+    /// Target-native integer widths in specification order. Repeated `n`
+    /// directives accumulate; duplicates are retained, as in LLVM.
+    /// An empty list does not imply that any integer width is native.
+    pub fn native_integer_widths(&self) -> &[u32] {
+        &self.native_integer_widths
+    }
+
+    /// Whether the target lists exactly this integer width as native.
+    /// Other widths remain valid LLVM IR integer types.
+    pub fn is_native_integer(&self, width: u64) -> bool {
+        u32::try_from(width).is_ok_and(|width| self.native_integer_widths.contains(&width))
+    }
+
+    /// Whether some native integer width is at least `width` bits wide.
+    pub fn fits_native_integer(&self, width: u64) -> bool {
+        self.native_integer_widths
+            .iter()
+            .any(|&native| width <= u64::from(native))
+    }
+
+    /// Explicit non-integral address spaces, in specification order.
+    pub fn non_integral_address_spaces(&self) -> &[u32] {
+        &self.non_integral_address_spaces
+    }
+
+    /// Non-integrality is an address-space property; it does not inherit the
+    /// address-space-zero pointer size/alignment fallback.
+    pub fn is_non_integral_address_space(&self, address_space: u32) -> bool {
+        self.non_integral_address_spaces.contains(&address_space)
+    }
+
+    /// Whether `ty` is a scalar pointer in a non-integral address space.
+    /// Vectors and aggregates containing such pointers are not scalar pointers.
+    /// This property alone does not make existing ptrtoint/inttoptr illegal.
+    pub fn is_non_integral_pointer_type(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
+                self.is_non_integral_address_space(*address_space)
+            }
+            _ => false,
+        }
     }
 
     fn pointer(&self, address_space: u32) -> Result<PointerLayout, LayoutError> {
@@ -704,6 +753,18 @@ impl DataLayout {
         }
         Ok(true)
     }
+}
+
+// Native widths and non-integral space entries use LLVM's unsigned range,
+// independently of the narrower bounds on actual pointer address spaces.
+fn nonzero_unsigned(text: &str) -> Result<u32, LayoutError> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid(format!("expected unsigned integer, got {text:?}")));
+    }
+    text.parse::<u32>()
+        .ok()
+        .filter(|&value| value != 0)
+        .ok_or_else(|| invalid("nonzero unsigned integer out of range"))
 }
 
 fn number(text: &str, allow_zero: bool) -> Result<u64, LayoutError> {
