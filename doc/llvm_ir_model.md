@@ -34,7 +34,9 @@ The module is the only writer of links. `set_operand` removes the old reverse
 use, changes the slot, and registers the new reverse use. `replace_all_uses`
 does the same for every slot and checks type compatibility. Erasing an
 instruction requires its result to have no uses and disconnects its operands.
-Verifier checks both sides of every link, ownership, types, and SSA dominance.
+The current verifier checks both sides of every link, ownership, opcode
+operand counts and types. SSA dominance and phi/predecessor consistency still
+need to be added.
 Basic block targets and phi incoming blocks are operands as well, so CFG
 edits cannot silently leave label references stale.
 

@@ -160,6 +160,59 @@ pub struct GraphInstruction {
     pub integer_flags: IntegerFlags,
 }
 
+/// Operand layout of the instruction forms currently accepted by the editable
+/// graph. The opcode and operand count determine the form for overloaded
+/// terminators such as `ret` and `br`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstructionForm {
+    ReturnVoid,
+    ReturnValue,
+    Branch,
+    ConditionalBranch,
+    Phi,
+    IntegerBinary,
+}
+
+impl InstructionForm {
+    fn for_signature(
+        opcode: &Opcode,
+        result_type: Option<&Type>,
+        operand_count: usize,
+    ) -> Result<Self, GraphError> {
+        let form = match (opcode, operand_count) {
+            (Opcode::Ret, 0) => Self::ReturnVoid,
+            (Opcode::Ret, 1) => Self::ReturnValue,
+            (Opcode::Br, 1) => Self::Branch,
+            (Opcode::Br, 3) => Self::ConditionalBranch,
+            (Opcode::Phi, count) if count >= 2 && count % 2 == 0 => Self::Phi,
+            (
+                Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
+                2,
+            ) => Self::IntegerBinary,
+            (Opcode::Ret | Opcode::Br | Opcode::Phi, _)
+            | (
+                Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor,
+                _,
+            ) => {
+                return Err(GraphError::InvalidOperandCount);
+            }
+            _ => return Err(GraphError::UnsupportedOpcode),
+        };
+        match form {
+            Self::ReturnVoid | Self::ReturnValue | Self::Branch | Self::ConditionalBranch
+                if result_type.is_some() =>
+            {
+                Err(GraphError::TypeMismatch)
+            }
+            Self::Phi if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::IntegerBinary if !matches!(result_type, Some(Type::Integer(_))) => {
+                Err(GraphError::TypeMismatch)
+            }
+            _ => Ok(form),
+        }
+    }
+}
+
 impl GraphInstruction {
     pub fn operands(&self) -> &[OperandId] {
         &self.operands
@@ -209,6 +262,7 @@ pub enum GraphError {
     UnsupportedOpcode,
     InvalidConstant,
     InvalidFlags,
+    InvalidOperandCount,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -423,6 +477,7 @@ impl ValueModule {
         operand_count: usize,
     ) -> Result<InstructionId, GraphError> {
         self.block(block)?;
+        InstructionForm::for_signature(&opcode, result.as_ref().map(|(ty, _)| ty), operand_count)?;
         let id = InstructionId {
             module: self.id,
             slot: self.instructions.len(),
@@ -486,6 +541,53 @@ impl ValueModule {
         })
     }
 
+    pub fn instruction_form(&self, id: InstructionId) -> Result<InstructionForm, GraphError> {
+        let instruction = self.instruction(id)?;
+        let result_type = instruction
+            .result
+            .map(|result| self.value(result).map(|value| &value.ty))
+            .transpose()?;
+        InstructionForm::for_signature(&instruction.opcode, result_type, instruction.operands.len())
+    }
+
+    fn check_operand_type(&self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
+        let operand = self.operand(id)?;
+        let instruction = self.instruction(operand.owner)?;
+        let function = self.block(instruction.parent)?.parent;
+        let candidate = self.value(value)?;
+        let result_type = instruction
+            .result
+            .map(|result| self.value(result).map(|value| &value.ty))
+            .transpose()?;
+        let expected = match self.instruction_form(operand.owner)? {
+            InstructionForm::ReturnVoid => return Err(GraphError::InvalidOperandCount),
+            InstructionForm::ReturnValue => &self.function(function)?.return_type,
+            InstructionForm::Branch => &Type::Label,
+            InstructionForm::ConditionalBranch => {
+                if operand.index == 0 {
+                    &Type::Integer(1)
+                } else {
+                    &Type::Label
+                }
+            }
+            InstructionForm::Phi => {
+                if operand.index % 2 == 0 {
+                    result_type.ok_or(GraphError::TypeMismatch)?
+                } else {
+                    &Type::Label
+                }
+            }
+            InstructionForm::IntegerBinary => result_type.ok_or(GraphError::TypeMismatch)?,
+        };
+        if candidate.ty != *expected {
+            return Err(GraphError::TypeMismatch);
+        }
+        if *expected == Type::Label && !matches!(candidate.kind, ValueKind::Block(_)) {
+            return Err(GraphError::TypeMismatch);
+        }
+        Ok(())
+    }
+
     pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), GraphError> {
         let old = *self.operand(id)?;
         self.value(value)?;
@@ -496,6 +598,7 @@ impl ValueModule {
         {
             return Err(GraphError::CrossFunction);
         }
+        self.check_operand_type(id, value)?;
         if old.value == Some(value) {
             return Ok(());
         }
@@ -526,6 +629,7 @@ impl ValueModule {
             {
                 return Err(GraphError::CrossFunction);
             }
+            self.check_operand_type(operand, new)?;
         }
         for operand in uses {
             self.set_operand(operand, new)?;
@@ -635,6 +739,7 @@ impl ValueModule {
                 }
                 for (index, &id) in block.instructions().iter().enumerate() {
                     let instruction = self.instruction(id)?;
+                    let form = self.instruction_form(id)?;
                     if (instruction.integer_flags.nuw || instruction.integer_flags.nsw)
                         && !matches!(instruction.opcode, Opcode::Add | Opcode::Sub | Opcode::Mul)
                     {
@@ -646,51 +751,16 @@ impl ValueModule {
                     {
                         return Err(GraphError::BrokenLink);
                     }
-                    let operands: Vec<_> = instruction
-                        .operands()
-                        .iter()
-                        .map(|&id| {
-                            self.value(self.operand(id)?.value.ok_or(GraphError::BrokenLink)?)
-                        })
-                        .collect::<Result<_, _>>()?;
-                    let result_type = instruction
-                        .result
-                        .map(|id| self.value(id))
-                        .transpose()?
-                        .map(|value| &value.ty);
-                    match (&instruction.opcode, operands.as_slice(), result_type) {
-                        (Opcode::Ret, [], None) if function.return_type == Type::Void => {}
-                        (Opcode::Ret, [value], None) if value.ty == function.return_type => {}
-                        (Opcode::Br, [target], None)
-                            if target.ty == Type::Label
-                                && matches!(target.kind, ValueKind::Block(_)) => {}
-                        (Opcode::Br, [condition, yes, no], None)
-                            if condition.ty == Type::Integer(1)
-                                && yes.ty == Type::Label
-                                && no.ty == Type::Label
-                                && matches!(yes.kind, ValueKind::Block(_))
-                                && matches!(no.kind, ValueKind::Block(_)) => {}
-                        (Opcode::Phi, incoming, Some(ty))
-                            if !incoming.is_empty()
-                                && incoming.len() % 2 == 0
-                                && incoming.chunks_exact(2).all(|pair| {
-                                    pair[0].ty == *ty
-                                        && pair[1].ty == Type::Label
-                                        && matches!(pair[1].kind, ValueKind::Block(_))
-                                }) => {}
-                        (
-                            Opcode::Add
-                            | Opcode::Sub
-                            | Opcode::Mul
-                            | Opcode::And
-                            | Opcode::Or
-                            | Opcode::Xor,
-                            [left, right],
-                            Some(ty),
-                        ) if matches!(ty, Type::Integer(_))
-                            && left.ty == *ty
-                            && right.ty == *ty => {}
-                        _ => return Err(GraphError::TypeMismatch),
+                    if matches!(form, InstructionForm::ReturnVoid)
+                        && function.return_type != Type::Void
+                    {
+                        return Err(GraphError::TypeMismatch);
+                    }
+                    for &operand in instruction.operands() {
+                        self.check_operand_type(
+                            operand,
+                            self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?,
+                        )?;
                     }
                 }
             }

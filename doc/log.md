@@ -294,3 +294,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   one deliberately unclosed function that `llvm-as` also rejects.
 - Fixed quote handling and multiline whitespace issues found by the corpus;
   `cargo fmt --check`, `cargo test`, and Clippy passed inside `nix develop`.
+
+## 2026-10-15 — Checked instruction forms in the value graph
+
+- Added explicit forms for the graph's current return, branch, phi, and integer
+  binary instructions. Instruction creation now rejects unsupported opcodes,
+  invalid result types, and wrong operand counts before allocating values.
+- Operand replacement now checks the opcode's expected type and block role
+  before changing use lists. The verifier uses the same contract.
+- Full Rust tests, formatting, and Clippy passed inside `nix develop`.

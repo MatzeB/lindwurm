@@ -1,4 +1,6 @@
-use llparse::llvm_ir::{GraphError, IntegerValue, Opcode, Type, ValueKind, ValueModule};
+use llparse::llvm_ir::{
+    GraphError, InstructionForm, IntegerValue, Opcode, Type, ValueKind, ValueModule,
+};
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
@@ -47,12 +49,12 @@ fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let block = function.blocks()[0];
     let ret = module.block(block).unwrap().instructions()[0];
     let operand = module.instruction(ret).unwrap().operands()[0];
-    module.set_operand(operand, wrong).unwrap();
-    assert_eq!(module.verify(), Err(GraphError::TypeMismatch));
     assert_eq!(
-        llvm_print::print_value_module(&module),
+        module.set_operand(operand, wrong),
         Err(GraphError::TypeMismatch)
     );
+    assert_eq!(module.verify(), Ok(()));
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), valid);
 
     let unterminated = "define void @f() {\nentry:\n  ret void\n";
     assert!(
@@ -155,18 +157,20 @@ fn forward_and_backedge_values_and_erasure() {
             block,
             Opcode::Add,
             Some((Type::Integer(64), Some("next".into()))),
-            1,
+            2,
         )
         .unwrap();
     let phi_value = module.instruction(phi).unwrap().result.unwrap();
     let update_value = module.instruction(update).unwrap().result.unwrap();
     let phi_operands = module.instruction(phi).unwrap().operands().to_vec();
-    let update_operand = module.instruction(update).unwrap().operands()[0];
+    let update_operands = module.instruction(update).unwrap().operands().to_vec();
     module.set_operand(phi_operands[0], update_value).unwrap();
     module
         .set_operand(phi_operands[1], module.block(block).unwrap().value)
         .unwrap();
-    module.set_operand(update_operand, phi_value).unwrap();
+    module.set_operand(update_operands[0], phi_value).unwrap();
+    let one = module.add_constant(Type::Integer(64));
+    module.set_operand(update_operands[1], one).unwrap();
     assert_eq!(module.erase_instruction(update), Err(GraphError::LiveUses));
     assert_eq!(module.verify_links(), Ok(()));
     let zero = module.add_constant(Type::Integer(64));
@@ -191,7 +195,7 @@ fn handles_and_local_values_cannot_cross_modules_or_functions() {
         .add_argument(other_function, Type::Integer(8), None)
         .unwrap();
     let instruction = first
-        .append_instruction(first_block, Opcode::Add, None, 1)
+        .append_instruction(first_block, Opcode::Add, Some((Type::Integer(8), None)), 2)
         .unwrap();
     let operand = first.instruction(instruction).unwrap().operands()[0];
     assert_eq!(
@@ -211,4 +215,51 @@ fn handles_and_local_values_cannot_cross_modules_or_functions() {
         Err(GraphError::ForeignHandle)
     ));
     assert_eq!(first.verify_links(), Ok(()));
+}
+
+#[test]
+fn instruction_contracts_reject_invalid_edits_without_changing_links() {
+    let mut module = ValueModule::new();
+    let function = module.add_function_with_type("f", Type::Integer(32));
+    let block = module.append_block(function, Some("entry".into())).unwrap();
+    let value = module
+        .add_argument(function, Type::Integer(32), Some("x".into()))
+        .unwrap();
+    let wrong = module.add_constant(Type::Integer(1));
+    let label = module.block(block).unwrap().value;
+    assert_eq!(
+        module.append_instruction(block, Opcode::Add, Some((Type::Integer(32), None)), 1),
+        Err(GraphError::InvalidOperandCount)
+    );
+    assert!(module.block(block).unwrap().instructions().is_empty());
+    let add = module
+        .append_instruction(block, Opcode::Add, Some((Type::Integer(32), None)), 2)
+        .unwrap();
+    assert_eq!(
+        module.instruction_form(add),
+        Ok(InstructionForm::IntegerBinary)
+    );
+    let operands = module.instruction(add).unwrap().operands().to_vec();
+    module.set_operand(operands[0], value).unwrap();
+    assert_eq!(
+        module.set_operand(operands[0], wrong),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(
+        module.set_operand(operands[1], label),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.operand(operands[0]).unwrap().value, Some(value));
+    assert_eq!(module.value(value).unwrap().uses(), &[operands[0]]);
+    let branch = module
+        .append_instruction(block, Opcode::Br, None, 1)
+        .unwrap();
+    assert_eq!(module.instruction_form(branch), Ok(InstructionForm::Branch));
+    let target = module.instruction(branch).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(target, value),
+        Err(GraphError::TypeMismatch)
+    );
+    module.set_operand(target, label).unwrap();
+    assert_eq!(module.verify_links(), Ok(()));
 }
