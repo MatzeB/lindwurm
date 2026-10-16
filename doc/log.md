@@ -3,6 +3,15 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Per-function strength-reduction comparison
+
+- Added function selection to the Rust stage runner and `--per-function` to
+  the Python/Rust comparison driver. `--max-functions` bounds scans of large
+  modules while still checking complete module printing around each change.
+- The 14 definitions in `test/x86/loops` yielded four matches, eight
+  unsupported functions changed by Python, two unsupported functions unchanged
+  by Python, and zero output mismatches or parser failures.
+
 ## 2026-10-15 — Simple affine recurrence analysis
 
 - Added a reusable analysis for self-latching integer phis with constant

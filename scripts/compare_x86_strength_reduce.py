@@ -18,6 +18,8 @@ from pathlib import Path
 def main() -> int:
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("paths", nargs="+", type=Path)
+    options.add_argument("--per-function", action="store_true")
+    options.add_argument("--max-functions", type=int, metavar="N", help="check at most N definitions per file in per-function mode")
     options.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
     options.add_argument(
         "--rust-binary",
@@ -35,7 +37,7 @@ def main() -> int:
     from x86.policy import x86_policy  # noqa: PLC0415
     from x86.strength_reduction import x86_strength_reduce  # noqa: PLC0415
 
-    def canonical(source: str, run_pass: bool) -> str:
+    def canonical(source: str, run_pass: bool, selected: str | None = None) -> str:
         with contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()):
             module = parse(StringIO(source))
             if module is None:
@@ -43,65 +45,86 @@ def main() -> int:
             if run_pass:
                 layout = DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT)
                 for function in module.functions:
-                    if function.basic_blocks:
+                    if function.basic_blocks and (selected is None or function.name == selected):
                         x86_strength_reduce(function, layout, x86_policy(function))
             output = StringIO()
             print_module(print_context(output, module), module)
             return output.getvalue()
 
+    def definitions(source: str) -> list[str]:
+        with contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()):
+            module = parse(StringIO(source))
+            if module is None:
+                raise ValueError("Python parser returned no module")
+            return [function.name for function in module.functions if function.basic_blocks]
+
     files = sorted(
         {file for path in args.paths for file in (path.rglob("*.ll") if path.is_dir() else [path])}
     )
     counts = {"matched": 0, "mismatched": 0, "rust_unsupported": 0, "unsupported_changed": 0, "unsupported_unchanged": 0, "rust_failed": 0, "python_unsupported": 0}
+    checked = 0
     for path in files:
         try:
             source = path.read_text()
             before = canonical(source, False)
-            expected = canonical(source, True)
+            cases = definitions(source) if args.per_function else [None]
+            if args.max_functions is not None and args.per_function:
+                cases = cases[: args.max_functions]
         except Exception as error:
             counts["python_unsupported"] += 1
             print(f"PYTHON ERROR {path}: {error}")
             continue
-        result = subprocess.run(
-            [str(args.rust_binary), str(path)], capture_output=True, text=True, check=False
-        )
-        if result.returncode:
-            if "loop strength reduction is not ported yet" in result.stderr:
-                counts["rust_unsupported"] += 1
-                if expected == before:
-                    counts["unsupported_unchanged"] += 1
-                    print(f"UNSUPPORTED UNCHANGED {path}")
+        for selected in cases:
+            checked += 1
+            label = f"{path}@{selected}" if selected is not None else str(path)
+            try:
+                expected = canonical(source, True, selected)
+            except Exception as error:
+                counts["python_unsupported"] += 1
+                print(f"PYTHON ERROR {label}: {error}")
+                continue
+            command = [str(args.rust_binary)]
+            if selected is not None:
+                command += ["--function", selected]
+            command.append(str(path))
+            result = subprocess.run(command, capture_output=True, text=True, check=False)
+            if result.returncode:
+                if "loop strength reduction is not ported yet" in result.stderr:
+                    counts["rust_unsupported"] += 1
+                    if expected == before:
+                        counts["unsupported_unchanged"] += 1
+                        print(f"UNSUPPORTED UNCHANGED {label}")
+                    else:
+                        counts["unsupported_changed"] += 1
+                        print(f"UNSUPPORTED CHANGED {label}")
                 else:
-                    counts["unsupported_changed"] += 1
-                    print(f"UNSUPPORTED CHANGED {path}")
+                    counts["rust_failed"] += 1
+                    print(f"RUST ERROR {label}: {result.stderr.strip()}")
+                continue
+            try:
+                actual = canonical(result.stdout, False)
+            except Exception as error:
+                counts["python_unsupported"] += 1
+                print(f"PYTHON ERROR {label}: {error}")
+                continue
+            if expected == actual:
+                counts["matched"] += 1
             else:
-                counts["rust_failed"] += 1
-                print(f"RUST ERROR {path}: {result.stderr.strip()}")
-            continue
-        try:
-            actual = canonical(result.stdout, False)
-        except Exception as error:
-            counts["python_unsupported"] += 1
-            print(f"PYTHON ERROR {path}: {error}")
-            continue
-        if expected == actual:
-            counts["matched"] += 1
-        else:
-            counts["mismatched"] += 1
-            print(f"MISMATCH {path} (Python changed={expected != before})")
-            print(
-                "".join(
-                    list(
-                        difflib.unified_diff(
-                            expected.splitlines(keepends=True),
-                            actual.splitlines(keepends=True),
-                            fromfile="Python stage",
-                            tofile="Rust stage",
-                        )
-                    )[:40]
+                counts["mismatched"] += 1
+                print(f"MISMATCH {label} (Python changed={expected != before})")
+                print(
+                    "".join(
+                        list(
+                            difflib.unified_diff(
+                                expected.splitlines(keepends=True),
+                                actual.splitlines(keepends=True),
+                                fromfile="Python stage",
+                                tofile="Rust stage",
+                            )
+                        )[:40]
+                    )
                 )
-            )
-    print(f"checked {len(files)} files: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
+    print(f"checked {checked} cases from {len(files)} files: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     return int(counts["mismatched"] > 0 or counts["rust_failed"] > 0)
 
 

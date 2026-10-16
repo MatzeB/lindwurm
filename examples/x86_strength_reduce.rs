@@ -4,11 +4,16 @@ use llparse::{llvm_parse, llvm_passes, llvm_print};
 use std::{env, fs, process};
 
 fn main() {
-    let path = env::args().nth(1).unwrap_or_else(|| {
-        eprintln!("usage: x86_strength_reduce input.ll");
-        process::exit(2);
-    });
-    let input = fs::read_to_string(&path).unwrap_or_else(|error| {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let (selected, path) = match args.as_slice() {
+        [path] => (None, path.as_str()),
+        [flag, name, path] if flag == "--function" => (Some(name.as_str()), path.as_str()),
+        _ => {
+            eprintln!("usage: x86_strength_reduce [--function NAME] input.ll");
+            process::exit(2);
+        }
+    };
+    let input = fs::read_to_string(path).unwrap_or_else(|error| {
         eprintln!("{path}: {error}");
         process::exit(1);
     });
@@ -20,10 +25,13 @@ fn main() {
         eprintln!("{path}: {error}");
         process::exit(1);
     });
+    let mut found = false;
     for item in &mut module.items {
         if let Item::Function(function) = item
             && !function.declaration
+            && selected.is_none_or(|name| function.name == name)
         {
+            found = true;
             llvm_passes::x86_strength_reduce_with_layout(function, &layout).unwrap_or_else(
                 |error| {
                     eprintln!("{path}: {error}");
@@ -31,6 +39,12 @@ fn main() {
                 },
             );
         }
+    }
+    if let Some(name) = selected
+        && !found
+    {
+        eprintln!("{path}: no definition of @{name}");
+        process::exit(1);
     }
     let printed = llvm_print::print_module(&module);
     if llvm_parse::parse(&printed).as_ref() != Ok(&module) {
