@@ -88,3 +88,22 @@ fn global_initializers_and_references_can_start_on_the_next_line() {
         output
     );
 }
+
+#[test]
+fn metadata_definitions_can_be_adjacent_without_line_breaks() {
+    let source = r#"!named = !{!0}!0 = distinct !{!1, !2}!1 = !DIFile(filename: "a)!7=!(.c", directory: "x}")!2 = !{!"{}()", !0}"#;
+    let module = llvm_parse::parse(source).unwrap();
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(output.contains("filename: \"a)!7=!(.c\""));
+    assert!(output.contains("directory: \"x}\""));
+    assert_eq!(module.named_metadata(0).unwrap().operands.len(), 1);
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+        output
+    );
+    let separated = source.replace("}!", "}\n!").replace(")!2", ")\n!2");
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&separated).unwrap()).unwrap(),
+        output
+    );
+}

@@ -3738,6 +3738,29 @@ pub fn parse_module_unverified(input: &str) -> Result<Module, ParseError> {
     parse_module_impl(input, false)
 }
 
+/// Find the end of one metadata definition without consuming an adjacent
+/// definition. Node contents may contain nested delimiters and quoted text.
+fn metadata_definition_end(text: &str) -> Option<usize> {
+    text.strip_prefix('!')?;
+    let (_, body) = text.split_once('=')?;
+    let body = body.trim_start();
+    let body = body.strip_prefix("distinct ").unwrap_or(body).trim_start();
+    let offset = text.len() - body.len();
+    let (open, left, right) = if body.starts_with("!{") {
+        (1, b'{', b'}')
+    } else if body.starts_with('{') {
+        (0, b'{', b'}')
+    } else {
+        let node = body.strip_prefix('!')?;
+        let (kind, tail) = keyword_prefix(node);
+        if kind.is_empty() || !tail.starts_with('(') {
+            return None;
+        }
+        (body.len() - tail.len(), b'(', b')')
+    };
+    closing_delimiter(body, open, left, right).map(|end| offset + end + 1)
+}
+
 /// Assemble lexical continuations while keeping physical source locations.
 /// The resulting strings are parser input only; the value graph stores no
 /// statement text. Function bodies continue to expose individual instructions.
@@ -3806,7 +3829,14 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
                 }
             }
         }
-        statements.push((index, text));
+        let mut remainder = text.as_str();
+        while let Some(end) = metadata_definition_end(remainder) {
+            statements.push((index, remainder[..end].to_string()));
+            remainder = remainder[end..].trim_start();
+        }
+        if !remainder.is_empty() {
+            statements.push((index, remainder.to_string()));
+        }
     }
     Ok(statements)
 }

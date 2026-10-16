@@ -1544,3 +1544,20 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   pass. Selected audits: 216/216 Assembler and 996/1,000 Transform fixtures.
   Reports: /tmp/llparse_assembler_multiline_globals.json and
   /tmp/llparse_transforms_multiline_globals.json.
+
+## 2026-10-16 — Adjacent metadata definitions
+
+- Metadata definition boundaries now follow their balanced tuple or specialized
+  node delimiters. Multiple definitions on one physical line become separate
+  parser inputs without retaining source text in the IR.
+- Regression coverage includes named and distinct metadata, forward and cyclic
+  references, specialized fields, nested tuples, and strings containing apparent
+  delimiters and assignments. Equivalent separated input prints identically.
+- LLVM GlobalOpt/2009-03-05-dbg.ll now roundtrips and matches Python. Full Rust
+  tests, formatting, and Clippy pass. Audits: 216/216 Assembler and 997/1,000
+  raw Transform fixtures. Reports: /tmp/llparse_assembler_metadata_boundaries.json
+  and /tmp/llparse_transforms_metadata_boundaries.json.
+- Also assembled the missing !10 node required by the GCOV fixture's RUN setup
+  into /tmp/llparse_gcov_three_element_complete.ll. That complete input verifies,
+  roundtrips, and matches Python. The raw incomplete file remains an audit
+  failure; the other two raw failures are compact function definitions.
