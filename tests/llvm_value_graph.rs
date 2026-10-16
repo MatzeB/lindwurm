@@ -80,7 +80,7 @@ fn literal_values_and_arithmetic_flags_roundtrip() {
     let (_, sum) = module.functions().next().unwrap();
     let entry = module.block(sum.blocks()[0]).unwrap();
     let add = module.instruction(entry.instructions()[0]).unwrap();
-    assert!(add.integer_flags.nsw);
+    assert!(add.integer_flags().unwrap().nsw);
     let literal = module.operand(add.operands()[1]).unwrap().value.unwrap();
     assert_eq!(module.value(literal).unwrap().kind, ValueKind::Constant);
     assert_eq!(module.value(literal).unwrap().uses().len(), 1);
@@ -114,7 +114,7 @@ fn compare_select_freeze_and_unreachable_are_structured() {
         module
             .instruction(compare)
             .unwrap()
-            .icmp_predicate
+            .icmp_predicate()
             .unwrap()
             .as_str(),
         "slt"

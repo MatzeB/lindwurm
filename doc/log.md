@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Typed instruction payloads
+
+- Replaced unrelated optional instruction fields with one `InstructionData`
+  enum. Arithmetic flags and `icmp` predicates now live in opcode-specific
+  variants; setters reject properties on the wrong opcode.
+- The parser, printer, and verifier use these variants. Full Rust tests,
+  formatting, and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — SSA dominance in the value graph
 
 - Exposed a dominator tree for graph functions and used it to verify that

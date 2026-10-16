@@ -319,9 +319,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             let id = graph
                 .append_instruction(block, parsed.opcode, result, parsed.operands.len())
                 .map_err(|err| error(line, format!("{err:?}")))?;
-            graph
-                .set_integer_flags(id, parsed.flags)
-                .map_err(|err| error(line, format!("{err:?}")))?;
+            if parsed.flags != IntegerFlags::default() {
+                graph
+                    .set_integer_flags(id, parsed.flags)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
             if let Some(predicate) = parsed.predicate {
                 graph
                     .set_icmp_predicate(id, predicate)

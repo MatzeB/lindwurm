@@ -109,7 +109,7 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                     }
                     (Opcode::ICmp, [left, right]) => {
                         let predicate = instruction
-                            .icmp_predicate
+                            .icmp_predicate()
                             .ok_or(GraphError::InvalidPredicate)?;
                         write!(
                             out,
@@ -153,10 +153,11 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                     ) => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
                         out.push_str(opcode.as_str());
-                        if instruction.integer_flags.nuw {
+                        let flags = instruction.integer_flags().unwrap_or_default();
+                        if flags.nuw {
                             out.push_str(" nuw");
                         }
-                        if instruction.integer_flags.nsw {
+                        if flags.nsw {
                             out.push_str(" nsw");
                         }
                         write!(

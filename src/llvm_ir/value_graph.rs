@@ -158,8 +158,14 @@ pub struct GraphInstruction {
     pub parent: BlockId,
     operands: Vec<OperandId>,
     pub result: Option<ValueId>,
-    pub integer_flags: IntegerFlags,
-    pub icmp_predicate: Option<IcmpPredicate>,
+    data: InstructionData,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InstructionData {
+    Plain,
+    IntegerArithmetic(IntegerFlags),
+    IntegerCompare(Option<IcmpPredicate>),
 }
 
 /// Operand layout of the instruction forms currently accepted by the editable
@@ -243,6 +249,24 @@ impl InstructionForm {
 impl GraphInstruction {
     pub fn operands(&self) -> &[OperandId] {
         &self.operands
+    }
+
+    pub fn data(&self) -> &InstructionData {
+        &self.data
+    }
+
+    pub fn integer_flags(&self) -> Option<IntegerFlags> {
+        match self.data {
+            InstructionData::IntegerArithmetic(flags) => Some(flags),
+            _ => None,
+        }
+    }
+
+    pub fn icmp_predicate(&self) -> Option<IcmpPredicate> {
+        match self.data {
+            InstructionData::IntegerCompare(predicate) => predicate,
+            _ => None,
+        }
     }
 }
 
@@ -559,13 +583,19 @@ impl ValueModule {
                 operand
             })
             .collect();
+        let data = match opcode {
+            Opcode::Add | Opcode::Sub | Opcode::Mul => {
+                InstructionData::IntegerArithmetic(IntegerFlags::default())
+            }
+            Opcode::ICmp => InstructionData::IntegerCompare(None),
+            _ => InstructionData::Plain,
+        };
         self.instructions.push(Some(GraphInstruction {
             opcode,
             parent: block,
             operands,
             result,
-            integer_flags: IntegerFlags::default(),
-            icmp_predicate: None,
+            data,
         }));
         self.blocks[block.slot].instructions.insert(position, id);
         Ok(id)
@@ -707,19 +737,14 @@ impl ValueModule {
         id: InstructionId,
         flags: IntegerFlags,
     ) -> Result<(), GraphError> {
-        if (flags.nuw || flags.nsw)
-            && !matches!(
-                self.instruction(id)?.opcode,
-                Opcode::Add | Opcode::Sub | Opcode::Mul
-            )
-        {
+        let instruction = self.instruction(id)?;
+        if !matches!(instruction.opcode, Opcode::Add | Opcode::Sub | Opcode::Mul) {
             return Err(GraphError::InvalidFlags);
         }
-        self.check(id.module)?;
-        self.instructions[id.slot]
+        let instruction = self.instructions[id.slot]
             .as_mut()
-            .ok_or(GraphError::InvalidHandle)?
-            .integer_flags = flags;
+            .ok_or(GraphError::InvalidHandle)?;
+        instruction.data = InstructionData::IntegerArithmetic(flags);
         Ok(())
     }
 
@@ -734,7 +759,7 @@ impl ValueModule {
         self.instructions[id.slot]
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
-            .icmp_predicate = Some(predicate);
+            .data = InstructionData::IntegerCompare(Some(predicate));
         Ok(())
     }
 
@@ -974,15 +999,18 @@ impl ValueModule {
                 for (index, &id) in block.instructions().iter().enumerate() {
                     let instruction = self.instruction(id)?;
                     let form = self.instruction_form(id)?;
-                    if matches!(form, InstructionForm::IntegerCompare)
-                        != instruction.icmp_predicate.is_some()
-                    {
-                        return Err(GraphError::InvalidPredicate);
-                    }
-                    if (instruction.integer_flags.nuw || instruction.integer_flags.nsw)
-                        && !matches!(instruction.opcode, Opcode::Add | Opcode::Sub | Opcode::Mul)
-                    {
-                        return Err(GraphError::InvalidFlags);
+                    match (&instruction.opcode, instruction.data()) {
+                        (
+                            Opcode::Add | Opcode::Sub | Opcode::Mul,
+                            InstructionData::IntegerArithmetic(_),
+                        ) => {}
+                        (Opcode::ICmp, InstructionData::IntegerCompare(Some(_))) => {}
+                        (Opcode::ICmp, _) => return Err(GraphError::InvalidPredicate),
+                        (_, InstructionData::Plain) => {}
+                        (_, InstructionData::IntegerArithmetic(_)) => {
+                            return Err(GraphError::InvalidFlags);
+                        }
+                        _ => return Err(GraphError::BrokenLink),
                     }
                     if instruction.parent != block_id
                         || (instruction.opcode.is_terminator()

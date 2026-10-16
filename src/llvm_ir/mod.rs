@@ -12,8 +12,8 @@ pub use opcode::{IcmpPredicate, Opcode};
 pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{
     BlockId, FunctionId, GraphBlock, GraphConstant, GraphError, GraphFunction, GraphInstruction,
-    InstructionForm, InstructionId, IntegerFlags, IntegerValue, Operand, OperandId, Value, ValueId,
-    ValueKind, ValueModule,
+    InstructionData, InstructionForm, InstructionId, IntegerFlags, IntegerValue, Operand,
+    OperandId, Value, ValueId, ValueKind, ValueModule,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 
