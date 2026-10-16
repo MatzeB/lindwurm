@@ -1,5 +1,5 @@
 use llparse::llvm_ir::{
-    GraphError, InstructionForm, IntegerValue, Opcode, Type, ValueKind, ValueModule,
+    GraphConstant, GraphError, InstructionForm, IntegerValue, Opcode, Type, ValueKind, ValueModule,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -419,6 +419,45 @@ fn global_initializers_are_operand_users_and_resolve_forward_symbols() {
     module.replace_all_uses(later, target).unwrap();
     let printed = llvm_print::print_value_module(&module).unwrap();
     assert!(printed.contains("@copy = global ptr @target"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+}
+
+#[test]
+fn aggregate_constants_keep_element_uses_and_print_recursively() {
+    let source = include_str!("fixtures/value_graph_aggregates.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module.globals().collect();
+    let ints = globals[1].1.initializer.unwrap();
+    let ptrs = globals[2].1.initializer.unwrap();
+    let ints_value = module.operand(ints).unwrap().value.unwrap();
+    let ptrs_value = module.operand(ptrs).unwrap().value.unwrap();
+    let GraphConstant::Aggregate(int_slots) =
+        module.value(ints_value).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!("expected aggregate")
+    };
+    let first_int = int_slots[0];
+    let target = module.functions().next().unwrap().1.value;
+    assert_eq!(
+        module.set_operand(first_int, target),
+        Err(GraphError::TypeMismatch)
+    );
+    let GraphConstant::Aggregate(ptr_slots) =
+        module.value(ptrs_value).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!("expected aggregate")
+    };
+    assert_eq!(module.operand(ptr_slots[0]).unwrap().value, Some(target));
+    assert_eq!(module.value(target).unwrap().uses().len(), 2);
+    let other = module.functions().nth(1).unwrap().1.value;
+    module.replace_all_uses(target, other).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("[ptr @other, ptr null]"));
+    assert!(printed.contains("{ i32 7, ptr @other }"));
     assert_eq!(
         llvm_parse::parse_value_module(&printed).unwrap().verify(),
         Ok(())

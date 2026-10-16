@@ -3,6 +3,18 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Aggregate constants with element uses
+
+- Added `zeroinitializer` and array, vector, struct, packed struct, and nested
+  aggregate constants to the editable graph. Aggregate elements own operand
+  slots, so global and function references inside them have reciprocal uses
+  and participate in RAUW.
+- The direct parser resolves nested constant values after top-level symbols;
+  the printer builds aggregate text recursively from linked elements. An
+  empty-struct type printing bug was fixed along the way.
+- The aggregate fixture matches Python's output. Full Rust tests, formatting,
+  and Clippy passed in `nix develop`.
+
 ## 2026-10-15 — Globals as graph users
 
 - Added module-owned global definitions and declarations with type,

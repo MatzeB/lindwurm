@@ -26,12 +26,13 @@ have an `InstructionId` and no result value. An instruction stores ordered
 ```text
 ValueId -> Value { type, kind: ValueKind, uses: [OperandId] }
 Module.names: ValueId -> optional printed name
-OperandId -> Operand { owner: InstructionId | GlobalId, position, value: ValueId }
+OperandId -> Operand { owner: InstructionId | GlobalId | Constant ValueId, position, value: ValueId }
 InstructionId -> Instruction { opcode, parent: BlockId, operands, result }
 ```
 
-The module is the only writer of links. Global initializers use the same
-operand and reverse-use mechanism as instructions. `set_operand` removes the old reverse
+The module is the only writer of links. Global initializers and aggregate
+constant elements use the same operand and reverse-use mechanism as
+instructions. `set_operand` removes the old reverse
 use, changes the slot, and registers the new reverse use. `replace_all_uses`
 does the same for every slot and checks type compatibility. Erasing an
 instruction requires its result to have no uses and disconnects its operands.

@@ -99,6 +99,8 @@ pub enum GraphConstant {
     Null,
     Undef,
     Poison,
+    ZeroInitializer,
+    Aggregate(Vec<OperandId>),
 }
 
 impl GraphConstant {
@@ -107,7 +109,11 @@ impl GraphConstant {
             Self::Integer(_) => matches!(ty, Type::Integer(_)),
             Self::Bool(_) => *ty == Type::Integer(1),
             Self::Null => matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }),
-            Self::Undef | Self::Poison => true,
+            Self::Undef | Self::Poison | Self::ZeroInitializer => true,
+            Self::Aggregate(_) => matches!(
+                ty,
+                Type::Array { .. } | Type::Vector { .. } | Type::Struct { .. } | Type::Named(_)
+            ),
         }
     }
 
@@ -115,6 +121,7 @@ impl GraphConstant {
         match (ty, text) {
             (_, "undef") => Some(Self::Undef),
             (_, "poison") => Some(Self::Poison),
+            (_, "zeroinitializer") => Some(Self::ZeroInitializer),
             (Type::Pointer { .. } | Type::TypedPointer { .. }, "null") => Some(Self::Null),
             (Type::Integer(1), "true") => Some(Self::Bool(true)),
             (Type::Integer(1), "false") => Some(Self::Bool(false)),
@@ -123,14 +130,16 @@ impl GraphConstant {
         }
     }
 
-    pub fn spelling(&self) -> String {
+    pub fn spelling(&self) -> Option<String> {
         match self {
-            Self::Integer(value) => value.to_string(),
-            Self::Bool(true) => "true".into(),
-            Self::Bool(false) => "false".into(),
-            Self::Null => "null".into(),
-            Self::Undef => "undef".into(),
-            Self::Poison => "poison".into(),
+            Self::Integer(value) => Some(value.to_string()),
+            Self::Bool(true) => Some("true".into()),
+            Self::Bool(false) => Some("false".into()),
+            Self::Null => Some("null".into()),
+            Self::Undef => Some("undef".into()),
+            Self::Poison => Some("poison".into()),
+            Self::ZeroInitializer => Some("zeroinitializer".into()),
+            Self::Aggregate(_) => None,
         }
     }
 }
@@ -166,6 +175,7 @@ pub struct Operand {
 pub enum OperandOwner {
     Instruction(InstructionId),
     Global(GlobalId),
+    Constant(ValueId),
 }
 
 #[derive(Debug)]
@@ -744,6 +754,61 @@ impl ValueModule {
     pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, GraphError> {
         let constant = GraphConstant::parse(&ty, text).ok_or(GraphError::InvalidConstant)?;
         self.add_constant_value(ty, constant)
+    }
+
+    pub fn add_aggregate_constant(
+        &mut self,
+        ty: Type,
+        elements: Vec<ValueId>,
+    ) -> Result<ValueId, GraphError> {
+        let expected = self.aggregate_element_types(&ty, elements.len())?;
+        for (&element, ty) in elements.iter().zip(&expected) {
+            if self.value(element)?.ty != *ty {
+                return Err(GraphError::TypeMismatch);
+            }
+            if self.value_function(element)?.is_some() {
+                return Err(GraphError::CrossFunction);
+            }
+        }
+        let id = self.add_value(ty, None, ValueKind::Constant);
+        let slots: Vec<_> = (0..elements.len())
+            .map(|index| {
+                let slot = OperandId {
+                    module: self.id,
+                    slot: self.operands.len(),
+                };
+                self.operands.push(Some(Operand {
+                    owner: OperandOwner::Constant(id),
+                    index,
+                    value: None,
+                }));
+                slot
+            })
+            .collect();
+        self.values[id.slot].constant = Some(GraphConstant::Aggregate(slots.clone()));
+        for (slot, element) in slots.into_iter().zip(elements) {
+            self.set_operand(slot, element)?;
+        }
+        Ok(id)
+    }
+
+    fn aggregate_element_types(&self, ty: &Type, count: usize) -> Result<Vec<Type>, GraphError> {
+        let ty = self
+            .resolve_named_type(ty)
+            .map_err(|_| GraphError::InvalidConstant)?;
+        match ty {
+            Type::Array {
+                count: size,
+                element,
+            }
+            | Type::Vector {
+                count: size,
+                scalable: false,
+                element,
+            } if usize::try_from(*size).ok() == Some(count) => Ok(vec![*element.clone(); count]),
+            Type::Struct { fields, .. } if fields.len() == count => Ok(fields.clone()),
+            _ => Err(GraphError::InvalidConstant),
+        }
     }
 
     pub fn add_argument(
@@ -1370,6 +1435,23 @@ impl ValueModule {
                 }
                 Ok(())
             }
+            OperandOwner::Constant(owner) => {
+                if self.value_function(value)?.is_some() {
+                    return Err(GraphError::CrossFunction);
+                }
+                let constant = self.value(owner)?;
+                let Some(GraphConstant::Aggregate(slots)) = &constant.constant else {
+                    return Err(GraphError::InvalidConstant);
+                };
+                if slots.get(operand.index) != Some(&id) {
+                    return Err(GraphError::BrokenLink);
+                }
+                let types = self.aggregate_element_types(&constant.ty, slots.len())?;
+                if candidate.ty != types[operand.index] {
+                    return Err(GraphError::TypeMismatch);
+                }
+                Ok(())
+            }
         }
     }
 
@@ -1576,6 +1658,14 @@ impl ValueModule {
                         return Err(GraphError::BrokenLink);
                     }
                 }
+                OperandOwner::Constant(owner) => {
+                    let Some(GraphConstant::Aggregate(slots)) = &self.value(owner)?.constant else {
+                        return Err(GraphError::BrokenLink);
+                    };
+                    if slots.get(operand.index) != Some(&id) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                }
             }
             if let Some(value) = operand.value
                 && self
@@ -1595,7 +1685,7 @@ impl ValueModule {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), GraphError> {
         self.verify_links()?;
-        for value in &self.values {
+        for (slot, value) in self.values.iter().enumerate() {
             if value.kind == ValueKind::Constant
                 && !value
                     .constant
@@ -1603,6 +1693,22 @@ impl ValueModule {
                     .is_some_and(|constant| constant.fits_type(&value.ty))
             {
                 return Err(GraphError::InvalidConstant);
+            }
+            if let Some(GraphConstant::Aggregate(elements)) = &value.constant {
+                let owner = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                self.aggregate_element_types(&value.ty, elements.len())?;
+                for &element in elements {
+                    if self.operand(element)?.owner != OperandOwner::Constant(owner) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                    self.check_operand_assignment(
+                        element,
+                        self.operand(element)?.value.ok_or(GraphError::BrokenLink)?,
+                    )?;
+                }
             }
         }
         for (_, global) in self.globals() {

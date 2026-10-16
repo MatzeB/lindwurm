@@ -1,8 +1,8 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    CallProperties, GepProperties, IcmpPredicate, InstructionId, IntegerFlags, MemoryProperties,
-    Opcode, Type, ValueId, ValueModule, parse_type,
+    CallProperties, GepProperties, GraphConstant, IcmpPredicate, InstructionId, IntegerFlags,
+    MemoryProperties, Opcode, Type, ValueId, ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -64,7 +64,7 @@ struct ParsedGlobal {
 fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
     let (ty, consumed) = parse_type(text).map_err(|err| error(line, err.to_string()))?;
     let value = text[consumed..].trim();
-    if value.is_empty() || value.contains(char::is_whitespace) {
+    if value.is_empty() {
         return Err(error(line, "expected one LLVM value"));
     }
     Ok((ty, value.to_string()))
@@ -201,9 +201,6 @@ fn parse_global(text: &str, line: usize) -> Result<ParsedGlobal, ParseError> {
     if (declaration && !initializer.is_empty()) || (!declaration && initializer.is_empty()) {
         return Err(error(line, "global initializer does not match declaration"));
     }
-    if initializer.contains(char::is_whitespace) {
-        return Err(error(line, "unsupported global initializer"));
-    }
     let alignment = parse_memory_alignment(fields.get(1), line)?;
     Ok(ParsedGlobal {
         name: name.to_string(),
@@ -212,6 +209,110 @@ fn parse_global(text: &str, line: usize) -> Result<ParsedGlobal, ParseError> {
         initializer: (!declaration).then(|| initializer.to_string()),
         alignment,
     })
+}
+
+fn resolve_constant(
+    graph: &mut ValueModule,
+    symbols: &HashMap<String, ValueId>,
+    ty: Type,
+    spelling: &str,
+    line: usize,
+) -> Result<ValueId, ParseError> {
+    let spelling = spelling.trim();
+    if let Some(name) = spelling.strip_prefix('@') {
+        let value = *symbols
+            .get(name)
+            .ok_or_else(|| error(line, format!("unknown global @{name}")))?;
+        if graph.value(value).unwrap().ty != ty {
+            return Err(error(line, "symbol type mismatch"));
+        }
+        return Ok(value);
+    }
+    if let Some(constant) = GraphConstant::parse(&ty, spelling) {
+        return graph
+            .add_constant_value(ty, constant)
+            .map_err(|err| error(line, format!("{err:?}")));
+    }
+    let mut resolved = ty.clone();
+    let mut seen = HashSet::new();
+    while let Type::Named(name) = &resolved {
+        if !seen.insert(name.clone()) {
+            return Err(error(line, "recursive type alias in aggregate"));
+        }
+        resolved = graph
+            .type_definition(name)
+            .and_then(|definition| definition.body.clone())
+            .ok_or_else(|| error(line, format!("unknown or opaque type %{name}")))?;
+    }
+    let (contents, field_types): (&str, Vec<Type>) = match &resolved {
+        Type::Array { count, element } => {
+            let contents = spelling
+                .strip_prefix('[')
+                .and_then(|text| text.strip_suffix(']'))
+                .ok_or_else(|| error(line, "expected array constant"))?;
+            let count =
+                usize::try_from(*count).map_err(|_| error(line, "array constant too large"))?;
+            (contents, vec![*element.clone(); count])
+        }
+        Type::Vector {
+            count,
+            scalable: false,
+            element,
+        } => {
+            let contents = spelling
+                .strip_prefix('<')
+                .and_then(|text| text.strip_suffix('>'))
+                .ok_or_else(|| error(line, "expected vector constant"))?;
+            let count =
+                usize::try_from(*count).map_err(|_| error(line, "vector constant too large"))?;
+            (contents, vec![*element.clone(); count])
+        }
+        Type::Struct {
+            fields,
+            packed: false,
+        } => {
+            let contents = spelling
+                .strip_prefix('{')
+                .and_then(|text| text.strip_suffix('}'))
+                .ok_or_else(|| error(line, "expected struct constant"))?;
+            (contents, fields.clone())
+        }
+        Type::Struct {
+            fields,
+            packed: true,
+        } => {
+            let contents = spelling
+                .strip_prefix("<{")
+                .and_then(|text| text.strip_suffix("}>"))
+                .ok_or_else(|| error(line, "expected packed struct constant"))?;
+            (contents, fields.clone())
+        }
+        _ => return Err(error(line, "unsupported constant")),
+    };
+    let fields = if contents.trim().is_empty() {
+        Vec::new()
+    } else {
+        split_top_level(contents, ',')
+    };
+    if fields.len() != field_types.len() {
+        return Err(error(line, "aggregate element count mismatch"));
+    }
+    let mut elements = Vec::new();
+    for (field, expected) in fields.into_iter().zip(field_types) {
+        let field = field.trim();
+        let (actual, consumed) = parse_type(field).map_err(|err| error(line, err.to_string()))?;
+        if actual != expected {
+            return Err(error(line, "aggregate element type mismatch"));
+        }
+        let child = field[consumed..].trim();
+        if child.is_empty() {
+            return Err(error(line, "missing aggregate element"));
+        }
+        elements.push(resolve_constant(graph, symbols, expected, child, line)?);
+    }
+    graph
+        .add_aggregate_constant(ty, elements)
+        .map_err(|err| error(line, format!("{err:?}")))
 }
 
 fn parse_instruction(text: &str, line: usize) -> Result<ParsedInstruction, ParseError> {
@@ -671,18 +772,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         line,
     } in pending_globals
     {
-        let value = if let Some(name) = spelling.strip_prefix('@') {
-            *global_names
-                .get(name)
-                .ok_or_else(|| error(line, format!("unknown global @{name}")))?
-        } else {
-            graph
-                .add_literal_constant(ty.clone(), &spelling)
-                .map_err(|err| error(line, format!("{err:?}: {spelling}")))?
-        };
-        if graph.value(value).unwrap().ty != ty {
-            return Err(error(line, "global initializer type mismatch"));
-        }
+        let value = resolve_constant(&mut graph, &global_names, ty, &spelling, line)?;
         graph
             .set_operand(slot, value)
             .map_err(|err| error(line, format!("{err:?}")))?;
@@ -699,16 +789,10 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     *named
                         .get(name)
                         .ok_or_else(|| error(line, format!("unknown value %{name}")))?
-                } else if let Some(name) = spelling.strip_prefix('@') {
-                    *global_names
-                        .get(name)
-                        .ok_or_else(|| error(line, format!("unknown global @{name}")))?
                 } else if expected == Type::Label {
                     return Err(error(line, "block operand must name a block"));
                 } else {
-                    graph
-                        .add_literal_constant(expected.clone(), &spelling)
-                        .map_err(|err| error(line, format!("{err:?}: {spelling}")))?
+                    resolve_constant(&mut graph, &global_names, expected.clone(), &spelling, line)?
                 };
                 if graph.value(value).unwrap().ty != expected {
                     return Err(error(

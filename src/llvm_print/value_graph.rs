@@ -1,15 +1,48 @@
 //! LLVM text generated from linked values rather than retained instruction text.
-use crate::llvm_ir::{GraphError, Opcode, ValueId, ValueKind, ValueModule, ValueModuleItem};
+use crate::llvm_ir::{
+    GraphConstant, GraphError, Opcode, Type, ValueId, ValueKind, ValueModule, ValueModuleItem,
+};
 use std::fmt::Write;
 
 fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let value = module.value(id)?;
     if value.kind == ValueKind::Constant {
-        return Ok(value
-            .constant
-            .as_ref()
-            .ok_or(GraphError::InvalidConstant)?
-            .spelling());
+        let constant = value.constant.as_ref().ok_or(GraphError::InvalidConstant)?;
+        if let GraphConstant::Aggregate(elements) = constant {
+            let mut ty = &value.ty;
+            while let Type::Named(name) = ty {
+                ty = module
+                    .type_definition(name)
+                    .and_then(|definition| definition.body.as_ref())
+                    .ok_or(GraphError::InvalidConstant)?;
+            }
+            let (open, close) = match ty {
+                Type::Array { .. } => ("[", "]"),
+                Type::Vector { .. } => ("<", ">"),
+                Type::Struct { packed: false, .. } if elements.is_empty() => ("{", "}"),
+                Type::Struct { packed: true, .. } if elements.is_empty() => ("<{", "}>"),
+                Type::Struct { packed: false, .. } => ("{ ", " }"),
+                Type::Struct { packed: true, .. } => ("<{ ", " }>"),
+                _ => return Err(GraphError::InvalidConstant),
+            };
+            let mut output = String::from(open);
+            for (index, &slot) in elements.iter().enumerate() {
+                if index != 0 {
+                    output.push_str(", ");
+                }
+                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                write!(
+                    output,
+                    "{} {}",
+                    module.value(child)?.ty,
+                    spelling(module, child)?
+                )
+                .unwrap();
+            }
+            output.push_str(close);
+            return Ok(output);
+        }
+        return constant.spelling().ok_or(GraphError::InvalidConstant);
     }
     let name = module.name(id)?.ok_or(GraphError::MissingName)?;
     let sigil = match value.kind {

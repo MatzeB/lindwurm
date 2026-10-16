@@ -375,6 +375,9 @@ impl fmt::Display for Type {
                 }
             }
             Self::Struct { fields, packed } => {
+                if fields.is_empty() {
+                    return f.write_str(if *packed { "<{}>" } else { "{}" });
+                }
                 f.write_str(if *packed { "<{ " } else { "{ " })?;
                 for (i, field) in fields.iter().enumerate() {
                     if i > 0 {
