@@ -3029,3 +3029,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_legacy_layout_2000.json and /tmp/llparse_legacy_layout_1500.json.
   No LLVM binary ran. Intrinsic compatibility, preferred-alignment queries,
   and broader IR coverage remain ongoing work.
+
+## 2026-10-16 — Preferred type and pointer alignment queries
+
+- DataLayout now retains ABI/preferred pairs in integer, floating, vector,
+  pointer, and aggregate entries rather than discarding the preferred value.
+  Added preferred_alignment(type), pointer_abi_alignment(space), and
+  pointer_preferred_alignment(space), all returning byte alignments. Defaults
+  include i64 ABI/preferred 4/8 and aggregate 1/8, following local LLVM
+  DefaultAlignments and getAlignment.
+- Arrays inherit element preference. Structs use aggregate preference and their
+  natural ABI layout, including packed structs; member preference does not
+  inflate offsets or allocation sizes. Scalable vectors use minimum widths,
+  register and target-extension types use their storage rules, and pointer
+  queries preserve address-space fallback and bounds. The existing ve extension
+  retains its element-ABI fallback when no vector entry overrides it.
+- ABI layout operations still select the ABI member of each entry. Preferred
+  queries validate sizedness and named/identified storage resolution first.
+  Snapshots retain both old values after module layout changes; rebuilding
+  captures new preferences. Omitted and zero preferences and ignored legacy
+  suffixes follow the same parsed-field rules as ABI layout.
+- Five tests cover defaults and integer width fallback, every scalar/vector/
+  aggregate/pointer family, packed and scalable structs, nondefault preferences,
+  preserved array sizes/field offsets/GEP strides, override/reset behavior,
+  legacy/zero preferences, ve, MMX/AMX, target extensions, snapshot changes,
+  opaque/foreign/unknown types, address-space bounds, and by-value cycles.
+  Numeric preference expectations use local LLVM source rules; the Python
+  layout helper does not expose an equivalent preferred-alignment query.
+- Retained LLVM's separate default i1 table entry. Reusing i8 was previously
+  ABI-equivalent only without intermediate integer overrides, and is incorrect
+  for preferences when i8 preference changes. Under i3:32:64, i1 must retain
+  ABI/allocation size 1, while i2 uses the i3 entry; explicit i1 overrides still
+  work. Tests also check the resulting i1 GEP offset (3 bytes, not 12).
+  The Python helper has the same missing-i1 bug and reports ABI/allocation 4
+  under that layout: /tmp/llparse_preferred_align_python_i1.log. Rust follows
+  the local LLVM default table for this case; numerical Python parity is not
+  claimed for that bug.
+- Verification: the full Rust suite passed for the alignment-pair refactor;
+  after the separate i1 default correction, the fixed/scalable layout and
+  preferred-alignment focused suites passed. Final formatting and Clippy across
+  all targets pass. All 250 sampled scalar GEP transformations match Python:
+  /tmp/llparse_preferred_align_geps_comparison.log. Corpus reports are identical
+  to their baselines: 1998/2000 transforms, 1977/2000 and 1477/1500 general
+  inputs (/tmp/llparse_preferred_align_transforms_2000.json,
+  /tmp/llparse_preferred_align_2000.json, /tmp/llparse_preferred_align_1500.json).
+  No LLVM binary ran and no external checkout was changed. Broader IR coverage
+  and intrinsic compatibility remain ongoing work.

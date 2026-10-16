@@ -93,9 +93,21 @@ impl TypeSize {
 }
 
 #[derive(Clone, Copy, Debug)]
+struct Alignment {
+    abi: u64,
+    preferred: u64,
+}
+
+impl Alignment {
+    const fn new(abi: u64, preferred: u64) -> Self {
+        Self { abi, preferred }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 struct PointerLayout {
     bits: u64,
-    alignment: u64,
+    alignment: Alignment,
     index_bits: u64,
 }
 
@@ -106,11 +118,11 @@ pub struct DataLayout {
     pub program_address_space: u32,
     pub globals_address_space: u32,
     pub alloca_address_space: u32,
-    integers: BTreeMap<u64, u64>,
-    floats: BTreeMap<u64, u64>,
-    vectors: BTreeMap<u64, u64>,
+    integers: BTreeMap<u64, Alignment>,
+    floats: BTreeMap<u64, Alignment>,
+    vectors: BTreeMap<u64, Alignment>,
     pointers: BTreeMap<u32, PointerLayout>,
-    aggregate_alignment: u64,
+    aggregate_alignment: Alignment,
     vectors_element_aligned: bool,
     named_structs: BTreeMap<TypeName, Option<Type>>,
     identified_names: HashMap<NamedTypeId, TypeName>,
@@ -124,19 +136,25 @@ impl Default for DataLayout {
             program_address_space: 0,
             globals_address_space: 0,
             alloca_address_space: 0,
-            integers: [(8, 1), (16, 2), (32, 4), (64, 4)].into(),
-            floats: [(16, 2), (32, 4), (64, 8), (128, 16)].into(),
+            integers: [(1, 1, 1), (8, 1, 1), (16, 2, 2), (32, 4, 4), (64, 4, 8)]
+                .into_iter()
+                .map(|(bits, abi, preferred)| (bits, Alignment::new(abi, preferred)))
+                .collect(),
+            floats: [(16, 2), (32, 4), (64, 8), (128, 16)]
+                .into_iter()
+                .map(|(bits, bytes)| (bits, Alignment::new(bytes, bytes)))
+                .collect(),
             vectors: BTreeMap::new(),
             pointers: [(
                 0,
                 PointerLayout {
                     bits: 64,
-                    alignment: 8,
+                    alignment: Alignment::new(8, 8),
                     index_bits: 64,
                 },
             )]
             .into(),
-            aggregate_alignment: 1,
+            aggregate_alignment: Alignment::new(1, 8),
             vectors_element_aligned: false,
             named_structs: BTreeMap::new(),
             identified_names: HashMap::new(),
@@ -232,7 +250,7 @@ impl DataLayout {
                 let parts: Vec<_> = rest.split(':').collect();
                 let width = number(parts[0], false)?;
                 let alignment = type_alignments(&parts[1..], false)?;
-                if kind == b'i' && width == 8 && alignment != 1 {
+                if kind == b'i' && width == 8 && alignment.abi != 1 {
                     return Err(invalid("i8 must have byte alignment"));
                 }
                 match kind {
@@ -325,6 +343,14 @@ impl DataLayout {
     pub fn index_size_bits(&self, address_space: u32) -> Result<u64, LayoutError> {
         Ok(self.pointer(address_space)?.index_bits)
     }
+    /// Pointer ABI alignment in bytes, falling back to address space zero.
+    pub fn pointer_abi_alignment(&self, address_space: u32) -> Result<u64, LayoutError> {
+        Ok(self.pointer(address_space)?.alignment.abi)
+    }
+    /// Pointer preferred alignment in bytes, with the same address-space fallback.
+    pub fn pointer_preferred_alignment(&self, address_space: u32) -> Result<u64, LayoutError> {
+        Ok(self.pointer(address_space)?.alignment.preferred)
+    }
     pub fn size_in_bits(&self, ty: &Type) -> Result<u64, LayoutError> {
         self.type_size_in_bits(ty)?.require_fixed()
     }
@@ -349,6 +375,66 @@ impl DataLayout {
     pub fn abi_alignment(&self, ty: &Type) -> Result<u64, LayoutError> {
         ty.validate().map_err(|err| invalid(err.to_string()))?;
         Ok(self.type_layout(ty, &mut BTreeSet::new())?.1)
+    }
+
+    /// Preferred alignment in bytes, distinct from ABI alignment and padding.
+    /// Arrays inherit element preference. Structs use aggregate preference and
+    /// their natural ABI layout, including packed structs. Scalable vectors use
+    /// their known minimum size. Unsized or unresolved storage types are errors.
+    pub fn preferred_alignment(&self, ty: &Type) -> Result<u64, LayoutError> {
+        ty.validate().map_err(|err| invalid(err.to_string()))?;
+        // Validate sizedness and by-value cycles before following preference.
+        self.type_layout(ty, &mut BTreeSet::new())?;
+        let mut ty = ty;
+        loop {
+            ty = self.resolve_named_ref(ty)?;
+            return Ok(match ty {
+                Type::Array { element, .. } => {
+                    ty = element;
+                    continue;
+                }
+                Type::Integer(bits) | Type::Byte(bits) => {
+                    self.integers
+                        .range(u64::from(*bits)..)
+                        .next()
+                        .or_else(|| self.integers.iter().next_back())
+                        .unwrap()
+                        .1
+                        .preferred
+                }
+                Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
+                    self.pointer_preferred_alignment(*address_space)?
+                }
+                Type::Half
+                | Type::BFloat
+                | Type::Float
+                | Type::Double
+                | Type::X86Fp80
+                | Type::Fp128
+                | Type::PpcFp128 => {
+                    let bits = self.size_in_bits(ty)?;
+                    self.floats
+                        .get(&bits)
+                        .map_or(bits.div_ceil(8).next_power_of_two(), |a| a.preferred)
+                }
+                Type::Vector { .. } => {
+                    let (bits, fallback) = self.type_layout(ty, &mut BTreeSet::new())?;
+                    self.vectors
+                        .get(&bits.minimum())
+                        .map_or(fallback, |a| a.preferred)
+                }
+                Type::Struct { .. } => self
+                    .struct_layout_inner(ty, &mut BTreeSet::new())?
+                    .alignment
+                    .max(self.aggregate_alignment.preferred),
+                Type::X86Mmx => self.vectors.get(&64).map_or(8, |a| a.preferred),
+                Type::X86Amx => 64,
+                Type::TargetExt { .. } => {
+                    return self.preferred_alignment(&ty.target_extension_layout().unwrap());
+                }
+                _ => return Err(invalid("type has no supported layout")),
+            });
+        }
     }
     pub fn struct_layout(&self, ty: &Type) -> Result<StructLayout, LayoutError> {
         let layout = self.type_struct_layout(ty)?;
@@ -417,11 +503,11 @@ impl DataLayout {
                     .next()
                     .map(|(width, _)| *width)
                     .unwrap_or(*self.integers.keys().next_back().unwrap());
-                Ok((TypeSize::Fixed(u64::from(*bits)), self.integers[&width]))
+                Ok((TypeSize::Fixed(u64::from(*bits)), self.integers[&width].abi))
             }
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
                 let pointer = self.pointer(*address_space)?;
-                Ok((TypeSize::Fixed(pointer.bits), pointer.alignment))
+                Ok((TypeSize::Fixed(pointer.bits), pointer.alignment.abi))
             }
             Type::Half
             | Type::BFloat
@@ -440,10 +526,13 @@ impl DataLayout {
                 let natural = bits.div_ceil(8).next_power_of_two();
                 Ok((
                     TypeSize::Fixed(bits),
-                    *self.floats.get(&bits).unwrap_or(&natural),
+                    self.floats.get(&bits).map_or(natural, |a| a.abi),
                 ))
             }
-            Type::X86Mmx => Ok((TypeSize::Fixed(64), *self.vectors.get(&64).unwrap_or(&8))),
+            Type::X86Mmx => Ok((
+                TypeSize::Fixed(64),
+                self.vectors.get(&64).map_or(8, |a| a.abi),
+            )),
             Type::X86Amx => Ok((TypeSize::Fixed(8192), 64)),
             Type::TargetExt { .. } => {
                 self.type_layout(&ty.target_extension_layout().unwrap(), visiting)
@@ -498,14 +587,14 @@ impl DataLayout {
                 } else {
                     TypeSize::Fixed(bits)
                 };
-                Ok((size, *self.vectors.get(&bits).unwrap_or(&fallback)))
+                Ok((size, self.vectors.get(&bits).map_or(fallback, |a| a.abi)))
             }
             Type::Struct { packed, .. } => {
                 let layout = self.struct_layout_inner(ty, visiting)?;
                 let alignment = if *packed {
                     1
                 } else {
-                    layout.alignment.max(self.aggregate_alignment)
+                    layout.alignment.max(self.aggregate_alignment.abi)
                 };
                 Ok((
                     layout
@@ -649,20 +738,29 @@ fn consumed_layout_fields<'a>(
     }
     Ok(&parts[..parts.len().min(maximum)])
 }
-fn type_alignments(parts: &[&str], aggregate: bool) -> Result<u64, LayoutError> {
+fn type_alignments(parts: &[&str], aggregate: bool) -> Result<Alignment, LayoutError> {
     alignments(consumed_layout_fields(parts, 2)?, aggregate, true)
 }
-fn alignments(parts: &[&str], aggregate: bool, zero_preferred: bool) -> Result<u64, LayoutError> {
+fn alignments(
+    parts: &[&str],
+    aggregate: bool,
+    zero_preferred: bool,
+) -> Result<Alignment, LayoutError> {
     if !(1..=2).contains(&parts.len()) {
         return Err(invalid(
             "expected ABI alignment and optional preferred alignment",
         ));
     }
     let abi = alignment(parts[0], aggregate)?;
-    if parts.len() == 2 && alignment(parts[1], zero_preferred)? < abi {
+    let preferred = if parts.len() == 2 {
+        alignment(parts[1], zero_preferred)?
+    } else {
+        abi
+    };
+    if preferred < abi {
         return Err(invalid("preferred alignment is less than ABI alignment"));
     }
-    Ok(abi)
+    Ok(Alignment::new(abi, preferred))
 }
 fn align_up(value: u64, alignment: u64) -> Result<u64, LayoutError> {
     value

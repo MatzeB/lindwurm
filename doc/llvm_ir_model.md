@@ -324,6 +324,22 @@ Layout resolves named vector element aliases and supports MMX, AMX, and the
 shared target-extension layout rules. Existing scalar GEP decomposition and
 lowering continue to require fixed layouts.
 
+`DataLayout::preferred_alignment(type)` exposes the preferred byte alignment
+separately from `abi_alignment`. Layout entries retain both values, including
+LLVM's default i64 ABI/preferred values of 4/8 and aggregate values of 1/8.
+Arrays inherit element preference. Struct preference uses the greater of the
+aggregate preference and the struct's natural ABI alignment; member preferences
+do not change field offsets, and packed struct preference can exceed one byte.
+Scalable vectors use their minimum coefficient for vector alignment lookup.
+The existing `ve` extension keeps its element-ABI fallback when there is no
+explicit vector entry, for both alignment queries.
+`pointer_abi_alignment(space)` and `pointer_preferred_alignment(space)` return
+the respective byte values with the usual address-space-zero fallback. Preferred
+values do not change allocation strides or sizes. As with type-body changes,
+rebuild a layout snapshot after changing the module's target layout; old snapshots
+retain the old ABI/preferred values. Unsized or unresolved storage types fail
+through the same layout checks as ABI queries.
+
 Instruction movement preserves result/operand handles and reverse uses, and
 stays within one function. These low-level moves may temporarily violate SSA
 or instruction placement; a completed transformation must verify the module.
