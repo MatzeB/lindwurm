@@ -4053,6 +4053,32 @@ fn switch_cases_are_linked_cfg_edges() {
 }
 
 #[test]
+fn indirect_branch_accepts_nested_constant_addresses() {
+    let source = "define void @f() {\nentry:\n  indirectbr ptr blockaddress(@f, %dest), [label %dest]\ndest:\n  ret void\n}\n";
+    let module = llvm_parse::parse(source).unwrap();
+    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
+    let (function_id, function) = module.functions().next().unwrap();
+    let entry = function.blocks()[0];
+    let dest = function.blocks()[1];
+    assert_eq!(module.successors(entry).unwrap(), vec![dest]);
+    let branch = module.block(entry).unwrap().instructions()[0];
+    let address_slot = module.instruction(branch).unwrap().operands()[0];
+    let address = module.operand(address_slot).unwrap().value.unwrap();
+    assert!(matches!(
+        module.value(address).unwrap().constant.as_ref(),
+        Some(Constant::BlockAddress([function, block]))
+            if module.operand(*function).unwrap().value == Some(module.function(function_id).unwrap().value)
+                && module.operand(*block).unwrap().value == Some(module.block(dest).unwrap().value)
+    ));
+    for invalid in [
+        source.replace(", [label %dest]", " [label %dest]"),
+        source.replace(", [label %dest]", ", [label %dest], i32 0"),
+    ] {
+        assert!(llvm_parse::parse(&invalid).is_err());
+    }
+}
+
+#[test]
 fn indirect_branch_destinations_are_linked_cfg_edges() {
     let source = include_str!("fixtures/value_graph_indirectbr.ll");
     let mut module = llvm_parse::parse_module(source).unwrap();

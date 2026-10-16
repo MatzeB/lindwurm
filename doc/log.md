@@ -1470,3 +1470,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   byte-name escaping, maximum integers, declaration roundtrips, and invalid
   parameter ordering/ranges. Full Rust tests, formatting, and Clippy pass.
 
+
+## 2026-10-16 — Indirect branch constant addresses
+
+- Fixed indirectbr operand parsing to split at top-level commas. A direct
+  blockaddress contains a nested comma between its function and block inputs;
+  this previously split the instruction before its actual destination list.
+- Regression coverage checks the linked blockaddress operands, CFG successors,
+  exact printing, and rejection of missing separators or extra operands.
+- Both indirect-branch tests, formatting, and Clippy pass. The original LLVM
+  LoopSimplify/2012-03-20-indirectbr.ll fixture now roundtrips and matches Python.
+  Replaying the 1,000 selected Transform fixtures gives 988 stable verified
+  roundtrips; report: /tmp/llparse_transforms_indirectbr.json.

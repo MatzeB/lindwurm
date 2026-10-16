@@ -2758,9 +2758,10 @@ fn parse_instruction(
             (None, operands)
         }
         Opcode::IndirectBr => {
-            let (address, targets) = rest
-                .split_once(',')
-                .ok_or_else(|| error(line, "expected indirectbr destinations"))?;
+            let fields = split_top_level(rest, ',');
+            let [address, targets] = fields.as_slice() else {
+                return Err(error(line, "expected indirectbr address and destinations"));
+            };
             let address = typed_value(address.trim(), line)?;
             if !matches!(address.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
                 return Err(error(line, "indirectbr address must be a pointer"));
