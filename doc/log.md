@@ -571,3 +571,12 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Rust tests, formatting, and Clippy pass in Nix.
 - The original `instruction_flags.ll` now reaches floating casts with fast
   math flags. The original `instruction_types.ll` reaches vector GEP indices.
+
+## 2026-10-15 — Fast math on casts and select
+
+- Floating cast properties now hold both cast flags and fast math flags.
+  Parsing accepts legal interleavings such as `uitofp nneg ninf`; printing
+  emits the canonical flag order. `select` stores fast math flags separately.
+- The graph rejects fast math flags on unsupported cast opcodes and on
+  nonfloating selects. A dedicated fixture matches Python llparse, and the
+  original `instruction_flags.ll` now reaches calls with fast math flags.

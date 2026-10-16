@@ -95,6 +95,61 @@ fn floating_instructions_link_operands_and_keep_typed_flags() {
 }
 
 #[test]
+fn floating_cast_and_select_flags_are_editable() {
+    let source = include_str!("fixtures/value_graph_fast_math_cast_select.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let instructions = module
+        .block(function.blocks()[0])
+        .unwrap()
+        .instructions()
+        .to_vec();
+    let uitofp = instructions[1];
+    assert!(
+        module
+            .instruction(uitofp)
+            .unwrap()
+            .cast_flags()
+            .unwrap()
+            .nneg
+    );
+    assert!(
+        module
+            .instruction(uitofp)
+            .unwrap()
+            .fast_math_flags()
+            .unwrap()
+            .ninf
+    );
+    let selected = instructions[5];
+    module
+        .set_fast_math_flags(selected, FastMathFlags::fast())
+        .unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("select fast i1 %choose")
+    );
+    assert_eq!(
+        module.set_fast_math_flags(instructions[4], FastMathFlags::fast()),
+        Err(GraphError::InvalidFlags)
+    );
+    assert!(
+        llvm_parse::parse_value_module(&source.replace("uitofp ninf nneg", "uitofp nneg ninf"))
+            .is_ok()
+    );
+    assert!(
+        llvm_parse::parse_value_module(&source.replace("fptosi float", "fptosi nnan float"))
+            .is_err()
+    );
+    assert!(
+        llvm_parse::parse_value_module(&source.replace("select nnan i1", "select nnan nnan i1"))
+            .is_err()
+    );
+}
+
+#[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
     let unresolved =
         "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";

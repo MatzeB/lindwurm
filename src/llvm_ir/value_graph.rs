@@ -299,7 +299,8 @@ pub enum InstructionData {
     Plain,
     IntegerArithmetic(IntegerFlags),
     FloatingArithmetic(FastMathFlags),
-    Cast(CastFlags),
+    Cast(CastProperties),
+    Select(FastMathFlags),
     IntegerCompare(Option<IcmpProperties>),
     FloatingCompare(Option<FcmpProperties>),
     GetElementPtr(Option<GepProperties>),
@@ -321,6 +322,12 @@ pub struct CastFlags {
     pub nsw: bool,
     pub nneg: bool,
     pub nonnull: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CastProperties {
+    pub flags: CastFlags,
+    pub fast_math: FastMathFlags,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -421,6 +428,14 @@ fn valid_cast_flags(opcode: &Opcode, flags: CastFlags) -> bool {
         Opcode::AddrSpaceCast => !flags.nuw && !flags.nsw && !flags.nneg,
         _ => flags == CastFlags::default(),
     }
+}
+
+fn valid_cast_fast_math(opcode: &Opcode, flags: FastMathFlags) -> bool {
+    flags == FastMathFlags::default()
+        || matches!(
+            opcode,
+            Opcode::FPTrunc | Opcode::FPExt | Opcode::UIToFP | Opcode::SIToFP
+        )
 }
 
 fn float_width(ty: &Type) -> Option<u32> {
@@ -703,7 +718,14 @@ impl GraphInstruction {
 
     pub fn cast_flags(&self) -> Option<CastFlags> {
         match self.data {
-            InstructionData::Cast(flags) => Some(flags),
+            InstructionData::Cast(properties) => Some(properties.flags),
+            _ => None,
+        }
+    }
+
+    pub fn cast_properties(&self) -> Option<CastProperties> {
+        match self.data {
+            InstructionData::Cast(properties) => Some(properties),
             _ => None,
         }
     }
@@ -722,7 +744,10 @@ impl GraphInstruction {
 
     pub fn fast_math_flags(&self) -> Option<FastMathFlags> {
         match self.data {
-            InstructionData::FloatingArithmetic(flags) => Some(flags),
+            InstructionData::FloatingArithmetic(flags) | InstructionData::Select(flags) => {
+                Some(flags)
+            }
+            InstructionData::Cast(properties) => Some(properties.fast_math),
             _ => None,
         }
     }
@@ -1597,7 +1622,8 @@ impl ValueModule {
             | Opcode::PtrToInt
             | Opcode::PtrToAddr
             | Opcode::BitCast
-            | Opcode::AddrSpaceCast => InstructionData::Cast(CastFlags::default()),
+            | Opcode::AddrSpaceCast => InstructionData::Cast(CastProperties::default()),
+            Opcode::Select => InstructionData::Select(FastMathFlags::default()),
             Opcode::ICmp => InstructionData::IntegerCompare(None),
             Opcode::FCmp => InstructionData::FloatingCompare(None),
             Opcode::FNeg
@@ -1824,10 +1850,14 @@ impl ValueModule {
         {
             return Err(GraphError::InvalidFlags);
         }
+        let mut properties = instruction
+            .cast_properties()
+            .ok_or(GraphError::InvalidFlags)?;
+        properties.flags = flags;
         self.instructions[id.slot]
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
-            .data = InstructionData::Cast(flags);
+            .data = InstructionData::Cast(properties);
         Ok(())
     }
 
@@ -1873,16 +1903,37 @@ impl ValueModule {
         id: InstructionId,
         flags: FastMathFlags,
     ) -> Result<(), GraphError> {
-        if !matches!(
-            self.instruction(id)?.opcode,
-            Opcode::FNeg | Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem
-        ) {
-            return Err(GraphError::InvalidFlags);
-        }
+        let instruction = self.instruction(id)?;
+        let data = match instruction.opcode {
+            Opcode::FNeg
+            | Opcode::FAdd
+            | Opcode::FSub
+            | Opcode::FMul
+            | Opcode::FDiv
+            | Opcode::FRem => InstructionData::FloatingArithmetic(flags),
+            Opcode::Select
+                if flags == FastMathFlags::default()
+                    || instruction.result.is_some_and(|result| {
+                        self.value(result).is_ok_and(|value| float_type(&value.ty))
+                    }) =>
+            {
+                InstructionData::Select(flags)
+            }
+            _ if instruction.cast_properties().is_some()
+                && valid_cast_fast_math(&instruction.opcode, flags) =>
+            {
+                let mut properties = instruction
+                    .cast_properties()
+                    .ok_or(GraphError::InvalidFlags)?;
+                properties.fast_math = flags;
+                InstructionData::Cast(properties)
+            }
+            _ => return Err(GraphError::InvalidFlags),
+        };
         self.instructions[id.slot]
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
-            .data = InstructionData::FloatingArithmetic(flags);
+            .data = data;
         Ok(())
     }
 
@@ -3172,8 +3223,15 @@ impl ValueModule {
                             | Opcode::PtrToAddr
                             | Opcode::BitCast
                             | Opcode::AddrSpaceCast,
-                            InstructionData::Cast(flags),
-                        ) if valid_cast_flags(&instruction.opcode, *flags) => {}
+                            InstructionData::Cast(properties),
+                        ) if valid_cast_flags(&instruction.opcode, properties.flags)
+                            && valid_cast_fast_math(&instruction.opcode, properties.fast_math) => {}
+                        (Opcode::Select, InstructionData::Select(flags))
+                            if *flags == FastMathFlags::default()
+                                || instruction.result.is_some_and(|result| {
+                                    self.value(result).is_ok_and(|value| float_type(&value.ty))
+                                }) => {}
+                        (Opcode::Select, _) => return Err(GraphError::InvalidFlags),
                         (
                             Opcode::Trunc
                             | Opcode::ZExt

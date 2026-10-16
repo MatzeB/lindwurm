@@ -260,25 +260,44 @@ fn parse_flags(mut rest: &str, line: usize) -> Result<(IntegerFlags, &str), Pars
     }
 }
 
-fn parse_cast_flags(mut rest: &str, line: usize) -> Result<(CastFlags, &str), ParseError> {
+fn parse_cast_flags(
+    mut rest: &str,
+    line: usize,
+) -> Result<(CastFlags, FastMathFlags, &str), ParseError> {
     let mut flags = CastFlags::default();
+    let mut fast_math = FastMathFlags::default();
     loop {
-        let (field, tail) = match rest.split_once(' ') {
+        let (field, tail) = match rest.split_once(char::is_whitespace) {
             Some(fields) => fields,
-            None => return Ok((flags, rest)),
+            None => return Ok((flags, fast_math, rest)),
         };
+        if field == "fast" {
+            if fast_math != FastMathFlags::default() {
+                return Err(error(line, "duplicate cast flag"));
+            }
+            fast_math = FastMathFlags::fast();
+            rest = tail.trim_start();
+            continue;
+        }
         let flag = match field {
             "nuw" => &mut flags.nuw,
             "nsw" => &mut flags.nsw,
             "nneg" => &mut flags.nneg,
             "nonnull" => &mut flags.nonnull,
-            _ => return Ok((flags, rest)),
+            "reassoc" => &mut fast_math.reassoc,
+            "nnan" => &mut fast_math.nnan,
+            "ninf" => &mut fast_math.ninf,
+            "nsz" => &mut fast_math.nsz,
+            "arcp" => &mut fast_math.arcp,
+            "contract" => &mut fast_math.contract,
+            "afn" => &mut fast_math.afn,
+            _ => return Ok((flags, fast_math, rest)),
         };
         if *flag {
             return Err(error(line, "duplicate cast flag"));
         }
         *flag = true;
-        rest = tail;
+        rest = tail.trim_start();
     }
 }
 
@@ -993,6 +1012,8 @@ fn parse_instruction(
             )
         }
         Opcode::Select => {
+            let (parsed, rest) = parse_fast_math_flags(rest, line)?;
+            fast_math_flags = parsed;
             let fields = split_top_level(rest, ',');
             let [condition, yes, no] = fields.as_slice() else {
                 return Err(error(line, "expected select condition and two values"));
@@ -1132,7 +1153,8 @@ fn parse_instruction(
         | Opcode::PtrToAddr
         | Opcode::BitCast
         | Opcode::AddrSpaceCast => {
-            let (parsed, rest) = parse_cast_flags(rest, line)?;
+            let (parsed, parsed_fast, rest) = parse_cast_flags(rest, line)?;
+            fast_math_flags = parsed_fast;
             cast_flags = parsed;
             let (source, destination) = rest
                 .rsplit_once(" to ")

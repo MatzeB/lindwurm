@@ -80,6 +80,9 @@ select checks that its condition lanes match the selected values.
 Floating arithmetic and comparisons use linked operands with scalar or vector
 floating types. Fast math flags and the `fcmp` predicate are typed properties;
 comparison result lanes follow the operand shape.
+Floating casts and selects also store fast math flags as typed properties.
+The graph rejects fast math flags on casts that do not permit them and on
+selects whose result is not a floating scalar or vector.
 Scalar constant casts also own a linked source operand. The graph validates
 their source and destination types on construction and replacement, and
 rejects cycles between constants before a mutation can make printing recurse.

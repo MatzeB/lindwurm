@@ -404,9 +404,14 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         .unwrap();
                     }
                     (Opcode::Select, [condition, yes, no]) => {
+                        let flags = instruction
+                            .fast_math_flags()
+                            .ok_or(GraphError::InvalidFlags)?;
+                        out.push_str("select");
+                        write_fast_math_flags(&mut out, flags);
                         write!(
                             out,
-                            "select {} {}, {} {}, {} {}",
+                            " {} {}, {} {}, {} {}",
                             module.value(*condition)?.ty,
                             spelling(module, *condition)?,
                             module.value(*yes)?.ty,
@@ -497,7 +502,11 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                     ) => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
                         out.push_str(instruction.opcode.as_str());
-                        let flags = instruction.cast_flags().ok_or(GraphError::InvalidFlags)?;
+                        let properties = instruction
+                            .cast_properties()
+                            .ok_or(GraphError::InvalidFlags)?;
+                        write_fast_math_flags(&mut out, properties.fast_math);
+                        let flags = properties.flags;
                         if flags.nuw {
                             out.push_str(" nuw");
                         }
