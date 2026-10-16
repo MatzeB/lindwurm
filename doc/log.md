@@ -3180,3 +3180,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   the full Rust suite was not rerun. Semantics were checked against local LLVM
   sources; no LLVM binary ran and no external checkout was changed. Full
   intrinsic semantics and broader IR coverage remain ongoing work.
+
+## 2026-10-16 — Call control promises and instruction unwinding queries
+
+- Added CallBehavior with independent no_unwind, will_return, and no_return
+  promises, and Module::call_behavior. Function and call-site attribute groups
+  contribute promises, including LLVM's one-constant-bitcast callee lookup.
+  Aliases/indirect targets remain conservative; no body or general intrinsic
+  attribute inference is performed. Unresolved groups/callees report errors.
+- Added instruction_will_return, following local LLVM Instruction.cpp: calls,
+  invokes, and callbr require explicit willreturn; volatile stores lack a
+  guarantee; ordinary known instructions return true. This query concerns the
+  instruction, not normal return from the containing function. Noreturn and
+  willreturn can both apply to an unwinding call; neither implies nounwind.
+- Added instruction_may_unwind with typed UnwindMode (CleanupOnly or
+  IncludeSearch). Calls consult nounwind; resume may unwind; catchswitch and
+  cleanupret distinguish local destinations from caller escape. Invokes inspect
+  their first non-PHI unwind instruction. Null catches and empty filters catch
+  everything; partial landingpads may permit escape. Cleanup landingpads and
+  cleanup pads expose phase-one search behavior. Non-EH invoke destinations
+  accepted by the primary IR during construction are conservative, unlike
+  assuming no escape from a missing EH pad. Unknown opcodes are conservative.
+- Six tests cover promises from groups/call sites/direct callees, unknown and
+  alias targets, simultaneous noreturn/willreturn, volatile stores, invoke
+  handlers and PHIs, catch-all/partial/filter/cleanup cases, both unwind modes,
+  funclet destinations, resume, callbr, constant bitcasts, native callee/handler/
+  attribute edits, forward groups, staged operands, foreign handles, and stable
+  roundtrips. Handler edits immediately change invoke results without caches.
+  Existing call/exception DCE policy remains conservative.
+- All six new tests and 21 existing memory-query/attribute/DCE tests pass;
+  formatting, Clippy across all targets, and diff checks pass. Final new-fixture,
+  funclet, and callbr roundtrips match Python (3/3):
+  /tmp/llparse_control_effects_comparison.log. Logs:
+  /tmp/llparse_control_effects_verified_tests.log,
+  /tmp/llparse_control_effects_final_tests.log,
+  /tmp/llparse_control_effects_final_clippy.log. This chunk used focused tests;
+  the full Rust suite was not rerun. Rules were checked against local LLVM
+  Instruction.cpp, Instructions.cpp, InstrTypes.h, and LangRef. No LLVM binary
+  ran and no external checkout was changed. Broader IR/intrinsic coverage and
+  transformation analyses remain ongoing work.

@@ -904,6 +904,33 @@ removability, speculatability, or the absence of unwinding, nontermination,
 control-flow, or synchronization effects. Existing DCE removal rules remain
 conservative for calls and synchronization.
 
+`Module::call_behavior(instruction)` exposes independent `CallBehavior`
+promises: `no_unwind`, `will_return`, and `no_return`. Call-site and directly
+called function attributes (including groups) both contribute; one constant
+bitcast is recognized, matching LLVM's control-attribute lookup. Aliases and
+indirect targets contribute no inferred guarantees. False means a guarantee
+is unavailable, rather than asserting its opposite. `noreturn` prohibits
+normal return, while `willreturn` permits returning control through unwinding;
+both may apply together. Neither implies `nounwind`. Queries read current
+attributes and links and report unresolved groups/callees and foreign handles.
+
+`instruction_will_return(instruction)` follows LLVM's instruction-level
+query: calls/invokes/callbr need an explicit willreturn guarantee; volatile
+stores and unknown opcodes have no guarantee; other known instructions return
+true. This describes the instruction itself, not whether the containing
+function returns normally. It does not establish removal or speculation safety.
+`instruction_may_unwind(instruction, UnwindMode)` queries escape from the current
+function. Ordinary calls consult nounwind; resume always may unwind, while
+catchswitch/cleanupret depend on whether they unwind to a local block or caller.
+Invokes inspect the first non-PHI instruction of the unwind destination:
+catch-all null clauses and empty filters catch everything, partial landingpads
+may permit escape, and cleanup landingpads distinguish `CleanupOnly` from
+`IncludeSearch` (phase-one search can skip cleanup). Cleanup pads themselves
+also distinguish those modes. Other funclet destinations retain local invoke
+handling. Non-EH unwind destinations accepted during staged construction and
+unknown opcodes are conservative. These queries supply facts for analyses;
+the existing DCE policy continues to preserve calls and exception machinery.
+
 Inline assembly is a tagged value with a function type and structured flags;
 its users are ordinary call operand slots.
 Operand bundles describe byte-valued tags and typed input ranges in the call's

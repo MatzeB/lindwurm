@@ -6,6 +6,7 @@ mod comdats;
 mod constant_queries;
 mod construction;
 mod dominance_queries;
+mod effect_queries;
 mod gep_queries;
 mod integer_folding;
 mod memory_queries;
@@ -26,6 +27,7 @@ use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;
 pub use constant_queries::ArrayConstantForm;
 pub use dominance_queries::DominanceInfo;
+pub use effect_queries::{CallBehavior, UnwindMode};
 pub use integer_folding::IntegerConstantFold;
 use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
