@@ -3857,6 +3857,42 @@ fn phi_incoming_edits_preserve_live_slot_handles_and_reverse_uses() {
 }
 
 #[test]
+fn dominance_uses_reachability_of_each_use_and_phi_incoming_edge() {
+    let source = "define i32 @f() {\nentry:\n  br label %exit\ndead:\n  %cycle = add i32 %cycle, %later\n  %later = add i32 %cycle, 1\n  br label %exit\nexit:\n  %merged = phi i32 [ 0, %entry ], [ %merged, %dead ]\n  ret i32 %merged\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (function_id, function) = module.functions().next().unwrap();
+    let tree = module.dominator_tree(function_id).unwrap().unwrap();
+    assert!(!tree.is_reachable(function.blocks()[1]));
+    assert!(tree.is_reachable(function.blocks()[2]));
+
+    // Making the dead cycle reachable exposes the illegal self/forward uses.
+    let reachable_cycle = source
+        .replacen("br label %exit", "br label %dead", 1)
+        .replace("[ 0, %entry ], ", "");
+    assert!(
+        llvm_parse::parse_value_module(&reachable_cycle)
+            .unwrap_err()
+            .message
+            .contains("NonDominatingUse")
+    );
+    // A definition in dead code still cannot feed a reachable ordinary use.
+    let escaping_definition = source.replace("ret i32 %merged", "ret i32 %later");
+    assert!(
+        llvm_parse::parse_value_module(&escaping_definition)
+            .unwrap_err()
+            .message
+            .contains("NonDominatingUse")
+    );
+    // The PHI itself is reachable, but its dead incoming edge permits this use.
+    let dead_edge = source.replace("[ %merged, %dead ]", "[ %later, %dead ]");
+    assert_eq!(
+        llvm_parse::parse_value_module(&dead_edge).unwrap().verify(),
+        Ok(())
+    );
+}
+
+#[test]
 fn verifier_checks_ssa_dominance_and_phi_edge_uses() {
     let forward = "define i32 @f(i32 %x) {\nentry:\n  %a = add i32 %b, 1\n  %b = add i32 %x, 1\n  ret i32 %a\n}\n";
     assert!(

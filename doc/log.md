@@ -1157,3 +1157,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   improves from 203/216 to 207/216 after this and the splat/alignment fixes;
   the replay report is /tmp/llparse_assembler_calls.json.
 - Full Rust tests (including 107 graph tests), formatting, and Clippy pass.
+
+## 2026-10-16 — Dominance in unreachable code
+
+- Dominance verification now follows LLVM's rule that every definition
+  dominates an unreachable use, including self references and forward uses.
+  PHI uses take their reachability from the incoming predecessor. Definitions
+  in unreachable blocks still cannot feed reachable uses.
+- Regressions cover unreachable SSA cycles, reachable PHIs with dead incoming
+  edges, and rejection after making a cycle reachable or letting its definition
+  escape into reachable code.
+- Both original LLVM unreachable-use fixtures pass verified stable roundtrips
+  and match Python. Full Rust tests, formatting, and Clippy pass.

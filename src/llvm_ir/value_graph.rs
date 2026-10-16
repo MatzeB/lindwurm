@@ -4930,6 +4930,15 @@ impl ValueModule {
                     } else {
                         block_id
                     };
+                    // LLVM treats every definition as dominating an unreachable
+                    // use, including self/forward uses. For PHIs, reachability
+                    // belongs to the incoming predecessor, not the PHI's block.
+                    if !tree.is_reachable(use_block) {
+                        continue;
+                    }
+                    if !tree.is_reachable(producer_block) {
+                        return Err(GraphError::NonDominatingUse);
+                    }
                     if matches!(
                         self.instruction(producer_id)?.opcode,
                         Opcode::Invoke | Opcode::CallBr
@@ -4942,7 +4951,7 @@ impl ValueModule {
                             if block_id != normal {
                                 return Err(GraphError::NonDominatingUse);
                             }
-                        } else if tree.is_reachable(use_block) {
+                        } else {
                             if let std::collections::hash_map::Entry::Vacant(entry) =
                                 bypass_reachability.entry(producer_id)
                             {
@@ -4966,10 +4975,7 @@ impl ValueModule {
                         {
                             return Err(GraphError::NonDominatingUse);
                         }
-                    } else if tree.is_reachable(use_block)
-                        && (!tree.is_reachable(producer_block)
-                            || !tree.dominates(producer_block, use_block))
-                    {
+                    } else if !tree.dominates(producer_block, use_block) {
                         return Err(GraphError::NonDominatingUse);
                     }
                 }
