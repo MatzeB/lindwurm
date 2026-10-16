@@ -1021,3 +1021,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   names and mask mapping follow the local LLVM reader/writer. Tests cover all
   1,023 nonempty masks, property edits, and invalid input. Full tests, formatting,
   and Clippy pass.
+
+## 2026-10-16 — Inferred alias expression address spaces
+
+- Untyped alias/ifunc cast targets derive their type from the cast destination;
+  GEP targets derive it from the base pointer. They no longer assume address
+  space zero. Explicitly typed targets continue to resolve through the same
+  operand graph and type checks.
+- Cast/GEP syntax decomposition is shared with ordinary constant parsing.
+  Tests cover nonzero cast/GEP/bitcast address spaces and forward global links.
+  The LLVM addrspacecast-alias fixture now passes verified stable roundtrip and
+  matches Python's canonical output.

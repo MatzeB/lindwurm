@@ -1755,15 +1755,31 @@ fn parse_indirect_symbol(
         return Err(error(line, "invalid indirect symbol type"));
     }
     let target = fields[1].trim();
-    let (target_type, target) = if target.starts_with("getelementptr ")
-        || target.starts_with("bitcast ")
-        || target.starts_with("addrspacecast ")
-        || target.starts_with("inttoptr ")
-    {
-        (Type::Pointer { address_space: 0 }, target.to_string())
-    } else {
-        let (ty, spelling) = typed_value(target, line)?;
-        (ty, spelling)
+    let keyword_end = target
+        .find(|ch: char| ch.is_whitespace() || ch == '(')
+        .unwrap_or(target.len());
+    let target_opcode = Opcode::from(&target[..keyword_end]);
+    let (target_type, target) = match target_opcode {
+        Opcode::BitCast | Opcode::AddrSpaceCast | Opcode::IntToPtr => {
+            let (_, ty) =
+                parse_constant_cast_parts(target[keyword_end..].trim_start(), line, spaces)?;
+            (ty, target.to_string())
+        }
+        Opcode::GetElementPtr => {
+            let (_, operands) = parse_gep_constant_parts(target, line, spaces)?;
+            let ty = operands[0].0.clone();
+            if operands
+                .iter()
+                .any(|(ty, _)| matches!(ty, Type::Vector { .. }))
+            {
+                return Err(error(
+                    line,
+                    "indirect symbol target must have scalar pointer type",
+                ));
+            }
+            (ty, target.to_string())
+        }
+        _ => typed_value(target, line)?,
     };
     if !matches!(target_type, Type::Pointer { .. }) {
         return Err(error(line, "indirect symbol target must have pointer type"));
@@ -2175,25 +2191,12 @@ fn resolve_constant(
             | Opcode::PtrToInt
             | Opcode::PtrToAddr
     ) {
-        let contents = arguments
-            .strip_prefix('(')
-            .and_then(|rest| rest.strip_suffix(')'))
-            .ok_or_else(|| error(line, "expected parenthesized cast operand"))?;
-        let (source, destination) = contents
-            .rsplit_once(" to ")
-            .ok_or_else(|| error(line, "expected cast destination"))?;
-        let (source_type, consumed) =
-            parse_type(source).map_err(|err| error(line, err.to_string()))?;
-        let source = source[consumed..].trim();
-        if source.is_empty() {
-            return Err(error(line, "missing cast operand"));
-        }
-        let (destination_type, consumed) =
-            parse_type(destination).map_err(|err| error(line, err.to_string()))?;
-        if !destination[consumed..].trim().is_empty() || destination_type != ty {
+        let ((source_type, source), destination_type) =
+            parse_constant_cast_parts(arguments, line, spaces)?;
+        if destination_type != ty {
             return Err(error(line, "cast destination type mismatch"));
         }
-        let value = resolve_constant(graph, symbols, source_type, source, line)?;
+        let value = resolve_constant(graph, symbols, source_type, &source, line)?;
         return graph
             .add_cast_constant(ty, opcode, value)
             .map_err(|err| error(line, format!("{err:?}")));
@@ -2310,14 +2313,32 @@ fn resolve_constant(
         .map_err(|err| error(line, format!("{err:?}")))
 }
 
-fn resolve_gep_constant(
-    graph: &mut ValueModule,
-    symbols: &HashMap<String, ValueId>,
-    ty: Type,
+fn parse_constant_cast_parts(
+    arguments: &str,
+    line: usize,
+    spaces: AddressSpaces,
+) -> Result<(TypedOperand, Type), ParseError> {
+    let contents = arguments
+        .strip_prefix('(')
+        .and_then(|text| text.strip_suffix(')'))
+        .ok_or_else(|| error(line, "expected parenthesized cast operand"))?;
+    let (source, destination) = contents
+        .rsplit_once(" to ")
+        .ok_or_else(|| error(line, "expected cast destination"))?;
+    let source = typed_value_with_address_spaces(source.trim(), line, spaces)?;
+    let (destination_type, consumed) = parse_type_with_address_spaces(destination, spaces)
+        .map_err(|err| error(line, err.to_string()))?;
+    if !destination[consumed..].trim().is_empty() {
+        return Err(error(line, "unexpected cast destination suffix"));
+    }
+    Ok((source, destination_type))
+}
+
+fn parse_gep_constant_parts(
     spelling: &str,
     line: usize,
-) -> Result<ValueId, ParseError> {
-    let spaces = module_address_spaces(graph, line)?;
+    spaces: AddressSpaces,
+) -> Result<(GepProperties, Vec<TypedOperand>), ParseError> {
     let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
     let rest = spelling
         .strip_prefix("getelementptr")
@@ -2366,27 +2387,36 @@ fn resolve_gep_constant(
         if value_text.is_empty() {
             return Err(error(line, "missing GEP operand"));
         }
-        operands.push(resolve_constant(
-            graph,
-            symbols,
-            operand_type,
-            value_text,
-            line,
-        )?);
+        operands.push((operand_type, value_text.to_string()));
     }
+    Ok((
+        GepProperties {
+            source_element_type,
+            inbounds,
+            nusw,
+            nuw,
+            inrange_index: None,
+            inrange_range,
+        },
+        operands,
+    ))
+}
+
+fn resolve_gep_constant(
+    graph: &mut ValueModule,
+    symbols: &HashMap<String, ValueId>,
+    ty: Type,
+    spelling: &str,
+    line: usize,
+) -> Result<ValueId, ParseError> {
+    let (properties, sources) =
+        parse_gep_constant_parts(spelling, line, module_address_spaces(graph, line)?)?;
+    let operands = sources
+        .into_iter()
+        .map(|(ty, source)| resolve_constant(graph, symbols, ty, &source, line))
+        .collect::<Result<Vec<_>, _>>()?;
     graph
-        .add_gep_constant(
-            ty,
-            GepProperties {
-                source_element_type,
-                inbounds,
-                nusw,
-                nuw,
-                inrange_index: None,
-                inrange_range,
-            },
-            operands,
-        )
+        .add_gep_constant(ty, properties, operands)
         .map_err(|err| error(line, format!("{err:?}")))
 }
 

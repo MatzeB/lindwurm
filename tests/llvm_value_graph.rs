@@ -6,6 +6,47 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn untyped_alias_expressions_infer_pointer_address_spaces() {
+    let source = "@g = internal addrspace(1) global i8 42\n@cast = internal alias ptr addrspace(2), addrspacecast(ptr addrspace(1) @g to ptr addrspace(3))\n@gep = internal alias i8, getelementptr(i8, ptr addrspace(1) @g, i64 0)\n@bits = internal alias i8, bitcast(ptr addrspace(1) @g to ptr addrspace(1))\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let aliases: Vec<_> = module
+        .indirect_symbols()
+        .map(|(_, symbol)| symbol)
+        .collect();
+    assert_eq!(
+        module.value(aliases[0].value).unwrap().ty,
+        Type::Pointer { address_space: 3 }
+    );
+    assert_eq!(
+        module.value(aliases[1].value).unwrap().ty,
+        Type::Pointer { address_space: 1 }
+    );
+    assert_eq!(
+        module.value(aliases[2].value).unwrap().ty,
+        Type::Pointer { address_space: 1 }
+    );
+    let target = module.operand(aliases[0].target).unwrap().value.unwrap();
+    assert_eq!(
+        module.value(target).unwrap().ty,
+        Type::Pointer { address_space: 3 }
+    );
+    let constant = module.value(target).unwrap().constant.as_ref().unwrap();
+    let global = module.globals().next().unwrap().1.value;
+    assert_eq!(
+        module.operand(constant.operands()[0]).unwrap().value,
+        Some(global)
+    );
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains(
+        "alias ptr addrspace(2), addrspacecast (ptr addrspace(1) @g to ptr addrspace(3))"
+    ));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+}
+
+#[test]
 fn floating_class_masks_and_unwind_table_kinds_are_typed() {
     use llparse::llvm_ir::{FpClass, FpClassMask, UnwindTableKind};
     let source = "declare nofpclass(nan inf) double @f(double nofpclass(96)) uwtable(sync)\ndeclare void @g() uwtable(async)\n";
