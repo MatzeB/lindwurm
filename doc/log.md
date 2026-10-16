@@ -1654,3 +1654,26 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   scalable-memory example in /tmp/llparse_homogeneous_scalable_memory.ll also
   roundtrips and matches Python. LLVM binaries were not executed; rules were
   checked against the local Type.cpp, LLParser.cpp, and Verifier.cpp sources.
+
+## 2026-10-16 — Opaque struct declaration and body lifecycle
+
+- Named declarations now have module-checked NamedTypeId handles, returned by
+  add_type_definition and stored in ModuleItem::TypeDefinition. Added lookup
+  and reference helpers; the printer resolves declaration handles through the
+  module. Link verification checks the type-name index and declaration items.
+- Added declare_struct and one-time define_struct_body. Fields are checked
+  against the current context before mutation; referenced declarations may
+  still be opaque. Foreign handles, invalid fields, unknown declarations,
+  aliases with existing bodies, and repeated fills leave the declaration intact.
+- Body filling preserves handles, existing value/operand identities, and module
+  item order. Queries immediately see new sizes and aggregate paths. Existing
+  DataLayout objects retain their snapshots, so documentation now calls out
+  rebuilding them after refinement. Type references themselves remain name-based.
+- Three tests cover incremental allocation construction, direct/transitive size
+  changes, old/new layout snapshots, stable handles across arena growth, mutual
+  recursion and packed bodies, exact roundtrips, foreign ownership, duplicate
+  declarations, and rejected edits without state changes.
+- Full tests, formatting, Clippy, and the roundtrip example build pass. Selected
+  audits remain 216/216 Assembler and 999/1,000 raw Transform fixtures. Reports:
+  /tmp/llparse_assembler_struct_lifecycle.json and
+  /tmp/llparse_transforms_struct_lifecycle.json.

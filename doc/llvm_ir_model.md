@@ -102,6 +102,18 @@ GEP instructions targeting structs containing scalable vectors. Opaque global/fu
 declarations remain valid. Complete type-use and attribute placement
 verification remain ongoing work.
 
+Named declarations have stable, module-checked `NamedTypeId` handles.
+`declare_struct` creates an opaque declaration; `named_type_ref` gives its
+`Type::Named` reference, and `define_struct_body` fills it once with packed or
+unpacked fields. Referenced declarations must exist but may remain opaque,
+allowing mutual recursion and staged construction. Failed fills preserve the
+declaration, and neither a successful fill nor arena growth changes its handle
+or module item position. Module queries read the current body immediately.
+`DataLayout::for_module` captures a snapshot of type bodies; rebuild it after
+filling a body. Completed transformations must verify their type uses, since
+refinement changes sizedness. Type references still carry names; the checked
+handles currently identify declarations and body edits.
+
 Instruction movement preserves result/operand handles and reverse uses, and
 stays within one function. These low-level moves may temporarily violate SSA
 or instruction placement; a completed transformation must verify the module.

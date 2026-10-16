@@ -54,10 +54,10 @@ pub use module::{
     IntegerFlags, IntegerValue, IrError, LandingPadClause, LandingPadProperties, Linkage,
     MemoryProperties, MetadataAsValue, MetadataAsValueData, MetadataAsValueId, MetadataAttachment,
     MetadataId, MetadataNode, MetadataNodeData, MetadataValue, Module, ModuleItem, NamedComdat,
-    NamedMetadata, NamedTypeDefinition, Operand, OperandBundle, OperandId, OperandOwner, SummaryId,
-    SymbolModifierKind, SyncScopeId, TailCallKind, ThreadLocalMode, TypeQueryError, TypeSizeKind,
-    UnnamedAddr, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind,
-    Visibility,
+    NamedMetadata, NamedTypeDefinition, NamedTypeId, Operand, OperandBundle, OperandId,
+    OperandOwner, SummaryId, SymbolModifierKind, SyncScopeId, TailCallKind, ThreadLocalMode,
+    TypeQueryError, TypeSizeKind, UnnamedAddr, UseListOrder, UseListOrderId, UseListTarget, Value,
+    ValueId, ValueKind, Visibility,
 };
 pub use names::{
     MetadataName, ValueName, decode_llvm_bytes, decode_llvm_string, decode_name, format_llvm_bytes,

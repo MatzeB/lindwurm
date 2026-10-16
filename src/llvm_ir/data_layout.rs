@@ -91,6 +91,8 @@ impl DataLayout {
         Self::for_syntax_module_with_default(module, "")
     }
 
+    /// Snapshot the module's layout specification and named type bodies.
+    /// Rebuild after defining an opaque struct's body.
     pub fn for_module(module: &Module) -> Result<Self, LayoutError> {
         Self::for_module_with_default(module, "")
     }

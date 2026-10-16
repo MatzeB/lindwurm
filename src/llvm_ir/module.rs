@@ -47,6 +47,7 @@ handle!(SyncScopeId);
 handle!(DebugRecordId);
 handle!(UseListOrderId);
 handle!(SummaryId);
+handle!(NamedTypeId);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UseListTarget {
@@ -1941,7 +1942,7 @@ pub enum ModuleItem {
     TargetTriple,
     ModuleAsm(usize),
     Comdat(usize),
-    TypeDefinition(usize),
+    TypeDefinition(NamedTypeId),
     Function(FunctionId),
     Global(GlobalId),
     IndirectSymbol(IndirectSymbolId),
@@ -1992,6 +1993,7 @@ pub enum IrError {
     InvalidHandle,
     TypeMismatch,
     InvalidType,
+    InvalidTypeDefinition,
     UnsizedType,
     CrossFunction,
     LiveUses,
@@ -2774,11 +2776,52 @@ impl Module {
             .map(|&index| &self.named_types[index])
     }
 
+    pub fn named_type_id(&self, name: &str) -> Option<NamedTypeId> {
+        self.type_indices.get(name).map(|&slot| NamedTypeId {
+            module: self.id,
+            slot,
+        })
+    }
+
+    pub fn named_type(&self, id: NamedTypeId) -> Result<&NamedTypeDefinition, IrError> {
+        self.check(id.module)?;
+        self.named_types.get(id.slot).ok_or(IrError::InvalidHandle)
+    }
+
+    /// A reference to the declaration's nominal type. Named references currently
+    /// carry the declaration name; the handle used to edit it is module-owned.
+    pub fn named_type_ref(&self, id: NamedTypeId) -> Result<Type, IrError> {
+        Ok(Type::Named(self.named_type(id)?.name.clone()))
+    }
+
+    pub fn declare_struct(&mut self, name: impl Into<String>) -> Result<NamedTypeId, IrError> {
+        self.add_type_definition(name, None)
+    }
+
+    /// Fill an opaque identified struct once. Referenced declarations must
+    /// exist, but may still be opaque. Defining the body can change sizedness
+    /// and make staged memory uses valid; callers verify the completed module.
+    pub fn define_struct_body(
+        &mut self,
+        id: NamedTypeId,
+        fields: Vec<Type>,
+        packed: bool,
+    ) -> Result<(), IrError> {
+        if self.named_type(id)?.body.is_some() {
+            return Err(IrError::InvalidTypeDefinition);
+        }
+        let body = Type::Struct { fields, packed };
+        self.validate_type(&body)
+            .map_err(|_| IrError::InvalidType)?;
+        self.named_types[id.slot].body = Some(body);
+        Ok(())
+    }
+
     pub fn add_type_definition(
         &mut self,
         name: impl Into<String>,
         body: Option<Type>,
-    ) -> Result<usize, IrError> {
+    ) -> Result<NamedTypeId, IrError> {
         if let Some(ty) = &body {
             ty.validate().map_err(|_| IrError::InvalidType)?;
         }
@@ -2792,8 +2835,12 @@ impl Module {
             body,
         });
         self.type_indices.insert(name, index);
-        self.items.push(ModuleItem::TypeDefinition(index));
-        Ok(index)
+        let id = NamedTypeId {
+            module: self.id,
+            slot: index,
+        };
+        self.items.push(ModuleItem::TypeDefinition(id));
+        Ok(id)
     }
 
     pub fn function(&self, id: FunctionId) -> Result<&Function, IrError> {
@@ -7682,6 +7729,28 @@ impl Module {
     }
 
     pub fn verify_links(&self) -> Result<(), IrError> {
+        if self.type_indices.len() != self.named_types.len() {
+            return Err(IrError::BrokenLink);
+        }
+        let mut type_items = HashSet::new();
+        for item in &self.items {
+            if let ModuleItem::TypeDefinition(id) = item {
+                self.named_type(*id)?;
+                if !type_items.insert(*id) {
+                    return Err(IrError::BrokenLink);
+                }
+            }
+        }
+        for (slot, definition) in self.named_types.iter().enumerate() {
+            if self.type_indices.get(&definition.name) != Some(&slot)
+                || !type_items.contains(&NamedTypeId {
+                    module: self.id,
+                    slot,
+                })
+            {
+                return Err(IrError::BrokenLink);
+            }
+        }
         for (name, &value) in &self.global_names {
             if self.value_name(value)?.and_then(super::ValueName::as_bytes) != Some(name.as_slice())
                 || !matches!(

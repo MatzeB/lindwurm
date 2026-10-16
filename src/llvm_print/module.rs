@@ -700,8 +700,8 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 .unwrap();
                 continue;
             }
-            ModuleItem::TypeDefinition(index) => {
-                let definition = &module.named_types()[*index];
+            ModuleItem::TypeDefinition(id) => {
+                let definition = module.named_type(*id)?;
                 write!(out, "%{} = type ", format_name(&definition.name)).unwrap();
                 if let Some(body) = &definition.body {
                     writeln!(out, "{body}").unwrap();
