@@ -4,8 +4,9 @@ use crate::llvm_ir::{
     AllocaProperties, CallProperties, CastFlags, ComdatSelectionKind, DataLayout, DllStorage,
     FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties, GlobalProperties, GlobalSanitizer,
     GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags, IntegerValue,
-    Linkage, MemoryProperties, Opcode, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId,
-    ValueModule, Visibility, decode_llvm_string, decode_name, parse_type, quoted_name_end,
+    Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId,
+    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
+    decode_llvm_string, decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -121,6 +122,7 @@ struct ParsedInstruction {
     memory_properties: Option<MemoryProperties>,
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
+    metadata: Vec<(String, String)>,
 }
 
 struct PendingInstruction {
@@ -148,6 +150,197 @@ struct ParsedGlobal {
     initializer: Option<String>,
     alignment: Option<u32>,
     properties: GlobalProperties,
+    metadata: Vec<(String, String)>,
+}
+
+struct PendingMetadataValue {
+    slot: OperandId,
+    ty: Type,
+    spelling: String,
+    line: usize,
+    locals: Option<HashMap<String, ValueId>>,
+}
+
+fn attachment_field(text: &str) -> Option<(String, String)> {
+    let rest = text.strip_prefix('!')?;
+    let (kind, value) = rest.split_once(char::is_whitespace)?;
+    if kind.is_empty()
+        || !kind
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return None;
+    }
+    let value = value.trim();
+    if !value.starts_with('!') {
+        return None;
+    }
+    Some((kind.to_string(), value.to_string()))
+}
+
+fn parse_metadata_node(
+    graph: &mut ValueModule,
+    text: &str,
+    line: usize,
+    pending: &mut Vec<PendingMetadataValue>,
+) -> Result<MetadataId, ParseError> {
+    let text = text.trim();
+    if let Some(number) = text
+        .strip_prefix('!')
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        return Ok(graph.metadata_reference(number));
+    }
+    let (distinct, body) = if let Some(rest) = text.strip_prefix("distinct ") {
+        (true, rest)
+    } else {
+        (false, text)
+    };
+    let id = graph.reserve_inline_metadata(distinct);
+    let data = parse_metadata_data(graph, id, body, line, pending)?;
+    graph
+        .set_metadata_data(id, distinct, data)
+        .map_err(|err| error(line, format!("{err:?}")))?;
+    Ok(id)
+}
+
+fn parse_metadata_data(
+    graph: &mut ValueModule,
+    owner: MetadataId,
+    text: &str,
+    line: usize,
+    pending: &mut Vec<PendingMetadataValue>,
+) -> Result<MetadataNodeData, ParseError> {
+    let (bare, body) = if let Some(body) = text.strip_prefix("!{") {
+        (false, body)
+    } else if let Some(body) = text.strip_prefix('{') {
+        (true, body)
+    } else {
+        (false, "")
+    };
+    if let Some(body) = body.strip_suffix('}') {
+        let mut operands = Vec::new();
+        if !body.trim().is_empty() {
+            for field in split_top_level(body, ',') {
+                let index = operands.len();
+                operands.push(parse_metadata_value(
+                    graph,
+                    owner,
+                    index,
+                    field.trim(),
+                    line,
+                    pending,
+                )?);
+            }
+        }
+        return Ok(MetadataNodeData::Tuple { operands, bare });
+    }
+    let body = text
+        .strip_prefix('!')
+        .ok_or_else(|| error(line, "expected metadata node"))?;
+    let (kind, fields) = body
+        .split_once('(')
+        .ok_or_else(|| error(line, "invalid specialized metadata"))?;
+    let fields = fields
+        .strip_suffix(')')
+        .ok_or_else(|| error(line, "invalid specialized metadata"))?;
+    if kind.is_empty()
+        || !kind
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err(error(line, "invalid specialized metadata kind"));
+    }
+    let mut parsed = Vec::new();
+    if !fields.trim().is_empty() {
+        for field in split_top_level(fields, ',') {
+            let field = field.trim();
+            let (name, value) = if let Some((name, value)) = field.split_once(": ") {
+                (Some(name.to_string()), value)
+            } else {
+                (None, field)
+            };
+            let index = parsed.len();
+            parsed.push((
+                name,
+                parse_metadata_value(graph, owner, index, value, line, pending)?,
+            ));
+        }
+    }
+    Ok(MetadataNodeData::Specialized {
+        kind: kind.to_string(),
+        fields: parsed,
+    })
+}
+
+fn parse_metadata_value(
+    graph: &mut ValueModule,
+    owner: MetadataId,
+    index: usize,
+    text: &str,
+    line: usize,
+    pending: &mut Vec<PendingMetadataValue>,
+) -> Result<MetadataValue, ParseError> {
+    if text == "null" {
+        return Ok(MetadataValue::Null);
+    }
+    if text == "true" {
+        return Ok(MetadataValue::Boolean(true));
+    }
+    if text == "false" {
+        return Ok(MetadataValue::Boolean(false));
+    }
+    if let Some(value) = text.strip_prefix('!') {
+        if value.starts_with('"') {
+            return Ok(MetadataValue::String(
+                decode_llvm_string(value).ok_or_else(|| error(line, "invalid metadata string"))?,
+            ));
+        }
+        return Ok(MetadataValue::Node(parse_metadata_node(
+            graph, text, line, pending,
+        )?));
+    }
+    if text.starts_with('"') {
+        return Ok(MetadataValue::FieldString(
+            decode_llvm_string(text).ok_or_else(|| error(line, "invalid metadata string"))?,
+        ));
+    }
+    if text.starts_with('{') || text.starts_with("distinct ") {
+        return Ok(MetadataValue::Node(parse_metadata_node(
+            graph, text, line, pending,
+        )?));
+    }
+    if let Some(integer) = IntegerValue::from_decimal(text) {
+        return Ok(MetadataValue::Integer(integer));
+    }
+    if let Ok((ty, consumed)) = parse_type(text) {
+        let spelling = text[consumed..].trim();
+        if !spelling.is_empty() {
+            let slot = graph
+                .add_metadata_value_operand(owner, index)
+                .map_err(|err| error(line, format!("{err:?}")))?;
+            pending.push(PendingMetadataValue {
+                slot,
+                ty: ty.clone(),
+                spelling: spelling.to_string(),
+                line,
+                locals: None,
+            });
+            return Ok(MetadataValue::TypedValue { ty, operand: slot });
+        }
+    }
+    let words: Vec<_> = text.split('|').map(str::trim).collect();
+    if words.iter().all(|word| {
+        !word.is_empty()
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    }) {
+        return Ok(MetadataValue::Keyword(
+            words.into_iter().map(str::to_string).collect(),
+        ));
+    }
+    Err(error(line, "unsupported metadata value"))
 }
 
 fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
@@ -507,9 +700,12 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
         return Err(error(line, "global initializer does not match declaration"));
     }
     let mut alignment = None;
+    let mut metadata = Vec::new();
     for field in fields.into_iter().skip(1) {
         let field = field.trim();
-        if field.starts_with("align ") {
+        if let Some(attachment) = attachment_field(field) {
+            metadata.push(attachment);
+        } else if field.starts_with("align ") {
             alignment = parse_memory_alignment(Some(&field), line)?;
         } else if let Some(value) = field.strip_prefix("section ") {
             properties.section = Some(
@@ -564,6 +760,7 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
         initializer: (!declaration).then(|| initializer.to_string()),
         alignment,
         properties,
+        metadata,
     })
 }
 
@@ -940,6 +1137,20 @@ fn parse_instruction(
     line: usize,
     graph: &ValueModule,
 ) -> Result<ParsedInstruction, ParseError> {
+    let mut metadata = Vec::new();
+    let mut body_len = text.len();
+    for field in split_top_level(text, ',').into_iter().rev() {
+        let Some(attachment) = attachment_field(field.trim()) else {
+            break;
+        };
+        if body_len <= field.len() {
+            break;
+        }
+        body_len -= field.len() + 1;
+        metadata.push(attachment);
+    }
+    metadata.reverse();
+    let text = text[..body_len].trim_end();
     let (name, body) = if let Some(after) = text.strip_prefix('%') {
         let (name, rest) = split_name(after, " = ", line, "result")?;
         (Some(name), &rest[3..])
@@ -1600,6 +1811,7 @@ fn parse_instruction(
         memory_properties,
         alloca_properties,
         call_properties,
+        metadata,
     })
 }
 
@@ -1612,6 +1824,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
     let mut global_names = HashMap::new();
     let mut pending_functions = Vec::new();
     let mut pending_globals = Vec::new();
+    let mut pending_metadata_values = Vec::new();
     while let Some((index, source)) = lines.next() {
         let line = index + 1;
         let text = strip_comment(source).trim();
@@ -1681,6 +1894,49 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }
+        if let Some(after) = text.strip_prefix('!') {
+            let (name, body) = after
+                .split_once(" = ")
+                .ok_or_else(|| error(line, "invalid metadata definition"))?;
+            if let Ok(number) = name.parse::<u64>() {
+                let owner = graph.metadata_reference(number);
+                let (distinct, body) = if let Some(body) = body.strip_prefix("distinct ") {
+                    (true, body)
+                } else {
+                    (false, body)
+                };
+                let data = parse_metadata_data(
+                    &mut graph,
+                    owner,
+                    body,
+                    line,
+                    &mut pending_metadata_values,
+                )?;
+                graph
+                    .define_metadata(number, distinct, data)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            } else {
+                let body = body
+                    .strip_prefix("!{")
+                    .and_then(|body| body.strip_suffix('}'))
+                    .ok_or_else(|| error(line, "invalid named metadata"))?;
+                let mut operands = Vec::new();
+                if !body.trim().is_empty() {
+                    for entry in split_top_level(body, ',') {
+                        operands.push(parse_metadata_node(
+                            &mut graph,
+                            entry.trim(),
+                            line,
+                            &mut pending_metadata_values,
+                        )?);
+                    }
+                }
+                graph
+                    .add_named_metadata(name.to_string(), operands)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            continue;
+        }
         if text.starts_with('@') {
             let ParsedGlobal {
                 name,
@@ -1689,6 +1945,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 initializer,
                 alignment,
                 properties,
+                metadata,
             } = parse_global(text, line, &graph)?;
             if global_names.contains_key(&name) {
                 return Err(error(line, format!("duplicate global @{name}")));
@@ -1705,6 +1962,13 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             graph
                 .set_global_alignment(id, alignment)
                 .map_err(|err| error(line, format!("{err:?}")))?;
+            for (kind, spelling) in metadata {
+                let node =
+                    parse_metadata_node(&mut graph, &spelling, line, &mut pending_metadata_values)?;
+                graph
+                    .attach_global_metadata(id, kind, node)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
             global_names.insert(name, graph.global(id).unwrap().value);
             if let Some(spelling) = initializer {
                 pending_globals.push(PendingGlobal {
@@ -1751,6 +2015,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             continue;
         }
         let mut pending = Vec::new();
+        let metadata_start = pending_metadata_values.len();
         let mut current_block = None;
         let mut closed = false;
         while let Some((index, source)) = lines.next() {
@@ -1814,6 +2079,13 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             let id = graph
                 .append_instruction(block, parsed.opcode, result, parsed.operands.len())
                 .map_err(|err| error(line, format!("{err:?}")))?;
+            for (kind, spelling) in &parsed.metadata {
+                let node =
+                    parse_metadata_node(&mut graph, spelling, line, &mut pending_metadata_values)?;
+                graph
+                    .attach_instruction_metadata(id, kind.clone(), node)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
             if parsed.flags != IntegerFlags::default() {
                 graph
                     .set_integer_flags(id, parsed.flags)
@@ -1881,6 +2153,9 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         if !closed {
             return Err(error(line, "unterminated function body"));
         }
+        for value in &mut pending_metadata_values[metadata_start..] {
+            value.locals = Some(named.clone());
+        }
         pending_functions.push(PendingFunction {
             named,
             instructions: pending,
@@ -1894,6 +2169,30 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
     } in pending_globals
     {
         let value = resolve_constant(&mut graph, &global_names, ty, &spelling, line)?;
+        graph
+            .set_operand(slot, value)
+            .map_err(|err| error(line, format!("{err:?}")))?;
+    }
+    for PendingMetadataValue {
+        slot,
+        ty,
+        spelling,
+        line,
+        locals,
+    } in pending_metadata_values
+    {
+        let value = if let Some(local) = spelling.strip_prefix('%') {
+            let name = parsed_name(local, line, "local", false)?;
+            *locals
+                .as_ref()
+                .and_then(|names| names.get(&name))
+                .ok_or_else(|| error(line, format!("unknown metadata value %{name}")))?
+        } else {
+            resolve_constant(&mut graph, &global_names, ty.clone(), &spelling, line)?
+        };
+        if graph.value(value).unwrap().ty != ty {
+            return Err(error(line, "metadata value has the wrong type"));
+        }
         graph
             .set_operand(slot, value)
             .map_err(|err| error(line, format!("{err:?}")))?;

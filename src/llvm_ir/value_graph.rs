@@ -23,6 +23,50 @@ handle!(BlockId);
 handle!(InstructionId);
 handle!(ValueId);
 handle!(OperandId);
+handle!(MetadataId);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MetadataValue {
+    Null,
+    String(String),
+    FieldString(String),
+    Integer(IntegerValue),
+    Boolean(bool),
+    Keyword(Vec<String>),
+    Node(MetadataId),
+    TypedValue { ty: Type, operand: OperandId },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MetadataNodeData {
+    Tuple {
+        operands: Vec<MetadataValue>,
+        bare: bool,
+    },
+    Specialized {
+        kind: String,
+        fields: Vec<(Option<String>, MetadataValue)>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MetadataNode {
+    pub number: Option<u64>,
+    pub distinct: bool,
+    pub data: Option<MetadataNodeData>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MetadataAttachment {
+    pub kind: String,
+    pub node: MetadataId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedMetadata {
+    pub name: String,
+    pub operands: Vec<MetadataId>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueKind {
@@ -289,6 +333,7 @@ pub enum OperandOwner {
     Instruction(InstructionId),
     Global(GlobalId),
     Constant(ValueId),
+    Metadata(MetadataId),
 }
 
 #[derive(Debug)]
@@ -298,6 +343,13 @@ pub struct GraphInstruction {
     operands: Vec<OperandId>,
     pub result: Option<ValueId>,
     data: InstructionData,
+    metadata: Vec<MetadataAttachment>,
+}
+
+impl GraphInstruction {
+    pub fn metadata(&self) -> &[MetadataAttachment] {
+        &self.metadata
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -895,11 +947,16 @@ pub struct GraphGlobal {
     pub initializer: Option<OperandId>,
     pub alignment: Option<u32>,
     properties: GlobalProperties,
+    metadata: Vec<MetadataAttachment>,
 }
 
 impl GraphGlobal {
     pub fn properties(&self) -> &GlobalProperties {
         &self.properties
+    }
+
+    pub fn metadata(&self) -> &[MetadataAttachment] {
+        &self.metadata
     }
 }
 
@@ -1095,6 +1152,8 @@ pub enum ValueModuleItem {
     TypeDefinition(usize),
     Function(FunctionId),
     Global(GlobalId),
+    NamedMetadata(usize),
+    Metadata(MetadataId),
 }
 
 impl GraphFunction {
@@ -1134,6 +1193,7 @@ pub enum GraphError {
     InvalidDeclaration,
     InvalidCall,
     InvalidGlobalProperties,
+    InvalidMetadata,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1157,6 +1217,9 @@ pub struct ValueModule {
     values: Vec<Value>,
     names: HashMap<ValueId, String>,
     operands: Vec<Option<Operand>>,
+    metadata_nodes: Vec<MetadataNode>,
+    metadata_numbers: HashMap<u64, MetadataId>,
+    named_metadata: Vec<NamedMetadata>,
 }
 
 impl Default for ValueModule {
@@ -1185,6 +1248,9 @@ impl ValueModule {
             values: Vec::new(),
             names: HashMap::new(),
             operands: Vec::new(),
+            metadata_nodes: Vec::new(),
+            metadata_numbers: HashMap::new(),
+            named_metadata: Vec::new(),
         }
     }
 
@@ -1198,6 +1264,172 @@ impl ValueModule {
 
     pub fn items(&self) -> &[ValueModuleItem] {
         &self.items
+    }
+
+    pub fn metadata_node(&self, id: MetadataId) -> Result<&MetadataNode, GraphError> {
+        self.check(id.module)?;
+        self.metadata_nodes
+            .get(id.slot)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn named_metadata(&self, index: usize) -> Option<&NamedMetadata> {
+        self.named_metadata.get(index)
+    }
+
+    pub fn metadata_reference(&mut self, number: u64) -> MetadataId {
+        if let Some(&id) = self.metadata_numbers.get(&number) {
+            return id;
+        }
+        let id = MetadataId {
+            module: self.id,
+            slot: self.metadata_nodes.len(),
+        };
+        self.metadata_nodes.push(MetadataNode {
+            number: Some(number),
+            distinct: false,
+            data: None,
+        });
+        self.metadata_numbers.insert(number, id);
+        id
+    }
+
+    pub fn define_metadata(
+        &mut self,
+        number: u64,
+        distinct: bool,
+        data: MetadataNodeData,
+    ) -> Result<MetadataId, GraphError> {
+        let id = self.metadata_reference(number);
+        if self.metadata_nodes[id.slot].data.is_some() {
+            return Err(GraphError::InvalidMetadata);
+        }
+        self.metadata_nodes[id.slot].distinct = distinct;
+        self.metadata_nodes[id.slot].data = Some(data);
+        self.items.push(ValueModuleItem::Metadata(id));
+        Ok(id)
+    }
+
+    pub fn add_inline_metadata(&mut self, distinct: bool, data: MetadataNodeData) -> MetadataId {
+        let id = MetadataId {
+            module: self.id,
+            slot: self.metadata_nodes.len(),
+        };
+        self.metadata_nodes.push(MetadataNode {
+            number: None,
+            distinct,
+            data: Some(data),
+        });
+        id
+    }
+
+    pub fn reserve_inline_metadata(&mut self, distinct: bool) -> MetadataId {
+        let id = MetadataId {
+            module: self.id,
+            slot: self.metadata_nodes.len(),
+        };
+        self.metadata_nodes.push(MetadataNode {
+            number: None,
+            distinct,
+            data: None,
+        });
+        id
+    }
+
+    pub fn set_metadata_data(
+        &mut self,
+        id: MetadataId,
+        distinct: bool,
+        data: MetadataNodeData,
+    ) -> Result<(), GraphError> {
+        self.metadata_node(id)?;
+        if self.metadata_nodes[id.slot].number.is_some()
+            || self.metadata_nodes[id.slot].data.is_some()
+        {
+            return Err(GraphError::InvalidMetadata);
+        }
+        self.metadata_nodes[id.slot].distinct = distinct;
+        self.metadata_nodes[id.slot].data = Some(data);
+        Ok(())
+    }
+
+    pub fn add_named_metadata(
+        &mut self,
+        name: String,
+        operands: Vec<MetadataId>,
+    ) -> Result<(), GraphError> {
+        if self.named_metadata.iter().any(|entry| entry.name == name) {
+            return Err(GraphError::DuplicateName);
+        }
+        for &operand in &operands {
+            self.metadata_node(operand)?;
+        }
+        let index = self.named_metadata.len();
+        self.named_metadata.push(NamedMetadata { name, operands });
+        self.items.push(ValueModuleItem::NamedMetadata(index));
+        Ok(())
+    }
+
+    pub fn add_metadata_value_operand(
+        &mut self,
+        node: MetadataId,
+        index: usize,
+    ) -> Result<OperandId, GraphError> {
+        self.metadata_node(node)?;
+        let id = OperandId {
+            module: self.id,
+            slot: self.operands.len(),
+        };
+        self.operands.push(Some(Operand {
+            owner: OperandOwner::Metadata(node),
+            index,
+            value: None,
+        }));
+        Ok(id)
+    }
+
+    pub fn attach_global_metadata(
+        &mut self,
+        global: GlobalId,
+        kind: String,
+        node: MetadataId,
+    ) -> Result<(), GraphError> {
+        self.metadata_node(node)?;
+        if self
+            .global(global)?
+            .metadata
+            .iter()
+            .any(|entry| entry.kind == kind)
+        {
+            return Err(GraphError::InvalidMetadata);
+        }
+        self.globals[global.slot]
+            .metadata
+            .push(MetadataAttachment { kind, node });
+        Ok(())
+    }
+
+    pub fn attach_instruction_metadata(
+        &mut self,
+        instruction: InstructionId,
+        kind: String,
+        node: MetadataId,
+    ) -> Result<(), GraphError> {
+        self.metadata_node(node)?;
+        if self
+            .instruction(instruction)?
+            .metadata
+            .iter()
+            .any(|entry| entry.kind == kind)
+        {
+            return Err(GraphError::InvalidMetadata);
+        }
+        self.instructions[instruction.slot]
+            .as_mut()
+            .unwrap()
+            .metadata
+            .push(MetadataAttachment { kind, node });
+        Ok(())
     }
 
     pub fn source_filename(&self) -> Option<&str> {
@@ -1520,6 +1752,7 @@ impl ValueModule {
             initializer,
             alignment: None,
             properties,
+            metadata: Vec::new(),
         });
         self.items.push(ValueModuleItem::Global(id));
         id
@@ -2105,6 +2338,7 @@ impl ValueModule {
             operands,
             result,
             data,
+            metadata: Vec::new(),
         }));
         self.blocks[block.slot].instructions.insert(position, id);
         Ok(id)
@@ -3188,6 +3422,23 @@ impl ValueModule {
                 }
                 Ok(())
             }
+            OperandOwner::Metadata(owner) => {
+                let node = self.metadata_node(owner)?;
+                let data = node.data.as_ref().ok_or(GraphError::InvalidMetadata)?;
+                let field = match data {
+                    MetadataNodeData::Tuple { operands, .. } => operands.get(operand.index),
+                    MetadataNodeData::Specialized { fields, .. } => {
+                        fields.get(operand.index).map(|(_, value)| value)
+                    }
+                };
+                let Some(MetadataValue::TypedValue { ty, operand: slot }) = field else {
+                    return Err(GraphError::BrokenLink);
+                };
+                if *slot != id || &candidate.ty != ty {
+                    return Err(GraphError::TypeMismatch);
+                }
+                Ok(())
+            }
             OperandOwner::Constant(owner) => {
                 let constant = self.value(owner)?;
                 if let Some(GraphConstant::BlockAddress(operands)) = &constant.constant {
@@ -3522,6 +3773,19 @@ impl ValueModule {
                         return Err(GraphError::BrokenLink);
                     }
                 }
+                OperandOwner::Metadata(owner) => {
+                    let node = self.metadata_node(owner)?;
+                    let field = match node.data.as_ref().ok_or(GraphError::InvalidMetadata)? {
+                        MetadataNodeData::Tuple { operands, .. } => operands.get(operand.index),
+                        MetadataNodeData::Specialized { fields, .. } => {
+                            fields.get(operand.index).map(|(_, value)| value)
+                        }
+                    };
+                    if !matches!(field, Some(MetadataValue::TypedValue { operand: slot, .. }) if *slot == id)
+                    {
+                        return Err(GraphError::BrokenLink);
+                    }
+                }
                 OperandOwner::Constant(owner) => {
                     let slots = match &self.value(owner)?.constant {
                         Some(GraphConstant::Aggregate(slots)) => slots,
@@ -3554,6 +3818,73 @@ impl ValueModule {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), GraphError> {
         self.verify_links()?;
+        for node in &self.metadata_nodes {
+            let data = node.data.as_ref().ok_or(GraphError::InvalidMetadata)?;
+            if let Some(number) = node.number {
+                let id = self
+                    .metadata_numbers
+                    .get(&number)
+                    .ok_or(GraphError::InvalidMetadata)?;
+                if self
+                    .items
+                    .iter()
+                    .filter(|item| **item == ValueModuleItem::Metadata(*id))
+                    .count()
+                    != 1
+                {
+                    return Err(GraphError::InvalidMetadata);
+                }
+            }
+            let values: Vec<&MetadataValue> = match data {
+                MetadataNodeData::Tuple { operands, .. } => operands.iter().collect(),
+                MetadataNodeData::Specialized { fields, .. } => {
+                    fields.iter().map(|(_, value)| value).collect()
+                }
+            };
+            for value in values {
+                match value {
+                    MetadataValue::Node(id) => {
+                        self.metadata_node(*id)?
+                            .data
+                            .as_ref()
+                            .ok_or(GraphError::InvalidMetadata)?;
+                    }
+                    MetadataValue::TypedValue { operand, .. } => {
+                        self.check_operand_assignment(
+                            *operand,
+                            self.operand(*operand)?
+                                .value
+                                .ok_or(GraphError::BrokenLink)?,
+                        )?;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for named in &self.named_metadata {
+            for &id in &named.operands {
+                self.metadata_node(id)?
+                    .data
+                    .as_ref()
+                    .ok_or(GraphError::InvalidMetadata)?;
+            }
+        }
+        for global in &self.globals {
+            for attachment in &global.metadata {
+                self.metadata_node(attachment.node)?
+                    .data
+                    .as_ref()
+                    .ok_or(GraphError::InvalidMetadata)?;
+            }
+        }
+        for instruction in self.instructions.iter().flatten() {
+            for attachment in &instruction.metadata {
+                self.metadata_node(attachment.node)?
+                    .data
+                    .as_ref()
+                    .ok_or(GraphError::InvalidMetadata)?;
+            }
+        }
         for (slot, value) in self.values.iter().enumerate() {
             if value.kind == ValueKind::Constant
                 && !value

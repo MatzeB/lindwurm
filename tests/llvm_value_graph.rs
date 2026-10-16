@@ -5,6 +5,48 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn metadata_nodes_attach_and_link_typed_values() {
+    let source = "@g = global i32 1, !type !0\ndefine void @f() {\nentry:\n  ret void, !dbg !2\n}\n!named.md = !{!0, !1}\n!0 = !{ptr @g, !1}\n!1 = distinct !DIFile(filename: \"x.c\", directory: \"/\", flags: DIFlagArtificial | DIFlagPrototyped)\n!2 = !{!2}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, global) = module.globals().next().unwrap();
+    let global_value = global.value;
+    assert_eq!(module.value(global_value).unwrap().uses().len(), 1);
+    let metadata_operand = module.value(global_value).unwrap().uses()[0];
+    assert!(matches!(
+        module.operand(metadata_operand).unwrap().owner,
+        llparse::llvm_ir::OperandOwner::Metadata(_)
+    ));
+    let replacement = module
+        .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
+        .unwrap();
+    module.replace_all_uses(global_value, replacement).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("!0 = !{ptr null, !1}")
+    );
+    assert_eq!(module.verify(), Ok(()));
+    assert!(llvm_parse::parse_value_module("!0 = !{!9}\n").is_err());
+    assert!(llvm_parse::parse_value_module("!0 = !{}\n!0 = !{}\n").is_err());
+}
+
+#[test]
+fn inline_instruction_metadata_tracks_local_uses() {
+    let source = "define i32 @f(i32 %x) {\nentry:\n  %r = add i32 %x, 1, !trace !{i32 %x, !DIExpression(DW_OP_plus_uconst, 4)}\n  ret i32 %r\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let arg = function.arguments()[0];
+    assert_eq!(module.value(arg).unwrap().uses().len(), 2);
+    let replacement = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    module.replace_all_uses(arg, replacement).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("add i32 7, 1, !trace !{i32 7, !DIExpression(DW_OP_plus_uconst, 4)}"));
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn parsed_values_print_from_links_after_replacement() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

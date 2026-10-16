@@ -127,6 +127,11 @@ Global variables carry typed linkage, visibility, DLL storage, TLS mode,
 unnamed address, address space, placement, comdat, and sanitizer properties.
 The graph validates property edits against declaration rules and the global
 value's pointer type. Initializers remain linked operands.
+Metadata is module-owned as numbered or inline nodes. Numbered references
+reserve stable handles before their definitions, including cyclic references.
+Named metadata and attachments link to those handles. Typed LLVM values inside
+metadata use operand slots and reciprocal use lists, so passes can replace a
+value without leaving stale metadata spelling behind.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

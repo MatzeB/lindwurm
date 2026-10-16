@@ -21,7 +21,8 @@ pub use value_graph::{
     DllStorage, FastMathFlags, FcmpProperties, FunctionId, GepProperties, GlobalId,
     GlobalProperties, GlobalSanitizer, GraphBlock, GraphConstant, GraphError, GraphFunction,
     GraphGlobal, GraphInstruction, IcmpProperties, InstructionData, InstructionForm, InstructionId,
-    IntegerFlags, IntegerValue, Linkage, MemoryProperties, NamedComdat, NamedTypeDefinition,
+    IntegerFlags, IntegerValue, Linkage, MemoryProperties, MetadataAttachment, MetadataId,
+    MetadataNode, MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition,
     Operand, OperandId, OperandOwner, TailCallKind, ThreadLocalMode, UnnamedAddr, Value, ValueId,
     ValueKind, ValueModule, ValueModuleItem, Visibility,
 };

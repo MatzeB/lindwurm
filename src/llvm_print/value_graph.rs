@@ -1,10 +1,75 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    DllStorage, FastMathFlags, GraphConstant, GraphError, Linkage, Opcode, ThreadLocalMode, Type,
-    UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_string,
-    format_name,
+    DllStorage, FastMathFlags, GraphConstant, GraphError, Linkage, MetadataId, MetadataNodeData,
+    MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule,
+    ValueModuleItem, Visibility, format_llvm_string, format_name,
 };
 use std::fmt::Write;
+
+fn print_metadata_value(module: &ValueModule, value: &MetadataValue) -> Result<String, GraphError> {
+    Ok(match value {
+        MetadataValue::Null => "null".into(),
+        MetadataValue::String(value) => format!("!{}", format_llvm_string(value)),
+        MetadataValue::FieldString(value) => format_llvm_string(value),
+        MetadataValue::Integer(value) => value.to_string(),
+        MetadataValue::Boolean(value) => value.to_string(),
+        MetadataValue::Keyword(words) => words.join(" | "),
+        MetadataValue::Node(id) => print_metadata_node(module, *id, false)?,
+        MetadataValue::TypedValue { ty, operand } => {
+            let value = module
+                .operand(*operand)?
+                .value
+                .ok_or(GraphError::BrokenLink)?;
+            format!("{ty} {}", spelling(module, value)?)
+        }
+    })
+}
+
+fn print_metadata_node(
+    module: &ValueModule,
+    id: MetadataId,
+    definition: bool,
+) -> Result<String, GraphError> {
+    let node = module.metadata_node(id)?;
+    if let Some(number) = node.number
+        && !definition
+    {
+        return Ok(format!("!{number}"));
+    }
+    let mut out = String::new();
+    if node.distinct {
+        out.push_str("distinct ");
+    }
+    match node.data.as_ref().ok_or(GraphError::InvalidMetadata)? {
+        MetadataNodeData::Tuple { operands, bare } => {
+            if !bare {
+                out.push('!');
+            }
+            out.push('{');
+            for (index, operand) in operands.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&print_metadata_value(module, operand)?);
+            }
+            out.push('}');
+        }
+        MetadataNodeData::Specialized { kind, fields } => {
+            write!(out, "!{kind}(").unwrap();
+            for (index, (name, value)) in fields.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                if let Some(name) = name {
+                    write!(out, "{name}: ").unwrap();
+                }
+                out.push_str(&print_metadata_value(module, value)?);
+            }
+            out.push(')');
+        }
+    }
+    Ok(out)
+}
 
 fn write_fast_math_flags(out: &mut String, flags: FastMathFlags) {
     if flags == FastMathFlags::fast() {
@@ -219,6 +284,33 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                 }
                 continue;
             }
+            ValueModuleItem::NamedMetadata(index) => {
+                let named = module
+                    .named_metadata(*index)
+                    .ok_or(GraphError::BrokenLink)?;
+                write!(out, "!{} = !{{", named.name).unwrap();
+                for (index, &node) in named.operands.iter().enumerate() {
+                    if index > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&print_metadata_node(module, node, false)?);
+                }
+                out.push_str("}\n");
+                continue;
+            }
+            ValueModuleItem::Metadata(id) => {
+                let number = module
+                    .metadata_node(*id)?
+                    .number
+                    .ok_or(GraphError::InvalidMetadata)?;
+                writeln!(
+                    out,
+                    "!{number} = {}",
+                    print_metadata_node(module, *id, true)?
+                )
+                .unwrap();
+                continue;
+            }
             ValueModuleItem::Function(id) => module.function(*id)?,
             ValueModuleItem::Global(id) => {
                 let global = module.global(*id)?;
@@ -294,6 +386,15 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                 }
                 if let Some(align) = global.alignment {
                     write!(out, ", align {align}").unwrap();
+                }
+                for attachment in global.metadata() {
+                    write!(
+                        out,
+                        ", !{} {}",
+                        attachment.kind,
+                        print_metadata_node(module, attachment.node, false)?
+                    )
+                    .unwrap();
                 }
                 out.push('\n');
                 continue;
@@ -808,6 +909,15 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         .unwrap();
                     }
                     _ => return Err(GraphError::UnsupportedOpcode),
+                }
+                for attachment in instruction.metadata() {
+                    write!(
+                        out,
+                        ", !{} {}",
+                        attachment.kind,
+                        print_metadata_node(module, attachment.node, false)?
+                    )
+                    .unwrap();
                 }
                 out.push('\n');
             }

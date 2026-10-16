@@ -648,3 +648,16 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - A fixture covering linkage and property combinations matches Python
   llparse. The original `globals.ll` now reaches metadata attachments; Rust
   tests, formatting, and Clippy pass in Nix.
+
+## 2026-10-15 — Linked metadata graph
+
+- Added module-owned metadata nodes with stable handles, numbered forward
+  references, named metadata, tuples, specialized nodes, and attachments on
+  globals and instructions. Metadata value operands use ordinary operand slots
+  and reverse use lists, so value replacement updates printed metadata.
+- The direct parser and graph printer roundtrip cyclic numbered nodes, inline
+  metadata, specialized fields, global references, and local value references.
+  The numbered-node fixture prints exactly like Python llparse. Verification
+  rejects missing or duplicate numbered definitions.
+- LLVM attribute groups, aliases, and ifuncs in the original `globals.ll`
+  fixture remain separate unsupported constructs after this metadata slice.
