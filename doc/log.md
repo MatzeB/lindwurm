@@ -3,6 +3,15 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Strength-reduction gap inventory
+
+- The comparison driver now runs the Python pass for unsupported Rust inputs
+  and distinguishes changed from unchanged Python output. Of 70 unsupported
+  files in the original `.ll` corpus, Python changes 59 and leaves 11 unchanged.
+- This is a coverage count, not a claim that the 59 changes are one rewrite:
+  scalar GEP preparation and recurrence/formula rewrites both occur inside the
+  stage.
+
 ## 2026-10-15 — First loop strength-reduction rewrite
 
 - Ported the narrow i64 count-up recurrence from Python's

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Compare the supported first cg_test.py stage with Python llparse.
 
-Rust currently reports reachable loops as unsupported. This script checks
-loop-free modules and reports unsupported and unparseable inputs separately.
+Report unsupported Rust inputs according to whether Python changes them.
 """
 
 from __future__ import annotations
@@ -53,22 +52,32 @@ def main() -> int:
     files = sorted(
         {file for path in args.paths for file in (path.rglob("*.ll") if path.is_dir() else [path])}
     )
-    counts = {"matched": 0, "mismatched": 0, "rust_unsupported": 0, "rust_failed": 0, "python_unsupported": 0}
+    counts = {"matched": 0, "mismatched": 0, "rust_unsupported": 0, "unsupported_changed": 0, "unsupported_unchanged": 0, "rust_failed": 0, "python_unsupported": 0}
     for path in files:
+        try:
+            source = path.read_text()
+            before = canonical(source, False)
+            expected = canonical(source, True)
+        except Exception as error:
+            counts["python_unsupported"] += 1
+            print(f"PYTHON ERROR {path}: {error}")
+            continue
         result = subprocess.run(
             [str(args.rust_binary), str(path)], capture_output=True, text=True, check=False
         )
         if result.returncode:
             if "loop strength reduction is not ported yet" in result.stderr:
                 counts["rust_unsupported"] += 1
+                if expected == before:
+                    counts["unsupported_unchanged"] += 1
+                else:
+                    counts["unsupported_changed"] += 1
+                    print(f"UNSUPPORTED CHANGED {path}")
             else:
                 counts["rust_failed"] += 1
                 print(f"RUST ERROR {path}: {result.stderr.strip()}")
             continue
         try:
-            source = path.read_text()
-            before = canonical(source, False)
-            expected = canonical(source, True)
             actual = canonical(result.stdout, False)
         except Exception as error:
             counts["python_unsupported"] += 1
