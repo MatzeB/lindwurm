@@ -1,19 +1,42 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AllocaProperties, Attribute, CallProperties, CallingConvention, CastFlags, ComdatSelectionKind,
-    DataLayout, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, FunctionDataKind,
-    FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer, GraphConstant,
-    IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties, InstructionId,
-    IntegerFlags, IntegerValue, Linkage, MemoryProperties, MetadataId, MetadataNodeData,
-    MetadataValue, Opcode, OperandId, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type,
-    UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string,
-    decode_name, parse_type, quoted_name_end,
+    AddressSpaces, AllocaProperties, Attribute, CallProperties, CallingConvention, CastFlags,
+    ComdatSelectionKind, DataLayout, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties,
+    FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer,
+    GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties,
+    InstructionId, IntegerFlags, IntegerValue, Linkage, MemoryProperties, MetadataId,
+    MetadataNodeData, MetadataValue, Opcode, OperandId, SymbolModifierKind, TailCallKind,
+    ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes,
+    decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
-fn parse_graph_type(text: &str) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
-    let (ty, consumed) = parse_type(text)?;
+fn module_address_spaces(graph: &ValueModule, line: usize) -> Result<AddressSpaces, ParseError> {
+    let layout = DataLayout::for_value_module(graph).map_err(|err| error(line, err.to_string()))?;
+    Ok(AddressSpaces {
+        globals: layout.globals_address_space,
+        alloca: layout.alloca_address_space,
+        program: layout.program_address_space,
+    })
+}
+
+fn address_space_number(text: &str, spaces: AddressSpaces, line: usize) -> Result<u32, ParseError> {
+    match text {
+        "\"G\"" => Ok(spaces.globals),
+        "\"A\"" => Ok(spaces.alloca),
+        "\"P\"" => Ok(spaces.program),
+        _ => text
+            .parse::<u32>()
+            .map_err(|_| error(line, "invalid address space")),
+    }
+}
+
+fn parse_graph_type(
+    text: &str,
+    address_spaces: AddressSpaces,
+) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
+    let (ty, consumed) = parse_type_with_address_spaces(text, address_spaces)?;
     Ok((ty.into_opaque_pointers(), consumed))
 }
 
@@ -176,6 +199,132 @@ struct PendingFunction {
     instructions: Vec<PendingInstruction>,
 }
 
+fn intrinsic_type_suffix(ty: &Type) -> String {
+    match ty {
+        Type::Integer(bits) | Type::Byte(bits) => format!("i{bits}"),
+        Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
+            format!("p{address_space}")
+        }
+        Type::Vector {
+            count,
+            scalable,
+            element,
+        } => format!(
+            "{}{count}{}",
+            if *scalable { "nxv" } else { "v" },
+            intrinsic_type_suffix(element)
+        ),
+        Type::Array { count, element } => format!("a{count}{}", intrinsic_type_suffix(element)),
+        Type::Half => "f16".into(),
+        Type::BFloat => "bf16".into(),
+        Type::Float => "f32".into(),
+        Type::Double => "f64".into(),
+        Type::X86Fp80 => "f80".into(),
+        Type::Fp128 => "f128".into(),
+        Type::PpcFp128 => "ppcf128".into(),
+        Type::Void => "isVoid".into(),
+        _ => "s".into(),
+    }
+}
+
+fn infer_intrinsic_declarations(
+    graph: &mut ValueModule,
+    functions: &[PendingFunction],
+    globals: &mut HashMap<String, ValueId>,
+) -> Result<HashMap<InstructionId, ValueId>, ParseError> {
+    struct Signature {
+        properties: CallProperties,
+        calls: Vec<InstructionId>,
+        line: usize,
+    }
+    let mut groups: Vec<(String, Vec<Signature>)> = Vec::new();
+    for function in functions {
+        for pending in &function.instructions {
+            let instruction = graph.instruction(pending.id).unwrap();
+            let Some(properties) = instruction.call_properties() else {
+                continue;
+            };
+            let Some((_, spelling)) = pending.operands.first() else {
+                continue;
+            };
+            let Some(name) = spelling.strip_prefix('@') else {
+                continue;
+            };
+            let name = parsed_name(name, pending.line, "intrinsic", false)?;
+            if !name.starts_with("llvm.") || globals.contains_key(&name) {
+                continue;
+            }
+            let group_index = groups
+                .iter()
+                .position(|(existing, _)| existing == &name)
+                .unwrap_or_else(|| {
+                    groups.push((name.clone(), Vec::new()));
+                    groups.len() - 1
+                });
+            let signatures = &mut groups[group_index].1;
+            if let Some(signature) = signatures.iter_mut().find(|entry| {
+                entry.properties.return_type == properties.return_type
+                    && entry.properties.argument_types == properties.argument_types
+            }) {
+                signature.calls.push(pending.id);
+            } else {
+                signatures.push(Signature {
+                    properties: properties.clone(),
+                    calls: vec![pending.id],
+                    line: pending.line,
+                });
+            }
+        }
+    }
+    let mut targets = HashMap::new();
+    for (name, signatures) in groups {
+        let overloaded = signatures.len() > 1;
+        for signature in signatures {
+            let properties = signature.properties;
+            let overloaded_type = if properties.return_type != Type::Void {
+                &properties.return_type
+            } else {
+                properties.argument_types.first().unwrap_or(&Type::Void)
+            };
+            let name = if overloaded {
+                format!("{name}.{}", intrinsic_type_suffix(overloaded_type))
+            } else {
+                name.clone()
+            };
+            let value = if let Some(&value) = globals.get(&name) {
+                value
+            } else {
+                let function =
+                    graph.add_function_signature(name.clone(), properties.return_type, false, true);
+                graph
+                    .set_function_properties(
+                        function,
+                        FunctionProperties {
+                            address_space: properties.address_space,
+                            ..FunctionProperties::default()
+                        },
+                    )
+                    .map_err(|err| error(signature.line, format!("{err:?}")))?;
+                graph
+                    .set_function_calling_convention(function, properties.calling_convention)
+                    .map_err(|err| error(signature.line, format!("{err:?}")))?;
+                for ty in properties.argument_types {
+                    graph
+                        .add_argument(function, ty, None)
+                        .map_err(|err| error(signature.line, format!("{err:?}")))?;
+                }
+                let value = graph.function(function).unwrap().value;
+                globals.insert(name, value);
+                value
+            };
+            for call in signature.calls {
+                targets.insert(call, value);
+            }
+        }
+    }
+    Ok(targets)
+}
+
 struct PendingGlobal {
     slot: crate::llvm_ir::OperandId,
     ty: Type,
@@ -257,7 +406,11 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
     Ok(result)
 }
 
-fn parse_attribute(token: &str, line: usize) -> Result<Attribute, ParseError> {
+fn parse_attribute(
+    token: &str,
+    line: usize,
+    spaces: AddressSpaces,
+) -> Result<Attribute, ParseError> {
     if token.starts_with('"') {
         let end = quoted_name_end(token).ok_or_else(|| error(line, "invalid string attribute"))?;
         let name = decode_llvm_bytes(&token[..end])
@@ -305,7 +458,7 @@ fn parse_attribute(token: &str, line: usize) -> Result<Attribute, ParseError> {
                 values,
             });
         }
-        if let Ok((ty, consumed)) = parse_type(arg)
+        if let Ok((ty, consumed)) = parse_type_with_address_spaces(arg, spaces)
             && consumed == arg.len()
         {
             return Ok(Attribute::Type {
@@ -330,6 +483,7 @@ fn parse_attribute_suffix(
     line: usize,
     groups: &mut Vec<u64>,
     attributes: &mut Vec<Attribute>,
+    spaces: AddressSpaces,
 ) -> Result<(), ParseError> {
     let tokens = attribute_tokens(text, line)?;
     let mut index = 0;
@@ -343,7 +497,7 @@ fn parse_attribute_suffix(
             );
             index += 1;
         } else {
-            attributes.push(take_attribute(&tokens, &mut index, line)?);
+            attributes.push(take_attribute(&tokens, &mut index, line, spaces)?);
         }
     }
     Ok(())
@@ -353,6 +507,7 @@ fn take_attribute(
     tokens: &[&str],
     index: &mut usize,
     line: usize,
+    spaces: AddressSpaces,
 ) -> Result<Attribute, ParseError> {
     let token = tokens
         .get(*index)
@@ -369,7 +524,7 @@ fn take_attribute(
             value,
         });
     }
-    parse_attribute(token, line)
+    parse_attribute(token, line, spaces)
 }
 
 fn split_global_attribute_suffix(text: &str) -> (&str, &str) {
@@ -531,6 +686,8 @@ fn parse_metadata_value(
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<MetadataValue, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
+    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
     if text == "null" {
         return Ok(MetadataValue::Null);
     }
@@ -593,8 +750,13 @@ fn parse_metadata_value(
     Err(error(line, "unsupported metadata value"))
 }
 
-fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
-    let (ty, consumed) = parse_type(text).map_err(|err| error(line, err.to_string()))?;
+fn typed_value_with_address_spaces(
+    text: &str,
+    line: usize,
+    address_spaces: AddressSpaces,
+) -> Result<TypedOperand, ParseError> {
+    let (ty, consumed) = parse_type_with_address_spaces(text, address_spaces)
+        .map_err(|err| error(line, err.to_string()))?;
     let value = text[consumed..].trim();
     if value.is_empty() {
         return Err(error(line, "expected one LLVM value"));
@@ -686,6 +848,8 @@ fn parse_calling_convention(
 }
 
 fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHeader, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
+    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
     let (declaration, mut rest) = if let Some(rest) = text.strip_prefix("declare ") {
         (true, rest)
     } else if let Some(rest) = text.strip_prefix("define ") {
@@ -746,7 +910,7 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
                     properties.linkage = linkage;
                 } else {
                     let mut count = 0;
-                    return_attributes.push(take_attribute(&tokens, &mut count, line)?);
+                    return_attributes.push(take_attribute(&tokens, &mut count, line, spaces)?);
                     for token in &tokens[..count] {
                         rest = rest[token.len()..].trim_start();
                     }
@@ -789,7 +953,13 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
             };
             let mut attributes = Vec::new();
             let mut groups = Vec::new();
-            parse_attribute_suffix(&tokens.join(" "), line, &mut groups, &mut attributes)?;
+            parse_attribute_suffix(
+                &tokens.join(" "),
+                line,
+                &mut groups,
+                &mut attributes,
+                spaces,
+            )?;
             if !groups.is_empty() {
                 return Err(error(line, "parameter cannot reference attribute group"));
             }
@@ -892,9 +1062,8 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
                 );
             }
             _ if token.starts_with("addrspace(") && token.ends_with(')') => {
-                properties.address_space = token[10..token.len() - 1]
-                    .parse::<u32>()
-                    .map_err(|_| error(line, "invalid function address space"))?;
+                properties.address_space =
+                    address_space_number(&token[10..token.len() - 1], spaces, line)?;
             }
             _ if token.starts_with('#') => attribute_groups.push(
                 token[1..]
@@ -913,7 +1082,7 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
             }
             _ => {
                 index -= 1;
-                attributes.push(take_attribute(&tokens, &mut index, line)?);
+                attributes.push(take_attribute(&tokens, &mut index, line, spaces)?);
             }
         }
     }
@@ -1084,7 +1253,11 @@ fn parse_memory_alignment(field: Option<&&str>, line: usize) -> Result<Option<u3
 fn parse_indirect_symbol(
     text: &str,
     line: usize,
+    graph: &ValueModule,
 ) -> Result<Option<ParsedIndirectSymbol>, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
+    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let typed_value = |text: &str, line: usize| typed_value_with_address_spaces(text, line, spaces);
     let Some(after) = text.strip_prefix('@') else {
         return Ok(None);
     };
@@ -1183,6 +1356,7 @@ fn parse_indirect_symbol(
 }
 
 fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGlobal, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
     let after = text
         .strip_prefix('@')
         .ok_or_else(|| error(line, "expected global name"))?;
@@ -1261,7 +1435,8 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
     }
     let fields = split_top_level(body, ',');
     let field = fields[0].trim();
-    let (ty, consumed) = parse_graph_type(field).map_err(|err| error(line, err.to_string()))?;
+    let (ty, consumed) =
+        parse_graph_type(field, spaces).map_err(|err| error(line, err.to_string()))?;
     let (initializer, first_attributes) = split_global_attribute_suffix(field[consumed..].trim());
     let mut attribute_groups = Vec::new();
     let mut attributes = Vec::new();
@@ -1270,6 +1445,7 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
         line,
         &mut attribute_groups,
         &mut attributes,
+        spaces,
     )?;
     let declaration = initializer.is_empty();
     if declaration
@@ -1301,6 +1477,7 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
             line,
             &mut attribute_groups,
             &mut attributes,
+            spaces,
         )?;
         if let Some(attachment) = attachment_field(field) {
             metadata.push(attachment);
@@ -1372,6 +1549,9 @@ fn resolve_constant(
     spelling: &str,
     line: usize,
 ) -> Result<ValueId, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
+    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let typed_value = |text: &str, line: usize| typed_value_with_address_spaces(text, line, spaces);
     let spelling = spelling.trim();
     if let Some(name) = spelling.strip_prefix('@') {
         let name = parsed_name(name, line, "global", false)?;
@@ -1657,6 +1837,8 @@ fn resolve_gep_constant(
     spelling: &str,
     line: usize,
 ) -> Result<ValueId, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
+    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
     let rest = spelling
         .strip_prefix("getelementptr ")
         .ok_or_else(|| error(line, "expected getelementptr constant"))?;
@@ -1735,6 +1917,8 @@ fn resolve_binary_constant(
     mut rest: &str,
     line: usize,
 ) -> Result<ValueId, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
+    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
     let mut flags = IntegerFlags::default();
     loop {
         if let Some(tail) = rest.strip_prefix("nuw ") {
@@ -1828,6 +2012,9 @@ fn parse_instruction(
     line: usize,
     graph: &ValueModule,
 ) -> Result<ParsedInstruction, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
+    let parse_type = |text: &str| parse_type_with_address_spaces(text, spaces);
+    let typed_value = |text: &str, line: usize| typed_value_with_address_spaces(text, line, spaces);
     let mut metadata = Vec::new();
     let mut body_len = text.len();
     for field in split_top_level(text, ',').into_iter().rev() {
@@ -2378,11 +2565,7 @@ fn parse_instruction(
                     if address_space.is_some() {
                         return Err(error(line, "duplicate alloca address space"));
                     }
-                    address_space = Some(
-                        number
-                            .parse::<u32>()
-                            .map_err(|_| error(line, "invalid alloca address space"))?,
-                    );
+                    address_space = Some(address_space_number(number, spaces, line)?);
                 } else if count.is_none() {
                     let operand = typed_value(field, line)?;
                     if !matches!(operand.0, Type::Integer(_)) {
@@ -2409,6 +2592,17 @@ fn parse_instruction(
         Opcode::Call => {
             let (parsed_fast, rest) = parse_fast_math_flags(rest, line)?;
             let (calling_convention, rest) = parse_calling_convention(rest, line)?;
+            let (address_space, rest) = if let Some(tail) = rest.strip_prefix("addrspace(") {
+                let (number, rest) = tail
+                    .split_once(')')
+                    .ok_or_else(|| error(line, "unclosed call address space"))?;
+                (
+                    address_space_number(number, spaces, line)?,
+                    rest.trim_start(),
+                )
+            } else {
+                (spaces.program, rest)
+            };
             fast_math_flags = parsed_fast;
             let (return_type, consumed) =
                 parse_type(rest).map_err(|err| error(line, err.to_string()))?;
@@ -2425,7 +2619,7 @@ fn parse_instruction(
             if !tail[close + 1..].trim().is_empty() {
                 return Err(error(line, "unsupported call suffix"));
             }
-            let mut operands = vec![(Type::Pointer { address_space: 0 }, callee.to_string())];
+            let mut operands = vec![(Type::Pointer { address_space }, callee.to_string())];
             let contents = tail[open + 1..close].trim();
             if !contents.is_empty() {
                 for field in split_top_level(contents, ',') {
@@ -2438,6 +2632,7 @@ fn parse_instruction(
                 fast_math: parsed_fast,
                 tail_kind,
                 calling_convention,
+                address_space,
             });
             (
                 if return_type == Type::Void {
@@ -2589,7 +2784,8 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             } else {
                 let body = body.trim();
                 let (ty, consumed) =
-                    parse_type(body).map_err(|err| error(line, err.to_string()))?;
+                    parse_type_with_address_spaces(body, module_address_spaces(&graph, line)?)
+                        .map_err(|err| error(line, err.to_string()))?;
                 if !body[consumed..].trim().is_empty() {
                     return Err(error(line, "unexpected text after type definition"));
                 }
@@ -2655,7 +2851,13 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                 .ok_or_else(|| error(line, "invalid attribute group"))?;
             let mut groups = Vec::new();
             let mut attributes = Vec::new();
-            parse_attribute_suffix(body, line, &mut groups, &mut attributes)?;
+            parse_attribute_suffix(
+                body,
+                line,
+                &mut groups,
+                &mut attributes,
+                module_address_spaces(&graph, line)?,
+            )?;
             if !groups.is_empty() {
                 return Err(error(line, "attribute group cannot reference a group"));
             }
@@ -2672,7 +2874,7 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             target,
             properties,
             metadata,
-        }) = parse_indirect_symbol(text, line)?
+        }) = parse_indirect_symbol(text, line, &graph)?
         {
             if global_names.contains_key(&name) {
                 return Err(error(line, format!("duplicate global @{name}")));
@@ -2986,6 +3188,8 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             instructions: pending,
         });
     }
+    let inferred_targets =
+        infer_intrinsic_declarations(&mut graph, &pending_functions, &mut global_names)?;
     for PendingGlobal {
         slot,
         ty,
@@ -3042,7 +3246,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
         for PendingInstruction { id, operands, line } in instructions {
             let slots = graph.instruction(id).unwrap().operands().to_vec();
             for (slot, (expected, spelling)) in slots.into_iter().zip(operands) {
-                let value = if let Some(name) = spelling.strip_prefix('%') {
+                let value = if graph.operand(slot).unwrap().index == 0
+                    && let Some(&value) = inferred_targets.get(&id)
+                {
+                    value
+                } else if let Some(name) = spelling.strip_prefix('%') {
                     let name = parsed_name(name, line, "local", false)?;
                     *named
                         .get(&name)

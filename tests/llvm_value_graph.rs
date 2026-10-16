@@ -90,6 +90,60 @@ fn function_properties_and_data_are_editable_graph_members() {
 }
 
 #[test]
+fn symbolic_address_spaces_resolve_from_the_module_layout() {
+    let source = include_str!("fixtures/value_graph_address_spaces.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("@symbolic = addrspace(2) global ptr addrspace(1) @callee"));
+    assert!(printed.contains("%local = alloca i32, addrspace(3)"));
+    assert!(printed.contains("call void @callee()"));
+    assert!(printed.contains("call addrspace(0) void @zero()"));
+    assert!(printed.contains("declare void @typed(ptr byval(ptr addrspace(2)))"));
+    assert!(printed.ends_with("declare i32 @llvm.umax.i32(i32, i32)\n"));
+    let functions: Vec<_> = module.functions().map(|(id, _)| id).collect();
+    assert_eq!(
+        module
+            .value(module.function(functions[0]).unwrap().value)
+            .unwrap()
+            .ty,
+        Type::Pointer { address_space: 1 }
+    );
+    let block = module.function(functions[1]).unwrap().blocks()[0];
+    let call = module.block(block).unwrap().instructions()[1];
+    let mut properties = module
+        .instruction(call)
+        .unwrap()
+        .call_properties()
+        .unwrap()
+        .clone();
+    properties.address_space = 0;
+    assert_eq!(
+        module.set_call_properties(call, properties),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.verify(), Ok(()));
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+}
+
+#[test]
+fn undeclared_intrinsic_overloads_get_distinct_linked_declarations() {
+    let source = "define i64 @f(i32 %a, i64 %b) {\nentry:\n  %small = call i32 @llvm.umax(i32 %a, i32 1)\n  %large = call i64 @llvm.umax(i64 %b, i64 2)\n  ret i64 %large\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("call i32 @llvm.umax.i32"));
+    assert!(printed.contains("call i64 @llvm.umax.i64"));
+    assert!(printed.contains("declare i32 @llvm.umax.i32(i32, i32)"));
+    assert!(printed.contains("declare i64 @llvm.umax.i64(i64, i64)"));
+    for (_, function) in module.functions().skip(1) {
+        assert_eq!(module.value(function.value).unwrap().uses().len(), 1);
+    }
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
 fn metadata_nodes_attach_and_link_typed_values() {
     let source = "@g = global i32 1, !type !0\ndefine void @f() {\nentry:\n  ret void, !dbg !2\n}\n!named.md = !{!0, !1}\n!0 = !{ptr @g, !1}\n!1 = distinct !DIFile(filename: \"x.c\", directory: \"/\", flags: DIFlagArtificial | DIFlagPrototyped)\n!2 = !{!2}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

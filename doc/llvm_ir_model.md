@@ -148,6 +148,10 @@ Function headers carry typed placement and linkage properties, return and
 parameter attributes, attribute group links, and metadata links. Prefix,
 prologue, and personality constants are operands owned by the function.
 Function and call conventions share a numeric calling convention identity.
+Function and call pointer address spaces follow the module data layout and
+are checked when linking calls. Symbolic address spaces resolve through an
+explicit type parsing context. Undeclared LLVM intrinsics acquire linked
+declarations inferred from their call signatures.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

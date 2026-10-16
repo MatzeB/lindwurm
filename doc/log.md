@@ -712,7 +712,7 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Those changes match Python llparse on the original global fixture.
 - Added `cargo run --example llvm_value_roundtrip -- <files...>` to probe the
   editable graph. It parses, prints, and reparses all of `globals.ll`.
-  Seven of the 14 original parser `.ll` fixtures pass. The remaining failures
+  Six of the 14 original parser `.ll` fixtures pass. The remaining failures
   are in address-space syntax, calling conventions and headers, debug records,
   exceptions, atomics, `va_arg`, and one vector mask.
 - Comparing the full printed `globals.ll` to Python leaves two semantic
@@ -721,7 +721,7 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   blocks in two functions; the parsed graph does not retain blank lines.
 - Shuffle masks now accept poison for an individual lane or the whole mask.
   The original `vector_ops.ll` fixture passes graph parse, print, and reparse,
-  bringing the original corpus result to eight of 14 files.
+  bringing the original corpus result to seven of 14 files.
 
 ## 2026-10-15 — Calling convention identities
 
@@ -740,4 +740,18 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   reciprocal uses. Function metadata links to module-owned metadata nodes.
 - The full original `function_headers.ll` parses, prints, and reparses. Its
   canonical Rust output matches Python llparse exactly. The original corpus
-  now has nine of 14 files passing the graph roundtrip probe.
+  now has eight of 14 files passing the graph roundtrip probe.
+
+## 2026-10-15 — Layout-aware address spaces and inferred intrinsics
+
+- The type parser accepts a typed address-space context and resolves symbolic
+  `G`, `A`, and `P` spaces, including nested attribute types. The graph parser
+  supplies the module data layout to type, global, alloca, function, and call
+  parsing. Function and call pointer address spaces are checked together.
+- Undeclared LLVM intrinsic calls infer linked declarations from their
+  signatures. A name used with several signatures gets separate mangled
+  declarations, following Python llparse's behavior.
+- The original `address_spaces.ll` passes graph parse, print, and reparse;
+  its canonical output matches Python exactly. A fresh corpus sweep confirms
+  nine of 14 original fixtures passing. Earlier counts above are corrected
+  to match the actual file list.

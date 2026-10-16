@@ -18,7 +18,7 @@ pub use names::{
     format_name, quoted_name_end,
 };
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
-pub use types::{Type, TypeError, parse_type};
+pub use types::{AddressSpaces, Type, TypeError, parse_type, parse_type_with_address_spaces};
 pub use value_graph::{
     AllocaProperties, Attribute, AttributeGroup, AttributeGroupId, BlockId, CallProperties,
     CastFlags, CastProperties, ComdatSelectionKind, DllStorage, FastMathFlags, FcmpProperties,

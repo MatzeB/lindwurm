@@ -477,6 +477,7 @@ pub struct CallProperties {
     pub fast_math: FastMathFlags,
     pub tail_kind: TailCallKind,
     pub calling_convention: CallingConvention,
+    pub address_space: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3647,6 +3648,15 @@ impl ValueModule {
         callee: ValueId,
         properties: &CallProperties,
     ) -> Result<(), GraphError> {
+        let address_space = match &self.value(callee)?.ty {
+            Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
+                *address_space
+            }
+            _ => return Err(GraphError::TypeMismatch),
+        };
+        if address_space != properties.address_space {
+            return Err(GraphError::TypeMismatch);
+        }
         if let ValueKind::Function(function_id) = self.value(callee)?.kind {
             let function = self.function(function_id)?;
             let fixed = function.arguments.len();

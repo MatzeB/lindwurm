@@ -117,7 +117,26 @@ impl std::error::Error for TypeError {}
 
 /// Parse one LLVM type at the start of `input`, returning its byte length.
 pub fn parse_type(input: &str) -> Result<(Type, usize), TypeError> {
-    let mut parser = Parser { input, pos: 0 };
+    parse_type_with_address_spaces(input, AddressSpaces::default())
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AddressSpaces {
+    pub globals: u32,
+    pub alloca: u32,
+    pub program: u32,
+}
+
+/// Resolve symbolic `G`, `A`, and `P` address spaces while parsing types.
+pub fn parse_type_with_address_spaces(
+    input: &str,
+    address_spaces: AddressSpaces,
+) -> Result<(Type, usize), TypeError> {
+    let mut parser = Parser {
+        input,
+        pos: 0,
+        address_spaces,
+    };
     parser.ws();
     let ty = parser.ty()?;
     Ok((ty, parser.pos))
@@ -126,6 +145,7 @@ pub fn parse_type(input: &str) -> Result<(Type, usize), TypeError> {
 struct Parser<'a> {
     input: &'a str,
     pos: usize,
+    address_spaces: AddressSpaces,
 }
 
 impl Parser<'_> {
@@ -207,6 +227,16 @@ impl Parser<'_> {
         let old = self.pos;
         if !self.eat("addrspace(") {
             return Ok(0);
+        }
+        if self.rest().starts_with('"') {
+            let name = self.quoted()?;
+            self.require(")")?;
+            return match name.as_str() {
+                "G" => Ok(self.address_spaces.globals),
+                "A" => Ok(self.address_spaces.alloca),
+                "P" => Ok(self.address_spaces.program),
+                _ => Err(self.error("unknown symbolic address space".into())),
+            };
         }
         let n = self.number()?;
         self.require(")")?;

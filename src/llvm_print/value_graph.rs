@@ -1118,6 +1118,9 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         if properties.calling_convention != CallingConvention::C {
                             write!(out, " {}", properties.calling_convention).unwrap();
                         }
+                        if properties.address_space != program_address_space {
+                            write!(out, " addrspace({})", properties.address_space).unwrap();
+                        }
                         write!(
                             out,
                             " {} {}(",
