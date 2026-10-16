@@ -1,7 +1,8 @@
 use llparse::llvm_ir::DataLayout;
 use llparse::llvm_passes::{
-    AffineRecurrence, StrengthReduceError, replace_all_local_uses, simple_affine_recurrences,
-    split_self_loop_preheader, x86_strength_reduce, x86_strength_reduce_with_layout,
+    AffineRecurrence, StrengthReduceError, form_simple_lcssa, replace_all_local_uses,
+    simple_affine_recurrences, split_self_loop_preheader, x86_strength_reduce,
+    x86_strength_reduce_with_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -400,6 +401,46 @@ fn branching_entry_gets_a_dedicated_loop_preheader() {
     assert!(printed.contains("loop.preheader:\n  br label %loop"));
     assert!(printed.contains("%i = phi i64 [%next, %loop], [0, %loop.preheader]"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn exit_reads_a_loop_value_through_lcssa_phi() {
+    let source = include_str!("fixtures/strength_reduce_lcssa.ll");
+    let mut module = llvm_parse::parse(source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(form_simple_lcssa(function), Some(true));
+    assert_eq!(form_simple_lcssa(function), Some(false));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%i.next.lcssa = phi i64 [%i.next, %loop]"));
+    assert!(printed.contains("%r = mul i64 %i.next.lcssa, 7"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn multiple_exit_uses_get_separate_lcssa_phis() {
+    let source = include_str!("fixtures/strength_reduce_lcssa.ll")
+        .replace("%r = mul i64 %i.next, 7", "%r = add i64 %i.next, %x");
+    let mut module = llvm_parse::parse(&source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) if function.name == "f" => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(form_simple_lcssa(function), Some(true));
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%x.lcssa = phi i64 [%x, %loop]"));
+    assert!(printed.contains("%i.next.lcssa = phi i64 [%i.next, %loop]"));
+    assert!(printed.contains("%r = add i64 %i.next.lcssa, %x.lcssa"));
 }
 
 #[test]

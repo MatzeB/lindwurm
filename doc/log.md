@@ -3,6 +3,17 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Single-exit LCSSA subpass
+
+- Added a callable LCSSA helper for a self-loop with one dedicated exit. It
+  inserts exit phis for loop values read after the loop, rewrites those uses,
+  and accepts its own output on a second run.
+- The standalone `loop_lcssa` example matches Python's `form_lcssa` after
+  canonical printing on the Python unit source with an escaped increment and
+  on a variant with two escaped values. Full Rust tests and Clippy pass in Nix.
+- This helper is available for the next LSR rewrites; the full first stage
+  still reports these exit-value loops as unsupported.
+
 ## 2026-10-15 — Countdown after preheader splitting
 
 - The full first stage now splits a branching entry edge and applies the
