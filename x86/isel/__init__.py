@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import cast
 
-from graph.dfs import postorder
+from graph.dfs import postorder as postorder
 from ir.ir import (
     INVALID_BLOCK,
     INVALID_VALUE,
@@ -16,8 +16,12 @@ from ir.ir import (
     OpOperand,
     Type,
     Value,
-    predecessor_blocks,
-    successor_blocks,
+)
+from ir.ir import (
+    predecessor_blocks as predecessor_blocks,
+)
+from ir.ir import (
+    successor_blocks as successor_blocks,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir.print import format_operation_name
@@ -74,13 +78,17 @@ from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
-from mir.critical_edges import split_edge
 from mir.dead_arguments import remove_unused_block_arguments
+from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
     MIFunction,
-    get_value_name,
-    set_value_name,
     successor_probabilities,
+)
+from mir.mifunction import (
+    get_value_name as get_value_name,
+)
+from mir.mifunction import (
+    set_value_name as set_value_name,
 )
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -88,6 +96,7 @@ from mir.mioperation import (
     MIOperandSpec,
     MIOperation,
     MIOperationName,
+    MIOperationProperties,
     OperandConstraintType,
     ReadRegister,
     ReadState,
@@ -100,7 +109,8 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistack import StackObject, frame_setup
-from mir.mistate import StateType, type_state
+from mir.mistate import StateType as StateType
+from mir.mistate import type_state
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
 from target.registers import RegisterClass
@@ -362,7 +372,7 @@ from ..generic_ops import (
     I_TLVAddress,
 )
 from ..instruction_lists import FLAG_PRODUCERS, FMA_FORMS
-from ..mutate import make_jump
+from ..mutate import make_jump as make_jump
 from ..operands import (
     CCODE,
     CCODE_INVERTED,
@@ -380,7 +390,7 @@ from ..operands import (
     adjust_register_operand,
     ccode_needs_parity,
 )
-from ..trap import I_LOOP_INFINITE, I_TRAP_KEEP, NEVER_PROBABILITY
+from ..trap import I_TRAP_KEEP
 from . import (
     _isel_bswap,
     _isel_dynamic_stack,
@@ -2227,6 +2237,19 @@ def _zero_or_one(value: Value, depth: int = 0) -> bool:
     return all(_zero_or_one(v, depth + 1) for v in inputs)
 
 
+def _isel_loop_infinite(ctx: X86ISel, source: Operation) -> None:
+    """A generic LOOP_INFINITE stays one, with both its edges: the loop goes
+    on along the first, the second leads to the trap (doc/infinite_loops.md)."""
+    source_block = g.value_block(source)
+    assert source_block is not INVALID_BLOCK
+    block = isel_block(ctx, source_block)
+    for edge in source_block.outs:
+        _isel_jumptarget(ctx, source_block, edge.dest)
+    properties = MIOperationProperties()
+    properties.successor_probabilities = successor_probabilities(source_block)
+    new_mi_operation(LOOP_INFINITE, block, properties)
+
+
 def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
     source_block = g.value_block(llvm_br)
     assert source_block is not INVALID_BLOCK
@@ -2411,111 +2434,6 @@ def _keep_callee_saves(ctx: X86ISel, trap: Operation) -> None:
     }
     for register in PUSH_ORDER:
         add_mi_operand(trap, RegisterClassOperand(CLS_GR64), entries[register])
-
-
-def _end_infinite_loops(ctx: X86ISel) -> None:
-    """Give every part of a function with unwind tables that never returns
-    or traps a way out, never taken, to a TRAP_KEEP: an exception thrown by a
-    call in an infinite loop unwinds through the function too, and has to
-    find the caller's values, which nothing else keeps alive there.
-
-    Such a part ends in loops it cannot leave, strongly connected parts of
-    the CFG with no edge out; one LOOP_INFINITE in each, in place of a jump,
-    suffices, as every block of the part reaches one of them. A loop whose
-    blocks all end in conditional branches gets a block of its own on one of
-    its edges."""
-    function = ctx.function
-    exit_block = function.exit()
-    while True:
-        ending = _ending_blocks(function)
-        stuck = [
-            block
-            for block in postorder((function.entry(),), successor_blocks)
-            if block not in ending and block is not exit_block
-        ]
-        if not stuck:
-            return
-        loop = next(
-            loop for block in stuck if (loop := _inescapable_loop(block)) is not None
-        )
-        block = next(
-            (block for block in loop if block.terminator().name is I_JMP_1), None
-        )
-        if block is None:
-            edge = next(
-                edge for source in loop for edge in source.outs if edge.dest in loop
-            )
-            block = split_edge(function, edge)
-            make_jump(block)
-        _never_taken_exit(ctx, block)
-
-
-def _inescapable_loop(block: Block) -> list[Block] | None:
-    """The blocks `block` reaches, if each of them reaches `block` back: a
-    loop with no way out, which `block` is part of; None otherwise."""
-    reached = [block]
-    seen = {block}
-    worklist = [block]
-    while worklist:
-        for successor in successor_blocks(worklist.pop()):
-            if successor not in seen:
-                seen.add(successor)
-                reached.append(successor)
-                worklist.append(successor)
-    back = {block}
-    worklist.append(block)
-    while worklist:
-        for predecessor in predecessor_blocks(worklist.pop()):
-            if predecessor in seen and predecessor not in back:
-                back.add(predecessor)
-                worklist.append(predecessor)
-    return reached if back == seen else None
-
-
-def _ending_blocks(function: MIFunction) -> set[Block]:
-    """The blocks from which a return or a trap is reachable."""
-    exit_block = function.exit()
-    worklist = [
-        block
-        for block in function.blocks
-        if (block is not exit_block and block.operations and not block.outs)
-        or any(edge.dest is exit_block for edge in block.outs)
-    ]
-    ending = set(worklist)
-    while worklist:
-        block = worklist.pop()
-        for predecessor in predecessor_blocks(block):
-            if predecessor not in ending:
-                ending.add(predecessor)
-                worklist.append(predecessor)
-    return ending
-
-
-def _never_taken_exit(ctx: X86ISel, block: Block) -> None:
-    """Replace the jump ending `block` with a LOOP_INFINITE whose other,
-    never-taken edge leads to a new block holding a TRAP_KEEP."""
-    jump = block.terminator()
-    (edge,) = block.outs
-    state = next(
-        operand.value
-        for operand in edge.operands
-        if isinstance(operand.value.type, StateType)
-    )
-    invalidate_operation(jump)
-    branch = new_mi_operation(I_LOOP_INFINITE, block)
-    never = Block(parent=ctx.function)
-    set_value_name(never, f"{get_value_name(block)}.never")
-    ctx.function.blocks.insert(-1, never)
-    never_state = never.add_argument(type_state)
-    block.add_successor(never).add_operand(state)
-    trap = new_mi_operation(I_TRAP_KEEP, never)
-    add_mi_operand(trap, type_state, never_state)
-    _keep_callee_saves(ctx, trap)
-    add_state_res(trap, I_TRAP_KEEP.RES_state)
-    branch.properties.successor_probabilities = (
-        (1 << 31) - NEVER_PROBABILITY,
-        NEVER_PROBABILITY,
-    )
 
 
 def _isel_int_constant(ctx: X86ISel, value: int, bits: int) -> Value:
@@ -5313,6 +5231,7 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_Call: _isel_call_state,
     generic_ops.I_Invoke: _isel_eh.select_invoke,
     generic_ops.I_Br: _isel_br,
+    LOOP_INFINITE: _isel_loop_infinite,
     generic_ops.I_JumpTable: _isel_switch.select_jump_table,
     generic_ops.I_Return: _isel_return,
     generic_ops.I_Unreachable: _isel_unreachable,
@@ -5505,6 +5424,4 @@ def _select_function(ctx: X86ISel) -> MIFunction:
             break
 
     _isel_dynamic_stack.thread_stack_pointer(ctx, adjustments)
-    if ctx.policy.unwind_table:
-        _end_infinite_loops(ctx)
     return ctx.function

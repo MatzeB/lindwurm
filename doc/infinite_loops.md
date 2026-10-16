@@ -167,18 +167,20 @@ that means:
 
 ## In this backend
 
-Selection gives each infinite loop of a function with unwind tables its way
-out (`_end_infinite_loops()` in x86/isel/__init__.py): the loops are the
+Right after llvm2mir, `end_infinite_loops()` (isel/infinite_loops.py) gives
+each infinite loop its way out, so that every MIR has it: the loops are the
 parts of the CFG from which no return or trap is reachable and which cannot
-be left, and one jump in each becomes `LOOP_INFINITE` (x86/trap.py). Its
-control flow shape is the generic `ALWAYS` (mir/mioperation.py): two edges,
-control always continues on the first, the second is never taken. The
-second leads to a block of its own holding nothing but a `TRAP_KEEP`, which
-reads the caller's values of the callee-saved registers; a loop whose
-blocks all end in conditional branches gets a block of its own on one of
-its edges for the pseudo-branch. Only functions with unwind tables get it
-so far, which is the one place where something has to stay alive through an
-endless loop.
+be left, and one jump in each becomes the generic `LOOP_INFINITE`
+(mir/infinite_loops.py), `g.loop_infinite` in MIR, which instruction
+selection keeps as it is. Its control flow shape is `ALWAYS`
+(mir/mioperation.py): two edges, control always continues on the first, the
+second is never taken. The second leads to a block of its own holding
+nothing but an `unreachable`; a loop whose blocks all end in conditional
+branches gets a block of its own on one of its edges for the
+pseudo-branch. In a function with unwind tables, selection makes that
+`unreachable` a `TRAP_KEEP`, which reads the caller's values of the
+callee-saved registers (doc/x86_unwind.md), the one thing so far that has
+to stay alive through an endless loop; elsewhere a plain `TRAP`.
 
 How the pitfalls above are met:
 
@@ -187,10 +189,14 @@ How the pitfalls above are met:
    they do with it: verification, block layout, the cost model and emission
    treat its first edge like a jump and never its second, as they do the
    landing pad edge of an invoke. Edge-move hoisting, cmov conversion and
-   tail duplication handle conditional branches only and leave it alone.
+   tail duplication handle conditional branches only and leave it alone,
+   as the generic passes before selection, which rewrite `g.br` and
+   `g.switch`, do.
 2. **Side effects moving to the exit.** The verifier (`mir/verify.py`)
    requires the block behind the second edge to have that edge as its only
-   predecessor and to hold nothing but one `NORETURN` terminator. Placement
+   predecessor and to hold nothing but one terminator without edges, the
+   `unreachable` or the trap selected for it, in every MIR from the first
+   on. Placement
    has nothing to sink there, as the trap reads entry arguments only, and
    edge code goes in front of the source's terminator, never into the
    successor; the rule makes sure it stays that way.

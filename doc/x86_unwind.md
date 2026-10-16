@@ -195,11 +195,12 @@ register anyway, and the allocator decides where it is cheapest.
 **Infinite loops.** A loop with no way out leads to neither a return nor a
 trap, so nothing keeps the caller's values alive in it either, and an
 exception thrown by a call in it unwinds through the function all the same.
-Selection gives each such loop a way out that is never taken
-(`_end_infinite_loops()` in x86/isel/__init__.py): one jump in it becomes
-`LOOP_INFINITE`, with the control flow shape `ALWAYS`, whose first edge
-continues the loop and whose second, of probability 1 in 4096, leads to a
-block holding a `TRAP_KEEP`. The loops are the parts of the CFG from which
+Every such loop gets a way out that is never taken right after llvm2mir
+(`end_infinite_loops()` in isel/infinite_loops.py): one jump in it becomes
+the generic `LOOP_INFINITE`, with the control flow shape `ALWAYS`, whose
+first edge continues the loop and whose second, of probability 1 in 4096,
+leads to a block holding an `unreachable`, which selection makes a
+`TRAP_KEEP` in a function with tables. The loops are the parts of the CFG from which
 no return or trap is reachable and which cannot be left; one way out each
 suffices, as every block that cannot reach an end reaches one of them. A
 loop whose blocks all end in conditional branches gets a block of its own

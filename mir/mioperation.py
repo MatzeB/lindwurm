@@ -142,9 +142,9 @@ class ControlFlowShape(Enum):
     ALWAYS = auto()
     """Two edges: control always continues on `outs[0]`; `outs[1]` is never
     taken. It gives an infinite loop an end, where a trap keeps values that
-    must stay recoverable while the loop runs (x86's LOOP_INFINITE,
-    doc/x86_unwind.md). Only `outs[0]` can fall through, and emission writes
-    nothing but the jump to it."""
+    must stay recoverable while the loop runs (LOOP_INFINITE in
+    mir/infinite_loops.py, doc/infinite_loops.md). Only `outs[0]` can fall
+    through, and emission writes nothing but the jump to it."""
     INVOKE = auto()
     """Two edges from a call that may throw: `outs[0]` continues when it
     returns, `outs[1]` is where the unwinder lands when it throws, a

@@ -1,8 +1,8 @@
-; Infinite loops in a function with unwind tables get a way out that is
-; never taken (LOOP_INFINITE, x86/trap.py) to a TRAP_KEEP, which keeps the
-; caller's values of the callee-saved registers alive while they run. A loop
+; Infinite loops get a way out that is never taken (LOOP_INFINITE,
+; isel/infinite_loops.py, doc/infinite_loops.md) to an unreachable, which
+; selection makes a trap keeping what must stay alive while they run. A loop
 ; of conditional branches only gets a block of its own on one of its edges.
-; Captured before selection as loop_infinite.mi.
+; Captured before end_infinite_loops as loop_infinite.mi.
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"

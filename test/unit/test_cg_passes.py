@@ -14,6 +14,7 @@ import cg_test
 from cg_test import CGContext, cg_function
 from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
+from isel.infinite_loops import end_infinite_loops
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
@@ -113,6 +114,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
     phases = [
         x86_strength_reduce,
         llvm2mir,
+        end_infinite_loops,
         lower_memory_intrinsics,
         expand_masked_memory,
         legalize_x86_vectors,

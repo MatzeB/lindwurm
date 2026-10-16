@@ -1,54 +1,55 @@
-// RUN: --run-pass=x86.isel.x86_select_instructions
+// RUN: --run-pass=isel.infinite_loops.end_infinite_loops
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
-x = import x86
 func @forever {
   context {
+    source: "declare void @forever(i64)",
     declarations: "declare i64 @g(i64)",
   }
-  ^entry(%0:state, %a:i64[x.rdi]):
-    %g:i64<ptr> = g.global [@g]
+  ^entry(%0:state, %a:llvm<i64>):
+    %g:llvm<ptr> = g.global [@g]
     g.br
     > ^loop %0, %a
-  ^loop(%1:state, %x:i64):
-    %y:i64[x.rax], %2:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x:x.rdi, %1
+  ^loop(%1:state, %x:llvm<i64>):
+    %y:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x, %1
     g.br
     > ^loop %2, %y
   ^exit(%3:state):
 }
 // ```output
 // func @forever {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     x.JMP_1
-//     > ^loop %0, %1
-//   ^loop(%10:state, %11:x.gr64):
-//     %12:state, %13:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %9:state
-//     x.LOOP_INFINITE [probabilities=(0x7ff80000, 0x00080000)]
-//     > ^loop %12, %13
-//     > ^loop.never %12
-//   ^loop.never(%14:state):
-//     %15:state = x.TRAP_KEEP %14:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
-//   ^exit(%16:state, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//   ^entry(%0:state, %a:llvm<i64>):
+//     %g:llvm<ptr> = g.global [@g]
+//     g.br
+//     > ^loop %0, %a
+//   ^loop(%1:state, %x:llvm<i64>):
+//     %y:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x, %1
+//     g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
+//     > ^loop %2, %y
+//     > ^loop.never %2
+//   ^loop.never(%3:state):
+//     g.unreachable %3
+//   ^exit(%4:state):
 // }
 // ```
 func @branchy {
   context {
+    source: "declare void @branchy(i64)",
     declarations: "declare i64 @g(i64)",
   }
-  ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [1]
-    %2:i64 = g.iconst [0]
-    %g:i64<ptr> = g.global [@g]
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %g:llvm<ptr> = g.global [@g]
     g.br
     > ^head %0, %a
   ^other.loopexit(%3:state):
     g.br
     > ^head %3, %z
-  ^head(%4:state, %x:i64):
-    %y:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x:x.rdi, %4
-    %c:i32<i1> = g.icmp [pred=$g.eq] %y, %2
+  ^head(%4:state, %x:llvm<i64>):
+    %y:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %y, %2
     g.br [probabilities=(0x30000000, 0x50000000)] %c
     > ^head %5, %y
     > ^other.preheader %5
@@ -56,8 +57,8 @@ func @branchy {
     g.br
     > ^other %6
   ^other(%7:state):
-    %z:i64[x.rax], %8:state = g.call [function_type=llvm<"i64 (i64)">] %g, %y:x.rdi, %7
-    %d:i32<i1> = g.icmp [pred=$g.eq] %z, %1
+    %z:llvm<i64>, %8:state = g.call [function_type=llvm<"i64 (i64)">] %g, %y, %7
+    %d:llvm<i1> = g.icmp [pred=$g.eq] %z, %1
     g.br [probabilities=(0x04000000, 0x7c000000)] %d
     > ^other.loopexit %8
     > ^other %8
@@ -65,56 +66,59 @@ func @branchy {
 }
 // ```output
 // func @branchy {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     x.JMP_1
-//     > ^head %0, %1
-//   ^other(%10:state):
-//     %11:x.eflags = x.CMP64ri32 [1] %13:x.gr64
-//     %12:state, %13:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %19:x.rdi, %9:state
-//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %11:x.eflags
-//     > ^other.loopexit %12
-//     > ^other %12
-//   ^other.loopexit(%14:state):
-//     x.LOOP_INFINITE [probabilities=(0x7ff80000, 0x00080000)]
-//     > ^head %14, %13
-//     > ^other.loopexit.never %14
-//   ^other.preheader(%15:state):
-//     x.JMP_1
-//     > ^other %15
-//   ^head(%16:state, %17:x.gr64):
-//     %18:state, %19:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %17:x.rdi, %9:state
-//     %20:x.eflags = x.TEST64rr %19:x.gr64, %19:x.gr64
-//     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %20:x.eflags
-//     > ^head %18, %19
-//     > ^other.preheader %18
-//   ^other.loopexit.never(%21:state):
-//     %22:state = x.TRAP_KEEP %21:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
-//   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   ^entry(%0:state, %a:llvm<i64>):
+//     %1:llvm<i64> = g.constant [constant="i64 1"]
+//     %2:llvm<i64> = g.constant [constant="i64 0"]
+//     %g:llvm<ptr> = g.global [@g]
+//     g.br
+//     > ^head %0, %a
+//   ^other.loopexit(%3:state):
+//     g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
+//     > ^head %3, %z
+//     > ^other.loopexit.never %3
+//   ^head(%4:state, %x:llvm<i64>):
+//     %y:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x, %4
+//     %c:llvm<i1> = g.icmp [pred=$g.eq] %y, %2
+//     g.br [probabilities=(0x30000000, 0x50000000)] %c
+//     > ^head %5, %y
+//     > ^other.preheader %5
+//   ^other.preheader(%6:state):
+//     g.br
+//     > ^other %6
+//   ^other(%7:state):
+//     %z:llvm<i64>, %8:state = g.call [function_type=llvm<"i64 (i64)">] %g, %y, %7
+//     %d:llvm<i1> = g.icmp [pred=$g.eq] %z, %1
+//     g.br [probabilities=(0x04000000, 0x7c000000)] %d
+//     > ^other.loopexit %8
+//     > ^other %8
+//   ^other.loopexit.never(%9:state):
+//     g.unreachable %9
+//   ^exit(%10:state):
 // }
 // ```
 // Written by hand: both blocks of the loop end in conditional branches, so
-// selection puts a block of its own on one of the loop's edges for the way
+// the pass puts a block of its own on one of the loop's edges for the way
 // out.
 func @conditional_only {
   context {
+    source: "declare void @conditional_only(i64)",
     declarations: "declare i64 @g(i64)",
   }
-  ^entry(%0:state, %a:i64[x.rdi]):
-    %1:i64 = g.iconst [1]
-    %2:i64 = g.iconst [0]
-    %g:i64<ptr> = g.global [@g]
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %g:llvm<ptr> = g.global [@g]
     g.br
     > ^head %0, %a
-  ^head(%3:state, %x:i64):
-    %y:i64[x.rax], %4:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x:x.rdi, %3
-    %c:i32<i1> = g.icmp [pred=$g.eq] %y, %2
+  ^head(%3:state, %x:llvm<i64>):
+    %y:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x, %3
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %y, %2
     g.br %c
     > ^head %4, %y
     > ^other %4, %y
-  ^other(%5:state, %v:i64):
-    %z:i64[x.rax], %6:state = g.call [function_type=llvm<"i64 (i64)">] %g, %v:x.rdi, %5
-    %d:i32<i1> = g.icmp [pred=$g.eq] %z, %1
+  ^other(%5:state, %v:llvm<i64>):
+    %z:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 (i64)">] %g, %v, %5
+    %d:llvm<i1> = g.icmp [pred=$g.eq] %z, %1
     g.br %d
     > ^head %6, %z
     > ^other %6, %z
@@ -122,28 +126,30 @@ func @conditional_only {
 }
 // ```output
 // func @conditional_only {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state = g.frame_setup %0:state
-//     x.JMP_1
-//     > ^head %0, %1
-//   ^other(%10:state, %11:x.gr64):
-//     %12:x.eflags = x.CMP64ri32 [1] %14:x.gr64
-//     %13:state, %14:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %11:x.rdi, %9:state
-//     x.JCC_1 [$x.equal] %12:x.eflags
+//   ^entry(%0:state, %a:llvm<i64>):
+//     %1:llvm<i64> = g.constant [constant="i64 1"]
+//     %2:llvm<i64> = g.constant [constant="i64 0"]
+//     %g:llvm<ptr> = g.global [@g]
+//     g.br
+//     > ^head %0, %a
+//   ^head(%3:state, %x:llvm<i64>):
+//     %y:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64)">] %g, %x, %3
+//     %c:llvm<i1> = g.icmp [pred=$g.eq] %y, %2
+//     g.br %c
+//     > ^head %4, %y
+//     > ^other %4, %y
+//   ^other(%5:state, %v:llvm<i64>):
+//     %z:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 (i64)">] %g, %v, %5
+//     %d:llvm<i1> = g.icmp [pred=$g.eq] %z, %1
+//     g.br %d
 //     > ^other_head
-//     > ^other %13, %14
+//     > ^other %6, %z
 //   ^other_head:
-//     x.LOOP_INFINITE [probabilities=(0x7ff80000, 0x00080000)]
-//     > ^head %13, %14
-//     > ^other_head.never %13
-//   ^head(%15:state, %16:x.gr64):
-//     %17:x.eflags = x.TEST64rr %19:x.gr64, %19:x.gr64
-//     %18:state, %19:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %16:x.rdi, %9:state
-//     x.JCC_1 [$x.equal] %17:x.eflags
-//     > ^head %18, %19
-//     > ^other %18, %19
-//   ^other_head.never(%20:state):
-//     %21:state = x.TRAP_KEEP %20:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
-//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
+//     > ^head %6, %z
+//     > ^other_head.never %6
+//   ^other_head.never(%7:state):
+//     g.unreachable %7
+//   ^exit(%8:state):
 // }
 // ```

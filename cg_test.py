@@ -35,6 +35,7 @@ from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
 from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
+from isel.infinite_loops import end_infinite_loops
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
@@ -347,6 +348,10 @@ def _stage_llvm2mir(state: StageContext) -> None:
     )
 
 
+def _stage_end_infinite_loops(state: StageContext) -> None:
+    run_pass(state.codegen.pass_context, end_infinite_loops, state.mir())
+
+
 def _stage_lower_memory_intrinsics(state: StageContext) -> None:
     run_pass(
         state.codegen.pass_context,
@@ -587,6 +592,7 @@ def pipeline_stages() -> tuple[Stage, ...]:
     return (
         Stage(pass_name(x86_strength_reduce), _stage_x86_strength_reduce),
         Stage(pass_name(llvm2mir), _stage_llvm2mir),
+        Stage(pass_name(end_infinite_loops), _stage_end_infinite_loops),
         Stage(pass_name(lower_memory_intrinsics), _stage_lower_memory_intrinsics),
         Stage(pass_name(expand_masked_memory), _stage_expand_masked_memory),
         Stage(pass_name(legalize_x86_vectors), _stage_legalize_x86_vectors),

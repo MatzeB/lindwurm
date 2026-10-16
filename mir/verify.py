@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from graph.dominance import compute_dominator_tree
 from ir.ir import (
     INVALID_VALUE,
+    TERMINATOR,
     Block,
     BlockEdgeOperand,
     Operation,
@@ -635,8 +636,9 @@ def _check_control_flow(
 
 def _check_never_taken(ctx: MIVerifyContext, block: Block) -> None:
     """What the never-taken edge of an ALWAYS terminator leads to: a block of
-    its own, holding nothing but a trap, which keeps values alive and does
-    nothing else (doc/infinite_loops.md). Nothing may move there, as it
+    its own, holding nothing but a trap, a terminator without edges, such as
+    a generic `unreachable` or x86's TRAP_KEEP, which keeps values alive and
+    does nothing else (doc/infinite_loops.md). Nothing may move there, as it
     never runs."""
     if len(block.ins) != 1:
         ctx.error("the never-taken ALWAYS edge must be its target's only edge in")
@@ -645,11 +647,7 @@ def _check_never_taken(ctx: MIVerifyContext, block: Block) -> None:
         for operation in block.operations
         if not operation.has_trait(UNSCHEDULED)
     ]
-    name = operations[0].name if len(operations) == 1 else None
-    if not (
-        isinstance(name, MIOperationName)
-        and name.control_flow is ControlFlowShape.NORETURN
-    ):
+    if len(operations) != 1 or block.outs or not operations[0].has_trait(TERMINATOR):
         ctx.error(
             "the never-taken ALWAYS edge must lead to a block holding a trap "
             "and nothing else"

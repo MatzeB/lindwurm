@@ -367,7 +367,7 @@ func @forever scheduled registers_assigned frame_layouted frame_lowered blocks_l
     > ^loop %0, %1
   ^loop(%12:state, %13:x.gr64[x.rdi]) align=16:
     %14:state, %15:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %13:x.rdi, %10:state
-    x.LOOP_INFINITE [probabilities=(0x7fffffff, 0x00000001)]
+    g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
     > ^loop_loop
     > ^loop.never %14
   ^loop_loop:
@@ -396,7 +396,7 @@ func @forever scheduled registers_assigned frame_layouted frame_lowered blocks_l
 //     > ^loop %0, %1
 //   ^loop(%12:state, %13:x.gr64[x.rdi]) align=16:
 //     %14:state, %15:x.rax = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %13:x.rdi, %10:state
-//     x.LOOP_INFINITE [probabilities=(0x7fffffff, 0x00000001)]
+//     g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
 //     > ^loop_loop
 //     > ^loop.never %14
 //   ^loop_loop:
