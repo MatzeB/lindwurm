@@ -658,6 +658,63 @@ fn printer_derives_slots_after_names_are_removed_and_instructions_change() {
 }
 
 #[test]
+fn empty_global_definitions_use_the_slot_after_explicit_numeric_gaps() {
+    let source = "@5 = global i8 0\n@\"6\" = global i8 99\n@\"\" = global i8 1\nglobal i8 2\n@10 = alias i8, ptr @5\n@\"\" = alias i8, ptr @6\n@15 = ifunc ptr (), ptr @20\n@\"\" = ifunc ptr (), ptr @20\ndefine ptr @20() {\n  ret ptr null\n}\ndeclare void @25()\ndeclare ptr @\"\"(ptr)\ndefine void @check(ptr %p) {\nentry:\n  store ptr @6, ptr %p\n  store ptr @\"6\", ptr %p\n  store ptr @7, ptr %p\n  store ptr @11, ptr %p\n  store ptr @16, ptr %p\n  store ptr @26, ptr %p\n  ret void\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert!(
+        output.contains(
+            "@0 = global i8 0\n@\"6\" = global i8 99\n@1 = global i8 1\n@2 = global i8 2"
+        )
+    );
+    assert!(output.contains("@4 = alias i8, ptr @1"));
+    assert!(output.contains("@6 = ifunc ptr (), ptr @7"));
+    assert!(output.contains("declare ptr @9(ptr)"));
+    for slot in ["1", "\"6\"", "2", "4", "6", "9"] {
+        assert!(output.contains(&format!("store ptr @{slot}, ptr %p")));
+    }
+    for (_, global) in module.globals() {
+        assert!(
+            module
+                .value_name(global.value)
+                .unwrap()
+                .is_none_or(|name| name.as_bytes() == Some(b"6"))
+        );
+    }
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+    for invalid in [
+        "@5 = global i8 0\n@4 = global i8 1\n",
+        "declare void @5()\n@4 = global i8 0\n",
+        "@5 = global i8 0\n@\"\" = global i8 1\n@6 = global i8 2\n",
+        "@18446744073709551615 = global i8 0\n",
+        "@g = global ptr @\"\"\n@\"\" = global i8 0\n",
+    ] {
+        assert!(llvm_parse::parse_value_module(invalid).is_err());
+    }
+}
+
+#[test]
+fn empty_local_definitions_consume_argument_block_and_result_slots() {
+    let source = "define i32 @f(i32 %\"\") {\n\"\":\n  %\"\" = add i32 %0, 1\n  br label %3\n\"\":\n  ret i32 %2\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let output = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(
+        output,
+        "define i32 @f(i32 %0) {\n1:\n  %2 = add i32 %0, 1\n  br label %3\n3:\n  ret i32 %2\n}\n"
+    );
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&output).unwrap()).unwrap(),
+        output
+    );
+    assert!(
+        llvm_parse::parse_value_module(&source.replace("add i32 %0", "add i32 %\"\"")).is_err()
+    );
+}
+
+#[test]
 fn numeric_names_and_slots_have_distinct_identity_and_byte_names_roundtrip() {
     use llparse::llvm_ir::ValueName;
     let source = "@0 = external global i32\n@\"0\" = external global i32\n@ref = global ptr @\"0\"\n@\"\\FE\" = global i32 1\ndeclare i32 @\"\\FF\"(i32)\ndefine i32 @f(i32 %0, i32 %\"0\") {\nentry:\n  %\"\\FD\" = call i32 @\"\\FF\"(i32 %\"0\")\n  %1 = add i32 %0, %\"\\FD\"\n  ret i32 %1\n}\n";

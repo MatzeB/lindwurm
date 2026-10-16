@@ -88,9 +88,11 @@ blocks, arguments, and instruction results first; resolve operands second. This
 handles forward references and loop phis without placeholder names. Constants
 and constant expressions become value nodes in the module arena, including
 their own operands and uses.
-The parser assigns source IDs to implicit entry blocks, unnamed arguments,
-and unnamed instruction results. After resolving uses to handles, it discards
-the source numbers. A temporary
+The parser assigns source IDs to unnamed globals/functions/aliases/ifuncs,
+implicit entry blocks, unnamed arguments, and unnamed instruction results.
+Empty quoted definitions consume the next available source ID; an explicit
+numeric gap advances that namespace's next ID. After resolving uses to handles,
+the parser discards the source numbers. A temporary
 print context assigns canonical slots from the current module/function order,
 including unnamed arguments, blocks, and results. It never mutates the module.
 Explicit numeric gaps therefore do not become part of value identity or

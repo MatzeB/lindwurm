@@ -11,9 +11,7 @@ pub enum ValueName {
 impl ValueName {
     pub fn parse_llvm(text: &str, block_definition: bool) -> Option<Self> {
         if text.starts_with('"') {
-            return decode_llvm_bytes(text)
-                .filter(|bytes| !bytes.is_empty())
-                .map(Self::Named);
+            return decode_llvm_bytes(text).map(Self::Named);
         }
         if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
             return text.parse().ok().map(Self::Number);

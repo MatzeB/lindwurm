@@ -1260,3 +1260,23 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The positive audit passes 215/216; report:
   /tmp/llparse_assembler_gep_inrange.json. Full Rust tests, formatting, and
   Clippy pass, including 117 graph tests.
+
+## 2026-10-16 — Empty definitions and shared source slot numbering
+
+- Empty quoted value definitions are semantically unnamed. Global variables,
+  aliases, ifuncs, function definitions, and declarations now share a monotonic
+  source-slot allocator. Explicit numeric gaps advance it before subsequent
+  empty or omitted names. Named values such as @"6" remain distinct from @6.
+- The same allocation policy handles empty local arguments, block labels, and
+  instruction results. Empty reference spellings remain rejected. Source IDs
+  are still discarded after linking, and printing assigns canonical slots.
+- Added mixed global-kind, quoted-number, empty-local, invalid backward-ID,
+  overflow, and reference regressions. LLVM's skip-value-numbers-globals fixture
+  now passes and matches Python.
+- All 216 selected LLVM Assembler success fixtures pass verified stable
+  roundtrips. This closes the current annotation-filtered audit, not all LLVM
+  coverage. Report: /tmp/llparse_assembler_complete_positive.json.
+- All 250 benchmark files also pass with graph DCE enabled (zero removals in
+  these optimized inputs). Report:
+  /tmp/llparse_graph_typed_constraints_250_dce.json. Full Rust tests, formatting,
+  and Clippy pass, including 119 graph tests.

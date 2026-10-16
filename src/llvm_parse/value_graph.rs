@@ -141,10 +141,13 @@ fn split_name<'a>(
         .map(str::trim_start)
         .filter(|rest| rest.starts_with(marker))
         .ok_or_else(|| error(line, format!("expected {kind} name terminator")))?;
-    Ok((parsed_value_name(&text[..end], line, kind, false)?, rest))
+    Ok((
+        parsed_definition_name(&text[..end], line, kind, false)?,
+        rest,
+    ))
 }
 
-fn parsed_value_name(
+fn parsed_definition_name(
     text: &str,
     line: usize,
     kind: &str,
@@ -154,38 +157,55 @@ fn parsed_value_name(
         .ok_or_else(|| error(line, format!("invalid {kind} name")))
 }
 
+fn parsed_value_name(
+    text: &str,
+    line: usize,
+    kind: &str,
+    block_definition: bool,
+) -> Result<ValueName, ParseError> {
+    let name = parsed_definition_name(text, line, kind, block_definition)?;
+    if matches!(&name, ValueName::Named(bytes) if bytes.is_empty()) {
+        return Err(error(line, format!("empty {kind} reference")));
+    }
+    Ok(name)
+}
+
 fn utf8_namespace_name(name: ValueName, line: usize) -> Result<String, ParseError> {
     match name {
+        ValueName::Named(bytes) if bytes.is_empty() => Err(error(line, "empty type/comdat name")),
         ValueName::Named(bytes) => String::from_utf8(bytes)
             .map_err(|_| error(line, "non-UTF-8 type/comdat name is unsupported")),
         ValueName::Number(number) => Ok(number.to_string()),
     }
 }
 
-fn local_source_name(
+fn source_value_name(
     name: Option<ValueName>,
     next_number: &mut u64,
     line: usize,
 ) -> Result<ValueName, ParseError> {
+    // An explicitly empty name is semantically unnamed, just like an omitted
+    // name. Its source slot is assigned here and discarded after linking.
+    let name = name.filter(|name| !matches!(name, ValueName::Named(bytes) if bytes.is_empty()));
     match name {
         Some(name @ ValueName::Named(_)) => Ok(name),
         Some(name @ ValueName::Number(number)) => {
             if number < *next_number {
                 return Err(error(
                     line,
-                    "numeric local ID precedes the next available ID",
+                    "numeric value ID precedes the next available ID",
                 ));
             }
             *next_number = number
                 .checked_add(1)
-                .ok_or_else(|| error(line, "numeric local ID overflow"))?;
+                .ok_or_else(|| error(line, "numeric value ID overflow"))?;
             Ok(name)
         }
         None => {
             let name = ValueName::Number(*next_number);
             *next_number = next_number
                 .checked_add(1)
-                .ok_or_else(|| error(line, "numeric local ID overflow"))?;
+                .ok_or_else(|| error(line, "numeric value ID overflow"))?;
             Ok(name)
         }
     }
@@ -1372,7 +1392,12 @@ fn parse_header(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedHe
             let mut tokens = attribute_tokens(field[consumed..].trim(), line)?;
             let name = if tokens.last().is_some_and(|token| token.starts_with('%')) {
                 let token = tokens.pop().unwrap();
-                Some(parsed_value_name(&token[1..], line, "parameter", false)?)
+                Some(parsed_definition_name(
+                    &token[1..],
+                    line,
+                    "parameter",
+                    false,
+                )?)
             } else {
                 None
             };
@@ -3839,11 +3864,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         }
         let unnamed_definition;
         let text = if text.starts_with("global ") || text.starts_with("constant ") {
-            while global_names.contains_key(&ValueName::Number(next_unnamed_global)) {
-                next_unnamed_global += 1;
-            }
-            unnamed_definition = format!("@{} = {text}", next_unnamed_global);
-            next_unnamed_global += 1;
+            unnamed_definition = format!("@\"\" = {text}");
             unnamed_definition.as_str()
         } else {
             text
@@ -4005,6 +4026,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             metadata,
         }) = parse_indirect_symbol(text, line, &graph)?
         {
+            let name = source_value_name(Some(name), &mut next_unnamed_global, line)?;
             if global_names.contains_key(&name) {
                 return Err(error(line, format!("duplicate global @{name}")));
             }
@@ -4046,6 +4068,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                 attribute_groups,
                 attributes,
             } = parse_global(text, line, &graph)?;
+            let name = source_value_name(Some(name), &mut next_unnamed_global, line)?;
             if global_names.contains_key(&name) {
                 return Err(error(line, format!("duplicate global @{name}")));
             }
@@ -4104,6 +4127,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             return_attributes,
             attribute_groups,
         } = parse_header(text, line, &graph)?;
+        let name = source_value_name(Some(name), &mut next_unnamed_global, line)?;
         if !function_names.insert(name.clone()) || global_names.contains_key(&name) {
             return Err(error(line, format!("duplicate function @{name}")));
         }
@@ -4153,7 +4177,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             let name = if declaration {
                 name
             } else {
-                Some(local_source_name(name, &mut next_number, line)?)
+                Some(source_value_name(name, &mut next_number, line)?)
             };
             let value = graph
                 .add_argument(function, ty, name.clone())
@@ -4196,8 +4220,8 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                 continue;
             }
             if let Some(label) = text.strip_suffix(':') {
-                let label = parsed_value_name(label, line, "block", true)?;
-                let source_name = local_source_name(Some(label.clone()), &mut next_number, line)?;
+                let label = parsed_definition_name(label, line, "block", true)?;
+                let source_name = source_value_name(Some(label.clone()), &mut next_number, line)?;
                 let block = graph
                     .append_block(function, Some(source_name.clone()))
                     .map_err(|err| error(line, format!("{err:?}")))?;
@@ -4211,7 +4235,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             let block = if let Some(block) = current_block {
                 block
             } else {
-                let name = local_source_name(None, &mut next_number, line)?;
+                let name = source_value_name(None, &mut next_number, line)?;
                 let block = graph
                     .append_block(function, Some(name.clone()))
                     .map_err(|err| error(line, format!("{err:?}")))?;
@@ -4287,7 +4311,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             let result_source_name = parsed
                 .result_type
                 .as_ref()
-                .map(|_| local_source_name(parsed.name.clone(), &mut next_number, line))
+                .map(|_| source_value_name(parsed.name.clone(), &mut next_number, line))
                 .transpose()?;
             let result = parsed
                 .result_type
