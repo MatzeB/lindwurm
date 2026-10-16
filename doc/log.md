@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — LLVM local-use mutation
+
+- Added a token-aware, atomic local SSA use rewrite for LLVM instructions.
+  It reparses changed instructions so operand references and result metadata
+  stay synchronized, and leaves definitions, quoted strings, and longer names
+  alone. This is a prerequisite for less shape-specific recurrence rewrites.
+- The focused Rust tests and Clippy passed inside `nix develop`.
+
 ## 2026-10-15 — Strength-reduction gap inventory
 
 - The comparison driver now runs the Python pass for unsupported Rust inputs

@@ -884,7 +884,7 @@ fn closing_delimiter(text: &str, start: usize, open: u8, close: u8) -> Option<us
     None
 }
 
-fn find_next_sigil(text: &str, from: usize) -> Option<usize> {
+pub(crate) fn find_next_sigil(text: &str, from: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut quote = false;
     let mut i = 0;
@@ -908,7 +908,7 @@ fn find_sigil(text: &str, sigil: u8, from: usize) -> Option<usize> {
     }
     None
 }
-fn sigil_name(text: &str, start: usize) -> Option<(String, usize)> {
+pub(crate) fn sigil_name(text: &str, start: usize) -> Option<(String, usize)> {
     let bytes = text.as_bytes();
     if !matches!(bytes.get(start), Some(b'%' | b'@')) {
         return None;

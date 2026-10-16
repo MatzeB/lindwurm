@@ -1,4 +1,4 @@
-use llparse::llvm_passes::{StrengthReduceError, x86_strength_reduce};
+use llparse::llvm_passes::{StrengthReduceError, replace_all_local_uses, x86_strength_reduce};
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
@@ -73,5 +73,29 @@ fn simple_count_up_loop_becomes_countdown() {
     assert!(printed.contains("%lsr.iv = phi i64 [%lsr.iv.next, %loop], [%n, %entry]"));
     assert!(printed.contains("%lsr.iv.next = add i64 %lsr.iv, -1"));
     assert!(!printed.contains("%d = sub"));
+    assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
+}
+
+#[test]
+fn local_use_rewrite_is_token_aware_and_atomic() {
+    let source = "define i64 @f(i64 %x) {\nentry:\n  %z = add i64 %x, 1\n  %a = add i64 %z, 2\n  %ab = add i64 %a, 3\n  call void asm sideeffect \"literal %a\", \"\"()\n  ret i64 %a\n}\n";
+    let mut module = llvm_parse::parse(source).unwrap();
+    let function = module
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::Item::Function(function) => Some(function),
+            _ => None,
+        })
+        .unwrap();
+    let before = function.clone();
+    assert!(replace_all_local_uses(function, "a", "%").is_err());
+    assert_eq!(*function, before);
+    assert_eq!(replace_all_local_uses(function, "a", "%z").unwrap(), 2);
+    let printed = llvm_print::print_module(&module);
+    assert!(printed.contains("%a = add i64 %z, 2"));
+    assert!(printed.contains("%ab = add i64 %z, 3"));
+    assert!(printed.contains("literal %a"));
+    assert!(printed.contains("ret i64 %z"));
     assert_eq!(llvm_parse::parse(&printed).unwrap(), module);
 }

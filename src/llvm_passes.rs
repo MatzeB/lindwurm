@@ -5,6 +5,9 @@ use crate::llvm_parse::parse_instruction;
 use std::collections::HashMap;
 use std::fmt;
 
+mod mutate;
+pub use mutate::replace_all_local_uses;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrengthReduceError {
     InvalidFunction(String),

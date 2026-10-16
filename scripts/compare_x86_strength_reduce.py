@@ -70,6 +70,7 @@ def main() -> int:
                 counts["rust_unsupported"] += 1
                 if expected == before:
                     counts["unsupported_unchanged"] += 1
+                    print(f"UNSUPPORTED UNCHANGED {path}")
                 else:
                     counts["unsupported_changed"] += 1
                     print(f"UNSUPPORTED CHANGED {path}")
