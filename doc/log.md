@@ -664,3 +664,5 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Metadata value links now reject cross-function replacements, including when
   the value sits in a nested inline node. Attaching such a node to another
   function or named module metadata is also rejected at mutation time.
+- Metadata strings and specialized string fields now store raw bytes. Hex
+  escapes containing invalid UTF-8 survive parse and print exactly.

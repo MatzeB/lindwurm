@@ -31,6 +31,10 @@ pub fn decode_name(text: &str, block_definition: bool) -> Option<String> {
 }
 
 pub fn decode_llvm_string(text: &str) -> Option<String> {
+    String::from_utf8(decode_llvm_bytes(text)?).ok()
+}
+
+pub fn decode_llvm_bytes(text: &str) -> Option<Vec<u8>> {
     if let Some(body) = text
         .strip_prefix('"')
         .and_then(|text| text.strip_suffix('"'))
@@ -52,7 +56,7 @@ pub fn decode_llvm_string(text: &str) -> Option<String> {
                 index += 1;
             }
         }
-        return String::from_utf8(bytes).ok();
+        return Some(bytes);
     }
     None
 }
@@ -89,8 +93,12 @@ pub fn format_name(name: &str) -> String {
 }
 
 pub fn format_llvm_string(value: &str) -> String {
+    format_llvm_bytes(value.as_bytes())
+}
+
+pub fn format_llvm_bytes(value: &[u8]) -> String {
     let mut output = String::from("\"");
-    for byte in value.bytes() {
+    for &byte in value {
         if (0x20..0x7f).contains(&byte) && byte != b'"' && byte != b'\\' {
             output.push(byte as char);
         } else {

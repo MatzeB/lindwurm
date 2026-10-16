@@ -1,6 +1,6 @@
 use llparse::llvm_ir::{
     FastMathFlags, FcmpPredicate, FcmpProperties, GraphConstant, GraphError, InstructionForm,
-    IntegerValue, Opcode, Type, ValueKind, ValueModule,
+    IntegerValue, MetadataNodeData, MetadataValue, Opcode, Type, ValueKind, ValueModule,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -78,6 +78,34 @@ fn metadata_rejects_cross_function_local_values() {
         "ret void, !trace !{!DIExpression(i32 %y)}",
     );
     assert!(llvm_parse::parse_value_module(&bad).is_err());
+}
+
+#[test]
+fn metadata_strings_preserve_non_utf8_bytes() {
+    let source =
+        "!named = !{!0}\n!0 = !{!\"\\FF\\00\", !DIFile(filename: \"\\80\", directory: \"\")}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let named = module.named_metadata(0).unwrap();
+    let MetadataNodeData::Tuple { operands, .. } = module
+        .metadata_node(named.operands[0])
+        .unwrap()
+        .data
+        .as_ref()
+        .unwrap()
+    else {
+        panic!("expected tuple")
+    };
+    assert_eq!(operands[0], MetadataValue::String(vec![0xff, 0]));
+    let MetadataValue::Node(file) = operands[1] else {
+        panic!("expected file node")
+    };
+    let MetadataNodeData::Specialized { fields, .. } =
+        module.metadata_node(file).unwrap().data.as_ref().unwrap()
+    else {
+        panic!("expected specialized node")
+    };
+    assert_eq!(fields[0].1, MetadataValue::FieldString(vec![0x80]));
 }
 
 #[test]

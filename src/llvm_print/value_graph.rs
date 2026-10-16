@@ -2,15 +2,15 @@
 use crate::llvm_ir::{
     DllStorage, FastMathFlags, GraphConstant, GraphError, Linkage, MetadataId, MetadataNodeData,
     MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule,
-    ValueModuleItem, Visibility, format_llvm_string, format_name,
+    ValueModuleItem, Visibility, format_llvm_bytes, format_llvm_string, format_name,
 };
 use std::fmt::Write;
 
 fn print_metadata_value(module: &ValueModule, value: &MetadataValue) -> Result<String, GraphError> {
     Ok(match value {
         MetadataValue::Null => "null".into(),
-        MetadataValue::String(value) => format!("!{}", format_llvm_string(value)),
-        MetadataValue::FieldString(value) => format_llvm_string(value),
+        MetadataValue::String(value) => format!("!{}", format_llvm_bytes(value)),
+        MetadataValue::FieldString(value) => format_llvm_bytes(value),
         MetadataValue::Integer(value) => value.to_string(),
         MetadataValue::Boolean(value) => value.to_string(),
         MetadataValue::Keyword(words) => words.join(" | "),

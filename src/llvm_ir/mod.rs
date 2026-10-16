@@ -12,7 +12,8 @@ mod verify;
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use float_format::{format_floating_bits, parse_floating_bits};
 pub use names::{
-    decode_llvm_string, decode_name, format_llvm_string, format_name, quoted_name_end,
+    decode_llvm_bytes, decode_llvm_string, decode_name, format_llvm_bytes, format_llvm_string,
+    format_name, quoted_name_end,
 };
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use types::{Type, TypeError, parse_type};

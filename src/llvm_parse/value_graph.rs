@@ -6,7 +6,7 @@ use crate::llvm_ir::{
     GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags, IntegerValue,
     Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId,
     TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
-    decode_llvm_string, decode_name, parse_type, quoted_name_end,
+    decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -293,7 +293,7 @@ fn parse_metadata_value(
     if let Some(value) = text.strip_prefix('!') {
         if value.starts_with('"') {
             return Ok(MetadataValue::String(
-                decode_llvm_string(value).ok_or_else(|| error(line, "invalid metadata string"))?,
+                decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid metadata string"))?,
             ));
         }
         return Ok(MetadataValue::Node(parse_metadata_node(
@@ -302,7 +302,7 @@ fn parse_metadata_value(
     }
     if text.starts_with('"') {
         return Ok(MetadataValue::FieldString(
-            decode_llvm_string(text).ok_or_else(|| error(line, "invalid metadata string"))?,
+            decode_llvm_bytes(text).ok_or_else(|| error(line, "invalid metadata string"))?,
         ));
     }
     if text.starts_with('{') || text.starts_with("distinct ") {

@@ -132,6 +132,8 @@ reserve stable handles before their definitions, including cyclic references.
 Named metadata and attachments link to those handles. Typed LLVM values inside
 metadata use operand slots and reciprocal use lists, so passes can replace a
 value without leaving stale metadata spelling behind.
+Metadata strings and specialized string fields store bytes so LLVM hex escapes
+roundtrip even when their contents are not valid UTF-8.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

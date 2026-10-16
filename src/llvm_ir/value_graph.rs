@@ -28,8 +28,8 @@ handle!(MetadataId);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MetadataValue {
     Null,
-    String(String),
-    FieldString(String),
+    String(Vec<u8>),
+    FieldString(Vec<u8>),
     Integer(IntegerValue),
     Boolean(bool),
     Keyword(Vec<String>),
