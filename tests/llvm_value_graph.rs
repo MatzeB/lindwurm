@@ -1,4 +1,4 @@
-use llparse::llvm_ir::{GraphError, Opcode, Type, ValueKind, ValueModule};
+use llparse::llvm_ir::{GraphError, IntegerValue, Opcode, Type, ValueKind, ValueModule};
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
@@ -21,11 +21,17 @@ fn parsed_values_print_from_links_after_replacement() {
     assert_eq!(module.verify_links(), Ok(()));
     assert_eq!(module.verify(), Ok(()));
     assert!(llvm_parse::parse_value_module(&printed).is_ok());
+    module.set_name(seed, Some("initial".into())).unwrap();
+    let renamed = llvm_print::print_value_module(&module).unwrap();
+    assert!(renamed.contains("i64 %initial"));
+    assert!(renamed.contains("ret i64 %initial"));
+    assert!(llvm_parse::parse_value_module(&renamed).is_ok());
 }
 
 #[test]
 fn value_parser_rejects_unresolved_or_mistyped_operands() {
-    let unresolved = "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, 1\n  ret i32 %y\n}\n";
+    let unresolved =
+        "define i32 @f(i32 %x) {\nentry:\n  %y = add i32 %x, %missing\n  ret i32 %y\n}\n";
     assert!(llvm_parse::parse_value_module(unresolved).is_err());
     let wrong_type = "define i32 @f(i1 %condition) {\nentry:\n  ret i32 %condition\n}\n";
     assert!(llvm_parse::parse_value_module(wrong_type).is_err());
@@ -42,6 +48,32 @@ fn value_parser_rejects_unresolved_or_mistyped_operands() {
     assert_eq!(
         llvm_print::print_value_module(&module),
         Err(GraphError::TypeMismatch)
+    );
+}
+
+#[test]
+fn literal_values_and_arithmetic_flags_roundtrip() {
+    let source = include_str!("fixtures/value_graph_constants.ll");
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, sum) = module.functions().next().unwrap();
+    let entry = module.block(sum.blocks()[0]).unwrap();
+    let add = module.instruction(entry.instructions()[0]).unwrap();
+    assert!(add.integer_flags.nsw);
+    let literal = module.operand(add.operands()[1]).unwrap().value.unwrap();
+    assert_eq!(module.value(literal).unwrap().kind, ValueKind::Constant);
+    assert_eq!(module.value(literal).unwrap().uses().len(), 1);
+    assert_eq!(
+        IntegerValue::from_decimal("-00000000000042")
+            .unwrap()
+            .to_string(),
+        "-42"
+    );
+    assert_eq!(IntegerValue::from_decimal("-0").unwrap().to_string(), "0");
+    let mut invalid = ValueModule::new();
+    assert_eq!(
+        invalid.add_literal_constant(Type::Integer(8), "null"),
+        Err(GraphError::InvalidConstant)
     );
 }
 

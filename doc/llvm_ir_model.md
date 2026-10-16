@@ -15,7 +15,8 @@ needed, and a handle from another module is rejected.
 
 Every entity usable as an operand has a `ValueId`: globals, functions,
 arguments, basic blocks, instruction results, and constants. The value stores
-its type, optional printed name, a `ValueKind` tag, and reverse uses. The tag
+its type, a `ValueKind` tag, and reverse uses. A separate module-owned map
+assigns optional printed names to value handles. The tag
 lets a pass distinguish an argument, block, instruction result, constant, or
 global without interpreting the printed name. Void instructions
 have an `InstructionId` and no result value. An instruction stores ordered
@@ -24,6 +25,7 @@ have an `InstructionId` and no result value. An instruction stores ordered
 
 ```text
 ValueId -> Value { type, kind: ValueKind, uses: [OperandId] }
+Module.names: ValueId -> optional printed name
 OperandId -> Operand { owner: InstructionId, position, value: ValueId }
 InstructionId -> Instruction { opcode, parent: BlockId, operands, result }
 ```

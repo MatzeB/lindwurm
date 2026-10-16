@@ -3,6 +3,18 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Literal values, flags, and name side table
+
+- The value parser now resolves integer, boolean, null, undef, and poison
+  operands as typed constant values. Signed integers use arbitrary-precision
+  numeric limbs; the graph no longer retains their original digit spelling.
+- Arithmetic `nuw` and `nsw` flags are stored on instructions and printed
+  from those fields. Type-incompatible constants are rejected.
+- Moved value names into a `ValueModule` map keyed by `ValueId`. Renaming an
+  argument changes all printed uses without changing any operand or use link.
+- Rust tests, formatting, and Clippy pass; both value-based roundtrip fixtures
+  match Python's canonical output, including i128, boolean, and null literals.
+
 ## 2026-10-15 — First value-based LLVM parse and print path
 
 - Added `parse_value_module` for named-operand functions using `ret`, `br`,

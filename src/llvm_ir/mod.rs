@@ -11,8 +11,9 @@ pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use opcode::Opcode;
 pub use types::{Type, TypeError, parse_type};
 pub use value_graph::{
-    BlockId, FunctionId, GraphBlock, GraphError, GraphFunction, GraphInstruction, InstructionId,
-    Operand, OperandId, Value, ValueId, ValueKind, ValueModule,
+    BlockId, FunctionId, GraphBlock, GraphConstant, GraphError, GraphFunction, GraphInstruction,
+    InstructionId, IntegerFlags, IntegerValue, Operand, OperandId, Value, ValueId, ValueKind,
+    ValueModule,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

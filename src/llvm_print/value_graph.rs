@@ -4,7 +4,14 @@ use std::fmt::Write;
 
 fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let value = module.value(id)?;
-    let name = value.name.as_deref().ok_or(GraphError::MissingName)?;
+    if value.kind == ValueKind::Constant {
+        return Ok(value
+            .constant
+            .as_ref()
+            .ok_or(GraphError::InvalidConstant)?
+            .spelling());
+    }
+    let name = module.name(id)?.ok_or(GraphError::MissingName)?;
     let sigil = match value.kind {
         ValueKind::Global | ValueKind::Function(_) => '@',
         ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
@@ -18,7 +25,15 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
     module.verify()?;
     let mut out = String::new();
     for (_, function) in module.functions() {
-        write!(out, "define {} @{}(", function.return_type, function.name).unwrap();
+        write!(
+            out,
+            "define {} @{}(",
+            function.return_type,
+            module
+                .name(function.value)?
+                .ok_or(GraphError::MissingName)?
+        )
+        .unwrap();
         for (index, &argument) in function.arguments().iter().enumerate() {
             if index != 0 {
                 out.push_str(", ");
@@ -37,7 +52,7 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
             writeln!(
                 out,
                 "{}:",
-                block.name.as_deref().ok_or(GraphError::MissingName)?
+                module.name(block.value)?.ok_or(GraphError::MissingName)?
             )
             .unwrap();
             for &instruction_id in block.instructions() {
@@ -101,10 +116,16 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         [left, right],
                     ) => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        out.push_str(opcode.as_str());
+                        if instruction.integer_flags.nuw {
+                            out.push_str(" nuw");
+                        }
+                        if instruction.integer_flags.nsw {
+                            out.push_str(" nsw");
+                        }
                         write!(
                             out,
-                            "{} {} {}, {}",
-                            opcode.as_str(),
+                            " {} {}, {}",
                             module.value(result)?.ty,
                             spelling(module, *left)?,
                             spelling(module, *right)?

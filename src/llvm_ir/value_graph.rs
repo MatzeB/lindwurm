@@ -1,5 +1,6 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{Opcode, Type};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_MODULE: AtomicU64 = AtomicU64::new(1);
@@ -31,11 +32,109 @@ pub enum ValueKind {
     Instruction(InstructionId),
 }
 
+/// Signed integer of arbitrary precision, stored in base 10^9 limbs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntegerValue {
+    negative: bool,
+    limbs: Vec<u32>,
+}
+
+impl IntegerValue {
+    pub fn from_decimal(text: &str) -> Option<Self> {
+        let (negative, digits) = if let Some(digits) = text.strip_prefix('-') {
+            (true, digits)
+        } else {
+            (false, text)
+        };
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let digits = digits.trim_start_matches('0');
+        if digits.is_empty() {
+            return Some(Self {
+                negative: false,
+                limbs: vec![0],
+            });
+        }
+        let mut limbs = Vec::new();
+        let mut end = digits.len();
+        while end > 0 {
+            let start = end.saturating_sub(9);
+            limbs.push(digits[start..end].parse().ok()?);
+            end = start;
+        }
+        Some(Self { negative, limbs })
+    }
+}
+
+impl std::fmt::Display for IntegerValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.negative {
+            f.write_str("-")?;
+        }
+        let mut limbs = self.limbs.iter().rev();
+        write!(f, "{}", limbs.next().expect("integer has a limb"))?;
+        for limb in limbs {
+            write!(f, "{limb:09}")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GraphConstant {
+    Integer(IntegerValue),
+    Bool(bool),
+    Null,
+    Undef,
+    Poison,
+}
+
+impl GraphConstant {
+    pub fn fits_type(&self, ty: &Type) -> bool {
+        match self {
+            Self::Integer(_) => matches!(ty, Type::Integer(_)),
+            Self::Bool(_) => *ty == Type::Integer(1),
+            Self::Null => matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }),
+            Self::Undef | Self::Poison => true,
+        }
+    }
+
+    pub fn parse(ty: &Type, text: &str) -> Option<Self> {
+        match (ty, text) {
+            (_, "undef") => Some(Self::Undef),
+            (_, "poison") => Some(Self::Poison),
+            (Type::Pointer { .. } | Type::TypedPointer { .. }, "null") => Some(Self::Null),
+            (Type::Integer(1), "true") => Some(Self::Bool(true)),
+            (Type::Integer(1), "false") => Some(Self::Bool(false)),
+            (Type::Integer(_), digits) => Some(Self::Integer(IntegerValue::from_decimal(digits)?)),
+            _ => None,
+        }
+    }
+
+    pub fn spelling(&self) -> String {
+        match self {
+            Self::Integer(value) => value.to_string(),
+            Self::Bool(true) => "true".into(),
+            Self::Bool(false) => "false".into(),
+            Self::Null => "null".into(),
+            Self::Undef => "undef".into(),
+            Self::Poison => "poison".into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IntegerFlags {
+    pub nuw: bool,
+    pub nsw: bool,
+}
+
 #[derive(Debug)]
 pub struct Value {
     pub ty: Type,
-    pub name: Option<String>,
     pub kind: ValueKind,
+    pub constant: Option<GraphConstant>,
     uses: Vec<OperandId>,
 }
 
@@ -58,6 +157,7 @@ pub struct GraphInstruction {
     pub parent: BlockId,
     operands: Vec<OperandId>,
     pub result: Option<ValueId>,
+    pub integer_flags: IntegerFlags,
 }
 
 impl GraphInstruction {
@@ -68,7 +168,6 @@ impl GraphInstruction {
 
 #[derive(Debug)]
 pub struct GraphBlock {
-    pub name: Option<String>,
     pub parent: FunctionId,
     pub value: ValueId,
     instructions: Vec<InstructionId>,
@@ -82,7 +181,6 @@ impl GraphBlock {
 
 #[derive(Debug)]
 pub struct GraphFunction {
-    pub name: String,
     pub value: ValueId,
     pub return_type: Type,
     arguments: Vec<ValueId>,
@@ -109,6 +207,8 @@ pub enum GraphError {
     BrokenLink,
     MissingName,
     UnsupportedOpcode,
+    InvalidConstant,
+    InvalidFlags,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -120,6 +220,7 @@ pub struct ValueModule {
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
+    names: HashMap<ValueId, String>,
     operands: Vec<Operand>,
 }
 
@@ -137,6 +238,7 @@ impl ValueModule {
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
+            names: HashMap::new(),
             operands: Vec::new(),
         }
     }
@@ -187,6 +289,21 @@ impl ValueModule {
             .ok_or(GraphError::InvalidHandle)
     }
 
+    pub fn name(&self, id: ValueId) -> Result<Option<&str>, GraphError> {
+        self.value(id)?;
+        Ok(self.names.get(&id).map(String::as_str))
+    }
+
+    pub fn set_name(&mut self, id: ValueId, name: Option<String>) -> Result<(), GraphError> {
+        self.value(id)?;
+        if let Some(name) = name {
+            self.names.insert(id, name);
+        } else {
+            self.names.remove(&id);
+        }
+        Ok(())
+    }
+
     pub fn operand(&self, id: OperandId) -> Result<&Operand, GraphError> {
         self.check(id.module)?;
         self.operands.get(id.slot).ok_or(GraphError::InvalidHandle)
@@ -199,10 +316,13 @@ impl ValueModule {
         };
         self.values.push(Value {
             ty,
-            name,
             kind,
+            constant: None,
             uses: Vec::new(),
         });
+        if let Some(name) = name {
+            self.names.insert(id, name);
+        }
         id
     }
 
@@ -226,7 +346,6 @@ impl ValueModule {
             ValueKind::Function(id),
         );
         self.functions.push(GraphFunction {
-            name,
             value,
             return_type,
             arguments: Vec::new(),
@@ -240,7 +359,26 @@ impl ValueModule {
     }
 
     pub fn add_constant(&mut self, ty: Type) -> ValueId {
-        self.add_value(ty, None, ValueKind::Constant)
+        self.add_constant_value(ty, GraphConstant::Undef)
+            .expect("undef is valid for every LLVM type")
+    }
+
+    pub fn add_constant_value(
+        &mut self,
+        ty: Type,
+        constant: GraphConstant,
+    ) -> Result<ValueId, GraphError> {
+        if !constant.fits_type(&ty) {
+            return Err(GraphError::InvalidConstant);
+        }
+        let id = self.add_value(ty, None, ValueKind::Constant);
+        self.values[id.slot].constant = Some(constant);
+        Ok(id)
+    }
+
+    pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, GraphError> {
+        let constant = GraphConstant::parse(&ty, text).ok_or(GraphError::InvalidConstant)?;
+        self.add_constant_value(ty, constant)
     }
 
     pub fn add_argument(
@@ -267,7 +405,6 @@ impl ValueModule {
         };
         let value = self.add_value(Type::Label, name.clone(), ValueKind::Block(id));
         self.blocks.push(GraphBlock {
-            name,
             parent: function,
             value,
             instructions: Vec::new(),
@@ -310,9 +447,31 @@ impl ValueModule {
             parent: block,
             operands,
             result,
+            integer_flags: IntegerFlags::default(),
         }));
         self.blocks[block.slot].instructions.push(id);
         Ok(id)
+    }
+
+    pub fn set_integer_flags(
+        &mut self,
+        id: InstructionId,
+        flags: IntegerFlags,
+    ) -> Result<(), GraphError> {
+        if (flags.nuw || flags.nsw)
+            && !matches!(
+                self.instruction(id)?.opcode,
+                Opcode::Add | Opcode::Sub | Opcode::Mul
+            )
+        {
+            return Err(GraphError::InvalidFlags);
+        }
+        self.check(id.module)?;
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .integer_flags = flags;
+        Ok(())
     }
 
     fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, GraphError> {
@@ -396,6 +555,7 @@ impl ValueModule {
             .and_then(|instruction| instruction.result)
         {
             self.values[result.slot].kind = ValueKind::Erased;
+            self.names.remove(&result);
         }
         self.blocks[block.slot]
             .instructions
@@ -451,6 +611,16 @@ impl ValueModule {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), GraphError> {
         self.verify_links()?;
+        for value in &self.values {
+            if value.kind == ValueKind::Constant
+                && !value
+                    .constant
+                    .as_ref()
+                    .is_some_and(|constant| constant.fits_type(&value.ty))
+            {
+                return Err(GraphError::InvalidConstant);
+            }
+        }
         for (function_id, function) in self.functions() {
             for &block_id in function.blocks() {
                 let block = self.block(block_id)?;
@@ -465,6 +635,11 @@ impl ValueModule {
                 }
                 for (index, &id) in block.instructions().iter().enumerate() {
                     let instruction = self.instruction(id)?;
+                    if (instruction.integer_flags.nuw || instruction.integer_flags.nsw)
+                        && !matches!(instruction.opcode, Opcode::Add | Opcode::Sub | Opcode::Mul)
+                    {
+                        return Err(GraphError::InvalidFlags);
+                    }
                     if instruction.parent != block_id
                         || (instruction.opcode.is_terminator()
                             && index + 1 != block.instructions().len())
