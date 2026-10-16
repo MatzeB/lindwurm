@@ -3,6 +3,14 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — SSA dominance in the value graph
+
+- Exposed a dominator tree for graph functions and used it to verify that
+  instruction results dominate ordinary uses and phi incoming edges.
+  Same-block forward uses are rejected; loop backedges remain valid.
+- Added tests for forward uses, diamond merges, and a valid phi. Cross-block
+  uses in unreachable regions are still left for a precise policy.
+
 ## 2026-10-15 — Value graph insertion and CFG edges
 
 - Added insertion before an instruction, so passes can add values before a

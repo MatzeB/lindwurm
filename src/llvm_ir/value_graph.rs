@@ -1,5 +1,6 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{IcmpPredicate, Opcode, Type};
+use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -291,6 +292,7 @@ pub enum GraphError {
     InvalidOperandCount,
     InvalidPredicate,
     InvalidPhi,
+    NonDominatingUse,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -610,6 +612,94 @@ impl ValueModule {
             }
         }
         Ok(predecessors)
+    }
+
+    /// Dominators of reachable blocks in a function. A declaration has no
+    /// entry block and returns `None`.
+    pub fn dominator_tree(
+        &self,
+        function: FunctionId,
+    ) -> Result<Option<DominatorTree<BlockId>>, GraphError> {
+        let blocks = self.function(function)?.blocks();
+        let Some(&entry) = blocks.first() else {
+            return Ok(None);
+        };
+        let mut successors = HashMap::new();
+        let mut predecessors: HashMap<BlockId, Vec<BlockId>> = blocks
+            .iter()
+            .copied()
+            .map(|block| (block, Vec::new()))
+            .collect();
+        for &block in blocks {
+            let targets = self.successors(block)?;
+            for &target in &targets {
+                predecessors
+                    .get_mut(&target)
+                    .ok_or(GraphError::CrossFunction)?
+                    .push(block);
+            }
+            successors.insert(block, targets);
+        }
+        Ok(Some(compute_dominator_tree(
+            entry,
+            |block| predecessors[&block].clone(),
+            |block| successors[&block].clone(),
+        )))
+    }
+
+    fn verify_dominance(&self, function: FunctionId) -> Result<(), GraphError> {
+        let Some(tree) = self.dominator_tree(function)? else {
+            return Ok(());
+        };
+        for &block_id in self.function(function)?.blocks() {
+            let block = self.block(block_id)?;
+            let positions: HashMap<_, _> = block
+                .instructions()
+                .iter()
+                .enumerate()
+                .map(|(position, &id)| (id, position))
+                .collect();
+            for (use_position, &user_id) in block.instructions().iter().enumerate() {
+                let user = self.instruction(user_id)?;
+                for (index, &slot) in user.operands().iter().enumerate() {
+                    if user.opcode == Opcode::Phi && index % 2 == 1 {
+                        continue;
+                    }
+                    let value = self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                    let ValueKind::Instruction(producer_id) = self.value(value)?.kind else {
+                        continue;
+                    };
+                    let producer_block = self.instruction(producer_id)?.parent;
+                    let use_block = if user.opcode == Opcode::Phi {
+                        let incoming = self
+                            .operand(user.operands()[index + 1])?
+                            .value
+                            .ok_or(GraphError::BrokenLink)?;
+                        let ValueKind::Block(predecessor) = self.value(incoming)?.kind else {
+                            return Err(GraphError::InvalidPhi);
+                        };
+                        predecessor
+                    } else {
+                        block_id
+                    };
+                    if producer_block == use_block {
+                        if user.opcode != Opcode::Phi
+                            && positions
+                                .get(&producer_id)
+                                .is_none_or(|&position| position >= use_position)
+                        {
+                            return Err(GraphError::NonDominatingUse);
+                        }
+                    } else if tree.is_reachable(use_block)
+                        && (!tree.is_reachable(producer_block)
+                            || !tree.dominates(producer_block, use_block))
+                    {
+                        return Err(GraphError::NonDominatingUse);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn set_integer_flags(
@@ -942,6 +1032,7 @@ impl ValueModule {
                     }
                 }
             }
+            self.verify_dominance(function_id)?;
         }
         Ok(())
     }

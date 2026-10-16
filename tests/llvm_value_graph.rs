@@ -203,6 +203,47 @@ fn phi_incomings_must_match_predecessor_edges() {
 }
 
 #[test]
+fn verifier_checks_ssa_dominance_and_phi_edge_uses() {
+    let forward = "define i32 @f(i32 %x) {\nentry:\n  %a = add i32 %b, 1\n  %b = add i32 %x, 1\n  ret i32 %a\n}\n";
+    assert!(
+        llvm_parse::parse_value_module(forward)
+            .unwrap_err()
+            .message
+            .contains("NonDominatingUse")
+    );
+
+    let valid = "define i32 @f(i1 %condition, i32 %x) {\nentry:\n  br i1 %condition, label %left, label %right\nleft:\n  %only = add i32 %x, 1\n  br label %merge\nright:\n  br label %merge\nmerge:\n  %merged = phi i32 [ %only, %left ], [ %x, %right ]\n  ret i32 %merged\n}\n";
+    let module = llvm_parse::parse_value_module(valid).unwrap();
+    let (function_id, function) = module.functions().next().unwrap();
+    let [entry, left, right, merge] = function.blocks() else {
+        panic!("expected four blocks")
+    };
+    let tree = module.dominator_tree(function_id).unwrap().unwrap();
+    assert!(tree.dominates(*entry, *merge));
+    assert!(!tree.dominates(*left, *merge));
+    assert!(!tree.dominates(*right, *merge));
+    assert_eq!(module.verify(), Ok(()));
+
+    let bad_phi = valid.replace("[ %x, %right ]", "[ %only, %right ]");
+    assert!(
+        llvm_parse::parse_value_module(&bad_phi)
+            .unwrap_err()
+            .message
+            .contains("NonDominatingUse")
+    );
+    let bad_merge = valid.replace(
+        "  %merged = phi i32 [ %only, %left ], [ %x, %right ]",
+        "  %merged = add i32 %only, %x",
+    );
+    assert!(
+        llvm_parse::parse_value_module(&bad_merge)
+            .unwrap_err()
+            .message
+            .contains("NonDominatingUse")
+    );
+}
+
+#[test]
 fn values_track_each_operand_use_and_replacement() {
     let mut module = ValueModule::new();
     let function = module.add_function("f");
