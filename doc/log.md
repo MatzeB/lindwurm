@@ -1561,3 +1561,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   into /tmp/llparse_gcov_three_element_complete.ll. That complete input verifies,
   roundtrips, and matches Python. The raw incomplete file remains an audit
   failure; the other two raw failures are compact function definitions.
+
+## 2026-10-16 — Compact function bodies
+
+- Added top-level source-token scanning that keeps quoted names, strings, and
+  balanced operand groups intact. Function body openings are recognized by
+  parsing candidate headers, so return aggregates, prefix data, and quoted
+  braces cannot be mistaken for the body delimiter.
+- Function parsing now uses a queue of source fragments. Labels, multiple
+  instructions, and closing braces may share a physical line. Candidate
+  instruction boundaries are checked against the instruction grammar; opcodes
+  introducing constant expressions remain part of their surrounding operand.
+- Continuations for invoke/callbr/landingpad are split again after assembly, so
+  following compact statements remain separate. The parser retains ordinary
+  operand resolution, CFG checks, SSA slots, and implicit unlabeled blocks.
+- Three regression tests cover aggregate headers/returns, constants, quoted
+  assembly, named and implicit blocks, multi-instruction bodies, labels and
+  trailing braces, multiline invoke continuations, and invalid SSA/CFG inputs.
+- Both affected LLVM fixtures (EntryExitInstrumenter/mcount.ll and
+  ThinLTOBitcodeWriter/split-dsolocal.ll) roundtrip and match Python. Full Rust
+  tests pass, including nine token/layout tests; formatting and Clippy pass.
+- Audits: 216/216 Assembler and 999/1,000 raw Transform fixtures. Reports:
+  /tmp/llparse_assembler_compact_functions.json and
+  /tmp/llparse_transforms_compact_functions.json. The sole raw failure is the
+  GCOV fixture requiring appended metadata, whose complete input was verified
+  in the preceding work item. These audits do not establish complete LLVM IR
+  coverage or complete verification of the editable API.

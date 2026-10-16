@@ -107,3 +107,70 @@ fn metadata_definitions_can_be_adjacent_without_line_breaks() {
         output
     );
 }
+
+#[test]
+fn compact_function_bodies_keep_nested_values_and_statement_boundaries() {
+    let source = "@g = global i32 0\ndefine i32 @f(i32 %x) prefix { i8, i8 } { i8 1, i8 2 } \"brace\"=\"{}\" { entry: %a = add i32 %x, ptrtoint (ptr @g to i32) %b = add i32 %a, 1 br label %exit exit: ret i32 %b }\ndefine { i32, i32 } @pair() { ret { i32, i32 } { i32 1, i32 2 } }\ndefine ptr @address() { ret ptr getelementptr (i8, ptr @g, i64 1) }\ndefine void @assembly() { \"ret\": call void asm sideeffect \"ret } add\", \"\"() ret void }\n";
+    let module = llvm_parse::parse(source).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    assert_eq!(function.blocks().len(), 2);
+    assert_eq!(
+        module
+            .block(function.blocks()[0])
+            .unwrap()
+            .instructions()
+            .len(),
+        3
+    );
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(output.contains("ptrtoint (ptr @g to i32)"));
+    assert!(output.contains("prefix { i8, i8 } { i8 1, i8 2 }"));
+    assert!(output.contains("ret } add"));
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+        output
+    );
+}
+
+#[test]
+fn compact_labels_and_closing_braces_preserve_cfg_and_ssa_validation() {
+    for source in [
+        "define void @f() {entry: ret void}",
+        "define void @f() { ret void}",
+        "define i32 @f() { %r = add i32 1, 2 ret i32 %r}",
+        "define void @f() {entry: br label %next next: ret void}",
+        "define void @f() {\nentry: br label %next\nnext: ret void}\n",
+        "define void @f() {entry: ret void ret void}",
+    ] {
+        let module = llvm_parse::parse(source).unwrap();
+        let output = llvm_print::print_module(&module).unwrap();
+        assert_eq!(
+            llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+            output
+        );
+    }
+    for source in [
+        "define i32 @f() {entry: ret i32 %missing}",
+        "define void @f() {entry: br label %missing}",
+        "define void @f() {entry: %x = add i32 1, 2 next: ret void}",
+    ] {
+        assert!(llvm_parse::parse(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn compact_statements_can_follow_multiline_invoke_continuations() {
+    let source = "declare void @callee()\ndefine void @f() personality ptr null {\nentry: invoke void @callee()\n  to label %normal unwind label %exception normal: ret void\nexception: %pad = landingpad { ptr, i32 } cleanup resume { ptr, i32 } %pad}\n";
+    let module = llvm_parse::parse(source).unwrap();
+    let output = llvm_print::print_module(&module).unwrap();
+    let (_, function) = module.functions().nth(1).unwrap();
+    assert_eq!(function.blocks().len(), 3);
+    assert_eq!(
+        module.successors(function.blocks()[0]).unwrap(),
+        function.blocks()[1..]
+    );
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
+        output
+    );
+}

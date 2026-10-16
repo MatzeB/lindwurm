@@ -20,7 +20,7 @@ use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
     MemoryEffects, MemoryLocation,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 fn module_address_spaces(graph: &Module, line: usize) -> Result<AddressSpaces, ParseError> {
     let layout = DataLayout::for_module(graph).map_err(|err| error(line, err.to_string()))?;
@@ -3761,6 +3761,102 @@ fn metadata_definition_end(text: &str) -> Option<usize> {
     closing_delimiter(body, open, left, right).map(|end| offset + end + 1)
 }
 
+/// End of one top-level token or balanced operand group. Names and strings
+/// remain indivisible, including names that spell instruction keywords.
+fn source_token_end(text: &str, start: usize) -> usize {
+    let tail = &text[start..];
+    let first = tail.as_bytes()[0];
+    if first == b'"' {
+        return start + quoted_name_end(tail).unwrap_or(tail.len());
+    }
+    let close = match first {
+        b'(' => Some(b')'),
+        b'[' => Some(b']'),
+        b'{' => Some(b'}'),
+        b'<' => Some(b'>'),
+        _ => None,
+    };
+    if let Some(close) = close {
+        return closing_delimiter(text, start, first, close).map_or(text.len(), |end| end + 1);
+    }
+    if matches!(first, b'%' | b'@' | b'!' | b'#' | b'$' | b'^') {
+        return start + 1 + source_token_name_len(&tail[1..]);
+    }
+    let length = source_token_name_len(tail);
+    start
+        + if length > 0 {
+            length
+        } else {
+            tail.chars().next().unwrap().len_utf8()
+        }
+}
+
+fn source_token_name_len(text: &str) -> usize {
+    if text.starts_with('"') {
+        quoted_name_end(text).unwrap_or(text.len())
+    } else {
+        keyword_prefix(text).0.len()
+    }
+}
+
+fn function_body_start(text: &str, graph: &Module, line: usize) -> Option<usize> {
+    let mut position = 0;
+    while position < text.len() {
+        let byte = text.as_bytes()[position];
+        if byte == b'{' && parse_header(&text[..position + 1], line, graph).is_ok() {
+            return Some(position);
+        }
+        position = source_token_end(text, position);
+    }
+    None
+}
+
+/// Split compact bodies using lexical boundaries checked against the existing
+/// instruction grammar. Constant-expression opcodes are not instruction starts
+/// while the preceding instruction still needs that operand.
+fn body_statement_end(text: &str, graph: &Module, line: usize) -> usize {
+    if text.starts_with("#dbg_")
+        && let Some(open) = text.find('(')
+        && let Some(close) = closing_delimiter(text, open, b'(', b')')
+    {
+        return close + 1;
+    }
+    let mut position = 0;
+    while position < text.len() {
+        let end = source_token_end(text, position);
+        let token = &text[position..end];
+        if token == "}" {
+            return if position == 0 { end } else { position };
+        }
+        let tail = text[end..].trim_start();
+        let label = !token.starts_with(['%', '@', '!', '#', '$', '^'])
+            && (token.starts_with('"') || !keyword_prefix(token).0.is_empty())
+            && tail.starts_with(':');
+        if label && position == 0 {
+            return text.len() - tail.len() + 1;
+        }
+        let candidate = label
+            || token.starts_with('%') && tail.starts_with('=')
+            || !matches!(Opcode::from(token), Opcode::Unknown(_))
+            || matches!(token, "tail" | "musttail" | "notail");
+        if position > 0
+            && candidate
+            && let Ok(instruction) = parse_instruction(text[..position].trim_end(), line, graph)
+            && instruction
+                .operands
+                .iter()
+                .all(|(_, value)| !value.trim().is_empty())
+        {
+            return position;
+        }
+        position = end;
+        while position < text.len() && text[position..].starts_with(char::is_whitespace) {
+            position += text[position..].chars().next().unwrap().len_utf8();
+        }
+    }
+    text.len()
+}
+
 /// Assemble lexical continuations while keeping physical source locations.
 /// The resulting strings are parser input only; the value graph stores no
 /// statement text. Function bodies continue to expose individual instructions.
@@ -3843,11 +3939,7 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
 
 fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
     let mut graph = Module::new();
-    let statements = value_source_statements(input)?;
-    let mut lines = statements
-        .iter()
-        .map(|(index, source)| (*index, source.as_str()))
-        .peekable();
+    let mut lines: VecDeque<_> = value_source_statements(input)?.into();
     let mut function_names = HashSet::new();
     let mut global_names = HashMap::new();
     let mut pending_functions = Vec::new();
@@ -3856,9 +3948,9 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
     let mut pending_metadata_values = Vec::new();
     let mut pending_use_list_orders = Vec::new();
     let mut next_unnamed_global = 0_u64;
-    while let Some((index, source)) = lines.next() {
+    while let Some((index, source)) = lines.pop_front() {
         let line = index + 1;
-        let text = strip_comment(source).trim();
+        let text = strip_comment(&source).trim();
         if text.is_empty() {
             continue;
         }
@@ -3880,10 +3972,10 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             let mut value = value.trim().to_string();
             while value.starts_with('(') && closing_delimiter(&value, 0, b'(', b')').is_none() {
                 let (_, continuation) = lines
-                    .next()
+                    .pop_front()
                     .ok_or_else(|| error(line, "unterminated summary tuple"))?;
                 value.push(' ');
-                value.push_str(strip_comment(continuation).trim());
+                value.push_str(strip_comment(&continuation).trim());
             }
             let value = parse_summary_value(&mut graph, &value, line)?;
             graph
@@ -4136,6 +4228,19 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             }
             continue;
         }
+        let header;
+        let text = if text.starts_with("define ")
+            && let Some(open) = function_body_start(text, &graph, line)
+        {
+            let body = text[open + 1..].trim();
+            if !body.is_empty() {
+                lines.push_front((index, body.to_string()));
+            }
+            header = text[..open + 1].to_string();
+            header.as_str()
+        } else {
+            text
+        };
         let ParsedHeader {
             name,
             return_type,
@@ -4223,12 +4328,17 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
         let use_order_start = pending_use_list_orders.len();
         let mut current_block = None;
         let mut closed = false;
-        while let Some((index, source)) = lines.next() {
+        while let Some((index, source)) = lines.pop_front() {
             let line = index + 1;
-            let text = strip_comment(source).trim();
+            let text = strip_comment(&source).trim();
             if text.is_empty() {
                 continue;
             }
+            let end = body_statement_end(text, &graph, line);
+            if end < text.len() {
+                lines.push_front((index, text[end..].trim_start().to_string()));
+            }
+            let text = text[..end].trim_end();
             if text == "}" {
                 closed = true;
                 break;
@@ -4301,28 +4411,28 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             let mut instruction_text = text.to_string();
             let body = text.split_once(" = ").map_or(text, |(_, body)| body);
             if body.starts_with("landingpad ") {
-                while lines.peek().is_some_and(|(_, source)| {
+                while lines.front().is_some_and(|(_, source)| {
                     let tail = strip_comment(source).trim();
                     tail == "cleanup" || tail.starts_with("catch ") || tail.starts_with("filter ")
                 }) {
-                    let (_, continuation) = lines.next().unwrap();
+                    let (_, continuation) = lines.pop_front().unwrap();
                     instruction_text.push(' ');
-                    instruction_text.push_str(strip_comment(continuation).trim());
+                    instruction_text.push_str(strip_comment(&continuation).trim());
                 }
             }
             if body.starts_with("invoke ") || body.starts_with("callbr ") {
-                while lines.peek().is_some_and(|(_, source)| {
+                while lines.front().is_some_and(|(_, source)| {
                     let tail = strip_comment(source).trim();
                     tail.starts_with("to ") || tail.starts_with("unwind ")
                 }) {
-                    let (_, continuation) = lines.next().unwrap();
+                    let (_, continuation) = lines.pop_front().unwrap();
                     instruction_text.push(' ');
-                    instruction_text.push_str(strip_comment(continuation).trim());
+                    instruction_text.push_str(strip_comment(&continuation).trim());
                 }
             }
             if text.starts_with("switch ") && !text.contains(']') {
-                for (_, continuation) in lines.by_ref() {
-                    let continuation = strip_comment(continuation).trim();
+                while let Some((_, continuation)) = lines.pop_front() {
+                    let continuation = strip_comment(&continuation).trim();
                     instruction_text.push(' ');
                     instruction_text.push_str(continuation);
                     if continuation.contains(']') {
@@ -4330,7 +4440,12 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                     }
                 }
             }
-            let parsed = parse_instruction(&instruction_text, line, &graph)?;
+            let end = body_statement_end(&instruction_text, &graph, line);
+            if end < instruction_text.len() {
+                lines.push_front((index, instruction_text[end..].trim_start().to_string()));
+                instruction_text.truncate(end);
+            }
+            let parsed = parse_instruction(instruction_text.trim_end(), line, &graph)?;
             let result_source_name = parsed
                 .result_type
                 .as_ref()
