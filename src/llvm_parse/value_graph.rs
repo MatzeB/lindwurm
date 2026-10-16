@@ -123,27 +123,45 @@ fn split_name<'a>(
     let end = if text.starts_with('"') {
         quoted_name_end(text).ok_or_else(|| error(line, format!("unterminated {kind} name")))?
     } else {
-        text.find(marker)
+        text.find(|ch: char| ch.is_whitespace() || marker.starts_with(ch))
             .ok_or_else(|| error(line, format!("expected {kind} name")))?
     };
     let rest = text
         .get(end..)
+        .map(str::trim_start)
         .filter(|rest| rest.starts_with(marker))
         .ok_or_else(|| error(line, format!("expected {kind} name terminator")))?;
     Ok((parsed_name(&text[..end], line, kind, false)?, rest))
 }
 
-fn local_source_name(name: Option<String>, next_number: &mut u64) -> String {
+fn local_source_name(
+    name: Option<String>,
+    next_number: &mut u64,
+    line: usize,
+) -> Result<String, ParseError> {
     match name {
-        Some(name) if !name.bytes().all(|byte| byte.is_ascii_digit()) => name,
+        Some(name) if !name.bytes().all(|byte| byte.is_ascii_digit()) => Ok(name),
         Some(name) => {
-            *next_number += 1;
-            name
+            let number = name
+                .parse::<u64>()
+                .map_err(|_| error(line, "invalid numeric local ID"))?;
+            if number < *next_number {
+                return Err(error(
+                    line,
+                    "numeric local ID precedes the next available ID",
+                ));
+            }
+            *next_number = number
+                .checked_add(1)
+                .ok_or_else(|| error(line, "numeric local ID overflow"))?;
+            Ok(name)
         }
         None => {
             let name = next_number.to_string();
-            *next_number += 1;
-            name
+            *next_number = next_number
+                .checked_add(1)
+                .ok_or_else(|| error(line, "numeric local ID overflow"))?;
+            Ok(name)
         }
     }
 }
@@ -1577,16 +1595,16 @@ fn parse_cast_flags(
     }
 }
 
-fn parse_fast_math_flags(mut rest: &str, line: usize) -> Result<(FastMathFlags, &str), ParseError> {
+fn parse_fast_math_flags(
+    mut rest: &str,
+    _line: usize,
+) -> Result<(FastMathFlags, &str), ParseError> {
     let mut flags = FastMathFlags::default();
     loop {
         let Some((field, tail)) = rest.split_once(char::is_whitespace) else {
             return Ok((flags, rest));
         };
         if field == "fast" {
-            if flags != FastMathFlags::default() {
-                return Err(error(line, "duplicate fast math flag"));
-            }
             flags = FastMathFlags::fast();
             rest = tail.trim_start();
             continue;
@@ -1601,9 +1619,6 @@ fn parse_fast_math_flags(mut rest: &str, line: usize) -> Result<(FastMathFlags, 
             "afn" => &mut flags.afn,
             _ => return Ok((flags, rest)),
         };
-        if *flag {
-            return Err(error(line, "duplicate fast math flag"));
-        }
         *flag = true;
         rest = tail.trim_start();
     }
@@ -1662,8 +1677,8 @@ fn parse_indirect_symbol(
     let Some(after) = text.strip_prefix('@') else {
         return Ok(None);
     };
-    let (name, remainder) = split_name(after, " = ", line, "global")?;
-    let mut body = &remainder[3..];
+    let (name, remainder) = split_name(after, "=", line, "global")?;
+    let mut body = remainder[1..].trim_start();
     let mut properties = IndirectSymbolProperties::default();
     let kind;
     loop {
@@ -1761,8 +1776,8 @@ fn parse_global(text: &str, line: usize, graph: &ValueModule) -> Result<ParsedGl
     let after = text
         .strip_prefix('@')
         .ok_or_else(|| error(line, "expected global name"))?;
-    let (name, remainder) = split_name(after, " = ", line, "global")?;
-    let mut body = &remainder[3..];
+    let (name, remainder) = split_name(after, "=", line, "global")?;
+    let mut body = remainder[1..].trim_start();
     let mut properties = GlobalProperties::default();
     let mut explicit_linkage = false;
     let constant;
@@ -2519,8 +2534,8 @@ fn parse_instruction(
     metadata.reverse();
     let text = text[..body_len].trim_end();
     let (name, body) = if let Some(after) = text.strip_prefix('%') {
-        let (name, rest) = split_name(after, " = ", line, "result")?;
-        (Some(name), &rest[3..])
+        let (name, rest) = split_name(after, "=", line, "result")?;
+        (Some(name), rest[1..].trim_start())
     } else {
         (None, text)
     };
@@ -3694,8 +3709,12 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             continue;
         }
         if let Some(after) = text.strip_prefix('$') {
-            let (name, rest) = split_name(after, " = comdat ", line, "comdat")?;
-            let kind = rest[10..]
+            let (name, rest) = split_name(after, "=", line, "comdat")?;
+            let kind = rest[1..]
+                .trim_start()
+                .strip_prefix("comdat ")
+                .ok_or_else(|| error(line, "expected comdat definition"))?
+                .trim()
                 .parse::<ComdatSelectionKind>()
                 .map_err(|_| error(line, "invalid comdat selection kind"))?;
             graph
@@ -3704,8 +3723,12 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             continue;
         }
         if let Some(after) = text.strip_prefix('%') {
-            let (name, rest) = split_name(after, " = type ", line, "type")?;
-            let body = &rest[8..];
+            let (name, rest) = split_name(after, "=", line, "type")?;
+            let body = rest[1..]
+                .trim_start()
+                .strip_prefix("type ")
+                .ok_or_else(|| error(line, "expected type definition"))?
+                .trim();
             let body = if body.trim() == "opaque" {
                 None
             } else {
@@ -3955,7 +3978,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             let name = if declaration {
                 name
             } else {
-                Some(local_source_name(name, &mut next_number))
+                Some(local_source_name(name, &mut next_number, line)?)
             };
             let value = graph
                 .add_argument(function, ty, name.clone())
@@ -3999,7 +4022,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             }
             if let Some(label) = text.strip_suffix(':') {
                 let label = parsed_name(label, line, "block", true)?;
-                let source_name = local_source_name(Some(label.clone()), &mut next_number);
+                let source_name = local_source_name(Some(label.clone()), &mut next_number, line)?;
                 let block = graph
                     .append_block(function, Some(source_name.clone()))
                     .map_err(|err| error(line, format!("{err:?}")))?;
@@ -4013,7 +4036,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             let block = if let Some(block) = current_block {
                 block
             } else {
-                let name = local_source_name(None, &mut next_number);
+                let name = local_source_name(None, &mut next_number, line)?;
                 let block = graph
                     .append_block(function, Some(name.clone()))
                     .map_err(|err| error(line, format!("{err:?}")))?;
@@ -4089,7 +4112,8 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             let result_source_name = parsed
                 .result_type
                 .as_ref()
-                .map(|_| local_source_name(parsed.name.clone(), &mut next_number));
+                .map(|_| local_source_name(parsed.name.clone(), &mut next_number, line))
+                .transpose()?;
             let result = parsed
                 .result_type
                 .clone()
@@ -4205,6 +4229,9 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
                 operands: parsed.operands,
                 line,
             });
+            if graph.instruction(id).unwrap().opcode.is_terminator() {
+                current_block = None;
+            }
         }
         if !closed {
             return Err(error(line, "unterminated function body"));

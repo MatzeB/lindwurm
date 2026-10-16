@@ -963,3 +963,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Compiler-generated benchmark files do not exercise the full language. The
   next probe samples LLVM's Assembler tests, including deliberately invalid
   inputs that must be distinguished from genuine support gaps.
+
+## 2026-10-16 — Source IDs and lexical spacing
+
+- Explicit numeric source IDs now advance the next implicit ID to their
+  successor. Backward and overflowing IDs are rejected. Instructions after a
+  terminator start an implicit block, as LLVM's reader does. The Assembler
+  skip-value-numbers fixture now passes verified stable roundtrips.
+- Name separators accept flexible whitespace and quoted delimiters. Repeated
+  fast math flags combine idempotently, including flags before/after `fast`;
+  the complete LLVM fast-math-flags fixture now passes too.
+- The Assembler use-list fixture gets through source-ID resolution but still
+  fails strict use-list validation: composite constants are not yet shared.

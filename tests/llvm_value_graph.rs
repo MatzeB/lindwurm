@@ -6,6 +6,35 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn numeric_gaps_advance_implicit_ids_and_terminators_start_implicit_blocks() {
+    let source = "define i32 @f(i32 %10, i32) {\n  %20 = add i32 %10, %11\n  add i32 %20, 1\n  br label %30\n30:\n  ret i32 %21\n  ret i32 0\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("define i32 @f(i32 %0, i32 %1)"));
+    assert!(
+        printed.contains("%4 = add i32 %3, 1\n  br label %5\n5:\n  ret i32 %4\n6:\n  ret i32 0")
+    );
+    assert_eq!(
+        llvm_print::print_value_module(&llvm_parse::parse_value_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+    assert!(
+        llvm_parse::parse_value_module("define void @bad(i32 %10, i32 %9) {\n  ret void\n}\n")
+            .is_err()
+    );
+}
+
+#[test]
+fn name_separators_accept_spacing_and_quoted_delimiters() {
+    let source = "$c\t= comdat any\n%S\t= type { i32 }\n@g   =global i32 0\n@\"g=2\"=global i32 1\ndefine i32 @f (i32 %x) {\nentry:\n  %\"x=2\"\t= add i32 %x, 1\n  ret i32 %\"x=2\"\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("@g = global i32 0"));
+    assert!(printed.contains("@\"g=2\" = global i32 1"));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
 fn allocation_kinds_have_typed_flags_and_reject_conflicting_roles() {
     use llparse::llvm_ir::AllocationKind;
     let source = "declare ptr @malloc(i64) #0\nattributes #0 = { allockind(\"alloc,uninitialized\") allocsize(0) }\n";
@@ -1316,7 +1345,7 @@ fn floating_instructions_link_operands_and_keep_typed_flags() {
         llvm_parse::parse_value_module(
             &source.replace("fadd reassoc nnan float", "fadd nnan nnan float")
         )
-        .is_err()
+        .is_ok()
     );
     assert!(
         llvm_parse::parse_value_module(
@@ -1377,7 +1406,7 @@ fn floating_cast_and_select_flags_are_editable() {
     );
     assert!(
         llvm_parse::parse_value_module(&source.replace("select nnan i1", "select nnan nnan i1"))
-            .is_err()
+            .is_ok()
     );
 }
 
