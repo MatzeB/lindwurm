@@ -3,15 +3,16 @@ use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment
 use crate::llvm_ir::{
     AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
-    CmpXchgProperties, ComdatSelectionKind, DataLayout, DllStorage, FastMathFlags, FcmpPredicate,
-    FcmpProperties, FenceProperties, FunctionDataKind, FunctionProperties, GepProperties,
-    GlobalProperties, GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties,
-    IndirectSymbolKind, IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags,
-    IntegerValue, LandingPadClause, LandingPadProperties, Linkage, MemoryProperties,
-    MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandBundle,
-    OperandId, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId,
-    ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
-    parse_type_with_address_spaces, quoted_name_end,
+    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, DataLayout, DllStorage,
+    FastMathFlags, FcmpPredicate, FcmpProperties, FenceProperties, FunctionDataKind,
+    FunctionProperties, GepProperties, GlobalProperties, GlobalSanitizer, GraphConstant,
+    IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties,
+    InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue, LandingPadClause,
+    LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId,
+    MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId, SymbolModifierKind,
+    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
+    decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces,
+    quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -191,6 +192,7 @@ struct ParsedInstruction {
     atomic_rmw_properties: Option<AtomicRmwProperties>,
     sync_scope: Option<Vec<u8>>,
     landing_pad_properties: Option<LandingPadProperties>,
+    catch_switch_properties: Option<CatchSwitchProperties>,
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
     call_attribute_groups: Vec<u64>,
@@ -2212,6 +2214,7 @@ fn parse_instruction(
     let mut aggregate_indices = None;
     let mut memory_properties = None;
     let mut landing_pad_properties = None;
+    let mut catch_switch_properties = None;
     let mut fence_properties = None;
     let mut cmpxchg_properties = None;
     let mut atomic_rmw_properties = None;
@@ -2300,7 +2303,13 @@ fn parse_instruction(
             fast_math_flags = parsed;
             let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
             let mut operands = Vec::new();
-            for field in split_top_level(rest[consumed..].trim(), ',') {
+            let incoming = rest[consumed..].trim();
+            let fields = if incoming.is_empty() {
+                Vec::new()
+            } else {
+                split_top_level(incoming, ',')
+            };
+            for field in fields {
                 let contents = field
                     .trim()
                     .strip_prefix('[')
@@ -2709,6 +2718,71 @@ fn parse_instruction(
                 let value = typed_value(fields[0].trim(), line)?;
                 (None, vec![value, pointer])
             }
+        }
+        Opcode::CatchSwitch | Opcode::CatchPad | Opcode::CleanupPad => {
+            let tokens = attribute_tokens(rest, line)?;
+            if tokens.len() < 3 || tokens[0] != "within" {
+                return Err(error(line, "expected funclet parent and arguments"));
+            }
+            let mut operands = vec![(Type::Token, tokens[1].to_string())];
+            let inputs = tokens[2]
+                .strip_prefix('[')
+                .and_then(|text| text.strip_suffix(']'))
+                .ok_or_else(|| error(line, "expected funclet operand list"))?
+                .trim();
+            if !inputs.is_empty() {
+                for input in split_top_level(inputs, ',') {
+                    let operand = typed_value(input.trim(), line)?;
+                    if opcode == Opcode::CatchSwitch && operand.0 != Type::Label {
+                        return Err(error(line, "catchswitch handler must be a label"));
+                    }
+                    operands.push(operand);
+                }
+            }
+            if opcode == Opcode::CatchSwitch {
+                let unwind_to_caller = match &tokens[3..] {
+                    ["unwind", "to", "caller"] => true,
+                    ["unwind", "label", destination] => {
+                        operands.push((Type::Label, destination.to_string()));
+                        false
+                    }
+                    _ => return Err(error(line, "expected catchswitch unwind destination")),
+                };
+                catch_switch_properties = Some(CatchSwitchProperties { unwind_to_caller });
+            } else if tokens.len() != 3 {
+                return Err(error(line, "unexpected funclet pad suffix"));
+            }
+            (Some(Type::Token), operands)
+        }
+        Opcode::CatchRet => {
+            let tokens = attribute_tokens(rest, line)?;
+            let ["from", pad, "to", "label", destination] = tokens.as_slice() else {
+                return Err(error(line, "expected catchret pad and destination"));
+            };
+            (
+                None,
+                vec![
+                    (Type::Token, pad.to_string()),
+                    (Type::Label, destination.to_string()),
+                ],
+            )
+        }
+        Opcode::CleanupRet => {
+            let tokens = attribute_tokens(rest, line)?;
+            let operands = match tokens.as_slice() {
+                ["from", pad, "unwind", "to", "caller"] => vec![(Type::Token, pad.to_string())],
+                ["from", pad, "unwind", "label", destination] => vec![
+                    (Type::Token, pad.to_string()),
+                    (Type::Label, destination.to_string()),
+                ],
+                _ => {
+                    return Err(error(
+                        line,
+                        "expected cleanupret pad and unwind destination",
+                    ));
+                }
+            };
+            (None, operands)
         }
         Opcode::Resume => (None, vec![typed_value(rest, line)?]),
         Opcode::LandingPad => {
@@ -3156,6 +3230,7 @@ fn parse_instruction(
         atomic_rmw_properties,
         sync_scope,
         landing_pad_properties,
+        catch_switch_properties,
         alloca_properties,
         call_properties,
         call_attribute_groups,
@@ -3166,6 +3241,16 @@ fn parse_instruction(
 /// Parse the supported subset directly into a use-def graph. The parser does
 /// not build or retain the older syntax module or instruction text.
 pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
+    parse_value_module_impl(input, true)
+}
+
+/// Construct a linked graph without running the final semantic verifier.
+/// Operand resolution and mutation contracts still apply during construction.
+pub fn parse_value_module_unverified(input: &str) -> Result<ValueModule, ParseError> {
+    parse_value_module_impl(input, false)
+}
+
+fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, ParseError> {
     let mut graph = ValueModule::new();
     let mut lines = input.lines().enumerate().peekable();
     let mut function_names = HashSet::new();
@@ -3637,6 +3722,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .set_landing_pad_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
+            if let Some(properties) = parsed.catch_switch_properties {
+                graph
+                    .set_catch_switch_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
             if let Some(mut properties) = parsed.memory_properties {
                 if let Some(atomic) = &mut properties.atomic {
                     atomic.sync_scope = sync_scope;
@@ -3823,7 +3913,13 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             .set_operand(slot, value)
             .map_err(|err| error(line, format!("{err:?}")))?;
     }
-    graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
+    if verify {
+        graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
+    } else {
+        graph
+            .verify_links()
+            .map_err(|err| error(1, format!("{err:?}")))?;
+    }
     canonicalize_numeric_names(&mut graph).map_err(|err| error(1, format!("{err:?}")))?;
     Ok(graph)
 }

@@ -2,7 +2,7 @@
 use crate::llvm_ir::{BasicBlock, Function, Instruction, Item, Module};
 use std::fmt::Write;
 mod value_graph;
-pub use value_graph::print_value_module;
+pub use value_graph::{print_value_module, print_value_module_unverified};
 
 pub fn print_module(module: &Module) -> String {
     let mut out = String::new();

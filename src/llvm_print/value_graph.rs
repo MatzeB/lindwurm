@@ -368,7 +368,20 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
 
 /// Print the structured opcode subset using the current operand links.
 pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
-    module.verify()?;
+    print_value_module_impl(module, true)
+}
+
+/// Print a linked intermediate module without requiring semantic validity.
+pub fn print_value_module_unverified(module: &ValueModule) -> Result<String, GraphError> {
+    print_value_module_impl(module, false)
+}
+
+fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String, GraphError> {
+    if verify {
+        module.verify()?;
+    } else {
+        module.verify_links()?;
+    }
     let program_address_space = DataLayout::for_value_module(module)
         .map_err(|_| GraphError::InvalidFunctionProperties)?
         .program_address_space;
@@ -849,7 +862,7 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         }
                         out.push(']');
                     }
-                    (Opcode::Phi, incoming) if incoming.len() >= 2 && incoming.len() % 2 == 0 => {
+                    (Opcode::Phi, incoming) if incoming.len() % 2 == 0 => {
                         let result = instruction.result.ok_or(GraphError::BrokenLink)?;
                         out.push_str("phi");
                         write_fast_math_flags(
@@ -858,7 +871,10 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                                 .fast_math_flags()
                                 .ok_or(GraphError::InvalidFlags)?,
                         );
-                        write!(out, " {} ", module.value(result)?.ty).unwrap();
+                        write!(out, " {}", module.value(result)?.ty).unwrap();
+                        if !incoming.is_empty() {
+                            out.push(' ');
+                        }
                         for (index, pair) in incoming.chunks_exact(2).enumerate() {
                             if index != 0 {
                                 out.push_str(", ");
@@ -1196,6 +1212,75 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                         }
                         if let Some(align) = properties.alignment {
                             write!(out, ", align {align}").unwrap();
+                        }
+                    }
+                    (Opcode::CatchSwitch, [parent, destinations @ ..]) => {
+                        let properties = instruction
+                            .catch_switch_properties()
+                            .ok_or(GraphError::InvalidException)?;
+                        let handler_count = instruction
+                            .catch_switch_handlers()
+                            .ok_or(GraphError::InvalidException)?
+                            .len();
+                        write!(out, "catchswitch within {} [", spelling(module, *parent)?).unwrap();
+                        for (index, &target) in destinations[..handler_count].iter().enumerate() {
+                            if index != 0 {
+                                out.push_str(", ");
+                            }
+                            write!(out, "label {}", spelling(module, target)?).unwrap();
+                        }
+                        out.push_str("] unwind ");
+                        if properties.unwind_to_caller {
+                            out.push_str("to caller");
+                        } else {
+                            write!(
+                                out,
+                                "label {}",
+                                spelling(module, destinations[handler_count])?
+                            )
+                            .unwrap();
+                        }
+                    }
+                    (
+                        opcode @ (Opcode::CatchPad | Opcode::CleanupPad),
+                        [parent, arguments @ ..],
+                    ) => {
+                        write!(
+                            out,
+                            "{} within {} [",
+                            opcode.as_str(),
+                            spelling(module, *parent)?
+                        )
+                        .unwrap();
+                        for (index, &argument) in arguments.iter().enumerate() {
+                            if index != 0 {
+                                out.push_str(", ");
+                            }
+                            write!(
+                                out,
+                                "{} {}",
+                                module.value(argument)?.ty,
+                                spelling(module, argument)?
+                            )
+                            .unwrap();
+                        }
+                        out.push(']');
+                    }
+                    (Opcode::CatchRet, [pad, destination]) => {
+                        write!(
+                            out,
+                            "catchret from {} to label {}",
+                            spelling(module, *pad)?,
+                            spelling(module, *destination)?
+                        )
+                        .unwrap();
+                    }
+                    (Opcode::CleanupRet, [pad, destination @ ..]) => {
+                        write!(out, "cleanupret from {} unwind ", spelling(module, *pad)?).unwrap();
+                        if let Some(&destination) = destination.first() {
+                            write!(out, "label {}", spelling(module, destination)?).unwrap();
+                        } else {
+                            out.push_str("to caller");
                         }
                     }
                     (Opcode::Resume, [value]) => {

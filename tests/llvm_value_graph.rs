@@ -6,6 +6,63 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn funclets_link_parent_tokens_arguments_and_control_flow() {
+    let source = include_str!("fixtures/value_graph_funclets.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().nth(2).unwrap();
+    let blocks = function.blocks().to_vec();
+    assert_eq!(
+        module.successors(blocks[1]).unwrap(),
+        vec![blocks[2], blocks[3]]
+    );
+    assert!(module.successors(blocks[3]).unwrap().is_empty());
+    let switch = module.block(blocks[1]).unwrap().instructions()[0];
+    let handlers = module
+        .instruction(switch)
+        .unwrap()
+        .catch_switch_handlers()
+        .unwrap();
+    assert_eq!(handlers.len(), 1);
+    let pad = module.block(blocks[2]).unwrap().instructions()[0];
+    let pad_value = module.instruction(pad).unwrap().result.unwrap();
+    assert_eq!(module.value(pad_value).unwrap().uses().len(), 2);
+    let catchret = module.block(blocks[2]).unwrap().instructions()[2];
+    let cleanup = module.block(blocks[3]).unwrap().instructions()[0];
+    let cleanup_value = module.instruction(cleanup).unwrap().result.unwrap();
+    let parent = module.instruction(catchret).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(parent, cleanup_value),
+        Err(GraphError::InvalidException)
+    );
+    assert_eq!(module.verify(), Ok(()));
+    let invalid = source.replace(
+        "%pad = catchpad",
+        "%extra = add i32 1, 2\n  %pad = catchpad",
+    );
+    assert!(llvm_parse::parse_value_module(&invalid).is_err());
+    let intermediate = llvm_parse::parse_value_module_unverified(&invalid).unwrap();
+    assert_eq!(intermediate.verify(), Err(GraphError::InvalidException));
+    let printed = llvm_print::print_value_module_unverified(&intermediate).unwrap();
+    assert!(llvm_parse::parse_value_module_unverified(&printed).is_ok());
+}
+
+#[test]
+fn empty_phi_is_valid_only_without_predecessor_edges() {
+    let source =
+        "define i32 @f() {\nentry:\n  ret i32 0\ndead:\n  %empty = phi i32\n  ret i32 %empty\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let reachable = source.replace("ret i32 0", "br label %dead");
+    assert!(
+        llvm_parse::parse_value_module(&reachable)
+            .unwrap_err()
+            .message
+            .contains("InvalidPhi")
+    );
+}
+
+#[test]
 fn landingpads_link_clauses_and_check_exception_value_types() {
     let source = include_str!("fixtures/value_graph_landingpad.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

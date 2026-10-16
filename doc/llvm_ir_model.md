@@ -163,6 +163,11 @@ Atomic memory instructions use typed orderings and operation tags. Their
 synchronization scopes are interned module-owned byte strings. Property edits
 validate ordering combinations and memory types, and value operands retain
 the usual use, scope, and replacement checks.
+Call terminator destinations, funclet parents, handler blocks, and unwind
+destinations are operand links. Verification checks normal-edge availability
+for invoke/callbr results and funclet parent tags and nesting. The default
+parser and printer verify semantics; explicit unverified entry points support
+inspection of linked intermediate modules that fail the semantic verifier.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

@@ -8,7 +8,7 @@ use crate::llvm_ir::{
 };
 pub use constants::{constant_type, parse_constant};
 use std::fmt;
-pub use value_graph::parse_value_module;
+pub use value_graph::{parse_value_module, parse_value_module_unverified};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {

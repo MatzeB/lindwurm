@@ -290,6 +290,7 @@ pub enum GraphConstant {
     Floating(u128),
     Bool(bool),
     Null,
+    TokenNone,
     Undef,
     Poison,
     ZeroInitializer,
@@ -327,6 +328,7 @@ impl GraphConstant {
             Self::Floating(bits) => super::float_format::valid_floating_bits(ty, *bits),
             Self::Bool(_) => *ty == Type::Integer(1),
             Self::Null => matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }),
+            Self::TokenNone => *ty == Type::Token,
             Self::Undef | Self::Poison | Self::ZeroInitializer => true,
             Self::Aggregate(_) => matches!(
                 ty,
@@ -389,6 +391,7 @@ impl GraphConstant {
             }
             (_, "zeroinitializer") => Some(Self::ZeroInitializer),
             (Type::Pointer { .. } | Type::TypedPointer { .. }, "null") => Some(Self::Null),
+            (Type::Token, "none") => Some(Self::TokenNone),
             (Type::Integer(1), "true") => Some(Self::Bool(true)),
             (Type::Integer(1), "false") => Some(Self::Bool(false)),
             (Type::Integer(bits) | Type::Byte(bits), digits) => Some(Self::Integer(
@@ -408,6 +411,7 @@ impl GraphConstant {
             Self::Bool(true) => Some("true".into()),
             Self::Bool(false) => Some("false".into()),
             Self::Null => Some("null".into()),
+            Self::TokenNone => Some("none".into()),
             Self::Undef => Some("undef".into()),
             Self::Poison => Some("poison".into()),
             Self::ZeroInitializer => Some("zeroinitializer".into()),
@@ -541,6 +545,7 @@ pub enum InstructionData {
     CmpXchg(Option<CmpXchgProperties>),
     AtomicRmw(Option<AtomicRmwProperties>),
     LandingPad(Option<LandingPadProperties>),
+    CatchSwitch(Option<CatchSwitchProperties>),
     Call(Option<CallProperties>),
 }
 
@@ -837,6 +842,11 @@ pub struct LandingPadProperties {
     pub clauses: Vec<LandingPadClause>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CatchSwitchProperties {
+    pub unwind_to_caller: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AllocaProperties {
     pub allocated_type: Type,
@@ -896,6 +906,11 @@ pub enum InstructionForm {
     CallBr,
     LandingPad,
     Resume,
+    CatchSwitch,
+    CatchPad,
+    CleanupPad,
+    CatchRet,
+    CleanupRet,
 }
 
 impl InstructionForm {
@@ -911,7 +926,7 @@ impl InstructionForm {
             (Opcode::Br, 3) => Self::ConditionalBranch,
             (Opcode::Switch, count) if count >= 2 && count % 2 == 0 => Self::Switch,
             (Opcode::IndirectBr, count) if count >= 1 => Self::IndirectBranch,
-            (Opcode::Phi, count) if count >= 2 && count % 2 == 0 => Self::Phi,
+            (Opcode::Phi, count) if count % 2 == 0 => Self::Phi,
             (Opcode::ICmp, 2) => Self::IntegerCompare,
             (Opcode::FCmp, 2) => Self::FloatingCompare,
             (Opcode::FNeg, 1) => Self::FloatingNegate,
@@ -953,6 +968,11 @@ impl InstructionForm {
             (Opcode::CallBr, count) if count >= 2 => Self::CallBr,
             (Opcode::LandingPad, _) => Self::LandingPad,
             (Opcode::Resume, 1) => Self::Resume,
+            (Opcode::CatchSwitch, count) if count >= 2 => Self::CatchSwitch,
+            (Opcode::CatchPad, count) if count >= 1 => Self::CatchPad,
+            (Opcode::CleanupPad, count) if count >= 1 => Self::CleanupPad,
+            (Opcode::CatchRet, 2) => Self::CatchRet,
+            (Opcode::CleanupRet, 1 | 2) => Self::CleanupRet,
             (
                 Opcode::Add
                 | Opcode::Sub
@@ -985,6 +1005,11 @@ impl InstructionForm {
                 | Opcode::Freeze
                 | Opcode::VAArg
                 | Opcode::Resume
+                | Opcode::CatchSwitch
+                | Opcode::CatchPad
+                | Opcode::CleanupPad
+                | Opcode::CatchRet
+                | Opcode::CleanupRet
                 | Opcode::ExtractValue
                 | Opcode::InsertValue
                 | Opcode::ExtractElement
@@ -1052,6 +1077,8 @@ impl InstructionForm {
             | Self::IndirectBranch
             | Self::Unreachable
             | Self::Resume
+            | Self::CatchRet
+            | Self::CleanupRet
                 if result_type.is_some() =>
             {
                 Err(GraphError::TypeMismatch)
@@ -1110,6 +1137,7 @@ impl InstructionForm {
             Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == Type::Integer(1)) => Err(GraphError::TypeMismatch),
             Self::AtomicRmw if result_type.is_none() => Err(GraphError::TypeMismatch),
             Self::LandingPad if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(GraphError::TypeMismatch),
+            Self::CatchSwitch | Self::CatchPad | Self::CleanupPad if result_type != Some(&Type::Token) => Err(GraphError::TypeMismatch),
             Self::VAArg if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(GraphError::TypeMismatch),
             _ => Ok(form),
         }
@@ -1153,6 +1181,23 @@ impl GraphInstruction {
         } else {
             None
         }
+    }
+
+    pub fn catch_switch_properties(&self) -> Option<CatchSwitchProperties> {
+        if let InstructionData::CatchSwitch(properties) = self.data {
+            properties
+        } else {
+            None
+        }
+    }
+
+    pub fn catch_switch_handlers(&self) -> Option<&[OperandId]> {
+        let properties = self.catch_switch_properties()?;
+        let end = self
+            .operands
+            .len()
+            .checked_sub(usize::from(!properties.unwind_to_caller))?;
+        self.operands.get(1..end)
     }
 
     pub fn integer_flags(&self) -> Option<IntegerFlags> {
@@ -3530,6 +3575,7 @@ impl ValueModule {
             Opcode::CmpXchg => InstructionData::CmpXchg(None),
             Opcode::AtomicRmw => InstructionData::AtomicRmw(None),
             Opcode::LandingPad => InstructionData::LandingPad(None),
+            Opcode::CatchSwitch => InstructionData::CatchSwitch(None),
             Opcode::Call | Opcode::Invoke | Opcode::CallBr => InstructionData::Call(None),
             _ => InstructionData::Plain,
         };
@@ -3569,9 +3615,20 @@ impl ValueModule {
                 }
                 return Ok(targets);
             }
-            InstructionForm::IndirectBranch | InstructionForm::Invoke | InstructionForm::CallBr => {
+            InstructionForm::IndirectBranch
+            | InstructionForm::Invoke
+            | InstructionForm::CallBr
+            | InstructionForm::CatchSwitch
+            | InstructionForm::CatchRet
+            | InstructionForm::CleanupRet => {
                 let mut targets = Vec::new();
-                let operands = if instruction.opcode == Opcode::IndirectBr {
+                let operands = if matches!(
+                    instruction.opcode,
+                    Opcode::IndirectBr
+                        | Opcode::CatchSwitch
+                        | Opcode::CatchRet
+                        | Opcode::CleanupRet
+                ) {
                     &instruction.operands[1..]
                 } else {
                     instruction
@@ -3683,21 +3740,118 @@ impl ValueModule {
         Ok(seen)
     }
 
-    fn verify_landing_pads(&self, function: FunctionId) -> Result<(), GraphError> {
+    fn first_non_phi(&self, block: BlockId) -> Result<InstructionId, GraphError> {
+        self.block(block)?
+            .instructions()
+            .iter()
+            .copied()
+            .find(|&id| {
+                self.instruction(id)
+                    .is_ok_and(|instruction| instruction.opcode != Opcode::Phi)
+            })
+            .ok_or(GraphError::InvalidException)
+    }
+
+    fn verify_exception_pads(&self, function: FunctionId) -> Result<(), GraphError> {
         let owner = self.function(function)?;
         let mut exception_type = None;
         for &block in owner.blocks() {
             let instructions = self.block(block)?.instructions();
             for (index, &id) in instructions.iter().enumerate() {
                 let instruction = self.instruction(id)?;
-                let ty = match instruction.opcode {
-                    Opcode::LandingPad => {
-                        if instructions[..index].iter().any(|&previous| {
+                let is_pad = matches!(
+                    instruction.opcode,
+                    Opcode::LandingPad
+                        | Opcode::CatchSwitch
+                        | Opcode::CatchPad
+                        | Opcode::CleanupPad
+                );
+                if is_pad
+                    || matches!(
+                        instruction.opcode,
+                        Opcode::Resume | Opcode::CatchRet | Opcode::CleanupRet
+                    )
+                {
+                    if !owner
+                        .data()
+                        .iter()
+                        .any(|data| data.kind == FunctionDataKind::Personality)
+                    {
+                        return Err(GraphError::InvalidException);
+                    }
+                    if is_pad
+                        && instructions[..index].iter().any(|&previous| {
                             self.instruction(previous)
                                 .is_ok_and(|previous| previous.opcode != Opcode::Phi)
-                        }) {
+                        })
+                    {
+                        return Err(GraphError::InvalidException);
+                    }
+                }
+                if matches!(
+                    instruction.opcode,
+                    Opcode::CatchSwitch | Opcode::CatchPad | Opcode::CleanupPad
+                ) {
+                    if instruction.opcode == Opcode::CatchSwitch {
+                        for &slot in instruction
+                            .catch_switch_handlers()
+                            .ok_or(GraphError::InvalidException)?
+                        {
+                            let target = self.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                            let ValueKind::Block(block) = self.value(target)?.kind else {
+                                return Err(GraphError::InvalidException);
+                            };
+                            let pad = self.instruction(self.first_non_phi(block)?)?;
+                            if pad.opcode != Opcode::CatchPad
+                                || self.operand(pad.operands[0])?.value != instruction.result
+                            {
+                                return Err(GraphError::InvalidException);
+                            }
+                        }
+                        if !instruction
+                            .catch_switch_properties()
+                            .ok_or(GraphError::InvalidException)?
+                            .unwind_to_caller
+                        {
+                            let target = self
+                                .operand(
+                                    *instruction
+                                        .operands
+                                        .last()
+                                        .ok_or(GraphError::InvalidException)?,
+                                )?
+                                .value
+                                .ok_or(GraphError::BrokenLink)?;
+                            let ValueKind::Block(block) = self.value(target)?.kind else {
+                                return Err(GraphError::InvalidException);
+                            };
+                            if !matches!(
+                                self.instruction(self.first_non_phi(block)?)?.opcode,
+                                Opcode::CatchSwitch | Opcode::CleanupPad
+                            ) {
+                                return Err(GraphError::InvalidException);
+                            }
+                        }
+                    }
+                    let mut seen = HashSet::new();
+                    let mut current = id;
+                    loop {
+                        if !seen.insert(current) {
                             return Err(GraphError::InvalidException);
                         }
+                        let parent = self
+                            .operand(self.instruction(current)?.operands[0])?
+                            .value
+                            .ok_or(GraphError::BrokenLink)?;
+                        if let ValueKind::Instruction(parent) = self.value(parent)?.kind {
+                            current = parent;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                let ty = match instruction.opcode {
+                    Opcode::LandingPad => {
                         &self
                             .value(instruction.result.ok_or(GraphError::InvalidException)?)?
                             .ty
@@ -3713,13 +3867,6 @@ impl ValueModule {
                     }
                     _ => continue,
                 };
-                if !owner
-                    .data()
-                    .iter()
-                    .any(|data| data.kind == FunctionDataKind::Personality)
-                {
-                    return Err(GraphError::InvalidException);
-                }
                 if exception_type.is_some_and(|existing| existing != ty) {
                     return Err(GraphError::TypeMismatch);
                 }
@@ -4082,6 +4229,23 @@ impl ValueModule {
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
             .data = InstructionData::Alloca(Some(properties));
+        Ok(())
+    }
+
+    pub fn set_catch_switch_properties(
+        &mut self,
+        id: InstructionId,
+        properties: CatchSwitchProperties,
+    ) -> Result<(), GraphError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode != Opcode::CatchSwitch {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        if instruction.operands.len() < if properties.unwind_to_caller { 2 } else { 3 } {
+            return Err(GraphError::InvalidException);
+        }
+        self.instructions[id.slot].as_mut().unwrap().data =
+            InstructionData::CatchSwitch(Some(properties));
         Ok(())
     }
 
@@ -4785,6 +4949,49 @@ impl ValueModule {
                         return Err(GraphError::TypeMismatch);
                     }
                     &candidate.ty
+                }
+            }
+            InstructionForm::CatchSwitch
+            | InstructionForm::CatchPad
+            | InstructionForm::CleanupPad => {
+                if operand.index == 0 {
+                    let parent = if let ValueKind::Instruction(parent) = candidate.kind {
+                        Some(&self.instruction(parent)?.opcode)
+                    } else {
+                        None
+                    };
+                    let valid = if instruction.opcode == Opcode::CatchPad {
+                        parent == Some(&Opcode::CatchSwitch)
+                    } else {
+                        matches!(candidate.constant, Some(GraphConstant::TokenNone))
+                            || matches!(parent, Some(Opcode::CatchPad | Opcode::CleanupPad))
+                    };
+                    if candidate.ty != Type::Token || !valid {
+                        return Err(GraphError::InvalidException);
+                    }
+                    &Type::Token
+                } else if instruction.opcode == Opcode::CatchSwitch {
+                    &Type::Label
+                } else {
+                    &candidate.ty
+                }
+            }
+            InstructionForm::CatchRet | InstructionForm::CleanupRet => {
+                if operand.index == 0 {
+                    let expected = if instruction.opcode == Opcode::CatchRet {
+                        Opcode::CatchPad
+                    } else {
+                        Opcode::CleanupPad
+                    };
+                    let ValueKind::Instruction(pad) = candidate.kind else {
+                        return Err(GraphError::InvalidException);
+                    };
+                    if self.instruction(pad)?.opcode != expected {
+                        return Err(GraphError::InvalidException);
+                    }
+                    &Type::Token
+                } else {
+                    &Type::Label
                 }
             }
             InstructionForm::Resume => &candidate.ty,
@@ -6341,6 +6548,14 @@ impl ValueModule {
                             }
                         }
                         (Opcode::LandingPad, _) => return Err(GraphError::InvalidException),
+                        (Opcode::CatchSwitch, InstructionData::CatchSwitch(Some(properties))) => {
+                            if instruction.operands.len()
+                                < if properties.unwind_to_caller { 2 } else { 3 }
+                            {
+                                return Err(GraphError::InvalidException);
+                            }
+                        }
+                        (Opcode::CatchSwitch, _) => return Err(GraphError::InvalidException),
                         (_, InstructionData::Plain) => {}
                         (_, InstructionData::IntegerArithmetic(_)) => {
                             return Err(GraphError::InvalidFlags);
@@ -6395,7 +6610,7 @@ impl ValueModule {
                     }
                 }
             }
-            self.verify_landing_pads(function_id)?;
+            self.verify_exception_pads(function_id)?;
             self.verify_dominance(function_id)?;
         }
         Ok(())

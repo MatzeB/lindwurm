@@ -834,3 +834,20 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Verification checks clause types and constant requirements, personality
   presence, landingpad placement, and consistent exception-value types within
   a function. The original exception fixture now reaches catchswitch at line 42.
+
+## 2026-10-15 — Funclet tokens and exceptional control flow
+
+- Added catchswitch, catchpad, cleanuppad, catchret, cleanupret, and the typed
+  `token none` constant. Parent pads, arguments, handlers, and unwind targets
+  are linked operands; unwind-to-caller is an explicit catchswitch property.
+- Verification checks pad tags, parent chains, handler relationships,
+  personality presence, placement, and nesting cycles. Empty PHIs are accepted
+  in blocks with no predecessor edges.
+- The original exception fixture contains a catchswitch after a catchpad in
+  the same block, which LLVM's verifier rejects. Added explicit unverified
+  parse/print APIs and a probe `--unverified` option for inspecting linked
+  intermediate IR. Construction still resolves and checks operand links.
+- The whole exception fixture roundtrips through that optional path. Output
+  differs from Python only in blank lines and trailing whitespace on the empty
+  PHI. Strict verification remains enabled by default; verified fixtures cover
+  valid funclets, edge-defined call results, landingpads, and resumption.
