@@ -1807,3 +1807,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   removed slot; this API deliberately preserves surviving order and handles.
   No LLVM binary was executed. Full Rust tests, formatting, Clippy across all
   targets, and diff checks pass.
+
+## 2026-10-16 — Named instruction operand views
+
+- Added branch_operands, switch_operands, phi_incomings, gep_operands, and
+  call_operands over existing operand slots. Public role types distinguish
+  conditional/unconditional branches, PHI value/predecessor pairs, switch
+  value/destination pairs, GEP base/indices, and callee/arguments/bundle inputs/
+  call destinations. Switch and PHI iterators preserve parallel occurrences,
+  support exact lengths and reverse traversal, and borrow instruction storage
+  independently of a temporary view wrapper. The views allocate nothing and
+  leave value resolution and checked mutation on Module.
+- Getters reject incompatible opcodes/shapes without interpreting text. Staged
+  construction still exposes unfilled slots, zero-case switches, and empty
+  PHIs; call views require properties before determining operand boundaries.
+- CFG switch queries, successor selection, switch case edits, PHI repair,
+  call destination lookup, and switch/PHI printing now use named views. Scalar
+  GEP analysis uses the base/index view and no longer constructs a temporary
+  vector of all resolved operands; constant GEPs reuse that decomposition.
+- Four integration tests cover live edits through view handles, surviving case
+  identity, repeated targets, PHI iteration, GEP index replacement and reverse
+  uses, direct/indirect calls, invoke/callbr destinations, ordinary arguments
+  versus bundles (including an empty bundle), temporary view iteration, staged
+  construction, and verified parse/print/reparse stability.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Replayed the selected LLVM corpus: Assembler 216/216, Transform 999/1000.
+  The sole failure remains the raw incomplete GCOV three-element-mdnode input;
+  the version completed by its RUN command also roundtrips successfully.
+  Reports: /tmp/llparse_assembler_operand_views.json and
+  /tmp/llparse_transforms_operand_views.json.

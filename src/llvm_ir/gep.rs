@@ -1,7 +1,7 @@
 //! Target-independent decomposition of scalar GEPs into byte offsets.
 use super::{
-    Constant, DataLayout, GepProperties, InstructionId, IntegerValue, IrError, LayoutError, Module,
-    OperandId, Type, ValueId,
+    Constant, DataLayout, GepOperands, GepProperties, InstructionId, IntegerValue, IrError,
+    LayoutError, Module, Type, ValueId,
 };
 use num_bigint::BigInt;
 use std::fmt;
@@ -82,7 +82,7 @@ pub fn decompose_gep(
         module,
         &module.value(result)?.ty,
         instruction.gep_properties().ok_or(IrError::InvalidGep)?,
-        instruction.operands(),
+        instruction.gep_operands().ok_or(IrError::InvalidGep)?,
         layout,
     )
 }
@@ -101,7 +101,14 @@ pub fn decompose_gep_constant(
     else {
         return Err(IrError::InvalidGep.into());
     };
-    decompose(module, &value.ty, properties, operands, layout)
+    let (&base, indices) = operands.split_first().ok_or(IrError::InvalidGep)?;
+    decompose(
+        module,
+        &value.ty,
+        properties,
+        GepOperands { base, indices },
+        layout,
+    )
 }
 
 fn signed(value: BigInt, bits: u32) -> BigInt {
@@ -112,7 +119,7 @@ fn decompose(
     module: &Module,
     result: &Type,
     properties: &GepProperties,
-    operands: &[OperandId],
+    operands: GepOperands<'_>,
     layout: &DataLayout,
 ) -> Result<GepOffset, GepError> {
     let address_space = match result {
@@ -122,11 +129,10 @@ fn decompose(
         Type::Vector { .. } => return Err(GepError::VectorResult),
         _ => return Err(IrError::InvalidGep.into()),
     };
-    let values = operands
-        .iter()
-        .map(|&slot| module.operand(slot)?.value.ok_or(IrError::BrokenLink))
-        .collect::<Result<Vec<_>, _>>()?;
-    let (&base, indices) = values.split_first().ok_or(IrError::InvalidGep)?;
+    let base = module
+        .operand(operands.base)?
+        .value
+        .ok_or(IrError::BrokenLink)?;
     if !matches!(&module.value(base)?.ty, Type::Pointer { address_space: space } | Type::TypedPointer { address_space: space, .. } if *space == address_space)
     {
         return Err(IrError::TypeMismatch.into());
@@ -140,7 +146,8 @@ fn decompose(
     layout.alloc_size(&current)?;
     let mut terms = Vec::new();
     let mut constant = BigInt::from(0);
-    for (position, &index) in indices.iter().enumerate() {
+    for (position, &slot) in operands.indices.iter().enumerate() {
+        let index = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
         let value = module.value(index)?;
         let Type::Integer(source_bits) = value.ty else {
             return Err(GepError::NonScalarIndex);

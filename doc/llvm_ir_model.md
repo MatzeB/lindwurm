@@ -69,6 +69,35 @@ unreachable use, including self and forward uses, following LLVM's policy.
 Basic block targets and phi incoming blocks are operands as well, so CFG
 edits cannot silently leave label references stale.
 
+### Named operand roles
+
+Common instruction views expose roles without repeating operand offsets:
+
+- `branch_operands` returns `BranchOperands::Unconditional` or `Conditional`,
+  with named condition and destination slots. `destinations()` yields targets
+  in true/false order, retaining parallel edges.
+- `switch_operands` separates condition and default destination from `cases()`.
+  Cases have named value/destination slots; `destinations()` includes the
+  default first. Case iteration supports exact length and reverse traversal.
+- `phi_incomings` iterates named value/predecessor pairs, including repeated
+  predecessors, with exact length and reverse traversal.
+- `gep_operands` exposes the base slot and ordered index slots. Source type
+  and flags remain in `gep_properties`.
+- `call_operands` separates callee, ordinary arguments, flattened bundle inputs,
+  and destinations for call/invoke/callbr. `bundle_inputs(index)` continues to
+  expose each individual bundle. Destinations are empty for call, normal/unwind
+  for invoke, and default/indirect for callbr.
+
+These views borrow existing slots and do not allocate or cache resolved values.
+Use `Module::operand` to resolve a slot and `set_operand`/`set_operands` to edit
+it. Copying a handle out of a view permits subsequent module edits; surviving
+handles retain identity. Iterators borrow the instruction's storage rather
+than a temporary view wrapper. A wrong opcode or incompatible shape returns
+`None`. Staged construction may expose unfilled slots and empty PHIs; call
+views additionally require initialized call properties. These accessors do not
+replace semantic verification. CFG queries and edits, switch/PHI printing,
+call destination lookup, and scalar GEP decomposition use these views.
+
 `Type::validate` checks structural type rules without a module: integer width
 and address-space limits, nonzero bounded vector counts, contained-type kinds,
 and function type structure. It returns a `TypeValidationError` describing the

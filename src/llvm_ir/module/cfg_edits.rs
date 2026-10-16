@@ -24,20 +24,14 @@ impl Module {
         let terminator = self.checked_cfg_terminator(source)?;
         let instruction = self.instruction(terminator)?;
         let form = self.instruction_form(terminator)?;
-        let edge = match form {
-            InstructionForm::Branch if successor_index == 0 => instruction.operands[0],
-            InstructionForm::ConditionalBranch if successor_index < 2 => {
-                instruction.operands[successor_index + 1]
-            }
-            InstructionForm::Switch => *instruction
-                .operands
-                .iter()
-                .skip(1)
-                .step_by(2)
-                .nth(successor_index)
-                .ok_or(IrError::InvalidEdgeSelection)?,
-            _ => return Err(IrError::InvalidEdgeSelection),
-        };
+        let edge = if let Some(branch) = instruction.branch_operands() {
+            branch.destinations().nth(successor_index)
+        } else if let Some(switch) = instruction.switch_operands() {
+            switch.destinations().nth(successor_index)
+        } else {
+            None
+        }
+        .ok_or(IrError::InvalidEdgeSelection)?;
         if form == InstructionForm::Branch {
             return Ok(terminator);
         }
@@ -85,17 +79,20 @@ impl Module {
     ) -> Result<usize, IrError> {
         let source = self.checked_switch_source(switch)?;
         let instruction = self.instruction(switch)?;
-        let condition = self.operand(instruction.operands[0])?.value.unwrap();
+        let operands = instruction
+            .switch_operands()
+            .ok_or(IrError::InvalidSwitch)?;
+        let condition = self.operand(operands.condition)?.value.unwrap();
         if self.value(value)?.ty != self.value(condition)?.ty {
             return Err(IrError::TypeMismatch);
         }
         let integer = self.switch_case_integer(value)?;
-        for &slot in instruction.operands.iter().skip(2).step_by(2) {
-            if self.switch_case_integer(self.operand(slot)?.value.unwrap())? == integer {
+        for case in operands.cases() {
+            if self.switch_case_integer(self.operand(case.value)?.value.unwrap())? == integer {
                 return Err(IrError::InvalidSwitch);
             }
         }
-        let case_index = instruction.operands.len() / 2 - 1;
+        let case_index = operands.cases().len();
         let plans = self.plan_phi_edge_retention(source, &[destination], |_, _| true)?;
         let mut inputs = HashMap::new();
         for &(phi, value) in incoming {
@@ -123,9 +120,9 @@ impl Module {
             {
                 return Err(IrError::CrossFunction);
             }
-            for pair in phi.operands.chunks_exact(2) {
-                if self.operand(pair[1])?.value == Some(label)
-                    && self.operand(pair[0])?.value != Some(value)
+            for input in phi.phi_incomings().ok_or(IrError::InvalidPhi)? {
+                if self.operand(input.predecessor)?.value == Some(label)
+                    && self.operand(input.value)?.value != Some(value)
                 {
                     return Err(IrError::InvalidPhi);
                 }
@@ -303,11 +300,17 @@ impl Module {
                 let mut common_values = HashMap::new();
                 let mut retained = Vec::new();
                 let mut source_occurrence = 0;
-                for pair in phi.operands.chunks_exact(2) {
-                    let value = self.operand(pair[0])?.value.ok_or(IrError::BrokenLink)?;
-                    let label = self.operand(pair[1])?.value.ok_or(IrError::BrokenLink)?;
-                    self.check_operand_assignment(pair[0], value)?;
-                    self.check_operand_assignment(pair[1], label)?;
+                for input in phi.phi_incomings().ok_or(IrError::InvalidPhi)? {
+                    let value = self
+                        .operand(input.value)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?;
+                    let label = self
+                        .operand(input.predecessor)?
+                        .value
+                        .ok_or(IrError::BrokenLink)?;
+                    self.check_operand_assignment(input.value, value)?;
+                    self.check_operand_assignment(input.predecessor, label)?;
                     let ValueKind::Block(predecessor) = self.value(label)?.kind else {
                         return Err(IrError::InvalidPhi);
                     };
@@ -319,10 +322,10 @@ impl Module {
                     }
                     *incoming.entry(predecessor).or_insert(0usize) += 1;
                     if label != source_value {
-                        retained.extend_from_slice(pair);
+                        retained.extend([input.value, input.predecessor]);
                     } else {
                         if keep(destination, source_occurrence) {
-                            retained.extend_from_slice(pair);
+                            retained.extend([input.value, input.predecessor]);
                         }
                         source_occurrence += 1;
                     }

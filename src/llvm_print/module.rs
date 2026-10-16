@@ -1070,10 +1070,11 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                     }
                 };
                 let instruction = module.instruction(instruction_id)?;
+                let operand_value = |slot| module.operand(slot)?.value.ok_or(IrError::BrokenLink);
                 let operands: Vec<_> = instruction
                     .operands()
                     .iter()
-                    .map(|&id| module.operand(id)?.value.ok_or(IrError::BrokenLink))
+                    .map(|&id| operand_value(id))
                     .collect::<Result<_, _>>()?;
                 out.push_str("  ");
                 if let Some(result) = instruction.result {
@@ -1104,22 +1105,29 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         )
                         .unwrap();
                     }
-                    (Opcode::Switch, [condition, default, cases @ ..]) => {
+                    (Opcode::Switch, _) => {
+                        let switch = instruction
+                            .switch_operands()
+                            .ok_or(IrError::InvalidSwitch)?;
+                        let condition = operand_value(switch.condition)?;
+                        let default = operand_value(switch.default_destination)?;
                         writeln!(
                             out,
                             "switch {} {}, label {} [",
-                            module.value(*condition)?.ty,
-                            spelling(context, *condition)?,
-                            spelling(context, *default)?
+                            module.value(condition)?.ty,
+                            spelling(context, condition)?,
+                            spelling(context, default)?
                         )
                         .unwrap();
-                        for pair in cases.chunks_exact(2) {
+                        for case in switch.cases() {
+                            let value = operand_value(case.value)?;
+                            let destination = operand_value(case.destination)?;
                             writeln!(
                                 out,
                                 "    {} {}, label {}",
-                                module.value(pair[0])?.ty,
-                                spelling(context, pair[0])?,
-                                spelling(context, pair[1])?
+                                module.value(value)?.ty,
+                                spelling(context, value)?,
+                                spelling(context, destination)?
                             )
                             .unwrap();
                         }
@@ -1141,7 +1149,8 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         }
                         out.push(']');
                     }
-                    (Opcode::Phi, incoming) if incoming.len() % 2 == 0 => {
+                    (Opcode::Phi, _) => {
+                        let incoming = instruction.phi_incomings().ok_or(IrError::InvalidPhi)?;
                         let result = instruction.result.ok_or(IrError::BrokenLink)?;
                         out.push_str("phi");
                         write_fast_math_flags(
@@ -1149,18 +1158,18 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             instruction.fast_math_flags().ok_or(IrError::InvalidFlags)?,
                         );
                         write!(out, " {}", module.value(result)?.ty).unwrap();
-                        if !incoming.is_empty() {
+                        if incoming.len() != 0 {
                             out.push(' ');
                         }
-                        for (index, pair) in incoming.chunks_exact(2).enumerate() {
+                        for (index, input) in incoming.enumerate() {
                             if index != 0 {
                                 out.push_str(", ");
                             }
                             write!(
                                 out,
                                 "[ {}, {} ]",
-                                spelling(context, pair[0])?,
-                                spelling(context, pair[1])?
+                                spelling(context, operand_value(input.value)?)?,
+                                spelling(context, operand_value(input.predecessor)?)?
                             )
                             .unwrap();
                         }

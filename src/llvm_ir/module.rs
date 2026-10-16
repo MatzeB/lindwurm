@@ -1,5 +1,6 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 mod cfg_edits;
+mod operand_views;
 mod type_queries;
 use super::{
     AtomicOrdering, AtomicRmwOperation, CallingConvention, CaptureClause, CaptureComponent,
@@ -9,6 +10,9 @@ use super::{
 };
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
+pub use operand_views::{
+    BranchOperands, CallOperands, GepOperands, PhiIncoming, SwitchCase, SwitchOperands,
+};
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -744,8 +748,7 @@ impl Instruction {
         if !matches!(self.opcode, Opcode::Invoke | Opcode::CallBr) {
             return None;
         }
-        self.operands
-            .get(1 + self.call_properties()?.input_types().count()..)
+        Some(self.call_operands()?.destinations)
     }
 }
 
@@ -5166,8 +5169,12 @@ impl Module {
             InstructionForm::ConditionalBranch => &[1, 2],
             InstructionForm::Switch => {
                 let mut targets = Vec::new();
-                for index in (1..instruction.operands.len()).step_by(2) {
-                    let operand = self.operand(instruction.operands[index])?;
+                for slot in instruction
+                    .switch_operands()
+                    .ok_or(IrError::InvalidSwitch)?
+                    .destinations()
+                {
+                    let operand = self.operand(slot)?;
                     let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
                     let ValueKind::Block(target) = value.kind else {
                         return Err(IrError::TypeMismatch);
