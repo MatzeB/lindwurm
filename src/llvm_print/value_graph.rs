@@ -2,9 +2,9 @@
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, BlockItem, CallingConvention, DataLayout, DllStorage,
     FastMathFlags, GraphConstant, GraphError, IndirectSymbolKind, Linkage, MetadataAsValueData,
-    MetadataId, MetadataNodeData, MetadataValue, Opcode, SyncScopeId, ThreadLocalMode, Type,
-    UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind, ValueModule, ValueModuleItem,
-    Visibility, format_llvm_bytes, format_llvm_string, format_name,
+    MetadataId, MetadataNodeData, MetadataValue, Opcode, SummaryValue, SyncScopeId,
+    ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind,
+    ValueModule, ValueModuleItem, Visibility, format_llvm_bytes, format_llvm_string, format_name,
 };
 use std::fmt::Write;
 
@@ -26,6 +26,30 @@ fn write_atomic_tail(
         write!(out, " {}", ordering.as_str()).unwrap();
     }
     Ok(())
+}
+
+fn print_summary_value(module: &ValueModule, value: &SummaryValue) -> Result<String, GraphError> {
+    Ok(match value {
+        SummaryValue::Null => "null".into(),
+        SummaryValue::Integer(value) => value.to_string(),
+        SummaryValue::String(value) => format_llvm_bytes(value),
+        SummaryValue::Keyword(value) => value.clone(),
+        SummaryValue::Reference(id) => format!("^{}", module.summary_entry(*id)?.number),
+        SummaryValue::Tuple(fields) => {
+            let mut output = String::from("(");
+            for (index, field) in fields.iter().enumerate() {
+                if index != 0 {
+                    output.push_str(", ");
+                }
+                if let Some(name) = &field.name {
+                    write!(output, "{name}: ").unwrap();
+                }
+                output.push_str(&print_summary_value(module, &field.value)?);
+            }
+            output.push(')');
+            output
+        }
+    })
 }
 
 fn print_use_list_order(
@@ -422,6 +446,22 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
     let mut out = String::new();
     for item in module.items() {
         let function = match item {
+            ValueModuleItem::Summary(id) => {
+                let entry = module.summary_entry(*id)?;
+                let definition = entry
+                    .definition
+                    .as_ref()
+                    .ok_or(GraphError::InvalidSummary)?;
+                writeln!(
+                    out,
+                    "^{} = {}: {}",
+                    entry.number,
+                    definition.kind.as_str(),
+                    print_summary_value(module, &definition.value)?
+                )
+                .unwrap();
+                continue;
+            }
             ValueModuleItem::UseListOrder(id) => {
                 if let Some(text) = print_use_list_order(module, *id)? {
                     writeln!(out, "{text}").unwrap();

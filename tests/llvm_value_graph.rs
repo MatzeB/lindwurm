@@ -6,6 +6,76 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn summary_entries_have_typed_trees_and_linked_forward_references() {
+    use llparse::llvm_ir::{SummaryDefinition, SummaryKind, SummaryValue};
+    let source = include_str!("fixtures/value_graph_summaries.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let entries: Vec<_> = module
+        .summary_entries()
+        .map(|(id, entry)| (entry.number, id))
+        .collect();
+    let flags = entries.iter().find(|(number, _)| *number == 2).unwrap().1;
+    module
+        .set_summary_definition(
+            flags,
+            SummaryDefinition {
+                kind: SummaryKind::Flags,
+                value: SummaryValue::Integer(IntegerValue::from_decimal("7").unwrap()),
+            },
+        )
+        .unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("^2 = flags: 7")
+    );
+    let mut other = ValueModule::new();
+    let foreign = other
+        .define_summary(
+            0,
+            SummaryKind::BlockCount,
+            SummaryValue::Integer(IntegerValue::from_decimal("1").unwrap()),
+        )
+        .unwrap();
+    assert_eq!(
+        module.set_summary_definition(
+            flags,
+            SummaryDefinition {
+                kind: SummaryKind::GlobalValue,
+                value: SummaryValue::Tuple(vec![llparse::llvm_ir::SummaryField {
+                    name: Some("module".into()),
+                    value: SummaryValue::Reference(foreign)
+                }])
+            }
+        ),
+        Err(GraphError::ForeignHandle)
+    );
+    assert_eq!(module.verify(), Ok(()));
+    assert!(
+        llvm_parse::parse_value_module("^0 = gv: (module: ^9)\n")
+            .unwrap_err()
+            .message
+            .contains("InvalidSummary")
+    );
+    assert!(llvm_parse::parse_value_module("^0 = flags: 1\n^0 = flags: 2\n").is_err());
+}
+
+#[test]
+fn llvm_backslash_decoding_and_repeated_global_metadata_follow_llvm_syntax() {
+    let source = "@g = global i32 0, !type !0, !type !1\n!0 = !{}\n!1 = !{}\n^0 = module: (path: \".\\5Cf4folder\\\\abc.o\", hash: (0, 0, 0, 0, 0))\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(module.globals().next().unwrap().1.metadata().len(), 2);
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("path: \".\\5Cf4folder\\5Cabc.o\""));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+    assert_eq!(
+        llparse::llvm_ir::decode_llvm_bytes("\"\\t\\\\\"").unwrap(),
+        b"\\t\\"
+    );
+}
+
+#[test]
 fn metadata_names_preserve_escaped_byte_identity() {
     let source = "define void @f() {\nentry:\n  ret void, !\\342abc !0, !\\FF.kind !0\n}\n!\\31named = !{!0}\n!0 = !{}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

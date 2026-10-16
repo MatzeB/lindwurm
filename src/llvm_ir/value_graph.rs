@@ -1,7 +1,8 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 use super::{
     AtomicOrdering, AtomicRmwOperation, CallingConvention, DebugRecordKind, FcmpPredicate,
-    IcmpPredicate, MetadataName, Opcode, Type, parse_floating_bits,
+    IcmpPredicate, MetadataName, Opcode, SummaryDefinition, SummaryEntry, SummaryKind,
+    SummaryValue, Type, parse_floating_bits,
 };
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
@@ -35,6 +36,7 @@ handle!(MetadataAsValueId);
 handle!(SyncScopeId);
 handle!(DebugRecordId);
 handle!(UseListOrderId);
+handle!(SummaryId);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UseListTarget {
@@ -364,32 +366,8 @@ impl GraphConstant {
     }
 
     pub fn parse(ty: &Type, text: &str) -> Option<Self> {
-        if let Some(body) = text
-            .strip_prefix("c\"")
-            .and_then(|text| text.strip_suffix('"'))
-        {
-            let mut bytes = Vec::new();
-            let input = body.as_bytes();
-            let mut index = 0;
-            while index < input.len() {
-                let byte = input[index];
-                if byte == b'\\'
-                    && index + 2 < input.len()
-                    && input[index + 1].is_ascii_hexdigit()
-                    && input[index + 2].is_ascii_hexdigit()
-                {
-                    let hi = (input[index + 1] as char).to_digit(16)?;
-                    let lo = (input[index + 2] as char).to_digit(16)?;
-                    bytes.push(((hi << 4) | lo) as u8);
-                    index += 3;
-                    continue;
-                } else if byte == b'"' {
-                    return None;
-                } else {
-                    bytes.push(byte);
-                }
-                index += 1;
-            }
+        if text.starts_with("c\"") {
+            let bytes = super::names::decode_llvm_bytes(&text[1..])?;
             let constant = Self::ByteString(bytes);
             return constant.fits_type(ty).then_some(constant);
         }
@@ -1681,6 +1659,7 @@ pub enum ValueModuleItem {
     Metadata(MetadataId),
     AttributeGroup(AttributeGroupId),
     UseListOrder(UseListOrderId),
+    Summary(SummaryId),
 }
 
 impl GraphFunction {
@@ -1752,6 +1731,7 @@ pub enum GraphError {
     InvalidException,
     InvalidDebugRecord,
     InvalidUseListOrder,
+    InvalidSummary,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1777,6 +1757,8 @@ pub struct ValueModule {
     sync_scope_ids: HashMap<Vec<u8>, SyncScopeId>,
     debug_records: Vec<Option<DebugRecord>>,
     use_list_orders: Vec<UseListOrder>,
+    summaries: Vec<SummaryEntry>,
+    summary_numbers: HashMap<u64, SummaryId>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
@@ -1817,6 +1799,8 @@ impl ValueModule {
             sync_scope_ids: HashMap::new(),
             debug_records: Vec::new(),
             use_list_orders: Vec::new(),
+            summaries: Vec::new(),
+            summary_numbers: HashMap::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
@@ -1840,6 +1824,124 @@ impl ValueModule {
 
     pub fn items(&self) -> &[ValueModuleItem] {
         &self.items
+    }
+
+    pub fn summary_entry(&self, id: SummaryId) -> Result<&SummaryEntry, GraphError> {
+        self.check(id.module)?;
+        self.summaries.get(id.slot).ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn summary_entries(&self) -> impl Iterator<Item = (SummaryId, &SummaryEntry)> {
+        self.summaries.iter().enumerate().map(|(slot, entry)| {
+            (
+                SummaryId {
+                    module: self.id,
+                    slot,
+                },
+                entry,
+            )
+        })
+    }
+
+    pub fn summary_reference(&mut self, number: u64) -> SummaryId {
+        if let Some(&id) = self.summary_numbers.get(&number) {
+            return id;
+        }
+        let id = SummaryId {
+            module: self.id,
+            slot: self.summaries.len(),
+        };
+        self.summaries.push(SummaryEntry {
+            number,
+            definition: None,
+        });
+        self.summary_numbers.insert(number, id);
+        id
+    }
+
+    fn check_summary_value(
+        &self,
+        value: &SummaryValue,
+        require_definitions: bool,
+    ) -> Result<(), GraphError> {
+        match value {
+            SummaryValue::Reference(id) => {
+                if require_definitions && self.summary_entry(*id)?.definition.is_none() {
+                    return Err(GraphError::InvalidSummary);
+                }
+                self.summary_entry(*id)?;
+            }
+            SummaryValue::Tuple(fields) => {
+                for field in fields {
+                    if field.name.as_ref().is_some_and(|name| {
+                        name.is_empty()
+                            || !name.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
+                            })
+                    }) {
+                        return Err(GraphError::InvalidSummary);
+                    }
+                    self.check_summary_value(&field.value, require_definitions)?;
+                }
+            }
+            SummaryValue::Keyword(keyword)
+                if keyword.is_empty()
+                    || !keyword.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
+                    }) =>
+            {
+                return Err(GraphError::InvalidSummary);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn check_summary_definition(
+        &self,
+        definition: &SummaryDefinition,
+        require_definitions: bool,
+    ) -> Result<(), GraphError> {
+        let valid = match definition.kind {
+            SummaryKind::Flags | SummaryKind::BlockCount => {
+                matches!(&definition.value, SummaryValue::Integer(value) if !value.negative)
+            }
+            _ => matches!(definition.value, SummaryValue::Tuple(_)),
+        };
+        if !valid {
+            return Err(GraphError::InvalidSummary);
+        }
+        self.check_summary_value(&definition.value, require_definitions)
+    }
+
+    pub fn define_summary(
+        &mut self,
+        number: u64,
+        kind: SummaryKind,
+        value: SummaryValue,
+    ) -> Result<SummaryId, GraphError> {
+        let definition = SummaryDefinition { kind, value };
+        self.check_summary_definition(&definition, false)?;
+        let id = self.summary_reference(number);
+        if self.summary_entry(id)?.definition.is_some() {
+            return Err(GraphError::InvalidSummary);
+        }
+        self.summaries[id.slot].definition = Some(definition);
+        self.items.push(ValueModuleItem::Summary(id));
+        Ok(id)
+    }
+
+    pub fn set_summary_definition(
+        &mut self,
+        id: SummaryId,
+        definition: SummaryDefinition,
+    ) -> Result<(), GraphError> {
+        if self.summary_entry(id)?.definition.is_none() {
+            return Err(GraphError::InvalidSummary);
+        }
+        self.check_summary_definition(&definition, false)?;
+        self.summaries[id.slot].definition = Some(definition);
+        Ok(())
     }
 
     pub fn use_list_order(&self, id: UseListOrderId) -> Result<&UseListOrder, GraphError> {
@@ -2185,14 +2287,7 @@ impl ValueModule {
         }
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, None)?;
-        if self
-            .global(global)?
-            .metadata
-            .iter()
-            .any(|entry| entry.kind == kind)
-        {
-            return Err(GraphError::InvalidMetadata);
-        }
+        self.global(global)?;
         self.globals[global.slot]
             .metadata
             .push(MetadataAttachment { kind, node });
@@ -2466,13 +2561,6 @@ impl ValueModule {
         self.function(function)?;
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, Some(function))?;
-        if self.functions[function.slot]
-            .metadata
-            .iter()
-            .any(|entry| entry.kind == kind)
-        {
-            return Err(GraphError::InvalidMetadata);
-        }
         self.functions[function.slot]
             .metadata
             .push(MetadataAttachment { kind, node });
@@ -2718,13 +2806,7 @@ impl ValueModule {
         }
         self.metadata_node(node)?;
         self.check_metadata_attachment_scope(node, None)?;
-        if self.indirect_symbol(symbol)?.kind != IndirectSymbolKind::IFunc
-            || self
-                .indirect_symbol(symbol)?
-                .metadata
-                .iter()
-                .any(|item| item.kind == kind)
-        {
+        if self.indirect_symbol(symbol)?.kind != IndirectSymbolKind::IFunc {
             return Err(GraphError::InvalidMetadata);
         }
         self.indirect_symbols[symbol.slot]
@@ -6358,6 +6440,15 @@ impl ValueModule {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), GraphError> {
         self.verify_links()?;
+        for entry in &self.summaries {
+            self.check_summary_definition(
+                entry
+                    .definition
+                    .as_ref()
+                    .ok_or(GraphError::InvalidSummary)?,
+                true,
+            )?;
+        }
         for (slot, order) in self.use_list_orders.iter().enumerate() {
             let id = UseListOrderId {
                 module: self.id,

@@ -8,6 +8,7 @@ mod debug;
 mod float_format;
 mod names;
 mod opcode;
+mod summary;
 mod types;
 mod value_graph;
 mod verify;
@@ -22,6 +23,7 @@ pub use names::{
     format_llvm_string, format_name, quoted_name_end,
 };
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
+pub use summary::{SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue};
 pub use types::{AddressSpaces, Type, TypeError, parse_type, parse_type_with_address_spaces};
 pub use value_graph::{
     AllocaProperties, AsmDialect, AtomicAccess, AtomicRmwProperties, Attribute, AttributeGroup,
@@ -36,9 +38,9 @@ pub use value_graph::{
     LandingPadProperties, Linkage, MemoryProperties, MetadataAsValue, MetadataAsValueData,
     MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode, MetadataNodeData,
     MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand, OperandBundle,
-    OperandId, OperandOwner, SymbolModifierKind, SyncScopeId, TailCallKind, ThreadLocalMode,
-    UnnamedAddr, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind,
-    ValueModule, ValueModuleItem, Visibility,
+    OperandId, OperandOwner, SummaryId, SymbolModifierKind, SyncScopeId, TailCallKind,
+    ThreadLocalMode, UnnamedAddr, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId,
+    ValueKind, ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

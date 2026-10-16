@@ -9,10 +9,10 @@ use crate::llvm_ir::{
     GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind, IndirectSymbolProperties,
     InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue, LandingPadClause,
     LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataName,
-    MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId, SymbolModifierKind,
-    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId,
-    ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
-    parse_type_with_address_spaces, quoted_name_end,
+    MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId, SummaryField, SummaryKind,
+    SummaryValue, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr,
+    UseListOrderId, UseListTarget, ValueId, ValueModule, Visibility, decode_llvm_bytes,
+    decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -42,6 +42,62 @@ fn parse_graph_type(
 ) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
     let (ty, consumed) = parse_type_with_address_spaces(text, address_spaces)?;
     Ok((ty.into_opaque_pointers(), consumed))
+}
+
+fn parse_summary_value(
+    graph: &mut ValueModule,
+    text: &str,
+    line: usize,
+) -> Result<SummaryValue, ParseError> {
+    let text = text.trim();
+    if let Some(contents) = text
+        .strip_prefix('(')
+        .and_then(|text| text.strip_suffix(')'))
+    {
+        let mut fields = Vec::new();
+        if !contents.trim().is_empty() {
+            for field in split_top_level(contents, ',') {
+                let parts = split_top_level(field.trim(), ':');
+                let (name, value) = match parts.as_slice() {
+                    [value] => (None, *value),
+                    [name, value] if !name.trim().is_empty() => {
+                        (Some(name.trim().to_string()), *value)
+                    }
+                    _ => return Err(error(line, "invalid summary field")),
+                };
+                fields.push(SummaryField {
+                    name,
+                    value: parse_summary_value(graph, value, line)?,
+                });
+            }
+        }
+        return Ok(SummaryValue::Tuple(fields));
+    }
+    if text.starts_with('"') {
+        return Ok(SummaryValue::String(
+            decode_llvm_bytes(text).ok_or_else(|| error(line, "invalid summary string"))?,
+        ));
+    }
+    if let Some(number) = text.strip_prefix('^') {
+        let number = number
+            .parse::<u64>()
+            .map_err(|_| error(line, "invalid summary reference"))?;
+        return Ok(SummaryValue::Reference(graph.summary_reference(number)));
+    }
+    if text == "null" {
+        return Ok(SummaryValue::Null);
+    }
+    if let Some(value) = IntegerValue::from_decimal(text) {
+        return Ok(SummaryValue::Integer(value));
+    }
+    if !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
+    {
+        return Ok(SummaryValue::Keyword(text.to_string()));
+    }
+    Err(error(line, "invalid summary value"))
 }
 
 fn parsed_name(
@@ -471,7 +527,6 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
     let mut start = None;
     let mut depth = 0_i32;
     let mut quoted = false;
-    let mut escaped = false;
     for (index, ch) in text.char_indices() {
         if ch.is_whitespace() && !quoted && depth == 0 {
             if let Some(begin) = start.take() {
@@ -483,11 +538,7 @@ fn attribute_tokens(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
             start = Some(index);
         }
         if quoted {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
+            if ch == '"' {
                 quoted = false;
             }
         } else {
@@ -635,14 +686,9 @@ fn take_attribute(
 fn split_global_attribute_suffix(text: &str) -> (&str, &str) {
     let mut quoted = false;
     let mut depth = 0_i32;
-    let mut escaped = false;
     for (index, ch) in text.char_indices() {
         if quoted {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
+            if ch == '"' {
                 quoted = false;
             }
             continue;
@@ -3352,6 +3398,33 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         let line = index + 1;
         let text = strip_comment(source).trim();
         if text.is_empty() {
+            continue;
+        }
+        if let Some(after) = text.strip_prefix('^') {
+            let (number, body) = after
+                .split_once(" = ")
+                .ok_or_else(|| error(line, "invalid summary definition"))?;
+            let number = number
+                .parse::<u64>()
+                .map_err(|_| error(line, "invalid summary number"))?;
+            let (kind, value) = body
+                .split_once(':')
+                .ok_or_else(|| error(line, "missing summary kind"))?;
+            let kind = kind
+                .parse::<SummaryKind>()
+                .map_err(|_| error(line, "unknown summary kind"))?;
+            let mut value = value.trim().to_string();
+            while value.starts_with('(') && closing_delimiter(&value, 0, b'(', b')').is_none() {
+                let (_, continuation) = lines
+                    .next()
+                    .ok_or_else(|| error(line, "unterminated summary tuple"))?;
+                value.push(' ');
+                value.push_str(strip_comment(continuation).trim());
+            }
+            let value = parse_summary_value(&mut graph, &value, line)?;
+            graph
+                .define_summary(number, kind, value)
+                .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }
         if text.starts_with("uselistorder ") || text.starts_with("uselistorder_bb ") {

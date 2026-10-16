@@ -13,24 +13,13 @@ impl MetadataName {
 
     pub fn parse_llvm(text: &str) -> Option<Self> {
         let source = text.as_bytes();
-        let mut bytes = Vec::new();
-        let mut index = 0;
-        while index < source.len() {
-            let byte = source[index];
-            if byte == b'\\' {
-                let hex = source.get(index + 1..index + 3)?;
-                bytes.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
-                index += 3;
-            } else {
-                if !(byte.is_ascii_alphanumeric() && (index > 0 || !byte.is_ascii_digit())
-                    || matches!(byte, b'-' | b'$' | b'.' | b'_'))
-                {
-                    return None;
-                }
-                bytes.push(byte);
-                index += 1;
-            }
+        if source.iter().enumerate().any(|(index, &byte)| {
+            !(byte.is_ascii_alphanumeric() && (index > 0 || !byte.is_ascii_digit())
+                || matches!(byte, b'-' | b'$' | b'.' | b'_' | b'\\'))
+        }) {
+            return None;
         }
+        let bytes = unescape_llvm_bytes(source);
         (!bytes.is_empty()).then_some(Self(bytes))
     }
 }
@@ -105,30 +94,39 @@ pub fn decode_llvm_bytes(text: &str) -> Option<Vec<u8>> {
         .strip_prefix('"')
         .and_then(|text| text.strip_suffix('"'))
     {
-        let mut bytes = Vec::new();
-        let source = body.as_bytes();
-        let mut index = 0;
-        while index < source.len() {
-            if source[index] == b'\\' {
-                let hex = source.get(index + 1..index + 3)?;
-                let digit = std::str::from_utf8(hex).ok()?;
-                bytes.push(u8::from_str_radix(digit, 16).ok()?);
-                index += 3;
-            } else {
-                if source[index] == b'"' {
-                    return None;
-                }
-                bytes.push(source[index]);
-                index += 1;
-            }
+        if body.contains('"') {
+            return None;
         }
-        return Some(bytes);
+        return Some(unescape_llvm_bytes(body.as_bytes()));
     }
     None
 }
 
-/// Find the end of a quoted name, including the quote. LLVM escapes use two
-/// hexadecimal digits after a backslash.
+fn unescape_llvm_bytes(source: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut index = 0;
+    while index < source.len() {
+        if source[index] == b'\\' && source.get(index + 1) == Some(&b'\\') {
+            bytes.push(b'\\');
+            index += 2;
+        } else if source[index] == b'\\'
+            && source
+                .get(index + 1..index + 3)
+                .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+        {
+            let hi = (source[index + 1] as char).to_digit(16).unwrap();
+            let lo = (source[index + 2] as char).to_digit(16).unwrap();
+            bytes.push(((hi << 4) | lo) as u8);
+            index += 3;
+        } else {
+            bytes.push(source[index]);
+            index += 1;
+        }
+    }
+    bytes
+}
+
+/// Find the next literal quote. LLVM byte escapes are decoded separately.
 pub fn quoted_name_end(text: &str) -> Option<usize> {
     if !text.starts_with('"') {
         return None;
@@ -138,13 +136,6 @@ pub fn quoted_name_end(text: &str) -> Option<usize> {
     while index < bytes.len() {
         match bytes[index] {
             b'"' => return Some(index + 1),
-            b'\\' => {
-                let hex = bytes.get(index + 1..index + 3)?;
-                if !hex.iter().all(u8::is_ascii_hexdigit) {
-                    return None;
-                }
-                index += 3;
-            }
             _ => index += 1,
         }
     }

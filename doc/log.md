@@ -882,3 +882,18 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   type. Hex escapes decode to name identity, including leading digits and
   non-UTF-8 bytes; printing uses LLVM's unquoted metadata-name escapes.
 - Tests cover canonical escaping and duplicate-kind detection after decoding.
+
+## 2026-10-16 — Linked ThinLTO summaries
+
+- Added summary arena handles, typed entry kinds, and editable trees for
+  integers, byte strings, keywords, tuples, and numbered cross references.
+  Forward and recursive references resolve to handles; verification catches
+  missing definitions, duplicate numbers, and foreign references. Field trees
+  preserve evolving summary schemas without claiming full ThinLTO validation.
+- The entire original debug fixture now roundtrips through the unverified
+  inspection API. Its inconsistent use-list directives remain rejected by
+  strict verification.
+- LLVM's memprof, vtable, summary-flags, and asm-path-writer fixtures pass
+  verified parse/print/reparse checks. These exposed repeated global metadata
+  attachments and LLVM's literal backslash rules, which are now supported.
+- Full Rust tests, formatting, and Clippy pass.

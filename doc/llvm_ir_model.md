@@ -176,6 +176,11 @@ Use-list directives are typed formatting hints with value or block handles and
 permutation indices. They reorder existing use slots without creating uses.
 A use snapshot deactivates a hint after transformations change the use list,
 so printing does not retain stale permutations.
+ThinLTO summaries have module-owned handles and typed entry kinds. Nested
+field trees carry integers, byte strings, keywords, tuples, and linked summary
+references, including forward and recursive references. Edits validate handle
+ownership and basic entry shape; complete ThinLTO field-schema validation is
+not yet implemented.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an
