@@ -560,3 +560,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Vector `select` checks its condition lane count and shape. A fixture for
   vector comparison, selection, and `samesign` matches Python llparse's
   canonical output.
+
+## 2026-10-15 — Floating arithmetic and comparisons
+
+- Added linked `fneg`, floating binary instructions, and `fcmp`. Fast math
+  flags and comparison predicates are typed graph properties. Scalar and
+  vector type checks run on operand mutation.
+- A fixture covers all floating arithmetic opcodes, fast math flags, scalar
+  comparisons, and vector comparisons. Its roundtrip matches Python llparse;
+  Rust tests, formatting, and Clippy pass in Nix.
+- The original `instruction_flags.ll` now reaches floating casts with fast
+  math flags. The original `instruction_types.ll` reaches vector GEP indices.

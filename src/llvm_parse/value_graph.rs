@@ -1,9 +1,9 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AllocaProperties, CallProperties, CastFlags, GepProperties, GraphConstant, IcmpPredicate,
-    IcmpProperties, InstructionId, IntegerFlags, IntegerValue, MemoryProperties, Opcode, Type,
-    ValueId, ValueModule, parse_type,
+    AllocaProperties, CallProperties, CastFlags, FastMathFlags, FcmpPredicate, FcmpProperties,
+    GepProperties, GraphConstant, IcmpPredicate, IcmpProperties, InstructionId, IntegerFlags,
+    IntegerValue, MemoryProperties, Opcode, Type, ValueId, ValueModule, parse_type,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -88,8 +88,10 @@ struct ParsedInstruction {
     result_type: Option<Type>,
     operands: Vec<TypedOperand>,
     flags: IntegerFlags,
+    fast_math_flags: FastMathFlags,
     cast_flags: CastFlags,
     icmp_properties: Option<IcmpProperties>,
+    fcmp_properties: Option<FcmpProperties>,
     gep_properties: Option<GepProperties>,
     aggregate_indices: Option<Vec<u64>>,
     memory_properties: Option<MemoryProperties>,
@@ -130,6 +132,36 @@ fn typed_value(text: &str, line: usize) -> Result<TypedOperand, ParseError> {
         return Err(error(line, "expected one LLVM value"));
     }
     Ok((ty, value.to_string()))
+}
+
+fn floating_type(ty: &Type) -> bool {
+    match ty {
+        Type::Vector { element, .. } => floating_type(element),
+        Type::Half
+        | Type::BFloat
+        | Type::Float
+        | Type::Double
+        | Type::X86Fp80
+        | Type::Fp128
+        | Type::PpcFp128 => true,
+        _ => false,
+    }
+}
+
+fn floating_comparison_type(ty: &Type) -> Option<Type> {
+    match ty {
+        Type::Vector {
+            count,
+            scalable,
+            element,
+        } if floating_type(element) => Some(Type::Vector {
+            count: *count,
+            scalable: *scalable,
+            element: Box::new(Type::Integer(1)),
+        }),
+        ty if floating_type(ty) => Some(Type::Integer(1)),
+        _ => None,
+    }
 }
 
 fn parse_header(text: &str, line: usize) -> Result<ParsedHeader, ParseError> {
@@ -247,6 +279,38 @@ fn parse_cast_flags(mut rest: &str, line: usize) -> Result<(CastFlags, &str), Pa
         }
         *flag = true;
         rest = tail;
+    }
+}
+
+fn parse_fast_math_flags(mut rest: &str, line: usize) -> Result<(FastMathFlags, &str), ParseError> {
+    let mut flags = FastMathFlags::default();
+    loop {
+        let Some((field, tail)) = rest.split_once(char::is_whitespace) else {
+            return Ok((flags, rest));
+        };
+        if field == "fast" {
+            if flags != FastMathFlags::default() {
+                return Err(error(line, "duplicate fast math flag"));
+            }
+            flags = FastMathFlags::fast();
+            rest = tail.trim_start();
+            continue;
+        }
+        let flag = match field {
+            "reassoc" => &mut flags.reassoc,
+            "nnan" => &mut flags.nnan,
+            "ninf" => &mut flags.ninf,
+            "nsz" => &mut flags.nsz,
+            "arcp" => &mut flags.arcp,
+            "contract" => &mut flags.contract,
+            "afn" => &mut flags.afn,
+            _ => return Ok((flags, rest)),
+        };
+        if *flag {
+            return Err(error(line, "duplicate fast math flag"));
+        }
+        *flag = true;
+        rest = tail.trim_start();
     }
 }
 
@@ -724,8 +788,10 @@ fn parse_instruction(
     let opcode = Opcode::from(spelling);
     let rest = body[spelling.len()..].trim_start();
     let mut flags = IntegerFlags::default();
+    let mut fast_math_flags = FastMathFlags::default();
     let mut cast_flags = CastFlags::default();
     let mut icmp_properties = None;
+    let mut fcmp_properties = None;
     let mut gep_properties = None;
     let mut aggregate_indices = None;
     let mut memory_properties = None;
@@ -870,6 +936,59 @@ fn parse_instruction(
             };
             (
                 Some(result),
+                vec![(ty.clone(), left.trim().into()), (ty, right.trim().into())],
+            )
+        }
+        Opcode::FCmp => {
+            let (math_flags, rest) = parse_fast_math_flags(rest, line)?;
+            let (spelling, tail) = rest.split_once(char::is_whitespace).ok_or_else(|| {
+                error(line, "expected floating comparison predicate and operands")
+            })?;
+            let predicate = spelling
+                .parse::<FcmpPredicate>()
+                .map_err(|_| error(line, "unknown fcmp predicate"))?;
+            fcmp_properties = Some(FcmpProperties {
+                predicate,
+                flags: math_flags,
+            });
+            let tail = tail.trim_start();
+            let (ty, consumed) = parse_type(tail).map_err(|err| error(line, err.to_string()))?;
+            let result = floating_comparison_type(&ty)
+                .ok_or_else(|| error(line, "fcmp requires floating operands"))?;
+            let fields = split_top_level(tail[consumed..].trim(), ',');
+            let [left, right] = fields.as_slice() else {
+                return Err(error(line, "expected two comparison operands"));
+            };
+            (
+                Some(result),
+                vec![(ty.clone(), left.trim().into()), (ty, right.trim().into())],
+            )
+        }
+        Opcode::FNeg => {
+            let (parsed, rest) = parse_fast_math_flags(rest, line)?;
+            fast_math_flags = parsed;
+            let operand = typed_value(rest, line)?;
+            if !floating_type(&operand.0) {
+                return Err(error(line, "fneg requires floating operand"));
+            }
+            (Some(operand.0.clone()), vec![operand])
+        }
+        Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem => {
+            let (parsed, rest) = parse_fast_math_flags(rest, line)?;
+            fast_math_flags = parsed;
+            let (ty, consumed) = parse_type(rest).map_err(|err| error(line, err.to_string()))?;
+            if !floating_type(&ty) {
+                return Err(error(
+                    line,
+                    "floating arithmetic requires floating operands",
+                ));
+            }
+            let fields = split_top_level(rest[consumed..].trim(), ',');
+            let [left, right] = fields.as_slice() else {
+                return Err(error(line, "expected two arithmetic operands"));
+            };
+            (
+                Some(ty.clone()),
                 vec![(ty.clone(), left.trim().into()), (ty, right.trim().into())],
             )
         }
@@ -1266,8 +1385,10 @@ fn parse_instruction(
         result_type,
         operands,
         flags,
+        fast_math_flags,
         cast_flags,
         icmp_properties,
+        fcmp_properties,
         gep_properties,
         aggregate_indices,
         memory_properties,
@@ -1452,6 +1573,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .set_integer_flags(id, parsed.flags)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
+            if parsed.fast_math_flags != FastMathFlags::default() {
+                graph
+                    .set_fast_math_flags(id, parsed.fast_math_flags)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
             if parsed.cast_flags != CastFlags::default() {
                 graph
                     .set_cast_flags(id, parsed.cast_flags)
@@ -1460,6 +1586,11 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             if let Some(properties) = parsed.icmp_properties {
                 graph
                     .set_icmp_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if let Some(properties) = parsed.fcmp_properties {
+                graph
+                    .set_fcmp_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             if let Some(properties) = parsed.gep_properties {

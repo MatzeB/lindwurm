@@ -1,5 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
-use super::{IcmpPredicate, Opcode, Type};
+use super::{FcmpPredicate, IcmpPredicate, Opcode, Type};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
@@ -298,8 +298,10 @@ pub struct GraphInstruction {
 pub enum InstructionData {
     Plain,
     IntegerArithmetic(IntegerFlags),
+    FloatingArithmetic(FastMathFlags),
     Cast(CastFlags),
     IntegerCompare(Option<IcmpProperties>),
+    FloatingCompare(Option<FcmpProperties>),
     GetElementPtr(Option<GepProperties>),
     AggregateIndices(Option<Vec<u64>>),
     Alloca(Option<AllocaProperties>),
@@ -325,6 +327,60 @@ pub struct CastFlags {
 pub struct IcmpProperties {
     pub predicate: IcmpPredicate,
     pub samesign: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FastMathFlags {
+    pub reassoc: bool,
+    pub nnan: bool,
+    pub ninf: bool,
+    pub nsz: bool,
+    pub arcp: bool,
+    pub contract: bool,
+    pub afn: bool,
+}
+
+impl FastMathFlags {
+    pub fn fast() -> Self {
+        Self {
+            reassoc: true,
+            nnan: true,
+            ninf: true,
+            nsz: true,
+            arcp: true,
+            contract: true,
+            afn: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FcmpProperties {
+    pub predicate: FcmpPredicate,
+    pub flags: FastMathFlags,
+}
+
+fn float_type(ty: &Type) -> bool {
+    match ty {
+        Type::Vector { element, .. } => float_width(element).is_some(),
+        _ => float_width(ty).is_some(),
+    }
+}
+
+fn float_comparison_result_type(operand: &Type) -> Option<Type> {
+    match operand {
+        Type::Vector {
+            count,
+            scalable,
+            element,
+        } if float_width(element).is_some() => Some(Type::Vector {
+            count: *count,
+            scalable: *scalable,
+            element: Box::new(Type::Integer(1)),
+        }),
+        ty if float_width(ty).is_some() => Some(Type::Integer(1)),
+        _ => None,
+    }
 }
 
 fn comparison_result_type(operand: &Type) -> Option<Type> {
@@ -417,7 +473,10 @@ pub enum InstructionForm {
     IndirectBranch,
     Phi,
     IntegerBinary,
+    FloatingNegate,
+    FloatingBinary,
     IntegerCompare,
+    FloatingCompare,
     Select,
     Freeze,
     Cast,
@@ -449,6 +508,8 @@ impl InstructionForm {
             (Opcode::IndirectBr, count) if count >= 1 => Self::IndirectBranch,
             (Opcode::Phi, count) if count >= 2 && count % 2 == 0 => Self::Phi,
             (Opcode::ICmp, 2) => Self::IntegerCompare,
+            (Opcode::FCmp, 2) => Self::FloatingCompare,
+            (Opcode::FNeg, 1) => Self::FloatingNegate,
             (Opcode::Select, 3) => Self::Select,
             (Opcode::Freeze, 1) => Self::Freeze,
             (Opcode::ExtractValue, 1) => Self::ExtractValue,
@@ -495,6 +556,9 @@ impl InstructionForm {
                 | Opcode::Xor,
                 2,
             ) => Self::IntegerBinary,
+            (Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem, 2) => {
+                Self::FloatingBinary
+            }
             (
                 Opcode::Ret
                 | Opcode::Br
@@ -502,6 +566,8 @@ impl InstructionForm {
                 | Opcode::IndirectBr
                 | Opcode::Phi
                 | Opcode::ICmp
+                | Opcode::FCmp
+                | Opcode::FNeg
                 | Opcode::Select
                 | Opcode::Freeze
                 | Opcode::ExtractValue
@@ -546,6 +612,9 @@ impl InstructionForm {
             | (Opcode::GetElementPtr | Opcode::Load | Opcode::Store | Opcode::Call, _) => {
                 return Err(GraphError::InvalidOperandCount);
             }
+            (Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem, _) => {
+                return Err(GraphError::InvalidOperandCount);
+            }
             _ => return Err(GraphError::UnsupportedOpcode),
         };
         match form {
@@ -564,12 +633,19 @@ impl InstructionForm {
             Self::IntegerBinary if !result_type.is_some_and(integer_type) => {
                 Err(GraphError::TypeMismatch)
             }
+            Self::FloatingNegate | Self::FloatingBinary if !result_type.is_some_and(float_type) => {
+                Err(GraphError::TypeMismatch)
+            }
             Self::IntegerCompare if !result_type.is_some_and(|ty| {
                 *ty == Type::Integer(1)
                     || matches!(ty, Type::Vector { element, .. } if **element == Type::Integer(1))
             }) => {
                 Err(GraphError::TypeMismatch)
             }
+            Self::FloatingCompare if !result_type.is_some_and(|ty| {
+                *ty == Type::Integer(1)
+                    || matches!(ty, Type::Vector { element, .. } if **element == Type::Integer(1))
+            }) => Err(GraphError::TypeMismatch),
             Self::Select
             | Self::Freeze
             | Self::ExtractValue
@@ -640,6 +716,20 @@ impl GraphInstruction {
     pub fn icmp_properties(&self) -> Option<IcmpProperties> {
         match self.data {
             InstructionData::IntegerCompare(properties) => properties,
+            _ => None,
+        }
+    }
+
+    pub fn fast_math_flags(&self) -> Option<FastMathFlags> {
+        match self.data {
+            InstructionData::FloatingArithmetic(flags) => Some(flags),
+            _ => None,
+        }
+    }
+
+    pub fn fcmp_properties(&self) -> Option<FcmpProperties> {
+        match self.data {
+            InstructionData::FloatingCompare(properties) => properties,
             _ => None,
         }
     }
@@ -1509,6 +1599,13 @@ impl ValueModule {
             | Opcode::BitCast
             | Opcode::AddrSpaceCast => InstructionData::Cast(CastFlags::default()),
             Opcode::ICmp => InstructionData::IntegerCompare(None),
+            Opcode::FCmp => InstructionData::FloatingCompare(None),
+            Opcode::FNeg
+            | Opcode::FAdd
+            | Opcode::FSub
+            | Opcode::FMul
+            | Opcode::FDiv
+            | Opcode::FRem => InstructionData::FloatingArithmetic(FastMathFlags::default()),
             Opcode::GetElementPtr => InstructionData::GetElementPtr(None),
             Opcode::ExtractValue | Opcode::InsertValue => InstructionData::AggregateIndices(None),
             Opcode::Alloca => InstructionData::Alloca(None),
@@ -1768,6 +1865,39 @@ impl ValueModule {
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
             .data = InstructionData::IntegerCompare(Some(properties));
+        Ok(())
+    }
+
+    pub fn set_fast_math_flags(
+        &mut self,
+        id: InstructionId,
+        flags: FastMathFlags,
+    ) -> Result<(), GraphError> {
+        if !matches!(
+            self.instruction(id)?.opcode,
+            Opcode::FNeg | Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem
+        ) {
+            return Err(GraphError::InvalidFlags);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::FloatingArithmetic(flags);
+        Ok(())
+    }
+
+    pub fn set_fcmp_properties(
+        &mut self,
+        id: InstructionId,
+        properties: FcmpProperties,
+    ) -> Result<(), GraphError> {
+        if self.instruction(id)?.opcode != Opcode::FCmp {
+            return Err(GraphError::InvalidPredicate);
+        }
+        self.instructions[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .data = InstructionData::FloatingCompare(Some(properties));
         Ok(())
     }
 
@@ -2088,8 +2218,23 @@ impl ValueModule {
                 }
             }
             InstructionForm::IntegerBinary => result_type.ok_or(GraphError::TypeMismatch)?,
+            InstructionForm::FloatingNegate | InstructionForm::FloatingBinary => {
+                result_type.ok_or(GraphError::TypeMismatch)?
+            }
             InstructionForm::IntegerCompare => {
                 if comparison_result_type(&candidate.ty).as_ref() != result_type {
+                    return Err(GraphError::TypeMismatch);
+                }
+                let other = instruction.operands[1 - operand.index];
+                if let Some(other_value) = self.operand(other)?.value
+                    && self.value(other_value)?.ty != candidate.ty
+                {
+                    return Err(GraphError::TypeMismatch);
+                }
+                &candidate.ty
+            }
+            InstructionForm::FloatingCompare => {
+                if float_comparison_result_type(&candidate.ty).as_ref() != result_type {
                     return Err(GraphError::TypeMismatch);
                 }
                 let other = instruction.operands[1 - operand.index];
@@ -2992,6 +3137,26 @@ impl ValueModule {
                             InstructionData::IntegerArithmetic(flags),
                         ) if valid_integer_flags(&instruction.opcode, *flags) => {}
                         (Opcode::ICmp, InstructionData::IntegerCompare(Some(_))) => {}
+                        (Opcode::FCmp, InstructionData::FloatingCompare(Some(_))) => {}
+                        (Opcode::FCmp, _) => return Err(GraphError::InvalidPredicate),
+                        (
+                            Opcode::FNeg
+                            | Opcode::FAdd
+                            | Opcode::FSub
+                            | Opcode::FMul
+                            | Opcode::FDiv
+                            | Opcode::FRem,
+                            InstructionData::FloatingArithmetic(_),
+                        ) => {}
+                        (
+                            Opcode::FNeg
+                            | Opcode::FAdd
+                            | Opcode::FSub
+                            | Opcode::FMul
+                            | Opcode::FDiv
+                            | Opcode::FRem,
+                            _,
+                        ) => return Err(GraphError::InvalidFlags),
                         (
                             Opcode::Trunc
                             | Opcode::ZExt

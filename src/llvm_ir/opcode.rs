@@ -174,3 +174,72 @@ impl std::str::FromStr for IcmpPredicate {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FcmpPredicate {
+    False,
+    Oeq,
+    Ogt,
+    Oge,
+    Olt,
+    Ole,
+    One,
+    Ord,
+    Ueq,
+    Ugt,
+    Uge,
+    Ult,
+    Ule,
+    Une,
+    Uno,
+    True,
+}
+
+impl FcmpPredicate {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::False => "false",
+            Self::Oeq => "oeq",
+            Self::Ogt => "ogt",
+            Self::Oge => "oge",
+            Self::Olt => "olt",
+            Self::Ole => "ole",
+            Self::One => "one",
+            Self::Ord => "ord",
+            Self::Ueq => "ueq",
+            Self::Ugt => "ugt",
+            Self::Uge => "uge",
+            Self::Ult => "ult",
+            Self::Ule => "ule",
+            Self::Une => "une",
+            Self::Uno => "uno",
+            Self::True => "true",
+        }
+    }
+}
+
+impl std::str::FromStr for FcmpPredicate {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Ok(match text {
+            "false" => Self::False,
+            "oeq" => Self::Oeq,
+            "ogt" => Self::Ogt,
+            "oge" => Self::Oge,
+            "olt" => Self::Olt,
+            "ole" => Self::Ole,
+            "one" => Self::One,
+            "ord" => Self::Ord,
+            "ueq" => Self::Ueq,
+            "ugt" => Self::Ugt,
+            "uge" => Self::Uge,
+            "ult" => Self::Ult,
+            "ule" => Self::Ule,
+            "une" => Self::Une,
+            "uno" => Self::Uno,
+            "true" => Self::True,
+            _ => return Err(()),
+        })
+    }
+}

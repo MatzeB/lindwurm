@@ -77,6 +77,9 @@ the opcodes that permit them.
 Integer comparisons derive scalar or vector `i1` results from their operand
 shape and keep the predicate and `samesign` property as typed data. Vector
 select checks that its condition lanes match the selected values.
+Floating arithmetic and comparisons use linked operands with scalar or vector
+floating types. Fast math flags and the `fcmp` predicate are typed properties;
+comparison result lanes follow the operand shape.
 Scalar constant casts also own a linked source operand. The graph validates
 their source and destination types on construction and replacement, and
 rejects cycles between constants before a mutation can make printing recurse.

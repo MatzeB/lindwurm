@@ -1,8 +1,30 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    GraphConstant, GraphError, Opcode, Type, ValueId, ValueKind, ValueModule, ValueModuleItem,
+    FastMathFlags, GraphConstant, GraphError, Opcode, Type, ValueId, ValueKind, ValueModule,
+    ValueModuleItem,
 };
 use std::fmt::Write;
+
+fn write_fast_math_flags(out: &mut String, flags: FastMathFlags) {
+    if flags == FastMathFlags::fast() {
+        out.push_str(" fast");
+        return;
+    }
+    for (enabled, name) in [
+        (flags.reassoc, "reassoc"),
+        (flags.nnan, "nnan"),
+        (flags.ninf, "ninf"),
+        (flags.nsz, "nsz"),
+        (flags.arcp, "arcp"),
+        (flags.contract, "contract"),
+        (flags.afn, "afn"),
+    ] {
+        if enabled {
+            out.push(' ');
+            out.push_str(name);
+        }
+    }
+}
 
 fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let value = module.value(id)?;
@@ -327,6 +349,54 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             out,
                             "{} {} {}, {}",
                             properties.predicate.as_str(),
+                            module.value(*left)?.ty,
+                            spelling(module, *left)?,
+                            spelling(module, *right)?
+                        )
+                        .unwrap();
+                    }
+                    (Opcode::FCmp, [left, right]) => {
+                        let properties = instruction
+                            .fcmp_properties()
+                            .ok_or(GraphError::InvalidPredicate)?;
+                        out.push_str("fcmp");
+                        write_fast_math_flags(&mut out, properties.flags);
+                        write!(
+                            out,
+                            " {} {} {}, {}",
+                            properties.predicate.as_str(),
+                            module.value(*left)?.ty,
+                            spelling(module, *left)?,
+                            spelling(module, *right)?
+                        )
+                        .unwrap();
+                    }
+                    (Opcode::FNeg, [value]) => {
+                        let flags = instruction
+                            .fast_math_flags()
+                            .ok_or(GraphError::InvalidFlags)?;
+                        out.push_str("fneg");
+                        write_fast_math_flags(&mut out, flags);
+                        write!(
+                            out,
+                            " {} {}",
+                            module.value(*value)?.ty,
+                            spelling(module, *value)?
+                        )
+                        .unwrap();
+                    }
+                    (
+                        Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem,
+                        [left, right],
+                    ) => {
+                        let flags = instruction
+                            .fast_math_flags()
+                            .ok_or(GraphError::InvalidFlags)?;
+                        out.push_str(instruction.opcode.as_str());
+                        write_fast_math_flags(&mut out, flags);
+                        write!(
+                            out,
+                            " {} {}, {}",
                             module.value(*left)?.ty,
                             spelling(module, *left)?,
                             spelling(module, *right)?
