@@ -2656,3 +2656,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_llvm_integer_folding_1500.json. No external checkout was modified,
   and no LLVM binary ran. This is not complete constant evaluation or full IR
   coverage; those remain ongoing work.
+
+## 2026-10-16 — Folded GEP selectors and byte offsets
+
+- Added Module::gep_struct_index, shared by GEP path validation and scalar
+  decomposition. It folds supported scalar i32 expressions and uniform fixed
+  vectors of those expressions. The query returns the unsigned i32 bit pattern;
+  each GEP checks the actual struct field bound. Undef, poison, symbolic,
+  nonuniform, and scalable selectors remain invalid, matching the local LLVM
+  StructType::indexValid rule after constant construction.
+- Sequential indices now use scalar integer folding during byte decomposition.
+  Constants wrap at their source width before conversion to the target pointer
+  index width. SSA values, undef, poison, and unsupported expressions retain
+  their original handles as terms. Queries preserve the input graph.
+- Native scalar GEP lowering consequently handles decidable constant-expression
+  indices, including struct selectors. Function-local constant rebuilding keeps
+  shared global initializers unchanged. Vector-result byte decomposition and
+  constant GEP lowering with undecidable terms remain explicit limitations.
+- Five tests cover folded struct/vector selectors, nonuniform and out-of-bound
+  rejection, narrow source overflow, 128-bit indices with a 16-bit pointer index
+  width, immutable queries, dependent-user validation/rollback, batch edits,
+  retained unknown terms, lowering, shared global users, and pass idempotence.
+- Python llparse rejects the new fixture's folded struct selectors as invalid
+  getelementptr indices (lines 4 and 7). Rust accepts and roundtrips it; expected
+  offsets follow local LLVM constant construction and struct-index rules. This
+  fixture therefore has no Python output-parity claim. The Python checkout was
+  unchanged, and no LLVM binary ran.
+- Full Rust tests, the five final focused tests, formatting, Clippy across all
+  targets, and diff checks pass. Corpus replays remain 1977/2000 and 1477/1500;
+  every per-file result matches the previous reports. Reports:
+  /tmp/llparse_llvm_gep_folding_2000.json and
+  /tmp/llparse_llvm_gep_folding_1500.json. Broader IR coverage remains ongoing.
+- Native GEP pass comparison against Python matches all 250 benchmark cases,
+  with zero mismatches, failures, or unsupported cases. Report:
+  /tmp/llparse_geps_folded_indices_comparison.txt.

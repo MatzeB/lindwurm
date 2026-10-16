@@ -1,7 +1,7 @@
 //! Target-independent decomposition of scalar GEPs into byte offsets.
 use super::{
-    Constant, DataLayout, GepOperands, GepProperties, InstructionId, IntegerValue, IrError,
-    LayoutError, Module, Type, ValueId,
+    Constant, DataLayout, GepOperands, GepProperties, InstructionId, IntegerConstantFold,
+    IntegerValue, IrError, LayoutError, Module, Type, ValueId,
 };
 use num_bigint::BigInt;
 use std::fmt;
@@ -161,13 +161,7 @@ fn decompose(
             current = layout.resolve_named(&current)?;
             match &current {
                 Type::Struct { fields, .. } => {
-                    let Some(Constant::Integer(field)) = &value.constant else {
-                        return Err(IrError::InvalidGep.into());
-                    };
-                    if source_bits != 32 {
-                        return Err(IrError::InvalidGep.into());
-                    }
-                    let field = field.to_usize().ok_or(IrError::InvalidGep)?;
+                    let field = module.gep_struct_index(index)?;
                     let member = fields.get(field).ok_or(IrError::InvalidGep)?.clone();
                     constant += layout.struct_layout(&current)?.field_offsets[field];
                     current = member;
@@ -192,10 +186,15 @@ fn decompose(
             }
         };
         let stride = signed(BigInt::from(stride), bits);
-        let literal = match &value.constant {
-            Some(Constant::Integer(integer)) => Some(integer.to_bigint()),
-            Some(Constant::Bool(value)) => Some(BigInt::from(u8::from(*value))),
-            _ => None,
+        let literal = if value.constant.is_some() {
+            match module.fold_integer_constant(index)? {
+                IntegerConstantFold::Value(integer) => Some(integer.to_bigint()),
+                IntegerConstantFold::Undef
+                | IntegerConstantFold::Poison
+                | IntegerConstantFold::Unevaluated => None,
+            }
+        } else {
+            None
         };
         if let Some(literal) = literal {
             constant += signed(literal, source_bits) * &stride;

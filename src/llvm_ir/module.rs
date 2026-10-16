@@ -6,6 +6,7 @@ mod comdats;
 mod constant_queries;
 mod construction;
 mod dominance_queries;
+mod gep_queries;
 mod integer_folding;
 mod operand_views;
 mod rewrites;
@@ -7215,26 +7216,11 @@ impl Module {
     ) -> Result<(), IrError> {
         let mut current = self.resolve_named_type(&properties.source_element_type)?;
         for &index in indices.iter().skip(1) {
-            let value = self.value(index)?;
+            self.value(index)?;
             current = match current {
                 Type::Array { element, .. } | Type::Vector { element, .. } => element,
                 Type::Struct { fields, .. } => {
-                    let index = match &value.constant {
-                        Some(Constant::Integer(index)) if value.ty == Type::Integer(32) => index.to_usize(),
-                        Some(Constant::ZeroInitializer) if matches!(&value.ty, Type::Vector { count, scalable: false, element } if *count > 0 && **element == Type::Integer(32)) => Some(0),
-                        Some(Constant::Aggregate(elements)) if matches!(&value.ty, Type::Vector { scalable: false, element, .. } if **element == Type::Integer(32)) => {
-                            let mut common = None;
-                            for &slot in elements {
-                                let member = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
-                                let Some(Constant::Integer(integer)) = &self.value(member)?.constant else { return Err(IrError::InvalidGep); };
-                                let number = integer.to_usize().ok_or(IrError::InvalidGep)?;
-                                if common.is_some_and(|existing| existing != number) { return Err(IrError::InvalidGep); }
-                                common = Some(number);
-                            }
-                            common
-                        }
-                        _ => None,
-                    }.ok_or(IrError::InvalidGep)?;
+                    let index = self.gep_struct_index(index)?;
                     fields.get(index).ok_or(IrError::InvalidGep)?
                 }
                 _ => return Err(IrError::InvalidGep),

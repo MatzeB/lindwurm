@@ -399,8 +399,19 @@ analysis for scalar GEPs. The result contains a base handle, DataLayout's index
 width, original index handles with byte strides, and a wrapped signed constant
 offset. Arithmetic uses arbitrary precision. Consumers must sign-extend or
 truncate each original index before scaling; decomposition does not distribute
-that conversion through its producer. Vector results, scalable layouts, and
-bit-addressed vector elements have explicit errors.
+that conversion through its producer. Supported scalar integer constant
+expressions contribute to the constant offset after folding at their own width.
+SSA values, undef, poison, and unevaluated constants retain their original
+handles as terms. Vector results, scalable layouts, and bit-addressed vector
+elements have explicit errors.
+
+`Module::gep_struct_index(value)` decodes a scalar i32 constant or a uniform
+fixed vector of i32 constants, folding supported lane expressions. It returns
+the unsigned i32 bit pattern as a field number; the caller checks the struct
+field bound. Symbolic, undef, poison, nonuniform, and scalable selectors are
+invalid. GEP validation and decomposition share this query, including after
+transactional edits to linked constant expressions.
+
 `lower_scalar_geps` and its module-wide variant use this analysis to insert
 casts, scaling, and byte GEP chains through handles. They retain vector-result
 GEPs, rebuild shared constant trees locally, transfer result names and debug
