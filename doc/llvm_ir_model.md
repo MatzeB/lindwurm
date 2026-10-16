@@ -172,6 +172,10 @@ Blocks expose an ordered item sequence for instructions and distinct debug
 records, alongside the instruction sequence used by analyses. Debug-record
 arguments are linked metadata values, and their insertion and erasure maintain
 ordinary reverse uses without becoming executable CFG instructions.
+Use-list directives are typed formatting hints with value or block handles and
+permutation indices. They reorder existing use slots without creating uses.
+A use snapshot deactivates a hint after transformations change the use list,
+so printing does not retain stale permutations.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

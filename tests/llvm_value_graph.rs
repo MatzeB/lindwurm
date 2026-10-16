@@ -6,6 +6,58 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn use_list_orders_reorder_existing_uses_and_expire_after_mutation() {
+    let source = "define i32 @f(i32 %x, i1 %condition) {\nentry:\n  %sum = add i32 %x, %x\n  br i1 %condition, label %join, label %other\nother:\n  br label %join\njoin:\n  ret i32 %sum\n  uselistorder i32 %x, { 1, 0 }\n}\nuselistorder_bb @f, %join, { 1, 0 }\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let x = function.arguments()[0];
+    let order = function.use_list_orders()[0];
+    let join = module.block(function.blocks()[2]).unwrap().value;
+    let add = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let operands = module.instruction(add).unwrap().operands().to_vec();
+    assert_eq!(module.value(x).unwrap().uses(), &[operands[1], operands[0]]);
+    assert_eq!(module.value(join).unwrap().uses().len(), 2);
+    module.set_name(join, Some("merge".into())).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("uselistorder_bb @f, %merge")
+    );
+    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    module.set_operand(operands[0], zero).unwrap();
+    assert!(!module.use_list_order_is_active(order).unwrap());
+    assert!(
+        !llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("uselistorder i32")
+    );
+    assert_eq!(module.verify(), Ok(()));
+    let invalid = source.replace(
+        "uselistorder i32 %x, { 1, 0 }",
+        "uselistorder i32 %x, { 0 }",
+    );
+    assert!(
+        llvm_parse::parse_value_module(&invalid)
+            .unwrap_err()
+            .message
+            .contains("InvalidUseListOrder")
+    );
+    let intermediate = llvm_parse::parse_value_module_unverified(&invalid).unwrap();
+    assert!(
+        llvm_print::print_value_module_unverified(&intermediate)
+            .unwrap()
+            .contains("uselistorder i32 %x, { 0 }")
+    );
+    let repeated = source.replace(
+        "  uselistorder i32 %x, { 1, 0 }",
+        "  uselistorder i32 %x, { 1, 0 }\n  uselistorder i32 %x, { 1, 0 }",
+    );
+    let module = llvm_parse::parse_value_module(&repeated).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), repeated);
+}
+
+#[test]
 fn debug_records_are_ordered_block_items_with_linked_metadata_arguments() {
     use llparse::llvm_ir::{BlockItem, DebugRecordKind};
     let source = include_str!("fixtures/value_graph_debug_records.ll");

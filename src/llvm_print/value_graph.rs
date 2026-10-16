@@ -3,8 +3,8 @@ use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, BlockItem, CallingConvention, DataLayout, DllStorage,
     FastMathFlags, GraphConstant, GraphError, IndirectSymbolKind, Linkage, MetadataAsValueData,
     MetadataId, MetadataNodeData, MetadataValue, Opcode, SyncScopeId, ThreadLocalMode, Type,
-    UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_bytes,
-    format_llvm_string, format_name,
+    UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind, ValueModule, ValueModuleItem,
+    Visibility, format_llvm_bytes, format_llvm_string, format_name,
 };
 use std::fmt::Write;
 
@@ -26,6 +26,40 @@ fn write_atomic_tail(
         write!(out, " {}", ordering.as_str()).unwrap();
     }
     Ok(())
+}
+
+fn print_use_list_order(
+    module: &ValueModule,
+    id: UseListOrderId,
+) -> Result<Option<String>, GraphError> {
+    if !module.use_list_order_is_active(id)? {
+        return Ok(None);
+    }
+    let order = module.use_list_order(id)?;
+    let mut out = match order.target.ok_or(GraphError::InvalidUseListOrder)? {
+        UseListTarget::Value(value) => format!(
+            "uselistorder {} {}, ",
+            module.value(value)?.ty,
+            spelling(module, value)?
+        ),
+        UseListTarget::Block(block) => {
+            let function = module.function(module.block(block)?.parent)?.value;
+            format!(
+                "uselistorder_bb {}, {}, ",
+                spelling(module, function)?,
+                spelling(module, module.block(block)?.value)?
+            )
+        }
+    };
+    out.push_str("{ ");
+    for (index, value) in order.indices.iter().enumerate() {
+        if index != 0 {
+            out.push_str(", ");
+        }
+        write!(out, "{value}").unwrap();
+    }
+    out.push_str(" }");
+    Ok(Some(out))
 }
 
 fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
@@ -388,6 +422,12 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
     let mut out = String::new();
     for item in module.items() {
         let function = match item {
+            ValueModuleItem::UseListOrder(id) => {
+                if let Some(text) = print_use_list_order(module, *id)? {
+                    writeln!(out, "{text}").unwrap();
+                }
+                continue;
+            }
             ValueModuleItem::SourceFilename => {
                 let value = module.source_filename().ok_or(GraphError::BrokenLink)?;
                 writeln!(out, "source_filename = {}", format_llvm_string(value)).unwrap();
@@ -1582,6 +1622,11 @@ fn print_value_module_impl(module: &ValueModule, verify: bool) -> Result<String,
                     .unwrap();
                 }
                 out.push('\n');
+            }
+        }
+        for &order in function.use_list_orders() {
+            if let Some(text) = print_use_list_order(module, order)? {
+                writeln!(out, "  {text}").unwrap();
             }
         }
         out.push_str("}\n");

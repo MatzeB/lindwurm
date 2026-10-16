@@ -863,3 +863,15 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - A focused record fixture prints exactly like Python. The original debug
   fixture now reaches its use-list-order directive at line 16; module-level
   use-list directives, escaped metadata kind names, and ThinLTO summaries remain.
+
+## 2026-10-16 — Typed use-list-order hints
+
+- Module and function use-list directives retain typed value or block targets,
+  permutation indices, and a use snapshot. Valid directives reorder existing
+  uses without adding artificial uses; repeated directives remain ordered.
+- Hints become inactive when a pass changes the target's uses and are then
+  omitted by the printer. Renaming a value or block keeps a valid hint linked.
+- Strict verification checks permutation shape and use counts. The explicit
+  unverified path preserves inconsistent directives, such as those in the
+  original debug fixture. Parsing now reaches that fixture's ThinLTO entries;
+  escaped metadata kinds still need resolution before final operand linking.

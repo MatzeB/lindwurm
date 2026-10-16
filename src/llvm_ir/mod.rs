@@ -37,7 +37,8 @@ pub use value_graph::{
     MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode, MetadataNodeData,
     MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand, OperandBundle,
     OperandId, OperandOwner, SymbolModifierKind, SyncScopeId, TailCallKind, ThreadLocalMode,
-    UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
+    UnnamedAddr, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind,
+    ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

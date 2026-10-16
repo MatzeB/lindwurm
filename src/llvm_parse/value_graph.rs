@@ -10,9 +10,9 @@ use crate::llvm_ir::{
     InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue, LandingPadClause,
     LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId,
     MetadataNodeData, MetadataValue, Opcode, OperandBundle, OperandId, SymbolModifierKind,
-    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
-    decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces,
-    quoted_name_end,
+    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId,
+    ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
+    parse_type_with_address_spaces, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -215,6 +215,92 @@ struct PendingDebugRecord {
     id: DebugRecordId,
     arguments: Vec<String>,
     line: usize,
+}
+
+enum ParsedUseListTarget {
+    Value(Type, String),
+    Block { function: String, block: String },
+}
+
+struct PendingUseListOrder {
+    id: UseListOrderId,
+    target: ParsedUseListTarget,
+    locals: Option<HashMap<String, ValueId>>,
+    line: usize,
+}
+
+fn parse_use_list_order(
+    text: &str,
+    line: usize,
+    scope: Option<crate::llvm_ir::FunctionId>,
+    graph: &mut ValueModule,
+) -> Result<PendingUseListOrder, ParseError> {
+    let (body, block_order) = if let Some(body) = text.strip_prefix("uselistorder_bb ") {
+        (body, true)
+    } else {
+        (
+            text.strip_prefix("uselistorder ")
+                .ok_or_else(|| error(line, "expected use-list directive"))?,
+            false,
+        )
+    };
+    let fields = split_top_level(body, ',');
+    if fields.len() != if block_order { 3 } else { 2 } {
+        return Err(error(line, "invalid use-list directive"));
+    }
+    let target = if block_order {
+        if scope.is_some() {
+            return Err(error(line, "block use-list directive must be module-level"));
+        }
+        let function = fields[0]
+            .trim()
+            .strip_prefix('@')
+            .ok_or_else(|| error(line, "expected function name"))?;
+        let block = fields[1]
+            .trim()
+            .strip_prefix('%')
+            .ok_or_else(|| error(line, "expected block name"))?;
+        ParsedUseListTarget::Block {
+            function: parsed_name(function, line, "function", false)?,
+            block: parsed_name(block, line, "block", false)?,
+        }
+    } else {
+        let (ty, value) = typed_value_with_address_spaces(
+            fields[0].trim(),
+            line,
+            module_address_spaces(graph, line)?,
+        )?;
+        ParsedUseListTarget::Value(ty, value)
+    };
+    let order = fields
+        .last()
+        .unwrap()
+        .trim()
+        .strip_prefix('{')
+        .and_then(|text| text.strip_suffix('}'))
+        .ok_or_else(|| error(line, "expected use-list permutation"))?
+        .trim();
+    let indices = if order.is_empty() {
+        Vec::new()
+    } else {
+        split_top_level(order, ',')
+            .iter()
+            .map(|text| {
+                text.trim()
+                    .parse::<u32>()
+                    .map_err(|_| error(line, "invalid use-list index"))
+            })
+            .collect::<Result<_, _>>()?
+    };
+    let id = graph
+        .reserve_use_list_order(scope, indices)
+        .map_err(|err| error(line, format!("{err:?}")))?;
+    Ok(PendingUseListOrder {
+        id,
+        target,
+        locals: None,
+        line,
+    })
 }
 
 fn intrinsic_type_suffix(ty: &Type) -> String {
@@ -3266,11 +3352,16 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
     let mut pending_globals = Vec::new();
     let mut pending_indirect_symbols = Vec::new();
     let mut pending_metadata_values = Vec::new();
+    let mut pending_use_list_orders = Vec::new();
     let mut next_unnamed_global = 0_u64;
     while let Some((index, source)) = lines.next() {
         let line = index + 1;
         let text = strip_comment(source).trim();
         if text.is_empty() {
+            continue;
+        }
+        if text.starts_with("uselistorder ") || text.starts_with("uselistorder_bb ") {
+            pending_use_list_orders.push(parse_use_list_order(text, line, None, &mut graph)?);
             continue;
         }
         let unnamed_definition;
@@ -3596,6 +3687,7 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         let mut pending = Vec::new();
         let mut pending_debug_records = Vec::new();
         let metadata_start = pending_metadata_values.len();
+        let use_order_start = pending_use_list_orders.len();
         let mut current_block = None;
         let mut closed = false;
         while let Some((index, source)) = lines.next() {
@@ -3607,6 +3699,15 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
             if text == "}" {
                 closed = true;
                 break;
+            }
+            if text.starts_with("uselistorder ") || text.starts_with("uselistorder_bb ") {
+                pending_use_list_orders.push(parse_use_list_order(
+                    text,
+                    line,
+                    Some(function),
+                    &mut graph,
+                )?);
+                continue;
             }
             if let Some(label) = text.strip_suffix(':') {
                 let label = parsed_name(label, line, "block", true)?;
@@ -3823,6 +3924,9 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         for value in &mut pending_metadata_values[metadata_start..] {
             value.locals = Some(named.clone());
         }
+        for order in &mut pending_use_list_orders[use_order_start..] {
+            order.locals = Some(named.clone());
+        }
         pending_functions.push(PendingFunction {
             named,
             instructions: pending,
@@ -3974,6 +4078,56 @@ fn parse_value_module_impl(input: &str, verify: bool) -> Result<ValueModule, Par
         }
         graph
             .set_operand(slot, value)
+            .map_err(|err| error(line, format!("{err:?}")))?;
+    }
+    for PendingUseListOrder {
+        id,
+        target,
+        locals,
+        line,
+    } in pending_use_list_orders
+    {
+        let target = match target {
+            ParsedUseListTarget::Value(ty, spelling) => {
+                let value = if let Some(name) = spelling.strip_prefix('%') {
+                    let name = parsed_name(name, line, "use-list value", false)?;
+                    *locals
+                        .as_ref()
+                        .and_then(|names| names.get(&name))
+                        .ok_or_else(|| error(line, "unknown use-list value"))?
+                } else {
+                    resolve_constant(&mut graph, &global_names, ty.clone(), &spelling, line)?
+                };
+                if graph.value(value).unwrap().ty != ty {
+                    return Err(error(line, "use-list value type mismatch"));
+                }
+                UseListTarget::Value(value)
+            }
+            ParsedUseListTarget::Block { function, block } => {
+                let value = *global_names
+                    .get(&function)
+                    .ok_or_else(|| error(line, "unknown use-list function"))?;
+                let crate::llvm_ir::ValueKind::Function(function) =
+                    graph.value(value).unwrap().kind
+                else {
+                    return Err(error(line, "use-list target is not a function"));
+                };
+                let block = graph
+                    .function(function)
+                    .unwrap()
+                    .blocks()
+                    .iter()
+                    .copied()
+                    .find(|&id| {
+                        graph.name(graph.block(id).unwrap().value).ok().flatten()
+                            == Some(block.as_str())
+                    })
+                    .ok_or_else(|| error(line, "unknown use-list block"))?;
+                UseListTarget::Block(block)
+            }
+        };
+        graph
+            .set_use_list_target(id, target)
             .map_err(|err| error(line, format!("{err:?}")))?;
     }
     if verify {

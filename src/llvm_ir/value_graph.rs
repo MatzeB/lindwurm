@@ -34,6 +34,21 @@ handle!(InlineAsmId);
 handle!(MetadataAsValueId);
 handle!(SyncScopeId);
 handle!(DebugRecordId);
+handle!(UseListOrderId);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UseListTarget {
+    Value(ValueId),
+    Block(BlockId),
+}
+
+#[derive(Debug)]
+pub struct UseListOrder {
+    pub scope: Option<FunctionId>,
+    pub target: Option<UseListTarget>,
+    pub indices: Vec<u32>,
+    uses: Vec<OperandId>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MetadataAsValueData {
@@ -1341,6 +1356,7 @@ pub struct GraphFunction {
     attribute_groups: Vec<AttributeGroupId>,
     arguments: Vec<ValueId>,
     blocks: Vec<BlockId>,
+    use_list_orders: Vec<UseListOrderId>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1664,9 +1680,13 @@ pub enum ValueModuleItem {
     NamedMetadata(usize),
     Metadata(MetadataId),
     AttributeGroup(AttributeGroupId),
+    UseListOrder(UseListOrderId),
 }
 
 impl GraphFunction {
+    pub fn use_list_orders(&self) -> &[UseListOrderId] {
+        &self.use_list_orders
+    }
     pub fn properties(&self) -> &FunctionProperties {
         &self.properties
     }
@@ -1731,6 +1751,7 @@ pub enum GraphError {
     InvalidAtomic,
     InvalidException,
     InvalidDebugRecord,
+    InvalidUseListOrder,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1755,6 +1776,7 @@ pub struct ValueModule {
     sync_scopes: Vec<Vec<u8>>,
     sync_scope_ids: HashMap<Vec<u8>, SyncScopeId>,
     debug_records: Vec<Option<DebugRecord>>,
+    use_list_orders: Vec<UseListOrder>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
@@ -1794,6 +1816,7 @@ impl ValueModule {
             sync_scopes: Vec::new(),
             sync_scope_ids: HashMap::new(),
             debug_records: Vec::new(),
+            use_list_orders: Vec::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
@@ -1817,6 +1840,129 @@ impl ValueModule {
 
     pub fn items(&self) -> &[ValueModuleItem] {
         &self.items
+    }
+
+    pub fn use_list_order(&self, id: UseListOrderId) -> Result<&UseListOrder, GraphError> {
+        self.check(id.module)?;
+        self.use_list_orders
+            .get(id.slot)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn reserve_use_list_order(
+        &mut self,
+        scope: Option<FunctionId>,
+        indices: Vec<u32>,
+    ) -> Result<UseListOrderId, GraphError> {
+        if let Some(scope) = scope {
+            self.function(scope)?;
+        }
+        let id = UseListOrderId {
+            module: self.id,
+            slot: self.use_list_orders.len(),
+        };
+        self.use_list_orders.push(UseListOrder {
+            scope,
+            target: None,
+            indices,
+            uses: Vec::new(),
+        });
+        if let Some(scope) = scope {
+            self.functions[scope.slot].use_list_orders.push(id);
+        } else {
+            self.items.push(ValueModuleItem::UseListOrder(id));
+        }
+        Ok(id)
+    }
+
+    fn valid_use_list_indices(indices: &[u32]) -> bool {
+        indices.len() >= 2
+            && !indices.iter().any(|&index| index as usize >= indices.len())
+            && indices.iter().copied().collect::<HashSet<_>>().len() == indices.len()
+            && indices
+                .iter()
+                .enumerate()
+                .any(|(position, &index)| position != index as usize)
+    }
+
+    fn use_list_target_value(&self, target: UseListTarget) -> Result<ValueId, GraphError> {
+        match target {
+            UseListTarget::Value(value) => {
+                self.value(value)?;
+                Ok(value)
+            }
+            UseListTarget::Block(block) => Ok(self.block(block)?.value),
+        }
+    }
+
+    pub fn set_use_list_target(
+        &mut self,
+        id: UseListOrderId,
+        target: UseListTarget,
+    ) -> Result<(), GraphError> {
+        let order = self.use_list_order(id)?;
+        if order.target.is_some() {
+            return Err(GraphError::InvalidUseListOrder);
+        }
+        let value = self.use_list_target_value(target)?;
+        let previous: Vec<_> = self
+            .use_list_orders
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, entry)| {
+                if entry
+                    .target
+                    .and_then(|target| self.use_list_target_value(target).ok())
+                    == Some(value)
+                    && entry.uses == self.values[value.slot].uses
+                {
+                    Some(slot)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if matches!(target, UseListTarget::Value(_))
+            && self
+                .value_function(value)?
+                .is_some_and(|scope| Some(scope) != order.scope)
+        {
+            return Err(GraphError::CrossFunction);
+        }
+        if matches!(target, UseListTarget::Block(_)) && order.scope.is_some() {
+            return Err(GraphError::InvalidUseListOrder);
+        }
+        if Self::valid_use_list_indices(&order.indices)
+            && order.indices.len() == self.value(value)?.uses.len()
+        {
+            let mut ranked: Vec<_> = order
+                .indices
+                .iter()
+                .copied()
+                .zip(self.value(value)?.uses.iter().copied())
+                .collect();
+            ranked.sort_by_key(|&(rank, _)| rank);
+            self.values[value.slot].uses = ranked.into_iter().map(|(_, operand)| operand).collect();
+        }
+        let uses = self.value(value)?.uses.clone();
+        for slot in previous {
+            self.use_list_orders[slot].uses = uses.clone();
+        }
+        self.use_list_orders[id.slot].uses = uses;
+        self.use_list_orders[id.slot].target = Some(target);
+        Ok(())
+    }
+
+    pub fn use_list_order_is_active(&self, id: UseListOrderId) -> Result<bool, GraphError> {
+        let order = self.use_list_order(id)?;
+        let Some(target) = order.target else {
+            return Err(GraphError::InvalidUseListOrder);
+        };
+        Ok(self
+            .use_list_target_value(target)
+            .ok()
+            .and_then(|value| self.value(value).ok())
+            .is_some_and(|value| value.uses == order.uses))
     }
 
     pub fn intern_sync_scope(&mut self, name: Vec<u8>) -> SyncScopeId {
@@ -2767,6 +2913,7 @@ impl ValueModule {
             attribute_groups: Vec::new(),
             arguments: Vec::new(),
             blocks: Vec::new(),
+            use_list_orders: Vec::new(),
         });
         id
     }
@@ -6196,6 +6343,18 @@ impl ValueModule {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), GraphError> {
         self.verify_links()?;
+        for (slot, order) in self.use_list_orders.iter().enumerate() {
+            let id = UseListOrderId {
+                module: self.id,
+                slot,
+            };
+            if self.use_list_order_is_active(id)?
+                && (!Self::valid_use_list_indices(&order.indices)
+                    || order.indices.len() != order.uses.len())
+            {
+                return Err(GraphError::InvalidUseListOrder);
+            }
+        }
         for record in self.debug_records.iter().flatten() {
             if record.operands.len() != record.kind.argument_count() {
                 return Err(GraphError::InvalidDebugRecord);
