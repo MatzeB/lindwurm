@@ -1,0 +1,28 @@
+# Work log
+
+Completed chunks and their verification results live here. The [README](../README.md)
+describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
+
+## 2026-10-15 — First `cg_test.py` stage boundary (`c9d5c00`)
+
+- Added `llvm_passes::x86_strength_reduce`, a Rust example, and a comparison
+  driver for the first Python codegen stage. Loop-free functions are verified
+  and left unchanged, matching Python. Reachable loops fail explicitly until
+  their transformations are ported; unreachable cycles do not block the stage.
+- Compared all 193 original llparse `.ll` fixtures: 123 matched, 70 reported
+  unsupported reachable loops, zero mismatches, and zero parser failures.
+- `cargo fmt --check`, `cargo test`, and
+  `cargo clippy --all-targets -- -D warnings` passed inside `nix develop`.
+
+## 2026-10-15 — LLVM frontend and roundtrip comparison (`7910e25`)
+
+- Added Rust `llvm_ir`, `llvm_parse`, and `llvm_print`, with typed LLVM types,
+  module/function structure, data layout, structural checks, and source-retaining
+  instruction and declaration printing.
+- Added a Python/Rust roundtrip comparison driver. All 193 original llparse
+  `.ll` fixtures matched Python's canonical output.
+- Scanned 35,246 files from the LLVM test tree: 34,481 matched, zero print
+  mismatches, 763 unsupported by Python, and one Python timeout. Rust rejected
+  one deliberately unclosed function that `llvm-as` also rejects.
+- Fixed quote handling and multiline whitespace issues found by the corpus;
+  `cargo fmt --check`, `cargo test`, and Clippy passed inside `nix develop`.
