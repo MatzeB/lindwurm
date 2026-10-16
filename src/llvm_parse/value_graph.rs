@@ -258,6 +258,41 @@ fn resolve_constant(
     if spelling.starts_with("getelementptr ") {
         return resolve_gep_constant(graph, symbols, ty, spelling, line);
     }
+    if let Some((keyword, rest)) = spelling.split_once(' ')
+        && matches!(
+            Opcode::from(keyword),
+            Opcode::Trunc
+                | Opcode::BitCast
+                | Opcode::AddrSpaceCast
+                | Opcode::IntToPtr
+                | Opcode::PtrToInt
+                | Opcode::PtrToAddr
+        )
+    {
+        let contents = rest
+            .trim()
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(')'))
+            .ok_or_else(|| error(line, "expected parenthesized cast operand"))?;
+        let (source, destination) = contents
+            .rsplit_once(" to ")
+            .ok_or_else(|| error(line, "expected cast destination"))?;
+        let (source_type, consumed) =
+            parse_type(source).map_err(|err| error(line, err.to_string()))?;
+        let source = source[consumed..].trim();
+        if source.is_empty() {
+            return Err(error(line, "missing cast operand"));
+        }
+        let (destination_type, consumed) =
+            parse_type(destination).map_err(|err| error(line, err.to_string()))?;
+        if !destination[consumed..].trim().is_empty() || destination_type != ty {
+            return Err(error(line, "cast destination type mismatch"));
+        }
+        let value = resolve_constant(graph, symbols, source_type, source, line)?;
+        return graph
+            .add_cast_constant(ty, Opcode::from(keyword), value)
+            .map_err(|err| error(line, format!("{err:?}")));
+    }
     if let Some(constant) = GraphConstant::parse(&ty, spelling) {
         return graph
             .add_constant_value(ty, constant)

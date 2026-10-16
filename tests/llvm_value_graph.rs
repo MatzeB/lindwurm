@@ -522,8 +522,14 @@ fn gep_constant_expressions_are_linked_and_mutable() {
         panic!("expected GEP constant")
     };
     assert!(properties.inbounds);
-    assert_eq!(module.operand(operands[0]).unwrap().value, Some(array));
-    assert_eq!(module.value(array).unwrap().uses().len(), 3);
+    let base_slot = operands[0];
+    assert_eq!(module.operand(base_slot).unwrap().value, Some(array));
+    assert_eq!(module.value(array).unwrap().uses().len(), 4);
+    assert_eq!(
+        module.set_operand(base_slot, pointer),
+        Err(GraphError::InvalidConstant)
+    );
+    assert_eq!(module.operand(base_slot).unwrap().value, Some(array));
     module.replace_all_uses(array, other).unwrap();
     let printed = llvm_print::print_value_module(&module).unwrap();
     assert!(printed.contains("ptr @other, i64 0, i64 2)"));
@@ -534,6 +540,27 @@ fn gep_constant_expressions_are_linked_and_mutable() {
     );
     let invalid_range = source.replace("inrange(-8, 16)", "inrange(16, -8)");
     assert!(llvm_parse::parse_value_module(&invalid_range).is_err());
+}
+
+#[test]
+fn cast_constant_expressions_are_linked_and_type_checked() {
+    let source = include_str!("fixtures/value_graph_constexpr_cast.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let globals: Vec<_> = module.globals().collect();
+    let number = globals[0].1.value;
+    let other = globals[1].1.value;
+    assert_eq!(module.value(number).unwrap().uses().len(), 2);
+    module.replace_all_uses(number, other).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert_eq!(printed.matches("ptr @other to i64").count(), 2);
+    assert_eq!(module.value(number).unwrap().uses().len(), 0);
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+    let invalid = source.replace("i32 trunc (i64", "i32 ptrtoint (i64");
+    assert!(llvm_parse::parse_value_module(&invalid).is_err());
 }
 
 #[test]

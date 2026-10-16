@@ -8,6 +8,19 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let value = module.value(id)?;
     if value.kind == ValueKind::Constant {
         let constant = value.constant.as_ref().ok_or(GraphError::InvalidConstant)?;
+        if let GraphConstant::Cast { opcode, operand } = constant {
+            let child = module
+                .operand(*operand)?
+                .value
+                .ok_or(GraphError::BrokenLink)?;
+            return Ok(format!(
+                "{} ({} {} to {})",
+                opcode.as_str(),
+                module.value(child)?.ty,
+                spelling(module, child)?,
+                value.ty
+            ));
+        }
         if let GraphConstant::GetElementPtr {
             properties,
             operands,

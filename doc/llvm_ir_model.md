@@ -59,6 +59,9 @@ Instruction-specific data now uses a typed enum; GEP source types and flags
 are stored there, while base pointers and indices are operand links. GEP
 constant expressions share those typed properties and linked operands, so
 replacing a global updates nested constant expressions in the printed IR.
+Scalar constant casts also own a linked source operand. The graph validates
+their source and destination types on construction and replacement, and
+rejects cycles between constants before a mutation can make printing recurse.
 Named type definitions are module-owned and resolved during GEP path checks;
 ordered top-level items preserve their placement relative to functions.
 Original spelling may be retained as formatting hints, but changing an

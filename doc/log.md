@@ -447,3 +447,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The value parser and printer handle these expressions through the graph. A
   fixture covering nested GEPs, flags, and `inrange` matches Python llparse's
   canonical output. Full Rust tests and Clippy passed inside `nix develop`.
+
+## 2026-10-15 — Linked scalar cast constant expressions
+
+- Added linked constant casts for `trunc`, `bitcast`, `addrspacecast`,
+  `inttoptr`, `ptrtoint`, and `ptrtoaddr`, with source/destination type checks.
+  Nested casts update when a referenced value is replaced.
+- Shared constant operand mutation now rejects cycles. The cast fixture matches
+  Python llparse's canonical output; full Rust tests and Clippy pass in Nix.

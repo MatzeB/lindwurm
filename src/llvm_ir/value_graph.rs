@@ -134,6 +134,10 @@ pub enum GraphConstant {
         properties: GepProperties,
         operands: Vec<OperandId>,
     },
+    Cast {
+        opcode: Opcode,
+        operand: OperandId,
+    },
 }
 
 impl GraphConstant {
@@ -150,6 +154,7 @@ impl GraphConstant {
             Self::ByteString(bytes) => matches!(ty, Type::Array { count, element }
                 if *count == bytes.len() as u64 && matches!(**element, Type::Integer(8) | Type::Byte(8))),
             Self::GetElementPtr { .. } => matches!(ty, Type::Pointer { .. }),
+            Self::Cast { .. } => true,
         }
     }
 
@@ -210,6 +215,7 @@ impl GraphConstant {
                 Some(spelling)
             }
             Self::GetElementPtr { .. } => None,
+            Self::Cast { .. } => None,
         }
     }
 }
@@ -818,7 +824,9 @@ impl ValueModule {
     ) -> Result<ValueId, GraphError> {
         if matches!(
             constant,
-            GraphConstant::Aggregate(_) | GraphConstant::GetElementPtr { .. }
+            GraphConstant::Aggregate(_)
+                | GraphConstant::GetElementPtr { .. }
+                | GraphConstant::Cast { .. }
         ) {
             return Err(GraphError::InvalidConstant);
         }
@@ -922,6 +930,78 @@ impl ValueModule {
             self.set_operand(slot, value)?;
         }
         Ok(id)
+    }
+
+    pub fn add_cast_constant(
+        &mut self,
+        ty: Type,
+        opcode: Opcode,
+        source: ValueId,
+    ) -> Result<ValueId, GraphError> {
+        let source_type = &self.value(source)?.ty;
+        if self.value_function(source)?.is_some() {
+            return Err(GraphError::CrossFunction);
+        }
+        if !Self::valid_constant_cast(&opcode, source_type, &ty) {
+            return Err(GraphError::InvalidConstant);
+        }
+        let id = self.add_value(ty, None, ValueKind::Constant);
+        let operand = OperandId {
+            module: self.id,
+            slot: self.operands.len(),
+        };
+        self.operands.push(Some(Operand {
+            owner: OperandOwner::Constant(id),
+            index: 0,
+            value: None,
+        }));
+        self.values[id.slot].constant = Some(GraphConstant::Cast { opcode, operand });
+        self.set_operand(operand, source)?;
+        Ok(id)
+    }
+
+    fn valid_constant_cast(opcode: &Opcode, source: &Type, dest: &Type) -> bool {
+        let pointer = |ty: &Type| matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. });
+        match opcode {
+            Opcode::Trunc => {
+                matches!((source, dest), (Type::Integer(a), Type::Integer(b)) if a > b)
+            }
+            Opcode::IntToPtr => matches!(source, Type::Integer(_)) && pointer(dest),
+            Opcode::PtrToInt | Opcode::PtrToAddr => {
+                pointer(source) && matches!(dest, Type::Integer(_))
+            }
+            Opcode::AddrSpaceCast => pointer(source) && pointer(dest) && source != dest,
+            Opcode::BitCast => match (source, dest) {
+                (Type::Integer(a), Type::Integer(b)) => a == b,
+                _ => pointer(source) && source == dest,
+            },
+            _ => false,
+        }
+    }
+
+    fn constant_reaches(&self, start: ValueId, target: ValueId) -> Result<bool, GraphError> {
+        let mut pending = vec![start];
+        let mut seen = HashSet::new();
+        while let Some(value) = pending.pop() {
+            if value == target {
+                return Ok(true);
+            }
+            if !seen.insert(value) {
+                continue;
+            }
+            let slots: &[OperandId] = match self.value(value)?.constant.as_ref() {
+                Some(GraphConstant::Aggregate(slots)) => slots,
+                Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
+                Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
+                _ => &[],
+            };
+            for &slot in slots {
+                if let Some(child) = self.operand(slot)?.value {
+                    pending.push(child);
+                }
+            }
+        }
+        Ok(false)
     }
 
     fn aggregate_element_types(&self, ty: &Type, count: usize) -> Result<Vec<Type>, GraphError> {
@@ -1588,6 +1668,9 @@ impl ValueModule {
                 if self.value_function(value)?.is_some() {
                     return Err(GraphError::CrossFunction);
                 }
+                if self.constant_reaches(value, owner)? {
+                    return Err(GraphError::InvalidConstant);
+                }
                 let constant = self.value(owner)?;
                 match &constant.constant {
                     Some(GraphConstant::Aggregate(slots)) => {
@@ -1624,6 +1707,17 @@ impl ValueModule {
                             .collect::<Result<Option<Vec<_>>, GraphError>>()?;
                         if let Some(indices) = indices {
                             self.check_gep_path_values(properties, &indices)?;
+                        }
+                    }
+                    Some(GraphConstant::Cast {
+                        opcode,
+                        operand: slot,
+                    }) => {
+                        if operand.index != 0 || *slot != id {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        if !Self::valid_constant_cast(opcode, &candidate.ty, &constant.ty) {
+                            return Err(GraphError::InvalidConstant);
                         }
                     }
                     _ => return Err(GraphError::InvalidConstant),
@@ -1840,6 +1934,7 @@ impl ValueModule {
                     let slots = match &self.value(owner)?.constant {
                         Some(GraphConstant::Aggregate(slots)) => slots,
                         Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
+                        Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
                         _ => return Err(GraphError::BrokenLink),
                     };
                     if slots.get(operand.index) != Some(&id) {
@@ -1918,6 +2013,21 @@ impl ValueModule {
                     )?;
                 }
                 self.verify_gep_path(properties, operands)?;
+            }
+            if let Some(GraphConstant::Cast { operand, .. }) = &value.constant {
+                let owner = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
+                    return Err(GraphError::BrokenLink);
+                }
+                self.check_operand_assignment(
+                    *operand,
+                    self.operand(*operand)?
+                        .value
+                        .ok_or(GraphError::BrokenLink)?,
+                )?;
             }
         }
         for (_, global) in self.globals() {
