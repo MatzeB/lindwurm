@@ -6,6 +6,57 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn metadata_arguments_link_forward_values_without_ssa_dominance() {
+    let source = include_str!("fixtures/value_graph_metadata_arguments.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (function_id, function) = module.functions().nth(1).unwrap();
+    let x = function.arguments()[0];
+    let instructions = module
+        .block(function.blocks()[0])
+        .unwrap()
+        .instructions()
+        .to_vec();
+    let slot = module.instruction(instructions[0]).unwrap().operands()[1];
+    let wrapper_value = module.operand(slot).unwrap().value.unwrap();
+    let ValueKind::MetadataAsValue(wrapper_id) = module.value(wrapper_value).unwrap().kind else {
+        panic!("expected metadata wrapper")
+    };
+    let llparse::llvm_ir::MetadataAsValueData::Value { operand, .. } =
+        module.metadata_as_value(wrapper_id).unwrap().data()
+    else {
+        panic!("expected value operand")
+    };
+    let operand = *operand;
+    let later = module.instruction(instructions[1]).unwrap().result.unwrap();
+    assert_eq!(module.operand(operand).unwrap().value, Some(later));
+    assert_eq!(module.value(later).unwrap().uses().len(), 2);
+    let other = module.add_function_signature("other", Type::Void, false, true);
+    let foreign_local = module.add_argument(other, Type::Integer(32), None).unwrap();
+    assert_eq!(
+        module.set_operand(operand, foreign_local),
+        Err(GraphError::CrossFunction)
+    );
+    assert_eq!(
+        module.metadata_as_value(wrapper_id).unwrap().scope(),
+        Some(function_id)
+    );
+    module.replace_all_uses(later, x).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("metadata i32 %x, metadata !0")
+    );
+    assert_eq!(
+        module.erase_metadata_as_value(wrapper_id),
+        Err(GraphError::LiveUses)
+    );
+    module.erase_instruction(instructions[0]).unwrap();
+    module.erase_metadata_as_value(wrapper_id).unwrap();
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn operand_bundles_share_instruction_use_and_mutation_rules() {
     let source = "declare void @plain()\ndefine void @f(i32 %x, ptr %p) {\nentry:\n  call void @plain() nounwind #0 [ \"deopt\"(i32 %x, ptr %p), \"empty\"() ]\n  ret void\n}\nattributes #0 = { nounwind }\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();

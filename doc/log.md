@@ -779,3 +779,16 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   participate in use lists, replacement, erasure, scope, and dominance checks.
 - Calls also carry editable attributes and shared attribute group links.
   The original call fixture now reaches metadata bundle inputs at line 40.
+
+## 2026-10-15 — Metadata as linked call values
+
+- Metadata arguments and bundle inputs are tagged module-owned values. They
+  wrap metadata nodes, strings, null, or typed values. Typed value references
+  have reciprocal uses and a checked function scope; debug references can
+  point forward without being treated as ordinary SSA operands.
+- Unused metadata wrappers have an erasure API that releases their value
+  operand. Inferred intrinsic declarations are sorted and placed before
+  trailing attribute and metadata definitions, as in Python llparse.
+- The original `calls.ll` now passes graph parse, print, and reparse, and its
+  canonical output matches Python exactly. This brings the original parser
+  corpus to ten of 14 fixtures passing.

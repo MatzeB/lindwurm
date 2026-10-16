@@ -155,6 +155,10 @@ declarations inferred from their call signatures.
 Explicit call signatures and variadic forwarding are typed call properties.
 Inline assembly is a tagged value with a function type and structured flags;
 its users are ordinary call operand slots.
+Operand bundles describe byte-valued tags and typed input ranges in the call's
+ordinary operands. Metadata call arguments are tagged wrappers; wrapped LLVM
+values have reverse uses and function scope checks, while debug forward
+references do not impose ordinary instruction dominance.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an

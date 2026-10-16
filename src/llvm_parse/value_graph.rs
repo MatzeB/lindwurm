@@ -6,10 +6,10 @@ use crate::llvm_ir::{
     FcmpProperties, FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties,
     GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
     IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue,
-    Linkage, MemoryProperties, MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandBundle,
-    OperandId, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId,
-    ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string, decode_name, parse_type,
-    parse_type_with_address_spaces, quoted_name_end,
+    Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue,
+    Opcode, OperandBundle, OperandId, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type,
+    UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string,
+    decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -279,6 +279,7 @@ fn infer_intrinsic_declarations(
         }
     }
     let mut targets = HashMap::new();
+    groups.sort_by(|left, right| left.0.cmp(&right.0));
     for (name, signatures) in groups {
         let overloaded = signatures.len() > 1;
         for signature in signatures {
@@ -297,7 +298,7 @@ fn infer_intrinsic_declarations(
                 value
             } else {
                 let function =
-                    graph.add_function_signature(name.clone(), properties.return_type, false, true);
+                    graph.add_implicit_function_signature(name.clone(), properties.return_type);
                 graph
                     .set_function_properties(
                         function,
@@ -750,6 +751,58 @@ fn parse_metadata_value(
         ));
     }
     Err(error(line, "unsupported metadata value"))
+}
+
+fn resolve_metadata_operand(
+    graph: &mut ValueModule,
+    globals: &HashMap<String, ValueId>,
+    named: &HashMap<String, ValueId>,
+    scope: crate::llvm_ir::FunctionId,
+    spelling: &str,
+    line: usize,
+    pending: &mut Vec<PendingMetadataValue>,
+) -> Result<ValueId, ParseError> {
+    let spaces = module_address_spaces(graph, line)?;
+    if let Ok((ty, consumed)) = parse_type_with_address_spaces(spelling, spaces) {
+        let value = spelling[consumed..].trim();
+        if value.is_empty() {
+            return Err(error(line, "missing value in metadata operand"));
+        }
+        let target = if let Some(name) = value.strip_prefix('%') {
+            let name = parsed_name(name, line, "metadata value", false)?;
+            *named
+                .get(&name)
+                .ok_or_else(|| error(line, format!("unknown metadata value %{name}")))?
+        } else {
+            resolve_constant(graph, globals, ty.clone(), value, line)?
+        };
+        if graph.value(target).unwrap().ty != ty {
+            return Err(error(line, "metadata value type mismatch"));
+        }
+        let wrapper = graph
+            .add_value_as_metadata(target)
+            .map_err(|err| error(line, format!("{err:?}")))?;
+        return Ok(graph.metadata_as_value(wrapper).unwrap().value);
+    }
+    let data = if spelling == "null" {
+        MetadataAsValueData::Null
+    } else if spelling.starts_with("!\"") {
+        MetadataAsValueData::String(
+            decode_llvm_bytes(&spelling[1..])
+                .ok_or_else(|| error(line, "invalid metadata operand string"))?,
+        )
+    } else {
+        let begin = pending.len();
+        let node = parse_metadata_node(graph, spelling, line, pending)?;
+        for value in &mut pending[begin..] {
+            value.locals = Some(named.clone());
+        }
+        MetadataAsValueData::Node(node)
+    };
+    let wrapper = graph
+        .add_metadata_as_value(Some(scope), data)
+        .map_err(|err| error(line, format!("{err:?}")))?;
+    Ok(graph.metadata_as_value(wrapper).unwrap().value)
 }
 
 fn typed_value_with_address_spaces(
@@ -3329,30 +3382,6 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
             .set_operand(slot, value)
             .map_err(|err| error(line, format!("{err:?}")))?;
     }
-    for PendingMetadataValue {
-        slot,
-        ty,
-        spelling,
-        line,
-        locals,
-    } in pending_metadata_values
-    {
-        let value = if let Some(local) = spelling.strip_prefix('%') {
-            let name = parsed_name(local, line, "local", false)?;
-            *locals
-                .as_ref()
-                .and_then(|names| names.get(&name))
-                .ok_or_else(|| error(line, format!("unknown metadata value %{name}")))?
-        } else {
-            resolve_constant(&mut graph, &global_names, ty.clone(), &spelling, line)?
-        };
-        if graph.value(value).unwrap().ty != ty {
-            return Err(error(line, "metadata value has the wrong type"));
-        }
-        graph
-            .set_operand(slot, value)
-            .map_err(|err| error(line, format!("{err:?}")))?;
-    }
     for PendingFunction {
         named,
         instructions,
@@ -3386,6 +3415,20 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                         .add_inline_asm(function_type, properties.address_space, assembly)
                         .map_err(|err| error(line, format!("{err:?}")))?;
                     graph.inline_asm(asm).unwrap().value
+                } else if expected == Type::Metadata {
+                    let scope = graph
+                        .block(graph.instruction(id).unwrap().parent)
+                        .unwrap()
+                        .parent;
+                    resolve_metadata_operand(
+                        &mut graph,
+                        &global_names,
+                        &named,
+                        scope,
+                        &spelling,
+                        line,
+                        &mut pending_metadata_values,
+                    )?
                 } else if let Some(name) = spelling.strip_prefix('%') {
                     let name = parsed_name(name, line, "local", false)?;
                     *named
@@ -3407,6 +3450,30 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
         }
+    }
+    for PendingMetadataValue {
+        slot,
+        ty,
+        spelling,
+        line,
+        locals,
+    } in pending_metadata_values
+    {
+        let value = if let Some(local) = spelling.strip_prefix('%') {
+            let name = parsed_name(local, line, "local", false)?;
+            *locals
+                .as_ref()
+                .and_then(|names| names.get(&name))
+                .ok_or_else(|| error(line, format!("unknown metadata value %{name}")))?
+        } else {
+            resolve_constant(&mut graph, &global_names, ty.clone(), &spelling, line)?
+        };
+        if graph.value(value).unwrap().ty != ty {
+            return Err(error(line, "metadata value has the wrong type"));
+        }
+        graph
+            .set_operand(slot, value)
+            .map_err(|err| error(line, format!("{err:?}")))?;
     }
     graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
     canonicalize_numeric_names(&mut graph).map_err(|err| error(1, format!("{err:?}")))?;

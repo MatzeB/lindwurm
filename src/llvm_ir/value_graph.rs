@@ -28,6 +28,31 @@ handle!(MetadataId);
 handle!(AttributeGroupId);
 handle!(IndirectSymbolId);
 handle!(InlineAsmId);
+handle!(MetadataAsValueId);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MetadataAsValueData {
+    Null,
+    String(Vec<u8>),
+    Node(MetadataId),
+    Value { ty: Type, operand: OperandId },
+}
+
+#[derive(Debug)]
+pub struct MetadataAsValue {
+    pub value: ValueId,
+    data: MetadataAsValueData,
+    scope: Option<FunctionId>,
+}
+
+impl MetadataAsValue {
+    pub fn data(&self) -> &MetadataAsValueData {
+        &self.data
+    }
+    pub fn scope(&self) -> Option<FunctionId> {
+        self.scope
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AsmDialect {
@@ -130,6 +155,7 @@ pub enum ValueKind {
     Function(FunctionId),
     IndirectSymbol(IndirectSymbolId),
     InlineAsm(InlineAsmId),
+    MetadataAsValue(MetadataAsValueId),
     Constant,
     Argument { function: FunctionId, index: usize },
     Block(BlockId),
@@ -461,6 +487,7 @@ pub enum OperandOwner {
     IndirectSymbol(IndirectSymbolId),
     Constant(ValueId),
     Metadata(MetadataId),
+    MetadataAsValue(MetadataAsValueId),
 }
 
 #[derive(Debug)]
@@ -1518,6 +1545,7 @@ pub struct ValueModule {
     globals: Vec<GraphGlobal>,
     indirect_symbols: Vec<GraphIndirectSymbol>,
     inline_asm: Vec<InlineAsm>,
+    metadata_values: Vec<Option<MetadataAsValue>>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
@@ -1553,6 +1581,7 @@ impl ValueModule {
             globals: Vec::new(),
             indirect_symbols: Vec::new(),
             inline_asm: Vec::new(),
+            metadata_values: Vec::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
@@ -2088,6 +2117,93 @@ impl ValueModule {
         })
     }
 
+    pub fn metadata_as_value(&self, id: MetadataAsValueId) -> Result<&MetadataAsValue, GraphError> {
+        self.check(id.module)?;
+        self.metadata_values
+            .get(id.slot)
+            .and_then(Option::as_ref)
+            .ok_or(GraphError::InvalidHandle)
+    }
+
+    pub fn add_metadata_as_value(
+        &mut self,
+        scope: Option<FunctionId>,
+        data: MetadataAsValueData,
+    ) -> Result<MetadataAsValueId, GraphError> {
+        if let Some(scope) = scope {
+            self.function(scope)?;
+        }
+        match &data {
+            MetadataAsValueData::Node(node) => {
+                self.metadata_node(*node)?;
+                self.check_metadata_attachment_scope(*node, scope)?;
+            }
+            MetadataAsValueData::Value { .. } => return Err(GraphError::InvalidMetadata),
+            _ => {}
+        }
+        let id = MetadataAsValueId {
+            module: self.id,
+            slot: self.metadata_values.len(),
+        };
+        let value = self.add_value(Type::Metadata, None, ValueKind::MetadataAsValue(id));
+        self.metadata_values
+            .push(Some(MetadataAsValue { value, data, scope }));
+        Ok(id)
+    }
+
+    pub fn add_value_as_metadata(
+        &mut self,
+        target: ValueId,
+    ) -> Result<MetadataAsValueId, GraphError> {
+        let ty = self.value(target)?.ty.clone();
+        if matches!(ty, Type::Void | Type::Metadata | Type::Function { .. }) {
+            return Err(GraphError::InvalidMetadata);
+        }
+        let scope = self.value_function(target)?;
+        let id = MetadataAsValueId {
+            module: self.id,
+            slot: self.metadata_values.len(),
+        };
+        let value = self.add_value(Type::Metadata, None, ValueKind::MetadataAsValue(id));
+        let operand = OperandId {
+            module: self.id,
+            slot: self.operands.len(),
+        };
+        self.operands.push(Some(Operand {
+            owner: OperandOwner::MetadataAsValue(id),
+            index: 0,
+            value: None,
+        }));
+        self.metadata_values.push(Some(MetadataAsValue {
+            value,
+            data: MetadataAsValueData::Value { ty, operand },
+            scope,
+        }));
+        self.set_operand(operand, target)?;
+        Ok(id)
+    }
+
+    pub fn erase_metadata_as_value(&mut self, id: MetadataAsValueId) -> Result<(), GraphError> {
+        let wrapper = self.metadata_as_value(id)?;
+        let value = wrapper.value;
+        if !self.value(value)?.uses.is_empty() {
+            return Err(GraphError::LiveUses);
+        }
+        if let MetadataAsValueData::Value { operand, .. } = wrapper.data {
+            let linked = self.operands[operand.slot]
+                .take()
+                .and_then(|operand| operand.value);
+            if let Some(linked) = linked {
+                self.values[linked.slot]
+                    .uses
+                    .retain(|&use_id| use_id != operand);
+            }
+        }
+        self.metadata_values[id.slot] = None;
+        self.values[value.slot].kind = ValueKind::Erased;
+        Ok(())
+    }
+
     pub fn inline_asm(&self, id: InlineAsmId) -> Result<&InlineAsm, GraphError> {
         self.check(id.module)?;
         self.inline_asm
@@ -2331,6 +2447,43 @@ impl ValueModule {
             blocks: Vec::new(),
         });
         id
+    }
+
+    pub(crate) fn add_implicit_function_signature(
+        &mut self,
+        name: String,
+        return_type: Type,
+    ) -> FunctionId {
+        let function = self.add_function_signature(name, return_type, false, true);
+        self.items.pop();
+        let position = self
+            .items
+            .iter()
+            .rposition(|item| {
+                matches!(
+                    item,
+                    ValueModuleItem::Function(_)
+                        | ValueModuleItem::Global(_)
+                        | ValueModuleItem::IndirectSymbol(_)
+                )
+            })
+            .map(|index| index + 1)
+            .unwrap_or_else(|| {
+                self.items
+                    .iter()
+                    .position(|item| {
+                        matches!(
+                            item,
+                            ValueModuleItem::AttributeGroup(_)
+                                | ValueModuleItem::NamedMetadata(_)
+                                | ValueModuleItem::Metadata(_)
+                        )
+                    })
+                    .unwrap_or(self.items.len())
+            });
+        self.items
+            .insert(position, ValueModuleItem::Function(function));
+        function
     }
 
     pub fn add_global_definition(
@@ -3857,6 +4010,7 @@ impl ValueModule {
             | ValueKind::IndirectSymbol(_)
             | ValueKind::InlineAsm(_)
             | ValueKind::Constant => None,
+            ValueKind::MetadataAsValue(id) => self.metadata_as_value(id)?.scope,
             ValueKind::Argument { function, .. } => Some(function),
             ValueKind::Block(block) => Some(self.block(block)?.parent),
             ValueKind::Instruction(instruction) => {
@@ -4429,6 +4583,16 @@ impl ValueModule {
         function: FunctionId,
     ) -> Result<bool, GraphError> {
         let mut found = false;
+        for wrapper in self.metadata_values.iter().flatten() {
+            if let MetadataAsValueData::Node(node) = wrapper.data
+                && self.metadata_reaches(node, target, &mut HashSet::new())?
+            {
+                if wrapper.scope != Some(function) {
+                    return Ok(false);
+                }
+                found = true;
+            }
+        }
         for named in &self.named_metadata {
             for &node in &named.operands {
                 if self.metadata_reaches(node, target, &mut HashSet::new())? {
@@ -4577,6 +4741,25 @@ impl ValueModule {
                 }
                 if let Some(function) = self.value_function(value)?
                     && !self.metadata_local_scope(owner, function)?
+                {
+                    return Err(GraphError::CrossFunction);
+                }
+                Ok(())
+            }
+            OperandOwner::MetadataAsValue(owner) => {
+                let wrapper = self.metadata_as_value(owner)?;
+                let MetadataAsValueData::Value { ty, operand: slot } = &wrapper.data else {
+                    return Err(GraphError::BrokenLink);
+                };
+                if *slot != id || operand.index != 0 {
+                    return Err(GraphError::BrokenLink);
+                }
+                if &candidate.ty != ty {
+                    return Err(GraphError::TypeMismatch);
+                }
+                if self
+                    .value_function(value)?
+                    .is_some_and(|scope| Some(scope) != wrapper.scope)
                 {
                     return Err(GraphError::CrossFunction);
                 }
@@ -5012,6 +5195,13 @@ impl ValueModule {
                         return Err(GraphError::BrokenLink);
                     }
                 }
+                OperandOwner::MetadataAsValue(owner) => {
+                    if operand.index != 0
+                        || !matches!(self.metadata_as_value(owner)?.data, MetadataAsValueData::Value { operand: slot, .. } if slot == id)
+                    {
+                        return Err(GraphError::BrokenLink);
+                    }
+                }
                 OperandOwner::Constant(owner) => {
                     let slots = match &self.value(owner)?.constant {
                         Some(GraphConstant::Aggregate(slots)) => slots,
@@ -5049,6 +5239,38 @@ impl ValueModule {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), GraphError> {
         self.verify_links()?;
+        for (slot, wrapper) in self.metadata_values.iter().enumerate() {
+            let Some(wrapper) = wrapper else { continue };
+            let id = MetadataAsValueId {
+                module: self.id,
+                slot,
+            };
+            if self.value(wrapper.value)?.kind != ValueKind::MetadataAsValue(id)
+                || self.value(wrapper.value)?.ty != Type::Metadata
+            {
+                return Err(GraphError::BrokenLink);
+            }
+            if let Some(scope) = wrapper.scope {
+                self.function(scope)?;
+            }
+            match &wrapper.data {
+                MetadataAsValueData::Node(node) => {
+                    self.metadata_node(*node)?
+                        .data
+                        .as_ref()
+                        .ok_or(GraphError::InvalidMetadata)?;
+                }
+                MetadataAsValueData::Value { operand, .. } => {
+                    self.check_operand_assignment(
+                        *operand,
+                        self.operand(*operand)?
+                            .value
+                            .ok_or(GraphError::BrokenLink)?,
+                    )?;
+                }
+                _ => {}
+            }
+        }
         for node in &self.metadata_nodes {
             let data = node.data.as_ref().ok_or(GraphError::InvalidMetadata)?;
             if let Some(number) = node.number {

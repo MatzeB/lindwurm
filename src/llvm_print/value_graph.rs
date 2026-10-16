@@ -1,9 +1,9 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
     AsmDialect, Attribute, CallingConvention, DataLayout, DllStorage, FastMathFlags, GraphConstant,
-    GraphError, IndirectSymbolKind, Linkage, MetadataId, MetadataNodeData, MetadataValue, Opcode,
-    ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem,
-    Visibility, format_llvm_bytes, format_llvm_string, format_name,
+    GraphError, IndirectSymbolKind, Linkage, MetadataAsValueData, MetadataId, MetadataNodeData,
+    MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule,
+    ValueModuleItem, Visibility, format_llvm_bytes, format_llvm_string, format_name,
 };
 use std::fmt::Write;
 
@@ -121,6 +121,20 @@ fn write_fast_math_flags(out: &mut String, flags: FastMathFlags) {
 
 fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let value = module.value(id)?;
+    if let ValueKind::MetadataAsValue(id) = value.kind {
+        return Ok(match module.metadata_as_value(id)?.data() {
+            MetadataAsValueData::Null => "null".into(),
+            MetadataAsValueData::String(bytes) => format!("!{}", format_llvm_bytes(bytes)),
+            MetadataAsValueData::Node(node) => print_metadata_node(module, *node, false)?,
+            MetadataAsValueData::Value { ty, operand } => {
+                let value = module
+                    .operand(*operand)?
+                    .value
+                    .ok_or(GraphError::BrokenLink)?;
+                format!("{ty} {}", spelling(module, value)?)
+            }
+        });
+    }
     if let ValueKind::InlineAsm(id) = value.kind {
         let properties = &module.inline_asm(id)?.properties;
         let mut out = String::from("asm ");
@@ -321,7 +335,10 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
     let sigil = match value.kind {
         ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_) => '@',
         ValueKind::Argument { .. } | ValueKind::Block(_) | ValueKind::Instruction(_) => '%',
-        ValueKind::Constant | ValueKind::InlineAsm(_) | ValueKind::Erased => {
+        ValueKind::Constant
+        | ValueKind::InlineAsm(_)
+        | ValueKind::MetadataAsValue(_)
+        | ValueKind::Erased => {
             return Err(GraphError::UnsupportedOpcode);
         }
     };

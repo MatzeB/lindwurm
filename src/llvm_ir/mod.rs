@@ -27,10 +27,11 @@ pub use value_graph::{
     GraphFunction, GraphGlobal, GraphIndirectSymbol, GraphInstruction, IcmpProperties,
     IndirectSymbolId, IndirectSymbolKind, IndirectSymbolProperties, InlineAsm, InlineAsmId,
     InlineAsmProperties, InstructionData, InstructionForm, InstructionId, IntegerFlags,
-    IntegerValue, Linkage, MemoryProperties, MetadataAttachment, MetadataId, MetadataNode,
-    MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand,
-    OperandBundle, OperandId, OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode,
-    UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
+    IntegerValue, Linkage, MemoryProperties, MetadataAsValue, MetadataAsValueData,
+    MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode, MetadataNodeData,
+    MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand, OperandBundle,
+    OperandId, OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode, UnnamedAddr, Value,
+    ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 
