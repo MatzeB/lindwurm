@@ -439,44 +439,74 @@ impl Parser<'_> {
     }
 }
 
+/// A type spelling using the surrounding module's declaration namespace.
+/// Construct with Module::display_type. Standalone Type formatting remains
+/// available for the source reader and source-retaining compatibility model.
+pub struct TypeDisplay<'a> {
+    pub(crate) ty: &'a Type,
+    pub(crate) module: Option<&'a super::Module>,
+}
+
+pub(crate) struct NamedTypeDisplay<'a>(pub &'a str);
+
+impl fmt::Display for NamedTypeDisplay<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "%{}", super::names::format_name(self.0))
+    }
+}
+
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Void => f.write_str("void"),
-            Self::Label => f.write_str("label"),
-            Self::Metadata => f.write_str("metadata"),
-            Self::Token => f.write_str("token"),
-            Self::X86Amx => f.write_str("x86_amx"),
-            Self::X86Mmx => f.write_str("x86_mmx"),
-            Self::Integer(n) => write!(f, "i{n}"),
-            Self::Byte(n) => write!(f, "b{n}"),
-            Self::Half => f.write_str("half"),
-            Self::BFloat => f.write_str("bfloat"),
-            Self::Float => f.write_str("float"),
-            Self::Double => f.write_str("double"),
-            Self::X86Fp80 => f.write_str("x86_fp80"),
-            Self::Fp128 => f.write_str("fp128"),
-            Self::PpcFp128 => f.write_str("ppc_fp128"),
-            Self::Pointer { address_space } => {
+        TypeDisplay {
+            ty: self,
+            module: None,
+        }
+        .fmt(f)
+    }
+}
+
+impl fmt::Display for TypeDisplay<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let display = |ty| TypeDisplay {
+            ty,
+            module: self.module,
+        };
+        match self.ty {
+            Type::Void => f.write_str("void"),
+            Type::Label => f.write_str("label"),
+            Type::Metadata => f.write_str("metadata"),
+            Type::Token => f.write_str("token"),
+            Type::X86Amx => f.write_str("x86_amx"),
+            Type::X86Mmx => f.write_str("x86_mmx"),
+            Type::Integer(n) => write!(f, "i{n}"),
+            Type::Byte(n) => write!(f, "b{n}"),
+            Type::Half => f.write_str("half"),
+            Type::BFloat => f.write_str("bfloat"),
+            Type::Float => f.write_str("float"),
+            Type::Double => f.write_str("double"),
+            Type::X86Fp80 => f.write_str("x86_fp80"),
+            Type::Fp128 => f.write_str("fp128"),
+            Type::PpcFp128 => f.write_str("ppc_fp128"),
+            Type::Pointer { address_space } => {
                 if *address_space == 0 {
                     f.write_str("ptr")
                 } else {
                     write!(f, "ptr addrspace({address_space})")
                 }
             }
-            Self::Array { count, element } => write!(f, "[{count} x {element}]"),
-            Self::Vector {
+            Type::Array { count, element } => write!(f, "[{count} x {}]", display(element)),
+            Type::Vector {
                 count,
                 scalable,
                 element,
             } => {
                 if *scalable {
-                    write!(f, "<vscale x {count} x {element}>")
+                    write!(f, "<vscale x {count} x {}>", display(element))
                 } else {
-                    write!(f, "<{count} x {element}>")
+                    write!(f, "<{count} x {}>", display(element))
                 }
             }
-            Self::Struct { fields, packed } => {
+            Type::Struct { fields, packed } => {
                 if fields.is_empty() {
                     return f.write_str(if *packed { "<{}>" } else { "{}" });
                 }
@@ -485,22 +515,28 @@ impl fmt::Display for Type {
                     if i > 0 {
                         f.write_str(", ")?;
                     }
-                    write!(f, "{field}")?;
+                    write!(f, "{}", display(field))?;
                 }
                 f.write_str(if *packed { " }>" } else { " }" })
             }
-            Self::Named(name) => write!(f, "%{}", super::names::format_name(name)),
-            Self::Function {
+            Type::Named(name) => {
+                let name = self
+                    .module
+                    .and_then(|module| module.type_definition(name))
+                    .map_or(name.as_str(), |definition| definition.name.as_str());
+                write!(f, "%{}", super::names::format_name(name))
+            }
+            Type::Function {
                 result,
                 parameters,
                 variadic,
             } => {
-                write!(f, "{result} (")?;
+                write!(f, "{} (", display(result))?;
                 for (i, ty) in parameters.iter().enumerate() {
                     if i > 0 {
                         f.write_str(", ")?;
                     }
-                    write!(f, "{ty}")?;
+                    write!(f, "{}", display(ty))?;
                 }
                 if *variadic {
                     if !parameters.is_empty() {
@@ -510,24 +546,24 @@ impl fmt::Display for Type {
                 }
                 f.write_str(")")
             }
-            Self::TypedPointer {
+            Type::TypedPointer {
                 pointee,
                 address_space,
             } => {
                 if *address_space == 0 {
-                    write!(f, "{pointee}*")
+                    write!(f, "{}*", display(pointee))
                 } else {
-                    write!(f, "{pointee} addrspace({address_space})*")
+                    write!(f, "{} addrspace({address_space})*", display(pointee))
                 }
             }
-            Self::TargetExt {
+            Type::TargetExt {
                 name,
                 type_parameters,
                 int_parameters,
             } => {
                 write!(f, "target({}", super::names::format_llvm_bytes(name))?;
                 for ty in type_parameters {
-                    write!(f, ", {ty}")?;
+                    write!(f, ", {}", display(ty))?;
                 }
                 for n in int_parameters {
                     write!(f, ", {n}")?;

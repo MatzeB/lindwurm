@@ -97,6 +97,14 @@ fn foreign_handles_redefinitions_and_invalid_bodies_leave_declarations_unchanged
     let foreign = other.declare_struct("Node").unwrap();
     assert_eq!(module.named_type(foreign), Err(IrError::ForeignHandle));
     assert_eq!(module.named_type_ref(foreign), Err(IrError::ForeignHandle));
+    assert!(matches!(
+        module.display_named_type(foreign),
+        Err(IrError::ForeignHandle)
+    ));
+    assert_eq!(
+        module.display_named_type(node).unwrap().to_string(),
+        "%Node"
+    );
     let before = llvm_print::print_module(&module).unwrap();
     assert_eq!(
         module.define_struct_body(foreign, vec![], false),

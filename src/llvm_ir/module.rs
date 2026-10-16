@@ -2822,6 +2822,24 @@ impl Module {
         self.named_types.get(id.slot).ok_or(IrError::InvalidHandle)
     }
 
+    /// Format a type using this module's declaration namespace. References
+    /// stay nominal: formatting does not expand recursive struct bodies.
+    pub fn display_type<'a>(&'a self, ty: &'a Type) -> super::TypeDisplay<'a> {
+        super::TypeDisplay {
+            ty,
+            module: Some(self),
+        }
+    }
+
+    /// Spell a declaration handle without constructing a name-based Type.
+    pub fn display_named_type(
+        &self,
+        id: NamedTypeId,
+    ) -> Result<impl std::fmt::Display + '_, IrError> {
+        let name = &self.named_type(id)?.name;
+        Ok(super::types::NamedTypeDisplay(name))
+    }
+
     /// A reference to the declaration's nominal type. Named references currently
     /// carry the declaration name; the handle used to edit it is module-owned.
     pub fn named_type_ref(&self, id: NamedTypeId) -> Result<Type, IrError> {

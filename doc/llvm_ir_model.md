@@ -141,6 +141,15 @@ declarations remain valid. Complete type-use and attribute placement
 verification remain ongoing work.
 
 Named declarations have stable, module-checked `NamedTypeId` handles.
+`Module::display_type` formats a type with the module's declaration namespace,
+and `display_named_type` formats a checked declaration handle directly. The
+primary printer uses these interfaces throughout type definitions, signatures,
+constants, typed attributes, metadata, and instructions. Nested formatting
+retains that context and keeps named references nominal rather than expanding
+their bodies. Standalone `Type::Display` remains available for the type reader
+and the syntax compatibility model. This prepares printing for type identity
+references; `Type::Named` still stores names for now.
+
 `declare_struct` creates an opaque declaration; `named_type_ref` gives its
 `Type::Named` reference, and `define_struct_body` fills it once with packed or
 unpacked fields. Referenced declarations must exist but may remain opaque,

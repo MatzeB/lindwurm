@@ -1866,3 +1866,30 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   with only the known raw incomplete GCOV input failing. Reports:
   /tmp/llparse_assembler_result_types.json and
   /tmp/llparse_transforms_result_types.json.
+
+## 2026-10-16 — Module-aware type printing boundary
+
+- Traced named type references through construction, parsing, layout queries,
+  and printing. Declarations already have NamedTypeId handles, but Type::Named
+  references still carry strings. Primary printing previously relied directly
+  on standalone Type::Display throughout, which cannot look up future type
+  handles in their owning module.
+- Added Module::display_type and the borrowed TypeDisplay formatter. Recursive
+  formatting retains module context through arrays, vectors, structs, function
+  signatures, typed pointers, and target-extension type parameters. Named
+  references remain nominal rather than expanding bodies. Standalone type
+  formatting shares the same implementation without module context for the
+  source reader and syntax compatibility model.
+- Added display_named_type for checked declaration handles and used it for
+  definition headers. Foreign-handle rejection is covered alongside existing
+  declaration lifecycle checks. The primary printer now uses module-aware
+  formatting for signatures, globals/indirect symbols, constants, metadata,
+  use-list directives, typed attributes, and every instruction type annotation.
+- This is preparation for type-reference identity migration, not its completion:
+  Type::Named still stores strings, and parser/builders/layout queries still
+  need to move to module-owned references.
+- Full Rust tests, formatting, Clippy across all targets, and diff checks pass.
+  Corpus replay remains Assembler 216/216 and Transform 999/1000, with the
+  previously known raw incomplete GCOV metadata fixture as the sole failure.
+  Reports: /tmp/llparse_assembler_type_formatting.json and
+  /tmp/llparse_transforms_type_formatting.json.
