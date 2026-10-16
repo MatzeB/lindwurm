@@ -601,6 +601,18 @@ fn parse_attribute(
             .strip_suffix(')')
             .ok_or_else(|| error(line, "invalid attribute argument"))?;
         let structured = match name {
+            "allockind" => {
+                let text = decode_llvm_string(arg)
+                    .ok_or_else(|| error(line, "expected allocation kind string"))?;
+                let kinds = text
+                    .split(',')
+                    .map(|kind| {
+                        kind.parse()
+                            .map_err(|_| error(line, "unknown allocation kind"))
+                    })
+                    .collect::<Result<Vec<_>, ParseError>>()?;
+                Some(Attribute::AllocationKind(kinds))
+            }
             "memory" => {
                 let mut effects = MemoryEffects {
                     default: MemoryAccess::None,
@@ -862,6 +874,7 @@ fn call_argument(
                     | "no_cfi"
                     | "ptrauth"
                     | "asm"
+                    | "splat"
             )
             || !matches!(Opcode::from(word), Opcode::Unknown(_))
         {

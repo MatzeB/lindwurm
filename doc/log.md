@@ -935,3 +935,16 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The same 60-file benchmark sample now passes 41 verified roundtrips, up from
   two before the modern effect attributes and call attribute handling. The
   remaining 19 files currently stop at another unsupported attribute argument.
+
+## 2026-10-16 — Allocation kinds and benchmark sample completion
+
+- Added typed allocation-kind components with checks for conflicting roles,
+  invalid free modifiers, and incompatible zeroing modes. Printing integer
+  attributes in groups now uses parentheses for allocsize and other attributes
+  that require them, following LLVM's attribute writer.
+- Fixed call argument classification for vector splat constants. The existing
+  linked aggregate builder handles their elements; attributes remain separate.
+- All 60 files in the deterministic benchmark sample now pass verified
+  parse/print/reparse. This sample uses distinct basenames, files below 100 KB,
+  sorted paths, and Python Random(42). It is not evidence of complete corpus or
+  LLVM semantic coverage. Full tests, formatting, and Clippy pass.

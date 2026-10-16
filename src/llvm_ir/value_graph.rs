@@ -123,6 +123,7 @@ pub enum Attribute {
     Memory(MemoryEffects),
     Captures(Vec<CaptureClause>),
     Initializes(Vec<InitializationRange>),
+    AllocationKind(Vec<super::AllocationKind>),
     Range {
         bit_width: u32,
         lower: IntegerValue,
@@ -135,6 +136,16 @@ impl Attribute {
     pub fn is_well_formed(&self) -> bool {
         match self {
             Self::Memory(_) => true,
+            Self::AllocationKind(kinds) => {
+                use super::AllocationKind::*;
+                kinds
+                    .iter()
+                    .filter(|kind| matches!(kind, Allocate | Reallocate | Free))
+                    .count()
+                    == 1
+                    && (!kinds.contains(&Free) || kinds.len() == 1)
+                    && !(kinds.contains(&Uninitialized) && kinds.contains(&Zeroed))
+            }
             Self::Captures(clauses) => {
                 !clauses.is_empty()
                     && clauses.len() <= 2

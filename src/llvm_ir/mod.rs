@@ -16,8 +16,8 @@ mod verify;
 
 pub use atomic::{AtomicOrdering, AtomicRmwOperation};
 pub use attribute_effects::{
-    CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
-    MemoryEffects, MemoryLocation,
+    AllocationKind, CaptureClause, CaptureComponent, CaptureLocation, InitializationRange,
+    MemoryAccess, MemoryEffects, MemoryLocation,
 };
 pub use calling_convention::CallingConvention;
 pub use data_layout::{DataLayout, LayoutError, StructLayout};

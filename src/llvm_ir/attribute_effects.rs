@@ -28,6 +28,10 @@ keywords!(CaptureComponent {
     None => "none", Address => "address", AddressIsNull => "address_is_null",
     Provenance => "provenance", ReadProvenance => "read_provenance"
 });
+keywords!(AllocationKind {
+    Allocate => "alloc", Reallocate => "realloc", Free => "free",
+    Uninitialized => "uninitialized", Zeroed => "zeroed", Aligned => "aligned"
+});
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemoryEffects {

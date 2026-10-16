@@ -97,7 +97,15 @@ fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
             }
             out
         }
-        Attribute::Integer { name, value } if in_group => format!("{name}={value}"),
+        Attribute::Integer { name, value }
+            if in_group
+                && matches!(
+                    name.as_str(),
+                    "align" | "alignstack" | "dereferenceable" | "dereferenceable_or_null"
+                ) =>
+        {
+            format!("{name}={value}")
+        }
         Attribute::Integer { name, value } if name == "align" => format!("{name} {value}"),
         Attribute::Integer { name, value } => format!("{name}({value})"),
         Attribute::Type { name, ty } => format!("{name}({ty})"),
@@ -123,6 +131,17 @@ fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
             );
             format!("memory({})", fields.join(", "))
         }
+        Attribute::AllocationKind(kinds) => format!(
+            "allockind({})",
+            format_llvm_bytes(
+                kinds
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+                    .as_bytes()
+            )
+        ),
         Attribute::Captures(clauses) => format!(
             "captures({})",
             clauses

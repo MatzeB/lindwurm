@@ -153,6 +153,11 @@ are checked when linking calls. Symbolic address spaces resolve through an
 explicit type parsing context. Undeclared LLVM intrinsics acquire linked
 declarations inferred from their call signatures.
 Explicit call signatures and variadic forwarding are typed call properties.
+Return attributes, per-argument attributes, and call attributes are separate
+properties. Modern memory effects, pointer capture components, initialization
+intervals, allocation kinds, and integer ranges have typed payloads. Structural
+checks cover these payloads; complete attribute placement/type verification
+remains future work.
 Inline assembly is a tagged value with a function type and structured flags;
 its users are ordinary call operand slots.
 Operand bundles describe byte-valued tags and typed input ranges in the call's

@@ -6,6 +6,48 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn allocation_kinds_have_typed_flags_and_reject_conflicting_roles() {
+    use llparse::llvm_ir::AllocationKind;
+    let source = "declare ptr @malloc(i64) #0\nattributes #0 = { allockind(\"alloc,uninitialized\") allocsize(0) }\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    assert_eq!(
+        module
+            .attribute_group(function.attribute_groups()[0])
+            .unwrap()
+            .attributes
+            .as_ref()
+            .unwrap()[0],
+        Attribute::AllocationKind(vec![
+            AllocationKind::Allocate,
+            AllocationKind::Uninitialized
+        ])
+    );
+    for kinds in [
+        "",
+        "weird",
+        "alloc,free",
+        "free,aligned",
+        "alloc,zeroed,uninitialized",
+    ] {
+        assert!(
+            llvm_parse::parse_value_module(&source.replace("alloc,uninitialized", kinds)).is_err(),
+            "{kinds}"
+        );
+    }
+}
+
+#[test]
+fn vector_splat_call_arguments_remain_values_after_attributes() {
+    let source = "declare void @g(<2 x i32>)\ndefine void @f() {\nentry:\n  call void @g(<2 x i32> noundef splat (i32 1))\n  ret void\n}\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("<2 x i32> noundef <i32 1, i32 1>"));
+    assert!(llvm_parse::parse_value_module(&printed).is_ok());
+}
+
+#[test]
 fn calls_keep_return_and_argument_attributes_separate_from_operand_values() {
     let source = "declare ptr @allocate(i64)\ndefine ptr @f(i64 %size) {\nentry:\n  %p = call noalias noundef ptr @allocate(i64 noundef range(i64 1, -1) %size) memory(inaccessiblemem: readwrite)\n  ret ptr %p\n}\n";
     let mut module = llvm_parse::parse_value_module(source).unwrap();
