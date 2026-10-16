@@ -224,12 +224,14 @@ impl DataLayout {
             return Ok(());
         }
         let kind = component.as_bytes()[0];
-        let rest = &component[1..];
+        let rest = component
+            .get(1..)
+            .ok_or_else(|| invalid("unknown specification"))?;
         match kind {
             b'i' | b'f' | b'v' => {
                 let parts: Vec<_> = rest.split(':').collect();
                 let width = number(parts[0], false)?;
-                let alignment = alignments(&parts[1..], false)?;
+                let alignment = type_alignments(&parts[1..], false)?;
                 if kind == b'i' && width == 8 && alignment != 1 {
                     return Err(invalid("i8 must have byte alignment"));
                 }
@@ -245,13 +247,14 @@ impl DataLayout {
                 if !parts[0].is_empty() && number(parts[0], true)? != 0 {
                     return Err(invalid("aggregate size must be zero"));
                 }
-                self.aggregate_alignment = alignments(&parts[1..], true)?;
+                self.aggregate_alignment = type_alignments(&parts[1..], true)?;
             }
             b'p' => {
                 let parts: Vec<_> = rest.split(':').collect();
-                if !(3..=5).contains(&parts.len()) {
+                if parts.len() < 3 {
                     return Err(invalid("expected p[AS]:size:abi[:preferred[:index]]"));
                 }
+                let parts = consumed_layout_fields(&parts, 5)?;
                 let address_space = if parts[0].is_empty() {
                     0
                 } else {
@@ -259,7 +262,7 @@ impl DataLayout {
                         .map_err(|_| invalid("address space out of range"))?
                 };
                 let bits = number(parts[1], false)?;
-                let alignment = alignments(&parts[2..parts.len().min(4)], false)?;
+                let alignment = alignments(&parts[2..parts.len().min(4)], false, false)?;
                 let index_bits = if parts.len() == 5 {
                     number(parts[4], false)?
                 } else {
@@ -634,14 +637,29 @@ fn alignment(text: &str, allow_zero: bool) -> Result<u64, LayoutError> {
     }
     Ok(bits / 8)
 }
-fn alignments(parts: &[&str], aggregate: bool) -> Result<u64, LayoutError> {
+// LLVM's legacy layout reader consumes known fields and leaves any remaining
+// colon-separated suffix uninterpreted. Its final consumed split still rejects
+// a trailing separator with no suffix at all.
+fn consumed_layout_fields<'a>(
+    parts: &'a [&'a str],
+    maximum: usize,
+) -> Result<&'a [&'a str], LayoutError> {
+    if parts.len() == maximum + 1 && parts[maximum].is_empty() {
+        return Err(invalid("trailing separator after layout field"));
+    }
+    Ok(&parts[..parts.len().min(maximum)])
+}
+fn type_alignments(parts: &[&str], aggregate: bool) -> Result<u64, LayoutError> {
+    alignments(consumed_layout_fields(parts, 2)?, aggregate, true)
+}
+fn alignments(parts: &[&str], aggregate: bool, zero_preferred: bool) -> Result<u64, LayoutError> {
     if !(1..=2).contains(&parts.len()) {
         return Err(invalid(
             "expected ABI alignment and optional preferred alignment",
         ));
     }
     let abi = alignment(parts[0], aggregate)?;
-    if parts.len() == 2 && alignment(parts[1], false)? < abi {
+    if parts.len() == 2 && alignment(parts[1], zero_preferred)? < abi {
         return Err(invalid("preferred alignment is less than ABI alignment"));
     }
     Ok(abi)

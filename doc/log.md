@@ -2991,3 +2991,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_adjacent_globals_2000.json and
   /tmp/llparse_adjacent_globals_1500.json. No LLVM binary ran. Legacy layout and
   intrinsic compatibility and broader IR coverage remain ongoing work.
+
+## 2026-10-16 — Legacy layout field consumption
+
+- Matched local LLVM DataLayout::parseSpecifier's field consumption: i/f/v/a
+  entries consume ABI and optional preferred alignment; pointer entries consume
+  size, ABI, optional preferred alignment, and optional index width. Remaining
+  colon-separated fields are ignored. A trailing separator with no remainder
+  at the last consumed field is still an error, matching LLVM's split helper.
+  Ignored suffixes do not become new native-width, stack, or other directives.
+- Type preferred alignment may be zero, normalizing to byte alignment before
+  the preferred-versus-ABI check. This admits aggregate zero/zero and i8:8:0
+  while rejecting a normalized preference below the ABI alignment. Pointer
+  preferred alignment remains nonzero. Existing required-field, numeric,
+  power-of-two, i8 ABI, and pointer index-width checks remain active.
+- The module retains the original target layout string. DataLayout snapshots,
+  typed sizes/alignments, and scalar GEP byte decomposition consume the corrected
+  interpretation. Three tests cover all type-alignment families, pointer fields,
+  ignored directives, zero preference, malformed/trailing fields, layout
+  snapshots, roundtrips, and the expected byte offset through an x86_fp80 struct.
+- The original InstCombine/phi.ll now verifies and roundtrips. Its f80 entry's
+  trailing ':n8:16:32:64' is ignored as it is by local LLVM, rather than being
+  rewritten into a native-width directive. Both this original input and the
+  new layout fixture match Python canonical roundtrips (2/2):
+  /tmp/llparse_legacy_layout_comparison.log. No external checkout was changed.
+- Also made invalid non-ASCII directive prefixes return LayoutError instead of
+  slicing inside a UTF-8 character and panicking. Non-ASCII text in ignored
+  suffixes remains accepted. Focused tests use nondefault ABI values so they
+  verify consumed fields still affect alignment rather than being discarded.
+- Full Rust tests, three final focused tests, existing fixed/scalable layout
+  tests, formatting, Clippy across all targets, and diff checks pass. The final
+  binary again matches Python for the new fixture and original InstCombine
+  input (2/2): /tmp/llparse_legacy_layout_final_comparison.log. The fresh
+  transform replay improves 1997/2000 to 1998/2000 without new failures:
+  /tmp/llparse_legacy_layout_transforms_2000.json. Earlier corpora remain
+  1977/2000 and 1477/1500 with identical per-file results:
+  /tmp/llparse_legacy_layout_2000.json and /tmp/llparse_legacy_layout_1500.json.
+  No LLVM binary ran. Intrinsic compatibility, preferred-alignment queries,
+  and broader IR coverage remain ongoing work.

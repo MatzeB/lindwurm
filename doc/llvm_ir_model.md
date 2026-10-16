@@ -704,6 +704,14 @@ vectors. Function/global sections and partitions, function GC names, and
 alias/ifunc partitions likewise use `Option<Vec<u8>>`. LLVM escapes preserve
 non-UTF-8 and NUL payloads through parsing, native edits, and printing.
 The data-layout specification is text consumed by `DataLayout`.
+The legacy reader consumes known alignment/pointer fields and leaves extra
+colon-separated suffix fields uninterpreted, matching the local LLVM reader.
+Those suffixes are not new layout directives. Known ABI/preferred alignments
+and pointer index widths still validate normally, including required fields and
+trailing separators at the final consumed field. Zero preferred type alignment
+normalizes to byte alignment when compatible with the ABI value; pointer
+preferred alignment remains nonzero. The original module layout spelling stays
+available for printing and snapshots.
 Global `code_model` uses `Option<CodeModel>` with the five LLVM IR variants
 `Tiny`, `Small`, `Kernel`, `Medium`, and `Large`; spelling is handled by the
 parser and printer. An absent model leaves the choice unspecified.
