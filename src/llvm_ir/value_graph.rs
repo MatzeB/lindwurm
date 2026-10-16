@@ -412,7 +412,7 @@ pub struct ValueModule {
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
     names: HashMap<ValueId, String>,
-    operands: Vec<Operand>,
+    operands: Vec<Option<Operand>>,
 }
 
 impl Default for ValueModule {
@@ -533,7 +533,10 @@ impl ValueModule {
 
     pub fn operand(&self, id: OperandId) -> Result<&Operand, GraphError> {
         self.check(id.module)?;
-        self.operands.get(id.slot).ok_or(GraphError::InvalidHandle)
+        self.operands
+            .get(id.slot)
+            .and_then(Option::as_ref)
+            .ok_or(GraphError::InvalidHandle)
     }
 
     fn add_value(&mut self, ty: Type, name: Option<String>, kind: ValueKind) -> ValueId {
@@ -695,11 +698,11 @@ impl ValueModule {
                     module: self.id,
                     slot: self.operands.len(),
                 };
-                self.operands.push(Operand {
+                self.operands.push(Some(Operand {
                     owner: id,
                     index,
                     value: None,
-                });
+                }));
                 operand
             })
             .collect();
@@ -1122,8 +1125,109 @@ impl ValueModule {
                 .uses
                 .retain(|&use_id| use_id != id);
         }
-        self.operands[id.slot].value = Some(value);
+        self.operands[id.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .value = Some(value);
         self.values[value.slot].uses.push(id);
+        Ok(())
+    }
+
+    /// Add a phi incoming value and predecessor as two linked operand slots.
+    pub fn append_phi_incoming(
+        &mut self,
+        phi: InstructionId,
+        value: ValueId,
+        predecessor: BlockId,
+    ) -> Result<[OperandId; 2], GraphError> {
+        let instruction = self.instruction(phi)?;
+        if instruction.opcode != Opcode::Phi {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        let function = self.block(instruction.parent)?.parent;
+        if self.block(predecessor)?.parent != function
+            || self
+                .value_function(value)?
+                .is_some_and(|owner| owner != function)
+        {
+            return Err(GraphError::CrossFunction);
+        }
+        let result = instruction.result.ok_or(GraphError::TypeMismatch)?;
+        if self.value(result)?.ty != self.value(value)?.ty {
+            return Err(GraphError::TypeMismatch);
+        }
+        let label = self.block(predecessor)?.value;
+        let start = self.instructions[phi.slot]
+            .as_ref()
+            .ok_or(GraphError::InvalidHandle)?
+            .operands
+            .len();
+        let slots = [0, 1].map(|offset| {
+            let id = OperandId {
+                module: self.id,
+                slot: self.operands.len(),
+            };
+            self.operands.push(Some(Operand {
+                owner: phi,
+                index: start + offset,
+                value: None,
+            }));
+            id
+        });
+        self.instructions[phi.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .operands
+            .extend(slots);
+        self.set_operand(slots[0], value)?;
+        self.set_operand(slots[1], label)?;
+        Ok(slots)
+    }
+
+    /// Remove one phi incoming pair. Remaining operand handles keep their
+    /// identity while their operand positions are updated.
+    pub fn remove_phi_incoming(
+        &mut self,
+        phi: InstructionId,
+        pair_index: usize,
+    ) -> Result<(), GraphError> {
+        let instruction = self.instruction(phi)?;
+        if instruction.opcode != Opcode::Phi {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        let start = pair_index
+            .checked_mul(2)
+            .ok_or(GraphError::InvalidOperandCount)?;
+        if instruction.operands.len() <= 2 || start + 1 >= instruction.operands.len() {
+            return Err(GraphError::InvalidOperandCount);
+        }
+        let removed: Vec<_> = self.instructions[phi.slot]
+            .as_mut()
+            .ok_or(GraphError::InvalidHandle)?
+            .operands
+            .drain(start..start + 2)
+            .collect();
+        for slot in removed {
+            if let Some(value) = self.operands[slot.slot]
+                .take()
+                .and_then(|operand| operand.value)
+            {
+                self.values[value.slot]
+                    .uses
+                    .retain(|&use_id| use_id != slot);
+            }
+        }
+        let remaining = self.instructions[phi.slot]
+            .as_ref()
+            .ok_or(GraphError::InvalidHandle)?
+            .operands
+            .clone();
+        for (index, slot) in remaining.into_iter().enumerate() {
+            self.operands[slot.slot]
+                .as_mut()
+                .ok_or(GraphError::BrokenLink)?
+                .index = index;
+        }
         Ok(())
     }
 
@@ -1163,7 +1267,10 @@ impl ValueModule {
         let block = instruction.parent;
         let operands = instruction.operands.clone();
         for operand in operands {
-            if let Some(value) = self.operands[operand.slot].value.take() {
+            if let Some(value) = self.operands[operand.slot]
+                .take()
+                .and_then(|operand| operand.value)
+            {
                 self.values[value.slot]
                     .uses
                     .retain(|&use_id| use_id != operand);
@@ -1202,6 +1309,7 @@ impl ValueModule {
             }
         }
         for (slot, operand) in self.operands.iter().enumerate() {
+            let Some(operand) = operand else { continue };
             if self.instructions[operand.owner.slot].is_none() {
                 continue;
             }

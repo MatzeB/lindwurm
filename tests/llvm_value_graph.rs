@@ -396,6 +396,35 @@ fn phi_incomings_must_match_predecessor_edges() {
 }
 
 #[test]
+fn phi_incoming_edits_preserve_live_slot_handles_and_reverse_uses() {
+    let mut module =
+        llvm_parse::parse_value_module(include_str!("fixtures/value_graph_loop.ll")).unwrap();
+    let (_, function) = module.functions().next().unwrap();
+    let [entry, loop_block, _] = function.blocks() else {
+        panic!("expected three blocks")
+    };
+    let (entry, loop_block, seed) = (*entry, *loop_block, function.arguments()[0]);
+    let phi = module.block(loop_block).unwrap().instructions()[0];
+    let original = module.instruction(phi).unwrap().operands().to_vec();
+    let appended = module.append_phi_incoming(phi, seed, entry).unwrap();
+    assert_eq!(module.operand(appended[0]).unwrap().index, 4);
+    assert_eq!(module.verify_links(), Ok(()));
+    assert_eq!(module.verify(), Err(GraphError::InvalidPhi));
+    module.remove_phi_incoming(phi, 0).unwrap();
+    assert_eq!(module.operand(original[0]), Err(GraphError::InvalidHandle));
+    assert_eq!(module.operand(original[1]), Err(GraphError::InvalidHandle));
+    assert_eq!(module.operand(original[2]).unwrap().index, 0);
+    assert_eq!(module.operand(appended[0]).unwrap().index, 2);
+    assert_eq!(module.verify(), Ok(()));
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("[ %next, %loop ], [ %seed, %entry ]"));
+    assert_eq!(
+        llvm_parse::parse_value_module(&printed).unwrap().verify(),
+        Ok(())
+    );
+}
+
+#[test]
 fn verifier_checks_ssa_dominance_and_phi_edge_uses() {
     let forward = "define i32 @f(i32 %x) {\nentry:\n  %a = add i32 %b, 1\n  %b = add i32 %x, 1\n  ret i32 %a\n}\n";
     assert!(
@@ -514,6 +543,10 @@ fn forward_and_backedge_values_and_erasure() {
     let zero = module.add_constant(Type::Integer(64));
     module.replace_all_uses(update_value, zero).unwrap();
     module.erase_instruction(update).unwrap();
+    assert_eq!(
+        module.operand(update_operands[0]),
+        Err(GraphError::InvalidHandle)
+    );
     assert!(matches!(
         module.value(update_value),
         Err(GraphError::InvalidHandle)

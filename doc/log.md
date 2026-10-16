@@ -3,6 +3,16 @@
 Completed chunks and their verification results live here. The [README](../README.md)
 describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 
+## 2026-10-15 — Mutable phi incoming pairs
+
+- Added `append_phi_incoming` and `remove_phi_incoming` to support CFG edits.
+  Removed operand slots now become invalid handles; surviving slots keep their
+  handles and get updated positions. Erasing an instruction also invalidates
+  its old operand handles.
+- Tested reverse uses, verifier behavior while edge counts differ, and a
+  restored valid phi after edits. Full Rust tests, formatting, and Clippy
+  passed in `nix develop`.
+
 ## 2026-10-15 — Editable load and store
 
 - Added structured ordinary and volatile `load`/`store`, with alignment in a
