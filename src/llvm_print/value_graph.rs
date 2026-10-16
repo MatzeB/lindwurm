@@ -177,6 +177,49 @@ fn spelling(module: &ValueModule, id: ValueId) -> Result<String, GraphError> {
                 value.ty
             ));
         }
+        if let GraphConstant::VectorOperation { opcode, operands } = constant {
+            let mut output = format!("{} (", opcode.as_str());
+            for (index, &slot) in operands.iter().enumerate() {
+                if index != 0 {
+                    output.push_str(", ");
+                }
+                let child = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                write!(
+                    output,
+                    "{} {}",
+                    module.value(child)?.ty,
+                    spelling(module, child)?
+                )
+                .unwrap();
+            }
+            output.push(')');
+            return Ok(output);
+        }
+        if let GraphConstant::SymbolModifier { kind, operand } = constant {
+            let target = module
+                .operand(*operand)?
+                .value
+                .ok_or(GraphError::BrokenLink)?;
+            return Ok(format!("{} {}", kind.as_str(), spelling(module, target)?));
+        }
+        if let GraphConstant::PtrAuth(operands) = constant {
+            let mut output = String::from("ptrauth (");
+            for (index, &slot) in operands.iter().enumerate() {
+                if index != 0 {
+                    output.push_str(", ");
+                }
+                let target = module.operand(slot)?.value.ok_or(GraphError::BrokenLink)?;
+                write!(
+                    output,
+                    "{} {}",
+                    module.value(target)?.ty,
+                    spelling(module, target)?
+                )
+                .unwrap();
+            }
+            output.push(')');
+            return Ok(output);
+        }
         if let GraphConstant::GetElementPtr {
             properties,
             operands,

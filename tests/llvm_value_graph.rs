@@ -214,6 +214,63 @@ fn legacy_global_constants_are_structured_and_canonicalized() {
 }
 
 #[test]
+fn vector_constant_expressions_link_operands() {
+    let source = "@extract = global i32 extractelement (<2 x i32> <i32 1, i32 2>, i32 0)\n@insert = global <2 x i32> insertelement (<2 x i32> zeroinitializer, i32 1, i32 0)\n@shuffle = global <4 x i32> shufflevector (<2 x i32> <i32 1, i32 2>, <2 x i32> undef, <4 x i32> zeroinitializer)\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let value = module
+        .operand(module.globals().next().unwrap().1.initializer.unwrap())
+        .unwrap()
+        .value
+        .unwrap();
+    let GraphConstant::VectorOperation { operands, .. } =
+        module.value(value).unwrap().constant.as_ref().unwrap()
+    else {
+        panic!("expected vector operation")
+    };
+    let index = operands[1];
+    let wrong = module
+        .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
+        .unwrap();
+    assert_eq!(
+        module.set_operand(index, wrong),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
+fn symbol_modifier_and_ptrauth_constants_link_targets() {
+    let source = "@data = global i32 1\n@local = global ptr dso_local_equivalent @callee\n@nocfi = global ptr no_cfi @callee\n@auth = global ptr ptrauth (ptr @callee, i32 1, i64 1234, ptr @data)\ndeclare ptr @callee()\ndeclare ptr @other()\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let functions: Vec<_> = module
+        .functions()
+        .map(|(_, function)| function.value)
+        .collect();
+    assert_eq!(module.value(functions[0]).unwrap().uses().len(), 3);
+    module.replace_all_uses(functions[0], functions[1]).unwrap();
+    let printed = llvm_print::print_value_module(&module).unwrap();
+    assert!(printed.contains("dso_local_equivalent @other"));
+    assert!(printed.contains("no_cfi @other"));
+    assert!(printed.contains("ptrauth (ptr @other"));
+    assert_eq!(module.verify(), Ok(()));
+    assert!(
+        llvm_parse::parse_value_module("@bad = global ptr ptrauth (ptr null, i64 1)\n").is_err()
+    );
+}
+
+#[test]
+fn scalar_zeroinitializers_and_integer_bitpatterns_print_canonically() {
+    let source = "@wrapped = global i8 255\n@negative = global i8 -129\n@integer_zero = global i64 zeroinitializer\n@float_zero = global double zeroinitializer\n@pointer_zero = global ptr zeroinitializer\n";
+    let module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(
+        llvm_print::print_value_module(&module).unwrap(),
+        "@wrapped = global i8 -1\n@negative = global i8 127\n@integer_zero = global i64 0\n@float_zero = global double 0.000000e+00\n@pointer_zero = global ptr null\n"
+    );
+}
+
+#[test]
 fn parsed_values_print_from_links_after_replacement() {
     let source = include_str!("fixtures/value_graph_loop.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();

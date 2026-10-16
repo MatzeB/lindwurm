@@ -5,9 +5,9 @@ use crate::llvm_ir::{
     DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties, GepProperties, GlobalProperties,
     GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
     IndirectSymbolProperties, InstructionId, IntegerFlags, IntegerValue, Linkage, MemoryProperties,
-    MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId, TailCallKind, ThreadLocalMode,
-    Type, UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string,
-    decode_name, parse_type, quoted_name_end,
+    MetadataId, MetadataNodeData, MetadataValue, Opcode, OperandId, SymbolModifierKind,
+    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility,
+    decode_llvm_bytes, decode_llvm_string, decode_name, parse_type, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -1159,6 +1159,71 @@ fn resolve_constant(
     }
     if spelling.starts_with("getelementptr ") {
         return resolve_gep_constant(graph, symbols, ty, spelling, line);
+    }
+    for (prefix, kind) in [
+        (
+            "dso_local_equivalent ",
+            SymbolModifierKind::DsoLocalEquivalent,
+        ),
+        ("no_cfi ", SymbolModifierKind::NoCfi),
+    ] {
+        if let Some(target) = spelling.strip_prefix(prefix) {
+            if ty != (Type::Pointer { address_space: 0 }) {
+                return Err(error(line, "symbol modifier requires ptr type"));
+            }
+            let value = resolve_constant(graph, symbols, ty, target, line)?;
+            return graph
+                .add_symbol_modifier_constant(kind, value)
+                .map_err(|err| error(line, format!("{err:?}")));
+        }
+    }
+    if let Some(contents) = spelling
+        .strip_prefix("ptrauth (")
+        .and_then(|text| text.strip_suffix(')'))
+    {
+        if ty != (Type::Pointer { address_space: 0 }) {
+            return Err(error(line, "ptrauth requires ptr type"));
+        }
+        let mut values = Vec::new();
+        for field in split_top_level(contents, ',') {
+            let (operand_type, source) = typed_value(field.trim(), line)?;
+            values.push(resolve_constant(
+                graph,
+                symbols,
+                operand_type,
+                &source,
+                line,
+            )?);
+        }
+        return graph
+            .add_ptrauth_constant(values)
+            .map_err(|err| error(line, format!("{err:?}")));
+    }
+    if let Some((name, arguments)) = spelling.split_once(' ')
+        && matches!(
+            Opcode::from(name),
+            Opcode::ExtractElement | Opcode::InsertElement | Opcode::ShuffleVector
+        )
+    {
+        let contents = arguments
+            .trim()
+            .strip_prefix('(')
+            .and_then(|text| text.strip_suffix(')'))
+            .ok_or_else(|| error(line, "expected parenthesized vector constant operands"))?;
+        let mut operands = Vec::new();
+        for field in split_top_level(contents, ',') {
+            let (operand_type, spelling) = typed_value(field.trim(), line)?;
+            operands.push(resolve_constant(
+                graph,
+                symbols,
+                operand_type,
+                &spelling,
+                line,
+            )?);
+        }
+        return graph
+            .add_vector_operation_constant(ty, Opcode::from(name), operands)
+            .map_err(|err| error(line, format!("{err:?}")));
     }
     if let Some((keyword, rest)) = spelling.split_once(' ')
         && matches!(

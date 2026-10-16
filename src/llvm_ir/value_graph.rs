@@ -114,6 +114,21 @@ pub struct IntegerValue {
 }
 
 impl IntegerValue {
+    fn normalized_to_bits(&self, bits: u32) -> Option<Self> {
+        if bits == 0 {
+            return None;
+        }
+        let modulus = BigInt::from(1_u8) << bits;
+        let value = BigInt::parse_bytes(self.to_string().as_bytes(), 10)?;
+        let mut wrapped = value % &modulus;
+        if wrapped < BigInt::from(0_u8) {
+            wrapped += &modulus;
+        }
+        if wrapped >= (&modulus >> 1) {
+            wrapped -= &modulus;
+        }
+        Self::from_decimal(&wrapped.to_string())
+    }
     pub fn from_llvm_literal(text: &str) -> Option<Self> {
         let (signed, hex) = if let Some(hex) = text.strip_prefix("s0x") {
             (true, hex)
@@ -233,6 +248,15 @@ pub enum GraphConstant {
         flags: IntegerFlags,
         operands: [OperandId; 2],
     },
+    VectorOperation {
+        opcode: Opcode,
+        operands: Vec<OperandId>,
+    },
+    SymbolModifier {
+        kind: SymbolModifierKind,
+        operand: OperandId,
+    },
+    PtrAuth(Vec<OperandId>),
     BlockAddress([OperandId; 2]),
 }
 
@@ -253,6 +277,10 @@ impl GraphConstant {
             Self::GetElementPtr { .. } => gep_pointer_shape(ty).is_some(),
             Self::Cast { .. } => true,
             Self::Binary { .. } => matches!(ty, Type::Integer(_)),
+            Self::VectorOperation { .. } => true,
+            Self::SymbolModifier { .. } | Self::PtrAuth(_) => {
+                *ty == Type::Pointer { address_space: 0 }
+            }
             Self::BlockAddress(_) => *ty == Type::Pointer { address_space: 0 },
         }
     }
@@ -290,13 +318,22 @@ impl GraphConstant {
         match (ty, text) {
             (_, "undef") => Some(Self::Undef),
             (_, "poison") => Some(Self::Poison),
+            (Type::Integer(_) | Type::Byte(_), "zeroinitializer") => {
+                Some(Self::Integer(IntegerValue::from_decimal("0")?))
+            }
+            (Type::Pointer { .. } | Type::TypedPointer { .. }, "zeroinitializer") => {
+                Some(Self::Null)
+            }
+            (ty, "zeroinitializer") if super::float_format::floating_type(ty) => {
+                Some(Self::Floating(parse_floating_bits(ty, "0.0")?))
+            }
             (_, "zeroinitializer") => Some(Self::ZeroInitializer),
             (Type::Pointer { .. } | Type::TypedPointer { .. }, "null") => Some(Self::Null),
             (Type::Integer(1), "true") => Some(Self::Bool(true)),
             (Type::Integer(1), "false") => Some(Self::Bool(false)),
-            (Type::Integer(_) | Type::Byte(_), digits) => {
-                Some(Self::Integer(IntegerValue::from_llvm_literal(digits)?))
-            }
+            (Type::Integer(bits) | Type::Byte(bits), digits) => Some(Self::Integer(
+                IntegerValue::from_llvm_literal(digits)?.normalized_to_bits(*bits)?,
+            )),
             (ty, literal) if super::float_format::floating_type(ty) => {
                 Some(Self::Floating(parse_floating_bits(ty, literal)?))
             }
@@ -331,6 +368,8 @@ impl GraphConstant {
             Self::GetElementPtr { .. } => None,
             Self::Cast { .. } => None,
             Self::Binary { .. } => None,
+            Self::VectorOperation { .. } => None,
+            Self::SymbolModifier { .. } | Self::PtrAuth(_) => None,
             Self::BlockAddress(_) => None,
         }
     }
@@ -1013,6 +1052,21 @@ pub struct GraphGlobal {
 pub enum IndirectSymbolKind {
     Alias,
     IFunc,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SymbolModifierKind {
+    DsoLocalEquivalent,
+    NoCfi,
+}
+
+impl SymbolModifierKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DsoLocalEquivalent => "dso_local_equivalent",
+            Self::NoCfi => "no_cfi",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2109,6 +2163,9 @@ impl ValueModule {
                 | GraphConstant::GetElementPtr { .. }
                 | GraphConstant::Cast { .. }
                 | GraphConstant::Binary { .. }
+                | GraphConstant::VectorOperation { .. }
+                | GraphConstant::SymbolModifier { .. }
+                | GraphConstant::PtrAuth(_)
                 | GraphConstant::BlockAddress(_)
         ) {
             return Err(GraphError::InvalidConstant);
@@ -2240,6 +2297,189 @@ impl ValueModule {
             self.set_operand(slot, value)?;
         }
         Ok(id)
+    }
+
+    pub fn add_vector_operation_constant(
+        &mut self,
+        ty: Type,
+        opcode: Opcode,
+        values: Vec<ValueId>,
+    ) -> Result<ValueId, GraphError> {
+        self.check_vector_constant_operands(&ty, opcode.clone(), &values)?;
+        for &value in &values {
+            if self.value_function(value)?.is_some() {
+                return Err(GraphError::CrossFunction);
+            }
+        }
+        let id = self.add_value(ty, None, ValueKind::Constant);
+        let operands: Vec<_> = values
+            .iter()
+            .enumerate()
+            .map(|(index, _)| {
+                let slot = OperandId {
+                    module: self.id,
+                    slot: self.operands.len(),
+                };
+                self.operands.push(Some(Operand {
+                    owner: OperandOwner::Constant(id),
+                    index,
+                    value: None,
+                }));
+                slot
+            })
+            .collect();
+        self.values[id.slot].constant = Some(GraphConstant::VectorOperation {
+            opcode,
+            operands: operands.clone(),
+        });
+        for (slot, value) in operands.into_iter().zip(values) {
+            self.set_operand(slot, value)?;
+        }
+        Ok(id)
+    }
+
+    fn check_vector_constant_operands(
+        &self,
+        ty: &Type,
+        opcode: Opcode,
+        values: &[ValueId],
+    ) -> Result<(), GraphError> {
+        match (opcode, values) {
+            (Opcode::ExtractElement, [vector, index]) => {
+                let Type::Vector { element, .. } = &self.value(*vector)?.ty else {
+                    return Err(GraphError::TypeMismatch);
+                };
+                if element.as_ref() != ty || !matches!(self.value(*index)?.ty, Type::Integer(_)) {
+                    return Err(GraphError::TypeMismatch);
+                }
+            }
+            (Opcode::InsertElement, [vector, element, index]) => {
+                let Type::Vector {
+                    element: expected, ..
+                } = ty
+                else {
+                    return Err(GraphError::TypeMismatch);
+                };
+                if self.value(*vector)?.ty != *ty
+                    || self.value(*element)?.ty != **expected
+                    || !matches!(self.value(*index)?.ty, Type::Integer(_))
+                {
+                    return Err(GraphError::TypeMismatch);
+                }
+            }
+            (Opcode::ShuffleVector, [left, right, mask]) => {
+                let Type::Vector {
+                    count,
+                    scalable,
+                    element,
+                } = ty
+                else {
+                    return Err(GraphError::TypeMismatch);
+                };
+                let source = &self.value(*left)?.ty;
+                let Type::Vector {
+                    element: source_element,
+                    ..
+                } = source
+                else {
+                    return Err(GraphError::TypeMismatch);
+                };
+                if self.value(*right)?.ty != *source || source_element != element {
+                    return Err(GraphError::TypeMismatch);
+                }
+                if self.value(*mask)?.ty
+                    != (Type::Vector {
+                        count: *count,
+                        scalable: *scalable,
+                        element: Box::new(Type::Integer(32)),
+                    })
+                {
+                    return Err(GraphError::TypeMismatch);
+                }
+                self.check_shuffle_mask(*mask, source)?;
+            }
+            _ => return Err(GraphError::UnsupportedOpcode),
+        }
+        Ok(())
+    }
+
+    pub fn add_symbol_modifier_constant(
+        &mut self,
+        kind: SymbolModifierKind,
+        target: ValueId,
+    ) -> Result<ValueId, GraphError> {
+        if !matches!(self.value(target)?.kind, ValueKind::Function(_)) {
+            return Err(GraphError::InvalidConstant);
+        }
+        let id = self.add_value(
+            Type::Pointer { address_space: 0 },
+            None,
+            ValueKind::Constant,
+        );
+        let operand = OperandId {
+            module: self.id,
+            slot: self.operands.len(),
+        };
+        self.operands.push(Some(Operand {
+            owner: OperandOwner::Constant(id),
+            index: 0,
+            value: None,
+        }));
+        self.values[id.slot].constant = Some(GraphConstant::SymbolModifier { kind, operand });
+        self.set_operand(operand, target)?;
+        Ok(id)
+    }
+
+    pub fn add_ptrauth_constant(&mut self, values: Vec<ValueId>) -> Result<ValueId, GraphError> {
+        self.check_ptrauth_operands(&values)?;
+        let id = self.add_value(
+            Type::Pointer { address_space: 0 },
+            None,
+            ValueKind::Constant,
+        );
+        let operands: Vec<_> = values
+            .iter()
+            .enumerate()
+            .map(|(index, _)| {
+                let slot = OperandId {
+                    module: self.id,
+                    slot: self.operands.len(),
+                };
+                self.operands.push(Some(Operand {
+                    owner: OperandOwner::Constant(id),
+                    index,
+                    value: None,
+                }));
+                slot
+            })
+            .collect();
+        self.values[id.slot].constant = Some(GraphConstant::PtrAuth(operands.clone()));
+        for (slot, value) in operands.into_iter().zip(values) {
+            self.set_operand(slot, value)?;
+        }
+        Ok(id)
+    }
+
+    fn check_ptrauth_operands(&self, values: &[ValueId]) -> Result<(), GraphError> {
+        if !matches!(values.len(), 2 | 4) {
+            return Err(GraphError::InvalidOperandCount);
+        }
+        for (index, &value) in values.iter().enumerate() {
+            let ty = &self.value(value)?.ty;
+            let expected = match index {
+                0 | 3 => Type::Pointer { address_space: 0 },
+                1 => Type::Integer(32),
+                2 => Type::Integer(64),
+                _ => unreachable!(),
+            };
+            if *ty != expected {
+                return Err(GraphError::TypeMismatch);
+            }
+            if self.value_function(value)?.is_some() {
+                return Err(GraphError::CrossFunction);
+            }
+        }
+        Ok(())
     }
 
     pub fn add_cast_constant(
@@ -2471,6 +2711,11 @@ impl ValueModule {
                 Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
                 Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
                 Some(GraphConstant::Binary { operands, .. }) => operands,
+                Some(GraphConstant::VectorOperation { operands, .. }) => operands,
+                Some(GraphConstant::SymbolModifier { operand, .. }) => {
+                    std::slice::from_ref(operand)
+                }
+                Some(GraphConstant::PtrAuth(operands)) => operands,
                 Some(GraphConstant::BlockAddress(operands)) => operands,
                 _ => &[],
             };
@@ -4005,6 +4250,63 @@ impl ValueModule {
                             self.check_gep_path_values(properties, &indices)?;
                         }
                     }
+                    Some(GraphConstant::VectorOperation { opcode, operands }) => {
+                        if operands.get(operand.index) != Some(&id) {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        let values = operands
+                            .iter()
+                            .map(|&slot| {
+                                if slot == id {
+                                    Some(value)
+                                } else {
+                                    self.operand(slot).ok()?.value
+                                }
+                            })
+                            .collect::<Option<Vec<_>>>();
+                        if let Some(values) = values {
+                            self.check_vector_constant_operands(
+                                &constant.ty,
+                                opcode.clone(),
+                                &values,
+                            )?;
+                        }
+                    }
+                    Some(GraphConstant::SymbolModifier { operand: slot, .. }) => {
+                        if operand.index != 0 || *slot != id {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        if !matches!(candidate.kind, ValueKind::Function(_)) {
+                            return Err(GraphError::InvalidConstant);
+                        }
+                    }
+                    Some(GraphConstant::PtrAuth(operands)) => {
+                        if operands.get(operand.index) != Some(&id) {
+                            return Err(GraphError::BrokenLink);
+                        }
+                        let expected = match operand.index {
+                            0 | 3 => Type::Pointer { address_space: 0 },
+                            1 => Type::Integer(32),
+                            2 => Type::Integer(64),
+                            _ => return Err(GraphError::InvalidOperandCount),
+                        };
+                        if candidate.ty != expected {
+                            return Err(GraphError::TypeMismatch);
+                        }
+                        let values = operands
+                            .iter()
+                            .map(|&slot| {
+                                if slot == id {
+                                    Some(value)
+                                } else {
+                                    self.operand(slot).ok()?.value
+                                }
+                            })
+                            .collect::<Option<Vec<_>>>();
+                        if let Some(values) = values {
+                            self.check_ptrauth_operands(&values)?;
+                        }
+                    }
                     Some(GraphConstant::Cast {
                         opcode,
                         operand: slot,
@@ -4258,6 +4560,11 @@ impl ValueModule {
                         Some(GraphConstant::GetElementPtr { operands, .. }) => operands,
                         Some(GraphConstant::Cast { operand, .. }) => std::slice::from_ref(operand),
                         Some(GraphConstant::Binary { operands, .. }) => operands,
+                        Some(GraphConstant::VectorOperation { operands, .. }) => operands,
+                        Some(GraphConstant::SymbolModifier { operand, .. }) => {
+                            std::slice::from_ref(operand)
+                        }
+                        Some(GraphConstant::PtrAuth(operands)) => operands,
                         Some(GraphConstant::BlockAddress(operands)) => operands,
                         _ => return Err(GraphError::BrokenLink),
                     };
@@ -4419,6 +4726,53 @@ impl ValueModule {
                         .value
                         .ok_or(GraphError::BrokenLink)?,
                 )?;
+            }
+            if let Some(GraphConstant::VectorOperation { opcode, operands }) = &value.constant {
+                let owner = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                let mut values = Vec::new();
+                for &operand in operands {
+                    if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                    let linked = self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?;
+                    self.check_operand_assignment(operand, linked)?;
+                    values.push(linked);
+                }
+                self.check_vector_constant_operands(&value.ty, opcode.clone(), &values)?;
+            }
+            if let Some(GraphConstant::SymbolModifier { operand, .. }) = &value.constant {
+                let owner = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
+                    return Err(GraphError::BrokenLink);
+                }
+                self.check_operand_assignment(
+                    *operand,
+                    self.operand(*operand)?
+                        .value
+                        .ok_or(GraphError::BrokenLink)?,
+                )?;
+            }
+            if let Some(GraphConstant::PtrAuth(operands)) = &value.constant {
+                let owner = ValueId {
+                    module: self.id,
+                    slot,
+                };
+                let mut values = Vec::new();
+                for &operand in operands {
+                    if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
+                        return Err(GraphError::BrokenLink);
+                    }
+                    let linked = self.operand(operand)?.value.ok_or(GraphError::BrokenLink)?;
+                    self.check_operand_assignment(operand, linked)?;
+                    values.push(linked);
+                }
+                self.check_ptrauth_operands(&values)?;
             }
             if let Some(GraphConstant::Binary {
                 opcode,

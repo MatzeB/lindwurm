@@ -701,3 +701,21 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   that named type definition in the editable module.
 - A read-only corpus probe now reaches line 110 of `globals.ll`, the
   `extractelement` constant expression, after the new forms above.
+
+## 2026-10-15 — Full globals graph roundtrip
+
+- Added linked `extractelement`, `insertelement`, and `shufflevector` constant
+  expressions with operand and mask validation. Added linked
+  `dso_local_equivalent`, `no_cfi`, and `ptrauth` constants.
+- Integer constants now normalize modulo their bit width and print signed;
+  scalar `zeroinitializer` prints as numeric zero, floating zero, or null.
+  Those changes match Python llparse on the original global fixture.
+- Added `cargo run --example llvm_value_roundtrip -- <files...>` to probe the
+  editable graph. It parses, prints, and reparses all of `globals.ll`.
+  Seven of the 14 original parser `.ll` fixtures pass. The remaining failures
+  are in address-space syntax, calling conventions and headers, debug records,
+  exceptions, atomics, `va_arg`, and one vector mask.
+- Comparing the full printed `globals.ll` to Python leaves two semantic
+  differences: Rust retains `%array_alias` and its use, while Python inlines
+  that alias and drops the definition. Rust also omits blank lines between
+  blocks in two functions; the parsed graph does not retain blank lines.
