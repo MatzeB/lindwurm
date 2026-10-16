@@ -1198,6 +1198,17 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             write!(out, ", align {align}").unwrap();
                         }
                     }
+                    (Opcode::VAArg, [pointer]) => {
+                        let result = instruction.result.ok_or(GraphError::BrokenLink)?;
+                        write!(
+                            out,
+                            "va_arg {} {}, {}",
+                            module.value(*pointer)?.ty,
+                            spelling(module, *pointer)?,
+                            module.value(result)?.ty
+                        )
+                        .unwrap();
+                    }
                     (Opcode::Fence, []) => {
                         let properties = instruction
                             .fence_properties()

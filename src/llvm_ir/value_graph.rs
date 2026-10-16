@@ -846,6 +846,7 @@ pub enum InstructionForm {
     FloatingCompare,
     Select,
     Freeze,
+    VAArg,
     Cast,
     ExtractValue,
     InsertValue,
@@ -882,6 +883,7 @@ impl InstructionForm {
             (Opcode::FNeg, 1) => Self::FloatingNegate,
             (Opcode::Select, 3) => Self::Select,
             (Opcode::Freeze, 1) => Self::Freeze,
+            (Opcode::VAArg, 1) => Self::VAArg,
             (Opcode::ExtractValue, 1) => Self::ExtractValue,
             (Opcode::InsertValue, 2) => Self::InsertValue,
             (Opcode::ExtractElement, 2) => Self::ExtractElement,
@@ -943,6 +945,7 @@ impl InstructionForm {
                 | Opcode::FNeg
                 | Opcode::Select
                 | Opcode::Freeze
+                | Opcode::VAArg
                 | Opcode::ExtractValue
                 | Opcode::InsertValue
                 | Opcode::ExtractElement
@@ -1064,6 +1067,7 @@ impl InstructionForm {
             Self::Store | Self::Fence if result_type.is_some() => Err(GraphError::TypeMismatch),
             Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == Type::Integer(1)) => Err(GraphError::TypeMismatch),
             Self::AtomicRmw if result_type.is_none() => Err(GraphError::TypeMismatch),
+            Self::VAArg if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(GraphError::TypeMismatch),
             _ => Ok(form),
         }
     }
@@ -4588,6 +4592,15 @@ impl ValueModule {
                     }
                     &candidate.ty
                 }
+            }
+            InstructionForm::VAArg => {
+                if !matches!(
+                    candidate.ty,
+                    Type::Pointer { .. } | Type::TypedPointer { .. }
+                ) {
+                    return Err(GraphError::TypeMismatch);
+                }
+                &candidate.ty
             }
             InstructionForm::Load => {
                 let result_type = result_type.ok_or(GraphError::TypeMismatch)?;

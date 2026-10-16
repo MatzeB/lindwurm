@@ -805,3 +805,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The original `memory_ops.ll` passes graph parse, print, and reparse, and
   canonical output matches Python exactly. Default `alloca i32 1` counts are
   omitted in printing as in Python. Eleven of 14 original fixtures now pass.
+
+## 2026-10-15 — Linked variadic argument reads
+
+- `va_arg` has a checked pointer operand and a typed result in the editable
+  graph. Replacement and printing use the live operand link.
+- The original `misc_instructions.ll` passes graph parse, print, and reparse;
+  output matches Python exactly. Twelve of 14 original fixtures now pass,
+  leaving exceptions and debug records as the remaining unsupported files.

@@ -6,6 +6,28 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn va_arg_has_a_checked_pointer_operand_and_result_type() {
+    let source = "define i32 @read(ptr %list, ptr %other, i32 %x, ...) {\nentry:\n  %result = va_arg ptr %list, i32\n  ret i32 %result\n}\n";
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let arguments = function.arguments().to_vec();
+    let instruction = module.block(function.blocks()[0]).unwrap().instructions()[0];
+    let operand = module.instruction(instruction).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(operand, arguments[2]),
+        Err(GraphError::TypeMismatch)
+    );
+    module.set_operand(operand, arguments[1]).unwrap();
+    assert!(
+        llvm_print::print_value_module(&module)
+            .unwrap()
+            .contains("va_arg ptr %other, i32")
+    );
+    assert_eq!(module.verify(), Ok(()));
+}
+
+#[test]
 fn atomic_properties_and_scopes_are_typed_and_checked() {
     use llparse::llvm_ir::{AtomicOrdering, AtomicRmwOperation};
     let source = include_str!("fixtures/value_graph_atomics.ll");

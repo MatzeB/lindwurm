@@ -2707,6 +2707,19 @@ fn parse_instruction(
                 (None, vec![value, pointer])
             }
         }
+        Opcode::VAArg => {
+            let fields = split_top_level(rest, ',');
+            let [pointer, result] = fields.as_slice() else {
+                return Err(error(line, "expected va_arg pointer and result type"));
+            };
+            let pointer = typed_value(pointer.trim(), line)?;
+            let result = result.trim();
+            let (ty, consumed) = parse_type(result).map_err(|err| error(line, err.to_string()))?;
+            if !result[consumed..].trim().is_empty() {
+                return Err(error(line, "unexpected va_arg result suffix"));
+            }
+            (Some(ty), vec![pointer])
+        }
         Opcode::Fence => {
             let suffix = parse_atomic_suffix(rest, 1, line)?;
             if !suffix.operand.is_empty() {
