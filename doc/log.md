@@ -792,3 +792,16 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The original `calls.ll` now passes graph parse, print, and reparse, and its
   canonical output matches Python exactly. This brings the original parser
   corpus to ten of 14 fixtures passing.
+
+## 2026-10-15 — Typed atomic memory operations
+
+- Atomic loads and stores, fences, compare-exchange, and read-modify-write
+  instructions have typed orderings, operation tags, flags, and alignment.
+  Synchronization scopes are byte strings interned by the module and referenced
+  through stable handles. Elementwise vector atomic operations are supported.
+- Mutation and verification check memory types, pointer types, valid ordering
+  combinations, and compare-exchange failure strength. Values remain ordinary
+  instruction operands with reciprocal uses.
+- The original `memory_ops.ll` passes graph parse, print, and reparse, and
+  canonical output matches Python exactly. Default `alloca i32 1` counts are
+  omitted in printing as in Python. Eleven of 14 original fixtures now pass.

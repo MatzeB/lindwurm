@@ -1,5 +1,8 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
-use super::{CallingConvention, FcmpPredicate, IcmpPredicate, Opcode, Type, parse_floating_bits};
+use super::{
+    AtomicOrdering, AtomicRmwOperation, CallingConvention, FcmpPredicate, IcmpPredicate, Opcode,
+    Type, parse_floating_bits,
+};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use num_bigint::{BigInt, BigUint};
 use std::cmp::Ordering as CmpOrdering;
@@ -29,6 +32,7 @@ handle!(AttributeGroupId);
 handle!(IndirectSymbolId);
 handle!(InlineAsmId);
 handle!(MetadataAsValueId);
+handle!(SyncScopeId);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MetadataAsValueData {
@@ -525,6 +529,9 @@ pub enum InstructionData {
     AggregateIndices(Option<Vec<u64>>),
     Alloca(Option<AllocaProperties>),
     Memory(MemoryProperties),
+    Fence(Option<FenceProperties>),
+    CmpXchg(Option<CmpXchgProperties>),
+    AtomicRmw(Option<AtomicRmwProperties>),
     Call(Option<CallProperties>),
 }
 
@@ -766,6 +773,38 @@ fn float_width(ty: &Type) -> Option<u32> {
 pub struct MemoryProperties {
     pub volatile: bool,
     pub alignment: Option<u32>,
+    pub atomic: Option<AtomicAccess>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AtomicAccess {
+    pub ordering: AtomicOrdering,
+    pub sync_scope: Option<SyncScopeId>,
+    pub elementwise: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FenceProperties {
+    pub ordering: AtomicOrdering,
+    pub sync_scope: Option<SyncScopeId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CmpXchgProperties {
+    pub weak: bool,
+    pub volatile: bool,
+    pub success: AtomicOrdering,
+    pub failure: AtomicOrdering,
+    pub sync_scope: Option<SyncScopeId>,
+    pub alignment: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AtomicRmwProperties {
+    pub operation: AtomicRmwOperation,
+    pub volatile: bool,
+    pub atomic: AtomicAccess,
+    pub alignment: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -818,6 +857,9 @@ pub enum InstructionForm {
     GetElementPtr,
     Load,
     Store,
+    Fence,
+    CmpXchg,
+    AtomicRmw,
     Call,
 }
 
@@ -867,6 +909,9 @@ impl InstructionForm {
             (Opcode::GetElementPtr, count) if count >= 1 => Self::GetElementPtr,
             (Opcode::Load, 1) => Self::Load,
             (Opcode::Store, 2) => Self::Store,
+            (Opcode::Fence, 0) => Self::Fence,
+            (Opcode::CmpXchg, 3) => Self::CmpXchg,
+            (Opcode::AtomicRmw, 2) => Self::AtomicRmw,
             (Opcode::Call, count) if count >= 1 => Self::Call,
             (
                 Opcode::Add
@@ -937,7 +982,16 @@ impl InstructionForm {
                 | Opcode::Xor,
                 _,
             )
-            | (Opcode::GetElementPtr | Opcode::Load | Opcode::Store | Opcode::Call, _) => {
+            | (
+                Opcode::GetElementPtr
+                | Opcode::Load
+                | Opcode::Store
+                | Opcode::Call
+                | Opcode::Fence
+                | Opcode::CmpXchg
+                | Opcode::AtomicRmw,
+                _,
+            ) => {
                 return Err(GraphError::InvalidOperandCount);
             }
             (Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem, _) => {
@@ -1007,7 +1061,9 @@ impl InstructionForm {
             {
                 Err(GraphError::TypeMismatch)
             }
-            Self::Store if result_type.is_some() => Err(GraphError::TypeMismatch),
+            Self::Store | Self::Fence if result_type.is_some() => Err(GraphError::TypeMismatch),
+            Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == Type::Integer(1)) => Err(GraphError::TypeMismatch),
+            Self::AtomicRmw if result_type.is_none() => Err(GraphError::TypeMismatch),
             _ => Ok(form),
         }
     }
@@ -1016,6 +1072,28 @@ impl InstructionForm {
 impl GraphInstruction {
     pub fn operands(&self) -> &[OperandId] {
         &self.operands
+    }
+
+    pub fn fence_properties(&self) -> Option<FenceProperties> {
+        if let InstructionData::Fence(properties) = self.data {
+            properties
+        } else {
+            None
+        }
+    }
+    pub fn cmpxchg_properties(&self) -> Option<CmpXchgProperties> {
+        if let InstructionData::CmpXchg(properties) = self.data {
+            properties
+        } else {
+            None
+        }
+    }
+    pub fn atomic_rmw_properties(&self) -> Option<AtomicRmwProperties> {
+        if let InstructionData::AtomicRmw(properties) = self.data {
+            properties
+        } else {
+            None
+        }
     }
 
     pub fn data(&self) -> &InstructionData {
@@ -1525,6 +1603,7 @@ pub enum GraphError {
     InvalidAttribute,
     InvalidIndirectSymbol,
     InvalidFunctionProperties,
+    InvalidAtomic,
 }
 
 /// The semantic value graph for one LLVM module. Handles from another graph
@@ -1546,6 +1625,8 @@ pub struct ValueModule {
     indirect_symbols: Vec<GraphIndirectSymbol>,
     inline_asm: Vec<InlineAsm>,
     metadata_values: Vec<Option<MetadataAsValue>>,
+    sync_scopes: Vec<Vec<u8>>,
+    sync_scope_ids: HashMap<Vec<u8>, SyncScopeId>,
     blocks: Vec<GraphBlock>,
     instructions: Vec<Option<GraphInstruction>>,
     values: Vec<Value>,
@@ -1582,6 +1663,8 @@ impl ValueModule {
             indirect_symbols: Vec::new(),
             inline_asm: Vec::new(),
             metadata_values: Vec::new(),
+            sync_scopes: Vec::new(),
+            sync_scope_ids: HashMap::new(),
             blocks: Vec::new(),
             instructions: Vec::new(),
             values: Vec::new(),
@@ -1605,6 +1688,27 @@ impl ValueModule {
 
     pub fn items(&self) -> &[ValueModuleItem] {
         &self.items
+    }
+
+    pub fn intern_sync_scope(&mut self, name: Vec<u8>) -> SyncScopeId {
+        if let Some(&id) = self.sync_scope_ids.get(&name) {
+            return id;
+        }
+        let id = SyncScopeId {
+            module: self.id,
+            slot: self.sync_scopes.len(),
+        };
+        self.sync_scopes.push(name.clone());
+        self.sync_scope_ids.insert(name, id);
+        id
+    }
+
+    pub fn sync_scope(&self, id: SyncScopeId) -> Result<&[u8], GraphError> {
+        self.check(id.module)?;
+        self.sync_scopes
+            .get(id.slot)
+            .map(Vec::as_slice)
+            .ok_or(GraphError::InvalidHandle)
     }
 
     pub fn attribute_group(&self, id: AttributeGroupId) -> Result<&AttributeGroup, GraphError> {
@@ -3366,6 +3470,9 @@ impl ValueModule {
             Opcode::ExtractValue | Opcode::InsertValue => InstructionData::AggregateIndices(None),
             Opcode::Alloca => InstructionData::Alloca(None),
             Opcode::Load | Opcode::Store => InstructionData::Memory(MemoryProperties::default()),
+            Opcode::Fence => InstructionData::Fence(None),
+            Opcode::CmpXchg => InstructionData::CmpXchg(None),
+            Opcode::AtomicRmw => InstructionData::AtomicRmw(None),
             Opcode::Call => InstructionData::Call(None),
             _ => InstructionData::Plain,
         };
@@ -3819,19 +3926,179 @@ impl ValueModule {
         id: InstructionId,
         properties: MemoryProperties,
     ) -> Result<(), GraphError> {
-        if !matches!(self.instruction(id)?.opcode, Opcode::Load | Opcode::Store) {
-            return Err(GraphError::UnsupportedOpcode);
-        }
-        if properties
-            .alignment
-            .is_some_and(|align| !align.is_power_of_two())
-        {
-            return Err(GraphError::InvalidAlignment);
-        }
+        self.check_memory_properties(self.instruction(id)?, properties)?;
         self.instructions[id.slot]
             .as_mut()
             .ok_or(GraphError::InvalidHandle)?
             .data = InstructionData::Memory(properties);
+        Ok(())
+    }
+
+    fn check_atomic_scope_alignment(
+        &self,
+        scope: Option<SyncScopeId>,
+        alignment: Option<u32>,
+    ) -> Result<(), GraphError> {
+        if let Some(scope) = scope {
+            self.sync_scope(scope)?;
+        }
+        if alignment.is_some_and(|align| !align.is_power_of_two()) {
+            return Err(GraphError::InvalidAlignment);
+        }
+        Ok(())
+    }
+
+    fn atomic_element_type(ty: &Type, elementwise: bool) -> Option<&Type> {
+        if elementwise {
+            if let Type::Vector { element, .. } = ty {
+                Some(element)
+            } else {
+                None
+            }
+        } else if matches!(ty, Type::Vector { .. }) {
+            None
+        } else {
+            Some(ty)
+        }
+    }
+
+    fn check_memory_properties(
+        &self,
+        instruction: &GraphInstruction,
+        properties: MemoryProperties,
+    ) -> Result<(), GraphError> {
+        if !matches!(instruction.opcode, Opcode::Load | Opcode::Store) {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        self.check_atomic_scope_alignment(
+            properties.atomic.and_then(|access| access.sync_scope),
+            properties.alignment,
+        )?;
+        if let Some(access) = properties.atomic {
+            if !(if instruction.opcode == Opcode::Load {
+                access.ordering.valid_load()
+            } else {
+                access.ordering.valid_store()
+            }) {
+                return Err(GraphError::InvalidAtomic);
+            }
+            let value = if instruction.opcode == Opcode::Load {
+                instruction.result
+            } else {
+                self.operand(instruction.operands[0])?.value
+            };
+            if let Some(value) = value {
+                let element = Self::atomic_element_type(&self.value(value)?.ty, access.elementwise)
+                    .ok_or(GraphError::InvalidAtomic)?;
+                if !matches!(
+                    element,
+                    Type::Integer(_)
+                        | Type::Byte(_)
+                        | Type::Pointer { .. }
+                        | Type::TypedPointer { .. }
+                ) && !float_type(element)
+                {
+                    return Err(GraphError::InvalidAtomic);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_fence_properties(
+        &mut self,
+        id: InstructionId,
+        properties: FenceProperties,
+    ) -> Result<(), GraphError> {
+        if self.instruction(id)?.opcode != Opcode::Fence {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        self.check_fence_properties(properties)?;
+        self.instructions[id.slot].as_mut().unwrap().data =
+            InstructionData::Fence(Some(properties));
+        Ok(())
+    }
+
+    fn check_fence_properties(&self, properties: FenceProperties) -> Result<(), GraphError> {
+        self.check_atomic_scope_alignment(properties.sync_scope, None)?;
+        if !properties.ordering.valid_fence() {
+            return Err(GraphError::InvalidAtomic);
+        }
+        Ok(())
+    }
+
+    pub fn set_cmpxchg_properties(
+        &mut self,
+        id: InstructionId,
+        properties: CmpXchgProperties,
+    ) -> Result<(), GraphError> {
+        if self.instruction(id)?.opcode != Opcode::CmpXchg {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        self.check_cmpxchg_properties(self.instruction(id)?, properties)?;
+        self.instructions[id.slot].as_mut().unwrap().data =
+            InstructionData::CmpXchg(Some(properties));
+        Ok(())
+    }
+
+    fn check_cmpxchg_properties(
+        &self,
+        instruction: &GraphInstruction,
+        properties: CmpXchgProperties,
+    ) -> Result<(), GraphError> {
+        self.check_atomic_scope_alignment(properties.sync_scope, properties.alignment)?;
+        if !properties.success.permits_failure(properties.failure) {
+            return Err(GraphError::InvalidAtomic);
+        }
+        let result = self.value(instruction.result.ok_or(GraphError::TypeMismatch)?)?;
+        if !matches!(&result.ty, Type::Struct { fields, packed: false } if fields.len() == 2 && fields[1] == Type::Integer(1) && matches!(fields[0], Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }))
+        {
+            return Err(GraphError::TypeMismatch);
+        }
+        Ok(())
+    }
+
+    pub fn set_atomic_rmw_properties(
+        &mut self,
+        id: InstructionId,
+        properties: AtomicRmwProperties,
+    ) -> Result<(), GraphError> {
+        if self.instruction(id)?.opcode != Opcode::AtomicRmw {
+            return Err(GraphError::UnsupportedOpcode);
+        }
+        self.check_atomic_rmw_properties(self.instruction(id)?, properties)?;
+        self.instructions[id.slot].as_mut().unwrap().data =
+            InstructionData::AtomicRmw(Some(properties));
+        Ok(())
+    }
+
+    fn check_atomic_rmw_properties(
+        &self,
+        instruction: &GraphInstruction,
+        properties: AtomicRmwProperties,
+    ) -> Result<(), GraphError> {
+        self.check_atomic_scope_alignment(properties.atomic.sync_scope, properties.alignment)?;
+        if !properties.atomic.ordering.valid_rmw() {
+            return Err(GraphError::InvalidAtomic);
+        }
+        let ty = &self
+            .value(instruction.result.ok_or(GraphError::TypeMismatch)?)?
+            .ty;
+        let element = Self::atomic_element_type(ty, properties.atomic.elementwise)
+            .ok_or(GraphError::InvalidAtomic)?;
+        let valid = if properties.operation == AtomicRmwOperation::Xchg {
+            matches!(
+                element,
+                Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
+            ) || float_type(element)
+        } else if properties.operation.is_floating() {
+            float_type(element)
+        } else {
+            matches!(element, Type::Integer(_))
+        };
+        if !valid {
+            return Err(GraphError::TypeMismatch);
+        }
         Ok(())
     }
 
@@ -4051,7 +4318,7 @@ impl ValueModule {
             .map(|result| self.value(result).map(|value| &value.ty))
             .transpose()?;
         let expected = match self.instruction_form(owner)? {
-            InstructionForm::ReturnVoid | InstructionForm::Unreachable => {
+            InstructionForm::ReturnVoid | InstructionForm::Unreachable | InstructionForm::Fence => {
                 return Err(GraphError::InvalidOperandCount);
             }
             InstructionForm::ReturnValue => &self.function(function)?.return_type,
@@ -4334,6 +4601,23 @@ impl ValueModule {
             }
             InstructionForm::Store => {
                 if operand.index == 0 {
+                    if let Some(atomic) = instruction
+                        .memory_properties()
+                        .and_then(|properties| properties.atomic)
+                    {
+                        let element = Self::atomic_element_type(&candidate.ty, atomic.elementwise)
+                            .ok_or(GraphError::InvalidAtomic)?;
+                        if !matches!(
+                            element,
+                            Type::Integer(_)
+                                | Type::Byte(_)
+                                | Type::Pointer { .. }
+                                | Type::TypedPointer { .. }
+                        ) && !float_type(element)
+                        {
+                            return Err(GraphError::InvalidAtomic);
+                        }
+                    }
                     if matches!(
                         candidate.ty,
                         Type::Void
@@ -4364,6 +4648,28 @@ impl ValueModule {
                         }
                         _ => return Err(GraphError::TypeMismatch),
                     }
+                }
+            }
+            InstructionForm::CmpXchg | InstructionForm::AtomicRmw => {
+                let result = result_type.ok_or(GraphError::TypeMismatch)?;
+                let memory_type = if instruction.opcode == Opcode::CmpXchg {
+                    let Type::Struct { fields, .. } = result else {
+                        return Err(GraphError::TypeMismatch);
+                    };
+                    &fields[0]
+                } else {
+                    result
+                };
+                if operand.index == 0 {
+                    match &candidate.ty {
+                        Type::Pointer { .. } => &candidate.ty,
+                        Type::TypedPointer { pointee, .. } if pointee.as_ref() == memory_type => {
+                            &candidate.ty
+                        }
+                        _ => return Err(GraphError::TypeMismatch),
+                    }
+                } else {
+                    memory_type
                 }
             }
             InstructionForm::Call => {
@@ -5754,12 +6060,19 @@ impl ValueModule {
                         }
                         (Opcode::Alloca, _) => return Err(GraphError::InvalidAlloca),
                         (Opcode::Load | Opcode::Store, InstructionData::Memory(properties)) => {
-                            if properties
-                                .alignment
-                                .is_some_and(|align| !align.is_power_of_two())
-                            {
-                                return Err(GraphError::InvalidAlignment);
-                            }
+                            self.check_memory_properties(instruction, *properties)?;
+                        }
+                        (Opcode::Fence, InstructionData::Fence(Some(properties))) => {
+                            self.check_fence_properties(*properties)?
+                        }
+                        (Opcode::CmpXchg, InstructionData::CmpXchg(Some(properties))) => {
+                            self.check_cmpxchg_properties(instruction, *properties)?
+                        }
+                        (Opcode::AtomicRmw, InstructionData::AtomicRmw(Some(properties))) => {
+                            self.check_atomic_rmw_properties(instruction, *properties)?
+                        }
+                        (Opcode::Fence | Opcode::CmpXchg | Opcode::AtomicRmw, _) => {
+                            return Err(GraphError::InvalidAtomic);
                         }
                         (Opcode::Call, InstructionData::Call(Some(_))) => {
                             self.verify_call_signature(instruction)?;

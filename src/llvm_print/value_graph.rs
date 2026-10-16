@@ -1,11 +1,32 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
-    AsmDialect, Attribute, CallingConvention, DataLayout, DllStorage, FastMathFlags, GraphConstant,
-    GraphError, IndirectSymbolKind, Linkage, MetadataAsValueData, MetadataId, MetadataNodeData,
-    MetadataValue, Opcode, ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueKind, ValueModule,
-    ValueModuleItem, Visibility, format_llvm_bytes, format_llvm_string, format_name,
+    AsmDialect, AtomicOrdering, Attribute, CallingConvention, DataLayout, DllStorage,
+    FastMathFlags, GraphConstant, GraphError, IndirectSymbolKind, Linkage, MetadataAsValueData,
+    MetadataId, MetadataNodeData, MetadataValue, Opcode, SyncScopeId, ThreadLocalMode, Type,
+    UnnamedAddr, ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility, format_llvm_bytes,
+    format_llvm_string, format_name,
 };
 use std::fmt::Write;
+
+fn write_atomic_tail(
+    out: &mut String,
+    module: &ValueModule,
+    scope: Option<SyncScopeId>,
+    orderings: &[AtomicOrdering],
+) -> Result<(), GraphError> {
+    if let Some(scope) = scope {
+        write!(
+            out,
+            " syncscope({})",
+            format_llvm_bytes(module.sync_scope(scope)?)
+        )
+        .unwrap();
+    }
+    for ordering in orderings {
+        write!(out, " {}", ordering.as_str()).unwrap();
+    }
+    Ok(())
+}
 
 fn print_attribute(attribute: &Attribute, in_group: bool) -> String {
     match attribute {
@@ -1088,7 +1109,10 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             out.push_str("swifterror ");
                         }
                         write!(out, "{}", properties.allocated_type).unwrap();
-                        if let Some(&count) = operands.first() {
+                        if let Some(&count) = operands.first()
+                            && !(module.value(count)?.ty == Type::Integer(32)
+                                && matches!(&module.value(count)?.constant, Some(GraphConstant::Integer(value)) if value.to_usize() == Some(1)))
+                        {
                             write!(
                                 out,
                                 ", {} {}",
@@ -1110,8 +1134,14 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             .memory_properties()
                             .ok_or(GraphError::BrokenLink)?;
                         out.push_str("load ");
+                        if properties.atomic.is_some() {
+                            out.push_str("atomic ");
+                        }
                         if properties.volatile {
                             out.push_str("volatile ");
+                        }
+                        if properties.atomic.is_some_and(|atomic| atomic.elementwise) {
+                            out.push_str("elementwise ");
                         }
                         write!(
                             out,
@@ -1121,6 +1151,14 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             spelling(module, *pointer)?
                         )
                         .unwrap();
+                        if let Some(atomic) = properties.atomic {
+                            write_atomic_tail(
+                                &mut out,
+                                module,
+                                atomic.sync_scope,
+                                &[atomic.ordering],
+                            )?;
+                        }
                         if let Some(align) = properties.alignment {
                             write!(out, ", align {align}").unwrap();
                         }
@@ -1130,8 +1168,14 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             .memory_properties()
                             .ok_or(GraphError::BrokenLink)?;
                         out.push_str("store ");
+                        if properties.atomic.is_some() {
+                            out.push_str("atomic ");
+                        }
                         if properties.volatile {
                             out.push_str("volatile ");
+                        }
+                        if properties.atomic.is_some_and(|atomic| atomic.elementwise) {
+                            out.push_str("elementwise ");
                         }
                         write!(
                             out,
@@ -1142,8 +1186,92 @@ pub fn print_value_module(module: &ValueModule) -> Result<String, GraphError> {
                             spelling(module, *pointer)?
                         )
                         .unwrap();
+                        if let Some(atomic) = properties.atomic {
+                            write_atomic_tail(
+                                &mut out,
+                                module,
+                                atomic.sync_scope,
+                                &[atomic.ordering],
+                            )?;
+                        }
                         if let Some(align) = properties.alignment {
                             write!(out, ", align {align}").unwrap();
+                        }
+                    }
+                    (Opcode::Fence, []) => {
+                        let properties = instruction
+                            .fence_properties()
+                            .ok_or(GraphError::InvalidAtomic)?;
+                        out.push_str("fence");
+                        write_atomic_tail(
+                            &mut out,
+                            module,
+                            properties.sync_scope,
+                            &[properties.ordering],
+                        )?;
+                    }
+                    (Opcode::CmpXchg, [pointer, old, new]) => {
+                        let properties = instruction
+                            .cmpxchg_properties()
+                            .ok_or(GraphError::InvalidAtomic)?;
+                        out.push_str("cmpxchg ");
+                        if properties.weak {
+                            out.push_str("weak ");
+                        }
+                        if properties.volatile {
+                            out.push_str("volatile ");
+                        }
+                        for (index, value) in [pointer, old, new].into_iter().enumerate() {
+                            if index != 0 {
+                                out.push_str(", ");
+                            }
+                            write!(
+                                out,
+                                "{} {}",
+                                module.value(*value)?.ty,
+                                spelling(module, *value)?
+                            )
+                            .unwrap();
+                        }
+                        write_atomic_tail(
+                            &mut out,
+                            module,
+                            properties.sync_scope,
+                            &[properties.success, properties.failure],
+                        )?;
+                        if let Some(alignment) = properties.alignment {
+                            write!(out, ", align {alignment}").unwrap();
+                        }
+                    }
+                    (Opcode::AtomicRmw, [pointer, value]) => {
+                        let properties = instruction
+                            .atomic_rmw_properties()
+                            .ok_or(GraphError::InvalidAtomic)?;
+                        out.push_str("atomicrmw ");
+                        if properties.volatile {
+                            out.push_str("volatile ");
+                        }
+                        if properties.atomic.elementwise {
+                            out.push_str("elementwise ");
+                        }
+                        write!(
+                            out,
+                            "{} {} {}, {} {}",
+                            properties.operation.as_str(),
+                            module.value(*pointer)?.ty,
+                            spelling(module, *pointer)?,
+                            module.value(*value)?.ty,
+                            spelling(module, *value)?
+                        )
+                        .unwrap();
+                        write_atomic_tail(
+                            &mut out,
+                            module,
+                            properties.atomic.sync_scope,
+                            &[properties.atomic.ordering],
+                        )?;
+                        if let Some(alignment) = properties.alignment {
+                            write!(out, ", align {alignment}").unwrap();
                         }
                     }
                     (Opcode::Call, [callee, arguments @ ..]) => {

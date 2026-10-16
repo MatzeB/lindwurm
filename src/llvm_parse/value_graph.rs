@@ -1,15 +1,16 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
 use crate::llvm_ir::{
-    AddressSpaces, AllocaProperties, AsmDialect, Attribute, CallProperties, CallingConvention,
-    CastFlags, ComdatSelectionKind, DataLayout, DllStorage, FastMathFlags, FcmpPredicate,
-    FcmpProperties, FunctionDataKind, FunctionProperties, GepProperties, GlobalProperties,
-    GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
-    IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, IntegerValue,
-    Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue,
-    Opcode, OperandBundle, OperandId, SymbolModifierKind, TailCallKind, ThreadLocalMode, Type,
-    UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes, decode_llvm_string,
-    decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
+    AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
+    AtomicRmwProperties, Attribute, CallProperties, CallingConvention, CastFlags,
+    CmpXchgProperties, ComdatSelectionKind, DataLayout, DllStorage, FastMathFlags, FcmpPredicate,
+    FcmpProperties, FenceProperties, FunctionDataKind, FunctionProperties, GepProperties,
+    GlobalProperties, GlobalSanitizer, GraphConstant, IcmpPredicate, IcmpProperties,
+    IndirectSymbolKind, IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags,
+    IntegerValue, Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataNodeData,
+    MetadataValue, Opcode, OperandBundle, OperandId, SymbolModifierKind, TailCallKind,
+    ThreadLocalMode, Type, UnnamedAddr, ValueId, ValueModule, Visibility, decode_llvm_bytes,
+    decode_llvm_string, decode_name, parse_type, parse_type_with_address_spaces, quoted_name_end,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -184,6 +185,10 @@ struct ParsedInstruction {
     gep_properties: Option<GepProperties>,
     aggregate_indices: Option<Vec<u64>>,
     memory_properties: Option<MemoryProperties>,
+    fence_properties: Option<FenceProperties>,
+    cmpxchg_properties: Option<CmpXchgProperties>,
+    atomic_rmw_properties: Option<AtomicRmwProperties>,
+    sync_scope: Option<Vec<u8>>,
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
     call_attribute_groups: Vec<u64>,
@@ -2062,6 +2067,52 @@ fn parse_switch_cases(mut rest: &str, line: usize) -> Result<Vec<TypedOperand>, 
     }
 }
 
+struct ParsedAtomicSuffix {
+    operand: String,
+    scope: Option<Vec<u8>>,
+    orderings: Vec<AtomicOrdering>,
+}
+
+fn parse_atomic_suffix(
+    text: &str,
+    count: usize,
+    line: usize,
+) -> Result<ParsedAtomicSuffix, ParseError> {
+    let mut tokens = attribute_tokens(text, line)?;
+    let mut orderings = Vec::new();
+    for _ in 0..count {
+        let text = tokens
+            .pop()
+            .ok_or_else(|| error(line, "missing atomic ordering"))?;
+        orderings.push(
+            text.parse::<AtomicOrdering>()
+                .map_err(|_| error(line, "invalid atomic ordering"))?,
+        );
+    }
+    orderings.reverse();
+    let scope = if tokens
+        .last()
+        .is_some_and(|text| text.starts_with("syncscope("))
+    {
+        let token = tokens.pop().unwrap();
+        let quoted = token
+            .strip_prefix("syncscope(")
+            .and_then(|text| text.strip_suffix(')'))
+            .ok_or_else(|| error(line, "invalid synchronization scope"))?;
+        Some(
+            decode_llvm_bytes(quoted)
+                .ok_or_else(|| error(line, "invalid synchronization scope name"))?,
+        )
+    } else {
+        None
+    };
+    Ok(ParsedAtomicSuffix {
+        operand: tokens.join(" "),
+        scope,
+        orderings,
+    })
+}
+
 fn call_argument_start(text: &str) -> Option<usize> {
     let mut quoted = false;
     for (index, ch) in text.char_indices() {
@@ -2158,6 +2209,10 @@ fn parse_instruction(
     let mut gep_properties = None;
     let mut aggregate_indices = None;
     let mut memory_properties = None;
+    let mut fence_properties = None;
+    let mut cmpxchg_properties = None;
+    let mut atomic_rmw_properties = None;
+    let mut sync_scope = None;
     let mut alloca_properties = None;
     let mut call_properties = None;
     let mut call_attribute_groups = Vec::new();
@@ -2581,19 +2636,63 @@ fn parse_instruction(
             (Some(result_type), operands)
         }
         Opcode::Load | Opcode::Store => {
-            let (volatile, tail) = if let Some(tail) = rest.strip_prefix("volatile ") {
-                (true, tail)
-            } else {
-                (false, rest)
-            };
+            let mut tail = rest;
+            let mut volatile = false;
+            let mut atomic = false;
+            let mut elementwise = false;
+            loop {
+                if let Some(next) = tail.strip_prefix("atomic ") {
+                    if atomic {
+                        return Err(error(line, "duplicate atomic marker"));
+                    }
+                    atomic = true;
+                    tail = next;
+                } else if let Some(next) = tail.strip_prefix("volatile ") {
+                    if volatile {
+                        return Err(error(line, "duplicate volatile marker"));
+                    }
+                    volatile = true;
+                    tail = next;
+                } else if let Some(next) = tail.strip_prefix("elementwise ") {
+                    if elementwise {
+                        return Err(error(line, "duplicate elementwise marker"));
+                    }
+                    elementwise = true;
+                    tail = next;
+                } else {
+                    break;
+                }
+            }
+            if elementwise && !atomic {
+                return Err(error(line, "elementwise access requires atomic"));
+            }
             let fields = split_top_level(tail, ',');
             if !(2..=3).contains(&fields.len()) {
                 return Err(error(line, "expected memory value and pointer"));
             }
             let alignment = parse_memory_alignment(fields.get(2), line)?;
+            let suffix = if atomic {
+                parse_atomic_suffix(fields[1].trim(), 1, line)?
+            } else {
+                ParsedAtomicSuffix {
+                    operand: fields[1].trim().to_string(),
+                    scope: None,
+                    orderings: Vec::new(),
+                }
+            };
+            sync_scope = suffix.scope;
+            let pointer = typed_value(&suffix.operand, line)?;
+            if !matches!(pointer.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
+                return Err(error(line, "memory access requires pointer"));
+            }
             memory_properties = Some(MemoryProperties {
                 volatile,
                 alignment,
+                atomic: atomic.then(|| AtomicAccess {
+                    ordering: suffix.orderings[0],
+                    sync_scope: None,
+                    elementwise,
+                }),
             });
             if opcode == Opcode::Load {
                 let source = fields[0].trim();
@@ -2602,19 +2701,120 @@ fn parse_instruction(
                 if !source[consumed..].trim().is_empty() {
                     return Err(error(line, "unexpected value after load type"));
                 }
-                let pointer = typed_value(fields[1].trim(), line)?;
-                if !matches!(pointer.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
-                    return Err(error(line, "load requires a pointer"));
-                }
                 (Some(ty), vec![pointer])
             } else {
                 let value = typed_value(fields[0].trim(), line)?;
-                let pointer = typed_value(fields[1].trim(), line)?;
-                if !matches!(pointer.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
-                    return Err(error(line, "store requires a pointer"));
-                }
                 (None, vec![value, pointer])
             }
+        }
+        Opcode::Fence => {
+            let suffix = parse_atomic_suffix(rest, 1, line)?;
+            if !suffix.operand.is_empty() {
+                return Err(error(line, "unexpected fence operands"));
+            }
+            sync_scope = suffix.scope;
+            fence_properties = Some(FenceProperties {
+                ordering: suffix.orderings[0],
+                sync_scope: None,
+            });
+            (None, Vec::new())
+        }
+        Opcode::CmpXchg => {
+            let mut tail = rest;
+            let mut weak = false;
+            let mut volatile = false;
+            loop {
+                if let Some(next) = tail.strip_prefix("weak ") {
+                    if weak {
+                        return Err(error(line, "duplicate weak marker"));
+                    }
+                    weak = true;
+                    tail = next;
+                } else if let Some(next) = tail.strip_prefix("volatile ") {
+                    if volatile {
+                        return Err(error(line, "duplicate volatile marker"));
+                    }
+                    volatile = true;
+                    tail = next;
+                } else {
+                    break;
+                }
+            }
+            let fields = split_top_level(tail, ',');
+            if !(3..=4).contains(&fields.len()) {
+                return Err(error(
+                    line,
+                    "expected cmpxchg pointer, comparison, and replacement",
+                ));
+            }
+            let pointer = typed_value(fields[0].trim(), line)?;
+            let old = typed_value(fields[1].trim(), line)?;
+            let suffix = parse_atomic_suffix(fields[2].trim(), 2, line)?;
+            let new = typed_value(&suffix.operand, line)?;
+            if old.0 != new.0 {
+                return Err(error(line, "cmpxchg value types differ"));
+            }
+            let result = Type::Struct {
+                fields: vec![old.0.clone(), Type::Integer(1)],
+                packed: false,
+            };
+            sync_scope = suffix.scope;
+            cmpxchg_properties = Some(CmpXchgProperties {
+                weak,
+                volatile,
+                success: suffix.orderings[0],
+                failure: suffix.orderings[1],
+                sync_scope: None,
+                alignment: parse_memory_alignment(fields.get(3), line)?,
+            });
+            (Some(result), vec![pointer, old, new])
+        }
+        Opcode::AtomicRmw => {
+            let mut tail = rest;
+            let mut volatile = false;
+            let mut elementwise = false;
+            loop {
+                if let Some(next) = tail.strip_prefix("volatile ") {
+                    if volatile {
+                        return Err(error(line, "duplicate volatile marker"));
+                    }
+                    volatile = true;
+                    tail = next;
+                } else if let Some(next) = tail.strip_prefix("elementwise ") {
+                    if elementwise {
+                        return Err(error(line, "duplicate elementwise marker"));
+                    }
+                    elementwise = true;
+                    tail = next;
+                } else {
+                    break;
+                }
+            }
+            let (operation, tail) = tail
+                .split_once(' ')
+                .ok_or_else(|| error(line, "missing atomicrmw operation"))?;
+            let operation = operation
+                .parse::<AtomicRmwOperation>()
+                .map_err(|_| error(line, "invalid atomicrmw operation"))?;
+            let fields = split_top_level(tail, ',');
+            if !(2..=3).contains(&fields.len()) {
+                return Err(error(line, "expected atomicrmw pointer and value"));
+            }
+            let pointer = typed_value(fields[0].trim(), line)?;
+            let suffix = parse_atomic_suffix(fields[1].trim(), 1, line)?;
+            let value = typed_value(&suffix.operand, line)?;
+            sync_scope = suffix.scope;
+            atomic_rmw_properties = Some(AtomicRmwProperties {
+                operation,
+                volatile,
+                atomic: AtomicAccess {
+                    ordering: suffix.orderings[0],
+                    sync_scope: None,
+                    elementwise,
+                },
+                alignment: parse_memory_alignment(fields.get(2), line)?,
+            });
+            (Some(value.0.clone()), vec![pointer, value])
         }
         Opcode::Alloca => {
             let fields = split_top_level(rest, ',');
@@ -2859,6 +3059,10 @@ fn parse_instruction(
         gep_properties,
         aggregate_indices,
         memory_properties,
+        fence_properties,
+        cmpxchg_properties,
+        atomic_rmw_properties,
+        sync_scope,
         alloca_properties,
         call_properties,
         call_attribute_groups,
@@ -3313,9 +3517,31 @@ pub fn parse_value_module(input: &str) -> Result<ValueModule, ParseError> {
                     .set_aggregate_indices(id, indices)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
-            if let Some(properties) = parsed.memory_properties {
+            let sync_scope = parsed.sync_scope.map(|name| graph.intern_sync_scope(name));
+            if let Some(mut properties) = parsed.memory_properties {
+                if let Some(atomic) = &mut properties.atomic {
+                    atomic.sync_scope = sync_scope;
+                }
                 graph
                     .set_memory_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if let Some(mut properties) = parsed.fence_properties {
+                properties.sync_scope = sync_scope;
+                graph
+                    .set_fence_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if let Some(mut properties) = parsed.cmpxchg_properties {
+                properties.sync_scope = sync_scope;
+                graph
+                    .set_cmpxchg_properties(id, properties)
+                    .map_err(|err| error(line, format!("{err:?}")))?;
+            }
+            if let Some(mut properties) = parsed.atomic_rmw_properties {
+                properties.atomic.sync_scope = sync_scope;
+                graph
+                    .set_atomic_rmw_properties(id, properties)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             if let Some(properties) = parsed.alloca_properties {

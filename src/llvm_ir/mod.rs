@@ -1,6 +1,7 @@
 //! LLVM level types and module structure. Textual spellings are retained on
 //! declarations and instructions so syntax outside the typed subset survives
 //! a parse/print cycle.
+mod atomic;
 mod calling_convention;
 mod data_layout;
 mod float_format;
@@ -10,6 +11,7 @@ mod types;
 mod value_graph;
 mod verify;
 
+pub use atomic::{AtomicOrdering, AtomicRmwOperation};
 pub use calling_convention::CallingConvention;
 pub use data_layout::{DataLayout, LayoutError, StructLayout};
 pub use float_format::{format_floating_bits, parse_floating_bits};
@@ -20,18 +22,19 @@ pub use names::{
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
 pub use types::{AddressSpaces, Type, TypeError, parse_type, parse_type_with_address_spaces};
 pub use value_graph::{
-    AllocaProperties, AsmDialect, Attribute, AttributeGroup, AttributeGroupId, BlockId,
-    CallProperties, CastFlags, CastProperties, ComdatSelectionKind, DllStorage, FastMathFlags,
-    FcmpProperties, FunctionData, FunctionDataKind, FunctionId, FunctionProperties, GepProperties,
-    GlobalId, GlobalProperties, GlobalSanitizer, GraphBlock, GraphConstant, GraphError,
-    GraphFunction, GraphGlobal, GraphIndirectSymbol, GraphInstruction, IcmpProperties,
-    IndirectSymbolId, IndirectSymbolKind, IndirectSymbolProperties, InlineAsm, InlineAsmId,
-    InlineAsmProperties, InstructionData, InstructionForm, InstructionId, IntegerFlags,
-    IntegerValue, Linkage, MemoryProperties, MetadataAsValue, MetadataAsValueData,
-    MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode, MetadataNodeData,
-    MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition, Operand, OperandBundle,
-    OperandId, OperandOwner, SymbolModifierKind, TailCallKind, ThreadLocalMode, UnnamedAddr, Value,
-    ValueId, ValueKind, ValueModule, ValueModuleItem, Visibility,
+    AllocaProperties, AsmDialect, AtomicAccess, AtomicRmwProperties, Attribute, AttributeGroup,
+    AttributeGroupId, BlockId, CallProperties, CastFlags, CastProperties, CmpXchgProperties,
+    ComdatSelectionKind, DllStorage, FastMathFlags, FcmpProperties, FenceProperties, FunctionData,
+    FunctionDataKind, FunctionId, FunctionProperties, GepProperties, GlobalId, GlobalProperties,
+    GlobalSanitizer, GraphBlock, GraphConstant, GraphError, GraphFunction, GraphGlobal,
+    GraphIndirectSymbol, GraphInstruction, IcmpProperties, IndirectSymbolId, IndirectSymbolKind,
+    IndirectSymbolProperties, InlineAsm, InlineAsmId, InlineAsmProperties, InstructionData,
+    InstructionForm, InstructionId, IntegerFlags, IntegerValue, Linkage, MemoryProperties,
+    MetadataAsValue, MetadataAsValueData, MetadataAsValueId, MetadataAttachment, MetadataId,
+    MetadataNode, MetadataNodeData, MetadataValue, NamedComdat, NamedMetadata, NamedTypeDefinition,
+    Operand, OperandBundle, OperandId, OperandOwner, SymbolModifierKind, SyncScopeId, TailCallKind,
+    ThreadLocalMode, UnnamedAddr, Value, ValueId, ValueKind, ValueModule, ValueModuleItem,
+    Visibility,
 };
 pub use verify::{VerifyError, verify_function, verify_module};
 

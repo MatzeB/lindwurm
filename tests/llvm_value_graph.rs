@@ -6,6 +6,81 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 #[test]
+fn atomic_properties_and_scopes_are_typed_and_checked() {
+    use llparse::llvm_ir::{AtomicOrdering, AtomicRmwOperation};
+    let source = include_str!("fixtures/value_graph_atomics.ll");
+    let mut module = llvm_parse::parse_value_module(source).unwrap();
+    assert_eq!(llvm_print::print_value_module(&module).unwrap(), source);
+    let (_, function) = module.functions().next().unwrap();
+    let x = function.arguments()[1];
+    let instructions = module
+        .block(function.blocks()[0])
+        .unwrap()
+        .instructions()
+        .to_vec();
+    let mut memory = module
+        .instruction(instructions[0])
+        .unwrap()
+        .memory_properties()
+        .unwrap();
+    let scope = memory.atomic.unwrap().sync_scope.unwrap();
+    assert_eq!(module.sync_scope(scope).unwrap(), b"singlethread");
+    assert_eq!(
+        module
+            .instruction(instructions[2])
+            .unwrap()
+            .fence_properties()
+            .unwrap()
+            .sync_scope,
+        Some(scope)
+    );
+    let pointer = module.instruction(instructions[0]).unwrap().operands()[0];
+    assert_eq!(
+        module.set_operand(pointer, x),
+        Err(GraphError::TypeMismatch)
+    );
+    memory.atomic.as_mut().unwrap().ordering = AtomicOrdering::Release;
+    assert_eq!(
+        module.set_memory_properties(instructions[0], memory),
+        Err(GraphError::InvalidAtomic)
+    );
+    let mut compare = module
+        .instruction(instructions[3])
+        .unwrap()
+        .cmpxchg_properties()
+        .unwrap();
+    compare.failure = AtomicOrdering::SeqCst;
+    assert_eq!(
+        module.set_cmpxchg_properties(instructions[3], compare),
+        Err(GraphError::InvalidAtomic)
+    );
+    let mut rmw = module
+        .instruction(instructions[4])
+        .unwrap()
+        .atomic_rmw_properties()
+        .unwrap();
+    rmw.operation = AtomicRmwOperation::FAdd;
+    assert_eq!(
+        module.set_atomic_rmw_properties(instructions[4], rmw),
+        Err(GraphError::TypeMismatch)
+    );
+    assert_eq!(module.verify(), Ok(()));
+    assert!(
+        llvm_parse::parse_value_module(&source.replace(
+            "fence syncscope(\"singlethread\") acq_rel",
+            "fence monotonic"
+        ))
+        .is_err()
+    );
+    assert!(
+        llvm_parse::parse_value_module(
+            &source.replace("atomic elementwise <2 x float>", "atomic <2 x float>")
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn metadata_arguments_link_forward_values_without_ssa_dominance() {
     let source = include_str!("fixtures/value_graph_metadata_arguments.ll");
     let mut module = llvm_parse::parse_value_module(source).unwrap();
@@ -1306,7 +1381,8 @@ fn load_store_properties_and_value_links_roundtrip() {
             load,
             llparse::llvm_ir::MemoryProperties {
                 volatile: false,
-                alignment: Some(3)
+                alignment: Some(3),
+                ..Default::default()
             }
         ),
         Err(GraphError::InvalidAlignment)

@@ -159,6 +159,10 @@ Operand bundles describe byte-valued tags and typed input ranges in the call's
 ordinary operands. Metadata call arguments are tagged wrappers; wrapped LLVM
 values have reverse uses and function scope checks, while debug forward
 references do not impose ordinary instruction dominance.
+Atomic memory instructions use typed orderings and operation tags. Their
+synchronization scopes are interned module-owned byte strings. Property edits
+validate ordering combinations and memory types, and value operands retain
+the usual use, scope, and replacement checks.
 Original spelling may be retained as formatting hints, but changing an
 operand must immediately change the printed IR. Syntax that cannot yet be
 resolved stays in the syntax model; conversion to editable IR reports an
