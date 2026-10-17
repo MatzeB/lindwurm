@@ -11,9 +11,9 @@ fn stable(module: &Module) -> String {
     text
 }
 #[test]
-fn module_layout_preserves_legacy_spelling_and_drives_typed_size_and_gep_queries() {
+fn module_layout_canonicalizes_legacy_spelling_and_drives_typed_size_and_gep_queries() {
     let module = llvm_parse::parse_module(SOURCE).unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     assert_eq!(layout.abi_alignment(&Type::X86Fp80).unwrap(), 16);
     assert_eq!(layout.alloc_size(&Type::X86Fp80).unwrap(), 16);
     assert_eq!(layout.pointer_size_bits(3).unwrap(), 64);
@@ -30,7 +30,9 @@ fn module_layout_preserves_legacy_spelling_and_drives_typed_size_and_gep_queries
     assert_eq!(offset.constant.to_string(), "48");
     assert!(offset.terms.is_empty());
     let text = stable(&module);
-    assert!(text.contains(module.target_data_layout().unwrap()));
+    assert!(text.contains(&llvm_print::format_data_layout(
+        module.target_data_layout().unwrap()
+    )));
 }
 #[test]
 fn type_alignment_suffixes_are_ignored_after_valid_known_fields() {
@@ -67,7 +69,7 @@ fn type_alignment_suffixes_are_ignored_after_valid_known_fields() {
         ("i32:32:64:é", Type::Integer(32), 4),
     ] {
         assert_eq!(
-            DataLayout::new(specification)
+            llvm_parse::parse_data_layout(specification)
                 .unwrap()
                 .abi_alignment(&ty)
                 .unwrap(),
@@ -75,9 +77,9 @@ fn type_alignment_suffixes_are_ignored_after_valid_known_fields() {
             "{specification}"
         );
     }
-    let layout = DataLayout::new("i32:32:64:S256").unwrap();
-    assert_eq!(layout.stack_alignment, None);
-    assert!(DataLayout::new("i32:32:64-nbogus").is_err());
+    let layout = llvm_parse::parse_data_layout("i32:32:64:S256").unwrap();
+    assert_eq!(layout.stack_alignment(), None);
+    assert!(llvm_parse::parse_data_layout("i32:32:64-nbogus").is_err());
     for bad in [
         "i32:32:",
         "i32:32:32:",
@@ -90,13 +92,13 @@ fn type_alignment_suffixes_are_ignored_after_valid_known_fields() {
         "a:16:0:ignored",
         "é32:32",
     ] {
-        assert!(DataLayout::new(bad).is_err(), "{bad}");
+        assert!(llvm_parse::parse_data_layout(bad).is_err(), "{bad}");
     }
 }
 #[test]
 fn pointer_suffixes_follow_index_width_without_bypassing_pointer_checks() {
     for specification in ["p3:64:64:128:32:ignored", "p3:64:64:128:32::ignored"] {
-        let layout = DataLayout::new(specification).unwrap();
+        let layout = llvm_parse::parse_data_layout(specification).unwrap();
         assert_eq!(layout.pointer_size_bits(3).unwrap(), 64);
         assert_eq!(layout.index_size_bits(3).unwrap(), 32);
         assert_eq!(
@@ -115,6 +117,6 @@ fn pointer_suffixes_follow_index_width_without_bypassing_pointer_checks() {
         "p:64:64:0:32:ignored",
         "p:64:64:64::ignored",
     ] {
-        assert!(DataLayout::new(bad).is_err(), "{bad}");
+        assert!(llvm_parse::parse_data_layout(bad).is_err(), "{bad}");
     }
 }

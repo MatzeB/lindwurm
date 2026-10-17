@@ -77,7 +77,7 @@ fn parser_binds_types_and_rename_preserves_identity_layout_and_interning() {
         .iter()
         .flat_map(|&id| module.instruction(id).unwrap().operands().to_vec())
         .collect();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     assert_eq!(layout.alloc_size(&ty).unwrap(), 4);
     module.rename_named_type(s, "New Name").unwrap();
     assert_eq!(module.named_type_id("S"), None);
@@ -113,13 +113,7 @@ fn parser_binds_types_and_rename_preserves_identity_layout_and_interning() {
         "%\"New Name\""
     );
     assert_eq!(layout.alloc_size(&ty).unwrap(), 4);
-    assert_eq!(
-        DataLayout::for_module(&module)
-            .unwrap()
-            .alloc_size(&ty)
-            .unwrap(),
-        4
-    );
+    assert_eq!(DataLayout::for_module(&module).alloc_size(&ty).unwrap(), 4);
     let output = stable(&module);
     assert!(!output.contains("%S"), "{output}");
     assert!(output.contains("%\"New Name\" = type { i32 }"));
@@ -190,12 +184,7 @@ fn foreign_type_handles_fail_before_mutation_in_builders_and_properties() {
         Err(TypeQueryError::Handle(IrError::ForeignHandle))
     ));
     assert!(llvm_print::display_type(&module, &ty).is_err());
-    assert!(
-        DataLayout::for_module(&module)
-            .unwrap()
-            .alloc_size(&ty)
-            .is_err()
-    );
+    assert!(DataLayout::for_module(&module).alloc_size(&ty).is_err());
     let before = stable(&module);
     assert_eq!(
         module.add_global_declaration("bad", ty.clone(), false),

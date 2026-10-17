@@ -1,12 +1,12 @@
 use llparse::llvm_ir::{DataLayout, GepError, IrError, Module, Opcode};
 use llparse::llvm_passes::{
-    GepPreparationError, X86_DEFAULT_DATA_LAYOUT, lower_scalar_geps, lower_scalar_geps_in_module,
+    GepPreparationError, lower_scalar_geps, lower_scalar_geps_in_module, x86_default_data_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
 fn lower(source: &str) -> (Module, String) {
     let mut module = llvm_parse::parse(source).unwrap();
-    let layout = DataLayout::for_module_with_default(&module, X86_DEFAULT_DATA_LAYOUT).unwrap();
+    let layout = DataLayout::for_module_with_default(&module, x86_default_data_layout());
     assert!(lower_scalar_geps_in_module(&mut module, &layout).unwrap());
     let output = llvm_print::print_module(&module).unwrap();
     assert!(!lower_scalar_geps_in_module(&mut module, &layout).unwrap());
@@ -53,7 +53,7 @@ fn function_local_constant_lowering_keeps_shared_globals_and_other_functions() {
     let source = "@a = global [4 x i64] zeroinitializer\n@keep = global ptr getelementptr inbounds ([4 x i64], ptr @a, i64 0, i64 2)\ndefine ptr @f() {\nentry:\n  %q = getelementptr i8, ptr getelementptr inbounds ([4 x i64], ptr @a, i64 0, i64 2), i64 1\n  ret ptr %q\n}\ndefine ptr @g() {\nentry:\n  ret ptr getelementptr inbounds ([4 x i64], ptr @a, i64 0, i64 2)\n}\n";
     let mut module = llvm_parse::parse(source).unwrap();
     let function = module.functions().next().unwrap().0;
-    let layout = DataLayout::for_module_with_default(&module, X86_DEFAULT_DATA_LAYOUT).unwrap();
+    let layout = DataLayout::for_module_with_default(&module, x86_default_data_layout());
     let initializer_slot = module.globals().nth(1).unwrap().1.initializer.unwrap();
     let original = module.operand(initializer_slot).unwrap().value.unwrap();
     assert_eq!(module.value(original).unwrap().uses().len(), 3);
@@ -120,7 +120,7 @@ fn generated_instructions_keep_debug_locations_and_avoid_existing_names() {
 fn unsupported_decomposition_in_later_function_precedes_all_mutation() {
     let source = "define ptr @good(ptr %p, i64 %i) {\nentry:\n  %q = getelementptr i32, ptr %p, i64 %i\n  ret ptr %q\n}\ndefine ptr @scalable(ptr %p, i64 %i) {\nentry:\n  %q = getelementptr <vscale x 4 x i32>, ptr %p, i64 %i\n  ret ptr %q\n}\n";
     let mut module = llvm_parse::parse(source).unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     assert!(matches!(
         lower_scalar_geps_in_module(&mut module, &layout),
         Err(GepPreparationError::Decomposition(GepError::Layout(_)))
@@ -149,6 +149,6 @@ fn vector_geps_remain_and_shared_nested_aggregate_constants_are_rebuilt() {
     assert!(output.contains("call void @sink([1 x ptr] [ptr getelementptr (i8, ptr @a, i64 8)])"));
     assert!(output.contains("%q = getelementptr i32, <2 x ptr> %p, i64 1"));
     let mut module = llvm_parse::parse("define <2 x ptr> @f(<2 x ptr> %p) {\nentry:\n  %q = getelementptr i32, <2 x ptr> %p, i64 1\n  ret <2 x ptr> %q\n}\n").unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     assert!(!lower_scalar_geps_in_module(&mut module, &layout).unwrap());
 }

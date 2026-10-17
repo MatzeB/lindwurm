@@ -9,19 +9,22 @@ use llparse::{llvm_parse, llvm_print};
 fn module_layout_defaults_resolve_named_types_and_defer_to_explicit_layouts() {
     use llparse::llvm_ir::DataLayout;
     let mut module: Module = llvm_parse::parse("%Pair = type { i8, i64 }\n").unwrap();
-    let fallback = "e-p:32:32-i64:32";
+    let fallback = llvm_parse::parse_data_layout("e-p:32:32-i64:32").unwrap();
     let pair = Type::Named("Pair".into());
-    let layout = DataLayout::for_module_with_default(&module, fallback).unwrap();
+    let layout = DataLayout::for_module_with_default(&module, &fallback);
     assert_eq!(layout.pointer_size_bits(0).unwrap(), 32);
     assert_eq!(layout.alloc_size(&pair).unwrap(), 12);
-    module.set_target_data_layout("e-p:64:64-i64:64".into());
-    let layout = DataLayout::for_module_with_default(&module, fallback).unwrap();
+    module.set_target_data_layout(llvm_parse::parse_data_layout("e-p:64:64-i64:64").unwrap());
+    let layout = DataLayout::for_module_with_default(&module, &fallback);
     assert_eq!(layout.pointer_size_bits(0).unwrap(), 64);
     assert_eq!(layout.alloc_size(&pair).unwrap(), 16);
-    module.set_target_data_layout(String::new());
+    module.set_target_data_layout(DataLayout::default());
+    let explicit = DataLayout::for_module_with_default(&module, &fallback);
+    assert_eq!(explicit.alloc_size(&pair).unwrap(), 12);
+    assert_eq!(explicit.pointer_size_bits(0).unwrap(), 64);
+    module.clear_target_data_layout();
     assert_eq!(
-        DataLayout::for_module_with_default(&module, fallback)
-            .unwrap()
+        DataLayout::for_module_with_default(&module, &fallback)
             .alloc_size(&pair)
             .unwrap(),
         12
@@ -2783,7 +2786,13 @@ fn quoted_names_resolve_by_decoded_identity() {
 fn module_directives_and_comdats_are_ordered_properties() {
     let source = include_str!("fixtures/value_graph_module_directives.ll");
     let mut module = llvm_parse::parse_module(source).unwrap();
-    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
+    assert_eq!(
+        llvm_print::print_module(&module).unwrap(),
+        source.replace(
+            "target datalayout = \"e-p:64:64\"",
+            "target datalayout = \"\""
+        )
+    );
     assert_eq!(module.source_filename(), Some(b"demo\".c".as_slice()));
     assert_eq!(
         module.module_asm(),
@@ -2795,7 +2804,6 @@ fn module_directives_and_comdats_are_ordered_properties() {
     );
     assert_eq!(
         llparse::llvm_ir::DataLayout::for_module(&module)
-            .unwrap()
             .pointer_size_bits(0)
             .unwrap(),
         64

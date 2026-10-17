@@ -1,8 +1,7 @@
 use llparse::llvm_ir::{DataLayout, FunctionId, IrError, Module};
 use llparse::llvm_passes::{
-    GepPreparationError, LoopStageOutcome, StrengthReduceError, X86_DEFAULT_DATA_LAYOUT,
-    prepare_scalar_geps_with_layout, run_lsr_stages, x86_strength_reduce,
-    x86_strength_reduce_with_layout,
+    GepPreparationError, LoopStageOutcome, StrengthReduceError, prepare_scalar_geps_with_layout,
+    run_lsr_stages, x86_default_data_layout, x86_strength_reduce, x86_strength_reduce_with_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -47,8 +46,7 @@ fn default_driver_respects_explicit_module_layout_and_matches_explicit_pipeline(
         );
         let mut implicit = llvm_parse::parse(&source).unwrap();
         let f = function(&implicit);
-        let layout =
-            DataLayout::for_module_with_default(&implicit, X86_DEFAULT_DATA_LAYOUT).unwrap();
+        let layout = DataLayout::for_module_with_default(&implicit, x86_default_data_layout());
         let mut explicit = llvm_parse::parse(&source).unwrap();
         let ef = function(&explicit);
         let expected = run_lsr_stages(&mut explicit, ef, &layout).unwrap();
@@ -85,7 +83,7 @@ fn primary_gep_preparation_and_layout_driver_preserve_typed_errors_and_ownership
         x86_strength_reduce(&mut module, other),
         Err(StrengthReduceError::Pipeline(GepPreparationError::Ir(_)))
     ));
-    let layout = DataLayout::new(X86_DEFAULT_DATA_LAYOUT).unwrap();
+    let layout = x86_default_data_layout().clone();
     assert!(matches!(
         x86_strength_reduce_with_layout(&mut module, other, &layout),
         Err(GepPreparationError::Ir(_))

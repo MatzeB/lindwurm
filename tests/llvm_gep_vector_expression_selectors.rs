@@ -34,7 +34,7 @@ fn uniform_vector_expression_selectors_work_in_constants_and_instructions() {
         let gep = constant_gep(&module, index);
         assert_eq!(module.gep_struct_index(selector(&module, gep)), Ok(1));
         assert_eq!(
-            decompose_gep_constant(&module, gep, &DataLayout::for_module(&module).unwrap()),
+            decompose_gep_constant(&module, gep, &DataLayout::for_module(&module)),
             Err(GepError::VectorResult)
         );
     }

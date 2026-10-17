@@ -27,8 +27,10 @@ Debug names already live in the module name map rather than value identity.
 - Type/literal/name source helpers now live in the reader and printer, with
   private shared codecs. Semantic values have no source parsing/spelling methods;
   native integer storage is BigInt and needs no decimal representation bridge.
-- Residual semantic text dependencies are the module data-layout string,
-  generic debug metadata tags/fields and generic ThinLTO summary fields.
+- Module target layouts are now structured, natively editable and printed
+  canonically; source specifications are decoded by the reader only.
+- Residual generic semantic keyword storage remains in specialized debug
+  metadata tags/fields and ThinLTO summary fields.
 
 ## Ordered work
 
@@ -78,8 +80,11 @@ operand identities/uses as well as output.
 
 ### 3. Make the module's data layout a semantic object
 
-The project already has a structured `DataLayout`, but `Module` stores its
-specification as `Option<String>` and semantic code reparses it. Store a
+Implemented, with verification recorded in `doc/log.md`. The module stores
+`Option<DataLayout>`; native configuration is validated, snapshots are infallible,
+and source grammar/formatting are in the reader/printer.
+
+The requirement was to replace `Option<String>` storage with a
 validated layout object, expose it directly to analyses, and print a canonical
 specification. Define behavior for an absent layout and preserve the distinction
 between absence and an explicitly empty specification where needed.

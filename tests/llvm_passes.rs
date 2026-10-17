@@ -3,8 +3,8 @@ use llparse::llvm_ir::{
     ValueId, ValueKind,
 };
 use llparse::llvm_passes::{
-    LoopStageOutcome, X86_DEFAULT_DATA_LAYOUT, analyze_affine_recurrences, form_lcssa,
-    lower_scalar_geps, simplify_loop, x86_strength_reduce,
+    LoopStageOutcome, analyze_affine_recurrences, form_lcssa, lower_scalar_geps, simplify_loop,
+    x86_default_data_layout, x86_strength_reduce,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -69,7 +69,7 @@ fn reduce(module: &mut Module) -> llparse::llvm_passes::LsrPipelineReport {
     x86_strength_reduce(module, f).unwrap()
 }
 fn lower(module: &mut Module) -> bool {
-    let layout = DataLayout::for_module_with_default(module, X86_DEFAULT_DATA_LAYOUT).unwrap();
+    let layout = DataLayout::for_module_with_default(module, x86_default_data_layout());
     let f = function(module);
     lower_scalar_geps(module, f, &layout).unwrap()
 }

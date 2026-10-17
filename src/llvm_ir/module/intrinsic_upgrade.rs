@@ -145,9 +145,7 @@ impl Module {
                 Some(super::super::ValueName::Named(name)),
             )?;
         }
-        let program_space = super::super::DataLayout::for_module(self)
-            .map_err(|_| IrError::InvalidType)?
-            .program_address_space;
+        let program_space = self.data_layout().program_address_space();
         let mut upgraded = 0;
         for (old, kind, canonical, types, _) in legacy {
             let new = if let Some(value) = self.named_global(canonical.as_bytes()) {

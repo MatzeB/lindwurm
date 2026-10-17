@@ -35,3 +35,6 @@ pub use names::{
     parse_type_name, parse_value_name, quoted_name_end,
 };
 pub use types::{AddressSpaces, TypeError, parse_type, parse_type_with_address_spaces};
+
+mod data_layout;
+pub use data_layout::parse_data_layout;

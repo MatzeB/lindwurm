@@ -1,10 +1,10 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
-    DataLayout, DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, InstructionOperands,
-    IrError, Linkage, MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module,
-    ModuleItem, Opcode, SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr,
-    UseListOrderId, UseListTarget, ValueId, ValueKind, ValueName, Visibility,
+    DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, InstructionOperands, IrError,
+    Linkage, MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module, ModuleItem,
+    Opcode, SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
+    UseListTarget, ValueId, ValueKind, ValueName, Visibility,
 };
 use crate::llvm_print::{format_llvm_bytes, format_llvm_string};
 use std::collections::{HashMap, HashSet};
@@ -671,9 +671,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
         module.verify_links()?;
     }
     let context = &ValuePrintContext::new(module)?;
-    let program_address_space = DataLayout::for_module(module)
-        .map_err(|_| IrError::InvalidFunctionProperties)?
-        .program_address_space;
+    let program_address_space = module.data_layout().program_address_space();
     let mut out = String::new();
     for item in module.items() {
         let function = match item {
@@ -703,7 +701,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             }
             ModuleItem::TargetDataLayout => {
                 let value = module.target_data_layout().ok_or(IrError::BrokenLink)?;
-                writeln!(out, "target datalayout = {}", format_llvm_string(value)).unwrap();
+                writeln!(
+                    out,
+                    "target datalayout = {}",
+                    format_llvm_string(&super::format_data_layout(value))
+                )
+                .unwrap();
                 continue;
             }
             ModuleItem::TargetTriple => {

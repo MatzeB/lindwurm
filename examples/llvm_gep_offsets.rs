@@ -7,7 +7,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("expected an LLVM input path")?;
     let module = llvm_parse::parse(&std::fs::read_to_string(path)?)?;
-    let layout = DataLayout::for_module(&module)?;
+    let layout = DataLayout::for_module(&module);
     for (function_index, (_, function)) in module.functions().enumerate() {
         let instructions = function
             .blocks()

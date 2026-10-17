@@ -29,7 +29,7 @@ fn constant_gep(module: &Module) -> llparse::llvm_ir::ValueId {
 fn struct_selectors_and_offsets_use_folded_values_without_rewriting_inputs() {
     let module = llvm_parse::parse_module(SOURCE).unwrap();
     let before = stable(&module);
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     let constant = constant_gep(&module);
     let offset = decompose_gep_constant(&module, constant, &layout).unwrap();
     assert!(offset.terms.is_empty());
@@ -45,7 +45,7 @@ fn struct_selectors_and_offsets_use_folded_values_without_rewriting_inputs() {
     let narrow = llvm_parse::parse_module("target datalayout = \"e-p3:64:64:64:16\"\ndefine ptr addrspace(3) @f(ptr addrspace(3) %p) {\nentry:\n %q = getelementptr i32, ptr addrspace(3) %p, i128 add (i128 65536, i128 1)\n ret ptr addrspace(3) %q\n}\n").unwrap();
     let (_, f) = narrow.functions().next().unwrap();
     let gep = narrow.block(f.blocks()[0]).unwrap().instructions()[0];
-    let offset = decompose_gep(&narrow, gep, &DataLayout::for_module(&narrow).unwrap()).unwrap();
+    let offset = decompose_gep(&narrow, gep, &DataLayout::for_module(&narrow)).unwrap();
     assert_eq!(offset.index_bits, 16);
     assert_eq!(offset.constant.to_string(), "4");
     assert!(offset.terms.is_empty());
@@ -63,7 +63,7 @@ fn fixed_vector_selectors_require_equal_folded_i32_lanes() {
     let selector = module.operand(operands[2]).unwrap().value.unwrap();
     assert_eq!(module.gep_struct_index(selector), Ok(1));
     assert_eq!(
-        decompose_gep_constant(&module, gep, &DataLayout::for_module(&module).unwrap()),
+        decompose_gep_constant(&module, gep, &DataLayout::for_module(&module)),
         Err(GepError::VectorResult)
     );
     stable(&module);
@@ -150,7 +150,7 @@ fn expression_edits_revalidate_full_gep_paths_and_rollback_invalid_selectors() {
 fn lowering_handles_folded_constant_indices_and_preserves_shared_global_users() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let original = constant_gep(&module);
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     assert!(lower_scalar_geps_in_module(&mut module, &layout).unwrap());
     let output = stable(&module);
     assert!(output.contains("load i8, ptr getelementptr (i8, ptr @g, i64 6)"));
@@ -193,8 +193,7 @@ fn undecidable_sequential_constants_keep_their_original_offset_terms() {
             .unwrap()
             .indices[0];
         let original = module.operand(slot).unwrap().value.unwrap();
-        let offset =
-            decompose_gep(&module, gep, &DataLayout::for_module(&module).unwrap()).unwrap();
+        let offset = decompose_gep(&module, gep, &DataLayout::for_module(&module)).unwrap();
         assert_eq!(offset.constant.to_string(), "0");
         assert_eq!(offset.terms.len(), 1);
         assert_eq!(offset.terms[0].index, original);

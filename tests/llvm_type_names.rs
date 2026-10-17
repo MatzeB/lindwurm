@@ -40,7 +40,7 @@ entry:
     );
     let a = module.named_type_ref(numbered).unwrap();
     let b = module.named_type_ref(named).unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     assert_eq!(layout.alloc_size(&a).unwrap(), 1);
     assert_eq!(layout.alloc_size(&b).unwrap(), 8);
     let output = stable(&module);

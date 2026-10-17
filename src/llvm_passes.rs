@@ -8,7 +8,7 @@ mod linked_phi_cleanup;
 mod linked_pipeline;
 mod linked_recurrence;
 mod linked_scaled_address;
-use crate::llvm_ir::{DataLayout, FunctionId, LayoutError, Module};
+use crate::llvm_ir::{Alignment, DataLayout, FunctionId, ManglingMode, Module, PointerLayout};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
 pub use linked_countdown::{reduce_simple_countdown, reduce_simple_countdown_in_loop};
 pub use linked_gep::lower_scalar_geps as prepare_scalar_geps_with_layout;
@@ -20,19 +20,51 @@ pub use linked_pipeline::{LoopStageOutcome, LoopStageReport, LsrPipelineReport, 
 pub use linked_recurrence::{AffineRecurrence, analyze_affine_recurrences};
 pub use linked_scaled_address::{reduce_scaled_address_in_loop, reduce_scaled_address_loop};
 
-pub const X86_DEFAULT_DATA_LAYOUT: &str =
-    "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
+/// Shared x86 target defaults, built from validated semantic properties.
+pub fn x86_default_data_layout() -> &'static DataLayout {
+    static DEFAULT: std::sync::OnceLock<DataLayout> = std::sync::OnceLock::new();
+    DEFAULT.get_or_init(|| {
+        let mut layout = DataLayout::default();
+        layout.set_mangling_mode(Some(ManglingMode::Elf));
+        for (space, bits) in [(270, 32), (271, 32), (272, 64)] {
+            layout
+                .set_pointer_layout(
+                    space,
+                    PointerLayout {
+                        bits,
+                        alignment: Alignment::new(bits / 8, bits / 8),
+                        index_bits: bits,
+                    },
+                )
+                .expect("valid x86 pointer layout");
+        }
+        layout
+            .set_integer_alignment(64, Alignment::new(8, 8))
+            .expect("valid x86 i64 alignment");
+        layout
+            .set_integer_alignment(128, Alignment::new(16, 16))
+            .expect("valid x86 i128 alignment");
+        layout
+            .set_float_alignment(80, Alignment::new(16, 16))
+            .expect("valid x86 f80 alignment");
+        layout
+            .set_native_integer_widths(&[8, 16, 32, 64])
+            .expect("valid x86 native widths");
+        layout
+            .set_stack_alignment(Some(16))
+            .expect("valid x86 stack alignment");
+        layout
+    })
+}
 
 /// Errors from the native strength-reduction driver, retaining typed causes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrengthReduceError {
-    Layout(LayoutError),
     Pipeline(GepPreparationError),
 }
 impl std::fmt::Display for StrengthReduceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Layout(error) => error.fmt(f),
             Self::Pipeline(error) => error.fmt(f),
         }
     }
@@ -40,7 +72,6 @@ impl std::fmt::Display for StrengthReduceError {
 impl std::error::Error for StrengthReduceError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {
-            Self::Layout(error) => error,
             Self::Pipeline(error) => error,
         })
     }
@@ -57,8 +88,7 @@ pub fn x86_strength_reduce(
     module
         .function(function)
         .map_err(|e| StrengthReduceError::Pipeline(e.into()))?;
-    let layout = DataLayout::for_module_with_default(module, X86_DEFAULT_DATA_LAYOUT)
-        .map_err(StrengthReduceError::Layout)?;
+    let layout = DataLayout::for_module_with_default(module, x86_default_data_layout());
     x86_strength_reduce_with_layout(module, function, &layout)
         .map_err(StrengthReduceError::Pipeline)
 }

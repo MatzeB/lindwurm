@@ -56,7 +56,7 @@ fn pointer_access_size_uses_the_value_address_space_and_current_layout() {
     let p0 = Type::Pointer { address_space: 0 };
     let p1 = Type::Pointer { address_space: 1 };
     assert_eq!(module.atomic_access_size_bits(&p0, false), Ok(64));
-    module.set_target_data_layout("e-p:64:64-p1:24:32".into());
+    module.set_target_data_layout(llvm_parse::parse_data_layout("e-p:64:64-p1:24:32").unwrap());
     assert_eq!(module.atomic_access_size_bits(&p0, false), Ok(64));
     assert_eq!(
         module.atomic_access_size_bits(&p1, false),
@@ -76,9 +76,9 @@ fn pointer_access_size_uses_the_value_address_space_and_current_layout() {
         llvm_parse::parse_module(&input).unwrap();
     }
     let mut module = llvm_parse::parse_module(&source("ptr", "load")).unwrap();
-    module.set_target_data_layout("e-p:24:32".into());
+    module.set_target_data_layout(llvm_parse::parse_data_layout("e-p:24:32").unwrap());
     assert_eq!(module.verify(), Err(IrError::InvalidAtomic));
-    module.set_target_data_layout("e-p:32:32".into());
+    module.set_target_data_layout(llvm_parse::parse_data_layout("e-p:32:32").unwrap());
     module.verify().unwrap();
 }
 

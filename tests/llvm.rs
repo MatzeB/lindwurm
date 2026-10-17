@@ -209,7 +209,8 @@ fn data_layout_matches_python_reference_cases() {
         assert_eq!(default.alloc_size(&ty).unwrap(), alloc, "{ty}");
         assert_eq!(default.abi_alignment(&ty).unwrap(), align, "{ty}");
     }
-    let layout = DataLayout::new("p:32:32-p3:128:64:128:32-i64:64-ve-v128:128").unwrap();
+    let layout =
+        llvm_parse::parse_data_layout("p:32:32-p3:128:64:128:32-i64:64-ve-v128:128").unwrap();
     assert_eq!(layout.pointer_size_bits(3).unwrap(), 128);
     assert_eq!(layout.index_size_bits(3).unwrap(), 32);
     assert_eq!(layout.pointer_size_bits(7).unwrap(), 32);
@@ -226,9 +227,9 @@ fn data_layout_matches_python_reference_cases() {
         }
     );
     let module = llvm_parse::parse("%s = type { i8, i64 }\n").unwrap();
-    let named = DataLayout::for_module(&module).unwrap();
+    let named = DataLayout::for_module(&module);
     assert_eq!(named.alloc_size(&Type::Named("s".into())).unwrap(), 12);
-    assert!(DataLayout::new("i8:16").is_err());
+    assert!(llvm_parse::parse_data_layout("i8:16").is_err());
     assert!(
         default
             .alloc_size(&Type::Vector {

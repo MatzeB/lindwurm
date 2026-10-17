@@ -22,7 +22,7 @@ fn function_pointer_rules_retain_kind_and_do_not_change_pointer_storage() {
         ("Fn64-Fi16", Some(2), Kind::Independent),
         ("Fi16-Fn0", None, Kind::MultipleOfFunctionAlignment),
     ] {
-        let layout = DataLayout::new(specification).unwrap();
+        let layout = llvm_parse::parse_data_layout(specification).unwrap();
         assert_eq!(
             layout.function_pointer_alignment(),
             FunctionPointerAlignment { alignment, kind },
@@ -47,12 +47,12 @@ fn optional_alignments_use_u64_bit_counts_and_zero_clears_prior_settings() {
         ("16777216", 1 << 21),
         ("9223372036854775808", 1 << 60),
     ] {
-        let layout = DataLayout::new(&format!("S{bits}-Fn{bits}")).unwrap();
-        assert_eq!(layout.stack_alignment, Some(bytes));
+        let layout = llvm_parse::parse_data_layout(&format!("S{bits}-Fn{bits}")).unwrap();
+        assert_eq!(layout.stack_alignment(), Some(bytes));
         assert_eq!(layout.function_pointer_alignment().alignment, Some(bytes));
     }
-    let cleared = DataLayout::new("S128-S0-Fi32-Fi0").unwrap();
-    assert_eq!(cleared.stack_alignment, None);
+    let cleared = llvm_parse::parse_data_layout("S128-S0-Fi32-Fi0").unwrap();
+    assert_eq!(cleared.stack_alignment(), None);
     assert_eq!(cleared.function_pointer_alignment().alignment, None);
     for value in [
         "",
@@ -67,11 +67,17 @@ fn optional_alignments_use_u64_bit_counts_and_zero_clears_prior_settings() {
     ] {
         for prefix in ["S", "Fi", "Fn"] {
             let specification = format!("{prefix}{value}");
-            assert!(DataLayout::new(&specification).is_err(), "{specification}");
+            assert!(
+                llvm_parse::parse_data_layout(&specification).is_err(),
+                "{specification}"
+            );
         }
     }
     for specification in ["F", "Fz8", "F32", "Fé8"] {
-        assert!(DataLayout::new(specification).is_err(), "{specification}");
+        assert!(
+            llvm_parse::parse_data_layout(specification).is_err(),
+            "{specification}"
+        );
     }
 }
 
@@ -87,20 +93,23 @@ fn every_mangling_mode_is_typed_and_last_directive_wins() {
         ("m", ManglingMode::Mips),
         ("a", ManglingMode::XCoff),
     ] {
-        let layout = DataLayout::new(&format!("m:e-m:{spelling}")).unwrap();
+        let layout = llvm_parse::parse_data_layout(&format!("m:e-m:{spelling}")).unwrap();
         assert_eq!(layout.mangling_mode(), Some(expected));
         assert_eq!(expected.as_str(), spelling);
     }
     for specification in ["m", "m:", "m:z", "m:oo", "m:o:e", "mo", "m:é"] {
-        assert!(DataLayout::new(specification).is_err(), "{specification}");
+        assert!(
+            llvm_parse::parse_data_layout(specification).is_err(),
+            "{specification}"
+        );
     }
 }
 
 #[test]
-fn module_roundtrip_preserves_spelling_function_alignment_and_layout_snapshots() {
+fn module_roundtrip_preserves_function_alignment_and_layout_snapshots() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     module.verify().unwrap();
-    let snapshot = DataLayout::for_module(&module).unwrap();
+    let snapshot = DataLayout::for_module(&module);
     assert_eq!(
         snapshot.function_pointer_alignment(),
         FunctionPointerAlignment {
@@ -109,7 +118,7 @@ fn module_roundtrip_preserves_spelling_function_alignment_and_layout_snapshots()
         }
     );
     assert_eq!(snapshot.mangling_mode(), Some(ManglingMode::MachO));
-    assert_eq!(snapshot.stack_alignment, Some(16));
+    assert_eq!(snapshot.stack_alignment(), Some(16));
     assert_eq!(
         module.functions().next().unwrap().1.properties().alignment,
         Some(64)
@@ -118,23 +127,23 @@ fn module_roundtrip_preserves_spelling_function_alignment_and_layout_snapshots()
     let reparsed = llvm_parse::parse_module(&printed).unwrap();
     assert_eq!(llvm_print::print_module(&reparsed).unwrap(), printed);
     assert_eq!(reparsed.target_data_layout(), module.target_data_layout());
-    module.set_target_data_layout("m:e-Fi0-S0".into());
-    let replacement = DataLayout::for_module(&module).unwrap();
+    module.set_target_data_layout(llvm_parse::parse_data_layout("m:e-Fi0-S0").unwrap());
+    let replacement = DataLayout::for_module(&module);
     assert_eq!(replacement.mangling_mode(), Some(ManglingMode::Elf));
     assert_eq!(
         replacement.function_pointer_alignment(),
         FunctionPointerAlignment::default()
     );
-    assert_eq!(replacement.stack_alignment, None);
+    assert_eq!(replacement.stack_alignment(), None);
     assert_eq!(snapshot.mangling_mode(), Some(ManglingMode::MachO));
     assert_eq!(snapshot.function_pointer_alignment().alignment, Some(4));
-    assert_eq!(snapshot.stack_alignment, Some(16));
+    assert_eq!(snapshot.stack_alignment(), Some(16));
     module.verify().unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     let zero_module = llvm_parse::parse_module(&printed).unwrap();
     assert_eq!(llvm_print::print_module(&zero_module).unwrap(), printed);
-    let zero_layout = DataLayout::for_module(&zero_module).unwrap();
-    assert_eq!(zero_layout.stack_alignment, None);
+    let zero_layout = DataLayout::for_module(&zero_module);
+    assert_eq!(zero_layout.stack_alignment(), None);
     assert_eq!(
         zero_layout.function_pointer_alignment(),
         FunctionPointerAlignment::default()

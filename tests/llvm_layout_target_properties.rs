@@ -13,7 +13,7 @@ fn native_width_queries_use_the_explicit_list_without_alignment_inference() {
     assert!(empty.native_integer_widths().is_empty());
     assert!(!empty.is_native_integer(64));
     assert!(!empty.fits_native_integer(0));
-    let layout = DataLayout::new("i64:64-n32:8:16-n64:32").unwrap();
+    let layout = llvm_parse::parse_data_layout("i64:64-n32:8:16-n64:32").unwrap();
     assert_eq!(layout.native_integer_widths(), [32, 8, 16, 64, 32]);
     for width in [8, 16, 32, 64] {
         assert!(layout.is_native_integer(width));
@@ -29,7 +29,7 @@ fn native_width_queries_use_the_explicit_list_without_alignment_inference() {
     }
     // LLVM stores unsigned native widths independently of IR IntegerType's
     // narrower width bound. Queries must not truncate large inputs.
-    let largest = DataLayout::new("n4294967295").unwrap();
+    let largest = llvm_parse::parse_data_layout("n4294967295").unwrap();
     assert!(largest.is_native_integer(u64::from(u32::MAX)));
     assert!(!largest.is_native_integer(u64::from(u32::MAX) + 1));
     assert!(!largest.fits_native_integer(u64::from(u32::MAX) + 1));
@@ -37,7 +37,7 @@ fn native_width_queries_use_the_explicit_list_without_alignment_inference() {
 
 #[test]
 fn non_integrality_is_explicit_and_independent_of_pointer_layout_fallback() {
-    let layout = DataLayout::new("p:64:64-p3:128:128:128:32-ni:3:5-ni:5:7").unwrap();
+    let layout = llvm_parse::parse_data_layout("p:64:64-p3:128:128:128:32-ni:3:5-ni:5:7").unwrap();
     assert_eq!(layout.non_integral_address_spaces(), [3, 5, 5, 7]);
     for address_space in [3, 5, 7] {
         assert!(layout.is_non_integral_address_space(address_space));
@@ -67,7 +67,7 @@ fn non_integrality_is_explicit_and_independent_of_pointer_layout_fallback() {
     assert_eq!(layout.pointer_size_bits(4).unwrap(), 64);
     // Local LLVM's ni reader accepts unsigned spaces, unlike p directives'
     // 24-bit bound. Such entries cannot occur in an actual valid pointer type.
-    let high = DataLayout::new("ni:4294967295").unwrap();
+    let high = llvm_parse::parse_data_layout("ni:4294967295").unwrap();
     assert!(high.is_non_integral_address_space(u32::MAX));
     assert!(high.pointer_size_bits(u32::MAX).is_err());
 }
@@ -76,11 +76,11 @@ fn non_integrality_is_explicit_and_independent_of_pointer_layout_fallback() {
 fn snapshots_roundtrip_properties_and_allow_existing_non_integral_casts() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     module.verify().unwrap();
-    let before = DataLayout::for_module(&module).unwrap();
+    let before = DataLayout::for_module(&module);
     let printed = llvm_print::print_module(&module).unwrap();
     let reparsed = llvm_parse::parse_module(&printed).unwrap();
     assert_eq!(llvm_print::print_module(&reparsed).unwrap(), printed);
-    let after = DataLayout::for_module(&reparsed).unwrap();
+    let after = DataLayout::for_module(&reparsed);
     assert_eq!(
         after.native_integer_widths(),
         before.native_integer_widths()
@@ -89,8 +89,8 @@ fn snapshots_roundtrip_properties_and_allow_existing_non_integral_casts() {
         after.non_integral_address_spaces(),
         before.non_integral_address_spaces()
     );
-    module.set_target_data_layout("n16-ni:2".into());
-    let replacement = DataLayout::for_module(&module).unwrap();
+    module.set_target_data_layout(llvm_parse::parse_data_layout("n16-ni:2").unwrap());
+    let replacement = DataLayout::for_module(&module);
     assert_eq!(replacement.native_integer_widths(), [16]);
     assert_eq!(replacement.non_integral_address_spaces(), [2]);
     assert!(before.is_native_integer(64));
@@ -117,7 +117,10 @@ fn required_tokens_and_unsigned_bounds_are_checked() {
         "ni:4294967296",
         "ni:-1",
     ] {
-        assert!(DataLayout::new(specification).is_err(), "{specification}");
+        assert!(
+            llvm_parse::parse_data_layout(specification).is_err(),
+            "{specification}"
+        );
     }
     let defaults = DataLayout::default();
     assert!(defaults.non_integral_address_spaces().is_empty());

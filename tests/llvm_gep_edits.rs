@@ -58,7 +58,7 @@ fn complete_gep_property_edits_check_paths_and_preserve_links_and_use_orders() {
         assert!(module.use_list_order_is_active(order).unwrap());
         assert_eq!(llvm_print::print_module(&module).unwrap(), before);
     }
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     assert_eq!(
         decompose_gep(&module, gep, &layout)
             .unwrap()
@@ -250,7 +250,7 @@ fn atomic_gep_rewrites_validate_the_final_properties_and_operands_and_roll_back_
     assert!(module.value(values[2]).unwrap().uses().is_empty());
     assert!(!module.use_list_order_is_active(order).unwrap());
     assert_eq!(
-        decompose_gep(&module, gep, &DataLayout::for_module(&module).unwrap())
+        decompose_gep(&module, gep, &DataLayout::for_module(&module))
             .unwrap()
             .constant
             .to_string(),

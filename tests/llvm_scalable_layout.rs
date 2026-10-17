@@ -67,7 +67,7 @@ fn vector_store_and_allocation_sizes_preserve_vscale_and_padding() {
             .type_alloc_size(&ty("[18446744073709551615 x <vscale x 4 x i32>]"))
             .is_err()
     );
-    let overridden = DataLayout::new("v24:64").unwrap();
+    let overridden = llparse::llvm_parse::parse_data_layout("v24:64").unwrap();
     assert_eq!(overridden.abi_alignment(&vector).unwrap(), 8);
     assert_eq!(overridden.type_alloc_size(&vector).unwrap(), Scalable(8));
 }
@@ -131,7 +131,7 @@ fn named_vector_elements_and_struct_fields_resolve_through_layout_snapshot() {
     module
         .add_type_definition("S", Some(ty("{ %V, <vscale x 3 x i8> }")))
         .unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     assert_eq!(layout.type_alloc_size(&ty("%S")).unwrap(), Scalable(8));
     assert_eq!(layout.size_in_bits(&ty("<4 x %Byte>")).unwrap(), 32);
     assert_eq!(layout.type_size_in_bits(&ty("%V")).unwrap(), Scalable(24));
@@ -151,7 +151,7 @@ fn register_and_target_extension_layouts_use_their_llvm_storage_rules() {
     assert_eq!(layout.size_in_bits(&Type::X86Amx).unwrap(), 8192);
     assert_eq!(layout.alloc_size(&Type::X86Amx).unwrap(), 1024);
     assert_eq!(layout.abi_alignment(&Type::X86Amx).unwrap(), 64);
-    let overridden = DataLayout::new("p:32:32-v64:128-v16:64").unwrap();
+    let overridden = llparse::llvm_parse::parse_data_layout("p:32:32-v64:128-v16:64").unwrap();
     assert_eq!(overridden.store_size(&Type::X86Mmx).unwrap(), 8);
     assert_eq!(overridden.alloc_size(&Type::X86Mmx).unwrap(), 16);
     assert_eq!(overridden.abi_alignment(&Type::X86Amx).unwrap(), 64);

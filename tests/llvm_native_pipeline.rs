@@ -1,6 +1,6 @@
 use llparse::llvm_ir::{BlockId, DataLayout, FunctionId, IrError, Module};
 use llparse::llvm_passes::{
-    GepPreparationError, LoopStageOutcome, X86_DEFAULT_DATA_LAYOUT, run_lsr_stages,
+    GepPreparationError, LoopStageOutcome, run_lsr_stages, x86_default_data_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 fn function(module: &Module) -> FunctionId {
@@ -18,7 +18,7 @@ fn block(module: &Module, name: &str) -> BlockId {
         .unwrap()
 }
 fn layout() -> DataLayout {
-    DataLayout::new(X86_DEFAULT_DATA_LAYOUT).unwrap()
+    x86_default_data_layout().clone()
 }
 fn stable(module: &Module) -> String {
     module.verify().unwrap();

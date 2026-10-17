@@ -58,8 +58,8 @@ pub use attribute_effects::{
 pub use attributes::{AttributeForm, AttributeKind, AttributePosition};
 pub use calling_convention::CallingConvention;
 pub use data_layout::{
-    DataLayout, FunctionPointerAlignment, FunctionPointerAlignmentKind, LayoutError, ManglingMode,
-    StructLayout, TypeSize,
+    Alignment, DataLayout, FunctionPointerAlignment, FunctionPointerAlignmentKind, LayoutError,
+    ManglingMode, PointerLayout, StructLayout, TypeSize,
 };
 pub use debug::DebugRecordKind;
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};

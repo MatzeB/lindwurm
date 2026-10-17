@@ -5058,3 +5058,61 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_text_boundary_full.log. This includes the migrated native/pass
   tests and Python golden-output checks, without requiring Python for Cargo.
 
+## 2026-10-17 — Structured module target layouts and native configuration
+
+- Module now stores Option<DataLayout>, with a borrowed effective data_layout
+  query for target properties and an optional target_data_layout query for
+  explicit directive presence. Native replacement consumes a validated layout;
+  clearing removes only the target-layout module item. Replacement preserves
+  value/operand identity and does not implicitly repair layout-dependent IR.
+- Layout target fields are private. Added checked native setters, copied
+  Alignment/PointerLayout property records, ordered property iterators, and reset
+  operations for integer/float/vector/pointer overrides. Invalid requests leave
+  all properties unchanged. Byte alignments, bit widths, address-space bounds,
+  optional function/stack alignment and nonzero ordered lists retain the
+  existing accepted bounds. Duplicate native widths/non-integral spaces survive.
+- Moved the complete specification grammar from DataLayout::new to
+  llvm_parse::parse_data_layout. Native IR, atomics, parser address-space queries,
+  intrinsic upgrading and printing borrow target properties without reparsing
+  strings. Invalid source directives report their physical line in both reader
+  modes, including modules with no functions.
+- DataLayout::for_module and for_module_with_default now return snapshots
+  directly; the latter accepts a layout object. Installing a snapshot strips
+  its type context, and snapshots bind only the current module's definitions.
+  Old snapshots remain independent. Explicit default/empty layouts override a
+  supplied fallback; only absence selects it. This removes a dependency on
+  whether equivalent LLVM defaults were spelled as empty text or as e.
+- The canonical printer emits keyed entries in deterministic order, omits
+  LLVM-default properties and redundant assignments, and discards ignored legacy
+  suffixes. Ordered lists and Fn0's alignment kind remain lossless. A present
+  LLVM-default layout prints an explicit empty string; absent layouts have no
+  directive. Updated the two old raw-spelling/default-size expectations.
+- Replaced the source-string x86 fallback constant with a shared native
+  x86_default_data_layout object. Its validated construction matches the prior
+  configured target properties. Configuration errors now belong to source/native
+  layout construction; the strength-reduction driver retains pipeline errors.
+- Added seven tests for all-property native construction and serialization,
+  absence versus explicit defaults/clearing, failed-edit preservation, source
+  error lines, equivalent legacy/canonical specifications, foreign snapshot
+  isolation, and current atomic queries plus reset/inheritance behavior. Final
+  focused gates pass: 179 tests across six targets in
+  /tmp/llparse_structured_layout_final_tests.log; other layout-specific gates
+  passed before the final expectation corrections. All-target Clippy with
+  warnings denied, example builds, formatting and diff checks pass:
+  /tmp/llparse_structured_layout_clippy.log and
+  /tmp/llparse_structured_layout_build.log. Native source-layout parsing audit:
+  /tmp/llparse_structured_layout_audit.json.
+- Verified corpus replays have identical per-file acceptance: Assembler
+  216/216, Transforms 350/350, benchmark 250/250, mixed LLVM 336/350, with the same
+  fourteen failures. Reports: /tmp/llparse_structured_layout_{assembler,
+  transforms,bench,mixed}.json. Strict Python LSR comparison is 18/19, with no
+  Rust/Python failures. The sole diff is the equivalent layout spelling
+  e-i64:64 versus i64:64; every other printed line in the nineteen cases agrees.
+  Evidence: /tmp/llparse_structured_layout_python_lsr.log. This is an intentional
+  canonicalization difference, not a Python bug or a formula/cost-solver change.
+- Typed specialized debug metadata and ThinLTO schemas remain the next planned
+  representation work. Full LLVM coverage and general LSR parity remain open.
+- The complete Rust suite passed with --no-fail-fast: 780 tests across 104
+  targets, including 102 integration targets and both doctests. Evidence:
+  /tmp/llparse_structured_layout_full.log.
+

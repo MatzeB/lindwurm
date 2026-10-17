@@ -7,7 +7,7 @@ use super::{
 use crate::llvm_ir::{
     AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, AttributeKind, CallProperties, CallingConvention, CastFlags,
-    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, ConstantPredicate, DataLayout,
+    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, ConstantPredicate,
     DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties,
     FenceProperties, FunctionDataKind, FunctionProperties, GepInRange, GepProperties,
     GlobalProperties, GlobalSanitizer, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
@@ -28,13 +28,13 @@ use crate::llvm_parse::{
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 
-fn module_address_spaces(graph: &Module, line: usize) -> Result<AddressSpaces, ParseError> {
-    let layout = DataLayout::for_module(graph).map_err(|err| error(line, err.to_string()))?;
-    Ok(AddressSpaces {
-        globals: layout.globals_address_space,
-        alloca: layout.alloca_address_space,
-        program: layout.program_address_space,
-    })
+fn module_address_spaces(graph: &Module) -> AddressSpaces {
+    let layout = graph.data_layout();
+    AddressSpaces {
+        globals: layout.globals_address_space(),
+        alloca: layout.alloca_address_space(),
+        program: layout.program_address_space(),
+    }
 }
 
 fn address_space_number(text: &str, spaces: AddressSpaces, line: usize) -> Result<u32, ParseError> {
@@ -344,11 +344,8 @@ fn parse_use_list_order(
             block: parsed_value_name(block, line, "block", false)?,
         }
     } else {
-        let (ty, value) = typed_value_with_address_spaces(
-            fields[0].trim(),
-            line,
-            module_address_spaces(graph, line)?,
-        )?;
+        let (ty, value) =
+            typed_value_with_address_spaces(fields[0].trim(), line, module_address_spaces(graph))?;
         ParsedUseListTarget::Value(ty, value)
     };
     let order = fields
@@ -1210,7 +1207,7 @@ fn parse_metadata_value(
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<MetadataValue, ParseError> {
-    let spaces = module_address_spaces(graph, line)?;
+    let spaces = module_address_spaces(graph);
     let parse_type = |text: &str| parse_graph_type(text, spaces);
     if text == "null" {
         return Ok(MetadataValue::Null);
@@ -1283,7 +1280,7 @@ fn resolve_metadata_operand(
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<ValueId, ParseError> {
-    let spaces = module_address_spaces(graph, line)?;
+    let spaces = module_address_spaces(graph);
     if let Ok((ty, consumed)) = parse_context_type(spelling, spaces, graph) {
         let value = spelling[consumed..].trim();
         if value.is_empty() {
@@ -1453,7 +1450,7 @@ fn parse_comdat_membership(
 
 fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader, ParseError> {
     let mut comdat = None;
-    let spaces = module_address_spaces(graph, line)?;
+    let spaces = module_address_spaces(graph);
     let parse_type = |text: &str| parse_context_type(text, spaces, graph);
     let (declaration, mut rest) = if let Some(rest) = strip_keyword(text, "declare") {
         (true, rest)
@@ -1469,9 +1466,7 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
     };
     let mut calling_convention = CallingConvention::C;
     let mut properties = FunctionProperties {
-        address_space: DataLayout::for_module(graph)
-            .map_err(|err| error(line, err.to_string()))?
-            .program_address_space,
+        address_space: graph.data_layout().program_address_space(),
         ..FunctionProperties::default()
     };
     let mut metadata = Vec::new();
@@ -1859,7 +1854,7 @@ fn parse_indirect_symbol(
     line: usize,
     graph: &Module,
 ) -> Result<Option<ParsedIndirectSymbol>, ParseError> {
-    let spaces = module_address_spaces(graph, line)?;
+    let spaces = module_address_spaces(graph);
     let typed_value = |text: &str, line: usize| context_typed_value(text, line, spaces, graph);
     let Some(after) = text.strip_prefix('@') else {
         return Ok(None);
@@ -2006,7 +2001,7 @@ fn parse_indirect_symbol(
 
 fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal, ParseError> {
     let mut comdat = None;
-    let spaces = module_address_spaces(graph, line)?;
+    let spaces = module_address_spaces(graph);
     let after = text
         .strip_prefix('@')
         .ok_or_else(|| error(line, "expected global name"))?;
@@ -2051,21 +2046,9 @@ fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal,
             _ if word.starts_with("addrspace(") && word.ends_with(')') => {
                 let value = &word[10..word.len() - 1];
                 properties.address_space = match value {
-                    "\"G\"" => {
-                        DataLayout::for_module(graph)
-                            .map_err(|err| error(line, err.to_string()))?
-                            .globals_address_space
-                    }
-                    "\"A\"" => {
-                        DataLayout::for_module(graph)
-                            .map_err(|err| error(line, err.to_string()))?
-                            .alloca_address_space
-                    }
-                    "\"P\"" => {
-                        DataLayout::for_module(graph)
-                            .map_err(|err| error(line, err.to_string()))?
-                            .program_address_space
-                    }
+                    "\"G\"" => graph.data_layout().globals_address_space(),
+                    "\"A\"" => graph.data_layout().alloca_address_space(),
+                    "\"P\"" => graph.data_layout().program_address_space(),
                     _ => value
                         .parse::<u32>()
                         .map_err(|_| error(line, "invalid global address space"))?,
@@ -2215,7 +2198,7 @@ fn resolve_constant_inner(
     let ty = graph
         .prepare_type(ty)
         .map_err(|err| error(line, format!("{err:?}")))?;
-    let spaces = module_address_spaces(graph, line)?;
+    let spaces = module_address_spaces(graph);
     let spelling = spelling.trim();
     let opcode_end = spelling
         .find(|ch: char| ch.is_whitespace() || ch == '(')
@@ -2628,7 +2611,7 @@ fn resolve_gep_constant(
     line: usize,
 ) -> Result<ValueId, ParseError> {
     let (properties, sources) =
-        parse_gep_constant_parts(spelling, line, module_address_spaces(graph, line)?)?;
+        parse_gep_constant_parts(spelling, line, module_address_spaces(graph))?;
     let operands = sources
         .into_iter()
         .map(|(ty, source)| resolve_constant(graph, symbols, ty, &source, line))
@@ -2646,7 +2629,7 @@ fn resolve_binary_constant(
     mut rest: &str,
     line: usize,
 ) -> Result<ValueId, ParseError> {
-    let spaces = module_address_spaces(graph, line)?;
+    let spaces = module_address_spaces(graph);
     let mut flags = IntegerFlags::default();
     loop {
         if let Some(tail) = rest.strip_prefix("nuw ") {
@@ -2896,7 +2879,7 @@ fn parse_instruction(
     line: usize,
     graph: &Module,
 ) -> Result<ParsedInstruction, ParseError> {
-    let spaces = module_address_spaces(graph, line)?;
+    let spaces = module_address_spaces(graph);
     let parse_type = |text: &str| parse_context_type(text, spaces, graph);
     let typed_value = |text: &str, line: usize| context_typed_value(text, line, spaces, graph);
     let mut metadata = Vec::new();
@@ -4419,10 +4402,13 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 .ok_or_else(|| error(line, "expected target assignment"))?
                 .trim_start();
             match kind {
-                "datalayout" => graph.set_target_data_layout(
-                    decode_llvm_string(value)
-                        .ok_or_else(|| error(line, "invalid target datalayout"))?,
-                ),
+                "datalayout" => {
+                    let specification = decode_llvm_string(value)
+                        .ok_or_else(|| error(line, "invalid target datalayout"))?;
+                    let layout = super::parse_data_layout(&specification)
+                        .map_err(|err| error(line, err.to_string()))?;
+                    graph.set_target_data_layout(layout);
+                }
                 "triple" => graph.set_target_triple(
                     decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid target triple"))?,
                 ),
@@ -4467,7 +4453,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 None
             } else {
                 let body = body.trim();
-                let (ty, consumed) = parse_graph_type(body, module_address_spaces(&graph, line)?)
+                let (ty, consumed) = parse_graph_type(body, module_address_spaces(&graph))
                     .map_err(|err| error(line, err.to_string()))?;
                 if !body[consumed..].trim().is_empty() {
                     return Err(error(line, "unexpected text after type definition"));
@@ -4557,7 +4543,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 line,
                 &mut groups,
                 &mut attributes,
-                module_address_spaces(&graph, line)?,
+                module_address_spaces(&graph),
             )?;
             if !groups.is_empty() {
                 return Err(error(line, "attribute group cannot reference a group"));

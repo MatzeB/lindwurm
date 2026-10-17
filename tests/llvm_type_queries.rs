@@ -88,12 +88,7 @@ fn opaque_and_recursive_structures_are_valid_but_may_be_unsized() {
     }
     let huge = ty("[18446744073709551615 x i64]");
     assert_eq!(module.is_type_sized(&huge), Ok(true));
-    assert!(
-        DataLayout::for_module(&module)
-            .unwrap()
-            .alloc_size(&huge)
-            .is_err()
-    );
+    assert!(DataLayout::for_module(&module).alloc_size(&huge).is_err());
 }
 
 #[test]

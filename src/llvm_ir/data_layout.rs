@@ -1,4 +1,4 @@
-//! Fixed and scalable LLVM type layout, using the module's data layout string.
+//! Structured target layout and fixed/scalable module type-layout snapshots.
 use super::{Module, NamedTypeId, Type, TypeName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -91,23 +91,27 @@ impl TypeSize {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Alignment {
-    abi: u64,
-    preferred: u64,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Alignment {
+    /// ABI alignment in bytes.
+    pub abi: u64,
+    /// Preferred alignment in bytes, at least the ABI alignment.
+    pub preferred: u64,
 }
 
 impl Alignment {
-    const fn new(abi: u64, preferred: u64) -> Self {
+    pub const fn new(abi: u64, preferred: u64) -> Self {
         Self { abi, preferred }
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct PointerLayout {
-    bits: u64,
-    alignment: Alignment,
-    index_bits: u64,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PointerLayout {
+    /// Pointer storage size in bits.
+    pub bits: u64,
+    pub alignment: Alignment,
+    /// GEP index width in bits, no larger than pointer storage.
+    pub index_bits: u64,
 }
 
 /// How the alignment of a function pointer relates to the function alignment.
@@ -155,14 +159,14 @@ impl ManglingMode {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DataLayout {
-    pub little_endian: bool,
+    little_endian: bool,
     /// Natural stack alignment in bytes; absent or S0 means unspecified.
-    pub stack_alignment: Option<u64>,
-    pub program_address_space: u32,
-    pub globals_address_space: u32,
-    pub alloca_address_space: u32,
+    stack_alignment: Option<u64>,
+    program_address_space: u32,
+    globals_address_space: u32,
+    alloca_address_space: u32,
     integers: BTreeMap<u64, Alignment>,
     floats: BTreeMap<u64, Alignment>,
     vectors: BTreeMap<u64, Alignment>,
@@ -215,36 +219,23 @@ impl Default for DataLayout {
     }
 }
 
+mod editing;
+
 impl DataLayout {
-    pub fn new(specification: &str) -> Result<Self, LayoutError> {
-        let mut layout = Self::default();
-        if specification.is_empty() {
-            return Ok(layout);
-        }
-        for component in specification.split('-') {
-            layout
-                .parse_component(component)
-                .map_err(|error| invalid(format!("invalid data layout {component:?}: {error}")))?;
-        }
-        Ok(layout)
+    /// Snapshot the module's effective target layout and current type bodies.
+    /// Rebuild after changing named/opaque type definitions.
+    pub fn for_module(module: &Module) -> Self {
+        Self::for_module_with_default(module, Self::default_ref())
     }
 
-    /// Snapshot the module's layout specification and named type bodies.
-    /// Rebuild after defining an opaque struct's body.
-    pub fn for_module(module: &Module) -> Result<Self, LayoutError> {
-        Self::for_module_with_default(module, "")
-    }
-
-    pub fn for_module_with_default(
-        module: &Module,
-        default_specification: &str,
-    ) -> Result<Self, LayoutError> {
-        let mut layout = Self::new(
-            module
-                .target_data_layout()
-                .filter(|specification| !specification.is_empty())
-                .unwrap_or(default_specification),
-        )?;
+    /// Use the fallback only when the module has no target layout directive.
+    /// An explicitly installed LLVM-default layout overrides the fallback.
+    pub fn for_module_with_default(module: &Module, fallback: &Self) -> Self {
+        let mut layout = module
+            .target_data_layout()
+            .unwrap_or(fallback)
+            .clone()
+            .into_target_layout();
         for definition in module.named_types() {
             layout.identified_names.insert(
                 module.named_type_id(&definition.name).unwrap(),
@@ -254,126 +245,18 @@ impl DataLayout {
                 .named_structs
                 .insert(definition.name.clone(), definition.body.clone());
         }
-        Ok(layout)
+        layout
     }
 
-    fn parse_component(&mut self, component: &str) -> Result<(), LayoutError> {
-        if component.is_empty() {
-            return Err(invalid("empty specification"));
-        }
-        if component == "e" || component == "E" {
-            self.little_endian = component == "e";
-            return Ok(());
-        }
-        if component == "ve" {
-            self.vectors_element_aligned = true;
-            return Ok(());
-        }
-        let kind = component.as_bytes()[0];
-        let rest = component
-            .get(1..)
-            .ok_or_else(|| invalid("unknown specification"))?;
-        match kind {
-            b'i' | b'f' | b'v' => {
-                let parts: Vec<_> = rest.split(':').collect();
-                let width = number(parts[0], false)?;
-                let alignment = type_alignments(&parts[1..], false)?;
-                if kind == b'i' && width == 8 && alignment.abi != 1 {
-                    return Err(invalid("i8 must have byte alignment"));
-                }
-                match kind {
-                    b'i' => &mut self.integers,
-                    b'f' => &mut self.floats,
-                    _ => &mut self.vectors,
-                }
-                .insert(width, alignment);
-            }
-            b'a' => {
-                let parts: Vec<_> = rest.split(':').collect();
-                if !parts[0].is_empty() && number(parts[0], true)? != 0 {
-                    return Err(invalid("aggregate size must be zero"));
-                }
-                self.aggregate_alignment = type_alignments(&parts[1..], true)?;
-            }
-            b'p' => {
-                let parts: Vec<_> = rest.split(':').collect();
-                if parts.len() < 3 {
-                    return Err(invalid("expected p[AS]:size:abi[:preferred[:index]]"));
-                }
-                let parts = consumed_layout_fields(&parts, 5)?;
-                let address_space = if parts[0].is_empty() {
-                    0
-                } else {
-                    u32::try_from(number(parts[0], true)?)
-                        .map_err(|_| invalid("address space out of range"))?
-                };
-                let bits = number(parts[1], false)?;
-                let alignment = alignments(&parts[2..parts.len().min(4)], false, false)?;
-                let index_bits = if parts.len() == 5 {
-                    number(parts[4], false)?
-                } else {
-                    bits
-                };
-                if index_bits > bits {
-                    return Err(invalid("pointer index width exceeds size"));
-                }
-                self.pointers.insert(
-                    address_space,
-                    PointerLayout {
-                        bits,
-                        alignment,
-                        index_bits,
-                    },
-                );
-            }
-            b'S' => self.stack_alignment = optional_alignment(rest)?,
-            b'P' | b'G' | b'A' => {
-                let address_space = u32::try_from(number(rest, true)?)
-                    .map_err(|_| invalid("address space out of range"))?;
-                match kind {
-                    b'P' => self.program_address_space = address_space,
-                    b'G' => self.globals_address_space = address_space,
-                    _ => self.alloca_address_space = address_space,
-                }
-            }
-            b'n' if component.starts_with("ni:") => {
-                for part in component[3..].split(':') {
-                    let address_space = nonzero_unsigned(part)?;
-                    self.non_integral_address_spaces.push(address_space);
-                }
-            }
-            b'n' => {
-                for part in rest.split(':') {
-                    let width = nonzero_unsigned(part)?;
-                    self.native_integer_widths.push(width);
-                }
-            }
-            b'F' if rest.starts_with('i') || rest.starts_with('n') => {
-                self.function_pointer_alignment = FunctionPointerAlignment {
-                    alignment: optional_alignment(&rest[1..])?,
-                    kind: if rest.starts_with('i') {
-                        FunctionPointerAlignmentKind::Independent
-                    } else {
-                        FunctionPointerAlignmentKind::MultipleOfFunctionAlignment
-                    },
-                };
-            }
-            b'm' => {
-                self.mangling_mode = Some(match rest {
-                    ":e" => ManglingMode::Elf,
-                    ":o" => ManglingMode::MachO,
-                    ":w" => ManglingMode::WindowsCoff,
-                    ":x" => ManglingMode::WindowsCoffX86,
-                    ":l" => ManglingMode::Goff,
-                    ":m" => ManglingMode::Mips,
-                    ":a" => ManglingMode::XCoff,
-                    _ => return Err(invalid("unknown mangling mode")),
-                });
-            }
-            b's' => {}
-            _ => return Err(invalid("unknown specification")),
-        }
-        Ok(())
+    pub(crate) fn into_target_layout(mut self) -> Self {
+        self.named_structs.clear();
+        self.identified_names.clear();
+        self
+    }
+
+    pub(crate) fn default_ref() -> &'static Self {
+        static DEFAULT: std::sync::OnceLock<DataLayout> = std::sync::OnceLock::new();
+        DEFAULT.get_or_init(Self::default)
     }
 
     /// Target function-pointer alignment, independent of pointer ABI layout.
@@ -807,92 +690,6 @@ impl DataLayout {
     }
 }
 
-// Native widths and non-integral space entries use LLVM's unsigned range,
-// independently of the narrower bounds on actual pointer address spaces.
-fn nonzero_unsigned(text: &str) -> Result<u32, LayoutError> {
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(invalid(format!("expected unsigned integer, got {text:?}")));
-    }
-    text.parse::<u32>()
-        .ok()
-        .filter(|&value| value != 0)
-        .ok_or_else(|| invalid("nonzero unsigned integer out of range"))
-}
-
-// Stack/function-pointer alignment directives use LLVM's uint64 bit counts.
-// Zero represents an absent alignment rather than a one-byte alignment.
-fn optional_alignment(text: &str) -> Result<Option<u64>, LayoutError> {
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(invalid(format!("expected unsigned integer, got {text:?}")));
-    }
-    let bits: u64 = text
-        .parse()
-        .map_err(|_| invalid("alignment out of range"))?;
-    if bits == 0 {
-        return Ok(None);
-    }
-    if bits < 8 || !bits.is_power_of_two() {
-        return Err(invalid("alignment must be a power of two in bytes"));
-    }
-    Ok(Some(bits / 8))
-}
-
-fn number(text: &str, allow_zero: bool) -> Result<u64, LayoutError> {
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(invalid(format!("expected unsigned integer, got {text:?}")));
-    }
-    let value: u64 = text.parse().map_err(|_| invalid("number out of range"))?;
-    if value >= 1 << 24 || (!allow_zero && value == 0) {
-        return Err(invalid("number out of range"));
-    }
-    Ok(value)
-}
-fn alignment(text: &str, allow_zero: bool) -> Result<u64, LayoutError> {
-    let bits = number(text, allow_zero)?;
-    if bits == 0 {
-        return Ok(1);
-    }
-    if bits < 8 || !bits.is_power_of_two() {
-        return Err(invalid("alignment must be a power of two in bytes"));
-    }
-    Ok(bits / 8)
-}
-// LLVM's legacy layout reader consumes known fields and leaves any remaining
-// colon-separated suffix uninterpreted. Its final consumed split still rejects
-// a trailing separator with no suffix at all.
-fn consumed_layout_fields<'a>(
-    parts: &'a [&'a str],
-    maximum: usize,
-) -> Result<&'a [&'a str], LayoutError> {
-    if parts.len() == maximum + 1 && parts[maximum].is_empty() {
-        return Err(invalid("trailing separator after layout field"));
-    }
-    Ok(&parts[..parts.len().min(maximum)])
-}
-fn type_alignments(parts: &[&str], aggregate: bool) -> Result<Alignment, LayoutError> {
-    alignments(consumed_layout_fields(parts, 2)?, aggregate, true)
-}
-fn alignments(
-    parts: &[&str],
-    aggregate: bool,
-    zero_preferred: bool,
-) -> Result<Alignment, LayoutError> {
-    if !(1..=2).contains(&parts.len()) {
-        return Err(invalid(
-            "expected ABI alignment and optional preferred alignment",
-        ));
-    }
-    let abi = alignment(parts[0], aggregate)?;
-    let preferred = if parts.len() == 2 {
-        alignment(parts[1], zero_preferred)?
-    } else {
-        abi
-    };
-    if preferred < abi {
-        return Err(invalid("preferred alignment is less than ABI alignment"));
-    }
-    Ok(Alignment::new(abi, preferred))
-}
 fn align_up(value: u64, alignment: u64) -> Result<u64, LayoutError> {
     value
         .checked_add(alignment - 1)

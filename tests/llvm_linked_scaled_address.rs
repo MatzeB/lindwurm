@@ -1,9 +1,7 @@
-use llparse::llvm_ir::{
-    DataLayout, FunctionId, InstructionData, IntegerFlags, IrError, Module, Opcode,
-};
+use llparse::llvm_ir::{FunctionId, InstructionData, IntegerFlags, IrError, Module, Opcode};
 use llparse::llvm_passes::{
-    X86_DEFAULT_DATA_LAYOUT, form_lcssa, lower_scalar_geps, reduce_scaled_address_loop,
-    remove_trivial_phis, simplify_loop,
+    form_lcssa, lower_scalar_geps, reduce_scaled_address_loop, remove_trivial_phis, simplify_loop,
+    x86_default_data_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -18,7 +16,7 @@ fn function(module: &Module) -> FunctionId {
 fn prepare(source: &str) -> Module {
     let mut module = llvm_parse::parse_module(source).unwrap();
     let f = function(&module);
-    let layout = DataLayout::new(X86_DEFAULT_DATA_LAYOUT).unwrap();
+    let layout = x86_default_data_layout().clone();
     lower_scalar_geps(&mut module, f, &layout).unwrap();
     module
 }
@@ -212,12 +210,7 @@ fn prepared_branching_loads_compose_with_lcssa_and_phi_cleanup() {
     let order = module.function(f).unwrap().blocks().to_vec();
     let added = form_lcssa(&mut module, header).unwrap().unwrap();
     assert_eq!(added.len(), 1);
-    lower_scalar_geps(
-        &mut module,
-        f,
-        &DataLayout::new(X86_DEFAULT_DATA_LAYOUT).unwrap(),
-    )
-    .unwrap();
+    lower_scalar_geps(&mut module, f, x86_default_data_layout()).unwrap();
     let body = module.block(header).unwrap().instructions().to_vec();
     let load = body[3];
     let result = module.instruction(load).unwrap().result;

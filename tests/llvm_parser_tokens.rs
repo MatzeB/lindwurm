@@ -52,7 +52,10 @@ fn repeated_module_properties_keep_the_last_assignment() {
     let module = llvm_parse::parse(source).unwrap();
     assert_eq!(module.source_filename(), Some(b"new".as_slice()));
     assert_eq!(module.target_triple(), Some(b"new".as_slice()));
-    assert_eq!(module.target_data_layout(), Some("e-P3"));
+    assert_eq!(
+        module.target_data_layout(),
+        Some(&llvm_parse::parse_data_layout("e-P3").unwrap())
+    );
     assert_eq!(
         module
             .functions()

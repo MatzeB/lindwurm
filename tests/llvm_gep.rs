@@ -17,9 +17,10 @@ fn geps(module: &Module) -> Vec<llparse::llvm_ir::InstructionId> {
 fn decomposition_keeps_symbolic_indices_and_named_aggregate_layout() {
     let source = include_str!("fixtures/strength_reduce_aggregate_gep.ll");
     let mut module = llvm_parse::parse(source).unwrap();
-    let layout =
-        DataLayout::for_module_with_default(&module, llparse::llvm_passes::X86_DEFAULT_DATA_LAYOUT)
-            .unwrap();
+    let layout = DataLayout::for_module_with_default(
+        &module,
+        llparse::llvm_passes::x86_default_data_layout(),
+    );
     let gep = geps(&module)[0];
     let (_, function) = module.functions().next().unwrap();
     let base = function.arguments()[0];
@@ -42,7 +43,10 @@ fn decomposition_keeps_symbolic_indices_and_named_aggregate_layout() {
 fn decomposition_retains_index_arithmetic_and_term_order() {
     let source = "define ptr @f(ptr %p, i8 %i, i16 %j) {\nentry:\n  %next = add i8 %i, 1\n  %q = getelementptr [2 x [3 x i64]], ptr %p, i8 %next, i16 %j, i32 2\n  ret ptr %q\n}\n";
     let module = llvm_parse::parse(source).unwrap();
-    let layout = DataLayout::for_module_with_default(&module, "e-i64:64").unwrap();
+    let layout = DataLayout::for_module_with_default(
+        &module,
+        &llvm_parse::parse_data_layout("e-i64:64").unwrap(),
+    );
     let (_, function) = module.functions().next().unwrap();
     let next = module
         .instruction(module.block(function.blocks()[0]).unwrap().instructions()[0])
@@ -65,7 +69,7 @@ fn decomposition_retains_index_arithmetic_and_term_order() {
 fn indices_use_address_space_index_width_and_signed_booleans() {
     let source = "target datalayout = \"e-p:64:64-p3:64:64:64:16\"\ndefine ptr addrspace(3) @f(ptr addrspace(3) %p, i128 %i) {\nentry:\n  %q = getelementptr [3 x i32], ptr addrspace(3) %p, i128 %i, i1 true\n  ret ptr addrspace(3) %q\n}\n";
     let module = llvm_parse::parse(source).unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     let offset = decompose_gep(&module, geps(&module)[0], &layout).unwrap();
     assert_eq!(layout.pointer_size_bits(3).unwrap(), 64);
     assert_eq!(offset.index_bits, 16);
@@ -77,7 +81,7 @@ fn indices_use_address_space_index_width_and_signed_booleans() {
 fn arbitrary_width_indices_and_offsets_do_not_use_host_integer_limits() {
     let source = "target datalayout = \"e-p:128:128:128:128\"\n@g = global i8 0\n@p = global ptr getelementptr (i8, ptr @g, i256 -170141183460469231731687303715884105729)\ndefine ptr @f(ptr %p) {\nentry:\n  %q = getelementptr i8, ptr %p, i256 -170141183460469231731687303715884105729\n  ret ptr %q\n}\n";
     let module = llvm_parse::parse(source).unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     let constant = module
         .operand(module.globals().nth(1).unwrap().1.initializer.unwrap())
         .unwrap()
@@ -100,7 +104,7 @@ fn arbitrary_width_indices_and_offsets_do_not_use_host_integer_limits() {
 fn vector_element_stride_uses_store_size_and_rejects_bit_addressing() {
     let source = "define ptr @f(ptr %p, i64 %i) {\nentry:\n  %a = getelementptr [3 x i24], ptr %p, i32 0, i64 %i\n  %v = getelementptr <3 x i24>, ptr %p, i32 0, i64 %i\n  ret ptr %v\n}\n";
     let module = llvm_parse::parse(source).unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     let ids = geps(&module);
     assert_eq!(
         decompose_gep(&module, ids[0], &layout).unwrap().terms[0]
@@ -125,7 +129,7 @@ fn vector_element_stride_uses_store_size_and_rejects_bit_addressing() {
 fn unsupported_shapes_and_foreign_handles_fail_without_changes() {
     let source = "define <2 x ptr> @v(<2 x ptr> %p, i64 %i) {\nentry:\n  %q = getelementptr i32, <2 x ptr> %p, i64 %i\n  ret <2 x ptr> %q\n}\n";
     let module = llvm_parse::parse(source).unwrap();
-    let layout = DataLayout::for_module(&module).unwrap();
+    let layout = DataLayout::for_module(&module);
     let gep = geps(&module)[0];
     assert_eq!(
         decompose_gep(&module, gep, &layout),

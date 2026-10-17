@@ -14,13 +14,13 @@ fn filling_bodies_updates_queries_layout_and_existing_memory_uses() {
     let (_, function) = module.functions().next().unwrap();
     let instruction = module.block(function.blocks()[0]).unwrap().instructions()[0];
     let result = module.instruction(instruction).unwrap().result.unwrap();
-    let old_layout = DataLayout::for_module(&module).unwrap();
+    let old_layout = DataLayout::for_module(&module);
     assert_eq!(module.verify(), Err(IrError::UnsizedType));
     module
         .define_struct_body(a, vec![b_ref, Type::Pointer { address_space: 0 }], false)
         .unwrap();
     assert_eq!(module.type_size_kind(&a_ref), Ok(TypeSizeKind::Unsized));
-    let intermediate_layout = DataLayout::for_module(&module).unwrap();
+    let intermediate_layout = DataLayout::for_module(&module);
     module
         .define_struct_body(b, vec![Type::Integer(64)], false)
         .unwrap();
@@ -30,10 +30,7 @@ fn filling_bodies_updates_queries_layout_and_existing_memory_uses() {
         Type::Integer(64)
     );
     assert_eq!(
-        DataLayout::for_module(&module)
-            .unwrap()
-            .alloc_size(&a_ref)
-            .unwrap(),
+        DataLayout::for_module(&module).alloc_size(&a_ref).unwrap(),
         16
     );
     assert!(old_layout.alloc_size(&a_ref).is_err());

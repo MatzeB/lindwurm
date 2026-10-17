@@ -2124,7 +2124,7 @@ pub struct Module {
     id: u64,
     items: Vec<ModuleItem>,
     source_filename: Option<Vec<u8>>,
-    target_data_layout: Option<String>,
+    target_data_layout: Option<super::DataLayout>,
     target_triple: Option<Vec<u8>>,
     module_asm: Vec<Vec<u8>>,
     comdats: Vec<NamedComdat>,
@@ -2787,8 +2787,25 @@ impl Module {
         self.source_filename.as_deref()
     }
 
-    pub fn target_data_layout(&self) -> Option<&str> {
-        self.target_data_layout.as_deref()
+    pub fn target_data_layout(&self) -> Option<&super::DataLayout> {
+        self.target_data_layout.as_ref()
+    }
+
+    /// Borrow the target properties, using LLVM defaults when no directive exists.
+    /// This contains no module type-context snapshot; use DataLayout::for_module
+    /// for queries involving named/identified type bodies.
+    pub fn data_layout(&self) -> &super::DataLayout {
+        self.target_data_layout
+            .as_ref()
+            .unwrap_or_else(|| super::DataLayout::default_ref())
+    }
+
+    /// Remove an explicit layout and its module directive. Other item order is unchanged.
+    pub fn clear_target_data_layout(&mut self) -> Option<super::DataLayout> {
+        let old = self.target_data_layout.take();
+        self.items
+            .retain(|item| !matches!(item, ModuleItem::TargetDataLayout));
+        old
     }
 
     pub fn target_triple(&self) -> Option<&[u8]> {
@@ -2806,11 +2823,11 @@ impl Module {
         self.source_filename = Some(value);
     }
 
-    pub fn set_target_data_layout(&mut self, value: String) {
+    pub fn set_target_data_layout(&mut self, value: super::DataLayout) {
         if self.target_data_layout.is_none() {
             self.items.push(ModuleItem::TargetDataLayout);
         }
-        self.target_data_layout = Some(value);
+        self.target_data_layout = Some(value.into_target_layout());
     }
 
     pub fn set_target_triple(&mut self, value: Vec<u8>) {
@@ -6112,11 +6129,10 @@ impl Module {
         let element = Self::atomic_element_type(&ty, elementwise).ok_or(IrError::InvalidAtomic)?;
         let bits = match element {
             Type::Integer(bits) | Type::Byte(bits) => u64::from(*bits),
-            Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
-                super::DataLayout::new(self.target_data_layout().unwrap_or_default())
-                    .and_then(|layout| layout.pointer_size_bits(*address_space))
-                    .map_err(|_| IrError::InvalidAtomic)?
-            }
+            Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => self
+                .data_layout()
+                .pointer_size_bits(*address_space)
+                .map_err(|_| IrError::InvalidAtomic)?,
             ty => u64::from(float_width(ty).ok_or(IrError::InvalidAtomic)?),
         };
         if bits < 8 || !bits.is_power_of_two() {

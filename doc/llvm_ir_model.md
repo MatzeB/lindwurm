@@ -1177,6 +1177,8 @@ The source-facing API migration is:
 | `llvm_ir::parse_type` and address-space variant | Corresponding functions in `llvm_parse` |
 | `Module::display_type` / `display_named_type` | Corresponding free functions in `llvm_print` |
 | Byte/string escaping and floating codecs in `llvm_ir` | Decode/parse functions in `llvm_parse`; format functions in `llvm_print` |
+| `DataLayout::new(specification)` | `llvm_parse::parse_data_layout(specification)`; native target edits use validated property setters |
+| `X86_DEFAULT_DATA_LAYOUT` string | `llvm_passes::x86_default_data_layout()` borrowed target object |
 
 There are no compatibility aliases or source parsing methods on semantic values.
 Reader helpers decode source; module builders validate and intern the resulting
@@ -1288,15 +1290,45 @@ slices, their setters take `Vec<u8>`, and `module_asm` exposes ordered byte
 vectors. Function/global sections and partitions, function GC names, and
 alias/ifunc partitions likewise use `Option<Vec<u8>>`. LLVM escapes preserve
 non-UTF-8 and NUL payloads through parsing, native edits, and printing.
-The data-layout specification is text consumed by `DataLayout`.
+The module stores a structured `DataLayout`, with no retained specification
+string. `target_data_layout()` returns its optional explicit layout, while
+`data_layout()` borrows the effective target properties, using LLVM defaults
+when no directive exists. `set_target_data_layout(layout)` consumes validated
+properties and strips any type-context snapshot. `clear_target_data_layout()`
+removes that directive without changing the order of other module items.
+Layout replacement can change the validity of layout-dependent IR (including
+atomic access sizes); callers verify the module after completing their edits.
+
+Native layout fields are private and edited through checked setters. `Alignment`
+contains ABI/preferred byte alignments; `PointerLayout` contains pointer/index
+bit widths and an alignment pair. Setters reject invalid widths, spaces,
+alignments and zero native/non-integral entries before mutation. Ordered lists
+retain duplicates. Alignment/pointer reset methods restore LLVM defaults, or
+remove an extra entry so ordinary fallback rules apply. `DataLayout::for_module`
+and `for_module_with_default` are infallible snapshots of validated target
+properties and the current module's type bodies. They never parse strings or
+import another snapshot's type handles. The fallback parameter is a borrowed
+layout object, and is used only when the module has no explicit layout. An
+explicitly empty/default layout overrides the fallback, including after printing
+and reparsing. `x86_default_data_layout()` supplies the strength-reduction
+driver's shared defaults through native property construction.
+
+`llvm_parse::parse_data_layout` decodes source specifications and rejects invalid
+module directives at their physical line, even for modules with no functions.
+`llvm_print::format_data_layout` emits a canonical specification from target
+properties. It sorts keyed entries, omits LLVM defaults/redundant assignments,
+and preserves ordered native-width/non-integral lists and the function-pointer
+alignment kind even when its optional minimum is absent. Thus a present layout
+with LLVM-default properties prints as an explicit empty string, while an absent
+layout has no directive.
 The legacy reader consumes known alignment/pointer fields and leaves extra
 colon-separated suffix fields uninterpreted, matching the local LLVM reader.
 Those suffixes are not new layout directives. Known ABI/preferred alignments
 and pointer index widths still validate normally, including required fields and
 trailing separators at the final consumed field. Zero preferred type alignment
 normalizes to byte alignment when compatible with the ABI value; pointer
-preferred alignment remains nonzero. The original module layout spelling stays
-available for printing and snapshots.
+preferred alignment remains nonzero. Ignored legacy fields and source ordering
+do not survive in the semantic object or its canonical spelling.
 Global `code_model` uses `Option<CodeModel>` with the five LLVM IR variants
 `Tiny`, `Small`, `Kernel`, `Medium`, and `Large`; spelling is handled by the
 parser and printer. An absent model leaves the choice unspecified.

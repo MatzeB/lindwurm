@@ -11,7 +11,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut module = llvm_parse::parse(&std::fs::read_to_string(path)?)?;
     let layout =
-        DataLayout::for_module_with_default(&module, llvm_passes::X86_DEFAULT_DATA_LAYOUT)?;
+        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
     if let Some(name) = selected {
         let function = module
             .functions()
