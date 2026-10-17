@@ -730,6 +730,13 @@ the transformation. All preflight failures and constructor failures preserve
 arenas, links, use order, names, and formatting hints. Success invalidates use-list
 directives like ordinary complete construction.
 
+`clone_instruction_before_with_metadata` and
+`clone_instruction_to_end_with_metadata` add an explicit final attachment list.
+Pass an empty list to omit metadata, or supply already-remapped nodes for a new
+function. Kinds, node ownership, and destination scope validate before allocation;
+source attachments/nodes remain unchanged. The default clone methods continue
+to preserve the source list. Neither variant recursively remaps shared metadata.
+
 `append_instruction_with_operands(block, opcode, result, data, values)` and
 `insert_instruction_with_operands_before(anchor, opcode, result, data, values)`
 create an instruction with its typed properties and complete operand list in
@@ -917,6 +924,22 @@ metadata use operand slots and reciprocal use lists, so passes can replace a
 value without leaving stale metadata spelling behind.
 Metadata strings and specialized string fields store bytes so LLVM hex escapes
 roundtrip even when their contents are not valid UTF-8.
+`set_instruction_metadata(instruction, attachments)` atomically replaces the
+ordered attachment list; kinds must be nonempty and unique, and nodes must be
+owned by the module with compatible local-value scope.
+`set_instruction_metadata_attachment(instruction, kind, Some(node))` replaces
+an existing kind in place or appends a new one; `None` removes that kind.
+Removing an absent kind or installing an identical list preserves formatting
+hints. Real changes invalidate hints, while failed checks leave all state intact.
+The append-only `attach_instruction_metadata` still rejects duplicate kinds and
+shares these validators. Registered forward nodes may be installed before their
+definitions; completed module verification still requires the definitions.
+Detaching an attachment does not destroy its node or disconnect the node's LLVM
+value operands. Anonymous unrooted nodes can remain context-owned with local
+values and later be reattached to the same function. Publishing those values
+through another function or a global root is rejected. Numbered definitions are
+module roots even without another consumer, so a same-function attachment cannot
+make a numbered definition containing SSA locals legal.
 Attribute groups are module-owned and can be referenced before definition.
 Globals link to group handles and store inline attributes as typed flag,
 string, integer, or type entries. Declarations can carry groups and string

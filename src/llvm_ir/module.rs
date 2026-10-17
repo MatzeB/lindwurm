@@ -13,6 +13,7 @@ mod effect_queries;
 mod gep_queries;
 mod integer_folding;
 mod memory_queries;
+mod metadata_edits;
 mod operand_views;
 mod phi_edits;
 mod rewrites;
@@ -2845,27 +2846,9 @@ impl Module {
         kind: MetadataName,
         node: MetadataId,
     ) -> Result<(), IrError> {
-        if kind.is_empty() {
-            return Err(IrError::InvalidMetadata);
-        }
-        self.metadata_node(node)?;
-        let function = self.block(self.instruction(instruction)?.parent)?.parent;
-        self.check_metadata_attachment_scope(node, Some(function))?;
-        if self
-            .instruction(instruction)?
-            .metadata
-            .iter()
-            .any(|entry| entry.kind == kind)
-        {
-            return Err(IrError::InvalidMetadata);
-        }
-        self.discard_use_list_orders();
-        self.instructions[instruction.slot]
-            .as_mut()
-            .unwrap()
-            .metadata
-            .push(MetadataAttachment { kind, node });
-        Ok(())
+        let mut metadata = self.instruction(instruction)?.metadata.clone();
+        metadata.push(MetadataAttachment { kind, node });
+        self.set_instruction_metadata(instruction, metadata)
     }
 
     pub fn source_filename(&self) -> Option<&[u8]> {
@@ -7186,15 +7169,12 @@ impl Module {
         target: MetadataId,
         function: FunctionId,
     ) -> Result<bool, IrError> {
-        let mut found = false;
         for wrapper in self.metadata_values.iter().flatten() {
             if let MetadataAsValueData::Node(node) = wrapper.data
+                && wrapper.scope != Some(function)
                 && self.metadata_reaches(node, target, &mut HashSet::new())?
             {
-                if wrapper.scope != Some(function) {
-                    return Ok(false);
-                }
-                found = true;
+                return Ok(false);
             }
         }
         for named in &self.named_metadata {
@@ -7202,6 +7182,15 @@ impl Module {
                 if self.metadata_reaches(node, target, &mut HashSet::new())? {
                     return Ok(false);
                 }
+            }
+        }
+        // Numbered definitions are emitted at module scope even without a
+        // named-metadata/attachment consumer. They cannot contain local values.
+        for item in &self.items {
+            if let ModuleItem::Metadata(node) = *item
+                && self.metadata_reaches(node, target, &mut HashSet::new())?
+            {
+                return Ok(false);
             }
         }
         for global in &self.globals {
@@ -7228,25 +7217,25 @@ impl Module {
         }
         for instruction in self.instructions.iter().flatten() {
             for attachment in &instruction.metadata {
-                if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
-                    if self.block(instruction.parent)?.parent != function {
-                        return Ok(false);
-                    }
-                    found = true;
+                if self.block(instruction.parent)?.parent != function
+                    && self.metadata_reaches(attachment.node, target, &mut HashSet::new())?
+                {
+                    return Ok(false);
                 }
             }
         }
         for (id, owner) in self.functions() {
             for attachment in owner.metadata() {
-                if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
-                    if id != function {
-                        return Ok(false);
-                    }
-                    found = true;
+                if id != function
+                    && self.metadata_reaches(attachment.node, target, &mut HashSet::new())?
+                {
+                    return Ok(false);
                 }
             }
         }
-        Ok(found)
+        // Anonymous context-owned nodes may be temporarily unrooted after an
+        // attachment edit. Scope is enforced again when they are published.
+        Ok(true)
     }
 
     fn check_metadata_attachment_scope(

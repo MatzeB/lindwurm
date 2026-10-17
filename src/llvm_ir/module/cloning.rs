@@ -30,8 +30,23 @@ impl Module {
         name: Option<super::super::ValueName>,
         remap: &[(ValueId, ValueId)],
     ) -> Result<InstructionId, IrError> {
+        let metadata = self.instruction(source)?.metadata.clone();
+        self.clone_instruction_before_with_metadata(source, anchor, name, remap, metadata)
+    }
+
+    /// Clone with an explicit attachment list, for caller-remapped metadata or
+    /// deliberate omission. Shared source metadata is not modified. Attachment
+    /// uniqueness, ownership, and destination scope are checked before copying.
+    pub fn clone_instruction_before_with_metadata(
+        &mut self,
+        source: InstructionId,
+        anchor: InstructionId,
+        name: Option<super::super::ValueName>,
+        remap: &[(ValueId, ValueId)],
+        metadata: Vec<MetadataAttachment>,
+    ) -> Result<InstructionId, IrError> {
         let block = self.instruction(anchor)?.parent;
-        let plan = self.instruction_clone_plan(source, block, name, remap)?;
+        let plan = self.instruction_clone_plan(source, block, name, remap, metadata)?;
         let id = self.insert_instruction_with_operands_before(
             anchor,
             plan.opcode,
@@ -52,7 +67,21 @@ impl Module {
         name: Option<super::super::ValueName>,
         remap: &[(ValueId, ValueId)],
     ) -> Result<InstructionId, IrError> {
-        let plan = self.instruction_clone_plan(source, block, name, remap)?;
+        let metadata = self.instruction(source)?.metadata.clone();
+        self.clone_instruction_to_end_with_metadata(source, block, name, remap, metadata)
+    }
+
+    /// Append a clone with caller-selected attachments; semantics match
+    /// clone_instruction_before_with_metadata.
+    pub fn clone_instruction_to_end_with_metadata(
+        &mut self,
+        source: InstructionId,
+        block: BlockId,
+        name: Option<super::super::ValueName>,
+        remap: &[(ValueId, ValueId)],
+        metadata: Vec<MetadataAttachment>,
+    ) -> Result<InstructionId, IrError> {
+        let plan = self.instruction_clone_plan(source, block, name, remap, metadata)?;
         let id = self.append_instruction_with_operands(
             block,
             plan.opcode,
@@ -70,6 +99,7 @@ impl Module {
         block: BlockId,
         name: Option<super::super::ValueName>,
         remap: &[(ValueId, ValueId)],
+        metadata: Vec<MetadataAttachment>,
     ) -> Result<InstructionClone, IrError> {
         let instruction = self.instruction(source)?;
         let function = self.block(block)?.parent;
@@ -88,10 +118,7 @@ impl Module {
                 return Err(IrError::ConflictingValueMapping);
             }
         }
-        for attachment in instruction.metadata() {
-            self.metadata_node(attachment.node)?;
-            self.check_metadata_attachment_scope(attachment.node, Some(function))?;
-        }
+        self.check_instruction_metadata_for_function(function, &metadata)?;
         let values = instruction
             .operands()
             .iter()
@@ -110,7 +137,7 @@ impl Module {
             result,
             data: instruction.data.clone(),
             values,
-            metadata: instruction.metadata.clone(),
+            metadata,
         })
     }
 }

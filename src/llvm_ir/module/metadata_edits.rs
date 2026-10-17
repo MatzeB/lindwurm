@@ -1,0 +1,67 @@
+//! Atomic replacement/removal of instruction metadata attachment lists.
+use super::*;
+
+impl Module {
+    /// Replace an instruction's ordered attachment list. Kinds must be nonempty
+    /// and unique, nodes must belong to this module, and local values must fit
+    /// the enclosing function. Shared nodes and their value operands remain
+    /// alive when detached. Validation precedes mutation; no-ops retain hints.
+    pub fn set_instruction_metadata(
+        &mut self,
+        instruction: InstructionId,
+        metadata: Vec<MetadataAttachment>,
+    ) -> Result<(), IrError> {
+        let function = self.block(self.instruction(instruction)?.parent)?.parent;
+        self.check_instruction_metadata_for_function(function, &metadata)?;
+        if self.instruction(instruction)?.metadata() == metadata {
+            return Ok(());
+        }
+        self.discard_use_list_orders();
+        self.instructions[instruction.slot]
+            .as_mut()
+            .unwrap()
+            .metadata = metadata;
+        Ok(())
+    }
+
+    /// Replace one kind in place, append a new kind, or remove it with None.
+    /// Removing an absent kind is a no-op. The complete resulting list uses
+    /// set_instruction_metadata's validation and failure guarantees.
+    pub fn set_instruction_metadata_attachment(
+        &mut self,
+        instruction: InstructionId,
+        kind: MetadataName,
+        node: Option<MetadataId>,
+    ) -> Result<(), IrError> {
+        if kind.is_empty() {
+            return Err(IrError::InvalidMetadata);
+        }
+        let mut metadata = self.instruction(instruction)?.metadata.clone();
+        match (metadata.iter().position(|entry| entry.kind == kind), node) {
+            (Some(position), Some(node)) => metadata[position].node = node,
+            (Some(position), None) => {
+                metadata.remove(position);
+            }
+            (None, Some(node)) => metadata.push(MetadataAttachment { kind, node }),
+            (None, None) => {}
+        }
+        self.set_instruction_metadata(instruction, metadata)
+    }
+
+    pub(super) fn check_instruction_metadata_for_function(
+        &self,
+        function: FunctionId,
+        metadata: &[MetadataAttachment],
+    ) -> Result<(), IrError> {
+        self.function(function)?;
+        let mut kinds = HashSet::new();
+        for attachment in metadata {
+            if attachment.kind.is_empty() || !kinds.insert(&attachment.kind) {
+                return Err(IrError::InvalidMetadata);
+            }
+            self.metadata_node(attachment.node)?;
+            self.check_metadata_attachment_scope(attachment.node, Some(function))?;
+        }
+        Ok(())
+    }
+}

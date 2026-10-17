@@ -3467,3 +3467,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   rerun for this chunk. No LLVM binary ran and no external checkout was changed.
   Metadata remapping, bulk graph cloning, intrinsic semantics, and broader IR
   coverage remain ongoing work.
+
+## 2026-10-16 — Atomic instruction metadata edits and clone overrides
+
+- Added set_instruction_metadata and set_instruction_metadata_attachment for
+  complete ordered replacement and per-kind replacement/append/removal. Kinds
+  remain nonempty and unique; ownership and function-local value scope validate
+  before mutation. Exact no-ops and removal of an absent kind preserve hints;
+  successful changes invalidate them. The existing append-only attach method
+  now shares the complete-list validator and still rejects duplicate kinds.
+- Added clone_instruction_before_with_metadata and
+  clone_instruction_to_end_with_metadata. Callers can provide repaired attachment
+  roots or an empty list when cloning across functions, without modifying shared
+  source nodes. Default cloning still preserves source attachments. Constructor
+  rollback and operand remapping guarantees remain unchanged.
+- Fixed local-metadata scope inference for detached anonymous context-owned
+  nodes: removing their last attachment does not invalidate their stored local
+  value operands or destroy their handles. Reattachment/publication still checks
+  every value's function. Numbered definitions are now checked as module roots,
+  preventing a same-function consumer from legitimizing globally emitted SSA
+  locals. Named/global and other-function roots remain prohibited. Same-function
+  consumers skip unnecessary reachability checks when they cannot reject scope.
+- Six tests cover ordered edits, preserved instruction/node identities, no-op
+  hints, all-or-nothing invalid lists, duplicate/empty kinds, foreign handles,
+  anonymous orphan nodes and reattachment, global/other-function rejection,
+  numbered-definition scope, explicit clone metadata/omission, and forward-node
+  definitions. Existing six cloning tests continue to pass. Detached nodes keep
+  their operand links and uses, so attachment removal is not metadata deletion.
+- Full Rust tests and doctests pass for the scope/attachment changes:
+  /tmp/llparse_metadata_edits_full.log. Twelve final metadata/cloning tests,
+  formatting, Clippy across all targets, example build, and diff checks pass:
+  /tmp/llparse_metadata_edits_final_tests.log and
+  /tmp/llparse_metadata_edits_final_clippy.log. The new fixture matches Python
+  canonical roundtrip (1/1): /tmp/llparse_metadata_edits_comparison.log.
+  The transform replay remains 1998/2000 with a report identical to its baseline,
+  including every per-file result: /tmp/llparse_metadata_edits_transforms_2000.json.
+  The two pre-existing attribute/GCOV metadata failures remain. No LLVM binary
+  ran and no external checkout was changed. Other metadata-owner edit APIs,
+  recursive remapping, bulk graph cloning, and broader IR coverage remain ongoing.
