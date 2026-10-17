@@ -1,6 +1,7 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 mod attribute_validation;
 mod block_erasure;
+mod block_order;
 mod cfg_edits;
 mod cfg_queries;
 mod comdats;
@@ -2202,6 +2203,7 @@ pub enum IrError {
     InvalidAlignment,
     InvalidDeclaration,
     InvalidEntryBlock,
+    InvalidBlockOrder,
     InvalidCall,
     InvalidGlobalProperties,
     InvalidMetadata,
@@ -8894,6 +8896,9 @@ impl Module {
                 }
                 if function.blocks().first() == Some(&block_id) && !incoming_edges.is_empty() {
                     return Err(IrError::InvalidEntryBlock);
+                }
+                if function.blocks().first() == Some(&block_id) {
+                    self.check_entry_block_constraints(block_id)?;
                 }
                 let mut past_phis = false;
                 for &id in block.instructions() {

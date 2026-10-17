@@ -40,6 +40,47 @@ fn data_element(ty: &Type) -> bool {
 }
 
 impl Module {
+    /// Whether a constant reaches an instruction or global/function/symbol
+    /// user through ordinary constant users. Dead constant chains and metadata
+    /// uses alone do not count, following LLVM's Constant::isConstantUsed.
+    /// Constant, function, global, and indirect-symbol roots are supported.
+    /// This does not establish that executing those users is reachable.
+    pub fn constant_is_used(&self, constant: ValueId) -> Result<bool, IrError> {
+        if !matches!(
+            self.value(constant)?.kind,
+            ValueKind::Constant
+                | ValueKind::Function(_)
+                | ValueKind::Global(_)
+                | ValueKind::IndirectSymbol(_)
+        ) {
+            return Err(IrError::InvalidConstant);
+        }
+        let mut seen = HashSet::new();
+        let mut pending = vec![constant];
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            for &slot in self.value(value)?.uses() {
+                let operand = self.operand(slot)?;
+                if operand.value != Some(value) {
+                    return Err(IrError::BrokenLink);
+                }
+                match operand.owner {
+                    super::OperandOwner::Constant(user) => pending.push(user),
+                    super::OperandOwner::Instruction(_)
+                    | super::OperandOwner::Global(_)
+                    | super::OperandOwner::Function(_)
+                    | super::OperandOwner::IndirectSymbol(_) => return Ok(true),
+                    super::OperandOwner::Metadata(_)
+                    | super::OperandOwner::MetadataAsValue(_)
+                    | super::OperandOwner::DebugRecord(_) => {}
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Classify an array's literal/aggregate form using current operand links.
     /// Empty/all-zero, all-undef, and all-poison aggregates are recognized
     /// recursively. Scalar integer/floating data arrays are distinguished from

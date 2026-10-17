@@ -142,6 +142,33 @@ the existing edge helpers before erasing a dead region. Successful deletion
 does not imply that an arbitrary selected region was semantically removable;
 the transformation still proves that condition.
 
+`set_block_order(function, blocks)` replaces layout with an exact permutation
+of the function's live blocks. `move_block_before(block, anchor)` and
+`move_block_to_end(block)` are conveniences within one function. Instruction
+lists, operands, PHIs, debug names, and blockaddress constants retain their
+identities. Printing derives new unnamed slots from the new layout, so numeric
+block references need no rewrites. An identical order preserves use-list hints;
+a real layout change invalidates them. Duplicate/omitted blocks report
+`InvalidBlockOrder`; foreign, erased, and cross-function blocks retain their
+usual errors. Checks precede mutation.
+When the first block changes, linked terminators are required to check the new
+entry's CFG predecessors. The entry must have none, must not begin with an EH
+pad, and must not have a live blockaddress. These entry constraints are also
+verified for parsed/native modules. Adding a prologue and then moving it first
+can repair a staged old-entry predecessor. Passes prove the entry change's
+meaning and repair dominance; ordinary non-entry layout edits also work during
+construction without requiring completed terminators. Empty declaration layouts
+are valid no-ops.
+
+`constant_is_used(value)` follows constant users to an instruction, global,
+function-data, or indirect-symbol user, matching LLVM's Constant::isConstantUsed.
+Constant, function, global, and indirect-symbol roots are supported. Metadata
+uses and chains ending only in unused constants do not count. This iterative
+query follows current links, handles shared graphs without repeated traversal,
+and does not prove execution reachability. Entry blockaddresses use this rule:
+an unused constant chain is allowed; publishing it in a global or instruction
+is rejected. Merely observing a nonempty immediate use list is insufficient.
+
 The current verifier checks both sides of every link, ownership, opcode
 operand counts and types, phi/predecessor consistency, and SSA dominance for
 reachable uses. Reachable same-block uses require the definition to come first;

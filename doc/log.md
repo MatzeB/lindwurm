@@ -3320,3 +3320,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_phi_edits_final_clippy.log. The full Rust suite was not rerun for
   this chunk. No external checkout was changed and no LLVM binary ran. Broader
   CFG/analysis support, intrinsic semantics, and IR coverage remain ongoing.
+
+## 2026-10-16 — Block layout, entry constraints, and constant-use analysis
+
+- Added set_block_order, move_block_before, and move_block_to_end. Layout is an
+  exact permutation of live blocks in one function, with preflight errors for
+  duplicate/omitted, foreign, erased, and cross-function handles. No-op layouts
+  keep directives; real changes invalidate them. Instructions, operand links,
+  PHIs, block addresses, metadata, and debug names keep their identities. The
+  printer derives new unnamed slots from layout rather than rewriting values.
+- Changed entries require linked CFG terminators and no predecessor edges.
+  Added shared checks rejecting EH pads at entry and live entry blockaddresses,
+  used by both reordering and Module verification. New prologues can be appended
+  then moved first; same-entry layout edits support unfinished construction.
+  Entry semantics and dominance repair remain the transformation's job.
+- Added iterative constant_is_used following local LLVM Constant::isConstantUsed.
+  It accepts constant/global/function/indirect-symbol roots, follows ordinary
+  constant users, and detects instruction or global/function-data/symbol users.
+  Metadata-only references and dead constant chains do not count. This allows
+  dead entry blockaddresses while rejecting published ones, and does not claim
+  executable reachability. Shared graphs are visited once per node.
+- Six tests cover layout/no-op hints, PHI/operand/blockaddress identity,
+  predecessor-order queries, malformed permutations and handle errors, entry
+  constraints, new prologues, staged CFGs, declarations, unnamed-slot
+  renumbering, 256-level constant chains/shared arrays, metadata-only references,
+  and liveness changes after native edits. Rules were checked against local
+  LLVM Verifier.cpp and Constants.cpp.
+- Confirmed the Python reader accepts and reprints a live entry blockaddress
+  and an entry landingpad, both rejected by Rust and local LLVM source rules:
+  /tmp/llparse_block_order_python_invalid.log. Python was not modified. The new
+  valid fixture matches Python canonical roundtrip (1/1):
+  /tmp/llparse_block_order_comparison.log.
+- Full Rust tests (including doctests) and six final focused layout tests pass:
+  /tmp/llparse_block_order_full.log and
+  /tmp/llparse_block_order_final_focused.log. Formatting, Clippy across all
+  targets, and diff checks pass: /tmp/llparse_block_order_final_clippy.log.
+  The 2000-file transform replay remains 1998/2000, with a report identical to
+  the baseline including every per-file result:
+  /tmp/llparse_block_order_transforms_2000.json. The two pre-existing intrinsic
+  attribute/GCOV metadata failures remain. No LLVM binary ran and no external
+  checkout was changed. Further CFG/analysis work, intrinsic semantics, and
+  broader IR coverage remain ongoing.
