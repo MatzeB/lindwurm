@@ -300,6 +300,10 @@ def adjust(data: dict[str, Instance]) -> None:
             data[name]["mayLoad"] = 1
     for name in ("VMOVSSmr", "VMOVSDmr", "VMOVUPSmr", "VMOVUPSYmr"):
         data[name]["mayStore"] = 1
+    # Masked stores: their patterns are intrinsics, which do not say so.
+    for stem in ("VMASKMOVPS", "VMASKMOVPD", "VPMASKMOVD", "VPMASKMOVQ"):
+        for name in (f"{stem}mr", f"{stem}Ymr"):
+            data[name]["mayStore"] = 1
 
     # Vector instructions whose memory form reads a whole 128- or 256-bit
     # operand load it; LLVM knows from their patterns.
