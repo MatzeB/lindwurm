@@ -479,8 +479,8 @@ In `test/x86/regalloc/` and `test/x86/regalloc_loops/`:
 | `cg.rematerialize.t` | `rematerialize.mi` |
 | `cg.spill.t` | `spill.mi`, `spill_branch.mi` |
 | `cg.regalloc_loop_call_args.t` | `regalloc_loop_call_args.mi` |
-| `cg.regalloc_loop_cold_pressure.t` | `regalloc_loop_cold_pressure.mi`; shell keeps frame/edge integration |
-| `cg.regalloc_loop_constants.t` | `regalloc_loop_constants.mi`; shell keeps frame/edge integration |
+| `cg.regalloc_loop_cold_pressure.t` | `regalloc_loop_cold_pressure.mi`; the assembly in `regalloc_loop_cold_pressure_asm.mi` |
+| `cg.regalloc_loop_constants.t` | `regalloc_loop_constants.mi`; the assembly of `walk` in `regalloc_loop_constants_asm.mi` |
 | `cg.regalloc_loop_count_call.t` | `regalloc_loop_count_call.mi` |
 | `cg.regalloc_loop_exit_restore.t` | `regalloc_loop_exit_restore.mi` |
 | `cg.regalloc_loop_fixed_read.t` | `regalloc_loop_fixed_read.mi` |

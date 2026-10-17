@@ -1,0 +1,146 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=walk
+// Keep: final frame bypass/restoration and allocation/edge-hoisting interact.
+//
+//
+// The switch masks 244 (states 2,4,5,6,7) and 3 (states 0,1) must survive every
+// indirect call in preserved registers. The unsigned range check rejects states
+// outside 0..7 before BT; state 3 supplies the payload while 0 and 1 supply
+// null. R15 carries the tag across the call before the store to last_tag.
+//
+// Both the loaded link and the call result feed the next iteration through
+// RAX. Null input bypasses the frame; null next and out-of-range states restore
+// all three saved registers before returning.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@last_tag = dso_local global i64 0
+declare void @walk(ptr)
+}
+g = import generic
+func @walk {
+  ^entry(%0:state, %first:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %last_tag:llvm<ptr> = g.global [@last_tag]
+    %4:llvm<i64> = g.constant [constant="i64 32"]
+    %5:llvm<i64> = g.constant [constant="i64 24"]
+    %6:llvm<i64> = g.constant [constant="i64 16"]
+    %7:llvm<i32> = g.constant [constant="i32 7"]
+    %8:llvm<i32> = g.constant [constant="i32 6"]
+    %9:llvm<i32> = g.constant [constant="i32 5"]
+    %10:llvm<i32> = g.constant [constant="i32 4"]
+    %11:llvm<i32> = g.constant [constant="i32 3"]
+    %12:llvm<i32> = g.constant [constant="i32 2"]
+    %13:llvm<i32> = g.constant [constant="i32 1"]
+    %14:llvm<i32> = g.constant [constant="i32 0"]
+    %15:llvm<i64> = g.constant [constant="i64 8"]
+    %16:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %first, %16
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%17:state):
+    g.br
+    > ^loop %17, %first
+  ^loop(%18:state, %node:llvm<ptr>):
+    %state_addr:llvm<ptr> = g.ptr_add %node, %15
+    %state:llvm<i32>, %19:state = g.load %state_addr, %18
+    g.switch [probabilities=(0x00839930, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda, 0x0fef8cda)] %state, %14, %13, %12, %11, %10, %9, %8, %7
+    > ^loop.loopexit %19
+    > ^invoke %19, %2
+    > ^invoke %19, %1
+    > ^skip %19
+    > ^payload %19
+    > ^skip %19
+    > ^skip %19
+    > ^skip %19
+    > ^skip %19
+  ^payload(%20:state):
+    %payload_addr:llvm<ptr> = g.ptr_add %node, %6
+    %p:llvm<ptr>, %21:state = g.load %payload_addr, %20
+    g.br
+    > ^invoke %21, %p
+  ^invoke(%22:state, %arg:llvm<ptr>):
+    %fn_addr:llvm<ptr> = g.ptr_add %node, %5
+    %fn:llvm<ptr>, %23:state = g.load %fn_addr, %22
+    %tag_addr:llvm<ptr> = g.ptr_add %node, %4
+    %tag:llvm<i64>, %24:state = g.load %tag_addr, %22
+    %returned:llvm<ptr>, %25:state = g.call [function_type=llvm<"ptr (ptr, ptr)">] %fn, %arg, %node, %27
+    %26:state = g.store %tag, %last_tag, %25
+    %27:state = g.state_join %23:state, %24:state
+    g.br
+    > ^join %26, %returned
+  ^skip(%28:state):
+    %link:llvm<ptr>, %29:state = g.load %node, %28
+    g.br
+    > ^join %29, %link
+  ^join(%30:state, %next:llvm<ptr>):
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %30
+    > ^loop %30, %next
+  ^loop.loopexit(%31:state):
+    g.br
+    > ^exit %31
+  ^exit(%32:state):
+    g.return
+    > ^abi_exit %32
+  ^abi_exit(%33:state):
+}
+// ```output
+// walk:
+// 	.cfi_startproc
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	testq	%rdi, %rdi
+// 	je	.LBB0_10
+// 	movq	%r15, (%rsp)
+// 	.cfi_offset %r15, -32
+// 	movl	$244, %ebx
+// 	movl	$3, %r14d
+// 	movq	%rdi, %rax
+// 	jmp	.LBB0_8
+// 	.p2align	4
+// .LBB0_2:
+// 	xorl	%edi, %edi
+// 	btl	%ecx, %r14d
+// 	jb	.LBB0_4
+// 	movq	16(%rax), %rdi
+// .LBB0_4:
+// 	movq	32(%rax), %r15
+// 	movq	%rax, %rsi
+// 	callq	*24(%rax)
+// 	movq	%r15, last_tag(%rip)
+// 	jmp	.LBB0_7
+// 	.p2align	4
+// .LBB0_5:
+// 	btl	%ecx, %ebx
+// 	jae	.LBB0_2
+// 	movq	(%rax), %rax
+// .LBB0_7:
+// 	testq	%rax, %rax
+// 	je	.LBB0_9
+// .LBB0_8:
+// 	movl	8(%rax), %ecx
+// 	cmpl	$7, %ecx
+// 	jbe	.LBB0_5
+// .LBB0_9:
+// 	movq	(%rsp), %r15
+// .LBB0_10:
+// 	.cfi_restore %r15
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
