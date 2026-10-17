@@ -6076,3 +6076,51 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   verified print/reparse: Assembler 216/216 (128 removed), Transforms 350/350
   (554), benchmark 250/250 (0), mixed LLVM 328/350 (690) with the same twenty-two
   failures. Reports: /tmp/llparse_function_body_{assembler,transforms,bench,mixed}.json.
+
+## 2026-10-17 — Native function return-type and terminator edits
+
+- Added set_function_return_type and set_function_return_type_and_returns.
+  Function/value/parameter identity, calling convention, attributes, metadata,
+  blocks and body instruction IDs survive. The signature-only API checks all
+  existing returns against the proposed type; the joint API accepts selected
+  (ret, Some(value)) or (ret, None) changes against the final signature. Unedited
+  returns retain their shape/input, including unfilled staged value-return slots.
+  Identical duplicate edits are ignored; conflicts report the bounded
+  ConflictingReturnAssignment error.
+- Return operand slots are reused for value-to-value changes, retired for void
+  transitions and allocated fresh when returning a value from a former void
+  return. Metadata and return-instruction positions/identity persist. Planning
+  validates all local shape/type, module/function ownership and reciprocal input
+  links before committing any signature or operand changes. Failed edits and
+  exact no-ops preserve complete graph state and use-list hints; successful
+  changes filter old reciprocal uses, preserve untouched use order and discard
+  hints. Inline assembly cannot be returned as an ordinary pointer.
+- Reused native return-attribute and signature-wide returned/sret checks. An
+  ifunc resolver reached through aliases/casts/zero GEPs cannot change to a
+  nonpointer return type; other pointer return address spaces remain allowed.
+  Call-site prototypes/results and musttail/ABI/dominance repair are explicit
+  caller responsibilities, matching existing parameter-edit semantics. Opaque
+  call sites can remain verifiable with their old prototypes while the native
+  called_function query stops recognizing an exact match. No attributes or
+  callers are silently rewritten.
+- Eight public regressions cover declaration/caller identity, joint multi-exit
+  rewrites and slot retirement/reallocation, metadata, duplicate/conflicting
+  requests, wrong scope/handles/types/roles/assembly, attribute and ifunc guards,
+  staged inputs, functions without returns, hint preservation and native pass
+  composition. The native flow drops a result, runs real DCE on its newly dead
+  producer and removes the unused parameter without source reconstruction.
+  An internal regression removes a late return operand's reverse link and proves
+  failure leaves the earlier planned return and function signature unchanged.
+- Return shape/type rules were checked against local LLVM
+  lib/IR/Verifier.cpp::visitReturnInst; attribute and ifunc checks share the
+  existing native validation. No LLVM runtime/Python comparison or Python bug
+  is claimed. Complete intrinsic/calling-convention ABI schemas remain separate.
+- Focused gates cover 63 distinct tests across seven targets: library, return
+  edits, parameter edits, signature attributes, function body/definition lifecycle
+  and ifunc resolvers. Evidence: /tmp/llparse_return_edits_focused.log plus
+  /tmp/llparse_return_edits_native_flow.log (the latter adds the final native-flow
+  regression). All-target Clippy with warnings denied, formatting/diff checks and
+  the roundtrip example build pass: /tmp/llparse_return_edits_final_clippy.log and
+  /tmp/llparse_return_edits_build.log. These additive APIs are exercised by native
+  mutation/verified print-reparse tests; existing production passes and I/O do
+  not call them yet. No new broad corpus or complete-suite run is claimed.

@@ -8,6 +8,26 @@ enum ResolverResolution {
 }
 
 impl Module {
+    pub(super) fn check_ifunc_function_return_type(
+        &self,
+        function: FunctionId,
+        return_type: &Type,
+    ) -> Result<(), IrError> {
+        if self
+            .attribute_type(return_type)?
+            .is_some_and(|ty| !matches!(ty, Type::Pointer { .. }))
+        {
+            for (_, symbol) in self.indirect_symbols() {
+                if symbol.kind == IndirectSymbolKind::IFunc
+                    && matches!(self.resolve_ifunc_target(self.operand(symbol.target)?.value)?, ResolverResolution::Function(id) if id == function)
+                {
+                    return Err(IrError::InvalidIndirectSymbol);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Follow aliases, pointer casts and all-zero GEPs to an ifunc's resolver.
     /// Returns None for a filled target that does not resolve to a function,
     /// including cycles. Unfilled links are errors. This queries identity;

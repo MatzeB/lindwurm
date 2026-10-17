@@ -35,6 +35,7 @@ mod parameter_edits;
 mod phi_edits;
 mod pointer_queries;
 mod predecessor_splitting;
+mod return_edits;
 mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;
@@ -2123,6 +2124,7 @@ pub enum IrError {
     InvalidInstructionRewrite,
     InvalidOperandCount,
     ConflictingOperandAssignment,
+    ConflictingReturnAssignment,
     ConflictingValueMapping,
     InvalidPredicate,
     InvalidPhi,

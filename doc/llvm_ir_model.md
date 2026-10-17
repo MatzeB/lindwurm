@@ -1252,7 +1252,35 @@ No-ops retain all hints. Real edits discard use-list directives conservatively.
 Dominance, function-wide convergence and CFG/EH validity still require final
 module verification after the caller finishes the transformation.
 
-### Function parameter edits
+### Function signature edits
+
+`set_function_return_type(function, type)` changes the native return type without
+replacing the function, its parameters, calling convention, attributes, metadata
+or body. Existing return terminators must fit the new type. Declarations and
+bodies ending only in unreachable/other non-return terminators need no return
+rewrite. Opaque-pointer call-site prototypes/results remain the client's
+responsibility, just as for parameter edits below.
+
+`set_function_return_type_and_returns(function, type, edits)` checks selected
+return inputs/shapes and the signature as one final state. Each edit is
+`(ret_instruction, Some(value))` or `(ret_instruction, None)` for ret value/void.
+Omitted returns keep their existing shape/input, including unfilled staged
+value-return slots. Every final return must fit the signature; a return-only edit
+may keep the same type. Identical duplicates are ignored, conflicting duplicates
+report ConflictingReturnAssignment, and edits to non-return instructions, other
+functions, foreign/stale handles or unsuitable values are rejected.
+
+Return instruction IDs, blocks, positions and metadata persist. Value-return
+operand slots are reused when possible; transitions to void retire slots, and
+transitions from void allocate fresh ones. Reciprocal uses and untouched use
+order are preserved. Return attributes and signature-wide returned/sret parameter
+constraints are checked; an ifunc resolver cannot change to a nonpointer return
+type. Inline assembly cannot be returned as an address. No attributes or call
+sites are silently repaired. All checks precede mutation, failures and exact
+no-ops preserve complete state/hints, and real changes discard use-list hints.
+Final module verification and caller-side dominance, musttail/ABI and call-site
+repair remain required. This supports native return reduction followed by DCE
+and unused-parameter removal without reconstructing the function from source.
 
 `Module::set_function_parameters(function, arguments, variadic)` selects or
 reorders existing argument ValueIds and changes the variadic flag. The supplied
