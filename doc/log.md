@@ -8069,3 +8069,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   `/tmp/llparse_special_types_python_lsr.log`. Full LLVM expressiveness,
   intrinsic-catalog completeness and the general strength-reduction solver
   remain open.
+
+## 2026-10-17 — Shared ARC callback identities and checked callback edits
+
+- Reproduced a native inconsistency: installing a zero-GEP identity in an ARC
+  attached-call bundle succeeded, but Module::verify rejected it as InvalidCall
+  while the reader/printer recognized the same function identity. The original
+  regression fails in `/tmp/llparse_arc_callback_before.log`.
+- Added `call_arc_attached_function` and a shared constructor-identity resolver
+  for public queries, final bundle validation and incremental use checks.
+  Centralized the four supported callback names. Queries preserve the original
+  graph and return a typed function handle, None for no bundle, or checked
+  cardinality/name/kind/link errors. Consuming-call pointer/noreturn checks remain
+  separate. Aliases and nonidentity pointer arithmetic remain invalid callbacks.
+- Found and closed a second incremental hole: scalar literal folding had let a
+  null callback bypass the attached-call role check. Resolved invalid callback
+  assignments, dependent index edits and symbol renames now reject with exact
+  graph/active-hint preservation; missing links remain stageable. Source syntax
+  and parser/printer implementations did not need changes.
+- Added three integration tests covering all callback names and nested
+  identities, pure queries, preserved native operand roots, stable print/reparse,
+  null/index/name rollback with active hints, malformed/duplicate/absent bundles,
+  foreign handles and staged callback links. Focused tests, existing bundle
+  schemas and intrinsic-use tests pass:
+  `/tmp/llparse_arc_callback_focused_frozen.log`.
+- Extended the actual-LLVM intrinsic-use oracle with 19 ARC cases, including
+  identities and alias/null/empty/nonzero rejections. LLVM 21.1.8 agrees on all
+  55 cases: `/tmp/llparse_arc_callback_llvm_comparison_final.log`. Oracle crashes and
+  LLVM syntax failures no longer count as successful negative cases; Rust
+  negatives must report semantic errors. No Python
+  or LLVM bug is asserted.
+- Final Nix suite passes 1,228 tests across 164 targets including both doctests:
+  `/tmp/llparse_arc_callback_full_tests_final.log`. All-target Clippy with
+  warnings denied passes: `/tmp/llparse_arc_callback_clippy_final.log`.
+  Formatting/diff checks pass and roundtrip binaries were rebuilt in validation
+  and main targets. This fixes native callback handling without changing source
+  grammar or existing pass algorithms; broader corpus/Python solver comparisons
+  were not repeated for this isolated resolver change. Full LLVM expressiveness
+  and general strength-reduction parity remain open.

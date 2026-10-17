@@ -1,8 +1,67 @@
 //! Built-in bundle shape contracts checked on completed calls.
 //! Preallocation frame relations also have incremental checked-edit gates.
 use super::*;
+use crate::llvm_ir::ValueName;
+
+pub(super) fn arc_callback_name(name: Option<&ValueName>) -> bool {
+    matches!(
+        name.and_then(ValueName::as_bytes),
+        Some(
+            b"llvm.objc.retainAutoreleasedReturnValue"
+                | b"llvm.objc.unsafeClaimAutoreleasedReturnValue"
+                | b"objc_retainAutoreleasedReturnValue"
+                | b"objc_unsafeClaimAutoreleasedReturnValue"
+        )
+    )
+}
 
 impl Module {
+    /// Resolve the callback in a unique clang.arc.attachedcall bundle through
+    /// constant constructor identities. None means the bundle is absent.
+    /// Bad cardinality, a nonfunction or an unrecognized callback is InvalidCall;
+    /// missing links are BrokenLink. Does not validate the consuming call's
+    /// pointer-result/noreturn contract. This query never changes the graph.
+    pub fn call_arc_attached_function(
+        &self,
+        id: InstructionId,
+    ) -> Result<Option<FunctionId>, IrError> {
+        let instruction = self.instruction(id)?;
+        let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
+        let mut bundles = properties
+            .operand_bundles
+            .iter()
+            .enumerate()
+            .filter(|(_, bundle)| bundle.kind() == Some(OperandBundleKind::ClangArcAttachedCall));
+        let Some((index, _)) = bundles.next() else {
+            return Ok(None);
+        };
+        if bundles.next().is_some() {
+            return Err(IrError::InvalidCall);
+        }
+        let inputs = instruction
+            .bundle_inputs(index)
+            .ok_or(IrError::InvalidCall)?;
+        if inputs.len() != 1 {
+            return Err(IrError::InvalidCall);
+        }
+        let value = self.operand(inputs[0])?.value.ok_or(IrError::BrokenLink)?;
+        self.arc_attached_target(value, StorageContractView::default())?
+            .map(Some)
+            .ok_or(IrError::InvalidCall)
+    }
+
+    pub(super) fn arc_attached_target(
+        &self,
+        value: ValueId,
+        view: StorageContractView<'_>,
+    ) -> Result<Option<FunctionId>, IrError> {
+        let root = self.strip_constant_identities(value)?;
+        let ValueKind::Function(function) = self.value(root)?.kind else {
+            return Ok(None);
+        };
+        Ok(arc_callback_name(view.name(self, root)?).then_some(function))
+    }
+
     pub(super) fn verify_call_bundles(&self, instruction: &Instruction) -> Result<(), IrError> {
         use OperandBundleKind as Kind;
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
@@ -73,21 +132,10 @@ impl Module {
                     }
                 }
                 Kind::ClangArcAttachedCall if values.len() == 1 => {
-                    let ValueKind::Function(function) = self.value(values[0])?.kind else {
-                        return Err(IrError::InvalidCall);
-                    };
-                    let name = self
-                        .value_name(self.function(function)?.value)?
-                        .and_then(super::super::ValueName::as_bytes);
-                    if !matches!(
-                        name,
-                        Some(
-                            b"llvm.objc.retainAutoreleasedReturnValue"
-                                | b"llvm.objc.unsafeClaimAutoreleasedReturnValue"
-                                | b"objc_retainAutoreleasedReturnValue"
-                                | b"objc_unsafeClaimAutoreleasedReturnValue"
-                        )
-                    ) {
+                    if self
+                        .arc_attached_target(values[0], StorageContractView::default())?
+                        .is_none()
+                    {
                         return Err(IrError::InvalidCall);
                     }
                     if !matches!(

@@ -78,6 +78,18 @@ def cases() -> list[tuple[str, str, bool]]:
         ("invoke-patchpoint", invoke("declare void @llvm.experimental.patchpoint.void(i64, i32, ptr, i32, ...)", "invoke void (i64, i32, ptr, i32, ...) @llvm.experimental.patchpoint.void(i64 0, i32 0, ptr null, i32 0)"), True),
     ])
     result.append(("attached-call", "declare ptr @callee()\ndeclare ptr @llvm.objc.retainAutoreleasedReturnValue(ptr)\ndefine ptr @f() { %r = call ptr @callee() [\"clang.arc.attachedcall\"(ptr @llvm.objc.retainAutoreleasedReturnValue)]\n ret ptr %r }\n", True))
+    for callback in ["objc_retainAutoreleasedReturnValue", "objc_unsafeClaimAutoreleasedReturnValue", "llvm.objc.retainAutoreleasedReturnValue", "llvm.objc.unsafeClaimAutoreleasedReturnValue"]:
+        for label, operand, expected in [
+            ("zero-gep", f"getelementptr (i8, ptr @{callback}, i64 0)", True),
+            ("bitcast", f"bitcast (ptr @{callback} to ptr)", True),
+            ("inverse-casts", f"addrspacecast (ptr addrspace(1) addrspacecast (ptr @{callback} to ptr addrspace(1)) to ptr)", True),
+            ("nonzero-gep", f"getelementptr (i8, ptr @{callback}, i64 1)", False),
+        ]:
+            source = f'declare ptr @callee()\ndeclare ptr @{callback}(ptr)\ndefine ptr @f() {{ %r = call ptr @callee() ["clang.arc.attachedcall"(ptr {operand})]\n ret ptr %r }}\n'
+            result.append((f"arc-{callback}-{label}", source, expected))
+    for label, bundle in [("null", '"clang.arc.attachedcall"(ptr null)'), ("empty", '"clang.arc.attachedcall"()')]:
+        result.append((f"arc-{label}", f'declare ptr @callee()\ndefine ptr @f() {{ %r = call ptr @callee() [{bundle}]\n ret ptr %r }}\n', False))
+    result.append(("arc-alias", 'declare ptr @callee()\ndefine ptr @objc_retainAutoreleasedReturnValue(ptr %p) { ret ptr %p }\n@alias = alias ptr (ptr), ptr @objc_retainAutoreleasedReturnValue\ndefine ptr @f() { %r = call ptr @callee() ["clang.arc.attachedcall"(ptr @alias)]\n ret ptr %r }\n', False))
     return result
 
 
@@ -95,7 +107,10 @@ def main() -> int:
             path.write_text(source)
             llvm = subprocess.run([args.opt, "-passes=verify", "-disable-output", str(path)], capture_output=True, text=True, timeout=30)
             rust = subprocess.run([str(binary), str(path)], capture_output=True, text=True, timeout=30)
-            if (llvm.returncode == 0, rust.returncode == 0) != (expected, expected):
+            bad_exit = llvm.returncode not in (0, 1) or rust.returncode not in (0, 1)
+            llvm_syntax_error = llvm.returncode and "input module is broken" not in llvm.stderr
+            rust_semantic_error = any(kind in rust.stderr for kind in ("InvalidCall", "InvalidIntrinsicUse", "InvalidPreallocated"))
+            if bad_exit or llvm_syntax_error or (not expected and not rust_semantic_error) or (llvm.returncode == 0, rust.returncode == 0) != (expected, expected):
                 failures += 1
                 print(f"{name}: expected={expected}, LLVM={llvm.returncode}, Rust={rust.returncode}")
                 print(source, llvm.stderr, rust.stderr, sep="\n")

@@ -3900,3 +3900,24 @@ signatures. The unverified reader retains invalid graphs for inspection and
 repair. `scripts/compare_llvm_special_function_types.py` verifies acceptance
 against actual opt, rejecting syntax errors/crashes as oracle failures and
 checking semantic Rust errors for negative cases.
+
+## ARC attached-call callback identity
+
+`call_arc_attached_function(call)` resolves the callback in a unique
+`clang.arc.attachedcall` bundle to a `FunctionId`. It follows native constant
+constructor identities, including zero GEPs, same-type bitcasts and cancelling
+address-space-cast chains, without materializing or replacing graph nodes.
+Absent bundles return `None`; duplicate/incorrect cardinality, nonfunctions and
+unrecognized callback names report `InvalidCall`. Missing links report
+`BrokenLink`, while ownership errors retain their ordinary handle diagnostics.
+This is a callback identity query; consuming-call pointer-result/noreturn
+requirements remain verifier checks.
+
+The query, bundle verifier and incremental intrinsic-use checks share one
+resolver and the four LLVM/ObjC callback names. Aliases, nonzero GEPs and
+noncancelling casts do not recover callback function identity. Fully resolved
+invalid callback assignments, dependent constant edits and symbol renames fail
+before publication with exact graph/use/hint rollback. In particular, null or
+other scalar literal callbacks cannot bypass the incremental role check.
+Unfilled callback links remain stageable. Existing valid handles, operand slots,
+context-owned constructor DAGs and names survive queries and canonical printing.

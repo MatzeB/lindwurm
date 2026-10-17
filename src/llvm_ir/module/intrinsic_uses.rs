@@ -1,4 +1,5 @@
 //! Reserved LLVM function symbols at published IR operand roots.
+use super::bundle_validation::arc_callback_name as attached_name;
 use super::*;
 use crate::llvm_ir::{ScalarConstantFold, ValueName};
 
@@ -14,18 +15,6 @@ pub(super) enum IntrinsicUseRole<'a> {
 pub(super) fn intrinsic_name(name: Option<&ValueName>) -> bool {
     name.and_then(ValueName::as_bytes)
         .is_some_and(|name| name.starts_with(b"llvm."))
-}
-
-fn attached_name(name: Option<&ValueName>) -> bool {
-    matches!(
-        name.and_then(ValueName::as_bytes),
-        Some(
-            b"llvm.objc.retainAutoreleasedReturnValue"
-                | b"llvm.objc.unsafeClaimAutoreleasedReturnValue"
-                | b"objc_retainAutoreleasedReturnValue"
-                | b"objc_unsafeClaimAutoreleasedReturnValue"
-        )
-    )
 }
 
 fn annotation_name(name: Option<&ValueName>) -> bool {
@@ -184,6 +173,18 @@ impl Module {
         {
             return Ok(());
         }
+        if let IntrinsicUseRole::AttachedCall = role {
+            return match self.arc_attached_target(value, view) {
+                Ok(Some(_)) => Ok(()),
+                Ok(None) => Err(IrError::InvalidIntrinsicUse),
+                Err(IrError::BrokenLink | IrError::InvalidType | IrError::UnsizedType)
+                    if allow_pending =>
+                {
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            };
+        }
         let root = match self.intrinsic_use_normal_form(value) {
             Ok(Some(value)) => value,
             Ok(None) => return Ok(()),
@@ -194,15 +195,6 @@ impl Module {
             }
             Err(error) => return Err(error),
         };
-        if let IntrinsicUseRole::AttachedCall = role {
-            return if matches!(self.value(root)?.kind, ValueKind::Function(_))
-                && attached_name(view.name(self, root)?)
-            {
-                Ok(())
-            } else {
-                Err(IrError::InvalidIntrinsicUse)
-            };
-        }
         if let ValueKind::Function(function) = self.value(root)?.kind {
             let name = view.name(self, root)?;
             if !intrinsic_name(name) {
