@@ -30,6 +30,7 @@ mod dominance_queries;
 mod effect_queries;
 mod function_definitions;
 mod function_profiles;
+mod function_queries;
 mod gep_queries;
 mod global_edits;
 mod global_queries;

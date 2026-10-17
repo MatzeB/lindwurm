@@ -1829,7 +1829,30 @@ these locations, value-type compatibility, integer range widths, and common
 ABI/memory/extension conflicts. Legacy function memory spellings remain valid.
 LLVM's historical function-alignment attribute spelling is also accepted for
 functions, though normalization into the separate alignment property remains
-unfinished. Signature checks enforce unique `nest` and `returned` parameters,
+unfinished. Analyses should use `Module::function_alignment(function)` rather
+than the raw property: it resolves inline and shared-group alignment attributes,
+with the last attribute winning in group reference order, overriding the separate
+property as LLVM's reader does. Unresolved groups are errors. Queries preserve
+group identity and reflect subsequent shared-group edits without normalizing
+storage. `None` means no explicit function alignment. The printer emits inline
+alignment attributes as one alignment property, dropping a conflicting raw
+property from the output; group references remain intact and override it after
+reparsing. This canonicalization preserves effective alignment without mutating
+the source module.
+
+`Module::function_pointer_alignment(function)` resolves the module's structured
+layout; `function_pointer_alignment_with_layout` accepts an analysis layout.
+These return the known pointer alignment in bytes, independently of pointer
+storage ABI alignment. Independent (`Fi`) rules use only the target minimum or
+one byte; multiple-of-function (`Fn`) rules take the maximum of that minimum and
+the effective function alignment. In particular, `Fi0` returns one even for an
+aligned function, while `Fn0` retains the function's alignment. Missing module
+layout uses the default independent rule, without target inference. Both queries
+reject unresolved function attribute groups. The rules follow the pinned LLVM
+`Value::getPointerAlignment`; they do not infer alignment for arbitrary pointer
+expressions or aliases.
+
+Signature checks enforce unique `nest` and `returned` parameters,
 unique fixed `sret`/Swift parameters, the first-or-second position for `sret`,
 void function returns with `sret`, and the last-parameter position for
 `inalloca`. Native argument edits and argument appends preflight these rules;

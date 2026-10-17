@@ -1079,7 +1079,20 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
         if properties.address_space != program_address_space {
             write!(out, " addrspace({})", properties.address_space).unwrap();
         }
+        // Inline legacy alignment attributes and the separate property share
+        // one source spelling. Emit only the winning inline entry, or reparsing
+        // the later property would overwrite it. Groups still override this
+        // alignment when LLVM resolves their attributes at end of module.
+        let mut function_alignment = properties.alignment;
         for attribute in function.attributes() {
+            if let Attribute::Integer {
+                kind: AttributeKind::Alignment,
+                value,
+            } = attribute
+            {
+                function_alignment = Some(*value);
+                continue;
+            }
             write!(out, " {}", print_attribute(module, attribute, false)?).unwrap();
         }
         for &group in function.attribute_groups() {
@@ -1106,7 +1119,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 write!(out, "(${})", comdat.name).unwrap();
             }
         }
-        if let Some(alignment) = properties.alignment {
+        if let Some(alignment) = function_alignment {
             write!(out, " align {alignment}").unwrap();
         }
         if let Some(gc) = &properties.gc {

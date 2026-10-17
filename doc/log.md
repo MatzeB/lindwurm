@@ -7199,6 +7199,40 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_hex_float_final_clippy.log. Formatting, Python syntax and diff
   checks pass.
 
+## 2026-10-17 — Effective function and function-pointer alignment queries
+
+- Added Module::function_alignment, resolving the separate property and legacy
+  inline/group attributes. The last alignment attribute in reference order wins,
+  rather than the largest value. Shared groups retain their native identities;
+  later group edits remain visible. Unresolved groups and foreign/retired function
+  handles are errors, and queries do not mutate the graph or its source hints.
+- Added function_pointer_alignment and an explicit-layout variant. Independent
+  Fi rules use only the target minimum (or one); Fn rules combine it with the
+  effective function alignment. In particular, Fi0/default and Fn0 differ for
+  aligned functions. Pointer storage size/ABI alignment remain separate.
+- Followed the pinned LLVM reader's validateEndOfModule and AttrBuilder merge,
+  plus Value::getPointerAlignment for pointer rules. Nix Clang 21.1.8 independently
+  accepts/emits seven declaration/definition cases covering explicit properties,
+  overriding groups, reference order, duplicate attributes and repeated groups:
+  /tmp/llparse_function_alignment_reference{,.out}.ll. This compiler reference is
+  not claimed to be the exact pinned LLVM checkout or a runtime execution test.
+- A native print/reparse regression exposed an existing printer bug: inline
+  alignment attributes were emitted before a conflicting raw property, which
+  could override them on reparse. The printer now emits one winning inline
+  alignment as the property, retaining shared group references and their later
+  precedence. Native storage itself is unchanged.
+- Five new tests cover native construction/edits, unknown groups, alignment
+  precedence, target-rule combinations, wide values, pointer-storage independence,
+  declaration/definition agreement, invalid handles and verified stable output.
+- Focused Nix tests pass 146 tests across five targets:
+  /tmp/llparse_function_alignment_focused.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_function_alignment_final_clippy.log. Formatting
+  and diff checks pass. No fresh full-suite or broad corpus replay is claimed;
+  the printer change only affects native inline legacy alignment attributes,
+  which the reader already represents as the separate property.
+  This is a native analysis API improvement; general strength-reduction solver
+  coverage and complete LLVM expressiveness remain open.
+
 ## 2026-10-17 — Atomic native region cloning
 
 - Added clone_blocks_to_end and RegionClone, accepting ordered source-block/new
