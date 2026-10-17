@@ -6967,3 +6967,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   is claimed for this item.
 - Formatting and diff checks pass. All-target Clippy with warnings denied
   passes: /tmp/llparse_profile_weights_clippy.log.
+
+## 2026-10-17 — Published profile contracts and native expected provenance
+
+- Checked instruction construction, attachments, cloning and final verification
+  now enforce branch-weight placement/count/type rules. Published tuple profiles
+  also require the common two-operand/string-header prefix. Generic payload,
+  operand, simultaneous assignment, value RAUW and metadata-reference edits
+  recheck affected consumers against the proposed final graph, including
+  transitive constant changes. Rejected edits preserve exact prior graph/use
+  order and hints. Generic non-profile metadata remains unrestricted by this
+  consumer-specific schema.
+- Forward nodes/unfilled weights remain supported during checked construction;
+  definite shape/type errors still fail. Reader deferral preserves explicit
+  unverified inspection and native repair. Known operandless specialized nodes
+  fail the profile prefix; other specialized debug nodes retain generic class
+  checks because their actual LLVM operand layouts differ from source fields.
+  Full specialized-profile layouts, function profiles and other profile-family
+  payload semantics remain separate coverage work.
+- The first corpus replay exposed three newly rejected benchmark inputs using
+  the expected marker, absent from the pinned local LLVM checkout. Added
+  BranchWeightProfile with native weights and an expected boolean, complete
+  node/instruction queries, construction and checked setters. Weights-only
+  setters retain completed provenance; full setters support origin-only edits.
+  Successor swaps retain provenance. Unknown/repeated markers fail schema checks.
+- Marker behavior follows the official LLVM BranchWeightMetadata documentation
+  and ProfDataUtils origin/offset helpers, checked on 2026-10-17; other rules
+  follow local Verifier.cpp at 096d061c1c2f91edef7186bd8b61067020f49898.
+  No LLVM executable comparison or Python verifier bug is claimed. The initial
+  three-file regression report is retained at
+  /tmp/llparse_profile_contracts_without_expected_bench.json.
+- Seven new public regressions cover malformed verified/unverified readers,
+  shared/generic graph edits, rollback/hints, forward completion, transitive
+  constants, clone rejection, rewrite filtering and expected provenance from
+  minimized PENNANT Parallel/Driver and Shootout hash2 inputs. Existing weight
+  tests now exercise marked profiles across all supported opcode/count families.
+  A new library test corrupts a prefix or weight while preserving reciprocal
+  links to prove final verification independently rejects both.
+- Fresh before/after verified print/reparse/DCE replays retain every per-file
+  result, failure message and removal count across 1,516 inputs: assembler
+  216/216 (128 removals), transforms 350/350 (554), benchmark 250/250 (0), mixed
+  325/350 (336), debug 349/350 (47). Reports:
+  /tmp/llparse_profile_contracts_{before,after}_{assembler,transforms,bench,mixed,debug}.json.
+- The roundtrip example builds; formatting/diff checks and all-target Clippy
+  with warnings denied pass: /tmp/llparse_profile_contracts_final_clippy.log.
+- The full Nix Rust suite passes 1,084 tests across 142 targets, including
+  doctests: /tmp/llparse_profile_contracts_full_suite.log.

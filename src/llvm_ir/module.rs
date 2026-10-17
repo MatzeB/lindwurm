@@ -98,6 +98,7 @@ pub use operand_views::{
     SwitchCase, SwitchOperands,
 };
 pub use pointer_metadata::PointerResultMetadata;
+pub use profile_weights::BranchWeightProfile;
 pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;
 use std::collections::{HashMap, HashSet};

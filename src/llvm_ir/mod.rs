@@ -77,6 +77,7 @@ pub use debug_metadata::{
 };
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use integer_range::{IntegerRangeError, IntegerRangeSet};
+pub use module::BranchWeightProfile;
 pub use module::MAX_ALIGNMENT;
 pub use module::NoAliasScopeConflict;
 pub use module::NoAliasScopeDeclaration;

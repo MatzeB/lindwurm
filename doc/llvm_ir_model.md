@@ -3160,6 +3160,15 @@ the linked constants' native widths; no i32 narrowing or probability normalizati
 is applied. Foldable integer constant expressions are accepted like other native
 constant queries; symbolic, poison, undef, vectors and nonintegers are rejected.
 
+`BranchWeightProfile { weights, expected }` also exposes the optional origin
+marker as a boolean, without classifying unmarked weights as measured data.
+`branch_weight_profile` and `instruction_branch_weight_profile` return this full
+snapshot; the weights-only queries omit the marker. Native construction through
+`add_branch_weight_profile` and `set_instruction_branch_weight_profile` sets
+weights and origin together. The weights-only setter preserves a completed
+existing origin and defaults to no marker when creating or repairing a profile.
+Origin-only changes receive a fresh tuple; full-profile no-ops preserve identity.
+
 `add_branch_weights_metadata(weights)` builds a nonempty tuple from existing
 integer constant handles, with reciprocal metadata operand uses. Repeats and
 integer widths are preserved. `set_instruction_branch_weights(id, Some(weights))`
@@ -3176,12 +3185,16 @@ indirectbr and callbr use successor counts; select uses two; call uses one; invo
 uses one execution count or two normal/unwind weights. This includes a weight on
 an unconditional branch, which that verifier permits despite the prose guide's
 conditional-only wording. Any integer constant width is accepted by that verifier;
-MDBuilder's usual native construction uses i32. The optional expected-string
-form is outside this pinned profile schema and is not interpreted by these APIs.
-Generic metadata can still carry other/version-specific forms.
+MDBuilder's usual native construction uses i32. The optional expected origin is
+also supported, following the [LLVM branch-weight schema](https://llvm.org/docs/BranchWeightMetadata.html)
+and [ProfDataUtils origin/offset helpers](https://github.com/llvm/llvm-project/blob/main/llvm/lib/IR/ProfDataUtils.cpp)
+checked on 2026-10-17. It precedes the first weight and does not contribute to the
+opcode's count. This addition was required by three benchmark corpus files whose
+LLVM version is newer than the pinned local checkout. Unknown or repeated marker
+strings are rejected rather than treated as weights or opaque semantic fields.
 
 `swap_branch_successors(id)` exchanges conditional true/false destinations and
-the corresponding two weights, leaving the condition unchanged. The caller
+the corresponding two weights, retaining origin and leaving the condition unchanged. The caller
 chooses when this behavior change is valid or complements the condition
 separately. PHI incoming occurrences need no repair because predecessor
 multiplicities stay identical, including parallel edges. Instruction IDs, operand
@@ -3192,11 +3205,33 @@ exact no-op. Known malformed weights are rejected before changing the branch.
 Fresh profile construction precedes one atomic operand swap; no fallible work
 follows successful operand assignment.
 
-These additive APIs do not change default verifier, generic metadata mutation,
-parser or printer contracts. Clients refresh weight snapshots after generic
-graph edits; whole-profile-family verification remains separate work. References
-are local Verifier.cpp, ProfDataUtils.cpp, MDBuilder.cpp, Instruction.cpp and
-Instructions.cpp. Tests cover native construction, all supported opcode forms,
+Checked construction, attachment replacement, cloning and final verification
+enforce the branch-weight schema. Generic metadata payload/reference changes,
+direct or simultaneous weight assignments, RAUW and transitive constant edits
+recheck the published instruction consumers against their final proposed graph.
+Invalid edits restore prior payloads, links, operand/use order and hints. Completed
+tuple profile records require at least two operands and a string header, including
+other named profile families; their further payload schemas are not inferred.
+Known operandless specialized nodes cannot satisfy this prefix. Other specialized
+debug nodes retain generic class checks: their LLVM operand layouts differ from
+their source fields, and deeper profile validation for these layouts remains open.
+
+Forward metadata nodes and unfilled weight inputs remain supported in checked
+construction. Definite header/count/type errors are still rejected; complete
+queries and final verification require filled inputs. Fresh-reader construction
+defers these contracts until binding finishes, so unverified parsing/printing can
+retain malformed profiles for native repair, including bad opcode placement.
+Function profiles and remaining profile-family semantics are separate coverage
+work. Clients refresh weight snapshots after generic graph edits.
+
+References are local Verifier.cpp, ProfDataUtils.cpp, MDBuilder.cpp,
+Instruction.cpp and Instructions.cpp. Tests cover native construction, all supported opcode forms,
 wide/zero weights, forward completion/repair, shared roots, parallel PHIs,
 malformed forms, no-ops, readonly errors and verified print/reparse. A forced
 late operand failure checks complete rollback with an active use-list hint.
+Additional regressions exercise generic graph edits, transitive constants,
+simultaneous assignments, attachment RAUW, clone rejection and rewrite metadata
+filtering. A reciprocal-but-corrupted graph proves final verification checks
+headers and weight values independently of the public setters.
+Expected-origin regressions use minimized weight pairs from PENNANT's Parallel
+and Driver inputs and Shootout hash2, including a high-bit unsigned i32 weight.

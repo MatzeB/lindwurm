@@ -115,6 +115,18 @@ fn opcode_counts_follow_the_pinned_verifier_including_unconditional_and_call_for
             module.instruction_branch_weights(id).unwrap(),
             Some(weights.clone())
         );
+        let profile = BranchWeightProfile {
+            weights: weights.clone(),
+            expected: true,
+        };
+        module
+            .set_instruction_branch_weight_profile(id, Some(&profile))
+            .unwrap();
+        assert_eq!(
+            module.instruction_branch_weight_profile(id).unwrap(),
+            Some(profile)
+        );
+        stable(&module);
         let before = format!("{module:?}");
         assert_eq!(
             module.set_instruction_branch_weights(id, Some(&vec![w; count + 1])),
@@ -136,6 +148,17 @@ fn opcode_counts_follow_the_pinned_verifier_including_unconditional_and_call_for
         assert_eq!(
             module.instruction_branch_weights(invoke).unwrap(),
             Some(vec![w; count])
+        );
+        let profile = BranchWeightProfile {
+            weights: vec![w; count],
+            expected: true,
+        };
+        module
+            .set_instruction_branch_weight_profile(invoke, Some(&profile))
+            .unwrap();
+        assert_eq!(
+            module.instruction_branch_weight_profile(invoke).unwrap(),
+            Some(profile)
         );
         stable(&module);
     }
@@ -162,6 +185,17 @@ fn opcode_counts_follow_the_pinned_verifier_including_unconditional_and_call_for
     assert_eq!(
         module.instruction_branch_weights(callbr).unwrap(),
         Some(vec![w; count])
+    );
+    let profile = BranchWeightProfile {
+        weights: vec![w; count],
+        expected: true,
+    };
+    module
+        .set_instruction_branch_weight_profile(callbr, Some(&profile))
+        .unwrap();
+    assert_eq!(
+        module.instruction_branch_weight_profile(callbr).unwrap(),
+        Some(profile)
     );
     stable(&module);
 }
@@ -243,7 +277,7 @@ fn malformed_schemas_pending_inputs_and_foreign_handles_are_readonly_errors() {
         "!{!\"branch_weights\", i32 1}",
         "!{!\"branch_weights\", i32 1, i32 poison}",
         "!{!\"branch_weights\", float 1.0, i32 2}",
-        "!{!\"branch_weights\", !\"expected\", i32 1, i32 2}",
+        "!{!\"branch_weights\", !\"unknown-origin\", i32 1, i32 2}",
     ] {
         let mut module = llvm_parse::parse_module_unverified(&format!("define void @f(i1 %c) {{\n br i1 %c, label %a, label %b, !prof !0\na: ret void\nb: ret void\n}}\n!0 = {tuple}\n")).unwrap();
         let branch = first(&module, Opcode::Br);
@@ -316,10 +350,20 @@ fn forward_weight_links_and_removal_allow_native_completion_and_repair() {
     assert_eq!(format!("{module:?}"), before);
     module.set_operand(operand, value).unwrap();
     assert_eq!(module.branch_weights(node).unwrap(), Some(vec![value]));
-    // Generic attachment installation remains available for unverified repair.
-    module
-        .set_instruction_metadata_attachment(ret, "prof".into(), Some(node))
-        .unwrap();
+    let before = format!("{module:?}");
+    assert_eq!(
+        module.set_instruction_metadata_attachment(ret, "prof".into(), Some(node)),
+        Err(IrError::InvalidBranchWeights)
+    );
+    assert_eq!(format!("{module:?}"), before);
+    stable(&module);
+    // The reader's explicit unverified mode retains malformed graphs for repair.
+    let mut module = llvm_parse::parse_module_unverified(
+        "define void @f() { ret void, !prof !0 }\n!0 = !{!\"branch_weights\", i32 42}\n",
+    )
+    .unwrap();
+    let ret = first(&module, Opcode::Ret);
+    let value = weight(&mut module, 32, 42);
     let before = format!("{module:?}");
     assert_eq!(
         module.instruction_branch_weights(ret),

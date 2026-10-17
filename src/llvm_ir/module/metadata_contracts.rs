@@ -27,6 +27,7 @@ impl Module {
         }
         self.check_instruction_range_attachments(instruction, metadata, allow_pending)?;
         self.check_instruction_pointer_attachments(instruction, metadata, allow_pending)?;
+        self.check_instruction_profile_attachments(instruction, metadata, allow_pending)?;
         self.check_alias_scope_attachments(metadata, allow_pending)
     }
 
@@ -45,6 +46,8 @@ impl Module {
             for attachment in instruction.metadata().iter().filter(|a| a.node == node) {
                 if attachment.kind.as_bytes() == b"range" {
                     self.check_range_metadata_data(instruction, node, data, replacement)?;
+                } else if attachment.kind.as_bytes() == b"prof" {
+                    self.check_profile_metadata_data(instruction, node, data, true, replacement)?;
                 } else {
                     self.check_pointer_metadata_data(
                         instruction,

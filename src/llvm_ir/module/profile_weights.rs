@@ -1,6 +1,14 @@
 //! Native branch-weight queries and edits, including profile-aware branch swaps.
 use super::*;
 
+/// Ordered native integer weights and their optional llvm.expect provenance.
+/// Absence of the marker does not imply measured profile data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BranchWeightProfile {
+    pub weights: Vec<ValueId>,
+    pub expected: bool,
+}
+
 impl Module {
     fn check_profile_weight(&self, value: ValueId) -> Result<(), IrError> {
         let data = self.value(value)?;
@@ -18,11 +26,46 @@ impl Module {
     /// nodes or inputs report BrokenLink. Integer widths and bit patterns are
     /// preserved, including weights wider than the usual i32 builder convention.
     pub fn branch_weights(&self, node: MetadataId) -> Result<Option<Vec<ValueId>>, IrError> {
-        let data = self
-            .metadata_node(node)?
-            .data
-            .as_ref()
-            .ok_or(IrError::BrokenLink)?;
+        Ok(self
+            .branch_weight_profile(node)?
+            .map(|profile| profile.weights))
+    }
+
+    /// Decode weights together with their optional expected-origin marker.
+    pub fn branch_weight_profile(
+        &self,
+        node: MetadataId,
+    ) -> Result<Option<BranchWeightProfile>, IrError> {
+        self.read_branch_weight_profile_data(
+            node,
+            self.metadata_node(node)?.data.as_ref(),
+            false,
+            None,
+        )
+    }
+
+    fn branch_weight_offset(fields: &[MetadataValue]) -> usize {
+        if matches!(fields.get(1), Some(MetadataValue::String(kind)) if kind == b"expected") {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn read_branch_weight_profile_data(
+        &self,
+        node: MetadataId,
+        data: Option<&MetadataNodeData>,
+        allow_pending: bool,
+        replacement: Option<(OperandId, ValueId)>,
+    ) -> Result<Option<BranchWeightProfile>, IrError> {
+        let Some(data) = data else {
+            return if allow_pending {
+                Ok(None)
+            } else {
+                Err(IrError::BrokenLink)
+            };
+        };
         let MetadataNodeData::Tuple { operands } = data else {
             return Err(IrError::InvalidBranchWeights);
         };
@@ -32,11 +75,13 @@ impl Module {
         if kind != b"branch_weights" {
             return Ok(None);
         }
-        if operands.len() < 2 {
+        let offset = Self::branch_weight_offset(operands);
+        if operands.len() <= offset {
             return Err(IrError::InvalidBranchWeights);
         }
         let mut weights = vec![];
-        for (index, field) in operands.iter().enumerate().skip(1) {
+        let mut pending = false;
+        for (index, field) in operands.iter().enumerate().skip(offset) {
             let MetadataValue::TypedValue {
                 ty: Type::Integer(bits),
                 operand,
@@ -48,14 +93,89 @@ impl Module {
             if slot.owner != OperandOwner::Metadata(node) || slot.index != index {
                 return Err(IrError::BrokenLink);
             }
-            let value = slot.value.ok_or(IrError::BrokenLink)?;
+            let value = if let Some((changed, value)) = replacement
+                && changed == *operand
+            {
+                Some(value)
+            } else {
+                slot.value
+            };
+            let Some(value) = value else {
+                if !allow_pending {
+                    return Err(IrError::BrokenLink);
+                }
+                pending = true;
+                continue;
+            };
             if self.value(value)?.ty != Type::Integer(*bits) {
                 return Err(IrError::InvalidBranchWeights);
             }
             self.check_profile_weight(value)?;
             weights.push(value);
         }
-        Ok(Some(weights))
+        Ok((!pending).then_some(BranchWeightProfile {
+            weights,
+            expected: offset == 2,
+        }))
+    }
+
+    pub(super) fn check_profile_metadata_data(
+        &self,
+        instruction: &Instruction,
+        node: MetadataId,
+        data: Option<&MetadataNodeData>,
+        allow_pending: bool,
+        replacement: Option<(OperandId, ValueId)>,
+    ) -> Result<(), IrError> {
+        let Some(data) = data else {
+            return if allow_pending {
+                Ok(())
+            } else {
+                Err(IrError::BrokenLink)
+            };
+        };
+        let MetadataNodeData::Tuple { operands } = data else {
+            // Specialized debug nodes have LLVM operand layouts distinct from
+            // their source fields. Do not invent a tuple layout for them. The
+            // known operandless kinds cannot satisfy even the common prefix.
+            return if Self::metadata_payload_has_no_operands(data) {
+                Err(IrError::InvalidBranchWeights)
+            } else {
+                Ok(())
+            };
+        };
+        if operands.len() < 2 {
+            return Err(IrError::InvalidBranchWeights);
+        }
+        let Some(MetadataValue::String(kind)) = operands.first() else {
+            return Err(IrError::InvalidBranchWeights);
+        };
+        if kind == b"branch_weights" {
+            self.check_branch_weight_count(
+                instruction,
+                operands.len() - Self::branch_weight_offset(operands),
+            )?;
+            self.read_branch_weight_profile_data(node, Some(data), allow_pending, replacement)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_instruction_profile_attachments(
+        &self,
+        instruction: &Instruction,
+        metadata: &[MetadataAttachment],
+        allow_pending: bool,
+    ) -> Result<(), IrError> {
+        for attachment in metadata.iter().filter(|a| a.kind.as_bytes() == b"prof") {
+            self.check_profile_metadata_data(
+                instruction,
+                attachment.node,
+                self.metadata_node(attachment.node)?.data.as_ref(),
+                allow_pending,
+                None,
+            )?;
+        }
+        Ok(())
     }
 
     fn check_branch_weight_count(
@@ -87,11 +207,22 @@ impl Module {
 
     /// This instruction's ordered weights, validating opcode/count conventions.
     /// Absent !prof and other named profile families return None. This is an
-    /// explicit query; the default verifier's profile-schema coverage is unchanged.
+    /// complete query; checked edits and final verification enforce the same
+    /// branch-weight schema, allowing pending metadata only during construction.
     pub fn instruction_branch_weights(
         &self,
         id: InstructionId,
     ) -> Result<Option<Vec<ValueId>>, IrError> {
+        Ok(self
+            .instruction_branch_weight_profile(id)?
+            .map(|profile| profile.weights))
+    }
+
+    /// Completed profile snapshot, including llvm.expect provenance.
+    pub fn instruction_branch_weight_profile(
+        &self,
+        id: InstructionId,
+    ) -> Result<Option<BranchWeightProfile>, IrError> {
         let instruction = self.instruction(id)?;
         let mut profiles = instruction
             .metadata()
@@ -103,9 +234,9 @@ impl Module {
         if profiles.next().is_some() {
             return Err(IrError::InvalidMetadata);
         }
-        let weights = self.branch_weights(profile.node)?;
-        if let Some(weights) = &weights {
-            self.check_branch_weight_count(instruction, weights.len())?;
+        let weights = self.branch_weight_profile(profile.node)?;
+        if let Some(profile) = &weights {
+            self.check_branch_weight_count(instruction, profile.weights.len())?;
         }
         Ok(weights)
     }
@@ -143,11 +274,17 @@ impl Module {
         result
     }
 
-    fn build_branch_weights(&mut self, weights: &[ValueId]) -> Result<MetadataId, IrError> {
+    fn build_branch_weights(
+        &mut self,
+        profile: &BranchWeightProfile,
+    ) -> Result<MetadataId, IrError> {
         let node = self.reserve_inline_metadata(false);
         let mut fields = vec![MetadataValue::String(b"branch_weights".to_vec())];
+        if profile.expected {
+            fields.push(MetadataValue::String(b"expected".to_vec()));
+        }
         let mut assignments = vec![];
-        for &value in weights {
+        for &value in &profile.weights {
             let ty = self.value(value)?.ty.clone();
             let operand = self.add_metadata_value_operand(node, fields.len())?;
             fields.push(MetadataValue::TypedValue { ty, operand });
@@ -170,10 +307,23 @@ impl Module {
         &mut self,
         weights: &[ValueId],
     ) -> Result<MetadataId, IrError> {
-        if weights.is_empty() {
+        self.add_branch_weight_profile(&BranchWeightProfile {
+            weights: weights.to_vec(),
+            expected: false,
+        })
+    }
+
+    /// Build weights with explicit expected provenance, without source spelling.
+    pub fn add_branch_weight_profile(
+        &mut self,
+        profile: &BranchWeightProfile,
+    ) -> Result<MetadataId, IrError> {
+        if profile.weights.is_empty() {
             return Err(IrError::InvalidBranchWeights);
         }
-        self.with_weight_allocation(weights, |module| module.build_branch_weights(weights))
+        self.with_weight_allocation(&profile.weights, |module| {
+            module.build_branch_weights(profile)
+        })
     }
 
     /// Set this instruction's weights, replacing any existing !prof family.
@@ -186,14 +336,34 @@ impl Module {
         id: InstructionId,
         weights: Option<&[ValueId]>,
     ) -> Result<(), IrError> {
+        let profile = weights.map(|weights| BranchWeightProfile {
+            weights: weights.to_vec(),
+            expected: self
+                .instruction_branch_weight_profile(id)
+                .ok()
+                .flatten()
+                .is_some_and(|old| old.expected),
+        });
+        self.set_instruction_branch_weight_profile(id, profile.as_ref())
+    }
+
+    /// Set weights and origin together. The weights-only setter preserves a
+    /// completed existing origin, or uses no marker for a new/repaired profile.
+    /// All no-op, sharing, repair and rollback guarantees apply to both setters.
+    pub fn set_instruction_branch_weight_profile(
+        &mut self,
+        id: InstructionId,
+        profile: Option<&BranchWeightProfile>,
+    ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
-        let old = self.instruction_branch_weights(id);
-        if let Some(weights) = weights {
+        let old = self.instruction_branch_weight_profile(id);
+        if let Some(profile) = profile {
+            let weights = &profile.weights;
             self.check_branch_weight_count(instruction, weights.len())?;
             for &weight in weights {
                 self.check_profile_weight(weight)?;
             }
-            if old.as_ref().ok().and_then(|old| old.as_deref()) == Some(weights) {
+            if old.as_ref().ok().and_then(|old| old.as_ref()) == Some(profile) {
                 return Ok(());
             }
         } else {
@@ -235,9 +405,9 @@ impl Module {
             .collect();
         self.check_instruction_metadata_for_function(function, &others)?;
         self.check_instruction_metadata_contracts(instruction, &others, true)?;
-        match weights {
-            Some(weights) => self.with_weight_allocation(weights, |module| {
-                let node = module.build_branch_weights(weights)?;
+        match profile {
+            Some(profile) => self.with_weight_allocation(&profile.weights, |module| {
+                let node = module.build_branch_weights(profile)?;
                 if let Some(index) = position {
                     metadata[index].node = node;
                 } else {
@@ -280,36 +450,76 @@ impl Module {
             .operand(false_destination)?
             .value
             .ok_or(IrError::BrokenLink)?;
-        let weights = self.instruction_branch_weights(id)?;
-        let reversed = weights.as_ref().map(|weights| vec![weights[1], weights[0]]);
+        let weights = self.instruction_branch_weight_profile(id)?;
+        let reversed = weights.as_ref().map(|profile| BranchWeightProfile {
+            weights: vec![profile.weights[1], profile.weights[0]],
+            expected: profile.expected,
+        });
         let changed_weights = reversed.as_ref() != weights.as_ref();
         let mut metadata = instruction.metadata.clone();
         let function = self.block(instruction.parent)?.parent;
         self.check_instruction_metadata_for_function(function, &metadata)?;
         self.check_instruction_metadata_contracts(instruction, &metadata, true)?;
-        self.with_weight_allocation(reversed.as_deref().unwrap_or_default(), |module| {
-            if changed_weights {
-                let node = module.build_branch_weights(reversed.as_ref().unwrap())?;
-                metadata
-                    .iter_mut()
-                    .find(|a| a.kind.as_bytes() == b"prof")
-                    .unwrap()
-                    .node = node;
-            }
-            // Last fallible operation; it restores slots/reverse uses on error.
-            module.set_operands(&[(true_destination, right), (false_destination, left)])?;
-            if changed_weights {
-                module.instructions[id.slot].as_mut().unwrap().metadata = metadata;
-                module.discard_use_list_orders();
-            }
-            Ok(())
-        })
+        self.with_weight_allocation(
+            reversed
+                .as_ref()
+                .map(|p| p.weights.as_slice())
+                .unwrap_or_default(),
+            |module| {
+                if changed_weights {
+                    let node = module.build_branch_weights(reversed.as_ref().unwrap())?;
+                    metadata
+                        .iter_mut()
+                        .find(|a| a.kind.as_bytes() == b"prof")
+                        .unwrap()
+                        .node = node;
+                }
+                // Last fallible operation; it restores slots/reverse uses on error.
+                module.set_operands(&[(true_destination, right), (false_destination, left)])?;
+                if changed_weights {
+                    module.instructions[id.slot].as_mut().unwrap().metadata = metadata;
+                    module.discard_use_list_orders();
+                }
+                Ok(())
+            },
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn final_verification_rejects_bad_profile_prefixes_and_values_with_reciprocal_links() {
+        for corrupt_header in [false, true] {
+            let mut module = crate::llvm_parse::parse_module("define void @f(i1 %c) {\n br i1 %c, label %a, label %b, !prof !0\na: ret void\nb: ret void\n}\n!0 = !{!\"branch_weights\", i32 1, i32 2}\n").unwrap();
+            let node = module.metadata_reference(0);
+            if corrupt_header {
+                let Some(MetadataNodeData::Tuple { operands }) =
+                    &mut module.metadata_nodes[node.slot].data
+                else {
+                    panic!()
+                };
+                operands[0] = MetadataValue::Null;
+            } else {
+                let slot = module
+                    .owner_operands(OperandOwner::Metadata(node))
+                    .unwrap()
+                    .next()
+                    .unwrap();
+                let old = module.operand(slot).unwrap().value.unwrap();
+                let poison = module
+                    .add_constant_value(Type::Integer(32), Constant::Poison)
+                    .unwrap();
+                module.operands[slot.slot].as_mut().unwrap().value = Some(poison);
+                module.values[old.slot].uses.retain(|&s| s != slot);
+                module.values[poison.slot].uses.push(slot);
+            }
+            module.verify_links().unwrap();
+            assert_eq!(module.verify(), Err(IrError::InvalidBranchWeights));
+        }
+    }
 
     #[test]
     fn late_branch_operand_failure_restores_weight_nodes_slots_uses_and_hints() {
