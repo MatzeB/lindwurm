@@ -45,6 +45,7 @@ mod attributes;
 mod calling_convention;
 mod data_layout;
 mod debug;
+mod debug_expression;
 mod debug_metadata;
 mod gep;
 mod module;
@@ -66,6 +67,9 @@ pub use data_layout::{
     ManglingMode, PointerLayout, StructLayout, TypeSize,
 };
 pub use debug::DebugRecordKind;
+pub use debug_expression::{
+    DebugExpression, DebugExpressionError, DebugExpressionFragment, DebugExpressionOperation,
+};
 pub use debug_metadata::{
     DebugField, DebugFieldSchema, DebugFieldType, DebugNodeForm, DebugNodeKind, DebugSymbol,
     DebugSymbolKind,

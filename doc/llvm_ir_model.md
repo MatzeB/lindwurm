@@ -2676,3 +2676,40 @@ linkage and target can be staged by clearing its target, changing properties and
 binding the replacement before verification. Target-specific assembly-time
 expression representability and broader global-property verification remain
 separate work.
+
+## Native debug-expression operations
+
+`DebugExpression` holds LLVM DIExpression uint64 words as native numeric data.
+`from_operations` constructs them from checked `DebugExpressionOperation` values;
+`from_elements` preserves any raw word sequence, including unknown or truncated
+ones. `elements` is lossless and independent of source spelling. Operation
+constructors accept bounded DebugSymbol Operation tags and exactly the argument
+count used by local LLVM DIExpression::ExprOperand::getSize. Encoding/flag tags
+cannot be operation opcodes. This is LLVM's DIExpression word framing, not the
+full DWARF bytecode format; known operations outside LLVM's supported expression
+semantics retain its default one-word framing.
+
+`operations()` decodes tagged opcodes and argument vectors, reporting unknown
+opcodes or truncated arguments with their word offsets. Numeric arguments are
+never mistaken for opcodes. Fragment and location-operand queries consume this
+view: `fragment` returns the first fragment offset/size without narrowing or
+end-offset arithmetic; `location_operands` returns sorted, distinct LLVM_arg
+indices without counting through gaps or overflowing at u64::MAX. These are
+structural inspection APIs, not expression execution, stack validation,
+entry-value/fragment placement checks or target DWARF support guarantees.
+
+Module methods `debug_expression`, `add_debug_expression`,
+`define_debug_expression` and `set_debug_expression` expose native query,
+construction, source-numbered definition and editing. They use the ordinary
+context-owned specialized metadata payload and publication graph, with no
+parallel expression store or parser dependency. Querying another metadata kind
+returns None; forward shells report BrokenLink. The setter fills inline shells
+or edits existing expressions, retaining identity, numbering, distinctness and
+publication. Source-numbered forward shells first use the typed definition API,
+following generic metadata's lifecycle. Other installed kinds are rejected.
+Equal numeric words are no-ops even when source symbolic/numeric choices differ,
+preserving hints and the original payload. Real edits use the checked metadata
+transaction and invalidate hints. Known complete native streams use symbolic
+opcode tags; unknown/truncated raw streams remain numeric and round-trip without
+silently claiming semantic validity. This adds inspection/construction APIs;
+existing parser, printer and verifier behavior is unchanged.

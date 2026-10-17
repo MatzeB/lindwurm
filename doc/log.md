@@ -6395,3 +6395,55 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   and per-file removal counts remain unchanged as recorded above. No remaining
   failure was observed in these gates. Broader LLVM IR completeness, including
   target-specific alias expression representability, remains ongoing.
+
+## 2026-10-17 — Native DIExpression operation queries and construction
+
+- Audited the remaining mixed corpus failures before choosing this item. All
+  twenty-two are historical Bitcode fixtures (old syntax, upgrades or obsolete
+  metadata), not evidence of missing current debug-node kinds. A fresh positive
+  DebugInfo sample roundtrips 349/350 files with 47 DCE removals. Its sole raw
+  failure is WebAssembly/tls_pic_globals.ll, which contains [[TLS_MODE]] source
+  placeholders replaced by the LLVM RUN commands before parsing. Both exact
+  localexec/generaldynamic substitutions roundtrip successfully. Evidence:
+  /tmp/llparse_debug_info_audit.{json,log} and
+  /tmp/llparse_debug_info_template_variants.{json,log}. No parser acceptance
+  change or LLVM/Python bug is claimed from that audit.
+- Added DebugExpression, checked DebugExpressionOperation, fragment descriptions
+  and offset-bearing decoding errors. Expressions retain LLVM uint64 words;
+  operation constructors use bounded DebugSymbol Operation tags and exact LLVM
+  DIExpression word arities. Known opcode symbols are distinct from numeric
+  arguments, encoding tags and flag domains. Numeric source spellings map to
+  the same native data as named symbols. Unknown/truncated raw streams remain
+  lossless; checked decoding reports their errors without fabricating boundaries.
+- Fragment and explicit location-operand queries inspect tagged operations and
+  retain full-width offsets/sizes/indices. Location indices are deduplicated and
+  sorted without adding one to u64::MAX or requiring contiguous inputs. This is
+  structural inspection and construction, not stack execution, complete
+  DIExpression semantic validity or general DWARF bytecode decoding. Arity and
+  first-fragment rules were checked against local DebugInfoMetadata.cpp's
+  ExprOperand::getSize and getFragmentInfo implementations.
+- Module queries/constructors/definition/edit APIs use the ordinary context-owned
+  metadata graph: debug_expression, add_debug_expression,
+  define_debug_expression and set_debug_expression. No parallel persistent
+  expression store, text parser or printing bridge is introduced. The setter
+  preserves IDs, numbering, distinctness and publication; equal words preserve
+  original symbolic choices and active hints. Changes use the existing checked
+  metadata transaction. Inline shells can be filled by the setter; source-numbered
+  shells use the typed definition API. Wrong kinds and foreign handles fail
+  before mutation. Raw unknown/truncated streams serialize numerically.
+- Six public regressions cover arities and domains, argument boundaries, named
+  versus numeric input, fragment/location queries, malformed streams and exact
+  numeric roundtrips, native creation/numbered definition/editing, shell lifecycle,
+  wrong kinds/ownership, no-op hints and identity/distinctness preservation.
+- Focused gates pass 69 tests across six targets: library, foundational LLVM,
+  debug expressions, debug metadata, metadata payload edits and named metadata.
+  Evidence: /tmp/llparse_debug_expression_focused.log. The final typed numbered
+  definition helper is additionally checked by the six-test rerun:
+  /tmp/llparse_debug_expression_final_tests.log. These are additive APIs;
+  existing reader/printer/verifier paths are unchanged. No new full-suite or
+  repeat of the earlier four corpus manifests is claimed for this item.
+- All-target Clippy with warnings denied passes on the final API and test
+  sources (/tmp/llparse_debug_expression_final_clippy.log), and formatting/diff
+  checks pass. The original lint invocation overlapped the addition of the
+  numbered helper and used a stale library snapshot; the final invocation is
+  authoritative for that helper and its client test.
