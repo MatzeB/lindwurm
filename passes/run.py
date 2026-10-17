@@ -135,6 +135,24 @@ def run_pass[TArg, **P](
         ctx.pass_index += 1
 
 
+def run_named_pass(
+    ctx: PassRunContext,
+    named: Callable[..., object],
+    arg: object,
+    body: Callable[[], object],
+) -> None:
+    """Run `body` as the pass that `named` names, on `arg`, with its hooks
+    and stop points: for a pass whose work is no call of `named` on `arg`,
+    such as emission, which writes `arg` out."""
+    index = ctx.pass_index
+    try:
+        pass_name = _before_pass(ctx, index, named, arg)
+        body()
+        _after_pass(ctx, index, pass_name, arg)
+    finally:
+        ctx.pass_index += 1
+
+
 def run_pass_transform[TArg, TResult, **P](
     ctx: PassRunContext,
     function: Callable[Concatenate[TArg, P], TResult],

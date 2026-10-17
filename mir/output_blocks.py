@@ -304,6 +304,26 @@ def split_output(text: str) -> Output:
     return result
 
 
+def split_marked_output(text: str, marks: list[tuple[str | None, int]]) -> Output:
+    """The printed output in parts at `marks`, where the driver noted that
+    the output of a function, or with None the module's, starts: for
+    output such as assembly that does not scan as MIR."""
+    if text and not text.endswith("\n"):
+        raise OutputBlockError("output does not end with a newline")
+    for line in _lines(text):
+        if line == "```":
+            raise OutputBlockError("an output line '```' would close its block")
+    starts = [offset for _, offset in marks] + [len(text)]
+    result = Output(preamble=_lines(text[: starts[0]])[:-1] if marks else [])
+    for (name, start), end in zip(marks, starts[1:], strict=True):
+        lines = _lines(text[start:end])[:-1]
+        if name is None:
+            result.postamble.extend(lines)
+        else:
+            result.functions.setdefault(name, []).extend(lines)
+    return result
+
+
 def format_block(kind: str, output: list[str]) -> list[str]:
     """The fenced comment lines that hold `output`."""
     return [

@@ -226,9 +226,10 @@ def test_multi_function_capture_has_one_header() -> None:
     assert len(parse_mir(StringIO(out.getvalue())).functions) == 2
 
 
-def test_capture_after_last_stage_has_empty_run_list() -> None:
-    text = _dump(SOURCES[0], pipeline_stages()[-1].name, capture=True, before=False)
-    assert _header_options(text) == ["--run-pass="]
+def test_capture_after_last_mir_stage_resumes_at_emission() -> None:
+    *_, last_mir, emission = pipeline_stages()
+    text = _dump(SOURCES[0], last_mir.name, capture=True, before=False)
+    assert _header_options(text) == [f"--run-pass={emission.name}"]
 
 
 @pytest.mark.parametrize("suffix", ["0", "3", "-1", "", "late", "2@1"])

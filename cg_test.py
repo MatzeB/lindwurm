@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import re
 import shlex
 import sys
 from collections.abc import Callable
@@ -42,6 +43,7 @@ from isel.lower_memops import lower_memory_intrinsics
 from isel.masked_memory import expand_masked_memory
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
+from llvm_ir.globals import GlobalValue
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
@@ -58,6 +60,7 @@ from mir.output_blocks import (
     OutputBlockError,
     check_text,
     read_test_file,
+    split_marked_output,
     split_output,
     update_text,
 )
@@ -72,6 +75,7 @@ from passes.run import (
     PassPipelineStopped,
     PassRunContext,
     pass_name,
+    run_named_pass,
     run_pass,
     run_pass_transform,
 )
@@ -189,6 +193,20 @@ class CGContext:
     # Whether every MIR pass result is verified; a test that verifies the
     # same compilation another way may save the time.
     verify: bool = True
+    # "full" writes all of a function's assembly, "body" leaves out the
+    # lines that frame it (--asm).
+    asm_lines: str = "full"
+    # Whether the first data block holds all of the module's globals rather
+    # than those its functions refer to (--capture-data=all).
+    capture_all_data: bool = False
+    # Whether a capture's RUN header resumes the rest of the pipeline.
+    capture_to_end: bool = False
+    # Whether some function's assembly was written, and where the output of
+    # each function and of the module starts in a StringIO asm_out.
+    emitted: bool = field(default=False, init=False)
+    output_marks: list[tuple[str | None, int]] = field(
+        default_factory=list, init=False, repr=False
+    )
     # Analyses whose notes go with the printed MIR (mir/notes.py).
     print_analyses: tuple[str, ...] = ()
     # What the module's exception tables refer to, written at its end.
@@ -344,6 +362,12 @@ class StageContext:
     module: MIModule
     policy: X86Policy
     value: LLVMFunction | MIFunction
+    # The function's position among the module's definitions, which local
+    # labels take, and whether its assembly ends the file.
+    function_number: int = 0
+    footer: bool = True
+    # Whether the emission stage wrote the function's assembly.
+    emitted: bool = False
 
     def llvm(self) -> LLVMFunction:
         assert self.source is not None, "MIR input has no LLVM function"
@@ -681,6 +705,7 @@ def pipeline_stages() -> tuple[Stage, ...]:
         Stage(
             pass_name(x86_break_false_dependencies), _stage_x86_break_false_dependencies
         ),
+        Stage(pass_name(x86_emit_function), _stage_x86_emit_function),
     )
 
 
@@ -726,9 +751,17 @@ def cg_function(
         ctx, replace(x86_policy(llvm_function), object_format=ctx.object_format)
     )
     module = _mir_module(ctx, llvm_function.parent)
-    state = StageContext(ctx, llvm_function, module, policy, llvm_function)
+    state = StageContext(
+        ctx,
+        llvm_function,
+        module,
+        policy,
+        llvm_function,
+        function_number=function_number,
+        footer=footer,
+    )
     try:
-        _run_function(ctx, state, function_number, footer=footer)
+        _run_function(ctx, state)
     finally:
         # The module holds only the functions in flight.
         if isinstance(state.value, MIFunction) and state.value.module is module:
@@ -790,9 +823,7 @@ def _maybe_reparse(ctx: CGContext, state: StageContext, stage: Stage) -> None:
     state.value = function
 
 
-def _run_function(
-    ctx: CGContext, state: StageContext, function_number: int, *, footer: bool
-) -> None:
+def _run_function(ctx: CGContext, state: StageContext) -> None:
     try:
         stages = selected_stages(ctx)
         last_index = 0
@@ -805,18 +836,35 @@ def _run_function(
         write_stopped(state, stopped.value, stages, last_index)
         return
 
-    if ctx.run_passes is not None:
-        if isinstance(state.value, MIFunction):
-            write_mir(state, state.value)
-        else:
-            ctx.asm_out.write(str(state.value))
+    if state.emitted:
         return
+    if isinstance(state.value, MIFunction):
+        write_mir(state, state.value)
+    else:
+        ctx.asm_out.write(str(state.value))
+
+
+# The lines that frame a function's assembly, which `--asm=body` leaves out.
+_FRAME_LINE = re.compile(r"\s*\.(text|globl|p2align|type|size)\b|\.Lfunc_end\d+:$")
+
+
+def _stage_x86_emit_function(state: StageContext) -> None:
+    run_named_pass(
+        state.codegen.pass_context,
+        x86_emit_function,
+        state.mir(),
+        partial(_emit_function, state),
+    )
+
+
+def _emit_function(state: StageContext) -> None:
+    """Write the function's assembly, and its constant pool after it."""
+    ctx = state.codegen
     function = state.mir()
     policy = state.policy
     # The symbol and its attributes are those of its declaration in the data.
     declaration = function.declaration
     assert declaration is not None
-
     # MIR-owned pool entries are named and emitted with their function.
     constant_pool = [
         constant
@@ -824,12 +872,12 @@ def _run_function(
         if isinstance(constant, LLVMGlobalVariable)
     ]
     ctx.symbol_names.update(x86_symbol_names(constant_pool, ctx.object_format))
-
+    out = StringIO()
     x86_emit_function(
-        ctx.asm_out,
+        out,
         function.name,
         function,
-        function_number=function_number,
+        function_number=state.function_number,
         linkage=declaration.linkage,
         symbol_names=ctx.symbol_names,
         alignment=policy.function_alignment,
@@ -839,17 +887,33 @@ def _run_function(
         rtlib_use_got=policy.rtlib_use_got,
         unwind_table=policy.unwind_table,
         module_exceptions=ctx.module_exceptions,
-        footer=footer,
+        footer=state.footer,
     )
     if constant_pool:
         x86_emit_globals(
-            ctx.asm_out,
+            out,
             constant_pool,
             ctx.symbol_names,
             object_format=ctx.object_format,
             data_layout=state.layout,
             footer=False,
         )
+    text = out.getvalue()
+    if ctx.asm_lines == "body":
+        text = "".join(
+            line for line in text.splitlines(True) if not _FRAME_LINE.match(line)
+        )
+    _mark_output(ctx, function.name)
+    ctx.asm_out.write(text)
+    state.emitted = True
+    ctx.emitted = True
+
+
+def _mark_output(ctx: CGContext, name: str | None) -> None:
+    """Note where the output of function `name`, or with None the module's,
+    starts, for output blocks of assembly, which do not scan as MIR."""
+    if isinstance(ctx.asm_out, StringIO):
+        ctx.output_marks.append((name, ctx.asm_out.tell()))
 
 
 def write_mir(state: StageContext, function: MIFunction) -> None:
@@ -869,13 +933,10 @@ def write_mir(state: StageContext, function: MIFunction) -> None:
     if data is not None:
         if ctx.data_printer is None or ctx.data_printer.module is not data:
             ctx.data_printer = DataPrinter(data)
-            out.write(
-                data_block(
-                    state.module,
-                    printer=ctx.data_printer,
-                    extra=llvm_references(ctx.data_definitions),
-                )
-            )
+            extra = llvm_references(ctx.data_definitions)
+            if ctx.capture_all_data:
+                extra.extend(data.globals)
+            out.write(data_block(state.module, printer=ctx.data_printer, extra=extra))
         out.write(data_block(state.module, [function], ctx.data_printer))
     # Functions are written as they are done, so a dialect is imported where
     # one first needs it.
@@ -916,7 +977,11 @@ def write_stopped(
                 if stage.run is stages[following].run
             )
             selector = stage_specifiers(pipeline)[resume_index]
-        header = f"// RUN: --run-pass={selector}\n"
+        header = (
+            f"// RUN: --start-before={selector}\n"
+            if ctx.capture_to_end and selector
+            else f"// RUN: --run-pass={selector}\n"
+        )
         if ctx.capture_header is None:
             ctx.asm_out.write(header)
             ctx.capture_header = header
@@ -951,8 +1016,10 @@ def selected_stages(ctx: CGContext, *, mir: bool = False) -> tuple[Stage, ...]:
     return () if mir else stages
 
 
-def cg_mir(ctx: CGContext, function: MIFunction) -> None:
-    """Run requested stages on parsed MIR and print the verified result."""
+def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> None:
+    """Run requested stages on parsed MIR and print the verified result, or
+    the assembly if the stages end in emission. `function_number` is the
+    function's position in its file, which local labels take."""
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
     verify_mir(ctx.pass_context, "parsing", function)
@@ -980,6 +1047,8 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
         function.module,
         configured_policy(ctx, function_policy(function)),
         function,
+        function_number=function_number,
+        footer=False,
     )
     function.policy = state.policy
     try:
@@ -987,10 +1056,13 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
         for current_index, stage in enumerate(stages):
             last_index = current_index
             stage.run(state)
+            if ctx.reparse_after is not None and isinstance(state.value, MIFunction):
+                _maybe_reparse(ctx, state, stage)
     except PassPipelineStopped as stopped:
         write_stopped(state, stopped.value, stages, last_index)
         return
-    write_mir(state, state.mir())
+    if not state.emitted:
+        write_mir(state, state.mir())
 
 
 def _pass_name_argument(value: str) -> str:
@@ -1077,6 +1149,8 @@ def _header_options(text: str) -> list[str]:
     forbidden = {
         "--output",
         "--capture",
+        "--capture-to-end",
+        "--capture-data",
         "--check",
         "--update",
         "--list-passes",
@@ -1093,8 +1167,34 @@ def _header_options(text: str) -> list[str]:
     return options
 
 
+def _emit_module(
+    ctx: CGContext, module: Module, globals_: list[GlobalValue] | None = None
+) -> None:
+    """Write what follows the functions: the data the exception tables refer
+    to, and the module's globals, by default all it has."""
+    _mark_output(ctx, None)
+    if ctx.module_exceptions is not None:
+        x86_emit_exception_data(
+            ctx.asm_out,
+            ctx.module_exceptions,
+            ctx.symbol_names,
+            object_format=ctx.object_format,
+        )
+    x86_emit_globals(
+        ctx.asm_out,
+        list(module.globals) if globals_ is None else globals_,
+        ctx.symbol_names,
+        object_format=ctx.object_format,
+        data_layout=DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT),
+    )
+
+
 def _check_output_blocks(
-    path: Path, text: str, actual: str, args: argparse.Namespace
+    path: Path,
+    text: str,
+    actual: str,
+    args: argparse.Namespace,
+    marks: list[tuple[str | None, int]] | None = None,
 ) -> None:
     """Compare or replace the output blocks of a test.
 
@@ -1105,7 +1205,9 @@ def _check_output_blocks(
     parts = {"preamble": args.preamble, "postamble": args.postamble}
     try:
         test = read_test_file(text)
-        output = split_output(actual)
+        # Assembly does not scan as MIR: the driver notes where each part
+        # starts.
+        output = split_marked_output(actual, marks) if marks else split_output(actual)
         if args.update:
             updated = update_text(test, output, **parts)
             if updated == text:
@@ -1173,10 +1275,29 @@ def main(argv: list[str] | None = None) -> None:
         help="write the RUN header that resumes the captured .mi output",
     )
     parser.add_argument(
+        "--capture-to-end",
+        action="store_true",
+        help="with --capture, resume with the rest of the pipeline, emission "
+        "included, rather than the next pass",
+    )
+    parser.add_argument(
         "--run-pass",
         type=_pass_list,
         metavar="NAME[,NAME]",
         help="run exactly these passes; NAME@N selects occurrence N (one-based)",
+    )
+    parser.add_argument(
+        "--asm",
+        choices=("body", "full"),
+        help="which assembly lines to write: full (the default for LLVM "
+        "input), or body (for MIR input), leaving out .text, .globl, "
+        ".p2align, .type, .size and .Lfunc_end lines",
+    )
+    parser.add_argument(
+        "--capture-data",
+        choices=("referenced", "all"),
+        default="referenced",
+        help="which globals the data block of a capture holds",
     )
     parser.add_argument(
         "--reparse-after",
@@ -1453,7 +1574,12 @@ def main(argv: list[str] | None = None) -> None:
         except ParseError as error:
             sys.stderr.write(f"{llvm_ir}: {error}\n")
             sys.exit(1)
-        llvm_module = Module("mir")
+        # The module output of emission comes from the module's data.
+        llvm_module = (
+            mir_module.data
+            if mir_module.data is not None
+            else Module("mir", target_triple=mir_module.target.triple.encode())
+        )
     else:
         llvm_module = parse(StringIO(text))
         if llvm_module is None:
@@ -1503,6 +1629,9 @@ def main(argv: list[str] | None = None) -> None:
             module_exceptions=ModuleExceptions(),
             run_passes=args.run_pass,
             reparse_after=args.reparse_after,
+            asm_lines=args.asm or ("body" if mir_module is not None else "full"),
+            capture_all_data=args.capture_data == "all",
+            capture_to_end=args.capture_to_end,
             print_analyses=args.print_analysis or (),
             start_before=args.start_before,
             start_after=args.start_after,
@@ -1560,12 +1689,20 @@ def main(argv: list[str] | None = None) -> None:
         )
         if mir_module is not None:
             # Selection replaces a function in the module with its result.
-            for function in list(mir_module.functions):
+            for number, function in enumerate(list(mir_module.functions)):
                 if selected_functions is None or function.name in selected_functions:
-                    cg_mir(cg_context, function)
+                    cg_mir(cg_context, function, number)
+            if cg_context.emitted:
+                _emit_module(cg_context, llvm_module)
             if args.check or args.update:
                 assert isinstance(asm_out, StringIO)
-                _check_output_blocks(Path(llvm_ir), text, asm_out.getvalue(), args)
+                _check_output_blocks(
+                    Path(llvm_ir),
+                    text,
+                    asm_out.getvalue(),
+                    args,
+                    cg_context.output_marks,
+                )
             return
         module_globals = list(llvm_module.globals)
         cg_context.data_definitions = [
@@ -1580,25 +1717,12 @@ def main(argv: list[str] | None = None) -> None:
             if selected_functions is None or llvm_function.name in selected_functions:
                 cg_function(cg_context, llvm_function, function_number, footer=False)
             function_number += 1
-        if (
+        if cg_context.emitted or (
             args.stop_after is None
             and args.stop_before is None
             and args.run_pass is None
         ):
-            if cg_context.module_exceptions is not None:
-                x86_emit_exception_data(
-                    asm_out,
-                    cg_context.module_exceptions,
-                    symbol_names,
-                    object_format=object_format,
-                )
-            x86_emit_globals(
-                asm_out,
-                module_globals,
-                symbol_names,
-                object_format=object_format,
-                data_layout=DataLayout(llvm_module.data_layout or DEFAULT_DATA_LAYOUT),
-            )
+            _emit_module(cg_context, llvm_module, module_globals)
 
 
 if __name__ == "__main__":
