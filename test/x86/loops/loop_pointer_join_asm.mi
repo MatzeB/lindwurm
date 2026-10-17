@@ -1,0 +1,74 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --check-regalloc --asm=full
+// Keep: address protection, two schedulers and allocation interact.
+//
+// Here with the pressure scheduler and address protection, the defaults.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @loop_pointer_join(ptr, ptr)
+}
+g = import generic
+func @loop_pointer_join {
+  ^entry(%0:state, %start:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i8> = g.constant [constant="i8 0"]
+    %2:llvm<i8> = g.constant [constant="i8 -65"]
+    %3:llvm<i64> = g.constant [constant="i64 1"]
+    g.br
+    > ^loop %0, %start
+  ^loop(%4:state, %p:llvm<ptr>):
+    %ch:llvm<i8>, %5:state = g.load %p, %4
+    %next:llvm<ptr> = g.ptr_add %p, %3
+    %cold:llvm<i1> = g.icmp [pred=$g.ugt] %ch, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %cold
+    > ^decode %5
+    > ^join %5, %next
+  ^decode(%6:state):
+    %7:state = g.store [volatile=true] %next, %out, %6
+    %continuation:llvm<i8>, %8:state = g.load %next, %7
+    %extra:llvm<i64> = g.zext %continuation
+    %decoded:llvm<ptr> = g.ptr_add %next, %extra
+    g.br
+    > ^join %8, %decoded
+  ^join(%9:state, %joined:llvm<ptr>):
+    %10:state = g.store [volatile=true] %joined, %out, %9
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %ch, %1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %10
+    > ^loop %10, %joined
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11, %joined
+  ^abi_exit(%12:state, %13:llvm<ptr>):
+}
+// ```output
+// .text
+// .globl	loop_pointer_join
+// .p2align	4, 0x90
+// .type	loop_pointer_join,@function
+// loop_pointer_join:
+// 	.cfi_startproc
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	%rdi, (%rsi)
+// 	testb	%al, %al
+// 	je	.LBB0_4
+// .LBB0_2:
+// 	movzbl	(%rdi), %eax
+// 	incq	%rdi
+// 	cmpb	$191, %al
+// 	jbe	.LBB0_1
+// 	movq	%rdi, (%rsi)
+// 	movzbl	(%rdi), %ecx
+// 	addq	%rcx, %rdi
+// 	jmp	.LBB0_1
+// .LBB0_4:
+// 	movq	%rdi, %rax
+// 	retq
+// .Lfunc_end0:
+// .size	loop_pointer_join, .Lfunc_end0-loop_pointer_join
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```

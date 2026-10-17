@@ -378,9 +378,9 @@ In `test/x86/loops/`:
 | `cg.placement.t` | `placement.mi` (placement, tail duplication disabled) |
 | `cg.demand_placement.t` | `demand_placement.mi`, `demand_placement_enabled.mi`; shell keeps CLI default/disable equality |
 | `cg.fma_hoist.t` | `fma_hoist.mi` (isel state ordering before the packed store) |
-| `cg.induction.t` | Kept: LLVM strength reduction and final counter/exit value flow |
-| `cg.lsr_nested_base.t` | Kept: LLVM strength reduction and final nested addresses |
-| `cg.loop_pointer_join.t` | Kept: address protection, scheduling and allocation interact |
+| `cg.induction.t` | `induction_asm.mi`: LLVM strength reduction and final counter/exit value flow |
+| `cg.lsr_nested_base.t` | `lsr_nested_base_asm.mi`: LLVM strength reduction and final nested addresses |
+| `cg.loop_pointer_join.t` | `loop_pointer_join_asm.mi`, `loop_pointer_join_current_asm.mi`, `loop_pointer_join_unprotected_asm.mi`: address protection, scheduling and allocation interact |
 
 `x86_strength_reduce` consumes LLVM IR, not MIR, so it has no standalone MIR
 pass entry point. Its induction and nested-base guards stay in pipeline tests

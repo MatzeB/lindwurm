@@ -1,0 +1,75 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Strength reduction hoists what a loop does not vary out of every enclosing
+// loop, to its preheader (isel/lsr_expand.py). The loop analysis also calls an
+// irreducible cycle a loop; here the cycle around the inner loop is entered
+// at its header through pre and, from the entry, at back, so pre does not
+// dominate the loop. The expander moves code out of natural loops only, whose
+// header dominates all their blocks: the loop's base + 64 stays in reach of
+// its uses, folded into the store's address. Hoisting it into pre failed the
+// dominance check after llvm2mir (SPASS).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @fill(ptr, i64, i1, ptr)
+}
+g = import generic
+func @fill {
+  ^entry(%0:state, %base:llvm<ptr>, %n:llvm<i64>, %c:llvm<i1>, %more:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i32> = g.constant [constant="i32 0"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i64> = g.constant [constant="i64 64"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^pre %0
+    > ^back %0
+  ^pre(%6:state):
+    g.br
+    > ^outer %6
+  ^outer(%7:state):
+    %scevgep:llvm<ptr> = g.ptr_add %base, %5
+    g.br
+    > ^loop %7, %1
+  ^loop(%8:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+    %9:state = g.store [align=4] %3, %scevgep1, %8
+    %i.next:llvm<i64> = g.add [flags=("nuw", "nsw")] %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %i.next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^back %10
+  ^back(%11:state):
+    %again:llvm<i1>, %12:state = g.load [align=1, volatile=true] %more, %11
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^outer %12
+    > ^exit %12
+  ^exit(%13:state):
+    g.return
+    > ^abi_exit %13
+  ^abi_exit(%14:state):
+}
+// ```output
+// fill:
+// 	.cfi_startproc
+// 	testb	$1, %dl
+// 	je	.LBB0_3
+// 	.p2align	4
+// .LBB0_1:
+// 	xorl	%eax, %eax
+// 	.p2align	4
+// .LBB0_2:
+// 	movl	$0, 64(%rdi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB0_2
+// .LBB0_3:
+// 	movzbl	(%rcx), %eax
+// 	testb	%al, %al
+// 	jne	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```

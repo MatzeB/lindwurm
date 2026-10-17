@@ -1,0 +1,344 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=fib --function=steps --function=wraps --function=two_entries --function=left
+// Keep: LLVM strength reduction and final counter/exit register flow.
+//
+//
+// Counter rewrites must preserve the value used by the body and exit test.
+// Fib starts RBX at n+1, calls fib(RBX-3), then decrements and compares against
+// 3: the last recursive argument is 0, and the result includes the final +1.
+// The small-input path returns 1 without entering the loop.
+//
+//
+// The 32-bit step starts at start+3 and adds the old counter before subtracting
+// 3. The signed test and final multiply use that same old counter, including
+// when the loop exits on its first iteration.
+//
+//
+// Starting at INT_MAX and adding 1 wraps to INT_MIN in ECX. The exit keeps ECX
+// as the matched value and derives the inclusive trip count from the prior EAX;
+// for n=INT_MIN+2 this is three iterations, not two.
+//
+//
+// Both entries initialize the matching counter and accumulator: (a,0) for true,
+// (b,1) for false. Subtracting 2 before the loop balances its top-of-loop +2,
+// and the unsigned comparison includes the first value greater than 100.
+//
+//
+// The remaining-count value is 32-bit n-i, zero-extended for multiplication.
+// Each term uses the current i before incrementing it; the backedge compares
+// the updated 64-bit i against zero-extended n.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@.fmt = private unnamed_addr constant [28 x i8] c"%lld %d %d %d %d %lld %lld\0A\00"
+declare i32 @printf(ptr, ...)
+declare i64 @fib(i64)
+declare i32 @steps(i32)
+declare i32 @wraps(i32)
+declare i64 @two_entries(i64, i64, i1)
+declare i64 @left(i32, i64)
+declare i32 @main()
+}
+g = import generic
+func @fib {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i64> = g.constant [constant="i64 -1"]
+    %fib:llvm<ptr> = g.global [@fib]
+    %6:llvm<i64> = g.constant [constant="i64 -3"]
+    %7:llvm<i64> = g.constant [constant="i64 1"]
+    %8:llvm<i64> = g.constant [constant="i64 2"]
+    %small:llvm<i1> = g.icmp [pred=$g.ult] %n, %8
+    g.br [probabilities=(0x40000000, 0x40000000)] %small
+    > ^done %0, %2
+    > ^loop.preheader %0
+  ^loop.preheader(%9:state):
+    %lsr.add:llvm<i64> = g.add %n, %7
+    g.br
+    > ^loop %9, %lsr.add, %1
+  ^loop(%10:state, %lsr.iv:llvm<i64>, %sum:llvm<i64>):
+    %lsr.add1:llvm<i64> = g.add %lsr.iv, %6
+    %r:llvm<i64>, %11:state = g.call [function_type=llvm<"i64 (i64)">] %fib, %lsr.add1, %10
+    %sum.next:llvm<i64> = g.add %r, %sum
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %5
+    %last:llvm<i1> = g.icmp [pred=$g.ult] %lsr.iv.next, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %last
+    > ^exit %11
+    > ^loop %11, %lsr.iv.next, %sum.next
+  ^exit(%12:state):
+    %result:llvm<i64> = g.add %sum.next, %3
+    g.br
+    > ^done %12, %result
+  ^done(%13:state, %value:llvm<i64>):
+    g.return
+    > ^abi_exit %13, %value
+  ^abi_exit(%14:state, %15:llvm<i64>):
+}
+// ```output
+// fib:
+// 	.cfi_startproc
+// 	cmpq	$2, %rdi
+// 	jb	.LBB0_4
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	leaq	1(%rdi), %rbx
+// 	xorl	%r15d, %r15d
+// 	.p2align	4
+// .LBB0_2:
+// 	leaq	-3(%rbx), %rdi
+// 	callq	fib@PLT
+// 	addq	%rax, %r15
+// 	decq	%rbx
+// 	cmpq	$3, %rbx
+// 	jae	.LBB0_2
+// 	leaq	1(%r15), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_restore %r15
+// 	.cfi_restore %rbx
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @steps {
+  ^entry(%0:state, %start:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i32> = g.constant [constant="i32 1000"]
+    %3:llvm<i32> = g.constant [constant="i32 -3"]
+    %4:llvm<i32> = g.constant [constant="i32 4"]
+    %5:llvm<i32> = g.constant [constant="i32 -3"]
+    %6:llvm<i32> = g.constant [constant="i32 3"]
+    %lsr.add:llvm<i32> = g.add %start, %6
+    g.br
+    > ^loop %0, %lsr.add, %1
+  ^loop(%7:state, %lsr.iv:llvm<i32>, %acc:llvm<i32>):
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %5
+    %stop:llvm<i1> = g.icmp [pred=$g.slt] %lsr.iv.next, %4
+    %lsr.add1:llvm<i32> = g.add %lsr.iv.next, %acc
+    %lsr.add2:llvm<i32> = g.add %lsr.iv, %acc
+    %lsr.add3:llvm<i32> = g.add %lsr.add2, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %stop
+    > ^exit %7
+    > ^loop %7, %lsr.iv.next, %lsr.add3
+  ^exit(%8:state):
+    %scaled:llvm<i32> = g.mul %lsr.iv.next, %2
+    %sum:llvm<i32> = g.add %scaled, %lsr.add1
+    g.return
+    > ^abi_exit %8, %sum
+  ^abi_exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// steps:
+// 	.cfi_startproc
+// 	addl	$3, %edi
+// 	xorl	%eax, %eax
+// 	.p2align	4
+// .LBB1_1:
+// 	leal	-3(%rdi,%rax), %eax
+// 	subl	$3, %edi
+// 	cmpl	$4, %edi
+// 	jge	.LBB1_1
+// 	imull	$1000, %edi, %edi
+// 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wraps {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 2147483647"]
+    %2:llvm<i32> = g.constant [constant="i32 1000"]
+    %3:llvm<i32> = g.constant [constant="i32 -2147483647"]
+    %4:llvm<i32> = g.constant [constant="i32 1"]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %lsr.iv:llvm<i32>):
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %4
+    %stop:llvm<i1> = g.icmp [pred=$g.eq] %n, %lsr.iv.next
+    %lsr.add:llvm<i32> = g.add %lsr.iv.next, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %stop
+    > ^exit %5
+    > ^loop %5, %lsr.iv.next
+  ^exit(%6:state):
+    %scaled:llvm<i32> = g.mul %lsr.add, %2
+    %result:llvm<i32> = g.add %lsr.iv.next, %scaled
+    g.return
+    > ^abi_exit %6, %result
+  ^abi_exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// wraps:
+// 	.cfi_startproc
+// 	movl	$2147483647, %eax
+// 	jmp	.LBB2_2
+// 	.p2align	4
+// .LBB2_1:
+// 	movq	%rcx, %rax
+// .LBB2_2:
+// 	leal	1(%rax), %ecx
+// 	cmpl	%ecx, %edi
+// 	jne	.LBB2_1
+// 	subl	$2147483646, %eax
+// 	imull	$1000, %eax, %eax
+// 	addl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_entries {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.constant [constant="i64 100"]
+    %5:llvm<i64> = g.constant [constant="i64 2"]
+    %6:llvm<i64> = g.constant [constant="i64 -2"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^left %0
+    > ^right %0
+  ^left(%7:state):
+    g.br
+    > ^loop.preheader %7, %a, %2
+  ^right(%8:state):
+    g.br
+    > ^loop.preheader %8, %b, %1
+  ^loop.preheader(%9:state, %i.merge:llvm<i64>, %acc.merge:llvm<i64>):
+    %lsr.add:llvm<i64> = g.add %i.merge, %6
+    g.br
+    > ^loop %9, %lsr.add, %acc.merge
+  ^loop(%10:state, %lsr.iv:llvm<i64>, %acc:llvm<i64>):
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %5
+    %stop:llvm<i1> = g.icmp [pred=$g.ugt] %lsr.iv.next, %4
+    %lsr.add1:llvm<i64> = g.add %lsr.iv.next, %acc
+    %lsr.add2:llvm<i64> = g.add %lsr.iv, %acc
+    %lsr.add3:llvm<i64> = g.add %lsr.add2, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %stop
+    > ^exit %10
+    > ^loop %10, %lsr.iv.next, %lsr.add3
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11, %lsr.add1
+  ^abi_exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// two_entries:
+// 	.cfi_startproc
+// 	movl	$1, %eax
+// 	testb	$1, %dl
+// 	je	.LBB3_2
+// 	xorl	%eax, %eax
+// 	movq	%rdi, %rsi
+// .LBB3_2:
+// 	subq	$2, %rsi
+// 	.p2align	4
+// .LBB3_3:
+// 	leaq	2(%rsi,%rax), %rax
+// 	addq	$2, %rsi
+// 	cmpq	$100, %rsi
+// 	jbe	.LBB3_3
+// 	retq
+// 	.cfi_endproc
+// ```
+func @left {
+  ^entry(%0:state, %n32:llvm<i32>, %start:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i32> = g.constant [constant="i32 -1"]
+    %4:llvm<i64> = g.constant [constant="i64 1"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %n:llvm<i64> = g.zext %n32
+    %lsr.cast:llvm<i64> = g.zext %n32
+    %lsr.neg:llvm<i64> = g.sub %5, %lsr.cast
+    %lsr.cast1:llvm<i32> = g.trunc %start
+    %lsr.sub:llvm<i32> = g.sub %n32, %lsr.cast1
+    g.br
+    > ^loop %0, %lsr.sub, %start, %1
+  ^loop(%6:state, %lsr.iv:llvm<i32>, %i:llvm<i64>, %acc:llvm<i64>):
+    %wide:llvm<i64> = g.zext %lsr.iv
+    %term:llvm<i64> = g.mul %wide, %i
+    %acc.next:llvm<i64> = g.add %acc, %term
+    %i.next:llvm<i64> = g.add %i, %4
+    %lsr.add:llvm<i64> = g.add %lsr.neg, %i.next
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.add, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %6
+    > ^loop %6, %lsr.iv.next, %i.next, %acc.next
+  ^exit(%7:state):
+    g.return
+    > ^abi_exit %7, %acc.next
+  ^abi_exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// left:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	subl	%esi, %edi
+// 	movq	%rax, %rcx
+// 	xorl	%eax, %eax
+// 	.p2align	4
+// .LBB4_1:
+// 	movq	%rdi, %rdx
+// 	imulq	%rsi, %rdx
+// 	addq	%rdx, %rax
+// 	incq	%rsi
+// 	movq	%rsi, %rdx
+// 	decl	%edi
+// 	subq	%rcx, %rdx
+// 	jne	.LBB4_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @main {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %.fmt:llvm<ptr> = g.global [@.fmt]
+    %printf:llvm<ptr> = g.global [@printf]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i32> = g.constant [constant="i32 1000"]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i32> = g.constant [constant="i32 20"]
+    %left:llvm<ptr> = g.global [@left]
+    %6:llvm<i32> = g.constant [constant="i32 2"]
+    %7:llvm<i1> = g.constant [constant="i1 false"]
+    %8:llvm<i64> = g.constant [constant="i64 0"]
+    %9:llvm<i64> = g.constant [constant="i64 3"]
+    %10:llvm<i1> = g.constant [constant="i1 true"]
+    %11:llvm<i64> = g.constant [constant="i64 0"]
+    %12:llvm<i64> = g.constant [constant="i64 3"]
+    %two_entries:llvm<ptr> = g.global [@two_entries]
+    %13:llvm<i32> = g.constant [constant="i32 -2147483640"]
+    %14:llvm<i32> = g.constant [constant="i32 -2147483646"]
+    %wraps:llvm<ptr> = g.global [@wraps]
+    %15:llvm<i32> = g.constant [constant="i32 20"]
+    %steps:llvm<ptr> = g.global [@steps]
+    %16:llvm<i64> = g.constant [constant="i64 25"]
+    %fib:llvm<ptr> = g.global [@fib]
+    %f:llvm<i64>, %17:state = g.call [function_type=llvm<"i64 (i64)">] %fib, %16, %0
+    %s:llvm<i32>, %18:state = g.call [function_type=llvm<"i32 (i32)">] %steps, %15, %17
+    %w1:llvm<i32>, %19:state = g.call [function_type=llvm<"i32 (i32)">] %wraps, %14, %18
+    %w2:llvm<i32>, %20:state = g.call [function_type=llvm<"i32 (i32)">] %wraps, %13, %19
+    %t1:llvm<i64>, %21:state = g.call [function_type=llvm<"i64 (i64, i64, i1)">] %two_entries, %12, %11, %10, %20
+    %t2:llvm<i64>, %22:state = g.call [function_type=llvm<"i64 (i64, i64, i1)">] %two_entries, %9, %8, %7, %21
+    %t:llvm<i64> = g.add %t1, %t2
+    %s2:llvm<i32>, %23:state = g.call [function_type=llvm<"i32 (i32)">] %steps, %6, %22
+    %l1:llvm<i64>, %24:state = g.call [function_type=llvm<"i64 (i32, i64)">] %left, %5, %4, %23
+    %l2:llvm<i64>, %25:state = g.call [function_type=llvm<"i64 (i32, i64)">] %left, %3, %2, %24
+    %l:llvm<i64> = g.add %l1, %l2
+    %p:llvm<i32>, %26:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %.fmt, %f, %s, %w1, %w2, %s2, %t, %l, %25
+    g.return
+    > ^exit %26, %1
+  ^exit(%27:state, %28:llvm<i32>):
+}
