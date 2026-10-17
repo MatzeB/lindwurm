@@ -7332,6 +7332,23 @@ impl Module {
     }
 
     fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
+        self.check_operand_assignment_impl(id, value, true)
+    }
+
+    // Verification checks actual shuffle consumers separately. Revalidating
+    // their entire masks for every aggregate lane is quadratic in mask width.
+    // Mutation paths still check the hypothetical replacement's consumers.
+    fn check_installed_constant_operand(&self, id: OperandId) -> Result<(), IrError> {
+        let value = self.operand(id)?.value.ok_or(IrError::BrokenLink)?;
+        self.check_operand_assignment_impl(id, value, false)
+    }
+
+    fn check_operand_assignment_impl(
+        &self,
+        id: OperandId,
+        value: ValueId,
+        check_mask_users: bool,
+    ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let candidate = self.value(value)?;
         match operand.owner {
@@ -7527,7 +7544,9 @@ impl Module {
                         if candidate.ty != **element {
                             return Err(IrError::TypeMismatch);
                         }
-                        self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
+                        if check_mask_users {
+                            self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
+                        }
                     }
                     Some(Constant::Aggregate(slots)) => {
                         if slots.get(operand.index) != Some(&id) {
@@ -7537,7 +7556,9 @@ impl Module {
                         if candidate.ty != types[operand.index] {
                             return Err(IrError::TypeMismatch);
                         }
-                        self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
+                        if check_mask_users {
+                            self.check_shuffle_mask_users_with_replacement(owner, id, value)?;
+                        }
                     }
                     Some(Constant::GetElementPtr {
                         properties,
@@ -8663,10 +8684,7 @@ impl Module {
                     if self.operand(element)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
                     }
-                    self.check_operand_assignment(
-                        element,
-                        self.operand(element)?.value.ok_or(IrError::BrokenLink)?,
-                    )?;
+                    self.check_installed_constant_operand(element)?;
                 }
             }
             if let Some(Constant::GetElementPtr {
@@ -8713,10 +8731,7 @@ impl Module {
                 if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
                     return Err(IrError::BrokenLink);
                 }
-                self.check_operand_assignment(
-                    *operand,
-                    self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
-                )?;
+                self.check_installed_constant_operand(*operand)?;
             }
             if let Some(Constant::VectorOperation { opcode, operands }) = &value.constant {
                 let owner = ValueId {

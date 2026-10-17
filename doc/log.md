@@ -7277,3 +7277,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_global_prefix_focused.log. All-target Clippy with warnings denied
   passes: /tmp/llparse_global_prefix_clippy.log. No fresh full-suite run is claimed.
 - Formatting and diff checks pass.
+
+## 2026-10-17 — Avoid repeated shuffle-user validation during final verification
+
+- Profiled the existing timeout on Hexagon/autohvx/align-128b.ll using macOS
+  sample. The unmodified debug roundtrip eventually completed; the captured
+  stack shows final verification repeatedly checking a whole mask's consumers
+  for each aggregate operand, rebuilding integer-folding state each time.
+  Evidence: /tmp/llparse_shuffle_sample.txt and
+  /tmp/llparse_shuffle_profile_run.log.
+- Separated installed constant-input checks from hypothetical assignment checks.
+  Final verification retains local type/category/link checks and validates each
+  actual instruction/constant shuffle consumer through its existing verifier.
+  Aggregate/splat lanes no longer replay consumer checks individually. Public
+  mutation paths retain their full replacement/dependent-user validation and
+  rollback behavior; no persistent validation cache or module flag was added.
+- Added a reciprocal-but-invalid graph regression for fixed aggregate and
+  scalable splat masks, each used by instructions and constant shuffles. All
+  four cases still fail final verification with InvalidShuffleMask.
+- Focused Nix gates pass 53 tests across four targets:
+  /tmp/llparse_shuffle_verification_focused.log. The expanded four-case consumer
+  matrix also passes explicitly: /tmp/llparse_shuffle_verification_consumer_matrix.log.
+- The rebuilt debug binary completes the original verified print/reparse case
+  in a measured 8.832 seconds under the existing 30-second timeout:
+  /tmp/llparse_shuffle_verification_timing.log. This is a single local timing,
+  not a runtime guarantee or a timed assertion in the Rust tests.
+- Exact 2,000-input CodeGen replay improves to 1,969/2,000. The shuffle timeout
+  is the only changed per-file outcome; all other successes/errors are identical.
+  Report: /tmp/llparse_shuffle_verification_target_after.json. Remaining raw
+  template/constraint failures are retained; no fresh full-suite run is claimed.
+- All-target Clippy with warnings denied passes on the final consumer matrix:
+  /tmp/llparse_shuffle_verification_final_matrix_clippy.log. Formatting and diff
+  checks pass.

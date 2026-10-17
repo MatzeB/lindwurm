@@ -1019,6 +1019,10 @@ sampling minimum lanes is insufficient. Insertions without an intervening
 uniform broadcast do not establish uniformity. Input and mask scalability must
 match for both instruction and constant shuffles. Dependent users revalidate
 after expression edits, with rollback on invalid bounds or scalable selectors.
+Read-only module verification checks each actual shuffle consumer directly;
+it does not replay a hypothetical replacement against all mask users for every
+aggregate lane or splat input. Local operand/link checks remain in place, and
+mutation APIs retain their checks against affected consumers.
 
 `rebuild_constant` constructs a constant with new input handles while preserving
 its type and properties. Existing users keep the original constant; an identical

@@ -211,3 +211,82 @@ impl Module {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llvm_ir::InstructionData;
+
+    #[test]
+    fn final_verification_checks_actual_instruction_and_constant_mask_consumers() {
+        for (constant_user, scalable) in
+            [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let mut module = Module::new();
+            let ty = Type::Vector {
+                count: 2,
+                scalable,
+                element: Box::new(Type::Integer(32)),
+            };
+            let source = module
+                .add_constant_value(ty.clone(), Constant::Undef)
+                .unwrap();
+            let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+            let bad = module
+                .add_integer_constant(Type::Integer(32), if scalable { 1 } else { 4 })
+                .unwrap();
+            let mask = if scalable {
+                module.add_splat_constant(ty.clone(), zero).unwrap()
+            } else {
+                module
+                    .add_aggregate_constant(ty.clone(), vec![zero, zero])
+                    .unwrap()
+            };
+            if constant_user {
+                module
+                    .add_vector_operation_constant(
+                        ty.clone(),
+                        Opcode::ShuffleVector,
+                        vec![source, source, mask],
+                    )
+                    .unwrap();
+            } else {
+                let f = module.add_function("f");
+                let block = module.append_block(f, None).unwrap();
+                module
+                    .append_instruction_with_operands(
+                        block,
+                        Opcode::ShuffleVector,
+                        Some((ty, None)),
+                        InstructionData::Plain,
+                        &[source, source, mask],
+                    )
+                    .unwrap();
+                module
+                    .append_instruction_with_operands(
+                        block,
+                        Opcode::Ret,
+                        None,
+                        InstructionData::Plain,
+                        &[],
+                    )
+                    .unwrap();
+            }
+            module.verify().unwrap();
+            let slot = module
+                .value(mask)
+                .unwrap()
+                .constant
+                .as_ref()
+                .unwrap()
+                .operands()[0];
+            // Bypass mutation checks while preserving reciprocal links. The
+            // verifier must diagnose the installed mask at its actual consumer.
+            module.values[zero.slot].uses.retain(|&use_| use_ != slot);
+            module.operands[slot.slot].as_mut().unwrap().value = Some(bad);
+            module.values[bad.slot].uses.push(slot);
+            module.verify_links().unwrap();
+            assert_eq!(module.verify(), Err(IrError::InvalidShuffleMask));
+        }
+    }
+}
