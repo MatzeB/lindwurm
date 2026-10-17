@@ -462,10 +462,10 @@ In `test/x86/regalloc/` and `test/x86/regalloc_loops/`:
 | Old test | Single-pass tests / retained shell guard |
 |---|---|
 | `cg.regalloc_boundary_values.t` | `regalloc_boundary_values.mi` |
-| `cg.regalloc_carried_call_result.t` | `regalloc_carried_call_result.mi`; shell keeps frame/edge integration |
+| `cg.regalloc_carried_call_result.t` | `regalloc_carried_call_result.mi`; the assembly in `regalloc_carried_call_result_asm.mi` |
 | `cg.regalloc_carry_fixed.t` | `regalloc_carry_fixed.mi` |
 | `cg.regalloc_commute.t` | `regalloc_commute.mi` |
-| `cg.regalloc_displaced_store.t` | `regalloc_displaced_store.mi`; shell keeps frame/edge integration |
+| `cg.regalloc_displaced_store.t` | `regalloc_displaced_store.mi`; the assembly in `regalloc_displaced_store_asm.mi` |
 | `cg.regalloc_fixed_copy.t` | `regalloc_fixed_copy.mi` |
 | `cg.regalloc_fold_reload.t` | `regalloc_fold_reload.mi` |
 | `cg.regalloc_list_walk.t` | `regalloc_list_walk.mi` |
