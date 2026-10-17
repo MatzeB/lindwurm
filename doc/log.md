@@ -5196,3 +5196,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   completion criteria. This is a documentation-only plan update; checked the
   diff, with no code changes or test reruns.
 
+## 2026-10-17 — Native ThinLTO module and scalar payloads
+
+- Replaced SummaryDefinition's independently selectable kind/value pair with an
+  enum. Module records now contain a byte-string path and [u32; 5] hash; flags
+  and block counts contain u64 values. kind() derives the tag from the payload.
+  define_summary now accepts the native definition directly. Installed edits,
+  reserved forward handles and module-item positions retain their identities.
+- Moved the summary reader into llvm_parse/summary.rs. Module parsing follows
+  the pinned local LLVM LLParser.cpp schema: ordered path/hash fields and exactly
+  five unsigned 32-bit words, with no extra fields. Scalar parsing follows
+  parseUInt64's getLimitedValue behavior, including saturation on oversized
+  unsigned source integers; hash overflow is rejected as in parseUInt32. The
+  printer serializes native payloads without building generic field trees.
+- Migrated existing summary graph/edit tests and added five tests for native
+  byte paths and integer limits, malformed module/scalar payloads, overflow
+  saturation, duplicate/foreign edit rejection, stable identity and multiline
+  source locations. The final focused suite passes 131 tests across two targets:
+  /tmp/llparse_summary_native_final_tests.log. All-target check and Clippy with
+  warnings denied pass; logs: /tmp/llparse_summary_native_check.log and
+  /tmp/llparse_summary_native_final_clippy.log. The roundtrip example rebuild,
+  formatting and diff checks pass as well.
+- All twelve summary-containing cases selected from the four previous corpus
+  reports retain successful verified print/reparse stability. This also covers
+  all positive summary-containing Assembler cases selected with the existing
+  RUN-line filter. Reports: /tmp/llparse_summary_native_baseline.json and
+  /tmp/llparse_summary_native_roundtrips.json. No new Python bug was found;
+  no transformation logic changed.
+- Global-value, type-ID and compatible-vtable payloads still contain generic
+  field/keyword trees. Their per-family schemas, reference-kind validation and
+  native edits are the remaining ThinLTO migration; this commit does not claim
+  complete summary semantics or full LLVM-IR coverage.
+

@@ -3,8 +3,8 @@ use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
     DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, InstructionOperands, IrError,
     Linkage, MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module, ModuleItem,
-    Opcode, SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
-    UseListTarget, ValueId, ValueKind, ValueName, Visibility,
+    Opcode, SummaryDefinition, SummaryField, SummaryValue, SyncScopeId, ThreadLocalMode, Type,
+    UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind, ValueName, Visibility,
 };
 use crate::llvm_print::{format_llvm_bytes, format_llvm_string};
 use std::collections::{HashMap, HashSet};
@@ -143,20 +143,41 @@ fn print_summary_value(module: &Module, value: &SummaryValue) -> Result<String, 
                 None => format!("^{number}"),
             }
         }
-        SummaryValue::Tuple(fields) => {
-            let mut output = String::from("(");
-            for (index, field) in fields.iter().enumerate() {
-                if index != 0 {
-                    output.push_str(", ");
-                }
-                if let Some(name) = &field.name {
-                    write!(output, "{name}: ").unwrap();
-                }
-                output.push_str(&print_summary_value(module, &field.value)?);
-            }
-            output.push(')');
-            output
+        SummaryValue::Tuple(fields) => print_summary_fields(module, fields)?,
+    })
+}
+
+fn print_summary_fields(module: &Module, fields: &[SummaryField]) -> Result<String, IrError> {
+    let mut output = String::from("(");
+    for (index, field) in fields.iter().enumerate() {
+        if index != 0 {
+            output.push_str(", ");
         }
+        if let Some(name) = &field.name {
+            write!(output, "{name}: ").unwrap();
+        }
+        output.push_str(&print_summary_value(module, &field.value)?);
+    }
+    output.push(')');
+    Ok(output)
+}
+
+fn print_summary_definition(
+    module: &Module,
+    definition: &SummaryDefinition,
+) -> Result<String, IrError> {
+    Ok(match definition {
+        SummaryDefinition::Module { path, hash } => {
+            let [a, b, c, d, e] = hash;
+            format!(
+                "(path: {}, hash: ({a}, {b}, {c}, {d}, {e}))",
+                format_llvm_bytes(path)
+            )
+        }
+        SummaryDefinition::Flags(value) | SummaryDefinition::BlockCount(value) => value.to_string(),
+        SummaryDefinition::GlobalValue(fields)
+        | SummaryDefinition::TypeId(fields)
+        | SummaryDefinition::CompatibleVTable(fields) => print_summary_fields(module, fields)?,
     })
 }
 
@@ -686,8 +707,8 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                     out,
                     "^{} = {}: {}",
                     entry.number,
-                    definition.kind.as_str(),
-                    print_summary_value(module, &definition.value)?
+                    definition.kind().as_str(),
+                    print_summary_definition(module, definition)?
                 )
                 .unwrap();
                 continue;

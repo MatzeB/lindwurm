@@ -1769,13 +1769,26 @@ empty groups at parse completion and print without dangling references. Native
 reserved groups remain unresolved until explicitly defined; verification rejects
 an incomplete native module. Empty groups retain identity and may be defined
 later, activating their existing references.
-ThinLTO summaries have module-owned handles and typed entry kinds. Nested
-field trees carry integers, byte strings, keywords, tuples, and linked summary
-references, including forward and recursive references. References carry typed
-read/write access information; readonly/writeonly qualifiers do not obscure
-their linked targets. Edits validate handle
-ownership and basic entry shape; complete ThinLTO field-schema validation is
-not yet implemented.
+ThinLTO summaries have module-owned handles. `SummaryDefinition` is an enum:
+`Module { path: Vec<u8>, hash: [u32; 5] }`, `Flags(u64)` and `BlockCount(u64)`
+have native payloads. `kind()` derives the entry kind from its payload.
+`define_summary(number, definition)` fills a numbered entry, retaining a reserved
+forward handle; `set_summary_definition(id, definition)` edits an installed entry
+without changing its handle or module-item position. Duplicate definitions and
+foreign edit handles are rejected before mutation.
+
+The reader requires the module path and exactly five unsigned 32-bit hash words.
+Flags/block counts follow LLVM's unsigned 64-bit reader, including saturation of
+oversized unsigned source integers. Native clients use the bounded integer
+payloads directly; the printer serializes them canonically. Paths retain arbitrary
+bytes, including embedded zero and non-UTF-8 data.
+
+`GlobalValue`, `TypeId` and `CompatibleVTable` currently retain nested field trees
+carrying integers, byte strings, keywords, tuples and linked summary references,
+including forward and recursive references. References carry typed read/write
+access information; readonly/writeonly qualifiers do not obscure their targets.
+Those families still validate ownership and basic shape rather than a complete
+semantic field schema; their migration to typed payloads remains open.
 Names and explicit use-list formatting hints do not determine value identity.
 Changing an operand immediately changes printed IR through its live graph link.
 Unsupported source constructs produce diagnostics; there is no fallback module

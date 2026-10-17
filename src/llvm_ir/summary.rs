@@ -79,10 +79,30 @@ pub struct SummaryField {
     pub value: SummaryValue,
 }
 
+/// A summary's kind determines its payload; native clients cannot combine a
+/// scalar kind with a tuple or supply an oversized module hash word.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SummaryDefinition {
-    pub kind: SummaryKind,
-    pub value: SummaryValue,
+pub enum SummaryDefinition {
+    Module { path: Vec<u8>, hash: [u32; 5] },
+    Flags(u64),
+    BlockCount(u64),
+    // These families still use field trees while their schemas are migrated.
+    GlobalValue(Vec<SummaryField>),
+    TypeId(Vec<SummaryField>),
+    CompatibleVTable(Vec<SummaryField>),
+}
+
+impl SummaryDefinition {
+    pub fn kind(&self) -> SummaryKind {
+        match self {
+            Self::Module { .. } => SummaryKind::Module,
+            Self::Flags(_) => SummaryKind::Flags,
+            Self::BlockCount(_) => SummaryKind::BlockCount,
+            Self::GlobalValue(_) => SummaryKind::GlobalValue,
+            Self::TypeId(_) => SummaryKind::TypeId,
+            Self::CompatibleVTable(_) => SummaryKind::CompatibleVTable,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

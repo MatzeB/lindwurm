@@ -1,6 +1,7 @@
 //! Parse LLVM text into module-owned values with linked operands.
 mod lexical;
 mod module;
+mod summary;
 pub use module::{parse_module, parse_module as parse, parse_module_unverified};
 use std::fmt;
 

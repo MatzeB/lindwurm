@@ -32,6 +32,9 @@ Debug names already live in the module name map rather than value identity.
 - Specialized debug kinds, fields and symbols now use bounded tags with
   per-kind schemas. Deeper debug semantics and payload editing remain.
 - ThinLTO summary fields still contain generic semantic keywords.
+  The module/flags/block-count families now have native payloads in a tagged
+  SummaryDefinition enum; the remaining trees belong to global-value, type-ID
+  and compatible-vtable entries.
 
 ## Remaining work, prioritized
 
@@ -42,8 +45,11 @@ the remaining execution order; these are separate, committable work items.
 
 This is the remaining clear representation blocker: `SummaryValue::Keyword(String)`
 and `SummaryField::name: Option<String>` require consumers to understand source
-keywords. Summary validation currently checks lexical shape and broad top-level
-forms rather than each entry's semantic schema.
+keywords in the three remaining generic families. Their validation currently
+checks lexical shape and broad top-level forms rather than each entry's semantic
+schema. Module records, scalar flags and block counts have migrated, with native
+construction/editing and strict module-hash checks. Scalar source overflow follows
+LLVM's saturating u64 reader.
 
 1. Inventory the pinned LLVM reader's summary forms and our supported fixtures.
    Define typed payloads for module/global-value/type-ID/compatible-vtable
@@ -196,8 +202,9 @@ ordinary scalar passes do not need to wait for it.
 
 ### 5. Type ThinLTO summary schemas
 
-Summary references and entry kinds are already linked/typed, but
-`SummaryValue::Keyword` and named field trees remain generic. Replace those
+Summary references and entry kinds are already linked/typed. Module, flags and
+block-count payloads are native. `SummaryValue::Keyword` and named field trees
+remain generic in the other three families. Replace those
 semantic keywords/fields with typed payloads per summary kind and validate their
 shapes. Retain actual byte strings and summary handles.
 

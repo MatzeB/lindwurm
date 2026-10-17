@@ -13,9 +13,9 @@ use crate::llvm_ir::{
     GlobalProperties, GlobalSanitizer, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
     IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, LandingPadClause,
     LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataName,
-    MetadataNodeData, MetadataValue, Module, Opcode, OperandBundle, OperandId, SummaryAccess,
-    SummaryField, SummaryKind, SummaryValue, SymbolModifierKind, TailCallKind, ThreadLocalMode,
-    Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind, Visibility,
+    MetadataNodeData, MetadataValue, Module, Opcode, OperandBundle, OperandId, SummaryKind,
+    SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
+    UseListTarget, ValueId, ValueKind, Visibility,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
@@ -83,70 +83,6 @@ fn context_typed_value(
         return Err(error(line, "expected one LLVM value"));
     }
     Ok((ty, value.to_string()))
-}
-
-fn parse_summary_value(
-    graph: &mut Module,
-    text: &str,
-    line: usize,
-) -> Result<SummaryValue, ParseError> {
-    let text = text.trim();
-    if let Some(contents) = text
-        .strip_prefix('(')
-        .and_then(|text| text.strip_suffix(')'))
-    {
-        let mut fields = Vec::new();
-        if !contents.trim().is_empty() {
-            for field in split_top_level(contents, ',') {
-                let parts = split_top_level(field.trim(), ':');
-                let (name, value) = match parts.as_slice() {
-                    [value] => (None, *value),
-                    [name, value] if !name.trim().is_empty() => {
-                        (Some(name.trim().to_string()), *value)
-                    }
-                    _ => return Err(error(line, "invalid summary field")),
-                };
-                fields.push(SummaryField {
-                    name,
-                    value: parse_summary_value(graph, value, line)?,
-                });
-            }
-        }
-        return Ok(SummaryValue::Tuple(fields));
-    }
-    if text.starts_with('"') {
-        return Ok(SummaryValue::String(
-            decode_llvm_bytes(text).ok_or_else(|| error(line, "invalid summary string"))?,
-        ));
-    }
-    let (access, reference) = match text.split_once(char::is_whitespace) {
-        Some(("readonly", reference)) => (SummaryAccess::ReadOnly, reference.trim_start()),
-        Some(("writeonly", reference)) => (SummaryAccess::WriteOnly, reference.trim_start()),
-        _ => (SummaryAccess::ReadWrite, text),
-    };
-    if let Some(number) = reference.strip_prefix('^') {
-        let number = number
-            .parse::<u64>()
-            .map_err(|_| error(line, "invalid summary reference"))?;
-        return Ok(SummaryValue::Reference {
-            target: graph.summary_reference(number),
-            access,
-        });
-    }
-    if text == "null" {
-        return Ok(SummaryValue::Null);
-    }
-    if let Some(value) = parse_decimal_integer(text) {
-        return Ok(SummaryValue::Integer(value));
-    }
-    if !text.is_empty()
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
-    {
-        return Ok(SummaryValue::Keyword(text.to_string()));
-    }
-    Err(error(line, "invalid summary value"))
 }
 
 fn split_name<'a>(
@@ -4373,9 +4309,10 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 value.push(' ');
                 value.push_str(strip_comment(&continuation).trim());
             }
-            let value = parse_summary_value(&mut graph, &value, line)?;
+            let definition =
+                super::summary::parse_summary_definition(&mut graph, kind, &value, line)?;
             graph
-                .define_summary(number, kind, value)
+                .define_summary(number, definition)
                 .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }

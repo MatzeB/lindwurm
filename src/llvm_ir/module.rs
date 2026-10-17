@@ -44,7 +44,7 @@ use super::{
     AtomicOrdering, AtomicRmwOperation, AttributeForm, AttributeKind, AttributePosition,
     CallingConvention, CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate,
     IcmpPredicate, InitializationRange, MemoryEffects, MetadataName, Opcode, OperandBundleKind,
-    SummaryDefinition, SummaryEntry, SummaryKind, SummaryValue, Type, TypeName,
+    SummaryDefinition, SummaryEntry, SummaryValue, Type, TypeName,
 };
 use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;
@@ -2283,17 +2283,7 @@ impl Module {
                 self.summary_entry(*id)?;
             }
             SummaryValue::Tuple(fields) => {
-                for field in fields {
-                    if field.name.as_ref().is_some_and(|name| {
-                        name.is_empty()
-                            || !name.bytes().all(|byte| {
-                                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
-                            })
-                    }) {
-                        return Err(IrError::InvalidSummary);
-                    }
-                    self.check_summary_value(&field.value, require_definitions)?;
-                }
+                self.check_summary_fields(fields, require_definitions)?;
             }
             SummaryValue::Keyword(keyword)
                 if keyword.is_empty()
@@ -2308,30 +2298,47 @@ impl Module {
         Ok(())
     }
 
+    fn check_summary_fields(
+        &self,
+        fields: &[super::SummaryField],
+        require_definitions: bool,
+    ) -> Result<(), IrError> {
+        for field in fields {
+            if field.name.as_ref().is_some_and(|name| {
+                name.is_empty()
+                    || !name.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
+                    })
+            }) {
+                return Err(IrError::InvalidSummary);
+            }
+            self.check_summary_value(&field.value, require_definitions)?;
+        }
+        Ok(())
+    }
+
     fn check_summary_definition(
         &self,
         definition: &SummaryDefinition,
         require_definitions: bool,
     ) -> Result<(), IrError> {
-        let valid = match definition.kind {
-            SummaryKind::Flags | SummaryKind::BlockCount => {
-                matches!(&definition.value, SummaryValue::Integer(value) if !value.is_negative())
+        match definition {
+            SummaryDefinition::Module { .. }
+            | SummaryDefinition::Flags(_)
+            | SummaryDefinition::BlockCount(_) => Ok(()),
+            SummaryDefinition::GlobalValue(fields)
+            | SummaryDefinition::TypeId(fields)
+            | SummaryDefinition::CompatibleVTable(fields) => {
+                self.check_summary_fields(fields, require_definitions)
             }
-            _ => matches!(definition.value, SummaryValue::Tuple(_)),
-        };
-        if !valid {
-            return Err(IrError::InvalidSummary);
         }
-        self.check_summary_value(&definition.value, require_definitions)
     }
 
     pub fn define_summary(
         &mut self,
         number: u64,
-        kind: SummaryKind,
-        value: SummaryValue,
+        definition: SummaryDefinition,
     ) -> Result<SummaryId, IrError> {
-        let definition = SummaryDefinition { kind, value };
         self.check_summary_definition(&definition, false)?;
         let id = self.summary_reference(number);
         if self.summary_entry(id)?.definition.is_some() {
