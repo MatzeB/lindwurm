@@ -6264,3 +6264,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   warnings denied passes (/tmp/llparse_global_queries_clippy.log); formatting
   and diff checks pass. No new full-suite or corpus replay is claimed for
   these additive APIs; the public regressions verify print/reparse directly.
+
+## 2026-10-17 — Typed native call-graph profiles and schema verification
+
+- Added CallGraphProfileEntry and call_graph_profile() over the CG Profile module
+  flag. Ordered snapshots retain entry-node identities, nullable endpoint ValueIds
+  (including original pointer casts), and count ValueIds without narrowing or
+  folding. Duplicate edges and shared row nodes remain explicit.
+- Added native add_call_graph_profile_entry and rewrite_call_graph_profile_entry.
+  Appending creates an AppendUnique flag/list when absent; existing flag behavior,
+  list/node identities and numbering survive. Rewrites preserve typed input slots,
+  retire null endpoints and create fresh slots when an endpoint returns. Existing
+  metadata users of a shared row/list observe the edits. Checks precede allocation;
+  failures/no-ops preserve full state and hints, and changes invalidate hints.
+- The CG Profile schema is checked on typed flag construction/query and final
+  verification: node lists of triples, function-or-null endpoints after stripping
+  pointer casts, and scalar integer constant counts. Typed null pointers, data
+  globals, wrong row shapes and noninteger counts are rejected. Generic graph
+  edits cannot bypass final checks. Forward list/row construction remains allowed;
+  typed querying/appending requires filled inputs. Profile references follow the
+  existing live-use deletion contract: clear/redirect endpoints before erasing a
+  referenced function; no new implicit metadata-deletion behavior is introduced.
+- Rules were compared with local LLVM Verifier.cpp::visitModuleFlagCGProfileEntry
+  and its module-flags-cgprofile.ll negative fixture. No LLVM runtime or new
+  Python-bug claim is made. Require target/value matching remains incomplete:
+  Verifier.cpp compares metadata pointers after LLVM uniquing, whereas this
+  model preserves separately editable equal tuple identities. Metadata.cpp's
+  MDTuple::getImpl supplies that uniquing. The equality prerequisite is now
+  explicit in the model documentation; raw native-handle comparison would reject
+  valid equal non-distinct payloads.
+- Six public regressions cover native construction, wide/undef counts, duplicate
+  edges, casts, shared nodes, retained slots, null transitions, generic edits,
+  invalid/foreign inputs, rollback, forward shells, repair before function deletion
+  and verified print/reparse. An internal test breaks a retained count's reverse
+  use and checks both typed mutations fail before allocating or changing state.
+- Focused gates pass 60 tests across six targets: library, call-graph profiles,
+  global queries, metadata payload edits, module flags and named metadata.
+  Evidence: /tmp/llparse_cg_profile_focused.log. The roundtrip example builds
+  (/tmp/llparse_cg_profile_build.log). No new complete-suite run is claimed.
+- Four verified print/reparse/DCE corpus replays match the previous module-flags
+  baseline for every file's acceptance and removal count: Assembler 216/216
+  (128 removed), Transforms 350/350 (554), benchmark 250/250 (0), mixed LLVM
+  328/350 (690), with the same twenty-two failures. Reports:
+  /tmp/llparse_cg_profile_{assembler,transforms,bench,mixed}.json.
+- All-target Clippy with warnings denied passes after moving the internal
+  test module after production items (/tmp/llparse_cg_profile_final_clippy.log).
+  Formatting and diff checks pass.

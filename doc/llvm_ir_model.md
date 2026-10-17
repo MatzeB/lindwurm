@@ -1617,8 +1617,35 @@ Behavior codes use unsigned bit patterns even with narrow/wide integer types;
 Min tests the integer payload's signed nonnegativity. Native integer expressions
 may be folded by the existing constant query. This is partial flag validation:
 cross-flag Require target/value matching, linking/merge execution and additional
-special-key schemas such as CG Profile remain separate work. Requirements can
+special-key schemas remain separate work. Requirements can
 be built before their target flags; clients must finish their semantic constraints.
+
+`call_graph_profile()` exposes ordered `CallGraphProfileEntry` snapshots from
+the CG Profile flag: metadata node identity, optional from/to ValueIds and a
+count ValueId. Endpoints retain their original casts and must strip to functions;
+metadata null is allowed, while a typed null pointer, data address or alias
+endpoint is not. Counts are scalar integer constants, including wide values and
+nonliteral constants accepted by LLVM; queries neither narrow nor fold them.
+Duplicate edges and shared entry nodes retain their order and identity.
+
+`add_call_graph_profile_entry(from, to, count)` appends natively, creating an
+AppendUnique flag/list if absent and retaining an existing flag's behavior and
+list identity. `rewrite_call_graph_profile_entry` edits a published row while
+preserving its ID/number and reusable typed operand slots. Null transitions
+retire/create endpoint slots. Shared consumers observe the edit. Preflight
+precedes allocation/mutation; failures/no-ops preserve graph state and hints.
+An existing forward list must be completed before appending; generic forward
+flag construction remains supported. Final verification rechecks list/row shape,
+function endpoint roles and integer counts after arbitrary generic graph edits.
+As elsewhere, live metadata uses pin functions until the client repairs the
+profile (e.g. sets an endpoint to null) before deleting a function.
+
+Require matching needs metadata equality consistent with LLVM's uniquing, not
+raw equality between the model's independently editable node handles. LLVM's
+Verifier.cpp compares metadata pointers, while Metadata.cpp::MDTuple::getImpl
+uniques ordinary tuples. Native construction intentionally preserves separate
+IDs even for equal tuple payloads. That equality dependency remains open;
+checking handles alone would reject valid equal non-distinct payloads.
 
 The checked-in schema inventory covers the pinned LLVM reader's 31 specialized
 forms, 92 distinct fields and 466 named symbols. `DebugNodeKind::fields` and

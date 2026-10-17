@@ -1,5 +1,7 @@
 //! Typed module flags backed by the ordinary context-owned metadata graph.
 use super::*;
+mod cg_profile;
+pub use cg_profile::CallGraphProfileEntry;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -453,6 +455,9 @@ impl Module {
         }
         if matches!(key, b"SemanticInterposition" | b"wchar_size") {
             self.module_flag_integer(value)?;
+        }
+        if key == b"CG Profile" {
+            self.read_call_graph_profile(value, allow_pending)?;
         }
         match behavior {
             ModuleFlagBehavior::Max => {

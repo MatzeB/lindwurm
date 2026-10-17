@@ -68,7 +68,9 @@ pub use effect_queries::{CallBehavior, UnwindMode};
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
 pub use loop_queries::{Loop, LoopInfo};
-pub use module_flags::{ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement, ModuleFlagValue};
+pub use module_flags::{
+    CallGraphProfileEntry, ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement, ModuleFlagValue,
+};
 use num_bigint::{BigInt, Sign};
 use num_traits::{ToPrimitive, Zero};
 pub use operand_views::{
