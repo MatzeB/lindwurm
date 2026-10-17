@@ -5971,3 +5971,54 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_removal_queries_fixture_repair.log. This records the initial
   failure and successful repair explicitly rather than claiming a single green
   full-suite invocation.
+
+## 2026-10-17 — Define existing function declarations through native APIs
+
+- Added begin_function_definition and its joint-properties variant. Clients can
+  supply a declaration's implementation while keeping the FunctionId, value,
+  arguments, signature, calling convention, attributes/groups, metadata, callers,
+  module item position and existing use-list hints. The operation returns an
+  empty entry block; clients finish its instructions/terminator before verifying.
+  Existing definitions are rejected. All validation precedes allocation, and
+  foreign/stale handles retain checked errors.
+- Joint property validation permits declaration-only linkage/storage to change
+  directly to valid definition properties, including extern_weak/dllimport to
+  internal, comdat membership and address-space changes without live symbol uses.
+  Live function-value uses still forbid address-space changes. The native test
+  builds an ifunc resolver from an existing declaration without replacing its
+  identity or routing semantic data through a parser.
+- Function properties now share checks in setters, definition transitions and
+  final verification: external/extern_weak declarations, emitted definitions
+  excluding extern_weak, no common/appending functions, no comdat for declarations
+  or available_externally bodies, and local visibility/DLL-storage constraints.
+  DLLimport requires default visibility, no explicit dso_local and a declaration
+  or available_externally body; dllexport excludes hidden visibility. Alignment,
+  address-space structure, comdat ownership and ifunc linkage restrictions retain
+  their existing checked errors. Ordinary append_block uses the same allocation
+  helper after its existing declaration check.
+- The previous roundtrip binary accepted define common void @f(); the current
+  one rejects it with InvalidFunctionProperties. Evidence:
+  /tmp/llparse_function_definitions_{before,after}.log. Rules were checked against
+  local LLVM lib/IR/Verifier.cpp's visitGlobalValue/visitFunction and linkage
+  definitions in include/llvm/IR/GlobalValue.h. No LLVM runtime comparison or new
+  Python bug is claimed.
+- Seven public regressions cover caller/parameter/attribute/hint identity,
+  atomic property transitions, ifunc use, rejection without allocation, ownership,
+  valid/invalid linkage forms, comdat/address-space handling and DLL properties.
+  An internal regression constructs invalid properties behind checked setters
+  and verifies independent final rejection. The initial hint assertion was
+  corrected to check the transition itself: appending the return afterward is
+  a separate operand edit with its normal hint invalidation.
+- Focused runtime gates pass 174 tests across seven targets: library, function
+  definitions, byte properties, comdats, ifunc resolvers, parameter edits and value
+  graph. Evidence: /tmp/llparse_function_definitions_final_focused.log. All-target
+  Clippy with warnings denied, formatting/diff checks and the roundtrip example
+  build pass: /tmp/llparse_function_definitions_{clippy,build}.log. This bounded
+  lifecycle/property item uses focused runtime gates and the broader corpus;
+  it does not claim a new full-suite or Python pass comparison run.
+- Four corpus replays retain identical acceptance per file after DCE and verified
+  print/reparse: Assembler 216/216, Transforms 350/350, benchmark 250/250 and mixed
+  LLVM 328/350 with the same twenty-two failures. DCE removal counts remain
+  128/554/0/690. Reports: /tmp/llparse_function_definitions_{assembler,transforms,
+  bench,mixed}.json. Existing-body deletion/replacement and complete intrinsic
+  function schemas remain separate work.

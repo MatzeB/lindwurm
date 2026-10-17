@@ -223,6 +223,30 @@ for incremental edits; complete replacement can also fill previously unfilled
 operand slots. This uses the same link/shape transaction as ordinary instruction
 rewrites, while keeping the PHI's operation and caller-managed properties.
 
+`begin_function_definition(function, entry_name)` turns an existing declaration
+into a definition and returns its empty entry block. The caller then emits its
+instructions and terminator before verification. Function/value/argument handles,
+signature, attributes/groups, calling convention, metadata, module item order,
+callers and existing use-list hints survive the transition. Ordinary subsequent
+operand/instruction edits retain their usual hint-invalidation rules.
+`begin_function_definition_with_properties` validates properties against the
+final definition state in the same transaction; this supports changing an
+extern_weak/dllimport declaration to an internal definition, or adding comdat
+membership while defining it. Address-space changes with live function-value
+uses remain rejected. All checks precede allocation; failures preserve the
+complete prior graph, and existing definitions cannot be begun a second time.
+Foreign and stale handles retain checked errors. This does not erase or replace
+an existing body; whole-function erasure remains separate.
+
+Function property setters, definition transitions and final verification share
+linkage/storage validation. Declarations require external or extern_weak linkage;
+definitions exclude extern_weak, and common/appending are invalid for functions.
+Declarations and available_externally bodies cannot belong to comdat groups.
+Local linkage requires default visibility/storage; dllimport requires default
+visibility, no explicit dso_local and a declaration or available_externally body.
+Dllexport excludes hidden visibility. Alignment, address spaces, comdat ownership
+and existing ifunc-resolver linkage restrictions remain checked.
+
 `erase_function_declarations(&[functions])` removes a checked declaration set;
 `erase_function_declaration(function)` handles one. Definitions, including staged
 definitions without blocks, require a different operation and are rejected.

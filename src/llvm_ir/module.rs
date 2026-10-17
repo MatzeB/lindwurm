@@ -20,6 +20,7 @@ mod cycle_queries;
 mod declaration_erasure;
 mod dominance_queries;
 mod effect_queries;
+mod function_definitions;
 mod gep_queries;
 mod global_edits;
 mod indirect_queries;
@@ -2918,23 +2919,10 @@ impl Module {
         properties: FunctionProperties,
     ) -> Result<(), IrError> {
         let value = self.function(id)?.value;
-        if properties
-            .alignment
-            .is_some_and(|align| !valid_alignment(align))
-        {
-            return Err(IrError::InvalidAlignment);
-        }
-        if let Some(comdat) = properties.comdat {
-            self.named_comdat(comdat)?;
-        }
+        self.check_function_property_assignment(id, self.function(id)?.declaration, &properties)?;
         let ty = Type::Pointer {
             address_space: properties.address_space,
         };
-        self.check_type_structure(&ty)?;
-        if self.value(value)?.ty != ty && !self.value(value)?.uses.is_empty() {
-            return Err(IrError::LiveUses);
-        }
-        self.check_ifunc_function_linkage(id, properties.linkage)?;
         self.values[value.slot].ty = ty;
         self.functions[id.slot].as_mut().unwrap().properties = properties;
         Ok(())
@@ -4861,6 +4849,14 @@ impl Module {
         if self.function(function)?.declaration {
             return Err(IrError::InvalidDeclaration);
         }
+        Ok(self.allocate_function_block(function, name))
+    }
+
+    fn allocate_function_block(
+        &mut self,
+        function: FunctionId,
+        name: Option<super::ValueName>,
+    ) -> BlockId {
         let id = BlockId {
             module: self.id,
             slot: self.blocks.len(),
@@ -4877,7 +4873,7 @@ impl Module {
             .unwrap()
             .blocks
             .push(id);
-        Ok(id)
+        id
     }
 
     /// Allocate an instruction and its operand slots. Slots can be filled
@@ -8762,13 +8758,7 @@ impl Module {
             {
                 return Err(IrError::TypeMismatch);
             }
-            if function
-                .properties
-                .alignment
-                .is_some_and(|align| !valid_alignment(align))
-            {
-                return Err(IrError::InvalidAlignment);
-            }
+            self.check_function_properties(function.declaration, &function.properties)?;
             if function.argument_attributes.len() != function.arguments.len() {
                 return Err(IrError::BrokenLink);
             }
