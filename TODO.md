@@ -537,6 +537,72 @@ and the two UnitTests that do not compile yet are in the table under
 program of the inventory, JM, sim, ALAC, lambda and 7zip included, builds
 and passes its check with llc.
 
+## Where llc executes fewer instructions
+
+The ranking in doc/benchmark_log.md ("2026-10-17: where llc executes fewer
+instructions") orders the work below by extra callgrind instructions of
+llpc over llc. Ir overstates the cycle cost of gathers and masked moves, so
+time a change before keeping it.
+
+1. **AVX2 gathers** (~1.9e11; lu, ludcmp, cholesky, syrk, syr2k, TSVC
+   s351/s1115, ReedSolomon, loop_unroll). `isel/masked_memory.py` expands
+   gathers unconditionally from `lower_to_x86()`; add a target legality hook
+   (LLVM's `isLegalMaskedGather`) and select `VGATHERQPD`/`VPGATHERDD`/`QPS`
+   and the rest. Pair it with a generic rule `mul(add X, C1), C2` ->
+   `add(mul X, C2), C1*C2` (displacements fold, CSE shares the `imul`; about
+   half of Polybench's extra is per-lane address arithmetic) and merging
+   vector induction lanes that differ by a constant.
+2. **AVX masked loads and stores** (~6e10; TSVC ControlFlow, HACCKernels,
+   ReedSolomon, srad). The same hook in `expand_masked_memory`: promote the
+   mask to lane width (`isel/vector_masks.py`), teach `_ymm_operation()` and
+   the operation actions in `x86/isel/vector_legalize.py`, select
+   `VMASKMOVPS/PD` and `VPMASKMOVD/Q`, plus a blend for a passthru that is
+   not poison. Per-lane branches now also push the whole graph lane by lane.
+3. **Packed integer min/max and the saturating-truncate match** (~6.4e10;
+   PAQ8p `contextModel2` 148 against 20 instructions per iteration, mpeg2
+   IDCT). Select `pminsd`/`pmaxsd` and the rest; match clamp-to-i16 plus
+   trunc as `packssdw` (+ `vpermq`) like LLVM's saturating-truncation
+   combine (not in the list above).
+4. **Mask legality around `cttz.elts`** (~3.4e10; TSVC Searching s332, 62
+   against 9). `_lane_bound_masks()` keeps the whole `<8 x i1>` mask
+   unpromoted because a cold `cttz.elts` select reads it; exclude a mask
+   only if all readers are lane bound, or expand `cttz.elts` of a promoted
+   mask as `movmsk` + `tzcnt`.
+5. **Vector multiply idioms and load folding** (~1.6e10): `pmaddwd` match
+   (`Mixer::p` 59 against 11), `pmuldq` narrowing of sign-extended qword
+   multiplies (gsm), `_multiply_dwords()` returns `PMULLDrr` before
+   `_fold_load` (Shootout matrix), memory forms for `_insert_lane`
+   (`PINSRDrm`, `MOVDI2PDIrm`, `vmovhpd`) in `x86/isel/_isel_vectors.py`.
+6. **FMA operand choice** (~1.1e10; SciMark SparseCompRow/LU, AMGmk, syrk):
+   use the 231 form or commute so that the tied operand is the one that
+   dies (`FMA_FORMS`, `fmuladd_factors()`; `isel_fmuladd_load` always ties
+   `a`); removes a `vmovaps` per FMA of an accumulation loop.
+7. **Remainder-loop scalar overhead** (~1.2e10; SciMark, AMGmk): the trip
+   count and `test $7` are computed twice (reuse the flags of the `and`),
+   the induction exit value is recomputed though the counter is live
+   (strength-reduction exit-value rewrite), 0.0 is materialized twice.
+8. **YMM cross-half shuffles and lane-0 extract/insert** (~1e10; TSVC
+   s116/s128/s254, PAQ8p, ReedSolomon, puzzle, loop_unroll): select
+   `vpermpd`/`vpermps`/`vperm2f128`/`vpermd`/`vpblendd`/`vpalignr`, use the
+   XMM register as the low half (no `vextracti128 $0`, no `vinserti128 $0`
+   into a zero register), merge shuffle(load) + insert(load) into one load,
+   and narrow `trunc(add C)` (puzzle).
+9. **Scalar items** (~1.9e10): an FP select through a GPR cmov when the
+   `fcmp` has several users (`select_fp` in `_isel_fp_select.py` requires
+   one use; mafft 6e9); hot-loop spill placement (netbench, LU, mafft);
+   the `cvtsi2ss` memory form and one undefined register not written in the
+   loop (`x86/false_dependencies.py`; neural, mafft); a multi-exit latch
+   emitted as `je exit` + `jmp header` (`_emit_conditional`, block layout;
+   em3d 3.5e9). Loop-carried copies and the shared LEA of seidel-2d are
+   under "Smaller items".
+10. **Small items with large ratios**: `bitreverse` through GFNI or `pshufb`
+    nibble tables (`_bitreverse` in `x86/isel/_isel_intrinsics.py`;
+    revertBits 4.4 times), `floor` as `vroundpd`/`roundsd` instead of libm
+    (mpeg2 IDCT), fast-math FMA contraction and `rsqrt` (HACC).
+
+Not examined yet: JM/lencod, SmallPT, TSVC Expansion-dbl and
+InductionVariable-dbl.
+
 ## Smaller items
 
 - Have `make generated` run `ruff format` on what the generators write
