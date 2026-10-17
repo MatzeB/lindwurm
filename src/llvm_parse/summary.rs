@@ -7,6 +7,12 @@ use crate::llvm_ir::{
 };
 
 fn unsigned(text: &str, line: usize) -> Result<u64, ParseError> {
+    if text.starts_with("u0x") {
+        use num_traits::ToPrimitive;
+        return super::parse_integer_literal(text)
+            .map(|value| value.as_bigint().to_u64().unwrap_or(u64::MAX))
+            .ok_or_else(|| error(line, "invalid unsigned summary integer"));
+    }
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(error(line, "expected unsigned summary integer"));
     }

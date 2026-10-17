@@ -167,11 +167,16 @@ impl Module {
                                     )?;
                                 }
                             }
-                            self.check_summary_fields(
-                                &function.parameters,
-                                require_definitions,
-                                replacement,
-                            )?;
+                            for parameter in &function.parameters {
+                                for call in &parameter.calls {
+                                    self.check_summary_target(
+                                        call.callee.target,
+                                        Some(SummaryKind::GlobalValue),
+                                        require_definitions,
+                                        replacement,
+                                    )?;
+                                }
+                            }
                         }
                         GlobalSummaryData::Variable(variable) => {
                             for reference in variable.references.iter().chain(

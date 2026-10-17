@@ -36,8 +36,9 @@ Debug names already live in the module name map rather than value identity.
   SummaryDefinition enum. Global-value identity, common properties, function
   flags/calls/references, variable bodies and aliases are now native too.
   Function type-ID information, allocation profiles and callsites now also have
-  native fields. Generic trees remain in function parameters, type-ID
-  and compatible-vtable entries.
+  native fields. Parameter accesses and their modular offset ranges are now
+  native too. Generic trees remain in top-level type-ID and compatible-vtable
+  entries.
 
 ## Remaining work, prioritized
 
@@ -53,7 +54,7 @@ lexical shape and broad forms rather than each family's semantic schema.
 Module records, scalar flags and block counts have migrated, with native
 construction/editing and strict module-hash checks. Global-value records have
 native common/function-edge/variable/alias schemas and checked reference kinds,
-plus nested type-ID and memory-profile schemas. Parameter offset schemas remain.
+plus all nested function schemas, including exact parameter offset ranges.
 Scalar source overflow follows LLVM's saturating u64 reader.
 
 1. Inventory the pinned LLVM reader's summary forms and our supported fixtures.
@@ -63,8 +64,8 @@ Scalar source overflow follows LLVM's saturating u64 reader.
 2. Migrate one family at a time, updating native construction, reader, printer
    and validation together. Start with scalar entries and module records, then
    global-value summaries (common properties, calls, variables and aliases done;
-   nested type-ID/memory-profile data done; parameter offset schemas remain),
-   then type-ID and compatible-vtable records. Preserve summary handles and
+   all nested function data done), then type-ID and compatible-vtable records.
+   Preserve summary handles and
    forward/recursive reference resolution throughout.
 3. Delete the generic keyword/named-field representation once all supported
    families have migrated. Unsupported semantic forms must produce explicit
@@ -212,8 +213,9 @@ ordinary scalar passes do not need to wait for it.
 Summary references and entry kinds are already linked/typed. Module, flags,
 block-count and the common/edge/variable/alias global-value payloads are native.
 Nested function type-ID/memory-profile data is native as well.
-`SummaryValue::Keyword` and named field trees remain in function parameters
-and the type-ID/compatible-vtable payloads. Replace those
+Parameter accesses and their modular offset ranges are native too.
+`SummaryValue::Keyword` and named field trees remain in top-level
+type-ID/compatible-vtable payloads. Replace those
 semantic keywords/fields with typed payloads per summary kind and validate their
 shapes. Retain actual byte strings and summary handles.
 

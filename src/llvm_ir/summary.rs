@@ -1,10 +1,13 @@
 //! Structured ThinLTO summary entries and numbered cross references.
 mod function;
+mod offset_range;
 use super::{IntegerValue, Linkage, SummaryId, Visibility};
 pub use function::{
     FunctionTypeIdInfo, SummaryAllocation, SummaryAllocationKind, SummaryCallsite,
-    SummaryConstVirtualCall, SummaryMemoryProfile, SummaryTypeId, SummaryVirtualFunction,
+    SummaryConstVirtualCall, SummaryMemoryProfile, SummaryParameterAccess, SummaryParameterCall,
+    SummaryTypeId, SummaryVirtualFunction,
 };
+pub use offset_range::SummaryOffsetRange;
 use std::str::FromStr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,8 +150,7 @@ pub struct FunctionSummary {
     pub type_id_info: Option<Box<FunctionTypeIdInfo>>,
     pub allocations: Vec<SummaryAllocation>,
     pub callsites: Vec<SummaryCallsite>,
-    /// Parameter offset ranges await their semantic schema migration.
-    pub parameters: Vec<SummaryField>,
+    pub parameters: Vec<SummaryParameterAccess>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

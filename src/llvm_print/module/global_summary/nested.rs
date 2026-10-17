@@ -1,6 +1,6 @@
 use crate::llvm_ir::{
     FunctionSummary, FunctionTypeIdInfo, IrError, Module, SummaryAllocationKind,
-    SummaryConstVirtualCall, SummaryTypeId, SummaryVirtualFunction,
+    SummaryConstVirtualCall, SummaryOffsetRange, SummaryTypeId, SummaryVirtualFunction,
 };
 use std::fmt::Write;
 
@@ -157,5 +157,53 @@ pub(super) fn print(
         }
         output.push(')');
     }
+    if !function.parameters.is_empty() {
+        output.push_str(", params: (");
+        for (index, parameter) in function.parameters.iter().enumerate() {
+            if index != 0 {
+                output.push_str(", ");
+            }
+            write!(
+                output,
+                "(param: {}, offset: {}",
+                parameter.parameter,
+                offset_range(parameter.offsets)
+            )
+            .unwrap();
+            if !parameter.calls.is_empty() {
+                output.push_str(", calls: (");
+                for (index, call) in parameter.calls.iter().enumerate() {
+                    if index != 0 {
+                        output.push_str(", ");
+                    }
+                    write!(
+                        output,
+                        "(callee: {}, param: {}, offset: {})",
+                        super::reference(module, call.callee)?,
+                        call.parameter,
+                        offset_range(call.offsets)
+                    )
+                    .unwrap();
+                }
+                output.push(')');
+            }
+            output.push(')');
+        }
+        output.push(')');
+    }
     Ok(())
+}
+
+// Serialize the actual modular endpoints. LLVM's signed hull would discard
+// holes in wrapping ranges. These empty/full spellings also survive its pinned
+// reader, unlike the signed-min/max full-range spelling emitted by its writer.
+fn offset_range(value: SummaryOffsetRange) -> String {
+    if value.is_empty() {
+        return "[0, -1]".into();
+    }
+    if value.is_full() {
+        return "[-1, -2]".into();
+    }
+    let (lower, upper) = value.half_open_bounds().unwrap();
+    format!("[{lower}, {}]", upper.wrapping_sub(1))
 }

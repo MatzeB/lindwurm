@@ -1,5 +1,5 @@
 //! Nested semantic data for ThinLTO function summaries.
-use super::{SummaryId, SummaryReference};
+use super::{SummaryId, SummaryOffsetRange, SummaryReference};
 
 /// A type identity can be a linked summary or a GUID whose name is unavailable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,4 +91,19 @@ pub struct SummaryCallsite {
     pub callee: Option<SummaryReference>,
     pub clones: Vec<u32>,
     pub stack_ids: Vec<u64>,
+}
+
+/// Direct parameter accesses and the offsets passed to callee parameters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SummaryParameterAccess {
+    pub parameter: u64,
+    pub offsets: SummaryOffsetRange,
+    pub calls: Vec<SummaryParameterCall>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SummaryParameterCall {
+    pub callee: SummaryReference,
+    pub parameter: u64,
+    pub offsets: SummaryOffsetRange,
 }

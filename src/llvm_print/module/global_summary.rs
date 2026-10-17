@@ -123,14 +123,6 @@ pub(super) fn print(module: &Module, value: &GlobalValueSummary) -> Result<Strin
                         output.push(')');
                     }
                     nested::print(module, function, &mut output)?;
-                    if !function.parameters.is_empty() {
-                        write!(
-                            output,
-                            ", params: {}",
-                            super::print_summary_fields(module, &function.parameters)?
-                        )
-                        .unwrap();
-                    }
                     if !function.references.is_empty() {
                         write!(
                             output,

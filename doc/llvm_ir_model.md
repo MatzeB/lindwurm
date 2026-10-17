@@ -1836,12 +1836,36 @@ decoding follows the LLVM reader's unsigned rules, including u64 saturation and
 u32 clone overflow errors. Stack-ID order and repeated IDs are preserved; no
 external index table is needed to interpret the native data.
 
-Function `parameters` and top-level `TypeId`/`CompatibleVTable` payloads still
-carry generic field trees. They retain ownership/basic-shape checks while their
-semantic schema migration remains open. Parameter offset source ranges are still
-unsupported by the generic reader. This is not complete summary consistency
-verification; cross-record cloning constraints and deeper type-ID semantics
-remain separate work.
+Function `parameters` contains ordered `SummaryParameterAccess` records: a u64
+parameter number, a native `SummaryOffsetRange` and linked `SummaryParameterCall`
+records for callee parameter/offset information. Callee targets retain typed
+access and require global-value summary kinds, including when a forward target
+is filled or edited. Repeated source params lists concatenate in order.
+
+`SummaryOffsetRange` is an exact interval on the 64-bit integer ring, with
+explicit `EMPTY`/`FULL` constants and conservative full default. Checked
+`from_half_open` construction permits wrapping intervals but rejects ambiguous
+equal endpoints; `from_signed_inclusive` accepts ordered signed bounds and
+recognizes the full signed domain. `contains`, `cardinality` and
+`half_open_bounds` query the actual set. `signed_bounds` returns its signed hull,
+or None for empty; a wrapping set can have holes inside that hull. Native range
+construction/queries have no source-text dependency.
+
+The reader accepts LLVM's bracketed inclusive offset syntax and normalizes
+arbitrary-width decimal or signed/unsigned hex tokens to signed 64-bit offsets.
+Parameter numbers instead follow unsigned u64 saturation. Summary unsigned
+fields also accept LLVM's unsigned hex tokens. The printer preserves exact
+modular endpoints, with `[0, -1]` for empty and `[-1, -2]` for full. These spellings
+survive the pinned LLVM reader's sentinel rules. The reader also accepts the
+LLVM writer's conventional signed-min/max full-domain spelling as full,
+correcting a source-derived reader/writer discrepancy documented in
+`doc/llvm_bugs.md`. Printing a signed hull instead would lose wrapping holes.
+
+Only top-level `TypeId`/`CompatibleVTable` summary payloads still carry generic
+field trees. They retain ownership/basic-shape checks while semantic schema
+migration remains open. This is not complete summary consistency verification;
+cross-record cloning constraints and deeper type-ID semantics remain separate
+work.
 Names and explicit use-list formatting hints do not determine value identity.
 Changing an operand immediately changes printed IR through its live graph link.
 Unsupported source constructs produce diagnostics; there is no fallback module

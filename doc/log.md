@@ -5329,3 +5329,48 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   no new entry in doc/python_bugs.md is warranted. The remaining parameter
   schema work continues separately.
 
+## 2026-10-17 — Native parameter summaries and exact offset ranges
+
+- Function parameters now contain SummaryParameterAccess and SummaryParameterCall
+  records, with native u64 parameter numbers, linked/access-qualified callees and
+  SummaryOffsetRange sets. This removes the last generic field tree from function
+  summaries. Native publication/edits check callee ownership and global-value
+  kinds, including incoming references when forward targets are filled or edited.
+- Added an exact 64-bit modular range type with explicit EMPTY/FULL, conservative
+  full default, checked half-open and signed-inclusive construction, membership,
+  cardinality, exact endpoints and signed bounding queries. The native semantic
+  API has no source parser/formatter dependency and cannot construct ambiguous
+  equal-endpoint intervals. Wrapping holes remain part of range identity.
+- The reader supports LLVM bracketed offset ranges, arbitrary-width decimal and
+  signed/unsigned hexadecimal inputs, with 64-bit truncation for offsets versus
+  u64 saturation for parameter indices. Repeated params lists concatenate.
+  Summary unsigned fields now also accept u0x tokens, as LLVM's integer lexer
+  allows. The printer emits exact modular endpoints, not their lossy signed hull.
+- Added doc/llvm_bugs.md for two pinned LLVM source discrepancies: full-domain
+  range printing/readback becomes empty, and signed-wrapping range printing loses
+  holes. These are source-derived findings, not runtime LLVM comparisons. Rust
+  accepts the LLVM writer's conventional full-domain input as full and emits the
+  pinned reader's full sentinel [-1, -2]; empty emits [0, -1]. This deliberate
+  compatibility handling is covered by native/source regressions.
+- Eight new tests cover native range operations, signed boundaries, empty/full
+  and wrapping sets, linked parameter calls, source numeric/schema rules,
+  foreign/wrong-kind targets, failed edits and verified exact-set roundtrips.
+  Final focused gates pass 159 tests across six targets:
+  /tmp/llparse_parameter_summary_tests.log. All-target check and Clippy with
+  warnings denied pass: /tmp/llparse_parameter_summary_check.log and
+  /tmp/llparse_parameter_summary_clippy.log. Example rebuild, formatting and diff
+  checks pass as well.
+- Extracted fifteen distinct exact offset pairs from LLVM FileCheck annotations
+  in Bitcode/thinlto-function-summary-paramaccess.ll and
+  Analysis/StackSafetyAnalysis/ipa.ll into standalone summary inputs. The previous
+  executable rejected all fifteen; the new reader verifies stable roundtrips for
+  15/15. These are annotation-derived inputs, not the original fixtures assembled.
+  Origins/inputs: /tmp/llparse_parameter_range_inputs.json; before/after reports:
+  /tmp/llparse_parameter_range_{before,after}.json. Global-summary replay remains
+  9/9 and Assembler replay 216/216:
+  /tmp/llparse_parameter_summary_{global,assembler}_corpus.json. No transformation
+  logic changed and no new Python bug was found.
+- Top-level type-ID and compatible-vtable payloads remain the generic ThinLTO
+  representations. Their schemas and deeper summary consistency remain open;
+  full LLVM-IR expressiveness and general LSR parity are not claimed complete.
+

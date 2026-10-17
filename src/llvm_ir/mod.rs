@@ -99,8 +99,8 @@ pub use summary::{
     GlobalSummaryFlags, GlobalValueIdentity, GlobalValueSummary, SummaryAccess, SummaryAllocation,
     SummaryAllocationKind, SummaryCall, SummaryCallFrequency, SummaryCallHotness,
     SummaryCallProfile, SummaryCallsite, SummaryConstVirtualCall, SummaryDefinition, SummaryEntry,
-    SummaryField, SummaryKind, SummaryMemoryProfile, SummaryReference, SummaryTypeId,
-    SummaryVTableFunction, SummaryValue, SummaryVirtualFunction, VariableSummary,
-    VariableSummaryFlags,
+    SummaryField, SummaryKind, SummaryMemoryProfile, SummaryOffsetRange, SummaryParameterAccess,
+    SummaryParameterCall, SummaryReference, SummaryTypeId, SummaryVTableFunction, SummaryValue,
+    SummaryVirtualFunction, VariableSummary, VariableSummaryFlags,
 };
 pub use types::{Type, TypeValidationError};

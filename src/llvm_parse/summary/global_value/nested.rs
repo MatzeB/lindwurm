@@ -190,3 +190,89 @@ pub(super) fn callsites(
         })
         .collect()
 }
+
+fn offset_range(text: &str, line: usize) -> Result<crate::llvm_ir::SummaryOffsetRange, ParseError> {
+    use crate::llvm_ir::SummaryOffsetRange;
+    use num_traits::ToPrimitive;
+    let contents = text
+        .strip_prefix('[')
+        .and_then(|text| text.strip_suffix(']'))
+        .ok_or_else(|| error(line, "expected parameter offset range [lower, upper]"))?;
+    let bounds = super::super::split_top_level(contents, ',');
+    let [lower, upper] = bounds.as_slice() else {
+        return Err(error(line, "expected two parameter offset bounds"));
+    };
+    let signed = |text: &str| {
+        crate::llvm_parse::parse_integer_literal(text.trim())
+            .and_then(|integer| integer.normalized_to_bits(64))
+            .and_then(|integer| integer.as_bigint().to_i64())
+            .ok_or_else(|| error(line, "invalid parameter offset integer"))
+    };
+    let lower = signed(lower)?;
+    let upper = signed(upper)?;
+    // LLVM's writer spells a full range using signed min/max. Accept that
+    // intended meaning, correcting the pinned reader's equal-endpoint bug.
+    if lower == i64::MIN && upper == i64::MAX {
+        return Ok(SummaryOffsetRange::FULL);
+    }
+    let upper_exclusive = upper.wrapping_add(1);
+    if lower == upper_exclusive {
+        // Preserve the pinned reader's other empty/full sentinel spellings.
+        return Ok(if lower == -1 {
+            SummaryOffsetRange::FULL
+        } else {
+            SummaryOffsetRange::EMPTY
+        });
+    }
+    Ok(SummaryOffsetRange::from_half_open(lower, upper_exclusive).unwrap())
+}
+
+pub(super) fn parameters(
+    graph: &mut Module,
+    text: &str,
+    line: usize,
+) -> Result<Vec<crate::llvm_ir::SummaryParameterAccess>, ParseError> {
+    use crate::llvm_ir::{SummaryParameterAccess, SummaryParameterCall};
+    list(text, line)?
+        .into_iter()
+        .map(|text| {
+            let record = fields(text, line)?;
+            let [("param", parameter), ("offset", offsets), rest @ ..] = record.as_slice() else {
+                return Err(error(line, "expected parameter number and offset range"));
+            };
+            let parameter = unsigned(parameter, line)?;
+            let offsets = offset_range(offsets, line)?;
+            let calls = match rest {
+                [] => Vec::new(),
+                [("calls", calls)] => list(calls, line)?
+                    .into_iter()
+                    .map(|text| {
+                        let record = fields(text, line)?;
+                        let [
+                            ("callee", callee),
+                            ("param", parameter),
+                            ("offset", offsets),
+                        ] = record.as_slice()
+                        else {
+                            return Err(error(
+                                line,
+                                "expected parameter call callee, parameter and offset range",
+                            ));
+                        };
+                        Ok(SummaryParameterCall {
+                            callee: reference(graph, callee, line)?,
+                            parameter: unsigned(parameter, line)?,
+                            offsets: offset_range(offsets, line)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, ParseError>>()?,
+                _ => return Err(error(line, "expected parameter access calls")),
+            };
+            Ok(SummaryParameterAccess {
+                parameter,
+                offsets,
+                calls,
+            })
+        })
+        .collect()
+}

@@ -1,11 +1,11 @@
 //! Source grammar for common global-value properties and native summary edges.
 mod nested;
-use super::{parse_summary_value, tuple, unsigned};
+use super::{tuple, unsigned};
 use crate::llvm_ir::{
     FunctionSummary, FunctionSummaryFlags, GlobalSummary, GlobalSummaryData, GlobalSummaryFlags,
     GlobalValueIdentity, GlobalValueSummary, Module, SummaryAccess, SummaryCall,
     SummaryCallFrequency, SummaryCallHotness, SummaryCallProfile, SummaryReference,
-    SummaryVTableFunction, SummaryValue, VariableSummary, Visibility,
+    SummaryVTableFunction, VariableSummary, Visibility,
 };
 use crate::llvm_parse::{ParseError, decode_llvm_bytes, error};
 
@@ -209,12 +209,9 @@ fn function(
             "callsites" => result
                 .callsites
                 .extend(nested::callsites(graph, value, line)?),
-            "params" => {
-                let SummaryValue::Tuple(fields) = parse_summary_value(graph, value, line)? else {
-                    return Err(error(line, "expected parameter summary tuple"));
-                };
-                result.parameters.extend(fields);
-            }
+            "params" => result
+                .parameters
+                .extend(nested::parameters(graph, value, line)?),
             _ => return Err(error(line, "unknown function summary field")),
         }
     }
