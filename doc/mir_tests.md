@@ -249,8 +249,10 @@ tools, and stay. The assembly tests become `.mi` tests:
   not scan as MIR.
 - **Which lines.** `--asm=body`, the default for MIR input, leaves out the
   lines of a function's output that frame it, `.text`, `.globl`,
-  `.p2align`, `.type`, `.size` and `.Lfunc_endN:`, and keeps labels,
-  instructions and `.cfi_*` directives; module output is never filtered.
+  `.p2align`, `.type` and `.size` at the start of a line and
+  `.Lfunc_endN:`, and keeps labels, instructions, `.cfi_*` directives and
+  the indented `.p2align` that aligns a block; module output is never
+  filtered.
   `--asm=full`, the default for LLVM input, keeps every line. That covers
   what the `.t` files filtered: the directive filters and the per-function
   `sed` ranges become body blocks, unfiltered output becomes `--asm=full`,

@@ -844,8 +844,10 @@ def _run_function(ctx: CGContext, state: StageContext) -> None:
         ctx.asm_out.write(str(state.value))
 
 
-# The lines that frame a function's assembly, which `--asm=body` leaves out.
-_FRAME_LINE = re.compile(r"\s*\.(text|globl|p2align|type|size)\b|\.Lfunc_end\d+:$")
+# The lines that frame a function's assembly, which `--asm=body` leaves out:
+# its section, symbol and alignment directives, not the indented ones that
+# align blocks.
+_FRAME_LINE = re.compile(r"\.(text|globl|p2align|type|size)\b|\.Lfunc_end\d+:$")
 
 
 def _stage_x86_emit_function(state: StageContext) -> None:
