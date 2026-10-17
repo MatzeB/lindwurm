@@ -2,6 +2,41 @@
 use super::*;
 
 impl Module {
+    /// Value of the first ordinary argument marked returned at the call site,
+    /// or otherwise on the directly called function with a matching prototype.
+    /// Aliases, casted callees and signature mismatches contribute no attributes.
+    /// Bundle inputs are excluded. A selected unfilled argument is BrokenLink;
+    /// resolving inherited attributes also requires a filled callee.
+    pub fn call_returned_argument(&self, call: InstructionId) -> Result<Option<ValueId>, IrError> {
+        let instruction = self.instruction(call)?;
+        let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
+        let operands = instruction.call_operands().ok_or(IrError::InvalidCall)?;
+        for (index, attributes) in properties.argument_attributes.iter().enumerate() {
+            if attributes
+                .iter()
+                .any(|a| a.kind() == Some(AttributeKind::Returned))
+            {
+                let slot = *operands.arguments.get(index).ok_or(IrError::InvalidCall)?;
+                return self
+                    .operand(slot)?
+                    .value
+                    .ok_or(IrError::BrokenLink)
+                    .map(Some);
+            }
+        }
+        let callee = self.called_function_for_instruction(instruction)?;
+        for (index, &slot) in operands.arguments.iter().enumerate() {
+            if self.direct_callee_argument_has_attribute(callee, index, AttributeKind::Returned)? {
+                return self
+                    .operand(slot)?
+                    .value
+                    .ok_or(IrError::BrokenLink)
+                    .map(Some);
+            }
+        }
+        Ok(None)
+    }
+
     /// The direct function only when its prototype equals the call-site
     /// prototype, following LLVM CallBase::getCalledFunction. Opaque-pointer
     /// calls may legally use a different signature; those, aliases, inline

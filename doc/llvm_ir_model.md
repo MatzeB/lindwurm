@@ -967,6 +967,20 @@ SSA values, undef, poison, and unevaluated constants retain their original
 handles as terms. Vector results, scalable layouts, and bit-addressed vector
 elements have explicit errors.
 
+`strip_pointer_casts(value)` walks scalar pointer bitcasts, address-space casts,
+all-zero GEPs and call/invoke/callbr results with a returned argument. Instruction
+and constant-expression forms share the walk; folded integer zero indices are
+recognized. `strip_pointer_casts_and_aliases` also follows aliases regardless
+of linkage, while `strip_pointer_casts_same_representation` stops at address-space
+casts and aliases. IFuncs, integer-pointer conversions, nonzero/dynamic GEPs,
+PHIs, selects and freezes remain endpoints. Nonpointer values (including pointer
+vectors) return themselves. These queries identify values without proving
+provenance, dereferenceability, noninterposability or arbitrary offset equality.
+They allocate no IR objects, preserve links/names/use-list state, observe native
+edits immediately and stop cycles at the first repeated value. Unfilled
+traversed links report BrokenLink; foreign/stale handles retain checked errors.
+IFunc resolver identity/validation reuse the alias-following walk.
+
 `Module::gep_type_path(source_type, indices)` exposes an owned type-path
 snapshot without a base pointer or DataLayout. `instruction_gep_type_path(id)`
 and `constant_gep_type_path(value)` read current linked GEP operands directly.
@@ -1680,6 +1694,15 @@ vectors and dynamic values fail. A call-site `immarg` must also exist on the
 direct declaration. Native edits may stage a violation; module verification
 and the verified parser/printer recheck it. Intrinsic declaration placement and
 intrinsic-specific signature checks are still incomplete.
+
+`call_returned_argument(call)` returns the first ordinary argument with a
+call-site returned attribute, otherwise the first returned parameter inherited
+from the direct matching-prototype function. Explicit call-site attributes take
+precedence over inherited ones; aliases/casted callees/signature mismatches
+contribute none. Bundle inputs and destinations are excluded. The query supports
+all call-like opcodes and integer as well as pointer arguments. A selected
+unfilled argument reports BrokenLink. Resolving inheritance requires a filled
+callee, while an explicit returned argument can be queried before filling it.
 
 `musttail` verification checks the caller against the call-site prototype,
 including return-type congruence, varargs and calling convention. Ordinary

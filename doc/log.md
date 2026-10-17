@@ -5863,3 +5863,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   bench,mixed}.json. All five positive LLVM Assembler/*ifunc*.ll fixtures also
   pass verified stable Rust roundtrips: /tmp/llparse_ifunc_resolvers_llvm.json.
   Broader alias semantics and complete LLVM coverage remain open.
+
+## 2026-10-17 — Native pointer identity walks and returned-argument queries
+
+- Added strip_pointer_casts, strip_pointer_casts_and_aliases and
+  strip_pointer_casts_same_representation. They walk native instruction and
+  constant forms of scalar pointer bitcasts, address-space casts and all-zero
+  GEPs, plus returned call arguments. Alias following is explicit; the
+  representation-preserving variant retains address-space casts. IFuncs remain
+  endpoints. Nonzero/dynamic offsets, integer-pointer casts, PHIs, selects,
+  freezes and pointer vectors are not stripped. These are identity queries,
+  not arbitrary underlying-object/provenance or alias-interposition proofs.
+- Added call_returned_argument for call/invoke/callbr, using bounded attribute
+  tags and linked argument roles. Call-site returned attributes take precedence
+  over inherited direct-function parameters. The latter require the existing
+  matching-prototype called_function contract; aliases/casted callees and
+  signature mismatches inherit none. Bundle inputs and destinations are excluded.
+  Scalar integer returned arguments also work. Explicit argument queries can
+  operate before filling a callee; traversed unfilled links report BrokenLink.
+- Reused the general alias-following pointer walk for ifunc resolver identity
+  and validation, deleting its separate traversal. Walks are iterative and stop
+  at the first repeated value; staged graphs and foreign/stale handles retain
+  checked errors. Queries leave the IR, reverse uses and names unchanged and
+  observe subsequent edits directly. Native construction/RAUW and verified
+  stable print/reparse are covered without source-based semantic operations.
+- Semantics were checked against local LLVM lib/IR/Value.cpp's
+  stripPointerCastsAndOffsets and lib/IR/Instructions.cpp's
+  CallBase::getArgOperandWithAttribute. No LLVM runtime or Python comparison is
+  claimed for these additive APIs.
+- Eight pointer-query regressions pass. Focused runtime gates cover 168 distinct
+  tests across six targets: library, call argument constraints, call edits,
+  ifunc resolvers, pointer queries and value graph. Evidence:
+  /tmp/llparse_pointer_queries_focused.log and /tmp/llparse_pointer_queries_final.log
+  (the latter adds the final native construction/RAUW regression). All-target
+  Clippy with warnings denied, formatting, diff checks and the roundtrip example
+  build pass: /tmp/llparse_pointer_queries_{clippy,build}.log. This additive-query
+  and traversal-sharing item does not claim a new full-suite run.
+- Corpus replays retain identical per-file acceptance: Assembler 216/216,
+  Transforms 350/350, benchmark 250/250 and mixed LLVM 328/350, with the same
+  twenty-two failures. Reports: /tmp/llparse_pointer_queries_{assembler,transforms,
+  bench,mixed}.json. The five positive LLVM ifunc assembler fixtures still pass
+  verified stable Rust roundtrips: /tmp/llparse_pointer_queries_ifunc.json.

@@ -27,56 +27,19 @@ impl Module {
         }
     }
 
-    fn resolve_ifunc_target(
-        &self,
-        mut target: Option<ValueId>,
-    ) -> Result<ResolverResolution, IrError> {
-        let mut seen = HashSet::new();
-        loop {
-            let Some(id) = target else {
-                return Ok(ResolverResolution::Pending);
-            };
-            if !seen.insert(id) {
-                return Ok(ResolverResolution::Other);
-            }
-            let value = self.value(id)?;
-            if !matches!(self.attribute_type(&value.ty)?, Some(Type::Pointer { .. })) {
-                return Ok(ResolverResolution::Other);
-            }
-            match value.kind {
-                ValueKind::Function(function) => return Ok(ResolverResolution::Function(function)),
-                ValueKind::IndirectSymbol(symbol) => {
-                    let symbol = self.indirect_symbol(symbol)?;
-                    if symbol.kind != IndirectSymbolKind::Alias {
-                        return Ok(ResolverResolution::Other);
-                    }
-                    target = self.operand(symbol.target)?.value;
-                }
-                ValueKind::Constant => match value.constant.as_ref() {
-                    Some(Constant::Cast {
-                        opcode: Opcode::BitCast | Opcode::AddrSpaceCast,
-                        operand,
-                    }) => target = self.operand(*operand)?.value,
-                    Some(Constant::GetElementPtr { operands, .. }) => {
-                        let Some((&base, indices)) = operands.split_first() else {
-                            return Ok(ResolverResolution::Pending);
-                        };
-                        for &index in indices {
-                            let Some(index) = self.operand(index)?.value else {
-                                return Ok(ResolverResolution::Pending);
-                            };
-                            if self.constant_is_null_value(index)? != Some(true) {
-                                return Ok(ResolverResolution::Other);
-                            }
-                        }
-                        target = self.operand(base)?.value;
-                    }
-                    None => return Ok(ResolverResolution::Pending),
-                    _ => return Ok(ResolverResolution::Other),
-                },
-                _ => return Ok(ResolverResolution::Other),
-            }
-        }
+    fn resolve_ifunc_target(&self, target: Option<ValueId>) -> Result<ResolverResolution, IrError> {
+        let Some(target) = target else {
+            return Ok(ResolverResolution::Pending);
+        };
+        let target = match self.strip_pointer_casts_and_aliases(target) {
+            Ok(target) => target,
+            Err(IrError::BrokenLink) => return Ok(ResolverResolution::Pending),
+            Err(error) => return Err(error),
+        };
+        Ok(match self.value(target)?.kind {
+            ValueKind::Function(function) => ResolverResolution::Function(function),
+            _ => ResolverResolution::Other,
+        })
     }
 
     pub(super) fn check_ifunc_target(

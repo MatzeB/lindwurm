@@ -32,6 +32,7 @@ mod metadata_payload_edits;
 mod operand_views;
 mod parameter_edits;
 mod phi_edits;
+mod pointer_queries;
 mod predecessor_splitting;
 mod rewrites;
 mod shuffle_queries;
