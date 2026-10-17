@@ -221,6 +221,61 @@ update workflow. A RUN header is convenient for the common one-input, one-pass
 test, while explicit `.t` commands cover ranges, diagnostics, and output
 comparisons.
 
+### Assembly in single-pass tests (planned)
+
+Tests of the final assembly are prysk `.t` files today: they compile a `.ll`
+to the end and compare what `grep` and `sed` leave of it. Of the 92 `.t`
+files, 45 check nothing but that assembly, and 3 more check it beside
+something else; the other 44 parse, scan or simplify LLVM IR, test the
+driver's command line and messages, link and run programs, or use other
+tools, and stay. To make the assembly tests `.mi` tests:
+
+- **Emission is the last stage**, `x86.emit.x86_emit_function`. A RUN line
+  that ends in it, as `--run-pass=...,x86.emit.x86_emit_function` or a
+  `--start-before`/`--start-after` range that runs to the end, prints the
+  assembly of each function where it would print MIR. For `.ll` input the
+  stage takes the place of the emission after the stage list, which
+  changes nothing.
+- **Module output from MIR input.** After the functions, the driver writes
+  what it writes after the functions of an LLVM module: the exception data
+  (`DW.ref`), the definitions among the module's data, and the footer. The
+  object format comes from the file's triple unless `--object-format` says
+  otherwise, symbols are spelled from the data, and function numbers
+  (`.Lfunc_endN`, `GCC_except_tableN`) are positions in the file.
+- **Output blocks.** A function's block holds the assembly its emission
+  wrote, and the module output the postamble, which `--postamble` asks for
+  as it does today. The driver records where each function's output starts
+  rather than scanning it as MIR, which assembly is not.
+- **Which lines.** `--asm=body`, the default, leaves out the lines that
+  frame a function, `.text`, `.globl`, `.p2align`, `.type`, `.size` and
+  `.Lfunc_endN:`, and keeps labels, instructions and `.cfi_*` directives.
+  `--asm=full` keeps every line. That covers what the `.t` files filter:
+  the directive filters and the per-function `sed` ranges become body
+  blocks, unfiltered output becomes `--asm=full`, pool and data lines that
+  some filters drop are module output, and tests that kept a few lines with
+  `grep` or counted them check the whole function instead.
+- **Inputs.** A test of the whole pipeline starts right after the transfer:
+  `cg_test.py --capture --stop-after=isel.llvm2mir.llvm2mir foo.ll`, with
+  `// RUN: --start-after=isel.llvm2mir.llvm2mir` and the options the `.t`
+  passed. A test of emission alone starts from the MIR before it, with
+  `// RUN: --run-pass=x86.emit.x86_emit_function`. A capture for a test of
+  global data takes all of the module's globals into its data block, not
+  only those the functions refer to (`--capture-data=all`).
+- **One configuration per file.** A `.t` that runs an input with several
+  option sets becomes one `.mi` per set, or stays where the command-line
+  option itself is the point (`cg.cmov_conversion.t`,
+  `cg.tail_duplication.t`).
+- `--reparse-after`, `--update` and `--check` work as for MIR output.
+
+The conversions go a directory at a time, each with the suite green and
+every converted test's assembly equal to that of its `.t`: first the
+directories whose tests check function bodies only (`x86/memory`,
+`x86/regalloc`, `x86/regalloc_loops`, `x86/schedule`, `x86/frame_layout`,
+`x86/loops`, `x86/arith`, `x86/conditions`, `x86/address`, `x86/vector`),
+then those that check module output as well (`x86/calls` for the LSDA and
+`DW.ref`, `x86/emit` for global data, aliases, thread-local data and
+Mach-O).
+
 ## Text conventions
 
 Functions use braces, but blocks do not. A label such as
