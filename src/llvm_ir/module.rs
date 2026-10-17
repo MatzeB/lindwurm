@@ -30,6 +30,7 @@ mod loop_queries;
 mod memory_queries;
 mod metadata_edits;
 mod metadata_payload_edits;
+mod module_flags;
 mod named_metadata;
 mod operand_views;
 mod parameter_edits;
@@ -66,6 +67,7 @@ pub use effect_queries::{CallBehavior, UnwindMode};
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
 pub use loop_queries::{Loop, LoopInfo};
+pub use module_flags::{ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement, ModuleFlagValue};
 use num_bigint::{BigInt, Sign};
 use num_traits::{ToPrimitive, Zero};
 pub use operand_views::{
@@ -2151,6 +2153,7 @@ pub enum IrError {
     InvalidGlobalProperties,
     InvalidGlobalValue,
     InvalidMetadata,
+    InvalidModuleFlag,
     InvalidAttribute,
     InvalidIndirectSymbol,
     InvalidFunctionProperties,
@@ -8495,6 +8498,7 @@ impl Module {
                 self.check_metadata_attachment_scope(id, None)?;
             }
         }
+        self.check_module_flags()?;
         for global in self.globals.iter().flatten() {
             let ty = self
                 .resolve_type(&global.value_type)

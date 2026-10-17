@@ -6179,3 +6179,52 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   (554), benchmark 250/250 (0) and mixed LLVM 328/350 (690), with the same
   twenty-two failures. Reports: /tmp/llparse_named_metadata_final_{assembler,
   transforms,bench,mixed}.json.
+
+## 2026-10-17 — Typed module-flag queries, construction and editing
+
+- Added bounded ModuleFlagBehavior tags for LLVM's eight merge policies and
+  typed ModuleFlag/ModuleFlagValue/ModuleFlagRequirement views over the existing
+  metadata graph. module_flags/module_flag expose node handles, byte keys and
+  null/string/node/constant-value payloads without source parsing or a second
+  flag representation. semantic_interposition reads its native integer flag,
+  returning false only when absent and checking malformed data.
+- Added native add_module_flag/rewrite_module_flag and requirement-pair helpers.
+  They retain flag/pair IDs, numbering, module positions and reusable value slots.
+  Scalar-to-node/string/null edits retire old slots; later scalar values get
+  fresh slots. Behavior changes use native i32 constants while no-ops preserve
+  original behavior widths/handles. All validation precedes arena allocation
+  and mutation; failures/no-ops preserve graph state and hints, and real changes
+  update reciprocal uses and invalidate hints. Global values/constants are
+  allowed; local SSA and foreign values are rejected. Shared pair consumers see
+  the same native pair edit. Forward payload shells remain constructible.
+- Final module verification now checks canonical flag triple/pair shapes,
+  behavior codes, unique non-Require keys, integer Max/Min payloads (Min signed
+  nonnegative), Append node payloads and integer SemanticInterposition/wchar_size
+  values. Generic metadata edits are rechecked. Behavior codes decode unsigned
+  bit patterns at their original widths, including i1 true and i4 -8, while
+  native integer folding supplies scalar constant results without graph mutation.
+- Scope is explicitly partial flag validation: cross-flag Require target/value
+  equality, linking/merge execution and additional special-key schemas such as
+  CG Profile remain open. Native requirements can be built before their targets;
+  callers must complete those semantic constraints. This does not claim that
+  module verification matches every LLVM module-flag rule.
+- Rules were checked against the local LLVM include/llvm/IR/Module.h behavior
+  definitions and lib/IR/Module.cpp/Verifier.cpp flag decoding/entry checks.
+  No LLVM runtime or new Python comparison/bug is claimed.
+- Seven public regressions cover all behaviors/value classes, native creation
+  and rewriting, identity/slots/uses, requirements and forward payloads, widths
+  and signed Min values, malformed inputs, key collisions, scope/ownership,
+  no-op/rollback hints and revalidation after generic edits. An internal
+  regression corrupts a retained flag input reverse link and checks failure
+  before allocating a new behavior literal or operand.
+- Focused runtime gates pass 186 tests across six targets: library, foundational
+  LLVM, module flags, named metadata, metadata payload edits and value graph.
+  Evidence: /tmp/llparse_module_flags_focused.log plus the final lint-guard
+  correction's /tmp/llparse_module_flags_final_core.log. All-target Clippy with
+  warnings denied, formatting/diff checks and the roundtrip build pass:
+  /tmp/llparse_module_flags_final_{clippy,build}.log. No new complete-suite run
+  is claimed; the focused gate includes existing module-flag fixtures.
+- Four corpus replays retain identical acceptance and DCE counts per file after
+  verified print/reparse: Assembler 216/216 (128 removed), Transforms 350/350
+  (554), benchmark 250/250 (0), mixed LLVM 328/350 (690), with the same twenty-two
+  failures. Reports: /tmp/llparse_module_flags_{assembler,transforms,bench,mixed}.json.

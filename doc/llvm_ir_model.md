@@ -1578,6 +1578,48 @@ repetitions add nothing and printing emits one combined definition. Native
 add_named_metadata still rejects creating a second object with an existing name;
 native clients explicitly edit the existing root's ordered operands instead.
 
+`module_flags()` and `module_flag(key_bytes)` expose typed snapshots backed by
+the ordinary `llvm.module.flags` metadata graph. Each ModuleFlag carries its
+MetadataId, ModuleFlagBehavior, byte key and ModuleFlagValue (null, string bytes,
+metadata node or constant/global ValueId). There is no parallel flag storage or
+source-fragment decoding in analyses. Behavior codes are bounded tags:
+
+| Behavior | Code | Payload |
+| --- | --- | --- |
+| Error / Warning / Override | 1 / 2 / 4 | Any native flag value |
+| Require | 3 | Required-key/value metadata pair |
+| Append / AppendUnique | 5 / 6 | Metadata node |
+| Max | 7 | Known scalar integer |
+| Min | 8 | Known scalar integer with a nonnegative signed value |
+
+`add_module_flag` constructs and publishes a new triple natively;
+`rewrite_module_flag` edits behavior/key/value while keeping node identity,
+numbering, module item position and retained typed operand slots. Scalar-value
+to node/string/null changes retire the old slot, and scalar replacements reuse
+it. Behavior changes use canonical i32 constants; no-ops preserve the original
+behavior width and value handle. Keys remain byte data, and non-Require
+keys must be unique. Forward metadata payloads are allowed; malformed entries,
+foreign/local values and invalid payload classes fail before arena allocation
+or mutation. Failure and no-ops preserve hints and uses; success discards hints.
+
+`add_module_flag_requirement`, `module_flag_requirement` and
+`rewrite_module_flag_requirement` construct, inspect and edit the nested pair
+through typed values. Pair IDs/numbering and reusable value slots survive edits;
+shared pair consumers see the same edit. Unfilled pairs produce BrokenLink from
+the requirement query. `semantic_interposition()` reads its integer flag as a
+native boolean, defaulting to false only when absent and reporting malformed
+data instead of inventing a default.
+
+Module verification rechecks generic tuple shapes, known behavior codes,
+non-Require key uniqueness, integer Max/Min payloads, Require pair shape,
+Append node payloads and integer values for SemanticInterposition/wchar_size.
+Behavior codes use unsigned bit patterns even with narrow/wide integer types;
+Min tests the integer payload's signed nonnegativity. Native integer expressions
+may be folded by the existing constant query. This is partial flag validation:
+cross-flag Require target/value matching, linking/merge execution and additional
+special-key schemas such as CG Profile remain separate work. Requirements can
+be built before their target flags; clients must finish their semantic constraints.
+
 The checked-in schema inventory covers the pinned LLVM reader's 31 specialized
 forms, 92 distinct fields and 466 named symbols. `DebugNodeKind::fields` and
 `field_schema` expose allowed/required fields, value categories and numeric
