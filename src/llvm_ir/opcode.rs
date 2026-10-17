@@ -1,5 +1,5 @@
-//! LLVM IR instruction opcodes. Unknown spellings remain representable so the
-//! source-retaining frontend can roundtrip newer LLVM syntax.
+//! LLVM IR instruction opcode tags. Unknown spellings are diagnostic sentinels;
+//! the native parser rejects them instead of retaining opaque instructions.
 
 macro_rules! opcodes {
     ($($variant:ident => $spelling:literal,)+) => {

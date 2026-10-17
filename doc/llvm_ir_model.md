@@ -6,16 +6,13 @@ current properties and operand links. Core types use plain names: `Module`,
 `Instruction`, `Block`, `Function`, `Global`, `Constant`, and `IndirectSymbol`.
 Rust import aliases can distinguish them from Machine IR types in one file.
 
-The earlier source-retaining model lives under `llvm_ir::syntax`, with explicit
-`llvm_parse::syntax` and `llvm_print::syntax` entry points. Historical strength-reduction implementations remain under the explicit
-`llvm_passes::syntax` namespace for comparison while removal continues. Primary
-pass entry points and transformation examples use the native graph.
-Native scalar GEP lowering, DCE, recurrence analysis,
-loop preparation, LCSSA, countdown and scaled-address subpasses operate directly
-on the graph.
-Changes to syntax
-fields still require text rewrites there;
-transformations on the primary model update operand links and properties.
+The module-owned graph is the only LLVM IR model. Source-retaining values,
+reader/printer APIs and text-rewrite passes have been removed. All pass entry
+points and transformation examples operate on graph handles and structured
+properties. Native scalar GEP lowering, DCE, recurrence analysis, loop
+preparation, LCSSA, countdown and scaled-address subpasses use this model.
+Full LLVM coverage and general strength-reduction solver parity remain separate,
+uncompleted goals.
 
 The primary reader assembles lexical continuations before linking values. Calls,
 inline assembly, operand bundles, attributes, constant-expression operands, and
@@ -612,7 +609,7 @@ The primary parser normalizes stored types before deferred operand resolution.
 Native builders bind known reader-style names at
 their boundaries, including nested types, properties, and attributes; a newly
 declared type also resolves earlier staged references. `Type::Named` remains
-the unresolved type-reader and syntax compatibility form. `bind_type` binds a
+the unresolved standalone type-reader form. `bind_type` binds a
 standalone type, expanding transparent aliases, and `bind_type_names` normalizes
 stored annotations after a preflight, rebuilding literal interning keys without changing value/operand
 handles. Unverified parsing binds known names while retaining missing names
@@ -625,7 +622,7 @@ constants, typed attributes, metadata, and instructions. Nested formatting
 retains that context and preserves nominal struct references. Transparent alias
 uses have already been expanded at construction or binding boundaries.
 Standalone `Type::Display` remains available for unbound reader
-types and the syntax compatibility model. For an identified handle without a
+types. For an identified handle without a
 module it produces a diagnostic spelling, not LLVM assembly; use
 `module.display_type(&ty)?` for assembly.
 
@@ -650,8 +647,7 @@ APIs denote named byte strings: `named_type_id("0")` looks up `%"0"`, while
 `named_type_id(TypeName::Number(0))` looks up `%0`. `TypeName::parse_llvm`
 accepts a spelling without the `%` prefix. Byte names, quoted empty names,
 escaping, and the full 32-bit number range are supported; embedded NUL bytes
-and larger numbers are rejected. The syntax compatibility reader and its
-layout map retain the same namespace tags.
+and larger numbers are rejected.
 
 Comdat declarations use `ComdatName`, a byte-valued symbol without a numbered
 namespace. `comdat`, `comdat_id`, and `add_comdat` accept strings, byte
@@ -1137,17 +1133,7 @@ parameter edits; their semantic payloads remain the caller's responsibility.
 
 ## Parsing and printing
 
-Keep the present source-retaining syntax reader available during migration for
-roundtrip coverage. The primary parser reads LLVM statements
-directly and builds the editable arena in two passes: allocate functions,
-blocks, arguments, and instruction results first; resolve operands second. This
-handles forward references and loop phis without placeholder names. Constants
-and constant expressions become value nodes in the module arena, including
-their own operands and uses.
-The parser assigns source IDs to unnamed globals/functions/aliases/ifuncs,
-implicit entry blocks, unnamed arguments, and unnamed instruction results.
-Empty quoted definitions consume the next available source ID; an explicit
-numeric gap advances that namespace's next ID. After resolving uses to handles,
+After resolving uses to handles,
 the parser discards the source numbers. A temporary
 print context assigns canonical slots from the current module/function order,
 including unnamed arguments, blocks, and results. It never mutates the module.
@@ -1483,8 +1469,8 @@ Explicit call signatures and variadic forwarding are typed call properties.
 The linked parser upgrades legacy typed-pointer syntax recursively to opaque
 pointers in signatures, instruction properties, aggregates, constants, and
 metadata. Access types remain explicit on memory instructions and GEPs.
-The standalone type parser and source-retaining parser preserve legacy pointer
-types for callers inspecting older syntax.
+The standalone type parser preserves legacy pointer types for callers
+inspecting older syntax; complete module parsing normalizes them.
 Each call owns its signature independently of the callee's declaration, as
 required by opaque pointers. Callee operands may reference pointer constants,
 including casts and symbol modifiers. Symbol modifiers preserve the target's
@@ -1666,24 +1652,14 @@ read/write access information; readonly/writeonly qualifiers do not obscure
 their linked targets. Edits validate handle
 ownership and basic entry shape; complete ThinLTO field-schema validation is
 not yet implemented.
-Original spelling may be retained as formatting hints, but changing an
-operand must immediately change the printed IR. Syntax that cannot yet be
-resolved stays in the syntax model; conversion to editable IR reports an
-unsupported construct instead of fabricating incomplete use lists. This
-preserves broad `.ll` roundtrips while keeping the pass model trustworthy.
+Names and explicit use-list formatting hints do not determine value identity.
+Changing an operand immediately changes printed IR through its live graph link.
+Unsupported source constructs produce diagnostics; there is no fallback module
+containing opaque instruction bodies. Staged native construction may retain
+unresolved type names or unfilled operand slots until explicitly completed and
+verified.
 
-## Migration order
-
-1. Add the module-owned arenas and mutation/verification API with tests for
-   repeated uses, forward links, RAUW, erasure, and cross-module handles.
-2. Parse a small opcode subset into the arena and print it back through
-   operand links. The first `ret`/`br`/`phi`/arithmetic slice is implemented
-   directly, without constructing the old syntax model; extend coverage and
-   compare Python on representative functions.
-3. Expand opcode properties and constant graphs. Move passes onto arena
-   operations; remove text-based use rewrites as each pass migrates.
-4. Retire the old name-only `ValueRef` model once editable conversion covers
-   the required corpus.
+## Native pass pipeline
 
 The primary pass API (`llvm_passes::eliminate_dead_code` and its module-wide
 variant) provides dead-code elimination over operand handles. It follows live
@@ -1729,9 +1705,8 @@ currently prevent the rewrite. Both pass boundaries verify the module. The
 numbered values/blocks rather than the two passes' debug naming choices.
 The primary x86_strength_reduce entry point uses the native stage pipeline.
 Its report preserves unsupported/prepared-only outcomes rather than implying
-full Python formula/cost solver coverage. Historical pattern-based Rust passes
-remain under llvm_passes::syntax for differential tests; neither implementation
-contains the general Python solver yet.
+full Python formula/cost solver coverage. The historical pattern-based Rust
+passes have been removed; the general Python solver remains unported.
 
 `llvm_passes::reduce_scaled_address_loop(module, function)` handles the simple
 count-up memory loop after scalar GEP preparation has exposed a byte GEP and
@@ -1839,23 +1814,16 @@ optional per-loop reporting. The loop helpers process deeper natural loops
 first and report a declined stage. The old scalar_gep_syntax_preparation example
 has been removed; scalar_gep_preparation is the native replacement.
 
-Historical helpers (`replace_all_local_uses`, simple_affine_recurrences,
-form_simple_lcssa and split_self_loop_preheader) and old pass signatures live
-only under llvm_passes::syntax, alongside the historical pass implementations.
-Their callers are comparison tests. The syntax IR/parser/printer and their
-own tests still exist, so this is not complete textual-model removal. Remaining
-retirement work includes replacing historical differential oracles and removing
-the compatibility model and its reader/printer. General LSR solver completion
-is independent of this API migration.
+Historical string-based pass helpers and signatures have been removed.
+General LSR solver completion is independent of this API migration.
 
 ### Textual model retirement: shared reader and foundational tests
 
 The native reader now imports temporary lexical helpers from
 llvm_parse/lexical.rs. They scan comments, quotes, delimiters, top-level fields
-and function body boundaries without constructing syntax-model values. The
-historical module/constant readers live in llvm_parse/syntax instead of the
-primary reader module; the remaining compatibility aliases can disappear with
-its last pass callers. Helper behavior is preserved by this extraction.
+and function body boundaries without constructing an alternate IR. Source
+strings are temporary reader state. Historical module/constant readers and all
+compatibility helper aliases have been deleted.
 
 All fourteen foundational tests in tests/llvm.rs now use native modules, operand
 handles and semantic constant/metadata/assembly data. Type-name namespace and
@@ -1867,13 +1835,6 @@ still fails verification. Unknown opcodes are rejected instead of retained as
 opaque instruction text. Multiline strings are checked by their decoded bytes
 and canonical roundtrip, and exception-handling input includes its required
 personality. ModuleID comments are not semantic module data.
-
-Remaining test dependencies on syntax IR are now five files: the four linked
-pass differential comparisons (countdown, scaled address, recurrence and LCSSA)
-and tests/llvm_passes.rs. Replacing those historical oracles/legacy assertions
-is the next removal step. The compatibility IR/parser/printer, layout adapters
-and llvm_syntax_roundtrip example still need deletion after those replacements;
-this extraction alone does not complete textual removal.
 
 ### Pass oracle retirement
 
@@ -1895,5 +1856,12 @@ need neither Python nor LLVM. Debug names are normalized through the native
 printer before comparison. These are targeted reference expectations, not a
 claim of full Python strength-reduction parity.
 
-No tests depend on syntax IR now. Its compatibility reader/printer, layout
-adapters and llvm_syntax_roundtrip remain to be removed in the next step.
+No source, test, example or script depends on the removed syntax model.
+The compatibility IR, parser/constant parser, printer, layout adapters and
+historical roundtrip example have been deleted. The primary reader/printer
+modules export only graph APIs. Replacement and deletion checks include native
+handle/use-list invariants, verified corpus roundtrips and the full test suite.
+This completes retirement of that alternate representation; it does not imply
+complete LLVM IR support or full Python LSR parity. Remaining gaps include
+general intrinsic schemas/upgrades, global-symbol lifecycle APIs, complete
+ThinLTO field schemas and the general LSR formula/cost solver.

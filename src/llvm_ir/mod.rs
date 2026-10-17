@@ -1,5 +1,4 @@
 //! Module-owned LLVM IR with typed values, operand links, and reverse uses.
-//! The source-retaining migration model is available under [`syntax`].
 //!
 //! ```
 //! use llparse::{llvm_ir::{Constant, Module, Type}, llvm_parse, llvm_print};
@@ -50,7 +49,6 @@ mod names;
 mod opcode;
 mod operand_bundle;
 mod summary;
-pub mod syntax;
 mod types;
 
 pub use atomic::{AtomicOrdering, AtomicRmwOperation};

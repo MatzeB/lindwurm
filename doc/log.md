@@ -4817,3 +4817,43 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   IR/parser/printer. Those remaining files, layout adapters and the historical
   roundtrip example are next; complete textual retirement still needs final
   source/caller audits, full-suite and corpus validation.
+
+## 2026-10-16 — Complete retirement of the alternate textual LLVM model
+
+- Deleted llvm_ir::syntax and its name-only ValueRef/source-retaining entities,
+  the historical module/constant readers, the historical printer entry points,
+  both DataLayout::for_syntax_module adapters and llvm_syntax_roundtrip. The
+  primary reader/printer modules now export only native graph APIs. Temporary
+  lexical scanning remains separate from the IR; instructions have opcode,
+  properties and linked operands, with no retained instruction text/reference
+  list. Semantic strings such as assembly/metadata bytes and layout specifications
+  remain their structured properties, not fallback instruction bodies.
+- The retirement audit finds no definitions or callers of the removed models,
+  APIs or string-rewrite helpers in source, tests, examples or scripts. Removed
+  files/directories are absent; Cargo metadata contains no syntax example
+  targets. All twenty-four original pass cases and fourteen foundational cases
+  are retained. The fourteen direct Python expectations and native handle/use
+  assertions replace the old comparison model. Audit evidence:
+  /tmp/llparse_text_removal_audit.json and
+  /tmp/llparse_text_removal_metadata.json.
+- All 747 tests across 100 targets pass, including every one of the 98 integration
+  targets and two documentation tests: /tmp/llparse_text_removal_full.log. All
+  example builds, Clippy across all targets with warnings denied, formatting and
+  diff checks pass: /tmp/llparse_text_removal_build.log,
+  /tmp/llparse_text_removal_clippy.log and
+  /tmp/llparse_text_removal_fmt_check.log.
+- Verified parse/print/reparse replays retain their exact per-file success/failure
+  classifications: Assembler 216/216, Transforms 350/350, benchmark corpus 250/250
+  and mixed Bitcode/Verifier/Other 336/350. Reports:
+  /tmp/llparse_text_removal_assembler.json,
+  /tmp/llparse_text_removal_transforms.json,
+  /tmp/llparse_text_removal_bench.json and
+  /tmp/llparse_text_removal_mixed.json. The fourteen mixed historical-description
+  failures remain unchanged; this does not establish acceptance of all LLVM IR.
+- README and the model document now describe a single IR and the removed API
+  boundary; historical entries in this log remain as the development record.
+  No new confirmed Python bug was found, and no external checkout was modified.
+- Textual-model retirement is complete. The overall LLVM IR objective remains
+  active: general intrinsic schemas/upgrades, global-symbol lifecycle APIs,
+  complete ThinLTO schemas and full Python LSR formula/cost solving are still
+  unfinished. The two known native reduction fixture gaps remain separate work.

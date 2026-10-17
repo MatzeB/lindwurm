@@ -1,5 +1,4 @@
 //! Fixed and scalable LLVM type layout, using the module's data layout string.
-use super::syntax::{Item, Module as SyntaxModule};
 use super::{Module, NamedTypeId, Type, TypeName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -230,10 +229,6 @@ impl DataLayout {
         Ok(layout)
     }
 
-    pub fn for_syntax_module(module: &SyntaxModule) -> Result<Self, LayoutError> {
-        Self::for_syntax_module_with_default(module, "")
-    }
-
     /// Snapshot the module's layout specification and named type bodies.
     /// Rebuild after defining an opaque struct's body.
     pub fn for_module(module: &Module) -> Result<Self, LayoutError> {
@@ -258,27 +253,6 @@ impl DataLayout {
             layout
                 .named_structs
                 .insert(definition.name.clone(), definition.body.clone());
-        }
-        Ok(layout)
-    }
-
-    pub fn for_syntax_module_with_default(
-        module: &SyntaxModule,
-        default_specification: &str,
-    ) -> Result<Self, LayoutError> {
-        let mut layout = Self::new(
-            module
-                .data_layout
-                .as_deref()
-                .filter(|specification| !specification.is_empty())
-                .unwrap_or(default_specification),
-        )?;
-        for item in &module.items {
-            if let Item::TypeDefinition(def) = item {
-                layout
-                    .named_structs
-                    .insert(def.name.clone(), def.body.clone());
-            }
         }
         Ok(layout)
     }

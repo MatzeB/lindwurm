@@ -138,12 +138,10 @@ Module errors implement Rust's `Error` trait. Explicit `parse_module_unverified`
 and `print_module_unverified` entry points support linked intermediate IR while
 retaining handle and link checks.
 
-The older source-retaining model is available as `llvm_ir::syntax`, with
-`llvm_parse::syntax::parse` and `llvm_print::syntax::print_module`. The
-historical text-based passes have been removed.
-Primary pass APIs and transformation examples use native module/operand handles.
-`llvm_syntax_roundtrip` is the historical model's corpus example. See the
-[LLVM IR model](doc/llvm_ir_model.md) for capabilities and remaining work.
+The module-owned value graph is the only LLVM IR model. The former syntax
+IR/parser/printer, text-based passes and syntax layout adapters have been
+removed. Passes and transformation examples use native module/operand handles.
+See the [LLVM IR model](doc/llvm_ir_model.md) for capabilities and remaining work.
 
 Run the corpus driver inside the Nix shell with one or more `.ll` paths:
 

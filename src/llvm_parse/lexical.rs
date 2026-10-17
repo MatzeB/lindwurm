@@ -59,7 +59,7 @@ pub(super) fn split_inline_function(header: &str) -> Option<(&str, &str)> {
     Some((&header[..open + 1], header[open + 1..close].trim()))
 }
 
-pub(crate) fn split_top_level(text: &str, separator: char) -> Vec<&str> {
+pub(super) fn split_top_level(text: &str, separator: char) -> Vec<&str> {
     let mut result = Vec::new();
     let mut depth = 0i32;
     let mut quote = false;
@@ -109,7 +109,7 @@ pub(super) fn closing_delimiter(text: &str, start: usize, open: u8, close: u8) -
     None
 }
 
-pub(crate) fn find_next_sigil(text: &str, from: usize) -> Option<usize> {
+fn find_next_sigil(text: &str, from: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut quote = false;
     let mut i = 0;
@@ -123,7 +123,7 @@ pub(crate) fn find_next_sigil(text: &str, from: usize) -> Option<usize> {
     }
     None
 }
-pub(super) fn find_sigil(text: &str, sigil: u8, from: usize) -> Option<usize> {
+fn find_sigil(text: &str, sigil: u8, from: usize) -> Option<usize> {
     let mut offset = from;
     while let Some(at) = find_next_sigil(text, offset) {
         if text.as_bytes()[at] == sigil {
@@ -133,7 +133,7 @@ pub(super) fn find_sigil(text: &str, sigil: u8, from: usize) -> Option<usize> {
     }
     None
 }
-pub(crate) fn sigil_name(text: &str, start: usize) -> Option<(String, usize)> {
+fn sigil_name(text: &str, start: usize) -> Option<(String, usize)> {
     let bytes = text.as_bytes();
     if !matches!(bytes.get(start), Some(b'%' | b'@')) {
         return None;

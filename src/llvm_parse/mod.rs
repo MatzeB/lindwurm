@@ -1,11 +1,8 @@
 //! Parse LLVM text into module-owned values with linked operands.
-//! [`syntax`] retains the historical reader while its callers migrate.
 mod lexical;
 mod module;
-pub mod syntax;
 pub use module::{parse_module, parse_module as parse, parse_module_unverified};
 use std::fmt;
-pub use syntax::parse_syntax_module;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
