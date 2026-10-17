@@ -4357,3 +4357,58 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_parameter_edits_clippy.log. Existing complete LLVM IR and
   transformation usability goals remain active; function/call ABI semantics and
   signature-dependent metadata still require pass-specific proofs/repair.
+
+## 2026-10-16 — Scalar constant materialization and source attribute completion
+
+- Replayed a deterministic sample of 250 benchmark files and swept 216 annotated
+  positive LLVM Assembler fixtures. The benchmark sample passed initially; the
+  Assembler sweep found two valid source gaps: constructor expressions at immarg
+  arguments and missing attribute-group definitions. Both now pass, giving
+  250/250 benchmark and 216/216 Assembler verified stable Rust roundtrips. Reports:
+  /tmp/llparse_constructor_bench.json and /tmp/llparse_constructor_assembler.json.
+- Added materialize_scalar_constant for explicit, non-replacing native scalar
+  normalization. It reuses the memoized integer folder, including constructor
+  undef/poison refinements, and materializes scalar integer-to-floating bitcasts
+  while preserving raw bits across half, bfloat, float, double, x86_fp80 and
+  fp128. Nonzero PPC double-double reinterpretation remains target dependent;
+  zero and same-type identities are supported. Native original handles, operands,
+  users and use-order hints survive; callers choose replacements explicitly.
+- Added transactional materialize_call_immediates for only declared immarg slots
+  of matching direct calls. Unrelated arguments, bundle inputs and CFG slots
+  remain linked to their original values. Unsupported/symbolic/dynamic/undef/
+  poison inputs remain for the strict verifier to reject. A failed preflight
+  keeps arenas, caches, reciprocal links, use ordering and hints unchanged.
+- Parsing materializes supported scalar constructors recursively in globals,
+  instruction operands, metadata and use-list targets. It retires only unused
+  composite construction temporaries inside its fresh context, avoiding phantom
+  uses from expressions LLVM would already have folded. Native builders retain
+  their context-owned graphs. All source use-list targets resolve before any
+  permutation is applied, so constructing a later target cannot discard an
+  earlier directive or hide a malformed permutation.
+- Missing source attribute groups resolve to empty groups at reader completion,
+  following LLParser::validateEndOfModule. Printing omits empty group references
+  and definitions. Handles remain available for later explicit definition, which
+  emits a definition and activates existing references. Native forward groups
+  remain unresolved and complete-module verification rejects them.
+- Eleven integration regressions cover scalar literals, raw floating bits,
+  retained native nodes/slots, hints, strict immarg failures, real/missing/late
+  groups, invoke/callbr references, nested/global/metadata folds and use-list
+  targets/counts. Existing edit tests now construct expression nodes explicitly
+  through native builders instead of relying on the parser retaining foldable
+  spelling; their cycle/type/dependent-user and rollback checks remain intact.
+- Compared both original failing Assembler files with Python llparse: both parse
+  in both implementations, with two canonicalization differences (Python keeps
+  expression spelling and missing group references). These are not new confirmed
+  Python bugs; doc/python_bugs.md remains the record for actual reference bugs.
+  Comparison: /tmp/llparse_constructor_python.log. Python checkout HEAD is
+  25e56113b6db2ba06884855ef1eb7b9d163d6f68; LLVM checkout HEAD is
+  096d061c1c2f91edef7186bd8b61067020f49898. LLVM source references are
+  lib/AsmParser/LLParser.cpp and lib/IR/ConstantFold.cpp; no LLVM executables were
+  needed. Complete floating, pointer and vector constructor normalization and
+  broader LLVM IR usability remain ongoing work.
+- Final Nix checks: all 689 tests across 106 targets pass
+  (/tmp/llparse_constructor_final_full.log); formatting, diff checks and
+  Clippy across all targets with warnings denied pass
+  (/tmp/llparse_constructor_final_clippy.log). The initial suite exposed old
+  expression-shape expectations; those tests were updated and the complete
+  final suite was rerun successfully.

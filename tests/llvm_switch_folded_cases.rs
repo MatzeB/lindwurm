@@ -8,9 +8,10 @@ const SOURCE: &str = include_str!("fixtures/switch_folded_cases.ll");
 fn stable(module: &Module) -> String {
     module.verify().unwrap();
     let text = llvm_print::print_module(module).unwrap();
+    let canonical = llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap();
     assert_eq!(
-        llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
-        text
+        llvm_print::print_module(&llvm_parse::parse_module(&canonical).unwrap()).unwrap(),
+        canonical
     );
     text
 }
@@ -21,7 +22,7 @@ fn switch(module: &Module) -> llparse::llvm_ir::InstructionId {
 }
 
 #[test]
-fn cases_keep_linked_expressions_while_validating_their_folded_values() {
+fn cases_materialize_constructor_results_and_validate_folded_values() {
     let module = llvm_parse::parse_module(SOURCE).unwrap();
     let instruction = module.instruction(switch(&module)).unwrap();
     let cases = instruction.switch_operands().unwrap();
@@ -38,7 +39,7 @@ fn cases_keep_linked_expressions_while_validating_their_folded_values() {
         .collect::<Vec<_>>();
     assert_eq!(values, ["1", "-1", "2"]);
     let text = stable(&module);
-    assert!(text.contains("i8 add (i8 0, i8 1)"));
+    assert!(text.contains("i8 1, label"));
     assert!(text.contains("label %\"case, one\""));
     assert!(text.contains("label %\"default [block]\""));
     assert_eq!(
@@ -81,8 +82,27 @@ fn expression_edits_reject_new_duplicates_and_batches_can_swap_cases() {
         .unwrap()
         .cases()
         .collect::<Vec<_>>();
-    let first = module.operand(cases[0].value).unwrap().value.unwrap();
-    let second = module.operand(cases[1].value).unwrap().value.unwrap();
+    let zero = module.add_literal_constant(Type::Integer(8), "0").unwrap();
+    let one = module.add_literal_constant(Type::Integer(8), "1").unwrap();
+    let first = module
+        .add_binary_constant(
+            Type::Integer(8),
+            Opcode::Add,
+            Default::default(),
+            [zero, one],
+        )
+        .unwrap();
+    let second = module
+        .add_binary_constant(
+            Type::Integer(8),
+            Opcode::Sub,
+            Default::default(),
+            [zero, one],
+        )
+        .unwrap();
+    module
+        .set_operands(&[(cases[0].value, first), (cases[1].value, second)])
+        .unwrap();
     let Some(Constant::Binary { operands: a, .. }) = module.value(first).unwrap().constant else {
         panic!()
     };

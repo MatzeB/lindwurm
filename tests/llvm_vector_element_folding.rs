@@ -6,9 +6,10 @@ const SOURCE: &str = include_str!("fixtures/vector_element_folding.ll");
 fn stable(module: &Module) -> String {
     module.verify().unwrap();
     let text = llvm_print::print_module(module).unwrap();
+    let canonical = llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap();
     assert_eq!(
-        llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
-        text
+        llvm_print::print_module(&llvm_parse::parse_module(&canonical).unwrap()).unwrap(),
+        canonical
     );
     text
 }
@@ -198,7 +199,27 @@ fn dependent_mask_validation_rolls_back_edits_that_produce_invalid_selectors() {
     else {
         panic!()
     };
-    let extracted = module.operand(operands[1]).unwrap().value.unwrap();
+    let input_slot = operands[1];
+    let three = module.add_literal_constant(Type::Integer(32), "3").unwrap();
+    let vector = module
+        .add_aggregate_constant(
+            Type::Vector {
+                count: 1,
+                scalable: false,
+                element: Box::new(Type::Integer(32)),
+            },
+            vec![three],
+        )
+        .unwrap();
+    let zero = module.add_literal_constant(Type::Integer(8), "0").unwrap();
+    let extracted = module
+        .add_vector_operation_constant(
+            Type::Integer(32),
+            Opcode::ExtractElement,
+            vec![vector, zero],
+        )
+        .unwrap();
+    module.set_operand(input_slot, extracted).unwrap();
     let Some(Constant::VectorOperation { operands, .. }) =
         &module.value(extracted).unwrap().constant
     else {

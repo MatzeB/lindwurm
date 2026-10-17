@@ -4,6 +4,7 @@ mod block_erasure;
 mod block_order;
 mod bundle_validation;
 mod call_edits;
+mod call_immediates;
 mod call_queries;
 mod cfg_edits;
 mod cfg_queries;
@@ -2658,6 +2659,16 @@ impl Module {
         id
     }
 
+    /// LLVM's reader treats references with no source definition as empty.
+    /// Native builders retain None for unresolved groups until explicitly defined.
+    pub(crate) fn resolve_missing_attribute_groups(&mut self) {
+        for group in &mut self.attribute_groups {
+            if group.attributes.is_none() {
+                group.attributes = Some(Vec::new());
+            }
+        }
+    }
+
     pub fn define_attribute_group(
         &mut self,
         number: u64,
@@ -2678,7 +2689,7 @@ impl Module {
                 .unwrap_or_default();
             proposed.extend(attributes);
             self.check_attribute_group_uses(id, &proposed)?;
-            if self.attribute_groups[id.slot].attributes.is_none() {
+            if !self.items.contains(&ModuleItem::AttributeGroup(id)) {
                 self.items.push(ModuleItem::AttributeGroup(id));
             }
             self.attribute_groups[id.slot].attributes = Some(proposed);
@@ -8370,6 +8381,13 @@ impl Module {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), IrError> {
         self.verify_links()?;
+        if self
+            .attribute_groups
+            .iter()
+            .any(|group| group.attributes.is_none())
+        {
+            return Err(IrError::InvalidAttribute);
+        }
         if self
             .comdats
             .iter()

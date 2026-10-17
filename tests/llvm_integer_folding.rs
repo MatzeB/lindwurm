@@ -1,4 +1,6 @@
-use llparse::llvm_ir::{ArrayConstantForm, Constant, IntegerConstantFold, IrError, Module, Type};
+use llparse::llvm_ir::{
+    ArrayConstantForm, Constant, IntegerConstantFold, IrError, Module, Opcode, Type,
+};
 use llparse::{llvm_parse, llvm_print};
 
 fn fold(ty: &str, expression: &str) -> IntegerConstantFold {
@@ -122,7 +124,17 @@ fn folded_array_forms_and_filter_edits_track_expression_inputs() {
     let Some(Constant::Aggregate(slots)) = &module.value(array).unwrap().constant else {
         panic!()
     };
-    let binary = module.operand(slots[0]).unwrap().value.unwrap();
+    let element_slot = slots[0];
+    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let binary = module
+        .add_binary_constant(
+            Type::Integer(32),
+            Opcode::Sub,
+            Default::default(),
+            [one, one],
+        )
+        .unwrap();
+    module.set_operand(element_slot, binary).unwrap();
     let Some(Constant::Binary { operands, .. }) = module.value(binary).unwrap().constant else {
         panic!()
     };

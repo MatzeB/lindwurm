@@ -1,0 +1,266 @@
+//! Explicit scalar constant materialization and declared immarg normalization.
+use super::integer_folding::IntegerFolder;
+use super::*;
+use num_traits::ToPrimitive;
+
+impl Module {
+    /// Materialize a supported scalar integer or floating constant fold.
+    /// Returns the original handle for unsupported/symbolic forms. Supported
+    /// integer folds may refine undef or poison, following LLVM constructors.
+    /// The original graph and its uses remain intact; callers choose which uses
+    /// to replace. Literal replacements share the module's constant cache.
+    pub fn materialize_scalar_constant(&mut self, root: ValueId) -> Result<ValueId, IrError> {
+        let value = self.value(root)?;
+        if value.kind != ValueKind::Constant {
+            return Err(IrError::InvalidConstant);
+        }
+        let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+        if constant.operands().is_empty() && !matches!(constant, Constant::ZeroInitializer) {
+            return Ok(root);
+        }
+        let ty = value.ty.clone();
+        let mut folder = IntegerFolder::new(self);
+        let replacement = if matches!(ty, Type::Integer(_) | Type::Byte(_)) {
+            match folder.fold(root)? {
+                IntegerConstantFold::Value(value) => Some(Constant::Integer(value)),
+                IntegerConstantFold::Undef => Some(Constant::Undef),
+                IntegerConstantFold::Poison => Some(Constant::Poison),
+                IntegerConstantFold::Unevaluated => None,
+            }
+        } else if float_width(&ty).is_some() {
+            self.fold_immediate_float(root, &mut folder)?
+        } else {
+            None
+        };
+        match replacement {
+            Some(constant) => self.add_constant_value(ty, constant),
+            None => Ok(root),
+        }
+    }
+
+    /// Retire unused construction temporaries while the parser owns the entire
+    /// fresh context. Native materialization intentionally retains old handles.
+    /// Immutable operand-free constants stay interned even without users.
+    pub(crate) fn prune_parsed_constant_temporary(&mut self, root: ValueId) {
+        let mut pending = vec![root];
+        while let Some(id) = pending.pop() {
+            let value = &self.values[id.slot];
+            if value.kind != ValueKind::Constant || !value.uses.is_empty() {
+                continue;
+            }
+            let Some(constant) = &value.constant else {
+                continue;
+            };
+            if constant.operands().is_empty() {
+                continue;
+            }
+            let operands = constant.operands().to_vec();
+            for slot in operands {
+                if let Some(input) = self.operands[slot.slot].take().and_then(|o| o.value) {
+                    self.values[input.slot]
+                        .uses
+                        .retain(|&use_id| use_id != slot);
+                    pending.push(input);
+                }
+            }
+            self.values[id.slot].kind = ValueKind::Erased;
+            self.values[id.slot].constant = None;
+            self.names.remove(&id);
+        }
+    }
+    /// Materialize supported constant-expression folds at this call's declared
+    /// immarg arguments. Existing literal, dynamic, symbolic, poison, undef and
+    /// unsupported inputs remain unchanged. The verifier still requires actual
+    /// scalar literals and checks explicit immarg against the declaration.
+    ///
+    /// Uses the shared integer folder and scalar integer-to-FP bitcasts, without
+    /// target-dependent nonzero PPC double-double reinterpretation. Only the
+    /// selected argument slots change; original constants stay context-owned.
+    /// Failure preserves links, use order, hints and literal-cache/arena state.
+    /// Returns the number of slots changed. No-op calls preserve use hints.
+    pub fn materialize_call_immediates(&mut self, call: InstructionId) -> Result<usize, IrError> {
+        let instruction = self.instruction(call)?;
+        let operands = instruction.call_operands().ok_or(IrError::InvalidCall)?;
+        let callee = self.called_function_for_instruction(instruction)?;
+        let mut folder = IntegerFolder::new(self);
+        let mut plan = Vec::new();
+        for (index, &slot) in operands.arguments.iter().enumerate() {
+            if !self.direct_callee_argument_has_attribute(callee, index, AttributeKind::ImmArg)? {
+                continue;
+            }
+            let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
+            let root = self.value(value)?;
+            if root.kind != ValueKind::Constant
+                || matches!(
+                    root.constant,
+                    Some(Constant::Integer(_) | Constant::Bool(_) | Constant::Floating(_))
+                )
+            {
+                continue;
+            }
+            let literal = if matches!(root.ty, Type::Integer(_) | Type::Byte(_)) {
+                match folder.fold(value)? {
+                    IntegerConstantFold::Value(integer) => Some(Constant::Integer(integer)),
+                    _ => None,
+                }
+            } else if float_width(&root.ty).is_some() {
+                self.fold_immediate_float(value, &mut folder)?
+            } else {
+                None
+            };
+            if let Some(
+                literal @ (Constant::Integer(_) | Constant::Bool(_) | Constant::Floating(_)),
+            ) = literal
+            {
+                if !self.constant_fits_type(&literal, &root.ty) {
+                    return Err(IrError::InvalidConstant);
+                }
+                plan.push((slot, root.ty.clone(), literal));
+            }
+        }
+        let value_count = self.values.len();
+        let result = (|| {
+            let mut assignments = Vec::new();
+            for (slot, ty, literal) in plan {
+                let value = self.add_constant_value(ty, literal)?;
+                if self.operand(slot)?.value != Some(value) {
+                    assignments.push((slot, value));
+                }
+            }
+            self.set_operands(&assignments)?;
+            Ok(assignments.len())
+        })();
+        if result.is_err() {
+            self.values.truncate(value_count);
+            self.literal_constants
+                .retain(|_, value| value.slot < value_count);
+        }
+        result
+    }
+
+    fn fold_immediate_float(
+        &self,
+        root: ValueId,
+        folder: &mut IntegerFolder<'_>,
+    ) -> Result<Option<Constant>, IrError> {
+        let ty = &self.value(root)?.ty;
+        let bits = float_width(ty).ok_or(IrError::TypeMismatch)?;
+        let mut current = root;
+        let mut seen = HashSet::new();
+        while seen.insert(current) {
+            let value = self.value(current)?;
+            match &value.constant {
+                Some(Constant::Floating(bits)) => return Ok(Some(Constant::Floating(*bits))),
+                Some(Constant::ZeroInitializer) => return Ok(Some(Constant::Floating(0))),
+                Some(Constant::Undef) => return Ok(Some(Constant::Undef)),
+                Some(Constant::Poison) => return Ok(Some(Constant::Poison)),
+                Some(Constant::Cast {
+                    opcode: Opcode::BitCast,
+                    operand,
+                }) => {
+                    let input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+                    let source = self.value(input)?;
+                    if matches!(source.constant, Some(Constant::Undef | Constant::Poison)) {
+                        return Ok(source.constant.clone());
+                    }
+                    if &source.ty == ty {
+                        current = input;
+                        continue;
+                    }
+                    if matches!(source.ty, Type::Integer(width) | Type::Byte(width) if width == bits)
+                    {
+                        match folder.fold(input)? {
+                            IntegerConstantFold::Undef => return Ok(Some(Constant::Undef)),
+                            IntegerConstantFold::Poison => return Ok(Some(Constant::Poison)),
+                            IntegerConstantFold::Unevaluated => return Ok(None),
+                            IntegerConstantFold::Value(integer) => {
+                                let raw = integer.to_bigint();
+                                let raw = if raw < BigInt::from(0) {
+                                    raw + (BigInt::from(1_u8) << bits)
+                                } else {
+                                    raw
+                                };
+                                let raw = raw.to_u128().ok_or(IrError::InvalidConstant)?;
+                                if *ty != Type::PpcFp128 || raw == 0 {
+                                    return Ok(Some(Constant::Floating(raw)));
+                                }
+                            }
+                        }
+                    } else if float_width(&source.ty) == Some(bits)
+                        && matches!(
+                            source.constant,
+                            Some(Constant::Floating(0) | Constant::ZeroInitializer)
+                        )
+                    {
+                        return Ok(Some(Constant::Floating(0)));
+                    }
+                    return Ok(None);
+                }
+                _ => return Ok(None),
+            }
+        }
+        Err(IrError::InvalidConstant)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_fold_preflight_keeps_literals_uses_operands_and_hints_unchanged() {
+        let mut module = crate::llvm_parse::parse_module("declare void @llvm.test(i32 immarg, i32 immarg)\ndefine void @f(i32 %x) {\nentry:\n %unused = add i32 %x, %x\n call void @llvm.test(i32 0, i32 0)\n ret void\n}\n").unwrap();
+        let (f, data) = module.functions().find(|(_, f)| !f.declaration).unwrap();
+        let x = data.arguments()[0];
+        let call = module.block(data.blocks()[0]).unwrap().instructions()[1];
+        let ty = Type::Integer(32);
+        let two = module.add_literal_constant(ty.clone(), "2").unwrap();
+        let three = module.add_literal_constant(ty.clone(), "3").unwrap();
+        let first = module
+            .add_binary_constant(ty.clone(), Opcode::Add, Default::default(), [two, three])
+            .unwrap();
+        let second = module
+            .add_binary_constant(ty, Opcode::Mul, Default::default(), [two, three])
+            .unwrap();
+        let args = module
+            .instruction(call)
+            .unwrap()
+            .call_operands()
+            .unwrap()
+            .arguments
+            .to_vec();
+        module
+            .set_operands(&[(args[0], first), (args[1], second)])
+            .unwrap();
+        let Constant::Binary { operands, .. } =
+            module.value(second).unwrap().constant.as_ref().unwrap()
+        else {
+            panic!()
+        };
+        module.clear_operand(operands[1]).unwrap();
+        let hint = module.reserve_use_list_order(Some(f), vec![1, 0]).unwrap();
+        module
+            .set_use_list_target(hint, UseListTarget::Value(x))
+            .unwrap();
+        let operands = module.operands.clone();
+        let count = module.values.len();
+        let cache = module.literal_constants.clone();
+        let uses: Vec<_> = module.values.iter().map(|v| v.uses.clone()).collect();
+        assert_eq!(
+            module.materialize_call_immediates(call),
+            Err(IrError::BrokenLink)
+        );
+        assert_eq!(module.operands, operands);
+        assert_eq!(module.values.len(), count);
+        assert_eq!(module.literal_constants, cache);
+        assert_eq!(
+            module
+                .values
+                .iter()
+                .map(|v| v.uses.clone())
+                .collect::<Vec<_>>(),
+            uses
+        );
+        assert!(module.use_list_order_is_active(hint).unwrap());
+    }
+}

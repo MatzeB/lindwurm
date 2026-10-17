@@ -111,7 +111,7 @@ impl Module {
         })
     }
 
-    fn direct_callee_argument_has_attribute(
+    pub(super) fn direct_callee_argument_has_attribute(
         &self,
         callee: Option<FunctionId>,
         index: usize,

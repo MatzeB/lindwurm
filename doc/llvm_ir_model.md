@@ -1479,8 +1479,29 @@ type, properties, and input handles. The least used input's reverse uses index
 the lookup, so operand edits cannot leave a stale cache. Empty aggregates have
 no inputs and use a value scan. Editing a shared constant affects every user.
 Edits that make two existing constants identical preserve both stable handles;
-the module does not automatically merge them. Constant folding and complete
-normalization of equivalent spellings remain separate work.
+the module does not automatically merge them. `materialize_scalar_constant`
+returns an interned result for supported scalar integer folds (including
+constructor undef/poison refinements) and scalar bitcasts to floating types.
+It leaves the original handle, operands, users and hints intact; passes select
+uses to replace explicitly. Nonzero PPC double-double bit reinterpretation is
+left unevaluated because it depends on target endianness. General floating
+arithmetic, pointer and vector constructor canonicalization remain incomplete.
+The parser applies supported scalar materialization recursively before linking
+uses. Unused composite construction temporaries are retired only within its
+fresh context, so they cannot contaminate literal use-list counts. Source
+use-list targets follow the same constructor rules; all targets resolve before
+any permutations are applied. Parsed expression spelling may therefore change
+into a literal, undef or poison, as LLVM's constructors require.
+`materialize_call_immediates` explicitly folds only declared immarg argument
+slots of matching direct calls, retaining native graph nodes and unrelated
+ordinary arguments, operand bundles and destination slots. Its edits are
+transactional and no-ops keep hints. Verification still requires scalar literals
+for these arguments: symbolic, unsupported, undef and poison forms fail.
+LLVM source attribute-group references without a definition become resolved
+empty groups at parse completion and print without dangling references. Native
+reserved groups remain unresolved until explicitly defined; verification rejects
+an incomplete native module. Empty groups retain identity and may be defined
+later, activating their existing references.
 ThinLTO summaries have module-owned handles and typed entry kinds. Nested
 field trees carry integers, byte strings, keywords, tuples, and linked summary
 references, including forward and recursive references. References carry typed

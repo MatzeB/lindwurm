@@ -76,7 +76,7 @@ fn declaration_and_attribute_errors_remain_checked() {
     let module = llvm_parse::parse_module("@g = external global i32 #99\n").unwrap();
     assert_eq!(
         module.global_attributes(module.globals().next().unwrap().0),
-        Err(IrError::InvalidAttribute)
+        Ok(vec![])
     );
 }
 #[test]
@@ -84,7 +84,15 @@ fn casts_use_keyword_tokens_outside_nested_expressions_and_quoted_names() {
     let module = llvm_parse::parse_module(CASTS).unwrap();
     let before = stable(&module);
     let globals = module.globals().collect::<Vec<_>>();
-    for (_, global) in globals.iter().skip(1) {
+    let a = module
+        .operand(globals[1].1.initializer.unwrap())
+        .unwrap()
+        .value
+        .unwrap();
+    assert!(
+        matches!(&module.value(a).unwrap().constant, Some(Constant::Integer(v)) if v.to_string() == "1")
+    );
+    for (_, global) in globals.iter().skip(2) {
         let value = module
             .operand(global.initializer.unwrap())
             .unwrap()

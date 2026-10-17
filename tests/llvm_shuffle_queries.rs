@@ -5,9 +5,10 @@ const SOURCE: &str = include_str!("fixtures/shuffle_folded_mask.ll");
 fn stable(module: &Module) -> String {
     module.verify().unwrap();
     let text = llvm_print::print_module(module).unwrap();
+    let canonical = llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap();
     assert_eq!(
-        llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
-        text
+        llvm_print::print_module(&llvm_parse::parse_module(&canonical).unwrap()).unwrap(),
+        canonical
     );
     text
 }
@@ -116,7 +117,18 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
     let Some(Constant::Aggregate(lanes)) = &module.value(fixed).unwrap().constant else {
         panic!()
     };
-    let expression = module.operand(lanes[0]).unwrap().value.unwrap();
+    let slot = lanes[0];
+    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let expression = module
+        .add_binary_constant(
+            Type::Integer(32),
+            Opcode::Add,
+            Default::default(),
+            [zero, one],
+        )
+        .unwrap();
+    module.set_operand(slot, expression).unwrap();
     let Some(Constant::Binary { operands, .. }) = module.value(expression).unwrap().constant else {
         panic!()
     };
@@ -161,7 +173,16 @@ fn scalable_expression_and_splat_replacement_validate_final_zero_or_undef() {
     let Some(Constant::Splat(slot)) = module.value(scalable).unwrap().constant else {
         panic!()
     };
-    let expression = module.operand(slot).unwrap().value.unwrap();
+    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let expression = module
+        .add_binary_constant(
+            Type::Integer(32),
+            Opcode::Sub,
+            Default::default(),
+            [one, one],
+        )
+        .unwrap();
+    module.set_operand(slot, expression).unwrap();
     let Some(Constant::Binary { operands, .. }) = module.value(expression).unwrap().constant else {
         panic!()
     };

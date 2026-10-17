@@ -2182,6 +2182,26 @@ fn resolve_constant(
     spelling: &str,
     line: usize,
 ) -> Result<ValueId, ParseError> {
+    let original = resolve_constant_inner(graph, symbols, ty, spelling, line)?;
+    if graph.value(original).unwrap().kind != crate::llvm_ir::ValueKind::Constant {
+        return Ok(original);
+    }
+    let result = graph
+        .materialize_scalar_constant(original)
+        .map_err(|err| error(line, format!("{err:?}")))?;
+    if result != original {
+        graph.prune_parsed_constant_temporary(original);
+    }
+    Ok(result)
+}
+
+fn resolve_constant_inner(
+    graph: &mut Module,
+    symbols: &HashMap<ValueName, ValueId>,
+    ty: Type,
+    spelling: &str,
+    line: usize,
+) -> Result<ValueId, ParseError> {
     let ty = graph
         .prepare_type(ty)
         .map_err(|err| error(line, format!("{err:?}")))?;
@@ -4989,6 +5009,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             debug_records: pending_debug_records,
         });
     }
+    graph.resolve_missing_attribute_groups();
     // All declarations are available before constants and operand types are
     // linked. Normalize stored types and pending expected types in this phase.
     if verify {
@@ -5150,6 +5171,9 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             .set_operand(slot, value)
             .map_err(|err| error(line, format!("{err:?}")))?;
     }
+    // Resolve every constructor target before applying permutations. Building
+    // a later target must not invalidate an earlier source directive's hint.
+    let mut resolved_use_list_orders = Vec::new();
     for PendingUseListOrder {
         id,
         target,
@@ -5202,6 +5226,9 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 UseListTarget::Block(block)
             }
         };
+        resolved_use_list_orders.push((id, target, line));
+    }
+    for (id, target, line) in resolved_use_list_orders {
         graph
             .set_use_list_target(id, target)
             .map_err(|err| error(line, format!("{err:?}")))?;

@@ -893,7 +893,10 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
     use llparse::llvm_ir::{ConstantPredicate, IcmpPredicate};
     let source = include_str!("fixtures/value_graph_compare_constants.ll");
     let mut module = llvm_parse::parse_module(source).unwrap();
-    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
+    assert_eq!(
+        llvm_print::print_module(&module).unwrap(),
+        source.replace("shl nuw (i32 1, i32 2)", "4")
+    );
     let globals: Vec<_> = module
         .globals()
         .map(|(_, global)| (global.value, global.initializer))
@@ -1016,7 +1019,7 @@ fn constant_expression_keyword_parentheses_need_no_space() {
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("addrspacecast (ptr @x"));
     assert!(printed.contains("getelementptr (i8"));
-    assert!(printed.contains("mul (i32 2, i32 3)"));
+    assert!(printed.contains("@m = global i32 6"));
     assert!(llvm_parse::parse_module(&printed).is_ok());
     assert!(llvm_parse::parse_module("@bad = global i32 icmp eq (i32 1, i32 2)\n").is_err());
 }
@@ -2381,9 +2384,12 @@ fn legacy_global_constants_are_structured_and_canonicalized() {
 fn vector_constant_expressions_link_operands() {
     let source = "@extract = global i32 extractelement (<2 x i32> <i32 1, i32 2>, i32 0)\n@insert = global <2 x i32> insertelement (<2 x i32> zeroinitializer, i32 1, i32 0)\n@shuffle = global <4 x i32> shufflevector (<2 x i32> <i32 1, i32 2>, <2 x i32> undef, <4 x i32> zeroinitializer)\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
-    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
+    assert_eq!(
+        llvm_print::print_module(&module).unwrap(),
+        source.replace("extractelement (<2 x i32> <i32 1, i32 2>, i32 0)", "1")
+    );
     let value = module
-        .operand(module.globals().next().unwrap().1.initializer.unwrap())
+        .operand(module.globals().nth(1).unwrap().1.initializer.unwrap())
         .unwrap()
         .value
         .unwrap();
@@ -2392,7 +2398,7 @@ fn vector_constant_expressions_link_operands() {
     else {
         panic!("expected vector operation")
     };
-    let index = operands[1];
+    let index = operands[2];
     let wrong = module
         .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
         .unwrap();
@@ -3123,9 +3129,38 @@ fn batch_operand_updates_validate_final_types_and_support_unfilled_slots() {
 
 #[test]
 fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
-    use llparse::llvm_ir::ModuleItem;
+    use llparse::llvm_ir::{ModuleItem, UseListTarget};
     let source = "@a = global i64 add (i64 1, i64 1)\n@b = global i64 add (i64 2, i64 2)\nuselistorder i64 1, { 1, 0 }\n";
-    let mut module = llvm_parse::parse_module(source).unwrap();
+    let mut module = llvm_parse::parse_module("@a = global i64 2\n@b = global i64 4\n").unwrap();
+    let one = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    let two = module.add_literal_constant(Type::Integer(64), "2").unwrap();
+    let first = module
+        .add_binary_constant(
+            Type::Integer(64),
+            Opcode::Add,
+            Default::default(),
+            [one, one],
+        )
+        .unwrap();
+    let second = module
+        .add_binary_constant(
+            Type::Integer(64),
+            Opcode::Add,
+            Default::default(),
+            [two, two],
+        )
+        .unwrap();
+    let globals: Vec<_> = module
+        .globals()
+        .map(|(_, g)| g.initializer.unwrap())
+        .collect();
+    module
+        .set_operands(&[(globals[0], first), (globals[1], second)])
+        .unwrap();
+    let hint = module.reserve_use_list_order(None, vec![1, 0]).unwrap();
+    module
+        .set_use_list_target(hint, UseListTarget::Value(one))
+        .unwrap();
     let constants: Vec<_> = module
         .globals()
         .map(|(_, global)| {

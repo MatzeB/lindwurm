@@ -9,7 +9,7 @@ fn multiline_call_targets_assembly_bundles_and_expression_operands_roundtrip() {
         output.contains("call i32 @callee(i32 %x) nounwind memory(none) [ \"deopt\"(i32 %x) ]")
     );
     assert!(output.contains("first\\0A;still assembly\\0Alast"));
-    assert!(output.contains("ret i32 add (i32 1, i32 2)"));
+    assert!(output.contains("ret i32 3"));
     assert_eq!(
         llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
         output

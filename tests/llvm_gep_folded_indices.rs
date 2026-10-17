@@ -9,9 +9,10 @@ const SOURCE: &str = include_str!("fixtures/gep_folded_indices.ll");
 fn stable(module: &Module) -> String {
     module.verify().unwrap();
     let text = llvm_print::print_module(module).unwrap();
+    let canonical = llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap();
     assert_eq!(
-        llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
-        text
+        llvm_print::print_module(&llvm_parse::parse_module(&canonical).unwrap()).unwrap(),
+        canonical
     );
     text
 }
@@ -114,7 +115,18 @@ fn expression_edits_revalidate_full_gep_paths_and_rollback_invalid_selectors() {
     else {
         panic!()
     };
-    let selector = module.operand(operands[2]).unwrap().value.unwrap();
+    let selector_slot = operands[2];
+    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let selector = module
+        .add_binary_constant(
+            Type::Integer(32),
+            Opcode::Add,
+            Default::default(),
+            [zero, one],
+        )
+        .unwrap();
+    module.set_operand(selector_slot, selector).unwrap();
     let Some(Constant::Binary { operands, .. }) = module.value(selector).unwrap().constant else {
         panic!()
     };

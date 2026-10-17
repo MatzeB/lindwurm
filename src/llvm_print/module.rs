@@ -762,8 +762,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             }
             ModuleItem::AttributeGroup(id) => {
                 let group = module.attribute_group(*id)?;
+                let attributes = group.attributes.as_ref().ok_or(IrError::InvalidAttribute)?;
+                if attributes.is_empty() {
+                    continue;
+                }
                 write!(out, "attributes #{} = {{", group.number).unwrap();
-                for attribute in group.attributes.as_ref().ok_or(IrError::InvalidAttribute)? {
+                for attribute in attributes {
                     write!(out, " {}", print_attribute(module, attribute, true)?).unwrap();
                 }
                 out.push_str(" }\n");
@@ -865,7 +869,10 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                     .unwrap();
                 }
                 for &group in global.attribute_groups() {
-                    write!(out, " #{}", module.attribute_group(group)?.number).unwrap();
+                    let group = module.attribute_group(group)?;
+                    if !group.attributes.as_ref().is_some_and(Vec::is_empty) {
+                        write!(out, " #{}", group.number).unwrap();
+                    }
                 }
                 for attribute in global.attributes() {
                     write!(out, " {}", print_attribute(module, attribute, false)?).unwrap();
@@ -1032,7 +1039,10 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             write!(out, " {}", print_attribute(module, attribute, false)?).unwrap();
         }
         for &group in function.attribute_groups() {
-            write!(out, " #{}", module.attribute_group(group)?.number).unwrap();
+            let group = module.attribute_group(group)?;
+            if !group.attributes.as_ref().is_some_and(Vec::is_empty) {
+                write!(out, " #{}", group.number).unwrap();
+            }
         }
         if let Some(section) = &properties.section {
             write!(out, " section {}", format_llvm_bytes(section)).unwrap();
@@ -1838,7 +1848,10 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(out, " {}", print_attribute(module, attribute, false)?).unwrap();
                         }
                         for &group in &properties.attribute_groups {
-                            write!(out, " #{}", module.attribute_group(group)?.number).unwrap();
+                            let group = module.attribute_group(group)?;
+                            if !group.attributes.as_ref().is_some_and(Vec::is_empty) {
+                                write!(out, " #{}", group.number).unwrap();
+                            }
                         }
                         if !properties.operand_bundles.is_empty() {
                             out.push_str(" [ ");
