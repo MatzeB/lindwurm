@@ -1,0 +1,121 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// `llvm.scmp` and `llvm.ucmp` expand to `zext(a > b) - zext(a < b)` in the
+// result type (isel/expand.py), as LLVM's expandCMP() does: one comparison,
+// two `setcc` and a subtraction. The unsigned form becomes `seta; sbb $0`,
+// the borrow of the comparison standing in for `a < b`. SPASS, gs, SIBsim4,
+// pifft and JM's coder and decoder sort with them.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @scmp32(i32, i32)
+declare i32 @ucmp32(i32, i32)
+declare i8 @scmp64(i64, i64)
+declare i8 @ucmp8(i8)
+declare i1 @scmp_branch(i32, i32)
+declare i32 @llvm.scmp.i32.i32(i32, i32)
+declare i32 @llvm.ucmp.i32.i32(i32, i32)
+declare i8 @llvm.scmp.i8.i64(i64, i64)
+declare i8 @llvm.ucmp.i8.i8(i8, i8)
+}
+g = import generic
+func @scmp32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %llvm.scmp.i32.i32:llvm<ptr> = g.global [@llvm.scmp.i32.i32]
+    %r:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32, i32)">] %llvm.scmp.i32.i32, %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// scmp32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	cmpl	%esi, %edi
+// 	setg	%al
+// 	setl	%cl
+// 	subl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ucmp32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %llvm.ucmp.i32.i32:llvm<ptr> = g.global [@llvm.ucmp.i32.i32]
+    %r:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32, i32)">] %llvm.ucmp.i32.i32, %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// ucmp32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpl	%esi, %edi
+// 	seta	%al
+// 	sbbl	$0, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scmp64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %llvm.scmp.i8.i64:llvm<ptr> = g.global [@llvm.scmp.i8.i64]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 (i64, i64)">] %llvm.scmp.i8.i64, %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// scmp64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	cmpq	%rsi, %rdi
+// 	setg	%al
+// 	setl	%cl
+// 	subl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ucmp8 {
+  ^entry(%0:state, %a:llvm<i8>):
+    %1:llvm<i8> = g.constant [constant="i8 10"]
+    %llvm.ucmp.i8.i8:llvm<ptr> = g.global [@llvm.ucmp.i8.i8]
+    %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (i8, i8)">] %llvm.ucmp.i8.i8, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// ucmp8:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpb	$10, %dil
+// 	seta	%al
+// 	sbbl	$0, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scmp_branch {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %llvm.scmp.i32.i32:llvm<ptr> = g.global [@llvm.scmp.i32.i32]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32)">] %llvm.scmp.i32.i32, %a, %b, %0
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
+    g.return
+    > ^exit %2, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// scmp_branch:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	cmpl	%esi, %edi
+// 	setg	%al
+// 	setl	%cl
+// 	subl	%ecx, %eax
+// 	sets	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

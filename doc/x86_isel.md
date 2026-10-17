@@ -997,7 +997,7 @@ REX; it never selects AH/BH/CH/DH or the NOREX opcode. This follows LLVM's
 preference for MOVZX on `zext_inreg` masks in
 [X86ISelDAGToDAG.cpp](https://www.llvm.org/doxygen/X86ISelDAGToDAG_8cpp_source.html).
 `test/x86/arith/combine_masks.mi` covers the rewrite and its exclusions;
-`cg.mask_zero_extend.t` checks assembly for a masked shift and a retained source.
+`mask_zero_extend_asm.mi` checks assembly for a masked shift and a retained source.
 
 `x86.combine._combine_byte_store()` bypasses register extensions for a
 byte store: the low byte is unchanged, and upper bits are discarded. An

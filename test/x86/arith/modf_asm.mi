@@ -1,0 +1,66 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// `llvm.modf` calls libm's `modf`, or `modff` for a float, which returns the
+// fractional part and stores the integral one through its pointer argument:
+// a slot of the frame, read back after the call (x86/isel/lower_generic.py),
+// as llc does. The pair is rebuilt with insertvalue, whose extractvalues
+// simplification folds.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @fraction_plus_twice_integral(double)
+declare float @integral_f32(float)
+declare { double, double } @llvm.modf.f64(double)
+declare { float, float } @llvm.modf.f32(float)
+}
+g = import generic
+func @fraction_plus_twice_integral {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+    %llvm.modf.f64:llvm<ptr> = g.global [@llvm.modf.f64]
+    %parts:llvm<{ double, double }>, %2:state = g.call [function_type=llvm<"{ double, double } (double)">] %llvm.modf.f64, %x, %0
+    %fraction:llvm<double> = g.extract_value [indices=(0)] %parts
+    %integral:llvm<double> = g.extract_value [indices=(1)] %parts
+    %twice:llvm<double> = g.fmul %integral, %1
+    %sum:llvm<double> = g.fadd %fraction, %twice
+    g.return
+    > ^exit %2, %sum
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// fraction_plus_twice_integral:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leaq	(%rsp), %rdi
+// 	callq	modf@PLT
+// 	movsd	(%rsp), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	addsd	%xmm1, %xmm2
+// 	addsd	%xmm2, %xmm0
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @integral_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %llvm.modf.f32:llvm<ptr> = g.global [@llvm.modf.f32]
+    %parts:llvm<{ float, float }>, %1:state = g.call [function_type=llvm<"{ float, float } (float)">] %llvm.modf.f32, %x, %0
+    %integral:llvm<float> = g.extract_value [indices=(1)] %parts
+    g.return
+    > ^exit %1, %integral
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// integral_f32:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leaq	(%rsp), %rdi
+// 	callq	modff@PLT
+// 	movss	(%rsp), %xmm0
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

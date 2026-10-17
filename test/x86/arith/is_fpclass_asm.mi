@@ -1,0 +1,136 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// `llvm.is.fpclass` tests the bits of its operand (isel/expand.py, as LLVM's
+// expandIS_FPCLASS()): the magnitude against the patterns that bound zero, the
+// subnormals, the normals, infinity and the NaNs, a quiet NaN from the quiet
+// bit on, and the sign bit where a class is asked for one sign only. Checked
+// against llc's results for twenty masks on zeros, subnormals, normals,
+// infinities and both kinds of NaN, in both precisions.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @inf_or_zero(double)
+declare i1 @not_positive(double)
+declare i1 @positive_zero(float)
+declare i1 @signaling_nan(float)
+declare i1 @llvm.is.fpclass.f64(double, i32)
+declare i1 @llvm.is.fpclass.f32(float, i32)
+}
+g = import generic
+func @inf_or_zero {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<i32> = g.constant [constant="i32 612"]
+    %llvm.is.fpclass.f64:llvm<ptr> = g.global [@llvm.is.fpclass.f64]
+    %r:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 (double, i32)">] %llvm.is.fpclass.f64, %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// inf_or_zero:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	movabsq	$9223372036854775807, %rcx
+// 	xorl	%edx, %edx
+// 	andq	%rcx, %rax
+// 	sete	%dl
+// 	movabsq	$9218868437227405312, %rcx
+// 	cmpq	%rcx, %rax
+// 	movl	$0, %eax
+// 	sete	%al
+// 	orl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @not_positive {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<i32> = g.constant [constant="i32 639"]
+    %llvm.is.fpclass.f64:llvm<ptr> = g.global [@llvm.is.fpclass.f64]
+    %r:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 (double, i32)">] %llvm.is.fpclass.f64, %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// not_positive:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	movabsq	$9223372036854775807, %rcx
+// 	xorl	%edx, %edx
+// 	andq	%rax, %rcx
+// 	sete	%dl
+// 	movabsq	$9218868437227405312, %rsi
+// 	xorl	%edi, %edi
+// 	xorl	%r8d, %r8d
+// 	cmpq	%rsi, %rcx
+// 	seta	%dil
+// 	sete	%r8b
+// 	orl	%r8d, %edi
+// 	movabsq	$4503599627370496, %rsi
+// 	movq	%rcx, %r8
+// 	subq	%rsi, %r8
+// 	movabsq	$9214364837600034816, %rsi
+// 	xorl	%r9d, %r9d
+// 	cmpq	%rsi, %r8
+// 	setb	%r9b
+// 	xorl	%esi, %esi
+// 	testq	%rax, %rax
+// 	sets	%sil
+// 	andl	%esi, %r9d
+// 	movq	%rdi, %rax
+// 	orl	%r9d, %eax
+// 	decq	%rcx
+// 	movabsq	$4503599627370495, %rdi
+// 	xorl	%r8d, %r8d
+// 	cmpq	%rdi, %rcx
+// 	setb	%r8b
+// 	andl	%esi, %r8d
+// 	orl	%r8d, %eax
+// 	orl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @positive_zero {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<i32> = g.constant [constant="i32 64"]
+    %llvm.is.fpclass.f32:llvm<ptr> = g.global [@llvm.is.fpclass.f32]
+    %r:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 (float, i32)">] %llvm.is.fpclass.f32, %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// positive_zero:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	xorl	%ecx, %ecx
+// 	testl	$2147483647, %eax
+// 	sete	%cl
+// 	xorl	%edx, %edx
+// 	testl	%eax, %eax
+// 	setns	%dl
+// 	movq	%rcx, %rax
+// 	andl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @signaling_nan {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %llvm.is.fpclass.f32:llvm<ptr> = g.global [@llvm.is.fpclass.f32]
+    %r:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 (float, i32)">] %llvm.is.fpclass.f32, %x, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// signaling_nan:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	andl	$2147483647, %eax
+// 	subl	$2139095041, %eax
+// 	cmpl	$4194303, %eax
+// 	setb	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

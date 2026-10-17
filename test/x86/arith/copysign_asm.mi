@@ -1,0 +1,89 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// llvm.copysign of float and double: andps clears the magnitude's sign and
+// keeps the sign alone, orps joins them (doc/x86_isel.md, "Arithmetic").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @llvm.copysign.f32(float, float)
+declare double @llvm.copysign.f64(double, double)
+declare float @copysign_float(float, float)
+declare double @copysign_double(double, double)
+}
+g = import generic
+func @copysign_float {
+  ^entry(%0:state, %x:llvm<float>, %y:llvm<float>):
+    %llvm.copysign.f32:llvm<ptr> = g.global [@llvm.copysign.f32]
+    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float, float)">] %llvm.copysign.f32, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// .text
+// .globl	copysign_float
+// .p2align	4, 0x90
+// .type	copysign_float,@function
+// copysign_float:
+// 	.cfi_startproc
+// 	movss	.Lconst.copysign_float.f32.7fffffff(%rip), %xmm2
+// 	andps	%xmm2, %xmm0
+// 	movss	.Lconst.copysign_float.f32.80000000(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	retq
+// .Lfunc_end0:
+// .size	copysign_float, .Lfunc_end0-copysign_float
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	2
+// .type	.Lconst.copysign_float.f32.7fffffff,@object
+// .Lconst.copysign_float.f32.7fffffff:
+// 	.long	2147483647
+// .size	.Lconst.copysign_float.f32.7fffffff, 4
+// .section	.rodata
+// .p2align	2
+// .type	.Lconst.copysign_float.f32.80000000,@object
+// .Lconst.copysign_float.f32.80000000:
+// 	.long	2147483648
+// .size	.Lconst.copysign_float.f32.80000000, 4
+// ```
+func @copysign_double {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %llvm.copysign.f64:llvm<ptr> = g.global [@llvm.copysign.f64]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double)">] %llvm.copysign.f64, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// .text
+// .globl	copysign_double
+// .p2align	4, 0x90
+// .type	copysign_double,@function
+// copysign_double:
+// 	.cfi_startproc
+// 	movsd	.Lconst.copysign_double.f64.7fffffffffffffff(%rip), %xmm2
+// 	andps	%xmm2, %xmm0
+// 	movsd	.Lconst.copysign_double.f64.8000000000000000(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	retq
+// .Lfunc_end1:
+// .size	copysign_double, .Lfunc_end1-copysign_double
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.copysign_double.f64.7fffffffffffffff,@object
+// .Lconst.copysign_double.f64.7fffffffffffffff:
+// 	.quad	9223372036854775807
+// .size	.Lconst.copysign_double.f64.7fffffffffffffff, 8
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.copysign_double.f64.8000000000000000,@object
+// .Lconst.copysign_double.f64.8000000000000000:
+// 	.quad	9223372036854775808
+// .size	.Lconst.copysign_double.f64.8000000000000000, 8
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```

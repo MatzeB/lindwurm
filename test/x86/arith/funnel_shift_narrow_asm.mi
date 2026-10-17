@@ -1,0 +1,230 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// `llvm.fshl` and `llvm.fshr` of bytes and words, as llc selects them
+// (x86/isel/__init__.py, isel/expand.py): a rotate is `rolb`/`rorb` or
+// `rolw`/`rorw`; a funnel of two words is `shldw`/`shrdw`, its variable count
+// masked to 15 first, since those take it modulo 32 and leave the result
+// undefined past 16. There is no byte `shld`: a funnel of two bytes puts them
+// side by side in 32 bits and shifts that by the count modulo 8. nbench,
+// paq8p, consumer-typeset and ALAC use them.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @rotl8(i8)
+declare i8 @rotl8v(i8, i8)
+declare i8 @rotr8v(i8, i8)
+declare i16 @rotl16(i16)
+declare i16 @rotl16v(i16, i16)
+declare i16 @fshl16(i16, i16)
+declare i16 @fshl16v(i16, i16, i16)
+declare i16 @fshr16v(i16, i16, i16)
+declare i8 @fshl8(i8, i8)
+declare i8 @fshl8v(i8, i8, i8)
+declare i8 @fshr8v(i8, i8, i8)
+declare i8 @llvm.fshl.i8(i8, i8, i8)
+declare i8 @llvm.fshr.i8(i8, i8, i8)
+declare i16 @llvm.fshl.i16(i16, i16, i16)
+declare i16 @llvm.fshr.i16(i16, i16, i16)
+}
+g = import generic
+func @rotl8 {
+  ^entry(%0:state, %a:llvm<i8>):
+    %1:llvm<i8> = g.constant [constant="i8 3"]
+    %llvm.fshl.i8:llvm<ptr> = g.global [@llvm.fshl.i8]
+    %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (i8, i8, i8)">] %llvm.fshl.i8, %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// rotl8:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	rolb	$3, %al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rotl8v {
+  ^entry(%0:state, %a:llvm<i8>, %c:llvm<i8>):
+    %llvm.fshl.i8:llvm<ptr> = g.global [@llvm.fshl.i8]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 (i8, i8, i8)">] %llvm.fshl.i8, %a, %a, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// rotl8v:
+// 	.cfi_startproc
+// 	movq	%rsi, %rcx
+// 	movq	%rdi, %rax
+// 	rolb	%cl, %al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rotr8v {
+  ^entry(%0:state, %a:llvm<i8>, %c:llvm<i8>):
+    %llvm.fshr.i8:llvm<ptr> = g.global [@llvm.fshr.i8]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 (i8, i8, i8)">] %llvm.fshr.i8, %a, %a, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// rotr8v:
+// 	.cfi_startproc
+// 	movq	%rsi, %rcx
+// 	movq	%rdi, %rax
+// 	rorb	%cl, %al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rotl16 {
+  ^entry(%0:state, %a:llvm<i16>):
+    %1:llvm<i16> = g.constant [constant="i16 8"]
+    %llvm.fshl.i16:llvm<ptr> = g.global [@llvm.fshl.i16]
+    %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (i16, i16, i16)">] %llvm.fshl.i16, %a, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// rotl16:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	rolw	$8, %ax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rotl16v {
+  ^entry(%0:state, %a:llvm<i16>, %c:llvm<i16>):
+    %llvm.fshl.i16:llvm<ptr> = g.global [@llvm.fshl.i16]
+    %r:llvm<i16>, %1:state = g.call [function_type=llvm<"i16 (i16, i16, i16)">] %llvm.fshl.i16, %a, %a, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// rotl16v:
+// 	.cfi_startproc
+// 	movq	%rsi, %rcx
+// 	movq	%rdi, %rax
+// 	rolw	%cl, %ax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fshl16 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %1:llvm<i16> = g.constant [constant="i16 5"]
+    %llvm.fshl.i16:llvm<ptr> = g.global [@llvm.fshl.i16]
+    %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (i16, i16, i16)">] %llvm.fshl.i16, %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// fshl16:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	shldw	$5, %si, %ax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fshl16v {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>, %c:llvm<i16>):
+    %llvm.fshl.i16:llvm<ptr> = g.global [@llvm.fshl.i16]
+    %r:llvm<i16>, %1:state = g.call [function_type=llvm<"i16 (i16, i16, i16)">] %llvm.fshl.i16, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// fshl16v:
+// 	.cfi_startproc
+// 	movq	%rdx, %rcx
+// 	andl	$15, %ecx
+// 	movq	%rdi, %rax
+// 	shldw	%cl, %si, %ax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fshr16v {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>, %c:llvm<i16>):
+    %llvm.fshr.i16:llvm<ptr> = g.global [@llvm.fshr.i16]
+    %r:llvm<i16>, %1:state = g.call [function_type=llvm<"i16 (i16, i16, i16)">] %llvm.fshr.i16, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// fshr16v:
+// 	.cfi_startproc
+// 	movq	%rdx, %rcx
+// 	andl	$15, %ecx
+// 	movq	%rsi, %rax
+// 	shrdw	%cl, %di, %ax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fshl8 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %1:llvm<i8> = g.constant [constant="i8 3"]
+    %llvm.fshl.i8:llvm<ptr> = g.global [@llvm.fshl.i8]
+    %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (i8, i8, i8)">] %llvm.fshl.i8, %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// fshl8:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	shll	$8, %edi
+// 	movzbl	%sil, %esi
+// 	orl	%esi, %edi
+// 	leal	(,%rdi,8), %eax
+// 	shrl	$8, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fshl8v {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>, %c:llvm<i8>):
+    %llvm.fshl.i8:llvm<ptr> = g.global [@llvm.fshl.i8]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 (i8, i8, i8)">] %llvm.fshl.i8, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// fshl8v:
+// 	.cfi_startproc
+// 	movzbl	%dil, %eax
+// 	shll	$8, %eax
+// 	movzbl	%sil, %esi
+// 	orl	%esi, %eax
+// 	movq	%rdx, %rcx
+// 	andl	$7, %ecx
+// 	shll	%cl, %eax
+// 	shrl	$8, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fshr8v {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>, %c:llvm<i8>):
+    %llvm.fshr.i8:llvm<ptr> = g.global [@llvm.fshr.i8]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 (i8, i8, i8)">] %llvm.fshr.i8, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// fshr8v:
+// 	.cfi_startproc
+// 	movzbl	%dil, %eax
+// 	shll	$8, %eax
+// 	movzbl	%sil, %esi
+// 	orl	%esi, %eax
+// 	movq	%rdx, %rcx
+// 	andl	$7, %ecx
+// 	shrl	%cl, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
