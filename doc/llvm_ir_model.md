@@ -247,6 +247,49 @@ potentially quadratic frontier tables. These queries preserve graph handles
 and use lists; inserting PHIs, selecting incoming values (including invoke-edge
 availability), and rewriting uses remain the transformation's job.
 
+### SSA reconstruction
+
+`Module::repair_ssa_uses(function, ty, definitions, uses)` reconstructs selected
+instruction operands from `(BlockId, ValueId)` definitions available at block
+ends. Ordinary selected uses read the block's incoming value; PHI value operands
+read the incoming predecessor's outgoing value. This follows LLVM's
+SSAUpdater::RewriteUse convention: a definition in the ordinary user's own
+block is considered after that use. Assign local uses after a definition
+directly with `set_operand`/`set_operands`.
+
+The helper computes live-in blocks, pruned iterated dominance frontiers and
+incoming/outgoing values, then simplifies equal-input/self-referential PHI
+equations before allocation. Missing paths yield `undef`, matching LLVM's
+SSAUpdater. New PHIs are unnamed, returned in block layout order, and preserve
+parallel predecessor occurrences. Existing instruction/result/operand handles
+survive; only explicitly selected operands are rewritten. Pointer, FP, vector
+and aggregate values use the same path. Token/metadata types cannot form PHIs.
+
+CFG targets and selected operands must be linked, but input SSA may be broken
+at the selected uses. Conflicting definitions for a block report
+`InvalidSsaDefinition`; foreign/cross-function definitions and operands fail.
+Registered values must be available on all outgoing edges. An invoke result
+cannot be registered at the invoking block's end, but can be registered in its
+dominated normal destination. Metadata/debug/constant owners and CFG labels
+are not rewrite targets. Post-edit instruction contracts, including immarg and
+musttail neighbors, are checked before success. Errors restore arena lengths,
+block instruction/items order, literal interning, operand links, reverse-use
+order and print hints. No-op repairs retain active use-list directives.
+Unrelated staged IR still requires caller verification.
+
+For a diamond with definitions in `left` and `right`, a pass can repair the
+return operand using:
+
+```rust
+let phis = module.repair_ssa_uses(
+    function, ty, &[(left, left_value), (right, right_value)], &[return_slot],
+)?;
+module.verify()?;
+```
+
+This is a graph editing utility; native LCSSA's more restrictive planner has
+not yet been migrated to use it for general downstream merges.
+
 ### Natural loops
 
 `Module::loop_info(function)` builds a borrowed `LoopInfo` containing one CFG,

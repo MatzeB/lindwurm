@@ -4001,3 +4001,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Formatting, diff checks and Clippy across all targets pass:
   /tmp/llparse_frontiers_clippy.log. No LLVM binary ran or external checkout
   changed. Complete LLVM IR coverage and transformation usability remain active.
+
+## 2026-10-16 — SSA reconstruction from end-of-block definitions
+
+- Added Module::repair_ssa_uses(function, ty, definitions, uses), operating on
+  linked value/block/operand identities. Ordinary uses read incoming values;
+  PHI value uses read predecessor outgoing values, matching LLVM
+  SSAUpdater::RewriteUse's treatment of local end definitions. The immutable
+  planner computes liveness, pruned IDF placement, dominator-tree renaming and
+  trivial PHI equations before materialization. Missing paths use undef, as in
+  local LLVM SSAUpdater.cpp; explicit undef definitions share that same plan
+  value. Existing handles survive and parallel edges retain separate pairs.
+- The input may have broken SSA at selected uses. Definitions are checked for
+  type/function scope and availability on outgoing edges; conflicting values
+  registered for one block report InvalidSsaDefinition. Invoke results may be
+  registered in dominated normal destinations, but cannot be treated as values
+  available on the unwind edge. Token/metadata types and non-instruction/CFG
+  label targets are excluded. Post-definition local uses can be assigned
+  directly with existing setters. Unrelated staged IR still needs verification.
+- Materialization checks selected instruction contracts and musttail neighbors,
+  catching constant-only operands and immarg/musttail violations. A bounded
+  transaction snapshot restores arenas, block items, literal interning, operand
+  links, exact reverse-use ordering and formatting hints on failure. New PHIs
+  are unnamed and returned in function layout order; no-op repairs preserve
+  active use-order directives. No external checkout changed or LLVM binary ran.
+- Ten integration tests cover broken diamond SSA, loops, existing/parallel PHI
+  uses, undefined paths, trivial equations, pointer/FP/vector/aggregate values,
+  invoke availability, invalid input, call contracts and no-op hints. Generated
+  tests check repaired uses along CFG walks through 64 cyclic/merging graphs
+  and verify/roundtrip each result. A separate internal test checks exact arena,
+  cache, use-order and hint restoration after a late failure, both with a new
+  and a preexisting undef constant. The generic native LCSSA planner has not yet
+  been expanded to use this helper for downstream merges.
+- Full tests and doctests pass, 618 passed with zero failures/ignored:
+  /tmp/llparse_ssa_repair_final_full_tests.log. Formatting, diff checks and
+  Clippy across all targets pass: /tmp/llparse_ssa_repair_final_clippy.log.
+  The focused SSA checks also pass independently:
+  /tmp/llparse_ssa_repair_final_targeted_tests.log. Complete LLVM IR coverage
+  and transformation usability remain active work.

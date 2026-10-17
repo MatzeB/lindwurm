@@ -22,6 +22,7 @@ mod predecessor_splitting;
 mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;
+mod ssa_repair;
 mod tail_calls;
 mod type_aliases;
 mod type_binding;
@@ -2169,6 +2170,7 @@ pub enum IrError {
     InvalidPhi,
     NonDominatingUse,
     InvalidDominanceUse,
+    InvalidSsaDefinition,
     InvalidGep,
     InvalidAggregateIndex,
     InvalidShuffleMask,
