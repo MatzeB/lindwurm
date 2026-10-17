@@ -11,44 +11,25 @@
 
 ## Backend coverage and next steps
 
-Inventory at `d544e93` on 2026-10-04: 116 of 141 SingleSource/Benchmarks
-programs and 88 of 199 MultiSource applications/benchmarks compile, link
-and pass the suite
-reference with both llpc and llc. The inventory adds 89 missing programs to
-`scripts/benchmarks.toml`. Remaining results: 96 compilation/link failures,
-36 unresolved TSVC compile timeouts, and two setup/frontend failures. Two
-llpc executables that segfaulted (`Ptrdist/yacr2`, `VersaBench/bmm`) are
-fixed (`53d3e8d`, "retain pointer bases when bounding recurrence splitting",
-doc/benchmark_log.md): `Registers._split_recurrence()` dropped a pointer
-base at its depth-3 splitting cutoff; both now build, pass, and are in
-`scripts/benchmarks.toml`.
+Inventory at `330b077` on 2026-10-17 (doc/benchmark_log.md): of the 141
+SingleSource/Benchmarks programs, the 199 MultiSource applications and
+benchmarks and two MultiSource UnitTests, all but seven build, link and
+pass the suite's check with llpc, and every one passes with llc. All
+passing programs are in `scripts/benchmarks.toml`; the inventory additions
+are `timed = false` until their runtimes are measured. The first error of
+each remaining program (fixing one may expose another):
 
-A follow-up of the 31 vector `fmuladd` first blockers finds 25 already pass
-on `012662c`; split-value scalar fallback and the eks pointer-base fix raise
-that to 27 on `3741922` (equivalent fixes are now on main). All 27 are added
-to the benchmark list. The four remaining blockers are `llvm.stackrestore`
-(SimpleMOC), scalar `llvm.is.fpclass.f64` (miniGMG), `llvm.scmp` (pifft), and
-an undefined `InputFile` symbol at link (PENNANT). This partial recheck does
-not update the other failures or TSVC timeouts. Five original C++ link
-failures need global-alias emission.
-See `doc/benchmark_log.md` for the input revision, limits and ranked
-suggestions.
-SQLite remains configured, but needs Tcl to generate its input in this shell.
+| First error with llpc | Programs |
+|---|---|
+| `llvm.stackrestore` (item 5) | 7zip, DOE-ProxyApps-C/SimpleMOC |
+| `indirectbr` and `blockaddress` ("Global data: what is left") | Misc/evalloop |
+| Inline assembly (item 8) | Applications/minisat |
+| Outgoing stack arguments with dynamic allocas (item 5) | Applications/oggenc |
+| Alloca alignment above 16 bytes, stack realignment (item 5) | UnitTests/C++11/frame_layout |
+| `strictfp` functions (item 6) | UnitTests/Float/rounding |
 
-On 2026-10-03 an inventory of 110 programs outside
-`scripts/benchmarks.toml` found 34 that did not compile, 29 of them on vector
-intrinsics in the scalar fallback. Element-wise intrinsics, masked loads and
-stores, min/max reductions and lane-regrouping bitcasts are scalarized now
-(doc/x86_vectors.md, doc/isel.md, "Masked memory intrinsics"); fifteen of
-the programs were checked to run correctly (doc/benchmark_log.md). Left from
-that inventory: `llvm.ucmp`/`llvm.scmp` (Applications/d), `indirectbr`
-(Misc/evalloop), `llvm.eh.typeid.for`, a vector return type
-(BenchmarkGame/partialsums), and the scheduler failing to restore the flags
-of a `VUCOMISDrm` across a block (DOE-ProxyApps-C/miniAMR). Their 256-bit vectors
-now split into 128-bit pieces, or with AVX2 go in YMM registers where every
-operation of their graph keeps to its 128-bit half, and their masks are
-packed compares tested with `movmsk` (doc/x86_vectors.md); what still goes
-lane by lane is listed there, under "What still goes lane by lane".
+Flag repair now unfolds a `VUCOMISSrm`/`VUCOMISDrm` whose flags a clobber
+separates from their user, which used to stop Bullet, miniAMR and CLAMR.
 
 Next improvements, with priorities to be checked against real inputs:
 
@@ -74,12 +55,13 @@ Next improvements, with priorities to be checked against real inputs:
    the XMM saves with the incoming AL.
 5. Dynamic allocas thread RSP as an SSA value and use the frame pointer
    (doc/x86_isel.md, "Stack"). Left: `stacksave`/`stackrestore`, which read
-   and write that value (SimpleMOC). Selecting them as copies of RSP up
+   and write that value (SimpleMOC, 7zip). Selecting them as copies of RSP up
    front with the allocas threads them, but a restore must also stay behind
    every call that may still use the space below RSP, and calls read no RSP
    in MIR: the restore needs a state operand, or calls an RSP operand; outgoing stack arguments in such functions, which
    need the pointer offset past the outgoing area or the area allocated per
-   call (oggenc's last blocker); stack realignment above 16 bytes. `inalloca`, `swifterror`, nonzero
+   call (oggenc's last blocker); stack realignment above 16 bytes
+   (UnitTests/C++11/frame_layout). `inalloca`, `swifterror`, nonzero
    alloca address spaces and oversized frames fail explicitly. Lifetime-based
    slot reuse needs control-flow and escape analysis; lifetime markers emit
    nothing and every alloca keeps its own slot until then. Private spill slots
@@ -89,7 +71,8 @@ Next improvements, with priorities to be checked against real inputs:
    can inspect resolved addresses and prologue/epilogue instructions.
 6. Floating point: `frem` and other libcalls, the external fp80 ABI and
    explicit fp80 memory accesses, other FP formats, constrained FP with an
-   explicit rounding/exception-state design, and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
+   explicit rounding/exception-state design (`strictfp` functions are
+   refused: UnitTests/Float/rounding), and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
    `X86Policy.features` gates vectors, internal fp80 operations and FMA.
    Extend feature selection so `ctlz`/`cttz` can use LZCNT/TZCNT, `ctpop`
    can use POPCNT (a baseline expansion now exists), and rounding intrinsics
@@ -548,24 +531,11 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
 ## MultiSource benchmarks: what fails
 
 `scripts/bench.py --code-size medium` runs the llvm-test-suite MultiSource
-programs of `scripts/benchmarks.toml`. Of the 199 outside UnitTests, 47 build,
-run and pass their check with our backend and llc (2026-09-27, `--no-run`
-over the suite's own list). The rest, by the first error of our backend:
-
-- 256-bit vector code from `-march=native` was a major blocker in this
-  2026-09-27 snapshot (vector phis, masks and other element types, vector
-  GEPs, inserts and shuffles). Since then, wide vector splitting and eligible
-  AVX2 YMM graphs have been added. The remaining vector operations are listed
-  in `doc/x86_vectors.md`, "What still goes lane by lane"; rerun the
-  inventory before treating the old program counts as current.
-- Missing intrinsics: `llvm.ctpop`, `llvm.load.relative`, `llvm.usub.sat`,
-  `llvm.sadd.sat`, `llvm.ucmp`.
-- hexxagon, Prolangs-C++/city and lambda do not link: C++ constructors are
-  undefined (`HexxagonBoard::HexxagonBoard(HexxagonBoard const&)`), likely
-  the aliases clang makes of complete to base object constructors.
-- JM/ldecod, JM/lencod and sim fail their check with llc too: the harness
-  does not run them as the suite does yet. 7zip does not compile with clang
-  from the recorded flags.
+programs of `scripts/benchmarks.toml`. The four applications and benchmarks
+and the two UnitTests that do not compile yet are in the table under
+[Backend coverage and next steps](#backend-coverage-and-next-steps). Every
+program of the inventory, JM, sim, ALAC, lambda and 7zip included, builds
+and passes its check with llc.
 
 ## Smaller items
 

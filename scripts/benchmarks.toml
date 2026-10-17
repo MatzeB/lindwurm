@@ -24,7 +24,7 @@
 # against the suite's reference output; other variants against the first
 # configuration.
 #
-# Coverage and remaining failures: doc/benchmark_log.md, 2026-10-04. New
+# Coverage and remaining failures: doc/benchmark_log.md, 2026-10-17. New
 # inventory entries are checked only until their runtime and layout
 # sensitivity are measured.
 #

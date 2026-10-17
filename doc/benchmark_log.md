@@ -35,6 +35,56 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-17: whole-program benchmark inventory
+
+Backend: `330b077017f71ec24ad1f53b4382a79aba6b008a`.
+Suite: `4eee8855ad0dcf5683cb11822314401ea7ea1617`.
+Clang and llc 21.1.8, `-O3 -march=native`, i5-1340P, with the harness's
+hardening exclusions. Correctness only: `scripts/bench.py --code-size all
+--no-run -c llpc -c llc`, which compiles every translation unit, links the
+program, runs it as the suite does and checks its output against the suite's
+reference. The scope is that of the 2026-10-04 inventory: the 141 configured
+SingleSource/Benchmarks programs and 199 MultiSource applications and
+benchmarks, plus the two MultiSource UnitTests the suite configures here
+(C++11/frame_layout, Float/rounding). SingleSource programs not in
+`scripts/benchmarks.toml` ran with `suite_settings = true`.
+
+Programs that build and pass with llpc, llc passing too:
+
+| Inventory | SingleSource | MultiSource | UnitTests | Total of 340 |
+|---|---:|---:|---:|---:|
+| 2026-10-04, `d544e93` | 116 | 88 | - | 204 |
+| 2026-10-14, `cf8525a` with harness fixes | 135 | 154 | 0 of 2 | 289 |
+| 2026-10-17, `330b077` | 140 | 195 | 0 of 2 | 335 |
+
+llc builds and passes all 342. No llpc build times out, crashes or prints
+the wrong output: the seven programs left fail to compile. The 36 TSVC
+programs, compile timeouts under the old screening limits, all pass.
+
+| First error with llpc | Programs |
+|---|---|
+| `llvm.stackrestore` not selected | MultiSource/Benchmarks/7zip, DOE-ProxyApps-C/SimpleMOC |
+| `indirectbr` not selected | SingleSource Misc/evalloop |
+| Inline assembly not selected | MultiSource/Applications/minisat |
+| Outgoing stack arguments in a function with dynamic allocas | MultiSource/Applications/oggenc |
+| Alloca alignment above 16 bytes needs stack realignment | UnitTests/C++11/frame_layout |
+| `strictfp` function attribute refused | UnitTests/Float/rounding |
+
+The harness stops a program at its first failing unit. Compiled one by
+one, the other units of 7zip and SimpleMOC all compile but one each
+(7zip's `Alloc`, SimpleMOC's `tracks`), which stop at `llvm.stackrestore`
+too.
+
+`scripts/benchmarks.toml` gains 98 entries, from 244 to 342: nine
+SingleSource programs (loop_unroll, fannkuch, partialsums, chomp,
+ReedSolomon, revertBits, floyd-warshall, Puzzle, Queens), 53 MultiSource
+programs, among them Bullet, JM, make_dparser, SPASS, ClamAV, football,
+miniAMR, PAQ8p and tramp3d-v4, and the 36 TSVC programs. All are
+`timed = false` until their runtimes and layout sensitivity are measured.
+Every program that passes is listed now; the list's 147 SingleSource
+entries are the 140 passing programs and the timed variants of seven of
+them.
+
 ## 2026-10-16: unwind information and exception tables
 
 doc/x86_unwind.md, steps 1-6 on claude_3 (step 6's commit). Measured on 80
