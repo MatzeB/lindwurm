@@ -99,10 +99,11 @@ one block, and a CSE rule is enough.
   unfolding, shared flag copies and arithmetic condition restrictions.
 - `test/x86/address/combine_compared_lea.mi`: exposes compared differences
   before placement and retains unpaired or incompatible address computations.
-  `cg.compared_lea.t` checks sharing after placement and reduced 32-/64-bit
-  assembly that consumes the subtraction's borrow flags without a CMP.
+  `combine_compared_lea_placement.mi` checks sharing after placement, and
+  `compared_lea_asm.mi` reduced 32-/64-bit assembly that consumes the
+  subtraction's borrow flags without a CMP.
 - `test/x86/address/cse_sub_flags.mi` and
   `test/x86/loops/placement_sub_swapped.mi` show the sharing in placement, for
   either instruction order, both widths and swapped operands;
   `test/x86/address/lea.mi` and `isel_lea.mi` that selection keeps those
-  subtractions a SUB, and `test/x86/address/cg.lea.t` the assembly.
+  subtractions a SUB, and `test/x86/address/lea_asm.mi` the assembly.

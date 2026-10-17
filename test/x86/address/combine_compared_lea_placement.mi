@@ -1,0 +1,46 @@
+// RUN: --run-pass=x86.combine.x86_combine,x86.passes.x86_place_operations
+// After combine turned a displacement-only LEA into a SUB beside the
+// comparison of the same input and immediate, placement shares the flags
+// of the SUB with the comparison's user (combine_compared_lea.mi has
+// combine alone).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @lea32_compare_first {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP32ri [24] %a:x.gr64<sub_32bit>
+    %v:x.gr64<sub_32bit> = x.LEA64_32r [-24(#0)] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @lea32_compare_first {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %1:x.eflags
+//     %0:x.gr64<sub_32bit>, %1:x.eflags = x.SUB32ri [24] %a:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```
+func @lea64_first {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [24] %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %f:x.eflags
+    x.RET64
+    > ^exit %s, %v, %z
+  ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+}
+// ```output
+// func @lea64_first {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %z:x.gr64<sub_8bit> = x.SETCCr [$x.below] %1:x.eflags
+//     %0:x.gr64, %1:x.eflags = x.SUB64ri32 [24] %a:x.gr64
+//     x.RET64
+//     > ^exit %s, %0, %z
+//   ^exit(%end:state, %out:x.gr64, %condition:x.gr64):
+// }
+// ```

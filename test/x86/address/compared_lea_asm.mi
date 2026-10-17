@@ -1,0 +1,67 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @compared_lea32(i32)
+declare i64 @compared_lea64(i64)
+}
+g = import generic
+func @compared_lea32 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i32> = g.constant [constant="i32 24"]
+    %3:llvm<i32> = g.constant [constant="i32 -24"]
+    %difference:llvm<i32> = g.add %x, %3
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %x, %2
+    %result:llvm<i32> = g.select %below, %1, %difference
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	compared_lea32
+// .p2align	4, 0x90
+// .type	compared_lea32,@function
+// compared_lea32:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	xorl	%ecx, %ecx
+// 	subl	$24, %eax
+// 	cmovbl	%ecx, %eax
+// 	retq
+// .Lfunc_end0:
+// .size	compared_lea32, .Lfunc_end0-compared_lea32
+// 	.cfi_endproc
+// ```
+func @compared_lea64 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 24"]
+    %3:llvm<i64> = g.constant [constant="i64 -24"]
+    %difference:llvm<i64> = g.add %x, %3
+    %below:llvm<i1> = g.icmp [pred=$g.ult] %x, %2
+    %result:llvm<i64> = g.select %below, %1, %difference
+    g.return
+    > ^exit %0, %result
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	compared_lea64
+// .p2align	4, 0x90
+// .type	compared_lea64,@function
+// compared_lea64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	xorl	%ecx, %ecx
+// 	subq	$24, %rax
+// 	cmovbq	%rcx, %rax
+// 	retq
+// .Lfunc_end1:
+// .size	compared_lea64, .Lfunc_end1-compared_lea64
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```

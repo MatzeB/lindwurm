@@ -1,0 +1,166 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Instruction selection forms three-address LEAs directly for arithmetic
+// without a matching comparison, so the result can land in any register without
+// a forced copy: add_rr needs no mov, and a subtracted immediate
+// turns into a negative displacement. sub_flags_shared shows the exception: CSE
+// merges the subtraction with the compare, so ISel preserves the SUB after
+// checking the LLVM operand uses.
+//
+// add_keeps_input computes ((a + b) >> 1) - a using a logical shift: the original
+// a stays live across the add, and the shift prevents arithmetic cancellation.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @add_rr(i32, i32)
+declare i32 @add_imm(i32)
+declare i32 @sub_imm(i32)
+declare i32 @add_self(i32)
+declare i32 @add_keeps_input(i32, i32)
+declare i32 @sub_flags_shared(i32, i32)
+}
+g = import generic
+func @add_rr {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %r:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	add_rr
+// .p2align	4, 0x90
+// .type	add_rr,@function
+// add_rr:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rsi), %eax
+// 	retq
+// .Lfunc_end0:
+// .size	add_rr, .Lfunc_end0-add_rr
+// 	.cfi_endproc
+// ```
+func @add_imm {
+  ^entry(%0:state, %a:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 7"]
+    %r:llvm<i32> = g.add %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	add_imm
+// .p2align	4, 0x90
+// .type	add_imm,@function
+// add_imm:
+// 	.cfi_startproc
+// 	leal	7(%rdi), %eax
+// 	retq
+// .Lfunc_end1:
+// .size	add_imm, .Lfunc_end1-add_imm
+// 	.cfi_endproc
+// ```
+func @sub_imm {
+  ^entry(%0:state, %a:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 7"]
+    %r:llvm<i32> = g.sub %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	sub_imm
+// .p2align	4, 0x90
+// .type	sub_imm,@function
+// sub_imm:
+// 	.cfi_startproc
+// 	leal	-7(%rdi), %eax
+// 	retq
+// .Lfunc_end2:
+// .size	sub_imm, .Lfunc_end2-sub_imm
+// 	.cfi_endproc
+// ```
+func @add_self {
+  ^entry(%0:state, %a:llvm<i32>):
+    %r:llvm<i32> = g.add %a, %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	add_self
+// .p2align	4, 0x90
+// .type	add_self,@function
+// add_self:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rdi), %eax
+// 	retq
+// .Lfunc_end3:
+// .size	add_self, .Lfunc_end3-add_self
+// 	.cfi_endproc
+// ```
+func @add_keeps_input {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %r:llvm<i32> = g.add %a, %b
+    %s:llvm<i32> = g.lshr %r, %1
+    %t:llvm<i32> = g.sub %s, %a
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	add_keeps_input
+// .p2align	4, 0x90
+// .type	add_keeps_input,@function
+// add_keeps_input:
+// 	.cfi_startproc
+// 	leal	(%rdi,%rsi), %eax
+// 	shrl	$1, %eax
+// 	subl	%edi, %eax
+// 	retq
+// .Lfunc_end4:
+// .size	add_keeps_input, .Lfunc_end4-add_keeps_input
+// 	.cfi_endproc
+// ```
+func @sub_flags_shared {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 7"]
+    %2:llvm<i32> = g.constant [constant="i32 7"]
+    %r:llvm<i32> = g.sub %a, %2
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %r
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %b
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	sub_flags_shared
+// .p2align	4, 0x90
+// .type	sub_flags_shared,@function
+// sub_flags_shared:
+// 	.cfi_startproc
+// 	subl	$7, %edi
+// 	je	.LBB5_2
+// 	movq	%rsi, %rax
+// 	retq
+// .LBB5_2:
+// 	movq	%rdi, %rax
+// 	retq
+// .Lfunc_end5:
+// .size	sub_flags_shared, .Lfunc_end5-sub_flags_shared
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```
