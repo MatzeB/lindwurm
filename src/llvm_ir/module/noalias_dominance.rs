@@ -12,12 +12,12 @@ pub struct NoAliasScopeConflict {
 }
 
 #[derive(PartialEq, Eq, Hash)]
-enum DomainKey {
+pub(super) enum DomainKey {
     Unique(MetadataId),
     Named(Vec<u8>, Option<Vec<u8>>),
 }
 #[derive(PartialEq, Eq, Hash)]
-enum ScopeKey {
+pub(super) enum ScopeKey {
     Unique(MetadataId),
     Named(Vec<u8>, DomainKey, Option<Vec<u8>>),
 }
@@ -43,7 +43,7 @@ impl Declaration {
 impl Module {
     // Model ordinary tuple uniquing for these bounded schemas without merging
     // context handles. Distinct nodes and self identities remain separate.
-    fn noalias_scope_key(&self, scope: MetadataId) -> Result<ScopeKey, IrError> {
+    pub(super) fn noalias_scope_key(&self, scope: MetadataId) -> Result<ScopeKey, IrError> {
         let data = self.alias_scope(scope)?;
         if self.metadata_node(scope)?.distinct || data.identity == AliasScopeIdentity::SelfReference
         {

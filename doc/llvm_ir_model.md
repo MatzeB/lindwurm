@@ -1174,6 +1174,8 @@ Pass an empty list to omit metadata, or supply already-remapped nodes for a new
 function. Kinds, node ownership, and destination scope validate before allocation;
 source attachments/nodes remain unchanged. The default clone methods continue
 to preserve the source list. Neither variant recursively remaps shared metadata.
+For alias scopes, the selective cloning/remapping helpers described below can
+update copied declarations and attachments together without changing sources.
 
 `append_instruction_with_operands(block, opcode, result, data, values)` and
 `insert_instruction_with_operands_before(anchor, opcode, result, data, values)`
@@ -3015,12 +3017,12 @@ so malformed schemas remain inspectable and repairable unverified.
 
 The rules follow local Verifier.cpp::visitAliasScopeMetadata /
 visitAliasScopeListMetadata and LangRef's noalias/alias.scope section. These APIs
-model explicit graph facts; they do not prove no-alias results, automatically
-remap inlining/cloning scopes, or validate declaration lifetimes/domination for
-llvm.experimental.noalias.scope.decl. Generic edits retain context-owned
+model explicit graph facts; they do not prove no-alias results or automatically
+remap inlining/cloning scopes. Explicit cloning/remapping and optional declaration
+domination queries are described below; complete declaration lifetimes remain
+outside these attachment APIs. Generic edits retain context-owned
 identities rather than performing LLVM-wide metadata uniquing; clients should
-refresh snapshots after editing. Those analysis/intrinsic contracts remain
-separate coverage work.
+refresh snapshots after editing.
 
 ## Noalias scope declarations
 
@@ -3096,3 +3098,52 @@ unreachable blocks, loops, diagnostics and readonly/error behavior. An
 independent path-removal oracle checks 11,664 native four-block CFG/declaration
 placements, including parallel edges and cycles. Fresh-scope editing repairs a
 64-declaration conflict through the native setter.
+
+## Cloning and remapping alias scopes
+
+Three native helpers support callers duplicating a selected instruction region:
+
+1. `declared_alias_scopes(instructions)` collects scopes from completed direct
+   noalias declarations in first-occurrence order, deduplicating native IDs.
+2. `clone_alias_scopes(scopes)` returns ordered `(old, fresh)` pairs, once per
+   native input ID. Fresh scopes have distinct self identities, keep the original
+   domain and optional description, and differ across calls. Equivalent
+   nondistinct named tuples share one fresh scope within a generation, matching
+   LLVM context uniquing without merging old native IDs. Empty input is a no-op;
+   invalid/incomplete inputs fail without retaining allocations or hint changes.
+3. `remap_alias_scopes(instructions, mapping)` updates declarations plus both
+   alias.scope/noalias attachments on exactly those instructions, returning a
+   count of changed instructions. The map applies simultaneously to original
+   scopes; chains/swaps do not cascade. Equivalent named tuples match one scope,
+   while distinct/self identities match by ID. Explicit entries retain their
+   requested target IDs. Identity entries do not canonicalize other IDs.
+
+For example, after copying instructions with the native instruction clone APIs,
+collect the original region's declared scopes, clone them, and apply the returned
+map to the copied instruction IDs. These helpers intentionally keep original
+domains, following CloneFunction.cpp::cloneNoAliasScopes/adaptNoAliasScopes.
+Descriptions are retained verbatim rather than adding a textual name suffix.
+The caller chooses the region and proves the semantic validity of duplication;
+there is no automatic inlining/lifetime analysis or instruction cloning here.
+
+Remapping preserves list order/duplicates, absent versus empty attachments,
+unrelated attachment order/identity, instruction IDs and operand slots. Changed
+lists/wrappers are fresh and shared among affected selected consumers when they
+shared an old root. Existing list/wrapper payloads and unselected consumers are
+untouched. No global metadata RAUW is used. Selected instructions may span
+functions because the scope graphs contain no local values.
+
+All map entries are checked, including unused entries. Identical duplicates are
+allowed; conflicting mappings (also for equivalent source scopes) report
+ConflictingMetadataAssignment. Repeated instruction IDs count once. Complete
+declaration/list/scope/domain schemas are required. Metadata lists and wrapper
+values are staged, final attachments validated, and declaration arguments
+changed in one operand transaction before an infallible attachment installation.
+Any error restores allocations, operand links, reciprocal use order and hints;
+no-ops preserve all state. Existing source number/name maps are untouched.
+
+Tests cover shared source/copy roots, scope generations, equivalent named
+identities, simultaneous swaps, native cross-function construction, empty lists,
+foreign/pending inputs, readonly failures and verified print/reparse. An internal
+test forces failure at the final operand transaction to verify full rollback
+after staging fresh attachments and wrappers while use-list hints are active.

@@ -6897,3 +6897,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   denied passes: /tmp/llparse_noalias_dominance_clippy.log. This additive,
   optional analysis does not change default reader, printer or pass behavior;
   no fresh whole-suite or corpus replay is claimed for this item.
+
+## 2026-10-17 — Native alias scope cloning and atomic selective remapping
+
+- Added declared_alias_scopes, clone_alias_scopes and remap_alias_scopes for
+  transformation clients duplicating selected instruction regions. Fresh scopes
+  retain original domains/descriptions and receive distinct self identities.
+  Repeated native inputs deduplicate; equivalent nondistinct named tuples share
+  one fresh scope within a generation. Separate calls produce fresh generations.
+- Remapping updates declarations and alias.scope/noalias attachments together,
+  applying the map once to original scope identities, including equivalent named
+  tuples represented by different native IDs. Explicit target IDs survive;
+  identity entries do not canonicalize other IDs. Conflicting mappings for one
+  scope identity fail, including unused entries. Maps may contain chains/swaps.
+- Selected consumers share new roots when they shared an old list/wrapper;
+  unselected/source consumers and old payloads remain intact. Instruction and
+  operand IDs, list order/duplicates, absent/empty distinctions and unrelated
+  attachments survive. All final attachments are checked before a single
+  declaration-operand transaction; installation then has no fallible step.
+  Errors restore fresh arenas, reciprocal uses and formatting hints exactly.
+- Checked local CloneFunction.cpp::cloneNoAliasScopes/adaptNoAliasScopes and
+  Cloning.h. Domains remain original as in LLVM's helpers; descriptions here
+  remain verbatim rather than acquiring a textual suffix. Region selection and
+  semantic duplication/lifetime proofs remain the transformation's job.
+- Seven public tests cover cloned loads/declarations, generations, equivalence,
+  simultaneous maps, shared wrappers, native cross-function construction,
+  malformed/foreign/pending inputs, no-ops and verified print/reparse. An
+  internal test corrupts the final argument owner to force rollback after fresh
+  attachments/wrappers are staged, with an active use-list hint.
+- Focused Nix gates pass 73 tests across seven targets:
+  /tmp/llparse_alias_scope_cloning_focused.log. These are additive APIs; default
+  reader/printer/verifier/pass behavior is unchanged, and no fresh whole-suite
+  or corpus replay is claimed for this item.
+- Formatting and diff checks pass. All-target Clippy with warnings denied
+  passes: /tmp/llparse_alias_scope_cloning_clippy.log.

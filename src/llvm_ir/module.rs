@@ -1,5 +1,6 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 mod alias_queries;
+mod alias_scope_cloning;
 mod alias_scopes;
 mod amdgpu_upgrade;
 mod attribute_validation;
