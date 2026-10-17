@@ -4195,3 +4195,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   parser/printer or existing transformation behavior. It supplies the cycle
   model needed for subsequent convergence region validation; that validation
   and complete LLVM IR coverage remain unfinished.
+
+## 2026-10-16 — Convergence regions, loop hearts and linked call queries
+
+- Added ConvergenceControlKind and Module queries for control intrinsic identity,
+  linked token producers and convergent instruction promises. Ordinary SSA names
+  are irrelevant. Control identity follows direct matching-prototype function
+  identity; convergent function attributes instead follow LLVM's separate
+  hasFnAttrOnCalledFunction rules, including prototype mismatches and exactly one
+  constant bitcast. Aliases/indirect targets contribute only call-site promises.
+  The three control intrinsics carry implicit convergence even when omitted from
+  declarations; broader intrinsic defaults/schemas remain unfinished.
+- Completed module verification checks entry/anchor/loop placement and token
+  requirements, token-return/no-argument/non-variadic control-call signatures,
+  and controlled vs uncontrolled convergence consistency, including dead blocks.
+  Reachable region checking uses reverse-postorder token stacks, join
+  intersection, dominance and the borrowed native CycleInfo. Outer-token uses
+  entering cycles require a unique loop heart at the reducible header of the
+  outermost cycle still excluding the definition. Irreducible entries, closed
+  inner regions and multiple hearts fail with InvalidConvergence. Unreachable
+  uses skip region checks, matching local LLVM GenericConvergenceVerifierImpl.h.
+- Shared control-attribute lookup also fixes attached-call noreturn inheritance
+  through a mismatching prototype or a constant bitcast. The existing parameter
+  attribute/prototype rules remain distinct. Local bundle validation now shares
+  control identity rather than keeping another intrinsic-name list.
+- Ten new tests cover placement, call promises, implicit control attributes,
+  inherited groups/bitcasts/prototype mismatches, path-sensitive joins, nested
+  and irreducible cycles, dead uses, linked identities and native token/attribute
+  edits followed by rejection and repair. An independent token-stack oracle
+  checks all 81 four-use sequences over three token definitions. Together with
+  bundle, control-effect and cycle tests, all 30 focused tests pass:
+  /tmp/llparse_convergence_final_targeted.log.
+- Added scripts/probe_llvm_convergence.py, checking LLVM's three assembler,
+  bitcode and AMDGPU success fixtures and the 19 negative functions separately.
+  It requires a semantic rejection, not a crash/timeout/syntax failure, and
+  writes source/case outcomes to JSON. All 22 checks pass with the final example:
+  /tmp/llparse_convergence_final_llvm_cases.json. The separate annotated positive
+  corpus selection has 4/4 stable roundtrips:
+  /tmp/llparse_convergence_corpus.json. No LLVM executable ran or external
+  checkout changed. Example build, Python compilation, formatting, diff checks
+  and final Clippy across all targets pass:
+  /tmp/llparse_convergence_final_build.log and
+  /tmp/llparse_convergence_final_clippy.log.
+- Full Rust tests and doctests pass, 655 passed with zero failures/ignored:
+  /tmp/llparse_convergence_full_tests.log. General LLVM IR coverage, intrinsic
+  defaults and schema validation remain active work; this chunk establishes
+  the convergence static rules for the represented control/attribute model.

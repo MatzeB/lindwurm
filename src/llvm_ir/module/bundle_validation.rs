@@ -67,25 +67,9 @@ impl Module {
                     if token.ty != Type::Token {
                         return Err(IrError::InvalidCall);
                     }
-                    let producer = self.instruction(producer)?;
-                    let Some(function) = self.called_function_for_instruction(producer)? else {
-                        return Err(IrError::InvalidCall);
-                    };
-                    let name = self
-                        .value_name(self.function(function)?.value)?
-                        .and_then(super::super::ValueName::as_bytes);
-                    if !matches!(
-                        name,
-                        Some(
-                            b"llvm.experimental.convergence.entry"
-                                | b"llvm.experimental.convergence.anchor"
-                                | b"llvm.experimental.convergence.loop"
-                        )
-                    ) {
+                    if self.convergence_control(producer)?.is_none() {
                         return Err(IrError::InvalidCall);
                     }
-                    // Convergence-region/nesting rules need a separate CFG
-                    // analysis; these are the local bundle/token contracts.
                 }
                 Kind::ClangArcAttachedCall if values.len() == 1 => {
                     let ValueKind::Function(function) = self.value(values[0])?.kind else {
@@ -108,21 +92,11 @@ impl Module {
                     if !matches!(
                         properties.return_type,
                         Type::Pointer { .. } | Type::TypedPointer { .. }
-                    ) {
-                        let mut attributes = self.resolved_attributes(
-                            &properties.attributes,
-                            &properties.attribute_groups,
-                        )?;
-                        if let Some(callee) = self.called_function_for_instruction(instruction)? {
-                            attributes.extend(self.function_attributes(callee)?);
-                        }
-                        if properties.return_type != Type::Void
-                            || !attributes
-                                .iter()
-                                .any(|a| a.kind() == Some(AttributeKind::NoReturn))
-                        {
-                            return Err(IrError::InvalidCall);
-                        }
+                    ) && (properties.return_type != Type::Void
+                        || !self
+                            .call_has_control_attribute(instruction, AttributeKind::NoReturn)?)
+                    {
+                        return Err(IrError::InvalidCall);
                     }
                 }
                 _ => return Err(IrError::InvalidCall),

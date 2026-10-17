@@ -173,6 +173,14 @@ entry:
         .replace("%p = call ptr @g()", "call void @g()");
     rejected(&void);
     stable(&void.replace("declare void @g()", "declare void @g() noreturn"));
+    // Function attributes inherit through a mismatching call-site prototype,
+    // unlike getCalledFunction identity used for intrinsic classification.
+    stable(&void.replace("declare void @g()", "declare void @g(i32) noreturn"));
+    stable(
+        &void
+            .replace("declare void @g()", "declare void @g() noreturn")
+            .replace("call void @g()", "call void bitcast (ptr @g to ptr)()"),
+    );
     stable(&void.replace("call void @g() [", "call void @g() noreturn ["));
     stable(
         &(void.replace("declare void @g()", "declare void @g() #0")

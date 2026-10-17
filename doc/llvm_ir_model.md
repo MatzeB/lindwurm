@@ -1146,8 +1146,50 @@ inventing restrictions on their input types. These checks apply to call, invoke
 and callbr. Like immarg/musttail, they run at verification boundaries; staged
 native edits can temporarily violate them, and the verified printer rejects
 that intermediate state. Unverified parse/print entry points permit inspection.
-Convergence-region/nesting rules and full intrinsic signature validation remain
-separate unfinished work; local token validation does not prove those rules.
+Full intrinsic signature validation remains separate work. Convergence regions
+are additionally verified as described below.
+
+`Module::convergence_control(instruction)` identifies the entry/anchor/loop
+intrinsics through `ConvergenceControlKind`, using direct function identity and
+an exact call-site prototype. Other instructions and indirect/alias calls have
+no control kind. `call_convergence_token(call)` returns the linked producer
+instruction, checking bundle shape, token type and control identity. These
+queries follow operand links rather than SSA debug names.
+
+`instruction_is_convergent(instruction)` checks call-site or direct-function
+promises, including groups and one constant bitcast. Function-attribute
+inheritance permits prototype mismatches, unlike intrinsic identification and
+parameter-attribute inheritance. Aliases/indirect callees contribute only
+explicit call-site promises. The three convergence-control intrinsics carry
+their implicit convergent property even when it is omitted from declarations;
+other intrinsic default attributes are not yet inferred. Non-calls return false.
+The shared control-attribute lookup also checks attached-call `noreturn` promises
+through a mismatching prototype or one constant bitcast.
+
+Module verification enforces convergence entry/anchor/loop placement, token
+requirements, their token-return/no-argument/non-variadic call signature, and
+consistent controlled or uncontrolled convergence within each function. Local
+rules include unreachable blocks. Reachable CFG verification propagates live
+token stacks in reverse postorder and intersects them at joins, so a closed
+inner region cannot be re-entered. An outer token crossing into a cycle requires
+a loop intrinsic at the unique reducible cycle heart; nested cycles choose the
+outermost cycle still excluding the token definition. Irreducible entries and
+multiple hearts fail. Uses confined to a cycle containing their definition are
+allowed. Region checks omit unreachable uses, matching LLVM's verifier.
+
+These checks use borrowed CycleInfo and freshly computed dominance; they do not
+cache analysis across edits. Staged token/attribute changes update queries
+immediately, and verification plus verified printing reject invalid regions
+with `InvalidConvergence`. This proves the static IR rules, not that arbitrary
+movement or duplication preserves a convergent operation's semantics. Broader
+intrinsic schemas/default attributes remain unfinished.
+
+`scripts/probe_llvm_convergence.py` checks LLVM's assembler, bitcode and AMDGPU
+success fixtures plus each function of its negative verifier fixture separately.
+Build `examples/llvm_roundtrip`, then pass `--rust-binary` and `--report` paths;
+`--llvm-root` defaults to `~/dev/llvm-project/llvm`. It runs only the Rust
+roundtrip binary. Negative cases require an expected semantic error; crashes,
+timeouts and syntax failures do not count as successful rejections.
 
 `Module::call_argument_has_attribute(call, index, kind)` queries ordinary
 argument attributes from both the call site and a direct function declaration
