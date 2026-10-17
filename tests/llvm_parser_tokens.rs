@@ -93,6 +93,72 @@ fn global_initializers_and_references_can_start_on_the_next_line() {
 }
 
 #[test]
+fn wrapped_global_kinds_keep_native_properties_and_anonymous_item_boundaries() {
+    let source = "@\"global constant alias ifunc\" = local_unnamed_addr\n addrspace(1) externally_initialized ; prefix continuation\n global [1 x ptr] [ptr @func], align 8\n@c = internal\n constant i32 7\nglobal i8 1\nconstant [1 x i8] c\"x\"\ndeclare void @func(ptr)\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    let globals: Vec<_> = module.globals().map(|(_, global)| global).collect();
+    assert_eq!(globals.len(), 4);
+    let properties = globals[0].properties();
+    assert_eq!(
+        properties.unnamed_addr,
+        llparse::llvm_ir::UnnamedAddr::Local
+    );
+    assert_eq!(properties.address_space, 1);
+    assert!(properties.externally_initialized);
+    assert_eq!(globals[0].alignment, Some(8));
+    assert!(!globals[0].constant);
+    assert!(globals[1].constant);
+    assert!(!globals[2].constant);
+    assert!(globals[3].constant);
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(output.contains("externally_initialized global [1 x ptr] [ptr @func], align 8"));
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
+        output
+    );
+}
+
+#[test]
+fn global_storage_keywords_end_at_type_punctuation_without_splitting_identifiers() {
+    let source =
+        "@a=global[2 x i32][i32 1,i32 2]\n@b=constant<{i8}><{i8 3}>\nglobal[1 x i8]c\"q\"\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    assert_eq!(module.globals().count(), 3);
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(output.contains("global [2 x i32] [i32 1, i32 2]"));
+    assert!(output.contains("constant <{ i8 }> <{ i8 3 }>"));
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
+        output
+    );
+    for input in [
+        "@bad = globali32 0\n",
+        "@bad = constantarray [1 x i8] zeroinitializer\n",
+    ] {
+        assert!(llvm_parse::parse_module(input).is_err());
+    }
+}
+
+#[test]
+fn alias_and_ifunc_kinds_do_not_absorb_following_anonymous_globals() {
+    let source = "@base = global i32 0\n@a = alias i32, ptr @base\nglobal i8 1\n@i = ifunc i32 (), ptr @resolve\nconstant i8 2\ndefine ptr @resolve() { ret ptr @impl }\ndefine i32 @impl() { ret i32 1 }\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    assert_eq!(module.globals().count(), 3);
+    assert_eq!(module.indirect_symbols().count(), 2);
+    let output = llvm_print::print_module(&module).unwrap();
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
+        output
+    );
+    for source in [
+        "\n@bad = private\n@next = global i32 0\n",
+        "\n@bad = global\nconstant i32 0\n",
+    ] {
+        assert_eq!(llvm_parse::parse_module(source).unwrap_err().line, 2);
+    }
+}
+
+#[test]
 fn metadata_definitions_can_be_adjacent_without_line_breaks() {
     let source = r#"!named = !{!0}!0 = distinct !{!1, !2}!1 = !DIFile(filename: "a)!7=!(.c", directory: "x}")!2 = !{!"{}()", !0}"#;
     let module = llvm_parse::parse(source).unwrap();

@@ -1957,20 +1957,20 @@ fn parse_global(text: &str, line: usize, graph: &Module) -> Result<ParsedGlobal,
     let mut explicit_linkage = false;
     let constant;
     loop {
+        if let Some(tail) = strip_keyword(body, "global") {
+            constant = false;
+            body = tail;
+            break;
+        }
+        if let Some(tail) = strip_keyword(body, "constant") {
+            constant = true;
+            body = tail;
+            break;
+        }
         let (word, tail) = body
             .split_once(char::is_whitespace)
             .ok_or_else(|| error(line, "expected global type"))?;
         match word {
-            "global" => {
-                constant = false;
-                body = tail.trim_start();
-                break;
-            }
-            "constant" => {
-                constant = true;
-                body = tail.trim_start();
-                break;
-            }
             "dso_local" => properties.dso_local = true,
             "dso_preemptable" => properties.dso_local = false,
             "hidden" => properties.visibility = Visibility::Hidden,
@@ -4190,6 +4190,17 @@ fn module_source_fragments(input: &str) -> Vec<SourceFragment> {
 /// The resulting strings are parser input only; the value graph stores no
 /// statement text. Function bodies continue to expose individual instructions.
 fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseError> {
+    fn global_has_kind(text: &str) -> bool {
+        let mut rest = text.trim_start();
+        while !rest.is_empty() {
+            let end = source_token_end(rest, 0);
+            if matches!(&rest[..end], "global" | "constant" | "alias" | "ifunc") {
+                return true;
+            }
+            rest = rest[end..].trim_start();
+        }
+        false
+    }
     fn module_item_start(text: &str) -> bool {
         matches!(
             text.as_bytes().first(),
@@ -4243,10 +4254,18 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
                         || text.ends_with('=')
                         || attribute_group && !text.contains('{'))
             };
+            // A global/constant token can start an anonymous definition or
+            // finish a named definition's wrapped prefix. Quoted names and
+            // nested tokens must not decide whether the kind was already seen.
+            let awaiting_global_kind = global && !global_has_kind(&text);
             let continued_module_item = (declaration || global)
                 && lines.peek().is_some_and(|next| {
                     let text = strip_comment(&next.text).trim();
-                    text.is_empty() || !next.global_definition && !module_item_start(text)
+                    text.is_empty()
+                        || !next.global_definition
+                            && (!module_item_start(text)
+                                || awaiting_global_kind
+                                    && matches!(keyword_prefix(text).0, "global" | "constant"))
                 });
             if !incomplete && !continued_module_item {
                 break;
@@ -4334,7 +4353,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             continue;
         }
         let unnamed_definition;
-        let text = if text.starts_with("global ") || text.starts_with("constant ") {
+        let text = if matches!(keyword_prefix(text).0, "global" | "constant") {
             unnamed_definition = format!("@\"\" = {text}");
             unnamed_definition.as_str()
         } else {

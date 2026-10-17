@@ -7239,3 +7239,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   diff checks pass. No default parser/printer/pass path uses the new batch API;
   the existing single-block regressions cover the delegated implementation.
   No fresh full-suite, corpus replay or LLVM/Python runtime comparison is claimed.
+
+## 2026-10-17 — Wrapped and punctuation-adjacent global storage kinds
+
+- A fresh annotated-positive CodeGen sample (2,000 inputs, seed 20261018)
+  roundtripped 1,967 files and exposed a genuine parser gap in NVPTX/nofunc.ll.
+  Its named global prefix ends with externally_initialized on one physical line;
+  the next line begins with global. The collector treated that kind as a new
+  anonymous definition rather than continuing the unfinished named prefix.
+- Added lexical kind detection that skips quoted names and nested tokens.
+  A global/constant kind can complete a wrapped prefix while complete named
+  globals, aliases and ifuncs retain following anonymous-item boundaries. Named
+  definition lookahead still prevents an incomplete prefix from swallowing the
+  next named definition. Error locations retain the starting physical line.
+- Global/constant kinds now use the reader's existing bounded keyword scanner,
+  accepting type punctuation without required spaces, including anonymous
+  globals. Identifier prefixes such as globali32 remain invalid. The value graph
+  continues to receive native properties and linked initializers only.
+- Three new token regressions check wrapped native properties, quoted names
+  containing all kind words, anonymous-item separation, compact array/packed
+  struct syntax, keyword guards, aliases/ifuncs and rejected-source locations.
+- The raw NVPTX reproducer now roundtrips and is also accepted/emitted by Nix
+  Clang 21.1.8. Python llparse accepts it; the comparison's sole difference is
+  canonical omission of explicit default little-endian e in the data layout.
+  Global contents/properties agree. Evidence: /tmp/llparse_global_prefix_python.log
+  and /tmp/llparse_global_prefix_clang.{log,ll}. No Python bug is claimed.
+- Exact replay improves CodeGen acceptance to 1,968/2,000, with only nofunc.ll's
+  result changing. Every other per-file status/error is identical. Raw failures
+  include templates, a BPF call-site immarg constraint and the 30-second timeout
+  for Hexagon/autohvx/align-128b.ll; these remain separate follow-up work, not
+  successful roundtrips. Reports: /tmp/llparse_target_coverage_audit.json and
+  /tmp/llparse_global_prefix_target_after.json.
+- The assembler manifest remains 216/216 with 128 DCE removals, with every
+  per-file result/removal count unchanged:
+  /tmp/llparse_global_prefix_assembler_after.json.
+- Focused Nix gates pass 182 tests across eight targets:
+  /tmp/llparse_global_prefix_focused.log. All-target Clippy with warnings denied
+  passes: /tmp/llparse_global_prefix_clippy.log. No fresh full-suite run is claimed.
+- Formatting and diff checks pass.

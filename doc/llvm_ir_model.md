@@ -26,6 +26,14 @@ delimiter depth before assembling continuations. Definition lookahead crosses
 whitespace/comments between a global name and `=`, while ordinary references
 stay in their containing initializer. Each definition retains its own physical
 starting line, including after a multiline initializer or function body.
+Named global prefixes may wrap before their `global`/`constant` kind. The reader
+uses lexical tokens (skipping quoted names and nested groups) to distinguish
+that continuation from a following anonymous global definition. Complete alias
+and ifunc definitions retain the same item boundary. Storage keywords also end
+at type punctuation, allowing `global[...]`, `constant<{...}>` and named-type
+forms without an intervening space; keyword prefixes inside identifiers remain
+invalid. The native global properties and initializer links are unchanged by
+these source-layout choices.
 Block labels retain their role when their names match module keywords such as
 `define`, `declare`, or `attributes`.
 Memory/allocation flags and function/tail-call introducers recognize lexical
