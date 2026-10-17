@@ -1,0 +1,94 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// No x86 instruction loads or stores 3, 5, 6 or 7 bytes. Such an access
+// becomes power-of-two pieces, little end first, in the state chain
+// (x86/isel/lower_generic.py), as LLVM legalizes it: a load joins the pieces
+// with zero extensions, shifts and ors, a store shifts its value down for
+// each piece. The masks scalar legalization adds are redundant.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @store24(ptr, i32)
+declare i32 @load24(ptr)
+declare void @store40(ptr, i64)
+declare i64 @load56(ptr)
+}
+g = import generic
+func @store24 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %t:llvm<i24> = g.trunc %x
+    %1:state = g.store [align=1] %t, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store24:
+// 	.cfi_startproc
+// 	movw	%si, (%rdi)
+// 	andl	$16777215, %esi
+// 	shrl	$16, %esi
+// 	movb	%sil, 2(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load24 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i24>, %1:state = g.load [align=1] %p, %0
+    %w:llvm<i32> = g.zext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load24:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %eax
+// 	movzbl	2(%rdi), %edi
+// 	shll	$16, %edi
+// 	orl	%edi, %eax
+// 	andl	$16777215, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store40 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %t:llvm<i40> = g.trunc %x
+    %1:state = g.store [align=8] %t, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store40:
+// 	.cfi_startproc
+// 	movl	%esi, (%rdi)
+// 	movabsq	$1099511627775, %rax
+// 	andq	%rax, %rsi
+// 	shrq	$32, %rsi
+// 	movb	%sil, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load56 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i56>, %1:state = g.load [align=8] %p, %0
+    %w:llvm<i64> = g.sext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load56:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movzwl	4(%rdi), %ecx
+// 	shlq	$32, %rcx
+// 	orq	%rcx, %rax
+// 	movzbl	6(%rdi), %edi
+// 	shlq	$48, %rdi
+// 	orq	%rdi, %rax
+// 	shlq	$8, %rax
+// 	sarq	$8, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
