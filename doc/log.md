@@ -7683,6 +7683,14 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   setup declaration with an i64 count violates the intrinsic signature.
   A call-site attribute group on preallocated.arg is a valid positive control.
   Evidence: /tmp/llparse_preallocated_protocol_attribute_audit.json.
+- Added these nineteen cases to the checked-in comparison script behind
+  --protocol. The default frame matrix still passes 20/20. With --protocol the
+  combined result is 25/39: exactly fourteen LLVM rejections remain accepted by
+  Rust, with all positive controls matching. This optional mode intentionally
+  exits nonzero until the protocol gaps are implemented. Evidence:
+  /tmp/llparse_preallocated_protocol_regression.log. Reproduce with
+  python3 scripts/compare_llvm_preallocated.py --protocol --opt <opt-path>
+  --rust-binary ../llparse_rusty_target/debug/examples/llvm_roundtrip.
 - Positive controls also establish that LLVM accepts unused literal zero and
   negative setup counts. Do not replace the required literal check with an
   unconditional positive-count constraint. Argument indices use signed i32

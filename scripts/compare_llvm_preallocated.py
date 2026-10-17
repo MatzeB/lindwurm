@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Compare preallocated call/frame acceptance with LLVM opt.
 
-Build examples/llvm_roundtrip first. These cases exercise call/bundle relations,
-not the complete preallocation intrinsic protocol or target code generation.
+Build examples/llvm_roundtrip first. The default cases exercise call/bundle
+relations. --protocol also includes outstanding intrinsic protocol checks;
+until those are implemented, it deliberately exposes Rust/LLVM differences.
+Neither mode checks target code generation or dynamic stack lifetime.
 """
 from __future__ import annotations
 
@@ -54,15 +56,57 @@ define void @f(ptr %p, ptr %fn) {{
     return result
 
 
+def protocol_cases() -> list[tuple[str, str, bool]]:
+    header = """declare token @llvm.call.preallocated.setup(i32)
+declare ptr @llvm.call.preallocated.arg(token, i32)
+declare void @llvm.call.preallocated.teardown(token)
+declare token @llvm.coro.save(ptr)
+declare void @llvm.test.consume(token)
+declare void @ordinary()
+"""
+    setup = "%s = call token @llvm.call.preallocated.setup(i32 1)\n"
+    argument = "%p = call ptr @llvm.call.preallocated.arg(token %s, i32 {index})"
+    marked = argument + " preallocated(i32)"
+    bodies = [
+        ("unused-zero", "%s = call token @llvm.call.preallocated.setup(i32 0)", True),
+        ("unused-negative", "%s = call token @llvm.call.preallocated.setup(i32 -1)", True),
+        ("unused-dynamic", "%s = call token @llvm.call.preallocated.setup(i32 %n)", False),
+        ("unused-undef", "%s = call token @llvm.call.preallocated.setup(i32 undef)", False),
+        ("argument-valid", setup + marked.format(index=0), True),
+        ("argument-missing-attribute", setup + argument.format(index=0), False),
+        ("argument-negative-index", setup + marked.format(index=-1), False),
+        ("argument-out-of-range", setup + marked.format(index=1), False),
+        ("argument-dynamic-index", setup + marked.format(index="%n"), False),
+        ("argument-undef-index", setup + marked.format(index="undef"), False),
+        ("argument-wrong-token", "%s = call token @llvm.coro.save(ptr null)\n" + marked.format(index=0), False),
+        ("teardown-valid", "%s = call token @llvm.call.preallocated.setup(i32 0)\n call void @llvm.call.preallocated.teardown(token %s)", True),
+        ("teardown-wrong-token", "%s = call token @llvm.coro.save(ptr null)\n call void @llvm.call.preallocated.teardown(token %s)", False),
+        ("setup-ordinary-argument-use", setup + "call void @llvm.test.consume(token %s)", False),
+        ("ordinary-call-attribute", "call void @ordinary() preallocated(i32)", False),
+    ]
+    result = [(name, header + "define void @f(i32 %n) {\n " + body + "\n ret void\n}\n", expected)
+              for name, body, expected in bodies]
+    group = "attributes #0 = {preallocated(i32)}\n"
+    result.append(("group-attribute", header + "define void @f() {\n" + setup + argument.format(index=0) + " #0\n ret void\n}\n" + group, True))
+    declared = header.replace("declare ptr @llvm.call.preallocated.arg(token, i32)", "declare ptr @llvm.call.preallocated.arg(token, i32) preallocated(i32)")
+    result.append(("declared-attribute", declared + "define void @f() {\n" + setup + argument.format(index=0) + "\n ret void\n}\n", False))
+    result.append(("ordinary-group-attribute", header + "define void @f() { call void @ordinary() #0\n ret void }\n" + group, False))
+    result.append(("unused-wrong-setup-prototype", "declare token @llvm.call.preallocated.setup(i64)\ndefine void @f() { %s = call token @llvm.call.preallocated.setup(i64 1)\n ret void }\n", False))
+    return result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--opt", default="opt")
     parser.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/llvm_roundtrip"))
+    parser.add_argument("--protocol", action="store_true", help="Include the outstanding setup/arg/teardown protocol checks")
     args = parser.parse_args()
     binary = args.rust_binary.resolve(strict=True)
     root = Path(__file__).resolve().parent.parent
     failures = 0
     inputs = cases(root)
+    if args.protocol:
+        inputs.extend(protocol_cases())
     with tempfile.TemporaryDirectory(prefix="llparse-preallocated-") as directory:
         for name, source, expected in inputs:
             path = Path(directory) / f"{name}.ll"
