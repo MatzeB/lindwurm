@@ -353,7 +353,7 @@ code shows in the existing captures and is checked there.
    readers feed only operations that unroll stays `<N x i1>`
    (`_lane_bound_masks()`), where a select or `cmov` per lane beats an
    integer blend per lane: `llvm.experimental.cttz.elts` expands to a
-   select whose unsigned maximum goes lane by lane (cg.cttz_elts.t).
+   select whose unsigned maximum goes lane by lane (cttz_elts_asm.mi).
    Lanes of other integer widths (`<4 x i24>`) still go lane by lane, as
    scalar legalization then promotes each one; the benchmark IR has none,
    and lanes over 64 bits scalarize as before.

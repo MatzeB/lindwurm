@@ -1,0 +1,62 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// `llvm.vector.reduce.fadd` and `fmul` take a start value. They expand before
+// vector legalization into one extractelement and step per lane, in lane
+// order from the start value, as LLVM's ExpandReductions does for an ordered
+// reduction (isel/vector_intrinsics.py), which is right whatever fast-math
+// flags the call has.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @sum8(ptr, float)
+declare double @product2(ptr)
+declare float @llvm.vector.reduce.fadd.v8f32(float, <8 x float>)
+declare double @llvm.vector.reduce.fmul.v2f64(double, <2 x double>)
+}
+g = import generic
+func @sum8 {
+  ^entry(%0:state, %p:llvm<ptr>, %start:llvm<float>):
+    %llvm.vector.reduce.fadd.v8f32:llvm<ptr> = g.global [@llvm.vector.reduce.fadd.v8f32]
+    %v:llvm<<8 x float>>, %1:state = g.load [align=4] %p, %0
+    %r:llvm<float>, %2:state = g.call [function_type=llvm<"float (float, <8 x float>)">] %llvm.vector.reduce.fadd.v8f32, %start, %v, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// sum8:
+// 	.cfi_startproc
+// 	addss	(%rdi), %xmm0
+// 	addss	4(%rdi), %xmm0
+// 	addss	8(%rdi), %xmm0
+// 	addss	12(%rdi), %xmm0
+// 	addss	16(%rdi), %xmm0
+// 	addss	20(%rdi), %xmm0
+// 	addss	24(%rdi), %xmm0
+// 	addss	28(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @product2 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.constant [constant="double 1.000000e+00"]
+    %llvm.vector.reduce.fmul.v2f64:llvm<ptr> = g.global [@llvm.vector.reduce.fmul.v2f64]
+    %v:llvm<<2 x double>>, %2:state = g.load [align=8] %p, %0
+    %r:llvm<double>, %3:state = g.call [flags=("reassoc"), function_type=llvm<"double (double, <2 x double>)">] %llvm.vector.reduce.fmul.v2f64, %1, %v, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// product2:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	mulsd	.Lconst.product2.f64.3ff0000000000000(%rip), %xmm1
+// 	psrldq	$8, %xmm0
+// 	mulsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.product2.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```
