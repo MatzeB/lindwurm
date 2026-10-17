@@ -2,6 +2,7 @@
 mod dce;
 mod linked_countdown;
 mod linked_gep;
+mod linked_lcssa;
 mod linked_recurrence;
 mod linked_scaled_address;
 use crate::graph::loops::compute_loopinfo;
@@ -11,6 +12,7 @@ use crate::llvm_parse::parse_instruction;
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
 pub use linked_countdown::reduce_simple_countdown;
 pub use linked_gep::{GepPreparationError, lower_scalar_geps, lower_scalar_geps_in_module};
+pub use linked_lcssa::form_lcssa;
 pub use linked_recurrence::{LinkedAffineRecurrence, analyze_affine_recurrences};
 pub use linked_scaled_address::reduce_scaled_address_loop;
 use std::collections::HashMap;

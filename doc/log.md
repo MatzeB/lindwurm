@@ -3625,3 +3625,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   fixture for i16/i32/i64 loads and stores. No LLVM binary ran and no external
   checkout changed. General loop preparation/LCSSA, full pipeline composition
   and broader IR coverage remain ongoing.
+
+## 2026-10-16 — Native loop-closed SSA construction
+
+- Added form_lcssa(module, header), using loop discovery, dominators and real
+  value-use/operand handles. It plans exit PHIs for escaping ordinary uses,
+  treating PHI inputs as edge uses. Multi-block natural loops, multiple
+  dedicated exits, repeated edges, existing exit PHIs and downstream PHI uses
+  work. Original instruction/result/operand handles and CFG links survive.
+- Planning precedes mutation. A use needing general SSA reconstruction,
+  non-dedicated exit, or escaping token/metadata/invoke result declines with
+  None. Unreachable, metadata and debug uses are left unchanged. Complete
+  passes return added PHI handles; already closed loops return an empty list
+  without graph edits. This replaces the old three-block syntax restriction
+  for native callers while retaining the legacy API during pipeline migration.
+- Seven tests cover legacy parity on one/two escaped values, handle stability,
+  idempotence/roundtrips, multi-block loops, existing exit PHIs, parallel exit
+  edges, downstream PHI inputs, unchanged declined plans, unnamed/unreachable
+  uses and foreign/non-loop headers. All 52 targeted tests pass:
+  /tmp/llparse_native_lcssa_final_tests.log. Formatting, diff checks, example
+  build and Clippy across all targets pass: /tmp/llparse_native_lcssa_build.log
+  and /tmp/llparse_native_lcssa_clippy.log.
+- Added the form_lcssa example and a reusable Python differential driver for
+  independently selected named loops, normalizing debug names. Focused parity
+  is 3/3: /tmp/llparse_native_lcssa_python.log. A sample of LLVM LCSSA's
+  basictest.ll, unreachable-use.ll and unused-phis.ll matches all four named
+  loops: /tmp/llparse_native_lcssa_llvm_sample.log. These comparisons use the
+  Python pass, not LLVM opt. No LLVM binary ran or external checkout changed.
+  General SSA reconstruction and full strength-reduction pipeline migration
+  remain, along with the broader IR objective.

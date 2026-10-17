@@ -9,8 +9,9 @@ Rust import aliases can distinguish them from Machine IR types in one file.
 The earlier source-retaining model lives under `llvm_ir::syntax`, with explicit
 `llvm_parse::syntax` and `llvm_print::syntax` entry points. Strength reduction
 and most supporting loop passes still use this model until their migration to
-handles is complete. Native scalar GEP lowering, DCE, recurrence analysis and
-the simple countdown subpass operate directly on the graph. Changes to syntax
+handles is complete. Native scalar GEP lowering, DCE, recurrence analysis,
+LCSSA, countdown and scaled-address subpasses operate directly on the graph.
+Changes to syntax
 fields still require text rewrites there;
 transformations on the primary model update operand links and properties.
 
@@ -1231,6 +1232,19 @@ Block layout, debug names, index width and pointer address space do not select
 the pattern. Other shapes are unchanged. The `scaled_address_reduction`
 example explicitly composes GEP preparation with this subpass; it does not
 claim to run the complete x86 strength-reduction pipeline.
+
+`llvm_passes::form_lcssa(module, header)` constructs loop-closed SSA for the
+selected reachable natural loop. It returns the added exit PHI handles, or
+`None` without mutation when more general SSA reconstruction is needed. It
+handles multi-block loops, multiple dedicated exits and repeated CFG edges.
+PHI uses are evaluated on incoming edges, so existing exit PHIs already close
+those uses; other escaping uses are redirected through new exit PHIs. The
+whole plan is checked before mutation, preserving original instructions,
+results, operand slots and CFG links. Unreachable uses, metadata and debug
+records are left alone. Exits with outside predecessors and escaping token,
+metadata or invoke results currently decline. The `form_lcssa` example selects
+a function/header for this subpass; `scripts/compare_llvm_lcssa.py` compares
+each named natural loop independently with Python, ignoring local debug names.
 
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for
