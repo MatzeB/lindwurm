@@ -1225,16 +1225,20 @@ directly in the graph. It discovers blocks through recurrence and terminator
 links, so non-entry block layout does not affect matching. It
 changes PHI inputs, the update and comparison, redirects distance uses, and
 erases the redundant subtraction. Surviving handles, names, calls, blocks and
-branches remain intact. A conditional entry can bypass either loop shape
-through a separate void-return block. The pass checks the entire pattern before
-splitting its loop-entry edge, repairs the PHI through `split_edge`, and places
-the new unnamed preheader immediately before the header. The bypass path and
-original block order are retained. The limit is identified from the subtraction
+branches remain intact. Existing preheaders, computations before the loop,
+effectful side paths and arbitrary exit code are preserved. Every eligible
+recurrence in the function is considered, including multiple independent
+loops; matching does not depend on total block count or the function entry.
+The pass checks each complete pattern before splitting a branching/switch
+predecessor's loop-entry edge, repairs the PHI through `split_edge`, and places
+the new unnamed preheader immediately before the header. Prepared loops reuse
+their existing preheaders. The limit is identified from the subtraction
 operand, so additional function arguments do not depend on names or positions.
 The public recurrence query continues to require a dedicated preheader; the
 countdown planner uses an internal mode to recognize the outside predecessor
-before splitting. Unsupported shapes return `false` without mutation;
-extra induction uses, arithmetic flags and metadata on changed instructions
+before splitting. Nonmatching loops remain unchanged; the result reports
+whether any loop was reduced. A function-wide no-op preserves the graph.
+Extra induction uses, arithmetic flags and metadata on changed instructions
 currently prevent the rewrite. Both pass boundaries verify the module. The
 `simple_countdown` example exercises this subpass and accepts an optional
 `--function NAME` selection. Differential checks can pass

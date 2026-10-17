@@ -1,9 +1,8 @@
 //! The simple countdown strength reduction, using only typed graph operations.
-use super::linked_recurrence::analyze_affine_recurrences_impl;
+use super::linked_recurrence::{LinkedAffineRecurrence, analyze_affine_recurrences_impl};
 use crate::llvm_ir::{
-    BlockId, BranchOperands, FunctionId, IcmpPredicate, InstructionData, InstructionId,
-    IntegerConstantFold, IntegerFlags, IrError, Module, Opcode, OperandOwner, Type, ValueId,
-    ValueKind,
+    BranchOperands, FunctionId, IcmpPredicate, InstructionData, InstructionId, IntegerConstantFold,
+    IntegerFlags, IrError, Module, Opcode, OperandOwner, Type, ValueId, ValueKind,
 };
 
 fn values(module: &Module, instruction: InstructionId) -> Result<Vec<ValueId>, IrError> {
@@ -13,14 +12,6 @@ fn values(module: &Module, instruction: InstructionId) -> Result<Vec<ValueId>, I
         .iter()
         .map(|&slot| module.operand(slot)?.value.ok_or(IrError::BrokenLink))
         .collect()
-}
-
-fn returns_void(module: &Module, block: BlockId) -> Result<bool, IrError> {
-    let [id] = *module.block(block)?.instructions() else {
-        return Ok(false);
-    };
-    let instruction = module.instruction(id)?;
-    Ok(instruction.opcode == Opcode::Ret && instruction.operands().is_empty())
 }
 
 fn only_users(module: &Module, value: ValueId, allowed: &[InstructionId]) -> Result<bool, IrError> {
@@ -33,59 +24,54 @@ fn only_users(module: &Module, value: ValueId, allowed: &[InstructionId]) -> Res
 /// Reduce `i=0; distance=n-i; i++; if i==n exit` loops to a countdown.
 /// The update/test can share the header or occupy a separate latch. Block
 /// layout after the entry is immaterial. Calls retain their identity/properties.
-/// A branching entry may bypass the loop through a separate void-return block.
-/// In that case a dedicated preheader is created after complete pattern checks.
+/// Existing preheaders, unrelated blocks and multiple loops are supported.
+/// A branching/switch predecessor gets a dedicated preheader after complete
+/// pattern checks. Side paths and exit code remain intact.
 /// The PHI, update, comparison and branch retain their handles and parent blocks.
 /// Only the redundant distance instruction is erased. Uses of the original
 /// induction values outside this pattern, arithmetic flags, and attachments
 /// on changed instructions are conservatively skipped. Other loop shapes are
-/// left unchanged. This is a native subpass, not the full x86 LSR pipeline.
+/// left unchanged. Returns whether any loop was reduced. This is a native
+/// subpass, not the full x86 LSR pipeline.
 pub fn reduce_simple_countdown(module: &mut Module, function: FunctionId) -> Result<bool, IrError> {
     module.function(function)?;
     module.verify()?;
-    let data = module.function(function)?;
-    if !matches!(data.blocks().len(), 3..=5) {
-        return Ok(false);
-    }
-    let entry = data.blocks()[0];
     let recurrences = analyze_affine_recurrences_impl(module, function, false)?;
-    let [recurrence] = recurrences.as_slice() else {
-        return Ok(false);
-    };
+    let mut changed = false;
+    for recurrence in &recurrences {
+        changed |= reduce_recurrence(module, function, recurrence)?;
+    }
+    module.verify()?;
+    Ok(changed)
+}
+
+fn reduce_recurrence(
+    module: &mut Module,
+    function: FunctionId,
+    recurrence: &LinkedAffineRecurrence,
+) -> Result<bool, IrError> {
     let (header, latch) = (recurrence.header, recurrence.latch);
-    if recurrence.preheader != entry
-        || recurrence.step.to_bigint() != 1.into()
-        || module.block(entry)?.instructions().len() != 1
-    {
+    let predecessor = recurrence.preheader;
+    if recurrence.step.to_bigint() != 1.into() {
         return Ok(false);
     }
-    let entry_successors = module.successors(entry)?;
-    let split = match entry_successors.as_slice() {
+    let successors = module.successors(predecessor)?;
+    let split = match successors.as_slice() {
         [target] if *target == header => None,
-        [first, second] if (*first == header) != (*second == header) => {
-            let terminator = module.block(entry)?.instructions()[0];
+        _ => {
+            let terminator = *module.block(predecessor)?.instructions().last().unwrap();
             if !matches!(
-                module.instruction(terminator)?.branch_operands(),
-                Some(BranchOperands::Conditional { .. })
+                module.instruction(terminator)?.opcode,
+                Opcode::Br | Opcode::Switch
             ) {
                 return Ok(false);
             }
-            let (edge, bypass) = if *first == header {
-                (0, *second)
-            } else {
-                (1, *first)
-            };
-            if !returns_void(module, bypass)? {
+            let Some(edge) = successors.iter().position(|&target| target == header) else {
                 return Ok(false);
-            }
-            Some((edge, bypass))
+            };
+            Some(edge)
         }
-        _ => return Ok(false),
     };
-    let expected_blocks = if header == latch { 3 } else { 4 };
-    if data.blocks().len() != expected_blocks + usize::from(split.is_some()) {
-        return Ok(false);
-    }
     let body = module.block(header)?.instructions();
     if body.len() < if header == latch { 6 } else { 4 } {
         return Ok(false);
@@ -169,9 +155,7 @@ pub fn reduce_simple_countdown(module: &mut Module, function: FunctionId) -> Res
     };
     if resolve(condition)? != stop_value
         || resolve(false_destination)? != module.block(header)?.value
-        || [entry, header, latch].contains(&exit)
-        || split.is_some_and(|(_, bypass)| bypass == exit)
-        || !returns_void(module, exit)?
+        || [header, latch].contains(&exit)
     {
         return Ok(false);
     }
@@ -190,12 +174,12 @@ pub fn reduce_simple_countdown(module: &mut Module, function: FunctionId) -> Res
     }
     // Every changed value's users were checked before any mutation. Arithmetic
     // is modular: at each loop iteration the replacement PHI equals n-old_i.
-    let preheader = if let Some((edge, _)) = split {
-        let preheader = module.split_edge(entry, edge, None)?;
+    let preheader = if let Some(edge) = split {
+        let preheader = module.split_edge(predecessor, edge, None)?;
         module.move_block_before(preheader, header)?;
         preheader
     } else {
-        entry
+        predecessor
     };
     let ty = Type::Integer(recurrence.bits);
     let minus_one = module.add_literal_constant(ty.clone(), "-1")?;
@@ -211,6 +195,5 @@ pub fn reduce_simple_countdown(module: &mut Module, function: FunctionId) -> Res
     let compare = module.instruction(stop)?.data().clone();
     module.rewrite_instruction(stop, Opcode::ICmp, compare, &[next_value, zero])?;
     module.erase_instruction(distance)?;
-    module.verify()?;
     Ok(true)
 }

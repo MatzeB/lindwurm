@@ -1,5 +1,7 @@
 use llparse::llvm_ir::{FunctionId, IrError, Module};
-use llparse::llvm_passes::{reduce_simple_countdown, x86_strength_reduce};
+use llparse::llvm_passes::{
+    form_lcssa, reduce_simple_countdown, remove_trivial_phis, simplify_loop, x86_strength_reduce,
+};
 use llparse::{llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("fixtures/strength_reduce_countdown.ll");
@@ -333,10 +335,6 @@ fn unsupported_branching_loops_do_not_get_a_speculative_preheader() {
         ),
         BRANCHING.replace("icmp eq", "icmp ne"),
         BRANCHING.replace("add i64 %i, 1", "add i64 %i, 1, !custom !{}"),
-        BRANCHING.replace(
-            "done:\n  ret void",
-            "done:\n call void @g(i64 %n)\n ret void",
-        ),
     ] {
         let mut module = llvm_parse::parse_module(&source).unwrap();
         let f = function(&module);
@@ -383,4 +381,134 @@ fn branching_entry_accepts_either_edge_order_and_unnamed_values() {
         assert_eq!(module.successors(entry).unwrap()[1], bypass);
         module.verify().unwrap();
     }
+}
+
+#[test]
+fn countdown_consumes_prepared_preheaders_without_splitting_again() {
+    for source in [BRANCHING, BRANCHING_TWO_BLOCK] {
+        let mut module = llvm_parse::parse_module(source).unwrap();
+        let f = function(&module);
+        let header = module.function(f).unwrap().blocks()[2];
+        assert_eq!(
+            simplify_loop(&mut module, header).unwrap().unwrap().len(),
+            1
+        );
+        let order = module.function(f).unwrap().blocks().to_vec();
+        let added = form_lcssa(&mut module, header).unwrap().unwrap();
+        assert!(reduce_simple_countdown(&mut module, f).unwrap());
+        remove_trivial_phis(&mut module, &added).unwrap();
+        assert_eq!(module.function(f).unwrap().blocks(), order);
+        let output = llvm_print::print_module(&module).unwrap();
+        assert_eq!(
+            llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
+            output
+        );
+        assert!(!reduce_simple_countdown(&mut module, f).unwrap());
+    }
+}
+
+#[test]
+fn all_independent_countdowns_are_reduced_and_surrounding_code_is_preserved() {
+    let mut module = llvm_parse::parse_module(include_str!(
+        "fixtures/strength_reduce_sequential_countdowns.ll"
+    ))
+    .unwrap();
+    let f = function(&module);
+    let blocks = module.function(f).unwrap().blocks().to_vec();
+    let outside: Vec<_> = [blocks[0], blocks[2], blocks[4]]
+        .into_iter()
+        .flat_map(|b| module.block(b).unwrap().instructions().iter().copied())
+        .map(|id| {
+            let i = module.instruction(id).unwrap();
+            (
+                id,
+                i.result,
+                i.data().clone(),
+                i.operands()
+                    .iter()
+                    .map(|&slot| (slot, module.operand(slot).unwrap().value))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert!(reduce_simple_countdown(&mut module, f).unwrap());
+    assert_eq!(module.function(f).unwrap().blocks(), blocks);
+    for (id, result, data, inputs) in outside {
+        let instruction = module.instruction(id).unwrap();
+        assert_eq!(instruction.result, result);
+        assert_eq!(instruction.data(), &data);
+        for (slot, value) in inputs {
+            assert_eq!(module.operand(slot).unwrap().value, value);
+        }
+    }
+    for header in [blocks[1], blocks[3]] {
+        assert_eq!(module.block(header).unwrap().instructions().len(), 5);
+    }
+    module.verify().unwrap();
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(!reduce_simple_countdown(&mut module, f).unwrap());
+    assert_eq!(llvm_print::print_module(&module).unwrap(), output);
+}
+
+#[test]
+fn switch_entry_and_effectful_bypasses_are_compatible_with_countdown_rewriting() {
+    let source = BRANCHING
+        .replace(
+            "br i1 %skip, label %done, label %loop",
+            "switch i1 %skip, label %done [i1 false, label %loop]",
+        )
+        .replace(
+            "done:\n  ret void",
+            "done:\n  call void @g(i64 %n)\n  ret void",
+        )
+        .replace(
+            "exit:\n  ret void",
+            "exit:\n  call void @g(i64 %n)\n  ret void",
+        );
+    let mut module = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&module);
+    let blocks = module.function(f).unwrap().blocks().to_vec();
+    let bypass = module.block(blocks[1]).unwrap().instructions().to_vec();
+    let exit = module.block(blocks[3]).unwrap().instructions().to_vec();
+    assert!(reduce_simple_countdown(&mut module, f).unwrap());
+    assert_eq!(module.block(blocks[1]).unwrap().instructions(), bypass);
+    assert_eq!(module.block(blocks[3]).unwrap().instructions(), exit);
+    module.verify().unwrap();
+}
+
+#[test]
+fn an_unsupported_loop_does_not_prevent_other_loops_from_being_reduced() {
+    let source = include_str!("fixtures/strength_reduce_sequential_countdowns.ll")
+        .replace("%next1 = add", "%next1 = add nsw");
+    let mut module = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&module);
+    let blocks = module.function(f).unwrap().blocks().to_vec();
+    let untouched: Vec<_> = module
+        .block(blocks[1])
+        .unwrap()
+        .instructions()
+        .iter()
+        .map(|&id| {
+            let instruction = module.instruction(id).unwrap();
+            (
+                id,
+                instruction.data().clone(),
+                instruction
+                    .operands()
+                    .iter()
+                    .map(|&slot| (slot, module.operand(slot).unwrap().value))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert!(reduce_simple_countdown(&mut module, f).unwrap());
+    assert_eq!(module.block(blocks[1]).unwrap().instructions().len(), 6);
+    assert_eq!(module.block(blocks[3]).unwrap().instructions().len(), 5);
+    for (id, data, slots) in untouched {
+        assert_eq!(module.instruction(id).unwrap().data(), &data);
+        for (slot, value) in slots {
+            assert_eq!(module.operand(slot).unwrap().value, value);
+        }
+    }
+    module.verify().unwrap();
 }

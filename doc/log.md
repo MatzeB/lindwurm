@@ -3770,3 +3770,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Default LCSSA parity remains 4/4: /tmp/llparse_native_loop_simplify_default_regression.log.
   No LLVM binary ran or external checkout changed. Full strength-reduction
   integration and the broad IR objective remain active.
+
+## 2026-10-16 — Countdown composition with prepared and multiple loops
+
+- Reworked native countdown matching around each typed recurrence rather than
+  the whole function's block count or entry identity. Existing prepared
+  preheaders, computations before a loop, effectful side paths and arbitrary
+  exit code are preserved. Branch/switch entry edges can still be split after
+  complete pattern checks. Every recurrence is considered; an unsupported loop
+  does not prevent another eligible loop from being reduced. The public result
+  reports whether any loop changed. Original use/flag/metadata safety checks
+  remain in place, and the module is verified at both pass boundaries.
+- Added sequential countdowns with live code between/after them. Four new tests
+  cover consumption of native prepared preheaders through LCSSA/cleanup,
+  multiple eligible loops with preserved outside instruction/operand identities,
+  switch entry and effectful bypass/exit code, and mixed supported/unsupported
+  loops. The former conservative bypass-side-effect rejection is now a positive
+  case. All 65 targeted tests pass: /tmp/llparse_countdown_composition_final_tests.log.
+  Formatting, diff checks, example builds and Clippy across all targets pass:
+  /tmp/llparse_countdown_composition_build.log and
+  /tmp/llparse_countdown_composition_clippy.log.
+- Direct Python strength-reduction comparison matches all nine inputs after
+  local-name normalization: /tmp/llparse_countdown_composition_python.log.
+  Composing native preparation -> LCSSA -> countdown also matches Python's full
+  strength-reduction output on those same nine inputs, including sequential
+  loops and switch/effectful bypasses: /tmp/llparse_countdown_native_pipeline_python.log.
+  Intermediate prepared inputs are in /tmp/llparse_countdown_native_pipeline.
+  No LLVM binary ran or external checkout changed. General strength-reduction
+  formulas, other native subpass composition and broader IR coverage remain.
