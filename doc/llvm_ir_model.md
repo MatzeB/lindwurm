@@ -232,6 +232,28 @@ uses the same value-availability queries as transformations. The underlying
 tree is available through `DominanceInfo::dominator_tree()`; empty functions
 have no tree. Module borrowing prevents edits while an analysis view is live.
 
+### Natural loops
+
+`Module::loop_info(function)` builds a borrowed `LoopInfo` containing one CFG,
+shared value-dominance analysis and a forest of natural `Loop` records. Loop
+identity is the header's `BlockId`; `loop_for_header` and `innermost_loop` check
+module/function ownership. `loops()` follows header layout order; `parent()`
+returns an enclosing header and `depth()` starts at one. Membership includes
+nested loops, and block lists follow function layout even after reordering.
+
+Backedge discovery uses dominance and reverse CFG traversal, including natural
+subloops within irreducible regions. Unreachable cycles are omitted. General
+irreducible regions require CFG cycle analysis. `backedge_sources()` and
+`outside_predecessors()` retain parallel occurrences. `predecessor()` finds a
+unique outside block, `preheader()` additionally requires one edge and a
+hoistable terminator, and `latch()` requires one backedge occurrence.
+`exit_blocks()` and `has_dedicated_exits()` expose exit structure. CFG targets
+must be linked and terminators in final positions; ordinary body operands may
+remain staged.
+The module borrow prevents mutation while this view is live. Collect header
+handles and rebuild the analysis after edits. Recurrence analysis, loop
+preparation and LCSSA share these queries and their cached dominance data.
+
 ### Named operand roles
 
 Common instruction views expose roles without repeating operand offsets:

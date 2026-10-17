@@ -12,6 +12,7 @@ mod dominance_queries;
 mod effect_queries;
 mod gep_queries;
 mod integer_folding;
+mod loop_queries;
 mod memory_queries;
 mod metadata_edits;
 mod operand_views;
@@ -37,6 +38,7 @@ pub use dominance_queries::DominanceInfo;
 pub use effect_queries::{CallBehavior, UnwindMode};
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
+pub use loop_queries::{Loop, LoopInfo};
 use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,

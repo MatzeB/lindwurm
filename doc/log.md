@@ -3825,3 +3825,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_scaled_composition_prepared_python.log. Local names are normalized.
   No LLVM binary ran or external checkout changed. General formula selection,
   unified native pipeline traversal and broader IR coverage remain ongoing.
+
+## 2026-10-16 — Shared natural-loop analysis for native pipeline traversal
+
+- Added Module::loop_info(function), borrowing the module and sharing one CFG
+  and value-dominance view with a natural-loop forest. Public Loop/LoopInfo
+  queries expose header-based identity, layout-ordered membership, parent/depth,
+  innermost membership, outside predecessors, backedge occurrences, strict
+  preheaders/latches, exit blocks and dedicated-exit status. Scope/ownership
+  errors are explicit. Linked CFG targets/final terminators suffice; ordinary
+  operands may remain staged. The module borrow prevents stale live analyses.
+- Discovery follows LLVM's dominance-backedge/reverse-traversal rule instead
+  of treating SCC nesting as loop nesting. This finds natural self-loops inside
+  irreducible regions that the former SCC-header filter could miss. Dead cycles
+  are omitted. Parallel occurrences remain distinct for canonical form checks.
+  Body layout is sorted from members rather than rescanning every function
+  block for every loop; nesting/innermost maps use dominance-header order.
+- Native recurrence analysis, loop preparation and LCSSA now consume this shared
+  view, removing their repeated SCC discovery and membership/dominance setup.
+  Six new tests cover CFG/value-query reuse, canonical forms with parallel
+  edges, nested loops under layout changes, a natural subloop in an irreducible
+  region and its preparation, staged body operands, dead cycles, empty functions,
+  invalid entry edges and foreign/cross-function queries.
+- Full Rust tests and doctests pass: 579 passed, zero failed/ignored:
+  /tmp/llparse_loop_info_full_tests.log. Formatting, diff checks, example builds
+  and Clippy across all targets pass: /tmp/llparse_loop_info_build.log and
+  /tmp/llparse_loop_info_clippy.log. Python pipeline comparison remains 12
+  matches plus one agreed decline: /tmp/llparse_loop_info_pipeline_comparison.log.
+  Countdown comparison remains 9/9, and direct/prepared scaled-address checks
+  each remain 7/7: /tmp/llparse_loop_info_countdowns_comparison.log,
+  /tmp/llparse_loop_info_scales_comparison.log and
+  /tmp/llparse_loop_info_prepared_scales_comparison.log. No LLVM binary ran or
+  external checkout changed. Unified pipeline orchestration, general formula
+  selection and broader IR coverage remain active work.

@@ -1,7 +1,5 @@
 //! Loop preparation through grouped predecessor splitting.
-use crate::graph::loops::{LoopId, compute_loopinfo};
 use crate::llvm_ir::{BlockId, IrError, Module, Opcode};
-use std::collections::HashSet;
 
 struct SplitGroup {
     destination: BlockId,
@@ -23,82 +21,49 @@ pub fn simplify_loop(
 ) -> Result<Option<Vec<BlockId>>, IrError> {
     let function = module.block(header)?.parent;
     module.verify()?;
-    let cfg = module.control_flow_graph(function)?;
-    let Some(entry) = cfg.entry() else {
+    let loops = module.loop_info(function)?;
+    let Some(natural) = loops.loop_for_header(header)? else {
         return Ok(None);
     };
-    let loops = compute_loopinfo(
-        entry,
-        |b| cfg.predecessors(b).unwrap().to_vec(),
-        |b| cfg.successors(b).unwrap().to_vec(),
-    );
-    let Some(id) = (1..loops.loops.len())
-        .map(LoopId)
-        .find(|&id| loops.header(id) == header)
-    else {
-        return Ok(None);
-    };
-    let members: HashSet<_> = loops.nodes_in(id).into_iter().collect();
-    let tree = cfg.dominator_tree().unwrap();
-    if members.iter().any(|&b| !tree.dominates(header, b)) {
-        return Ok(None);
-    }
+    let cfg = loops.control_flow_graph();
     let mut outside = Vec::new();
     let mut inside = Vec::new();
-    let mut inside_edges = 0;
-    for &predecessor in cfg.predecessors(header)? {
-        let group = if members.contains(&predecessor) {
-            inside_edges += 1;
-            &mut inside
-        } else {
-            &mut outside
-        };
-        if !group.contains(&predecessor) {
-            group.push(predecessor);
+    for &predecessor in natural.outside_predecessors() {
+        if !outside.contains(&predecessor) {
+            outside.push(predecessor);
+        }
+    }
+    for &predecessor in natural.backedge_sources() {
+        if !inside.contains(&predecessor) {
+            inside.push(predecessor);
         }
     }
     if outside.is_empty() || inside.is_empty() {
         return Ok(None);
     }
     let mut plans = Vec::new();
-    let outside_terminator = *module.block(outside[0])?.instructions().last().unwrap();
-    let ordinary_preheader = matches!(
-        module.instruction(outside_terminator)?.opcode,
-        Opcode::Br | Opcode::Switch | Opcode::IndirectBr
-    );
-    if outside.len() != 1 || cfg.successors(outside[0])? != [header] || !ordinary_preheader {
+    if natural.preheader().is_none() {
         plans.push(SplitGroup {
             destination: header,
             sources: outside,
             latch: false,
         });
     }
-    if inside_edges > 1 {
+    if natural.latch().is_none() {
         plans.push(SplitGroup {
             destination: header,
             sources: inside,
             latch: true,
         });
     }
-    let mut exits = Vec::new();
-    for &block in cfg.blocks() {
-        if !members.contains(&block) {
-            continue;
-        }
-        for &successor in cfg.successors(block)? {
-            if !members.contains(&successor) && !exits.contains(&successor) {
-                exits.push(successor);
-            }
-        }
-    }
-    for exit in exits {
+    for &exit in natural.exit_blocks() {
         let predecessors = cfg.predecessors(exit)?;
-        if predecessors.iter().all(|b| members.contains(b)) {
+        if predecessors.iter().all(|&b| natural.contains(b)) {
             continue;
         }
         let mut sources = Vec::new();
         for &predecessor in predecessors {
-            if members.contains(&predecessor) && !sources.contains(&predecessor) {
+            if natural.contains(predecessor) && !sources.contains(&predecessor) {
                 sources.push(predecessor);
             }
         }

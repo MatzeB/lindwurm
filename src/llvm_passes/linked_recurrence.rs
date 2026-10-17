@@ -1,10 +1,8 @@
 //! Constant-stride recurrence analysis over linked LLVM values.
-use crate::graph::loops::{LoopId, compute_loopinfo};
 use crate::llvm_ir::{
     BlockId, FunctionId, InstructionId, InstructionOperands, IntegerConstantFold, IntegerValue,
     IrError, Module, Opcode, OperandId, Type, ValueId, ValueKind,
 };
-use std::collections::HashSet;
 
 /// A two-input integer PHI with an add/sub update in a unique loop latch.
 /// Handles are snapshots; recompute after editing the loop. The step is signed
@@ -46,43 +44,20 @@ pub(super) fn analyze_affine_recurrences_impl(
     function: FunctionId,
     require_preheader: bool,
 ) -> Result<Vec<LinkedAffineRecurrence>, IrError> {
-    let cfg = module.control_flow_graph(function)?;
-    let Some(entry) = cfg.entry() else {
-        return Ok(Vec::new());
-    };
-    if !cfg.predecessors(entry)?.is_empty() {
-        return Err(IrError::InvalidEntryBlock);
-    }
-    let dominance = cfg.dominator_tree().unwrap();
-    let loops = compute_loopinfo(
-        entry,
-        |block| cfg.predecessors(block).unwrap().to_vec(),
-        |block| cfg.successors(block).unwrap().to_vec(),
-    );
+    let loops = module.loop_info(function)?;
     let mut result = Vec::new();
-    for index in 1..loops.loops.len() {
-        let id = LoopId(index);
-        let header = loops.header(id);
-        let members: HashSet<_> = loops.nodes_in(id).into_iter().collect();
-        if members
-            .iter()
-            .any(|&block| !dominance.dominates(header, block))
-        {
+    for natural in loops.loops() {
+        let header = natural.header();
+        let Some(latch) = natural.latch() else {
             continue;
-        }
-        let (inside, outside): (HashSet<_>, HashSet<_>) = cfg
-            .predecessors(header)?
-            .iter()
-            .copied()
-            .partition(|block| members.contains(block));
-        if inside.len() != 1 || outside.len() != 1 {
+        };
+        let Some(preheader) = (if require_preheader {
+            natural.preheader()
+        } else {
+            natural.predecessor()
+        }) else {
             continue;
-        }
-        let latch = *inside.iter().next().unwrap();
-        let preheader = *outside.iter().next().unwrap();
-        if require_preheader && cfg.successors(preheader)? != [header] {
-            continue;
-        }
+        };
         for &phi in module.block(header)?.instructions() {
             let instruction = module.instruction(phi)?;
             if instruction.opcode != Opcode::Phi {

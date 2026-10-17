@@ -1,10 +1,8 @@
 //! Loop-closed SSA construction using value uses and dominance.
-use crate::graph::loops::{LoopId, compute_loopinfo};
 use crate::llvm_ir::{
     BlockId, FastMathFlags, InstructionData, InstructionId, IrError, Module, Opcode, OperandId,
     OperandOwner, Type, ValueId, ValueKind,
 };
-use std::collections::HashSet;
 
 struct ExitPlan {
     value: ValueId,
@@ -30,43 +28,16 @@ pub fn form_lcssa(
 ) -> Result<Option<Vec<InstructionId>>, IrError> {
     let function = module.block(header)?.parent;
     module.verify()?;
-    let cfg = module.control_flow_graph(function)?;
-    let Some(entry) = cfg.entry() else {
+    let loops = module.loop_info(function)?;
+    let Some(natural) = loops.loop_for_header(header)? else {
         return Ok(None);
     };
-    let loops = compute_loopinfo(
-        entry,
-        |b| cfg.predecessors(b).unwrap().to_vec(),
-        |b| cfg.successors(b).unwrap().to_vec(),
-    );
-    let Some(id) = (1..loops.loops.len())
-        .map(LoopId)
-        .find(|&id| loops.header(id) == header)
-    else {
-        return Ok(None);
-    };
-    let members: HashSet<_> = loops.nodes_in(id).into_iter().collect();
-    let dominance = cfg.dominance_info()?;
+    let cfg = loops.control_flow_graph();
+    let dominance = loops.dominance_info();
     let tree = dominance.dominator_tree().unwrap();
-    if members.iter().any(|&block| !tree.dominates(header, block)) {
-        return Ok(None);
-    }
-    let ordered: Vec<_> = cfg
-        .blocks()
-        .iter()
-        .copied()
-        .filter(|b| members.contains(b))
-        .collect();
-    let mut exits = Vec::new();
-    for &block in &ordered {
-        for &target in cfg.successors(block)? {
-            if !members.contains(&target) && !exits.contains(&target) {
-                exits.push(target);
-            }
-        }
-    }
+    let exits = natural.exit_blocks();
     let mut plans: Vec<ExitPlan> = Vec::new();
-    for block in ordered {
+    for &block in natural.blocks() {
         for &id in module.block(block)?.instructions() {
             let instruction = module.instruction(id)?;
             let Some(value) = instruction.result else {
@@ -91,7 +62,7 @@ pub fn form_lcssa(
                 } else {
                     user.parent
                 };
-                if members.contains(&use_block) || !tree.is_reachable(use_block) {
+                if natural.contains(use_block) || !tree.is_reachable(use_block) {
                     continue;
                 }
                 if matches!(module.value(value)?.ty, Type::Token | Type::Metadata) {
@@ -107,7 +78,7 @@ pub fn form_lcssa(
                 if cfg
                     .predecessors(exit)?
                     .iter()
-                    .any(|block| !members.contains(block))
+                    .any(|&block| !natural.contains(block))
                 {
                     return Ok(None);
                 }
