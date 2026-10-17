@@ -33,6 +33,7 @@ mod loop_queries;
 mod memory_queries;
 mod metadata_edits;
 mod metadata_payload_edits;
+mod metadata_uses;
 mod module_flags;
 mod named_metadata;
 mod operand_views;
@@ -70,6 +71,7 @@ pub use effect_queries::{CallBehavior, UnwindMode};
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
 pub use loop_queries::{Loop, LoopInfo};
+pub use metadata_uses::{MetadataUse, MetadataUseOwner};
 pub use module_flags::{
     CallGraphProfileEntry, ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement, ModuleFlagValue,
 };
@@ -2158,6 +2160,7 @@ pub enum IrError {
     InvalidGlobalProperties,
     InvalidGlobalValue,
     InvalidMetadata,
+    ConflictingMetadataAssignment,
     InvalidModuleFlag,
     InvalidAttribute,
     InvalidIndirectSymbol,

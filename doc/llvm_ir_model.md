@@ -2713,3 +2713,48 @@ transaction and invalidate hints. Known complete native streams use symbolic
 opcode tags; unknown/truncated raw streams remain numeric and round-trip without
 silently claiming semantic validity. This adds inspection/construction APIs;
 existing parser, printer and verifier behavior is unchanged.
+
+## Metadata use snapshots and reference replacement
+
+`metadata_uses(node)` returns every immediate reference as a MetadataUse snapshot
+with node ID, tagged MetadataUseOwner and index. Owners cover metadata payloads,
+named roots, metadata-as-value wrappers, globals, ifuncs, functions and
+instructions. Repeated edges are separate uses; `metadata_users` deduplicates
+owners in first-use order. Results use deterministic category/arena/field order,
+not insertion-time reverse-use order. Queries scan current context storage;
+there is no second reference cache to keep synchronized. Definition module items
+and source-number maps preserve identity and are not ordinary uses. Debug/call
+consumers appear through their wrappers, whose ordinary Value uses can be
+inspected separately. Indices in specialized metadata are actual field positions,
+including intervening non-reference scalar fields.
+
+`replace_all_metadata_uses` and `replace_metadata_uses_where` redirect immediate
+references without erasing either node or changing its payload, numbering or
+publication identity. Self references participate and cycles may be created.
+Predicates inspect the unchanged graph; identity replacements skip the predicate.
+`set_metadata_uses` applies selected (snapshot, replacement) pairs against one
+final graph. Duplicate identical assignments count once; conflicting targets,
+stale positions/targets and foreign/retired owners fail. It returns the number
+of changed references. Snapshots are not persistent edge handles and must be
+refreshed after edits that shift positions.
+
+Replacement checks publication/function scope and native payload/operand links
+through the final descendants of changed references. Failure restores all changed
+edges before returning, preserving node identities, LLVM OperandIds, reverse-use
+ordering, counts and hints. No-ops preserve state; real edits invalidate use-list
+hints conservatively. Forward targets remain supported. The edit follows generic
+metadata construction contracts; implemented module-flag checks still run in
+final verification, and deeper debug referent-class checks remain incomplete.
+
+A roundtrip regression also closes a reader gap: inline !{...} in a function
+header is skipped as a balanced metadata token, so its brace is not taken as the
+function body. Constant-bearing inline header tuples now print/reparse correctly;
+Python already accepts those inputs. Header SSA locals remain rejected, consistent
+with LLVM's ordinary metadata-node rules.
+
+Known validation gap: LLVM ordinary MDNodes reject LocalAsMetadata operands,
+whereas the current graph's provisional anonymous local tuples can still pass
+its scope-oriented verifier. DIArgList is a separate local metadata form in LLVM.
+The distinction and fuller referent-class checks still need enforcement; this
+use/replacement API does not claim to complete them. Native scope-transaction
+regressions clear provisional local tuples before checking source roundtrips.

@@ -3945,6 +3945,11 @@ fn source_token_end(text: &str, start: usize) -> usize {
     if first == b'"' {
         return start + quoted_name_end(tail).unwrap_or(tail.len());
     }
+    // An inline metadata tuple is one token. Its opening brace must not be
+    // mistaken for a function body after a header attachment's bare '!'.
+    if tail.starts_with("!{") {
+        return closing_delimiter(text, start + 1, b'{', b'}').map_or(text.len(), |end| end + 1);
+    }
     let close = match first {
         b'(' => Some(b')'),
         b'[' => Some(b']'),

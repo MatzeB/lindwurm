@@ -6447,3 +6447,66 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   checks pass. The original lint invocation overlapped the addition of the
   numbered helper and used a stale library snapshot; the final invocation is
   authoritative for that helper and its client test.
+
+## 2026-10-17 — Metadata uses and atomic reference replacement
+
+- Added MetadataUse/MetadataUseOwner snapshots and metadata_uses/metadata_users
+  queries covering payload node edges, named-root operands, metadata-as-value
+  wrappers, global/ifunc/function/instruction attachments and repeated edges.
+  Specialized field indices include intervening scalars. Queries scan current
+  storage in deterministic category/arena/field order, without a second cached
+  use graph. Definition items and source-number maps remain identity/publication
+  records, not ordinary uses. Debug/call users are reached through wrappers and
+  their existing LLVM Value uses.
+- Added replace_all_metadata_uses, replace_metadata_uses_where and
+  set_metadata_uses. Edits use original snapshots and one joint final graph;
+  duplicate identical assignments count once, conflicts have a dedicated error,
+  stale/foreign/retired owners fail, and identity/no-op edits preserve state.
+  Replacements can form cycles and use forward nodes. IDs, payloads, numbers,
+  publication identities, ordinary OperandIds and LLVM reverse-use ordering
+  survive. Real edits invalidate hints after validation succeeds.
+- Final-descendant validation checks native schema/input links and publication
+  scope, including shared/cyclic ancestors and context wrappers. A failure restores
+  every changed reference before returning. Predicates see the unchanged graph.
+  No payload or arena is allocated/retired by reference replacement; existing
+  metadata/class semantic-validation limitations remain explicit.
+- The native scope-swap test exposed the reader mistaking the opening brace in
+  a header !{...} attachment for the function body. source_token_end now skips
+  the balanced inline tuple as one token. Empty and nested constant-bearing
+  function-header attachments print/reparse correctly. Python at
+  25e56113b6db2ba06884855ef1eb7b9d163d6f68 already accepts those valid forms:
+  /tmp/llparse_metadata_header_valid_python.log. No Python bug is filed.
+- Reference checks also clarified a broader existing gap: ordinary LLVM MDNodes
+  reject LocalAsMetadata operands (Verifier.cpp::visitMDNode), with DIArgList
+  represented separately. LLParser.cpp::parseMDNodeVector uses no function state;
+  Python likewise rejects SSA locals in a header tuple. Rust's scope-oriented
+  graph verifier still permits some provisional anonymous local tuples. That
+  class/validation distinction remains open. The attempted header-local binding
+  expansion was removed; reader acceptance retains that rejection. Scope tests
+  exercise current native staging contracts and clear provisional tuples before
+  checking source roundtrips. Observation: /tmp/llparse_metadata_header_python.log.
+- Eight public regressions cover every immediate owner, repeated/sparse fields,
+  selection, no-ops, hints, duplicate/conflicting/stale assignments, cycles,
+  forwards, ownership, shared global roots, cross-function wrappers, joint scope
+  swaps, debug-record wrapper identity and verified print/reparse of completed
+  source graphs. An internal test corrupts a retained descendant's reverse value
+  use and checks late failure restores the whole reference graph exactly.
+- Initial focused gates pass 201 tests across nine targets:
+  /tmp/llparse_metadata_uses_focused.log. After narrowing the reader fix to valid
+  global metadata, the final core rerun passes 31 tests (23 library/eight public)
+  in /tmp/llparse_metadata_uses_final_core.log. Final reader gates pass 159 tests
+  across foundational LLVM, adjacent globals, metadata payload edits and all
+  126 value-graph regressions: /tmp/llparse_metadata_uses_reader_gates.log.
+- All-target Clippy with warnings denied passes on the final sources
+  (/tmp/llparse_metadata_uses_final_clippy.log); the roundtrip example builds
+  (/tmp/llparse_metadata_uses_final_build.log). No fresh complete-suite run is
+  claimed for this item.
+- Five final verified print/reparse/DCE corpus replays retain identical results
+  for every path's acceptance/removal count: Assembler 216/216 (128 removed),
+  Transforms 350/350 (554), benchmark 250/250 (0), mixed LLVM 328/350 (690),
+  DebugInfo 349/350 (47). The mixed sample retains the same twenty-two historical
+  failures; DebugInfo retains the known unexpanded TLS template. Reports:
+  /tmp/llparse_metadata_uses_{assembler,transforms,bench,mixed,debug}.json.
+  Formatting and diff checks pass. The remaining ordinary-MDNode/local-metadata
+  class distinction is a concrete subsequent validation item, not a completed
+  part of this change or a reason to mark the overall IR goal complete.
