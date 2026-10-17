@@ -1721,6 +1721,20 @@ pointer is rejected because that syntax does not specify the aliasee value type.
 the value and target operand handles. Construction, editing, and verification
 share linkage and ifunc TLS checks; rejected edits preserve the old properties
 and links.
+`ifunc_resolver_function` follows aliases, scalar pointer bitcasts/address-space
+casts and all-zero GEPs with cycle protection. It returns the function identity,
+None for a completed nonfunction/cycle, and BrokenLink for unfinished paths;
+it rejects alias IDs and foreign/stale handles. Identity queries do not establish
+resolver validity. Checked target edits and verification require a function
+definition returning a scalar pointer, excluding available_externally functions.
+IFunc linkage likewise excludes available_externally. Opaque-pointer resolvers
+may have parameters, be variadic or return pointers in other address spaces.
+Pending aliases and function bodies can be built incrementally; verification
+requires completion. Transitive constant/alias edits, operand batches, RAUW and
+comparison-predicate changes recheck affected ifunc users through reverse links.
+Resolver function linkage edits also check consumers. Rejected edits preserve
+links, reverse-use order and use-list hints; clear_operand remains a deliberate
+construction/teardown operation that can leave an unverifiable graph.
 Vector GEP constant expressions use the same linked operand and shape rules as
 GEP instructions. Vector splat syntax expands to a linked aggregate constant.
 Vector lane constant expressions, symbol modifiers, and pointer authentication

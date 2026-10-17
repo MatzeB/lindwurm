@@ -15,12 +15,12 @@ Prioritize subsequent work as follows:
    and pass migration still exist. Keep the completed P0–P2 checklist below as
    evidence and distinguish it from semantic coverage. This documentation update
    does that; it does not require another code migration or full test run.
-2. **Finish the bounded validation item already started.** IFunc resolver
-   queries and checked edits need to validate function definitions and pointer
-   return types through aliases/casts, with transactional rollback. The current
-   untracked resolver test is work in progress, not a completed fix. Finish this
-   as one independently tested and committed item; do not expand it into a full
-   alias/debug/intrinsic verifier project.
+2. **Finish the bounded validation item already started.** Completed: native
+   ifunc resolver queries and checked edits validate function definitions and
+   pointer return types through aliases/casts/zero GEPs, with transactional
+   rollback and forward construction. Focused tests, lint and corpus evidence
+   are recorded in doc/log.md. Full alias/debug/intrinsic verification remains
+   separate; this item does not expand into those projects.
 3. **Resume strength reduction against Python.** Classify the broader sample's
    mismatches by transformation stage, select a minimal reproducer for the
    largest missing family, and implement that family through native APIs.

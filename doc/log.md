@@ -5821,3 +5821,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   twenty-two failures. Reports: /tmp/llparse_inline_asm_uses_{assembler,transforms,
   bench,mixed}.json. This bounded role-validation follow-up uses focused runtime
   gates and all-target linting rather than claiming a new complete-suite run.
+
+## 2026-10-17 — Native ifunc resolver queries and checked edits
+
+- Added Module::ifunc_resolver_function, an iterative, cycle-safe identity query
+  following aliases, pointer bitcasts/address-space casts and all-zero GEPs.
+  Unfilled paths return BrokenLink; completed nonfunction/cyclic paths return
+  None. Alias IDs, foreign handles and stale handles retain checked errors.
+- Target assignment and final verification now require resolver function
+  definitions returning scalar pointers. Declarations, available_externally
+  definitions, nonfunction targets and nonzero GEP offsets are rejected; ifunc
+  linkage also excludes available_externally. Pending alias targets and function
+  bodies remain constructible. Parameters, variadic resolvers and pointer return
+  address spaces are unrestricted, matching the pinned LLVM opaque-pointer rules.
+- Constant and alias edits follow reciprocal uses to revalidate dependent ifuncs.
+  Direct assignments, batches, RAUW and comparison-predicate edits validate the
+  final graph and preserve operand links, reverse-use ordering and use-list hints
+  on rejection. Joint edits may bypass an invalidated old resolver expression.
+  Resolver function linkage edits preflight affected ifunc consumers. Explicit
+  clear_operand remains a construction/teardown operation.
+- Rules were checked against the local LLVM sources: lib/IR/Verifier.cpp's
+  visitGlobalIFunc, lib/IR/Globals.cpp's getResolverFunction, lib/IR/Value.cpp's
+  PSK_ZeroIndicesAndAliases and include/llvm/IR/GlobalIFunc.h's linkage rules.
+  No LLVM runtime comparison or new Python bug is claimed.
+- Eight public regressions cover native forward construction, query ownership,
+  aliases/casts/GEPs, invalid kinds/linkage/signatures, rollback, final-state
+  batches, predicate edits and RAUW with explicit use-list hints. An internal
+  regression independently constructs a reciprocal but invalid resolver graph
+  to check both the identity query and semantic verifier. The original failing
+  null-resolver reproducer is recorded in /tmp/llparse_ifunc_resolvers_before.log.
+- Focused runtime gates cover 184 distinct tests across seven targets: library,
+  ifunc resolvers, metadata payload edits, symbol erasure, constant inputs, value
+  graph and instruction rewrites. Evidence: /tmp/llparse_ifunc_resolvers_final_focused.log
+  and /tmp/llparse_ifunc_resolvers_final_unit.log (the latter includes the final
+  internal regression). All-target Clippy with warnings denied, formatting,
+  diff checks and the roundtrip example build pass; logs use the same prefix
+  with _clippy.log and _build.log. No new full-suite run is claimed.
+- Four corpus replays retain identical per-file acceptance: Assembler 216/216,
+  Transforms 350/350, benchmark 250/250 and mixed LLVM 328/350 with the same
+  twenty-two failures. Reports: /tmp/llparse_ifunc_resolvers_{assembler,transforms,
+  bench,mixed}.json. All five positive LLVM Assembler/*ifunc*.ll fixtures also
+  pass verified stable Rust roundtrips: /tmp/llparse_ifunc_resolvers_llvm.json.
+  Broader alias semantics and complete LLVM coverage remain open.

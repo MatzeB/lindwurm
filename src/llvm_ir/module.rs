@@ -22,6 +22,7 @@ mod dominance_queries;
 mod effect_queries;
 mod gep_queries;
 mod global_edits;
+mod indirect_queries;
 mod integer_folding;
 mod intrinsic_upgrade;
 mod loop_queries;
@@ -2930,6 +2931,7 @@ impl Module {
         if self.value(value)?.ty != ty && !self.value(value)?.uses.is_empty() {
             return Err(IrError::LiveUses);
         }
+        self.check_ifunc_function_linkage(id, properties.linkage)?;
         self.values[value.slot].ty = ty;
         self.functions[id.slot].as_mut().unwrap().properties = properties;
         Ok(())
@@ -3326,7 +3328,10 @@ impl Module {
         kind: IndirectSymbolKind,
         properties: &IndirectSymbolProperties,
     ) -> Result<(), IrError> {
-        if kind == IndirectSymbolKind::IFunc && properties.thread_local.is_some() {
+        if kind == IndirectSymbolKind::IFunc
+            && (properties.thread_local.is_some()
+                || properties.linkage == Linkage::AvailableExternally)
+        {
             return Err(IrError::InvalidIndirectSymbol);
         }
         if !matches!(
@@ -4613,7 +4618,7 @@ impl Module {
         {
             *stored = predicate;
         }
-        if let Err(error) = self.check_dependent_constant_uses(std::iter::once(id)) {
+        if let Err(error) = self.check_dependent_value_uses(std::iter::once(id)) {
             if let Some(Constant::Compare {
                 predicate: stored, ..
             }) = self.values[id.slot].constant.as_mut()
@@ -7298,6 +7303,9 @@ impl Module {
                 if candidate.ty != self.value(symbol.value)?.ty {
                     return Err(IrError::TypeMismatch);
                 }
+                if symbol.kind == IndirectSymbolKind::IFunc {
+                    self.check_ifunc_target(Some(value), true)?;
+                }
                 Ok(())
             }
             OperandOwner::Metadata(owner) => {
@@ -7573,6 +7581,9 @@ impl Module {
 
     pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), IrError> {
         let old = *self.operand(id)?;
+        if old.value != Some(value) && matches!(old.owner, OperandOwner::IndirectSymbol(_)) {
+            return self.set_operands(&[(id, value)]);
+        }
         if old.value != Some(value)
             && let OperandOwner::Constant(owner) = old.owner
             && !self.value(owner)?.uses().is_empty()
@@ -7618,7 +7629,7 @@ impl Module {
         }
         let mut changes = Vec::new();
         let mut original_uses = HashMap::new();
-        let mut constant_roots = HashSet::new();
+        let mut dependent_roots = HashSet::new();
         for &(slot, value) in &normalized {
             let operand = self.operand(slot)?;
             if operand.value == Some(value) {
@@ -7629,8 +7640,14 @@ impl Module {
                     .entry(affected)
                     .or_insert_with(|| self.values[affected.slot].uses.clone());
             }
-            if let OperandOwner::Constant(owner) = operand.owner {
-                constant_roots.insert(owner);
+            match operand.owner {
+                OperandOwner::Constant(owner) => {
+                    dependent_roots.insert(owner);
+                }
+                OperandOwner::IndirectSymbol(owner) => {
+                    dependent_roots.insert(self.indirect_symbol(owner)?.value);
+                }
+                _ => {}
             }
             changes.push((slot, operand.value, value));
         }
@@ -7648,7 +7665,7 @@ impl Module {
             for &(slot, value) in &normalized {
                 self.check_operand_assignment(slot, value)?;
             }
-            self.check_dependent_constant_uses(constant_roots)
+            self.check_dependent_value_uses(dependent_roots)
         })();
         if let Err(error) = validation {
             for &(slot, previous, _) in &changes {
@@ -7665,7 +7682,7 @@ impl Module {
         Ok(())
     }
 
-    fn check_dependent_constant_uses(
+    fn check_dependent_value_uses(
         &self,
         roots: impl IntoIterator<Item = ValueId>,
     ) -> Result<(), IrError> {
@@ -7677,8 +7694,15 @@ impl Module {
             }
             for &slot in self.value(value)?.uses() {
                 self.check_operand_assignment(slot, value)?;
-                if let OperandOwner::Constant(owner) = self.operand(slot)?.owner {
-                    pending.push(owner);
+                match self.operand(slot)?.owner {
+                    OperandOwner::Constant(owner) => pending.push(owner),
+                    OperandOwner::IndirectSymbol(owner) => {
+                        let symbol = self.indirect_symbol(owner)?;
+                        if symbol.kind == IndirectSymbolKind::Alias {
+                            pending.push(symbol.value);
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -8710,6 +8734,7 @@ impl Module {
                     .ok_or(IrError::BrokenLink)?,
             )?;
         }
+        self.check_ifunc_resolvers(false)?;
         for (function_id, function) in self.functions() {
             if !self
                 .resolve_type(&function.return_type)

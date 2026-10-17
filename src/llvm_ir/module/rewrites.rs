@@ -93,7 +93,7 @@ impl Module {
             )?;
         }
         if let Some(result) = instruction.result {
-            self.check_dependent_constant_uses(std::iter::once(result))?;
+            self.check_dependent_value_uses(std::iter::once(result))?;
         }
         Ok(())
     }
