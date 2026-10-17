@@ -1,0 +1,202 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Keep: landing-pad allocation, cleanup restoration and resume emission.
+//
+//
+//
+// The exception table's spelling on Mach-O (doc/x86_unwind.md): the
+// personality and the type infos through the GOT, no DW.ref and no stubs,
+// and the table in __TEXT,__gcc_except_tab.
+//
+// exception_table_macho_asm.mi has the Mach-O form of an exception table.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @may_throw(i32)
+declare void @destroy(ptr)
+declare i32 @__gxx_personality_v0(...)
+declare i32 @cleanup(ptr, i32)
+declare i32 @shared_normal(i1, i32)
+}
+g = import generic
+func @cleanup {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %object:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 2"]
+    %2:llvm<i32> = g.constant [constant="i32 1"]
+    %destroy:llvm<ptr> = g.global [@destroy]
+    %may_throw:llvm<ptr> = g.global [@may_throw]
+    %a:llvm<i32>, %3:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %0
+    > ^second %3
+    > ^lpad %3, %2
+  ^second(%4:state):
+    %b:llvm<i32>, %5:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %a, %4
+    > ^done %5
+    > ^lpad %5, %1
+  ^done(%6:state):
+    %sum:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %6, %sum
+  ^lpad(%7:state, %which:llvm<i32>):
+    %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %destroy, %object, %7
+    %n:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i32)">] %may_throw, %which, %8
+    g.resume %exception, %9
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	cleanup
+// .p2align	4, 0x90
+// .type	cleanup,@function
+// cleanup:
+// .Lfunc_begin0:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception0
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsi, %rdi
+// .Leh0_1:
+// 	callq	may_throw@PLT
+// .Leh0_2:
+// 	movq	%rax, %rdi
+// 	movq	%rax, 8(%rsp)
+// .Leh0_3:
+// 	callq	may_throw@PLT
+// .Leh0_4:
+// 	movq	8(%rsp), %rcx
+// 	addl	%ecx, %eax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_3:
+// 	.cfi_def_cfa_offset 32
+// 	movl	$1, %ecx
+// .LBB0_4:
+// 	movq	(%rsp), %rdi
+// 	movq	%rax, (%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	callq	destroy@PLT
+// 	movq	8(%rsp), %rdi
+// 	callq	may_throw@PLT
+// 	movq	(%rsp), %rdi
+// 	callq	_Unwind_Resume@PLT
+// 	ud2
+// .LBB0_5:
+// 	movl	$2, %ecx
+// 	jmp	.LBB0_4
+// .Lfunc_end0:
+// .size	cleanup, .Lfunc_end0-cleanup
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table0:
+// .Lexception0:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end0-.Lcst_begin0
+// .Lcst_begin0:
+// 	.uleb128 .Leh0_1-.Lfunc_begin0
+// 	.uleb128 .Leh0_2-.Leh0_1
+// 	.uleb128 .LBB0_3-.Lfunc_begin0
+// 	.uleb128 0
+// 	.uleb128 .Leh0_3-.Lfunc_begin0
+// 	.uleb128 .Leh0_4-.Leh0_3
+// 	.uleb128 .LBB0_5-.Lfunc_begin0
+// 	.uleb128 0
+// 	.uleb128 .Leh0_4-.Lfunc_begin0
+// 	.uleb128 .Lfunc_end0-.Leh0_4
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end0:
+// ```
+func @shared_normal {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
+    %1:llvm<{ ptr, i32 }> = g.undef
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %may_throw:llvm<ptr> = g.global [@may_throw]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^call %0
+    > ^join %0, %2
+  ^call(%3:state):
+    %r:llvm<i32>, %4:state = g.invoke [function_type=llvm<"i32 (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %x, %3
+    > ^join %4, %r
+    > ^lpad %4, %1
+  ^join(%5:state, %v:llvm<i32>):
+    g.return
+    > ^exit %5, %v
+  ^lpad(%6:state, %merged:llvm<{ ptr, i32 }>):
+    %e:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    g.br
+    > ^rethrow %6, %e
+  ^rethrow(%7:state, %p:llvm<{ ptr, i32 }>):
+    %s:llvm<i32> = g.extract_value [indices=(1)] %p
+    %again:llvm<{ ptr, i32 }> = g.insert_value [indices=(1)] %p, %s
+    g.resume %again, %7
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	shared_normal
+// .p2align	4, 0x90
+// .type	shared_normal,@function
+// shared_normal:
+// .Lfunc_begin1:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception1
+// 	testb	$1, %dil
+// 	jne	.LBB1_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB1_2:
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rsi, %rdi
+// .Leh1_1:
+// 	callq	may_throw@PLT
+// .Leh1_2:
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_4:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rax, %rdi
+// 	callq	_Unwind_Resume@PLT
+// 	ud2
+// .Lfunc_end1:
+// .size	shared_normal, .Lfunc_end1-shared_normal
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table1:
+// .Lexception1:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end1-.Lcst_begin1
+// .Lcst_begin1:
+// 	.uleb128 .Leh1_1-.Lfunc_begin1
+// 	.uleb128 .Leh1_2-.Leh1_1
+// 	.uleb128 .LBB1_4-.Lfunc_begin1
+// 	.uleb128 0
+// 	.uleb128 .Leh1_2-.Lfunc_begin1
+// 	.uleb128 .Lfunc_end1-.Leh1_2
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end1:
+// ```
+// ```postamble
+// .hidden	DW.ref.__gxx_personality_v0
+// .weak	DW.ref.__gxx_personality_v0
+// .section	.data.DW.ref.__gxx_personality_v0,"awG",@progbits,DW.ref.__gxx_personality_v0,comdat
+// 	.p2align	3, 0x0
+// .type	DW.ref.__gxx_personality_v0,@object
+// .size	DW.ref.__gxx_personality_v0, 8
+// DW.ref.__gxx_personality_v0:
+// 	.quad	__gxx_personality_v0
+// .section	.note.GNU-stack,"",@progbits
+// ```

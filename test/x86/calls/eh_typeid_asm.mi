@@ -1,0 +1,184 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// `llvm.eh.typeid.for` is the constant type ID of its type info: its position
+// from 1 among the types the function's landing pads catch, each landing pad's
+// clauses counted from the last, as LLVM's addLandingPadInfo() and
+// getTypeIDFor() number them (x86/isel/lower_generic.py). The catch-all's
+// null is 1, int 2, A 3 and B 4, as llc compares them; a type no clause names
+// takes the next number. No LSDA is emitted yet (TODO.md, "Unwind
+// information"), so the dispatch is never reached, but programs that throw no
+// exception through it compile and run.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@_ZTI1A = external constant ptr
+@_ZTI1B = external constant ptr
+@_ZTIi = external constant ptr
+@_ZTId = external constant ptr
+declare i32 @dispatch(i32)
+declare i32 @unnamed()
+declare void @f(i32)
+declare i32 @__gxx_personality_v0(...)
+declare i32 @llvm.eh.typeid.for.p0(ptr)
+declare ptr @__cxa_begin_catch(ptr)
+declare void @__cxa_end_catch()
+}
+g = import generic
+func @dispatch {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %2:llvm<i32> = g.constant [constant="i32 2"]
+    %3:llvm<i32> = g.constant [constant="i32 0"]
+    %4:llvm<i32> = g.constant [constant="i32 4"]
+    %5:llvm<i32> = g.constant [constant="i32 3"]
+    %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
+    %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
+    %llvm.eh.typeid.for.p0:llvm<ptr> = g.global [@llvm.eh.typeid.for.p0]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
+    %_ZTI1A:llvm<ptr> = g.global [@_ZTI1A]
+    %_ZTI1B:llvm<ptr> = g.global [@_ZTI1B]
+    %f:llvm<ptr> = g.global [@f]
+    %7:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %f, %x, %0
+    > ^done %7, %3
+    > ^pad %7
+  ^pad(%8:state):
+    %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch)] %_ZTI1B, %_ZTI1A, %_ZTIi, %6
+    %exception:llvm<ptr> = g.extract_value [indices=(0)] %lp
+    %selector:llvm<i32> = g.extract_value [indices=(1)] %lp
+    %b:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTI1B, %8
+    %is_b:llvm<i1> = g.icmp [pred=$g.eq] %selector, %b
+    g.br [probabilities=(0x40000000, 0x40000000)] %is_b
+    > ^caught_b %9
+    > ^not_b %9
+  ^caught_b(%10:state):
+    %11:llvm<ptr>, %12:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %10
+    %13:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %12
+    g.br
+    > ^done %13, %2
+  ^not_b(%14:state):
+    %a:llvm<i32>, %15:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTI1A, %14
+    %is_a:llvm<i1> = g.icmp [pred=$g.eq] %selector, %a
+    g.br [probabilities=(0x40000000, 0x40000000)] %is_a
+    > ^caught_a %15
+    > ^not_a %15
+  ^caught_a(%16:state):
+    %17:llvm<ptr>, %18:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %16
+    %19:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %18
+    g.br
+    > ^done %19, %1
+  ^not_a(%20:state):
+    %i:llvm<i32>, %21:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTIi, %20
+    %is_int:llvm<i1> = g.icmp [pred=$g.eq] %selector, %i
+    %22:llvm<ptr>, %23:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %21
+    %24:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %23
+    %which:llvm<i32> = g.select %is_int, %5, %4
+    g.br
+    > ^done %24, %which
+  ^done(%25:state, %result:llvm<i32>):
+    g.return
+    > ^exit %25, %result
+  ^exit(%26:state, %27:llvm<i32>):
+}
+// ```output
+// dispatch:
+// .Lfunc_begin0:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception0
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// .Leh0_1:
+// 	callq	f@PLT
+// .Leh0_2:
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_2:
+// 	.cfi_def_cfa_offset 16
+// 	cmpl	$4, %edx
+// 	je	.LBB0_6
+// 	cmpl	$3, %edx
+// 	je	.LBB0_7
+// 	movq	%rax, %rdi
+// 	movq	%rdx, (%rsp)
+// 	callq	__cxa_begin_catch@PLT
+// 	callq	__cxa_end_catch@PLT
+// 	xorl	%eax, %eax
+// 	cmpl	$2, (%rsp)
+// 	setne	%al
+// 	addl	$3, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_6:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rax, %rdi
+// 	callq	__cxa_begin_catch@PLT
+// 	callq	__cxa_end_catch@PLT
+// 	movl	$2, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_7:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rax, %rdi
+// 	callq	__cxa_begin_catch@PLT
+// 	callq	__cxa_end_catch@PLT
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table0:
+// .Lexception0:
+// 	.byte	255
+// 	.byte	155
+// 	.uleb128 .Lttbase0-.Lttbaseref0
+// .Lttbaseref0:
+// 	.byte	1
+// 	.uleb128 .Lcst_end0-.Lcst_begin0
+// .Lcst_begin0:
+// 	.uleb128 .Leh0_1-.Lfunc_begin0
+// 	.uleb128 .Leh0_2-.Leh0_1
+// 	.uleb128 .LBB0_2-.Lfunc_begin0
+// 	.uleb128 7
+// 	.uleb128 .Leh0_2-.Lfunc_begin0
+// 	.uleb128 .Lfunc_end0-.Leh0_2
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end0:
+// 	.sleb128 1
+// 	.sleb128 0
+// 	.sleb128 2
+// 	.sleb128 -3
+// 	.sleb128 3
+// 	.sleb128 -3
+// 	.sleb128 4
+// 	.sleb128 -3
+// 	.p2align	2, 0x0
+// 	.long	.L_ZTI1B.DW.stub-.
+// 	.long	.L_ZTI1A.DW.stub-.
+// 	.long	.L_ZTIi.DW.stub-.
+// 	.long	0
+// .Lttbase0:
+// ```
+func @unnamed {
+  ^entry(%0:state):
+    %_ZTId:llvm<ptr> = g.global [@_ZTId]
+    %llvm.eh.typeid.for.p0:llvm<ptr> = g.global [@llvm.eh.typeid.for.p0]
+    %d:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTId, %0
+    g.return
+    > ^exit %1, %d
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// unnamed:
+// 	.cfi_startproc
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

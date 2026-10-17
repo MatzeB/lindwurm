@@ -390,7 +390,7 @@ In `test/x86/calls/`:
 
 | Old test | Single-pass tests / retained shell guard |
 |---|---|
-| `cg.invoke.t` | `invoke.mi` (isel); shell keeps cleanup/allocation/resume integration |
+| `cg.invoke.t` | `invoke.mi` (isel); cleanup, allocation and resume together in `invoke_asm.mi`, the Mach-O table in `exception_table_macho_asm.mi` |
 | `cg.invoke_lea_flags.t` | `invoke_lea_flags.mi` (isel value-map/flags reuse) |
 | `cg.invoke_poison_argument.t` | `invoke_poison_argument.mi` (regalloc ARBITRARY edges) |
 | `cg.invoke_result_spill.t` | `invoke_result_spill.mi` (regalloc normal-edge spill) |
@@ -399,7 +399,7 @@ In `test/x86/calls/`:
 | `cg.struct_return.t` | `struct_return.mi` (isel aggregate result registers/edges) |
 | `cg.tail_call_extensions.t` | `tail_call_extensions.mi` (ABI materialization) |
 | `isel.tailcall.t` | `tailcall.mi` (isel positive and negative tail-call selection) |
-| `cg.tailcall.t` | Kept: final argument permutations and frame teardown |
+| `cg.tailcall.t` | `tailcall_asm.mi`: final argument permutations and frame teardown |
 
 The call captures include detached synthesized runtime declarations where
 needed. ABI tests retain source/callee signatures and record the actual fixed

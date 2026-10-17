@@ -399,7 +399,7 @@ it can and DWARF descriptions in `__eh_frame` where it cannot; our rows in
 the middle of functions make that the more frequent case, which costs size
 but not correctness. Leaving out the epilogue rows, as llc does for
 Darwin, would not help: our callee-saved values move in the body.
-`cg.invoke.t` shows the spelling.
+`exception_table_macho_asm.mi` shows the spelling.
 
 ## Testing
 
