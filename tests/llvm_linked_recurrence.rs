@@ -1,5 +1,6 @@
 use llparse::llvm_ir::{FunctionId, IntegerValue, IrError, Module, ValueKind};
-use llparse::llvm_passes::{analyze_affine_recurrences, simple_affine_recurrences};
+use llparse::llvm_passes::analyze_affine_recurrences;
+use llparse::llvm_passes::syntax::simple_affine_recurrences;
 use llparse::{llvm_parse, llvm_print};
 
 fn function(module: &Module) -> FunctionId {

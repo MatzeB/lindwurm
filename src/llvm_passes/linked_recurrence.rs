@@ -9,7 +9,7 @@ use crate::llvm_ir::{
 /// and normalized to `bits`, describing modular arithmetic, not a no-wrap or
 /// termination proof. Start and update remain the original graph values.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LinkedAffineRecurrence {
+pub struct AffineRecurrence {
     pub header: BlockId,
     pub preheader: BlockId,
     pub latch: BlockId,
@@ -32,7 +32,7 @@ fn input(module: &Module, slot: OperandId) -> Result<ValueId, IrError> {
 pub fn analyze_affine_recurrences(
     module: &Module,
     function: FunctionId,
-) -> Result<Vec<LinkedAffineRecurrence>, IrError> {
+) -> Result<Vec<AffineRecurrence>, IrError> {
     analyze_affine_recurrences_impl(module, function, true)
 }
 
@@ -43,7 +43,7 @@ pub(super) fn analyze_affine_recurrences_impl(
     module: &Module,
     function: FunctionId,
     require_preheader: bool,
-) -> Result<Vec<LinkedAffineRecurrence>, IrError> {
+) -> Result<Vec<AffineRecurrence>, IrError> {
     let loops = module.loop_info(function)?;
     let mut result = Vec::new();
     for natural in loops.loops() {
@@ -117,7 +117,7 @@ pub(super) fn analyze_affine_recurrences_impl(
                     .normalized_to_bits(bits)
                     .ok_or(IrError::InvalidType)?;
             }
-            result.push(LinkedAffineRecurrence {
+            result.push(AffineRecurrence {
                 header,
                 preheader,
                 latch,

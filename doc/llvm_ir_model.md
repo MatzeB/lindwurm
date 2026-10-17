@@ -7,8 +7,9 @@ current properties and operand links. Core types use plain names: `Module`,
 Rust import aliases can distinguish them from Machine IR types in one file.
 
 The earlier source-retaining model lives under `llvm_ir::syntax`, with explicit
-`llvm_parse::syntax` and `llvm_print::syntax` entry points. Legacy strength
-reduction entry points still use this model while pipeline migration continues.
+`llvm_parse::syntax` and `llvm_print::syntax` entry points. Historical strength-reduction implementations remain under the explicit
+`llvm_passes::syntax` namespace for comparison while removal continues. Primary
+pass entry points and transformation examples use the native graph.
 Native scalar GEP lowering, DCE, recurrence analysis,
 loop preparation, LCSSA, countdown and scaled-address subpasses operate directly
 on the graph.
@@ -1726,8 +1727,11 @@ currently prevent the rewrite. Both pass boundaries verify the module. The
 `--function NAME` selection. Differential checks can pass
 `--ignore-local-names` to `scripts/compare_x86_strength_reduce.py` to compare
 numbered values/blocks rather than the two passes' debug naming choices.
-The full x86 strength reduction pipeline still uses the syntax model pending
-migration of its other loop shapes and preparation stages.
+The primary x86_strength_reduce entry point uses the native stage pipeline.
+Its report preserves unsupported/prepared-only outcomes rather than implying
+full Python formula/cost solver coverage. Historical pattern-based Rust passes
+remain under llvm_passes::syntax for differential tests; neither implementation
+contains the general Python solver yet.
 
 `llvm_passes::reduce_scaled_address_loop(module, function)` handles the simple
 count-up memory loop after scalar GEP preparation has exposed a byte GEP and
@@ -1815,3 +1819,31 @@ The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for
 globals, constants, arguments, and blocks, so the first slice follows that
 pattern without tying LLVM to Machine IR properties.
+
+### Primary pass API migration
+
+`x86_strength_reduce(&mut Module, FunctionId)` resolves the module target layout,
+falling back to the x86 default when no layout is present. It returns a typed
+`StrengthReduceError` with a layout or pipeline cause. The explicit-layout
+`x86_strength_reduce_with_layout` returns `LsrPipelineReport` and the pipeline's
+typed preparation errors. Reports expose per-loop partial coverage and change
+information; successful earlier edits remain when a later stage declines.
+`prepare_scalar_geps_with_layout` now names the native `lower_scalar_geps`
+operation and takes module/function handles too. Native recurrence results use
+the plain name `AffineRecurrence`.
+
+`x86_strength_reduce`, `native_lsr`, `loop_preheader` and `loop_lcssa` examples
+parse/print the native model and use graph editors. The two strength-reduction
+command names share one driver, including unnamed function selectors and
+optional per-loop reporting. The loop helpers process deeper natural loops
+first and report a declined stage. The old scalar_gep_syntax_preparation example
+has been removed; scalar_gep_preparation is the native replacement.
+
+Historical helpers (`replace_all_local_uses`, simple_affine_recurrences,
+form_simple_lcssa and split_self_loop_preheader) and old pass signatures live
+only under llvm_passes::syntax, alongside the historical pass implementations.
+Their callers are comparison tests. The syntax IR/parser/printer and their
+own tests still exist, so this is not complete textual-model removal. Remaining
+retirement work includes replacing historical differential oracles and removing
+the compatibility model and its reader/printer. General LSR solver completion
+is independent of this API migration.

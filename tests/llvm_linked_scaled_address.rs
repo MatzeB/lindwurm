@@ -1,9 +1,10 @@
 use llparse::llvm_ir::{
     DataLayout, FunctionId, InstructionData, IntegerFlags, IrError, Module, Opcode,
 };
+use llparse::llvm_passes::syntax::x86_strength_reduce_with_layout;
 use llparse::llvm_passes::{
     X86_DEFAULT_DATA_LAYOUT, form_lcssa, lower_scalar_geps, reduce_scaled_address_loop,
-    remove_trivial_phis, simplify_loop, x86_strength_reduce_with_layout,
+    remove_trivial_phis, simplify_loop,
 };
 use llparse::{llvm_parse, llvm_print};
 

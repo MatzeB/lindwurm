@@ -4700,3 +4700,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   stages; the general Python formula/cost solver remains unported. The legacy
   Rust entry point is itself pattern-based. Finishing caller/API migration can
   remove textual dependencies independently of completing that general solver.
+
+## 2026-10-16 — Native primary pass entry points and transformation examples
+
+- Primary x86_strength_reduce now takes &mut Module and FunctionId, resolves
+  the explicit module layout or x86 fallback, and returns LsrPipelineReport.
+  The explicit-layout variant runs the same native stages. StrengthReduceError
+  preserves typed layout/pipeline causes. Prepared-only/declined outcomes remain
+  visible; these entry points do not claim general Python solver coverage.
+  prepare_scalar_geps_with_layout now names native lower_scalar_geps and takes
+  module/function handles. Native recurrence results use plain AffineRecurrence.
+- Moved historical text-based passes and helpers under llvm_passes::syntax;
+  the primary pass module no longer imports syntax Function/Instruction/ValueRef
+  or text parsing. Historical comparison tests explicitly select syntax APIs,
+  retaining their differential coverage. This is a breaking signature/namespace
+  migration for users of the old primary helpers. The compatibility code still
+  exists and is not counted as complete textual-model removal.
+- x86_strength_reduce and native_lsr examples now share the native driver,
+  including --report and unnamed-function selectors. loop_preheader and
+  loop_lcssa use native natural-loop analysis/editors, deepest loops first,
+  and report declined stages. Removed scalar_gep_syntax_preparation; the native
+  scalar_gep_preparation replaces it. llvm_syntax_roundtrip is now the only
+  example importing the historical syntax IR/parser/printer.
+- Four entry-point regressions cover graph handle preservation, repeated noops,
+  explicit 32-bit module layout versus x86 fallback, typed ownership/stale-handle
+  errors, native GEP preparation and prepared-only reports. All 80 focused
+  library/native-pipeline/countdown/address/recurrence/LCSSA/historical comparison
+  tests pass: /tmp/llparse_native_api_targeted.log. All-target compilation,
+  example builds, Clippy with warnings denied, formatting and diff checks pass:
+  /tmp/llparse_native_api_check.log, /tmp/llparse_native_api_build.log and
+  /tmp/llparse_native_api_clippy.log.
+- Six CLI checks pass: native loop preparation on branching-entry and parallel
+  edges, LCSSA on simple and multi-block inputs, and unnamed/missing selectors
+  for both LSR command names. Edited outputs pass verified parse/print/reparse:
+  /tmp/llparse_native_api_cli.json.
+- The migrated primary CLI matches Python on 17/19 checked-in LSR fixtures,
+  with zero Rust/Python failures: /tmp/llparse_native_api_python.log. The two
+  native coverage gaps are strength_reduce_preheader.ll (countdown without a
+  distance expression) and strength_reduce_lcssa.ll (power-of-two address
+  scaling with nonzero recurrence start/non-unit step). These are next concrete
+  reduction tasks, not newly confirmed Python bugs. The previous 19/19 report
+  used a focused input set; it does not establish parity on this fixture set.
+- Full textual removal still requires replacing historical comparison oracles
+  and retiring the compatibility IR/parser/printer and layout adapters. General
+  recurrence/formula selection and the x86 cost solver remain unported.

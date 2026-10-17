@@ -1,5 +1,5 @@
 //! The simple countdown strength reduction, using only typed graph operations.
-use super::linked_recurrence::{LinkedAffineRecurrence, analyze_affine_recurrences_impl};
+use super::linked_recurrence::{AffineRecurrence, analyze_affine_recurrences_impl};
 use crate::llvm_ir::{
     BlockId, BranchOperands, FunctionId, IcmpPredicate, InstructionData, InstructionId,
     IntegerConstantFold, IntegerFlags, IrError, Module, Opcode, OperandOwner, Type, ValueId,
@@ -69,7 +69,7 @@ fn run(
 fn reduce_recurrence(
     module: &mut Module,
     function: FunctionId,
-    recurrence: &LinkedAffineRecurrence,
+    recurrence: &AffineRecurrence,
 ) -> Result<bool, IrError> {
     let (header, latch) = (recurrence.header, recurrence.latch);
     let predecessor = recurrence.preheader;

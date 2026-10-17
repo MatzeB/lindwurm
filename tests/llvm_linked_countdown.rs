@@ -1,6 +1,7 @@
 use llparse::llvm_ir::{FunctionId, IrError, Module};
+use llparse::llvm_passes::syntax::x86_strength_reduce;
 use llparse::llvm_passes::{
-    form_lcssa, reduce_simple_countdown, remove_trivial_phis, simplify_loop, x86_strength_reduce,
+    form_lcssa, reduce_simple_countdown, remove_trivial_phis, simplify_loop,
 };
 use llparse::{llvm_parse, llvm_print};
 

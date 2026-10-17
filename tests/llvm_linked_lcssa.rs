@@ -1,5 +1,6 @@
 use llparse::llvm_ir::{BlockId, Module, Opcode, ValueKind};
-use llparse::llvm_passes::{form_lcssa, form_simple_lcssa};
+use llparse::llvm_passes::form_lcssa;
+use llparse::llvm_passes::syntax::form_simple_lcssa;
 use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("fixtures/strength_reduce_lcssa.ll");
 fn block(module: &Module, name: &str) -> BlockId {

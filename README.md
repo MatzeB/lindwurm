@@ -139,9 +139,10 @@ and `print_module_unverified` entry points support linked intermediate IR while
 retaining handle and link checks.
 
 The older source-retaining model is available as `llvm_ir::syntax`, with
-`llvm_parse::syntax::parse` and `llvm_print::syntax::print_module`. The existing
-strength-reduction passes still use that namespace while pass migration
-continues. `llvm_syntax_roundtrip` is its corpus example. See the
+`llvm_parse::syntax::parse` and `llvm_print::syntax::print_module`. Historical
+passes are isolated under `llvm_passes::syntax` for migration comparisons.
+Primary pass APIs and transformation examples use native module/operand handles.
+`llvm_syntax_roundtrip` is the historical model's corpus example. See the
 [LLVM IR model](doc/llvm_ir_model.md) for capabilities and remaining work.
 
 Run the corpus driver inside the Nix shell with one or more `.ll` paths:
@@ -170,21 +171,30 @@ Standalone scalar GEP preparation now runs on linked IR through
 `llvm_passes::lower_scalar_geps` or `lower_scalar_geps_in_module`. It uses the
 module layout to emit casts, scaling, and byte GEPs, preserving shared constants
 outside the selected function. The `scalar_gep_preparation` example uses this
-API; `scalar_gep_syntax_preparation` retains the earlier implementation.
+API. `prepare_scalar_geps_with_layout` is another name for the same native
+function; the earlier syntax preparation example has been removed.
 
-`llvm_passes::x86_strength_reduce` is the first stage of Python's `cg_test.py`
-pipeline. It accepts loop-free functions and rewrites a simple count-up loop
-into a countdown. In a simple loop without induction phis, it also lowers
-one-index scalar GEPs to byte offsets, and splits shared exits of eligible
-self-loops. Other reachable loops report an unsupported error while their
-rewrites are ported. This part does not need generated x86 registers or
-instruction definitions.
+`llvm_passes::x86_strength_reduce(&mut module, function_id)` runs the migrated
+native stages using the module data layout (or the x86 default). Its explicit
+layout variant is `x86_strength_reduce_with_layout`. Both return an
+`LsrPipelineReport`: per-loop outcomes distinguish reductions, preparation-only
+results and declined preparation/LCSSA. Earlier successful edits remain if a
+later stage declines. The stages include GEP lowering, loop preparation, LCSSA,
+countdown/scaled-address reduction and temporary-PHI cleanup. General Python
+recurrence/formula selection and x86 cost solving remain unported; a report is
+not a claim that the full Python pass ran. Generated x86 instruction/register
+definitions are not needed for these stages.
+
+Both `x86_strength_reduce` and `native_lsr` examples use this native API;
+`--report` prints the per-loop outcomes. The `loop_preheader` and `loop_lcssa`
+examples also use native loop analysis and editors. Historical pattern-based
+passes live only under the explicit `llvm_passes::syntax` namespace.
 
 Compare the supported stage against Python llparse with:
 
 ```sh
 nix develop path:. -c cargo build --example x86_strength_reduce
-~/dev/llparse/.venv/bin/python scripts/compare_x86_strength_reduce.py ~/dev/llparse/test
+~/dev/llparse/.venv/bin/python scripts/compare_x86_strength_reduce.py --ignore-local-names ~/dev/llparse/test
 ```
 
 The script reports matches, unsupported inputs, and parser failures separately.

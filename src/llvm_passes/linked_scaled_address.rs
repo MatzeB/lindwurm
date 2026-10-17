@@ -1,5 +1,5 @@
 //! Scaled-address strength reduction over prepared byte GEPs.
-use super::{LinkedAffineRecurrence, analyze_affine_recurrences};
+use super::{AffineRecurrence, analyze_affine_recurrences};
 use crate::llvm_ir::{
     BlockId, FunctionId, IcmpPredicate, InstructionData, InstructionOperands, IntegerConstantFold,
     IntegerFlags, IrError, Module, Opcode, OperandId, Type, ValueId, ValueKind,
@@ -57,7 +57,7 @@ fn run(
 fn reduce_recurrence(
     module: &mut Module,
     function: FunctionId,
-    recurrence: &LinkedAffineRecurrence,
+    recurrence: &AffineRecurrence,
 ) -> Result<bool, IrError> {
     let header = recurrence.header;
     if recurrence.latch != header || recurrence.step.to_bigint() != 1.into() {

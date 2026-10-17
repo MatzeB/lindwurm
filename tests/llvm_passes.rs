@@ -1,5 +1,5 @@
 use llparse::llvm_ir::DataLayout;
-use llparse::llvm_passes::{
+use llparse::llvm_passes::syntax::{
     AffineRecurrence, StrengthReduceError, form_simple_lcssa, prepare_scalar_geps_with_layout,
     replace_all_local_uses, simple_affine_recurrences, split_self_loop_preheader,
     x86_strength_reduce, x86_strength_reduce_with_layout,
