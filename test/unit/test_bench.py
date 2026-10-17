@@ -1537,3 +1537,69 @@ def _unexpected_profile_run(*_args: object, **_kwargs: object) -> None:
 
 def _unexpected_helper_build(_out: Path) -> None:
     raise AssertionError("single-process runs must not load the helper")
+
+
+def test_cpu_selection_checks_siblings_and_launch_affinity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bench.os, "sched_getaffinity", lambda _pid: {4, 5, 6, 7})
+    monkeypatch.setattr(
+        bench, "_cpu_list", lambda pmu: [0, 1, 4, 5, 6, 7] if pmu == "cpu_core" else [8]
+    )
+    monkeypatch.setattr(
+        bench, "siblings", lambda cpu: [cpu + 1] if cpu % 2 == 0 else [cpu - 1]
+    )
+    monkeypatch.setattr(
+        bench, "cpu_activity", lambda _cpus: {4: 0.0, 5: 0.8, 6: 0.01, 7: 0.0}
+    )
+    assert bench.pick_cpu("p", None) == (6, "cpu_core")
+    with pytest.raises(SystemExit):
+        bench.pick_cpu("e", None)
+    assert bench.pick_cpu("any", None) == (None, "")
+
+
+def test_cpu_selection_nonhybrid_and_busy_warning(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(bench.os, "sched_getaffinity", lambda _pid: {0, 1, 2})
+    monkeypatch.setattr(bench, "_cpu_list", lambda _pmu: [])
+    monkeypatch.setattr(bench, "siblings", lambda _cpu: [])
+    monkeypatch.setattr(bench, "cpu_activity", lambda _cpus: {0: 0.5, 1: 0.8, 2: 0.2})
+    assert bench.pick_cpu("p", None) == (2, "")
+    assert "no idle P core" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        bench.pick_cpu("e", None)
+    with pytest.raises(SystemExit):
+        bench.pick_cpu("p", -1)
+
+
+def test_perf_controller_affinity_is_restored_after_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bench.os, "sched_getaffinity", lambda _pid: {4, 5, 6, 7})
+    monkeypatch.setattr(bench, "siblings", lambda _cpu: [5])
+    changes: list[set[int]] = []
+    monkeypatch.setattr(
+        bench.os, "sched_setaffinity", lambda _pid, cpus: changes.append(cpus)
+    )
+    with pytest.raises(RuntimeError, match="failure"), bench.reserve_perf_core(4):
+        assert changes == [{6, 7}]
+        raise RuntimeError("failure")
+    assert changes == [{6, 7}, {4, 5, 6, 7}]
+    assert "SMT siblings [5]" in bench.describe_perf_cpu(4, "cpu_core")
+
+
+def test_perf_controller_warns_if_no_other_core_is_allowed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(bench.os, "sched_getaffinity", lambda _pid: {4, 5})
+    monkeypatch.setattr(bench, "siblings", lambda _cpu: [5])
+    changes: list[set[int]] = []
+    monkeypatch.setattr(
+        bench.os, "sched_setaffinity", lambda _pid, cpus: changes.append(cpus)
+    )
+    with bench.reserve_perf_core(4):
+        assert not changes
+    assert "broaden taskset" in capsys.readouterr().err
+    with bench.reserve_perf_core(None):
+        assert not changes

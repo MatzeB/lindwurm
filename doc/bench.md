@@ -80,3 +80,31 @@ The known-work LLVM IR fixture calls a four-instruction function in the
 parent, its thread, the child before exec and two successive exec images:
 the total must be exactly twenty. It also checks a non-forking run, cache reuse
 and image address separation without requiring a benchmark suite or quiet hardware.
+
+## CPU selection and interference
+
+Perf defaults to P-cores (`--core p`). After compilation the harness samples
+CPU activity for 200 ms, considering each candidate's SMT sibling as well as
+the candidate itself, and chooses the least busy physical core inside its
+launch affinity. A machine without hybrid PMUs uses its ordinary cores;
+`--core e` requires an E-core PMU. `--cpu N` explicitly overrides selection;
+`--core any` leaves execution unpinned and can mix core types.
+
+Keep the launch affinity broad enough for a measurement core and a separate
+controller core. During perf the harness moves itself and its child perf
+controller away from both logical threads of the selected physical core;
+only the measured program is pinned there. If the launch affinity contains
+only that core, a warning explains that isolation is unavailable. The selected
+CPU, P/E type, SMT siblings and controller affinity appear in startup output
+and JSON. Compilation, checks and Callgrind retain the launch affinity and
+do not sample activity or select a perf CPU.
+
+A short snapshot cannot guarantee later quiet. The existing `disturbed` note
+still marks samples with more than 5% sibling activity, measured in 10 ms
+kernel ticks; very short runs cannot establish that they were undisturbed.
+Prefer a quiet window even on E-cores, which avoid SMT contention but still
+share caches, memory bandwidth and power budgets. `perf.lock` serializes
+fresh measurements within one state directory, not across different states.
+Previously cached perf samples are not reused with the controller-isolation
+protocol. No topology selection or affinity change makes busy-machine timings
+reliable.

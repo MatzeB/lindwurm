@@ -78,7 +78,13 @@ them) with the test's tolerance. A local `.ll` has no reference; the first
 configuration's output stands in. A failing check skips the timing.
 
 Timing is `perf stat` of user-space events, pinned with `taskset` to one core
-of the chosen type on a hybrid CPU. Small programs move by up to a quarter of
+of the chosen type on a hybrid CPU. After building, a short activity snapshot
+chooses a core within the launch affinity, considering its SMT siblings too.
+The controller stays off that physical core during perf; startup output and
+JSON record the CPU type, siblings and controller affinity. --cpu overrides
+selection; --core any disables pinning. This is not a substitute for a quiet
+machine: the disturbed note still flags sibling activity during samples.
+Small programs move by up to a quarter of
 their time with the position of their code, so `--offsets N` builds N
 variants with 0, 16, 32, ... bytes of unexecuted padding at the start of `.text`
 and averages them, taking the median of the repetitions at each offset. Of the
@@ -1220,41 +1226,128 @@ def static_counts(asms: list[Path]) -> dict[str, int]:
 # ----------------------------------------------------------------- measuring
 
 
-def _cpu_list(pmu: str) -> list[int]:
-    """The CPUs of a hybrid PMU (`cpu_core`, `cpu_atom`), none if absent."""
-    path = Path(f"/sys/devices/{pmu}/cpus")
-    if not path.exists():
-        return []
+def parse_cpu_list(text: str) -> list[int]:
+    """Linux sysfs CPU ranges, such as `0-3,8,10-11`."""
     result: list[int] = []
-    for part in path.read_text(encoding="utf-8").strip().split(","):
+    for part in text.strip().split(","):
         low, _, high = part.partition("-")
         result.extend(range(int(low), int(high or low) + 1))
     return result
 
 
+def _cpu_list(pmu: str) -> list[int]:
+    """The CPUs of a hybrid PMU (`cpu_core`, `cpu_atom`), none if absent."""
+    path = Path(f"/sys/devices/{pmu}/cpus")
+    return parse_cpu_list(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
+def cpu_activity(cpus: set[int]) -> dict[int, float]:
+    """A short load snapshot, used only to choose a perf core after building."""
+    before = {cpu: cpu_ticks([cpu]) for cpu in cpus}
+    time.sleep(0.2)
+    loads = {}
+    for cpu in cpus:
+        busy, total = cpu_ticks([cpu])
+        delta = total - before[cpu][1]
+        loads[cpu] = (busy - before[cpu][0]) / delta if delta else 0.0
+    return loads
+
+
 def pick_cpu(core: str, cpu: int | None) -> tuple[int | None, str]:
-    """The CPU to pin to, and the PMU prefix for its events: on a hybrid CPU
-    each kind of core counts through its own PMU."""
+    """Choose a quiet physical core of the requested kind within the launch
+    affinity. Keep it fixed across configurations; sibling monitoring still
+    detects activity that starts after the selection snapshot."""
     kinds = {"p": "cpu_core", "e": "cpu_atom"}
     if cpu is not None:
+        online = Path("/sys/devices/system/cpu/online")
+        if cpu < 0 or (
+            online.exists()
+            and cpu not in parse_cpu_list(online.read_text(encoding="utf-8"))
+        ):
+            fail(f"CPU {cpu} is not online")
         pmu = next((pmu for pmu in kinds.values() if cpu in _cpu_list(pmu)), "")
         return cpu, pmu
-    pmu = kinds.get(core, "")
-    if pmu and not Path(f"/sys/devices/{pmu}").exists():
-        pmu = ""
     if core == "any":
         return None, ""
-    if not pmu:
-        return None, ""
-    first = (
-        Path(f"/sys/devices/{pmu}/cpus")
-        .read_text(encoding="utf-8")
-        .strip()
-        .split(",")[-1]
+    pmu = kinds[core]
+    typed = _cpu_list(pmu)
+    if not typed:
+        if core == "e":
+            fail("no E-core PMU is reported; use --core=p/any or --cpu")
+        pmu = ""  # A non-hybrid machine: ordinary hardware counters.
+    allowed = set(os.sched_getaffinity(0))
+    candidates = allowed.intersection(typed) if typed else allowed
+    if not candidates:
+        fail(
+            f"no {core.upper()}-core CPU in launch affinity; "
+            "broaden taskset or use --cpu"
+        )
+    # One representative per physical core; do not accidentally prefer an
+    # idle SMT thread whose sibling is busy. Lower logical IDs break ties.
+    representatives = sorted(
+        cpu
+        for cpu in candidates
+        if not any(other < cpu for other in siblings(cpu) if other in candidates)
     )
-    low, _, high = first.partition("-")
-    # The last core of the kind: CPU 0 takes more interrupts.
-    return int(high or low), pmu
+    physical = {cpu: {cpu, *siblings(cpu)} for cpu in representatives}
+    loads = cpu_activity(set().union(*physical.values()))
+    scores = {
+        cpu: (
+            max(loads[c] for c in members),
+            sum(loads[c] for c in members),
+            cpu == 0,
+            cpu,
+        )
+        for cpu, members in physical.items()
+    }
+    selected = min(representatives, key=scores.__getitem__)
+    if scores[selected][0] > DISTURBED:
+        print(
+            f"warning: no idle {core.upper()} core; selected CPU {selected} "
+            f"has {scores[selected][0]:.0%} observed activity; "
+            "wait for a quiet machine",
+            file=sys.stderr,
+        )
+    return selected, pmu
+
+
+def timing_affinity(cpu: int | None) -> set[int]:
+    """Where the controller may run without sharing the measurement core."""
+    allowed = set(os.sched_getaffinity(0))
+    return allowed if cpu is None else allowed.difference({cpu, *siblings(cpu)})
+
+
+@contextmanager
+def reserve_perf_core(cpu: int | None) -> Iterator[None]:
+    """Move this controller off both SMT threads; the taskset child alone
+    expands its affinity to the selected measurement CPU. Restore on errors."""
+    original = set(os.sched_getaffinity(0))
+    remaining = timing_affinity(cpu)
+    changed = bool(remaining) and remaining != original
+    if not remaining:
+        print(
+            "warning: launch affinity contains only the measurement core; "
+            "the harness cannot move off it; broaden taskset",
+            file=sys.stderr,
+        )
+    if changed:
+        os.sched_setaffinity(0, remaining)
+    try:
+        yield
+    finally:
+        if changed:
+            os.sched_setaffinity(0, original)
+
+
+def describe_perf_cpu(cpu: int | None, pmu: str) -> str:
+    if cpu is None:
+        return "perf unpinned (--core=any): P/E cores may mix; no sibling isolation"
+    kind = {"cpu_core": "P-core", "cpu_atom": "E-core"}.get(pmu, "generic core")
+    others = siblings(cpu)
+    return (
+        f"perf CPU {cpu} ({kind}), SMT siblings {others or 'none'}; "
+        f"controller affinity: {sorted(timing_affinity(cpu)) or 'unchanged'}"
+    )
 
 
 def _input_text(benchmark: Benchmark) -> str:
@@ -1382,11 +1475,11 @@ def siblings(cpu: int) -> list[int]:
     path = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
     if not path.exists():
         return []
-    result: list[int] = []
-    for part in path.read_text(encoding="utf-8").strip().split(","):
-        low, _, high = part.partition("-")
-        result.extend(range(int(low), int(high or low) + 1))
-    return [other for other in result if other != cpu]
+    return [
+        other
+        for other in parse_cpu_list(path.read_text(encoding="utf-8"))
+        if other != cpu
+    ]
 
 
 def cpu_ticks(cpus: list[int]) -> tuple[int, int]:
@@ -1418,7 +1511,7 @@ def perf_stat(
     counts to a file of their own: a program's stderr that does not end in
     a newline (PolyBench's array dump) would run into the first of them."""
     names = [f"{pmu}/{event}/u" if pmu else f"{event}:u" for event in events]
-    with tempfile.TemporaryDirectory() as scratch:
+    with reserve_perf_core(cpu), tempfile.TemporaryDirectory() as scratch:
         counts = Path(scratch) / "perf.csv"
         command = ["perf", "stat", "-x", ",", "-o", str(counts)]
         command += ["-e", ",".join(names)]
@@ -1826,6 +1919,7 @@ def cached_perf(
         "runtime": runtime_key(benchmark, exe, args.build),
         "tool": tool_version("perf"),
         "cpu": cpu,
+        "controller_isolation": 1,
         "cpu_identity": cpu_identity(),
         "host": os.uname().nodename,
         "kernel": os.uname().release,
@@ -2474,8 +2568,14 @@ def main() -> None:
         help="llpc, llpc:PATH, llc or clang, optionally LABEL=...; repeatable "
         "(default: llpc and llc)",
     )
-    parser.add_argument("--core", choices=("p", "e", "any"), default="p")
-    parser.add_argument("--cpu", type=int, help="pin to this CPU instead")
+    parser.add_argument(
+        "--core",
+        choices=("p", "e", "any"),
+        default="p",
+        help="perf core type (default: p); choose a quiet physical core within "
+        "launch affinity; any disables pinning",
+    )
+    parser.add_argument("--cpu", type=int, help="pin perf to this CPU instead")
     parser.add_argument("-r", "--repeat", type=int, default=3)
     parser.add_argument(
         "--offsets",
@@ -2698,9 +2798,10 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     for config in configs:
         if config.kind == "llpc":
             git_version(config.root)
-    cpu, pmu = pick_cpu(args.core, args.cpu)
+    cpu: int | None = None
+    pmu = ""
     load = float(Path("/proc/loadavg").read_text(encoding="utf-8").split()[0])
-    if load > 1.5 and not args.no_run:
+    if load > 1.5 and args.events and not args.no_run:
         print(
             f"warning: load average {load:.1f}; other work skews the timing",
             file=sys.stderr,
@@ -2708,7 +2809,8 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     where = "" if args.all_offsets or args.offsets == 1 else " if layout-sensitive"
     print(
         f"{len(benchmarks)} benchmarks, {', '.join(c.label for c in configs)}; "
-        f"cpu {cpu if cpu is not None else 'any'}, {args.offsets} offset(s)"
+        f"perf core {args.core if args.cpu is None else args.cpu}, "
+        f"{args.offsets} offset(s)"
         f"{where}, "
         f"{args.repeat} run(s) each",
         file=sys.stderr,
@@ -2785,6 +2887,15 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     pairs = [(b, c) for b in benchmarks for c in configs]
     with ThreadPoolExecutor(args.jobs) as pool:
         built = iter(list(pool.map(build, pairs)))
+
+    if args.events and not args.no_run and any(b.timed for b in benchmarks):
+        cpu, pmu = pick_cpu(args.core, args.cpu)
+        print(describe_perf_cpu(cpu, pmu), file=sys.stderr)
+    else:
+        print(
+            "no perf timing; execution/checks/callgrind inherit launch affinity",
+            file=sys.stderr,
+        )
 
     results: list[Result] = []
     # The measured results with their assembly, for callgrind.
@@ -2883,6 +2994,10 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 {
                     "command": shlex.join(sys.argv),
                     "cpu": cpu,
+                    "cpu_pmu": pmu,
+                    "cpu_siblings": siblings(cpu) if cpu is not None else [],
+                    "launch_affinity": sorted(os.sched_getaffinity(0)),
+                    "timing_controller_affinity": sorted(timing_affinity(cpu)),
                     "march": args.march,
                     "work_directory": str(args.build / args.work_name),
                     "ir_sha256": ir_hashes,
