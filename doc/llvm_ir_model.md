@@ -10,7 +10,8 @@ The earlier source-retaining model lives under `llvm_ir::syntax`, with explicit
 `llvm_parse::syntax` and `llvm_print::syntax` entry points. Strength reduction
 and most supporting loop passes still use this model until their migration to
 handles is complete. Native scalar GEP lowering, DCE, recurrence analysis,
-LCSSA, countdown and scaled-address subpasses operate directly on the graph.
+loop preparation, LCSSA, countdown and scaled-address subpasses operate directly
+on the graph.
 Changes to syntax
 fields still require text rewrites there;
 transformations on the primary model update operand links and properties.
@@ -1268,6 +1269,18 @@ use on unwind edges. Exits with outside predecessors and escaping token or
 metadata results currently decline. The `form_lcssa` example selects
 a function/header for this subpass; `scripts/compare_llvm_lcssa.py` compares
 each named natural loop independently with Python, ignoring local debug names.
+
+`llvm_passes::simplify_loop(module, header)` prepares a reachable natural loop
+with a single-edge, hoistable preheader, one backedge and dedicated exits. It
+returns new block handles, an empty list for an already prepared loop, or
+`None` without mutation when unsupported edge/EH handling is required. The
+whole plan is checked before allocation. PHI merging uses predecessor-group
+splitting; new blocks are unnamed and original value/block identities survive.
+Analyses are rebuilt before later stages. Parallel entry/backedge occurrences
+are counted separately, following LLVM's preheader/latch queries rather than
+Python's distinct-block test. Special terminator preheaders decline.
+The example and driver accept `--simplify` before LCSSA, optionally combined
+with `--cleanup`, to exercise all three native stages.
 
 `llvm_passes::remove_trivial_phis(module, phis)` cleans an explicit set of
 temporary PHIs after loop rewrites. A PHI with one distinct non-self incoming

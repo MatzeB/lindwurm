@@ -17,13 +17,14 @@ def main() -> int:
     options.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
     options.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/form_lcssa"))
     options.add_argument("--cleanup", action="store_true", help="Remove the added trivial exit PHIs after constructing LCSSA")
+    options.add_argument("--simplify", action="store_true", help="Prepare the selected loop before constructing LCSSA")
     args = options.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     from graph.dominance import compute_dominator_tree
     from llvm_analysis.loops import function_loops
     from llvm_parse.parser import parse
     from llvm_print.print import print_context, print_module
-    from isel.loop_simplify import form_lcssa, remove_trivial_phis
+    from isel.loop_simplify import form_lcssa, remove_trivial_phis, simplify_loop
 
     def normalized(module):
         for function in module.functions:
@@ -57,7 +58,6 @@ def main() -> int:
                     module = parse(StringIO(source))
                     function = next(f for f in module.functions if f.name == function_name)
                     loop = next(loop for loop in function_loops(function) if loop.header.name == header_name)
-                    tree = compute_dominator_tree(function.basic_blocks[0], lambda b: b.predecessors(), lambda b: b.successors())
                     occupied = {v.name for v in function.arguments}
                     for block in function:
                         occupied.add(block.name)
@@ -69,13 +69,19 @@ def main() -> int:
                             name = f"{base}{serial}"
                         occupied.add(name)
                         return name
-                    result = form_lcssa(loop, tree, fresh)
+                    if args.simplify and not simplify_loop(loop, fresh):
+                        result = None
+                    else:
+                        tree = compute_dominator_tree(function.basic_blocks[0], lambda b: b.predecessors(), lambda b: b.successors())
+                        result = form_lcssa(loop, tree, fresh)
                     if args.cleanup and result is not None:
                         remove_trivial_phis(result)
                     expected = normalized(module) if result is not None else None
-                command = [str(args.rust_binary)] + (["--cleanup"] if args.cleanup else [])
+                command = [str(args.rust_binary)] + (["--simplify"] if args.simplify else []) + (["--cleanup"] if args.cleanup else [])
                 rust = subprocess.run(command + [str(path), function_name, header_name], capture_output=True, text=True)
-                if expected is None and rust.returncode and "loop is unsupported or requires general SSA reconstruction" in rust.stderr:
+                if expected is None and rust.returncode and any(message in rust.stderr for message in (
+                    "loop is unsupported or requires general SSA reconstruction", "loop preparation requires unsupported edge handling"
+                )):
                     counts["declined"] += 1
                 elif rust.returncode:
                     raise RuntimeError(rust.stderr.strip())

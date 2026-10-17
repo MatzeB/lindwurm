@@ -3731,3 +3731,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   fixture, the existing shared-exit fixture and cyclic PHIs. No LLVM binary
   ran or external checkout changed. Native loop-preparation integration and
   the broader IR/pipeline objective remain ongoing.
+
+## 2026-10-16 — Native loop preparation and composed LCSSA pipeline
+
+- Added simplify_loop(module, header) to prepare reachable natural loops with
+  a shared single-edge preheader, one backedge and dedicated exits. Grouped
+  predecessor splitting merges PHI values while retaining original block/value
+  identities. Merged latches are placed after their last original source; other
+  new blocks precede their destinations. Results return created block handles,
+  an empty list for already prepared loops, or None for unsupported handling.
+- All groups are planned and checked before mutation, including late exits.
+  Confirmed Python can return False after partial edits on the new unwind test
+  (8 blocks become 10): /tmp/llparse_python_loop_partial_decline.log. The native
+  pass leaves this case unchanged. This is a stronger failure guarantee.
+- Fixed a Python canonicalization gap for parallel edges: its distinct-block
+  tests report the new parallel fixture ready with four header predecessor
+  occurrences and no new blocks: /tmp/llparse_python_parallel_loop_form.log.
+  Native preparation creates a single-edge preheader and single backedge,
+  following local LLVM GenericLoopInfoImpl.h::getLoopPreheader/getLoopLatch.
+  Special terminators are not hoistable preheaders, following BasicBlock.cpp.
+  These corrections are deliberately checked by structural goldens rather
+  than requiring Python's unchanged output for these cases.
+- Seven tests cover simultaneous preheader/latch/exit merges, preserved IDs,
+  idempotence/roundtrips, existing countdown/shared-exit inputs, unsupported
+  plans, irreducible/non-loop/foreign headers, parallel edge canonicalization,
+  special terminators and preparation -> LCSSA -> cleanup. All 42 targeted
+  tests pass: /tmp/llparse_native_loop_simplify_final_tests.log. Formatting,
+  diff checks, example build and Clippy across all targets pass:
+  /tmp/llparse_native_loop_simplify_build.log and
+  /tmp/llparse_native_loop_simplify_clippy.log.
+- The LCSSA example/driver now accept --simplify and rebuild dominance after
+  preparation. Both preparation/LCSSA and preparation/LCSSA/cleanup match all
+  six focused supported cases, with one agreed unsupported case and no errors:
+  /tmp/llparse_native_loop_simplify_python.log and
+  /tmp/llparse_native_loop_simplify_cleanup_python.log. The composed sequence
+  also matches six named loops in LLVM phi-node-simplify.ll, merge-exits.ll and
+  2010-12-26-PHIInfiniteLoop.ll: /tmp/llparse_native_loop_simplify_llvm_sample.log.
+  Default LCSSA parity remains 4/4: /tmp/llparse_native_loop_simplify_default_regression.log.
+  No LLVM binary ran or external checkout changed. Full strength-reduction
+  integration and the broad IR objective remain active.
