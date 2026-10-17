@@ -121,11 +121,11 @@ exit:
     rejected(&ordinary(r#""funclet"(ptr %fp)"#));
     let source = r#"declare token @llvm.call.preallocated.setup(i32)
 declare token @other(i32)
-declare void @g()
-define void @f() {
+declare void @g(ptr preallocated(i32))
+define void @f(ptr %p) {
 entry:
  %setup = call token @llvm.call.preallocated.setup(i32 1)
- call void @g() [ "preallocated"(token %setup) ]
+ call void @g(ptr %p) [ "preallocated"(token %setup) ]
  ret void
 }
 "#;

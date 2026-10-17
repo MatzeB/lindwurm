@@ -1,4 +1,5 @@
-//! Built-in bundle contracts checked on completed modules, like immarg/musttail.
+//! Built-in bundle shape contracts checked on completed calls.
+//! Preallocation frame relations also have incremental checked-edit gates.
 use super::*;
 
 impl Module {

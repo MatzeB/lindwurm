@@ -1,5 +1,6 @@
 //! Attribute constraints involving multiple parameters or the return type.
 use super::*;
+use crate::llvm_ir::ValueName;
 
 #[derive(Clone, Copy)]
 pub(super) enum SignatureAttributeContext {
@@ -28,6 +29,20 @@ impl Module {
         let data = self.value(value)?;
         if !matches!(data.kind, ValueKind::Function(_)) {
             return Ok(());
+        }
+        let setup = |name: Option<&super::super::ValueName>| {
+            name.and_then(ValueName::as_bytes) == Some(b"llvm.call.preallocated.setup")
+        };
+        if setup(name) != setup(self.value_name(value)?)
+            && !self.defer_instruction_metadata_contracts
+        {
+            self.check_preallocated_users(
+                value,
+                StorageContractView {
+                    name: Some((value, name)),
+                    ..StorageContractView::default()
+                },
+            )?;
         }
         let statepoint = is_statepoint_name(name);
         if statepoint == is_statepoint_name(self.value_name(value)?) {

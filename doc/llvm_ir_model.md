@@ -3659,3 +3659,29 @@ The checked last-actual-argument index also handles variadic frames and calls
 with no fixed parameters safely. LLVM 21.1.8 instead indexes the last fixed
 parameter; the resulting wrong rejection, missed check and crash are recorded
 as LLVM-007 in doc/llvm_bugs.md.
+
+### Preallocated call frames
+
+Completed calls check the relation between preallocated parameters, tail kind,
+and a native `OperandBundleKind::Preallocated` bundle. A fixed parameter marked
+at the call site or inherited from a matching direct callee requires exactly
+one of a preallocated bundle and `musttail`. A present bundle has one setup-call
+token; that setup has the expected token/i32 signature and a concrete count
+equal to the number of effective preallocated arguments. The count includes
+variadic arguments. A setup frame cannot be shared by two consuming calls.
+The fixed-parameter trigger follows LLVM's verifier; it does not add a new
+bundle requirement for an otherwise unbundled variadic suffix.
+
+Native creation, proposed call properties, direct parameter attributes, setup
+count/callee edits, setup symbol renames, RAUW, rewrites and cloning check affected
+consumers. Joint call edits and batched operand changes validate their final
+state: moving a preallocated contract to another parameter or swapping two frame
+tokens can succeed while the corresponding individual edits are invalid.
+Rejected edits preserve exact old links, reverse uses and active hints. Missing
+setup/callee/bundle links remain available for staged construction and are
+checked when filled and during final verification.
+
+These checks cover consuming calls and their frame relation. General intrinsic
+schema validation, standalone setup uses, preallocated.arg index/attribute
+contracts and teardown-token rules remain separate coverage work. No stack
+lifetime or target ABI lowering proof is implied.

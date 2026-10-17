@@ -1,5 +1,6 @@
 //! Candidate properties shared by checked storage-contract edits.
 use super::*;
+use crate::llvm_ir::ValueName;
 
 /// Read a proposed local edit without publishing properties or use links.
 #[derive(Clone, Copy, Default)]
@@ -9,9 +10,23 @@ pub(super) struct StorageContractView<'a> {
     pub gep: Option<(InstructionId, &'a GepProperties)>,
     pub call: Option<(InstructionId, &'a CallProperties)>,
     pub parameter: Option<(FunctionId, usize, &'a [Attribute])>,
+    pub name: Option<(ValueId, Option<&'a ValueName>)>,
 }
 
 impl StorageContractView<'_> {
+    pub(super) fn name<'a>(
+        &'a self,
+        module: &'a Module,
+        value: ValueId,
+    ) -> Result<Option<&'a ValueName>, IrError> {
+        if let Some((changed, name)) = self.name
+            && changed == value
+        {
+            return Ok(name);
+        }
+        module.value_name(value)
+    }
+
     pub(super) fn gep<'a>(
         &'a self,
         module: &'a Module,

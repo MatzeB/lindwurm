@@ -7614,3 +7614,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - This does not claim stack-order/lifetime/target-lowering validation, complete
   LLVM expressiveness, or additional general strength-reduction solver coverage.
   No new Python bug is asserted by this work.
+
+## 2026-10-17 — Checked preallocated call/frame relations
+
+- Independent LLVM probes exposed Rust accepting fixed preallocated parameters
+  without their required bundle/musttail alternative, and setup bundles on
+  calls with no preallocated arguments. The pre-fix acceptance audit is under
+  /tmp/llparse_preallocated_audit. The old operand-bundle producer regression
+  used the latter invalid form; it now supplies a real preallocated parameter.
+- Added native call/frame validation. Fixed effective preallocated parameters
+  require exactly one of a preallocated bundle and musttail. A present bundle
+  requires one correctly typed setup token, the expected setup call signature,
+  a concrete count matching all effective preallocated arguments, and at most
+  one consuming call per setup. The required-bundle trigger follows LLVM's
+  fixed-parameter loop; variadic attributes still count when a bundle exists.
+- Candidate call/parameter properties, setup count/callee edits, setup symbol
+  renames, joint call edits, RAUW, rewrites and cloning recheck affected
+  consumers. Integer count edits use the same unpublished input view as pointer
+  edits; batched operand changes see final links. Missing links support staged
+  construction. Failures preserve exact old native state and use-list hints.
+- Eight new regressions cover source verification, entirely native creation,
+  staged setup links, inherited/explicit contracts, rejected property/callee/
+  count/name edits, successful joint callee/parameter changes, exact noops,
+  token RAUW, atomic frame-token swaps and cloning. Isolated consumer cloning
+  rejects shared frames, while whole-block cloning creates an independent
+  setup and remains verified/stable after printing and reparsing.
+- Focused Nix gates pass 56 distinct tests across eight targets, including the
+  final eight-test preallocated target. Evidence:
+  /tmp/llparse_preallocated_final_focused.log and
+  /tmp/llparse_preallocated_cloning.log. The overlapping preallocated target
+  grew from six to eight tests between those gates.
+- The repeatable scripts/compare_llvm_preallocated.py acceptance matrix agrees
+  with Nix LLVM 21.1.8 on all 20 cases: inherited and explicit parameters,
+  indirect calls, tail markers, setup counts, shared frames and invoke.
+  Evidence: /tmp/llparse_preallocated_llvm_comparison.log. This is a call/frame
+  verifier comparison, not machine-code lowering or a pinned-checkout build.
+- Exact corpus replays preserve every file's status, error and DCE count:
+  Assembler 216/216 (128 removals), Transforms 350/350 (554), benchmark 250/250
+  (0). Reports: /tmp/llparse_preallocated_{assembler,transforms,bench}_after.json.
+- All-target Clippy with warnings denied, formatting, Python script syntax
+  and diff checks pass: /tmp/llparse_preallocated_final_clippy.log. A fresh
+  full-suite gate for this chunk is still required after the earlier running
+  gate finishes; no full-suite pass for this state is claimed yet.
+- General preallocation intrinsic schemas, standalone setup uses,
+  preallocated.arg index/attribute rules and teardown-token rules remain open.
+  These are subsequent protocol checks, rather than claims made by this chunk.
+  No new Python bug is asserted. The broad LLVM IR goal remains active.

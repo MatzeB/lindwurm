@@ -58,6 +58,7 @@ mod pointer_facts;
 mod pointer_metadata;
 mod pointer_queries;
 mod poison_flags;
+mod preallocated;
 mod predecessor_splitting;
 mod profile_weights;
 mod range_metadata;
@@ -2215,6 +2216,7 @@ pub enum IrError {
     InvalidAlloca,
     InvalidSwiftError,
     InvalidInAlloca,
+    InvalidPreallocated,
     InvalidSwitch,
     InvalidBlockAddress,
     DuplicateName,
@@ -3132,6 +3134,17 @@ impl Module {
                 });
             if affects_provenance {
                 self.check_inalloca_users(data.value, view)?;
+            }
+            if data
+                .argument_attributes(index)
+                .unwrap()
+                .iter()
+                .any(|a| a.kind() == Some(AttributeKind::Preallocated))
+                != attributes
+                    .iter()
+                    .any(|a| a.kind() == Some(AttributeKind::Preallocated))
+            {
+                self.check_preallocated_users(data.value, view)?;
             }
         }
         let entry = self.functions[function.slot]
@@ -6527,6 +6540,7 @@ impl Module {
                 ..StorageContractView::default()
             };
             self.check_inalloca_call(id, view, true)?;
+            self.check_preallocated_instruction(id, view)?;
             if let Some(result) = instruction.result
                 && self.is_storage_pointer(result)?
             {
@@ -7465,6 +7479,20 @@ impl Module {
                         true,
                     )?;
                     self.read_noalias_scope_declaration(instruction, true, Some((id, value)))?;
+                    if operand.index == 0
+                        || candidate.ty == Type::Token
+                        || instruction
+                            .result
+                            .is_some_and(|result| self.values[result.slot].ty == Type::Token)
+                    {
+                        self.check_preallocated_instruction(
+                            owner,
+                            StorageContractView {
+                                operand: Some((id, value)),
+                                ..StorageContractView::default()
+                            },
+                        )?;
+                    }
                 }
                 Ok(())
             }
@@ -9081,6 +9109,7 @@ impl Module {
                     self.verify_instruction_data(instruction, false)?;
                     self.check_swift_error_instruction(id, StorageContractView::default(), false)?;
                     self.check_inalloca_call(id, StorageContractView::default(), false)?;
+                    self.check_preallocated_call(id, StorageContractView::default(), false)?;
                     if instruction.parent != block_id
                         || (instruction.opcode.is_terminator()
                             && index + 1 != block.instructions().len())
