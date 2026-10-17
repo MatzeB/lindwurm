@@ -35,6 +35,97 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-17: where llc executes fewer instructions
+
+Backend: `330b077017f71ec24ad1f53b4382a79aba6b008a` (the code of `5a1318a`).
+Every program of `scripts/benchmarks.toml`, 335 after dropping the checked
+defaults of timed variants and the skipped entries, with `timed = false`
+lifted: `scripts/bench.py --callgrind -c llpc -c llc`, the same IR, inputs
+and arguments for both. The ratios are llpc ÷ llc of callgrind's Ir in the
+executable's own code (the `.callgrind.asm`), without the shared libraries.
+valgrind 3.26 stops on llc's GFNI (`vgf2p8affineqb`) and AVX-VNNI
+(`vpdpwssd`) in nine programs; for those, marked "(perf)", the ratio is that
+of `perf stat` user-space instructions, libraries included. `.text` is the
+sum of the program's object files. A `*` marks the 98 programs first listed
+in the inventory above.
+
+Geometric means of the Ir ratio: 1.108 over all 335 programs, 1.244 over
+the newly listed ones and 1.057 over the others; of `.text`, 1.202 and
+1.299. llpc executes at least 2% fewer instructions than llc in 62
+programs, within 2% in 84 and at least 2% more in 189. The extra
+instructions add up to 5.3e11; the 30 programs below by ratio and the
+seven after them hold 4.7e11 of them.
+
+A gather counts as one instruction under callgrind but executes as
+several micro-operations, and so do the masked moves: where the cause is a
+scalarized gather, the Ir ratio overstates the gap in cycles. The causes
+come from comparing the hottest blocks of both executables and the IR;
+they are first diagnoses.
+
+| Program | Ir ratio | Extra Ir, 10⁹ | `.text` ratio | Suspected cause |
+|---|---:|---:|---:|---|
+| `TSVC/ControlFlow-flt` * | 5.44 | +32.39 | 1.32 | masked loads/stores scalarized |
+| `TSVC/Searching-flt` * | 4.96 | +16.97 | 1.12 | hot `<8 x i1>` mask unrolled for a cold `cttz.elts` |
+| `Misc/revertBits` * | 4.41 (perf) | +1.28 | 5.22 | `bitreverse` lane by lane, no GFNI |
+| `TSVC/ControlFlow-dbl` * | 3.32 | +23.31 | 1.15 | masked loads/stores scalarized |
+| `PAQ8p/paq8p` * | 2.84 | +80.46 | 1.25 | `smin`/`smax` lane by lane, no `packssdw` clamp; no `pmaddwd` |
+| `TSVC/Searching-dbl` * | 2.82 | +17.92 | 1.10 | hot `<4 x i1>` mask unrolled for a cold `cttz.elts` |
+| `Polybench/linear-algebra/blas/syrk/syrk` | 2.81 | +5.79 | 1.42 | gathers scalarized, lane addresses |
+| `DOE-ProxyApps-C++/HACCKernels` * | 2.42 | +1.88 | 1.54 | masked load scalarized; no FMA contraction |
+| `mediabench/gsm/toast` * | 2.39 (perf) | +0.09 | 2.18 | no `pmuldq` narrowing or `pmovsx` loads; XMM only |
+| `Polybench/linear-algebra/solvers/ludcmp/ludcmp` | 2.39 | +64.54 | 1.17 | gathers scalarized, lane addresses |
+| `MiBench/telecomm-gsm` * | 2.37 (perf) | +0.68 | 2.18 | no `pmuldq` narrowing or `pmovsx` loads; XMM only |
+| `TSVC/LoopRerolling-flt` * | 2.22 | +11.10 | 1.13 | gathers scalarized; interleaving shuffles |
+| `Polybench/linear-algebra/solvers/cholesky/cholesky` | 2.21 | +32.32 | 1.26 | gathers scalarized, lane addresses |
+| `Polybench/linear-algebra/solvers/lu/lu` | 2.19 | +64.58 | 1.19 | gathers scalarized, lane addresses |
+| `TSVC/Expansion-flt` * | 2.03 | +4.29 | 1.14 | masked loads/stores; YMM cross-half shuffles |
+| `BenchmarkGame/puzzle` | 1.91 | +0.31 | 1.04 | `trunc(add C)` not narrowed; 256-bit truncation |
+| `mediabench/mpeg2/mpeg2dec/mpeg2decode` * | 1.91 | +0.02 | 1.63 | IDCT lane by lane (i16 conversion, `floor` calls) |
+| `Misc/ReedSolomon` * | 1.79 | +13.91 | 2.99 | masked memory and gathers scalarized, vector GEPs |
+| `Polybench/linear-algebra/blas/syr2k/syr2k` | 1.76 | +6.53 | 1.25 | gathers scalarized, lane addresses |
+| `TSVC/Expansion-dbl` * | 1.61 | +3.61 | 1.11 | not examined |
+| `JM/lencod` * | 1.60 (perf) | +12.59 | 1.37 | not examined |
+| `Trimaran/netbench-url` | 1.60 | +4.45 | 1.25 | loop bound spilled in the loop, header reload |
+| `Shootout-C++/matrix` | 1.60 (perf) | +1.92 | 1.67 | `vpmulld` load not folded |
+| `FreeBench/neural` * | 1.55 | +0.14 | 1.78 | `cvtsi2ss` load not folded, zeroing in the loop |
+| `Adobe-C++/loop_unroll` * | 1.51 | +1.55 | 1.44 | gathers scalarized; deinterleaving shuffles |
+| `TSVC/LinearDependence-dbl` * | 1.50 | +3.08 | 1.11 | YMM cross-half shuffles; gathers |
+| `Rodinia/srad` * | 1.39 | +0.15 | 1.25 | masked store scalarized |
+| `Shootout/matrix` | 1.37 | +3.13 | 1.26 | loads not folded into `vpinsrd`, `vpmulld` |
+| `TSVC/InductionVariable-flt` * | 1.36 | +3.27 | 1.12 | masked memory (s124); cross-half shuffles |
+| `MiBench/automotive-basicmath` | 1.34 | +0.01 | 1.24 | 98% of its Ir in libm |
+
+Larger absolute gaps outside the top 30 by ratio:
+
+| Program | Ir ratio | Extra Ir, 10⁹ | `.text` ratio | Suspected cause |
+|---|---:|---:|---:|---|
+| `SciMark2-C/scimark2` | 1.12 | +21.72 | 1.23 | FMA ties the live operand; remainder-loop overhead |
+| `mafft/pairlocalalign` | 1.17 | +12.02 | 1.33 | FP select through GPR `cmov`; `cvtsi2ss` |
+| `ASC_Sequoia/AMGmk` * | 1.22 | +8.31 | 1.42 | FMA ties the live operand; remainder-loop overhead |
+| `SmallPT/smallpt` | 1.30 | +4.48 | 1.38 | not examined |
+| `Polybench/stencils/seidel-2d/seidel-2d` | 1.07 | +4.06 | 1.16 | loop-carried copies; shared address not folded |
+| `Olden/em3d` | 1.20 | +3.51 | 1.11 | multi-exit loop: `je` exit + `jmp` back edge |
+| `TSVC/InductionVariable-dbl` * | 1.31 | +3.51 | 1.10 | not examined |
+
+The causes by the extra Ir of the functions they explain, as estimated
+from the hot blocks (they overlap a little):
+
+| Cause | Extra Ir | Programs |
+|---|---:|---|
+| Gathers expanded lane by lane, with each lane computing its own address | 1.9e11 | lu, ludcmp, cholesky, syrk, syr2k, TSVC s351/s1115, ReedSolomon, loop_unroll |
+| Masked loads and stores expanded into a branch per lane | 6e10 | TSVC ControlFlow, Expansion s253, s124, HACCKernels, ReedSolomon, srad |
+| Element-wise `smin`/`smax` lane by lane; clamp and truncate not matched to `packssdw` | 6.4e10 | PAQ8p `contextModel2` |
+| Mask kept `<N x i1>` for a cold `cttz.elts` reader, unrolling the hot compare | 3.4e10 | TSVC Searching s332 |
+| Multiply idioms: no `pmaddwd`, no `pmuldq` narrowing, loads not folded into `vpmulld`, `pinsrd`, `movd` | 1.6e10 | PAQ8p `Mixer::p`, gsm, Shootout matrix |
+| Remainder-loop overhead: trip count `and` and `test` twice, exit value recomputed | 1.2e10 | SciMark2, AMGmk |
+| FMA ties the operand that stays live (no 231 form, no commuting) | 1.1e10 | SciMark2, AMGmk, syrk |
+| Shuffles across YMM halves and the lane-0 `vextracti128`/`vinserti128` | 1e10 | TSVC s116/s128/s254, PAQ8p, ReedSolomon, puzzle, loop_unroll |
+| Hot-loop allocation: header reloads, invariants spilled in the loop | 7e9 | netbench-url, LU, mafft, AMGmk |
+| FP select through GPR `cmov` when the compare has several users | 6e9 | mafft |
+| Multi-exit loop branches: `je` exit and `jmp` back edge | 3.5e9 | em3d |
+| `cvtsi2ss`/`cvtsi2sd`: no memory form, zeroing in the loop | 2.3e9 | neural, mafft |
+| `bitreverse` without GFNI or `pshufb` nibble tables | 1.3e9 | revertBits |
+
 ## 2026-10-17: whole-program benchmark inventory
 
 Backend: `330b077017f71ec24ad1f53b4382a79aba6b008a`.
