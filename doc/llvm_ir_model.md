@@ -1872,7 +1872,7 @@ Both queries have `_with_layout` variants for a supplied analysis snapshot.
 Default queries snapshot the module layout and named type bodies. Explicit
 snapshots need `DataLayout::for_module` to resolve named storage types and retain
 their previous layout after target-layout edits. Rebuild snapshots after named
-type-body edits. `AlignmentQueryError` distinguishes
+type-body edits. `PointerQueryError` (also exported as `AlignmentQueryError`) distinguishes
 IR handles/links, unresolved/invalid types, and layout errors. Opaque unsized
 global declarations conservatively have pointer alignment one; asking for their
 preferred storage layout is an error.
@@ -1886,6 +1886,43 @@ symbolic constants and unsupported constant expressions return one. Poison and
 undef also return one. These queries are nonmutating producer facts, not a
 general known-bits/assumption analysis: arbitrary instruction casts, nonzero
 GEPs, PHIs and aliases do not inherit facts through their operands.
+
+`Module::pointer_dereferenceability(value)` and its `_with_layout` variant
+return `PointerDereferenceability { bytes, can_be_null, can_be_freed }`. These
+are producer facts at definition, with deallocation qualifications always
+explicit; they do not depend on LLVM's process-wide switch between whole-scope
+and point semantics. The byte count uses parameter/return attributes, ABI
+parameter storage, load/inttoptr metadata, single-object allocas and sized
+non-extern-weak global storage. Calls take the maximum of the site and matching
+direct callee's bytes for each attribute kind. An unconditional byte promise
+takes precedence over the nullable kind. No alias, PHI or GEP propagation is
+performed.
+
+ABI parameters use store size, not allocation stride; scalable ABI parameters
+and allocas supply a known minimum. Non-unit/dynamic alloca counts supply no
+byte promise. Ordinary global declarations and weak definitions still supply
+their fixed store size; extern-weak and unsized globals do not. Malformed,
+unresolved or unfilled required native inputs return `PointerQueryError`.
+Explicit layout snapshots have the same named-type requirements as alignment
+queries.
+
+`pointer_can_be_freed(value)` exposes LLVM's separate conservative static-scope
+classification. Constants and global symbols are protected, as are ABI memory
+parameters and existing arguments of functions with both nofree (including
+read-only memory effects) and nosync. The rule does not protect newly produced
+instruction results in those functions. LLVM's special `statepoint-example`
+collector rule applies only to address space one and only while the module has
+no statepoint declaration; other GC strategies remain conservative. Queries
+reflect current attribute/group, GC, symbol and layout edits without caching.
+The dereferenceability query additionally protects its single-object alloca
+and fixed global storage facts, following LLVM's producer helper.
+
+Zero bytes means no size guarantee, even when `can_be_null` is false. That
+flag qualifies the byte promise rather than proving nonnull. Address-space null
+semantics and `null_pointer_is_valid` remain separate, including for nonzero
+unconditional promises. These facts do not establish writable memory, safe
+speculation, or freedom to cross lifetime boundaries. Explicit pointer metadata
+queries remain available without these inferred producer facts.
 
 Signature checks enforce unique `nest` and `returned` parameters,
 unique fixed `sret`/Swift parameters, the first-or-second position for `sret`,

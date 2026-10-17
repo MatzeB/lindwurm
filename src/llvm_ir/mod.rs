@@ -112,6 +112,7 @@ pub use module::{
     UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind, ValueUse, Visibility,
 };
 pub use module::{MetadataClass, MetadataUse, MetadataUseOwner};
+pub use module::{PointerDereferenceability, PointerQueryError};
 pub use names::{ComdatName, MetadataName, TypeName, ValueName};
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode, ParseOpcodeError};
 pub use operand_bundle::OperandBundleKind;

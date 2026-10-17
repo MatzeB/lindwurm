@@ -1,51 +1,7 @@
 //! Alignment facts for native pointer producers and global storage.
+pub use super::pointer_facts::PointerQueryError as AlignmentQueryError;
 use super::*;
-use crate::llvm_ir::{DataLayout, LayoutError};
-use std::fmt;
-
-/// Failure resolving native pointer facts, type bodies, or target storage layout.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AlignmentQueryError {
-    Ir(IrError),
-    Type(TypeQueryError),
-    Layout(LayoutError),
-}
-
-impl fmt::Display for AlignmentQueryError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Ir(error) => error.fmt(f),
-            Self::Type(error) => error.fmt(f),
-            Self::Layout(error) => error.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for AlignmentQueryError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(match self {
-            Self::Ir(error) => error,
-            Self::Type(error) => error,
-            Self::Layout(error) => error,
-        })
-    }
-}
-
-impl From<IrError> for AlignmentQueryError {
-    fn from(error: IrError) -> Self {
-        Self::Ir(error)
-    }
-}
-impl From<TypeQueryError> for AlignmentQueryError {
-    fn from(error: TypeQueryError) -> Self {
-        Self::Type(error)
-    }
-}
-impl From<LayoutError> for AlignmentQueryError {
-    fn from(error: LayoutError) -> Self {
-        Self::Layout(error)
-    }
-}
+use crate::llvm_ir::DataLayout;
 
 fn attribute_alignment(attributes: &[Attribute]) -> Option<u64> {
     attributes

@@ -7386,3 +7386,48 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   No fresh full-suite or corpus replay is claimed: these additive queries
   do not change existing reader/printer or pass behavior.
   Full LLVM expressiveness and general strength-reduction parity remain open.
+
+## 2026-10-17 — Native dereferenceable-byte and deallocation facts
+
+- Added PointerDereferenceability and Module::pointer_dereferenceability, plus
+  an explicit-layout variant. Facts contain bytes, nullable-byte qualification
+  and possible deallocation independently. They describe the value at definition
+  without relying on LLVM's optional process-wide whole-scope/point switch.
+- Arguments combine explicit byte attributes with byval/byref/preallocated/
+  inalloca/sret storage. Calls take the maximum of site and matching direct
+  callee bytes per kind; unconditional promises precede nullable ones. Loads and
+  inttoptr use typed metadata queries, including zero-count fallback. Single
+  allocas and non-extern-weak sized globals supply storage bytes. Store size,
+  not allocation stride, matters; scalable allocas/ABI parameters supply their
+  known minimum. Array allocas remain conservative.
+- Added pointer_can_be_freed following the pinned LLVM static-scope helper:
+  constants/global symbols and ABI memory parameters are protected; existing
+  arguments in nofree/read-only plus nosync functions are protected, but fresh
+  instruction results are not. The existing typed IR's statepoint name helper
+  supports LLVM's special statepoint-example/AS1 collector rule, which observes
+  current module declaration presence. Other collectors remain conservative.
+- Shared pointer/type/layout failures now use PointerQueryError. Existing
+  alignment APIs keep AlignmentQueryError as an alias, preserving their public
+  signatures and variant matching. These APIs never infer nonnull from a
+  zero-byte result; address-space null semantics, null_pointer_is_valid,
+  writability, speculation and general lifetime/known-bits analysis remain
+  separate.
+- Followed pinned Value::getPointerDereferenceableBytes, canBeFreed,
+  Argument::getPointeeInMemoryValueType and call return-attribute rules. Local
+  Nix LLVM 21.1.8 verifies the new fixture. A temporary dylib probe enables its
+  point-semantics option and asserts all 37 named fixture expectations against
+  the actual C++ helper, with zero mismatches. Evidence:
+  /tmp/llparse_pointer_facts_reference.py and
+  /tmp/llparse_pointer_facts_reference.log. This version-specific local ABI
+  probe is not a portable C API or an exact pinned-version claim.
+- Five tests cover native construction/edits, shared contracts, store/alloc size,
+  nullable metadata, scalable storage, call inheritance, GC declaration edits,
+  nonmutation, errors and verified stable output. General LLVM expressiveness
+  and strength-reduction solver coverage remain open.
+- Focused Nix gates pass 33 tests across five targets:
+  /tmp/llparse_pointer_facts_focused.log. Formatting and diff checks pass.
+  All-target Clippy with warnings denied passes:
+  /tmp/llparse_pointer_facts_clippy.log. Nix reported ignored evaluation-cache
+  SQLite contention during concurrent startup; both gates completed successfully.
+  No full-suite/corpus replay is claimed; production reader/printer and existing
+  pass behavior are unchanged by these additive queries and the error re-export.

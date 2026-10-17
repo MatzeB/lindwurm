@@ -53,6 +53,7 @@ mod noalias_dominance;
 mod operand_views;
 mod parameter_edits;
 mod phi_edits;
+mod pointer_facts;
 mod pointer_metadata;
 mod pointer_queries;
 mod poison_flags;
@@ -106,6 +107,7 @@ pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
     SwitchCase, SwitchOperands,
 };
+pub use pointer_facts::{PointerDereferenceability, PointerQueryError};
 pub use pointer_metadata::PointerResultMetadata;
 pub use profile_weights::BranchWeightProfile;
 pub use shuffle_queries::ShuffleMaskLane;
