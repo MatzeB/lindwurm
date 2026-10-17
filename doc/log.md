@@ -3858,3 +3858,27 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_loop_info_prepared_scales_comparison.log. No LLVM binary ran or
   external checkout changed. Unified pipeline orchestration, general formula
   selection and broader IR coverage remain active work.
+
+## 2026-10-16 — Unified native strength-reduction stage pipeline
+
+- Added run_lsr_stages over innermost natural loops: scalar GEP lowering,
+  preparation, LCSSA, scoped countdown/scaled-address rewrites, and temporary-PHI
+  cleanup. Reports distinguish reduced/prepared loops and unsupported stages.
+  Earlier successful edits survive a later decline; change reports count edits,
+  including transient PHIs, rather than net printed differences. Loop-free
+  functions remain unchanged. Added native_lsr with --function and --report;
+  empty selectors support unnamed definitions like the Python driver.
+- Seven new tests cover repeated runs, escaping values, independent countdown
+  and scaled-address loops, unsupported preparation/LCSSA, innermost traversal,
+  ownership errors, and preparation edits retained across an LCSSA decline.
+  All 86 targeted tests pass: /tmp/llparse_native_pipeline_final_tests.log.
+  Example build, formatting and Clippy across all targets pass:
+  /tmp/llparse_native_pipeline_build.log and
+  /tmp/llparse_native_pipeline_clippy.log.
+- Focused Python comparison matches 19/19 inputs with local names normalized:
+  /tmp/llparse_native_pipeline_python.log. A deterministic 20-file LLVM LSR
+  sample checks 27 functions: 3 matches, 20 output mismatches, zero Rust failures,
+  and 4 Python errors (recursion depth or unsupported ssp attributes):
+  /tmp/llparse_native_pipeline_llvm_sample.log. The probe exposed and fixed
+  unnamed-function CLI selection. These results establish a baseline, not full
+  strength-reduction parity: general recurrence/formula selection remains.

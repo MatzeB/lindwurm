@@ -1325,6 +1325,19 @@ verify the module. Use this after transformations finish relying on temporary
 LCSSA boundaries. The `form_lcssa` example and differential driver accept
 `--cleanup` to exercise construction followed by this cleanup step.
 
+`llvm_passes::run_lsr_stages(module, function, layout)` composes the migrated
+native stages. It snapshots innermost natural-loop headers, lowers scalar GEPs
+first, then prepares each loop, constructs LCSSA, runs countdown and scaled-address
+rewrites scoped to that header, and cleans up the returned temporary PHIs.
+Loop-free functions remain unchanged. Reports distinguish reductions, preparation
+without a matching reduction, unsupported preparation and unsupported LCSSA.
+Successful earlier edits survive a later stage declining. `changed()` counts
+stage edits, including temporary PHIs that cleanup removes; it does not promise
+a net textual difference. The `native_lsr` example accepts `--function NAME`
+and emits these reports to stderr with `--report`. An empty function selector
+matches unnamed definitions for compatibility with the Python comparison driver.
+General x86 formula selection and cost modeling remain unported.
+
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for
 globals, constants, arguments, and blocks, so the first slice follows that

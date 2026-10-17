@@ -1,8 +1,9 @@
 //! The simple countdown strength reduction, using only typed graph operations.
 use super::linked_recurrence::{LinkedAffineRecurrence, analyze_affine_recurrences_impl};
 use crate::llvm_ir::{
-    BranchOperands, FunctionId, IcmpPredicate, InstructionData, InstructionId, IntegerConstantFold,
-    IntegerFlags, IrError, Module, Opcode, OperandOwner, Type, ValueId, ValueKind,
+    BlockId, BranchOperands, FunctionId, IcmpPredicate, InstructionData, InstructionId,
+    IntegerConstantFold, IntegerFlags, IrError, Module, Opcode, OperandOwner, Type, ValueId,
+    ValueKind,
 };
 
 fn values(module: &Module, instruction: InstructionId) -> Result<Vec<ValueId>, IrError> {
@@ -34,11 +35,31 @@ fn only_users(module: &Module, value: ValueId, allowed: &[InstructionId]) -> Res
 /// left unchanged. Returns whether any loop was reduced. This is a native
 /// subpass, not the full x86 LSR pipeline.
 pub fn reduce_simple_countdown(module: &mut Module, function: FunctionId) -> Result<bool, IrError> {
+    run(module, function, None)
+}
+
+/// Apply the countdown subpass only to the selected loop header.
+pub fn reduce_simple_countdown_in_loop(
+    module: &mut Module,
+    header: BlockId,
+) -> Result<bool, IrError> {
+    let function = module.block(header)?.parent;
+    run(module, function, Some(header))
+}
+
+fn run(
+    module: &mut Module,
+    function: FunctionId,
+    header: Option<BlockId>,
+) -> Result<bool, IrError> {
     module.function(function)?;
     module.verify()?;
     let recurrences = analyze_affine_recurrences_impl(module, function, false)?;
     let mut changed = false;
-    for recurrence in &recurrences {
+    for recurrence in recurrences
+        .iter()
+        .filter(|r| header.is_none_or(|h| r.header == h))
+    {
         changed |= reduce_recurrence(module, function, recurrence)?;
     }
     module.verify()?;

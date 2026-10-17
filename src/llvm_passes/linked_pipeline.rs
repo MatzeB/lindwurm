@@ -1,0 +1,118 @@
+//! Orchestration of the migrated LSR stages over innermost natural loops.
+use super::{
+    GepPreparationError, form_lcssa, lower_scalar_geps, reduce_scaled_address_in_loop,
+    reduce_simple_countdown_in_loop, remove_trivial_phis, simplify_loop,
+};
+use crate::llvm_ir::{BlockId, DataLayout, FunctionId, Module};
+use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoopStageOutcome {
+    Reduced,
+    PreparedOnly,
+    UnsupportedPreparation,
+    UnsupportedLcssa,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoopStageReport {
+    pub header: BlockId,
+    pub outcome: LoopStageOutcome,
+    pub added_blocks: Vec<BlockId>,
+    pub temporary_phis: usize,
+    pub removed_phis: usize,
+    pub countdown_reduced: bool,
+    pub scaled_address_reduced: bool,
+}
+impl LoopStageReport {
+    pub fn changed(&self) -> bool {
+        !self.added_blocks.is_empty()
+            || self.temporary_phis != 0
+            || self.countdown_reduced
+            || self.scaled_address_reduced
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LsrPipelineReport {
+    pub gep_lowered: bool,
+    pub loops: Vec<LoopStageReport>,
+}
+impl LsrPipelineReport {
+    /// Reports stage edits, including temporary PHI construction/removal.
+    pub fn changed(&self) -> bool {
+        self.gep_lowered || self.loops.iter().any(LoopStageReport::changed)
+    }
+}
+
+/// Run the migrated native LSR stages: scalar GEP lowering, then preparation,
+/// LCSSA, countdown/scaled-address rewrites and temporary-PHI cleanup for each
+/// innermost natural loop. Loop-free functions remain unchanged. All analyses
+/// are rebuilt after CFG edits; the header list is an owned handle snapshot.
+///
+/// Reports unsupported preparation/LCSSA and prepared loops without a migrated
+/// reduction. This does not implement the general x86 formula/cost solver.
+/// Earlier successful stage edits remain when a later stage declines. Input
+/// and completed output undergo verification; decomposition errors propagate.
+pub fn run_lsr_stages(
+    module: &mut Module,
+    function: FunctionId,
+    layout: &DataLayout,
+) -> Result<LsrPipelineReport, GepPreparationError> {
+    module.function(function)?;
+    module.verify()?;
+    let headers = innermost_headers(module, function)?;
+    if headers.is_empty() {
+        return Ok(LsrPipelineReport::default());
+    }
+    let mut report = LsrPipelineReport {
+        gep_lowered: lower_scalar_geps(module, function, layout)?,
+        loops: Vec::new(),
+    };
+    for header in headers {
+        let mut entry = LoopStageReport {
+            header,
+            outcome: LoopStageOutcome::PreparedOnly,
+            added_blocks: Vec::new(),
+            temporary_phis: 0,
+            removed_phis: 0,
+            countdown_reduced: false,
+            scaled_address_reduced: false,
+        };
+        let Some(added) = simplify_loop(module, header)? else {
+            entry.outcome = LoopStageOutcome::UnsupportedPreparation;
+            report.loops.push(entry);
+            continue;
+        };
+        entry.added_blocks = added;
+        let Some(temporary) = form_lcssa(module, header)? else {
+            entry.outcome = LoopStageOutcome::UnsupportedLcssa;
+            report.loops.push(entry);
+            continue;
+        };
+        entry.temporary_phis = temporary.len();
+        entry.countdown_reduced = reduce_simple_countdown_in_loop(module, header)?;
+        entry.scaled_address_reduced = reduce_scaled_address_in_loop(module, header)?;
+        entry.removed_phis = remove_trivial_phis(module, &temporary)?;
+        if entry.countdown_reduced || entry.scaled_address_reduced {
+            entry.outcome = LoopStageOutcome::Reduced;
+        }
+        report.loops.push(entry);
+    }
+    module.verify()?;
+    Ok(report)
+}
+
+fn innermost_headers(
+    module: &Module,
+    function: FunctionId,
+) -> Result<Vec<BlockId>, crate::llvm_ir::IrError> {
+    let info = module.loop_info(function)?;
+    let parents: HashSet<_> = info.loops().iter().filter_map(|l| l.parent()).collect();
+    Ok(info
+        .loops()
+        .iter()
+        .filter(|l| !parents.contains(&l.header()))
+        .map(|l| l.header())
+        .collect())
+}

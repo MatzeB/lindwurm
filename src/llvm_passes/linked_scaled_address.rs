@@ -1,7 +1,7 @@
 //! Scaled-address strength reduction over prepared byte GEPs.
 use super::{LinkedAffineRecurrence, analyze_affine_recurrences};
 use crate::llvm_ir::{
-    FunctionId, IcmpPredicate, InstructionData, InstructionOperands, IntegerConstantFold,
+    BlockId, FunctionId, IcmpPredicate, InstructionData, InstructionOperands, IntegerConstantFold,
     IntegerFlags, IrError, Module, Opcode, OperandId, Type, ValueId, ValueKind,
 };
 
@@ -23,11 +23,31 @@ pub fn reduce_scaled_address_loop(
     module: &mut Module,
     function: FunctionId,
 ) -> Result<bool, IrError> {
+    run(module, function, None)
+}
+
+/// Apply scaled-address reduction only to the selected loop header.
+pub fn reduce_scaled_address_in_loop(
+    module: &mut Module,
+    header: BlockId,
+) -> Result<bool, IrError> {
+    let function = module.block(header)?.parent;
+    run(module, function, Some(header))
+}
+
+fn run(
+    module: &mut Module,
+    function: FunctionId,
+    header: Option<BlockId>,
+) -> Result<bool, IrError> {
     module.function(function)?;
     module.verify()?;
     let recurrences = analyze_affine_recurrences(module, function)?;
     let mut changed = false;
-    for recurrence in &recurrences {
+    for recurrence in recurrences
+        .iter()
+        .filter(|r| header.is_none_or(|h| r.header == h))
+    {
         changed |= reduce_recurrence(module, function, recurrence)?;
     }
     module.verify()?;
