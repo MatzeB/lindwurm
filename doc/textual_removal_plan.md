@@ -49,7 +49,7 @@ Implemented across all families; verification is recorded in doc/log.md. The
 former representation blocker was `SummaryValue::Keyword(String)` and optional
 string field names. They have been deleted. Native type-ID/devirtualization maps
 and compatible-vtable records complete the migration, with per-family source
-decoding and checked handle kinds. P1 is the next implementation priority.
+decoding and checked handle kinds. P1 has also landed; P2 remains.
 
 1. Inventory the pinned LLVM reader's summary forms and our supported fixtures.
    Define typed payloads for module/global-value/type-ID/compatible-vtable
@@ -71,7 +71,7 @@ remaining textual-removal item; ordinary scalar passes did not depend on it.
 
 Coverage follow-up completed: distributed aliases can now represent an omitted
 aliasee with an optional native target, accepting and printing aliasee: null.
-Present targets retain their existing link/definition checks. P1 is next.
+Present targets retain their existing link/definition checks. P1 has also landed.
 
 ### P1 — Make installed metadata payloads editable through native APIs
 
@@ -100,20 +100,42 @@ Audit semantic construction, analyses and passes for source parsing, printed-tex
 matching and format/parse bridges. The current pass search finds only generated
 debug-name formatting, which is legitimate string data. Keep that distinction.
 
-Small enum keyword lookup helpers are not an opaque IR representation. However,
-compound source codecs still deserve a final placement check: for example,
-`FpClassMask::from_str` currently decodes a numeric or whitespace-separated source
-form inside `llvm_ir`. Move such grammar to the reader when closing the strict
-boundary; retain native bitmask construction and queries in the IR. Classify
-remaining spelling flags too, including metadata tuples' `bare` flag: decide
-whether canonical serialization removes the need for that semantic-model field
-or whether it belongs with separate formatting hints.
+Small enum keyword lookup helpers are not an opaque IR representation. Compound
+source grammars and spelling-only fields still belong at the I/O boundary.
 
-Done when the audit accounts for remaining strings and lexical helpers, and a
-native construction/edit/analysis example needs no reader/printer calls until
-explicit serialization. Then run the full suite, Clippy, relevant corpus replays
-and the existing pass comparisons. Compare semantic results where canonical
-spelling intentionally differs; retain the exact-output diff as evidence.
+Current worktree changes move FP-class mask and calling-convention codecs into
+the reader/printer, expose native RISC-V vector-length construction/queries, and
+remove metadata tuples' spelling-only `bare` flag. Legacy bare input is accepted
+and output is canonical `!{...}`. These edits compile with `cargo check
+--all-targets`; they are uncommitted and their final runtime gates remain pending.
+Do not count them as completed yet.
+
+Finish P2 in this order:
+
+1. **Finish the existing boundary migration.** Check public fragment readers and
+   module parsing agree on accepted forms, especially RISC-V length tokens.
+   Add boundary regressions covering FP masks, calling conventions and canonical
+   tuple output. Keep native constructors independent of the source readers.
+2. **Prove native use end to end.** Add a small example that constructs a module,
+   edits linked values/metadata, inspects uses and runs an existing pass without
+   parsing LLVM source. Serialize only at the end; verify/reparse that output in
+   the integration gate. No new pass algorithm is required.
+3. **Close the audit.** Inventory production semantic/pass dependencies on source
+   parsing, printed-text matching, compound codecs and spelling flags. Classify
+   legitimate strings (names, byte strings, attributes, assembly, constraints).
+   Document permitted bounded enum lookup helpers and diagnostic formatting.
+   Resolve concrete remaining semantic-text dependencies before declaring done.
+4. **Run the final gates and commit.** Run focused regressions, formatting,
+   all-target Clippy and the complete Rust suite. Replay the existing four corpus
+   manifests and compare acceptance per file. Run the existing Python strength-
+   reduction comparisons; retain exact diffs where canonical spelling differs.
+   Record evidence and API migrations in the model documentation and log, then
+   commit the completed migration.
+
+Done when no supported semantic object or pass needs a source fragment to
+construct, query or edit its data; the audit accounts for remaining lexical
+helpers/strings; and native-use and regression gates pass. An LLVM source parser
+and printer naturally remain public I/O APIs.
 
 ## Explicitly outside this cleanup
 
