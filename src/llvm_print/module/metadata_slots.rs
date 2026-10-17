@@ -22,12 +22,9 @@ impl MetadataSlots {
         for item in module.items() {
             match *item {
                 ModuleItem::Metadata(id) => roots.push(id),
-                ModuleItem::NamedMetadata(index) => roots.extend(
-                    &module
-                        .named_metadata(index)
-                        .ok_or(IrError::BrokenLink)?
-                        .operands,
-                ),
+                ModuleItem::NamedMetadata(index) => {
+                    roots.extend(&module.named_metadata(index)?.operands)
+                }
                 _ => {}
             }
         }

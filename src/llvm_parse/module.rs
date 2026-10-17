@@ -4454,13 +4454,23 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                         )?);
                     }
                 }
-                graph
-                    .add_named_metadata(
-                        parse_metadata_name(name)
-                            .ok_or_else(|| error(line, "invalid named metadata name"))?,
-                        operands,
-                    )
-                    .map_err(|err| error(line, format!("{err:?}")))?;
+                let name = parse_metadata_name(name)
+                    .ok_or_else(|| error(line, "invalid named metadata name"))?;
+                if let Some(id) = graph.named_metadata_id(name.clone()) {
+                    let mut combined = graph
+                        .named_metadata(id)
+                        .map_err(|err| error(line, format!("{err:?}")))?
+                        .operands
+                        .clone();
+                    combined.extend(operands);
+                    graph
+                        .set_named_metadata_operands(id, combined)
+                        .map_err(|err| error(line, format!("{err:?}")))?;
+                } else {
+                    graph
+                        .add_named_metadata(name, operands)
+                        .map_err(|err| error(line, format!("{err:?}")))?;
+                }
             }
             continue;
         }

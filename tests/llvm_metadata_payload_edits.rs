@@ -498,7 +498,10 @@ fn shared_anonymous_identity_is_numbered_without_mutating_module_handles_or_item
     assert_eq!(module.items(), items);
     assert_eq!(module.metadata_nodes().count(), count);
     let reparsed = llvm_parse::parse_module(&printed).unwrap();
-    let roots = &reparsed.named_metadata(0).unwrap().operands;
+    let roots = &reparsed
+        .named_metadata(reparsed.named_metadata_id("shared").unwrap())
+        .unwrap()
+        .operands;
     assert_eq!(roots[0], roots[1]);
 }
 

@@ -99,7 +99,14 @@ fn metadata_definitions_can_be_adjacent_without_line_breaks() {
     let output = llvm_print::print_module(&module).unwrap();
     assert!(output.contains("filename: \"a)!7=!(.c\""));
     assert!(output.contains("directory: \"x}\""));
-    assert_eq!(module.named_metadata(0).unwrap().operands.len(), 1);
+    assert_eq!(
+        module
+            .named_metadata(module.named_metadata_id("named").unwrap())
+            .unwrap()
+            .operands
+            .len(),
+        1
+    );
     assert_eq!(
         llvm_print::print_module(&llvm_parse::parse(&output).unwrap()).unwrap(),
         output

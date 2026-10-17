@@ -30,6 +30,7 @@ mod loop_queries;
 mod memory_queries;
 mod metadata_edits;
 mod metadata_payload_edits;
+mod named_metadata;
 mod operand_views;
 mod parameter_edits;
 mod phi_edits;
@@ -104,6 +105,7 @@ handle!(InstructionId);
 handle!(ValueId);
 handle!(OperandId);
 handle!(MetadataId);
+handle!(NamedMetadataId);
 handle!(AttributeGroupId);
 handle!(IndirectSymbolId);
 handle!(InlineAsmId);
@@ -2062,7 +2064,7 @@ pub enum ModuleItem {
     Function(FunctionId),
     Global(GlobalId),
     IndirectSymbol(IndirectSymbolId),
-    NamedMetadata(usize),
+    NamedMetadata(NamedMetadataId),
     Metadata(MetadataId),
     AttributeGroup(AttributeGroupId),
     UseListOrder(UseListOrderId),
@@ -2206,7 +2208,7 @@ pub struct Module {
     operands: Vec<Option<Operand>>,
     metadata_nodes: Vec<MetadataNode>,
     metadata_numbers: HashMap<u64, MetadataId>,
-    named_metadata: Vec<NamedMetadata>,
+    named_metadata: Vec<Option<NamedMetadata>>,
     attribute_groups: Vec<AttributeGroup>,
     attribute_group_numbers: HashMap<u64, AttributeGroupId>,
 }
@@ -2576,10 +2578,6 @@ impl Module {
         })
     }
 
-    pub fn named_metadata(&self, index: usize) -> Option<&NamedMetadata> {
-        self.named_metadata.get(index)
-    }
-
     pub fn metadata_reference(&mut self, number: u64) -> MetadataId {
         if let Some(&id) = self.metadata_numbers.get(&number) {
             return id;
@@ -2676,22 +2674,31 @@ impl Module {
         &mut self,
         name: MetadataName,
         operands: Vec<MetadataId>,
-    ) -> Result<(), IrError> {
+    ) -> Result<NamedMetadataId, IrError> {
         if name.is_empty() {
             return Err(IrError::InvalidMetadata);
         }
-        if self.named_metadata.iter().any(|entry| entry.name == name) {
+        if self
+            .named_metadata
+            .iter()
+            .flatten()
+            .any(|entry| entry.name == name)
+        {
             return Err(IrError::DuplicateName);
         }
         for &operand in &operands {
             self.metadata_node(operand)?;
             self.check_metadata_attachment_scope(operand, None)?;
         }
-        let index = self.named_metadata.len();
+        let id = NamedMetadataId {
+            module: self.id,
+            slot: self.named_metadata.len(),
+        };
         self.discard_use_list_orders();
-        self.named_metadata.push(NamedMetadata { name, operands });
-        self.items.push(ModuleItem::NamedMetadata(index));
-        Ok(())
+        self.named_metadata
+            .push(Some(NamedMetadata { name, operands }));
+        self.items.push(ModuleItem::NamedMetadata(id));
+        Ok(id)
     }
 
     pub fn add_metadata_value_operand(
@@ -7165,7 +7172,7 @@ impl Module {
                 return Ok(false);
             }
         }
-        for named in &self.named_metadata {
+        for named in self.named_metadata.iter().flatten() {
             for &node in &named.operands {
                 if self.metadata_reaches(node, target, &mut HashSet::new())? {
                     return Ok(false);
@@ -7922,6 +7929,7 @@ impl Module {
     }
 
     pub fn verify_links(&self) -> Result<(), IrError> {
+        self.verify_named_metadata_links()?;
         self.verify_comdat_links()?;
         if self.type_indices.len() != self.named_types.len() {
             return Err(IrError::BrokenLink);
@@ -8478,12 +8486,13 @@ impl Module {
                 }
             }
         }
-        for named in &self.named_metadata {
+        for named in self.named_metadata.iter().flatten() {
             for &id in &named.operands {
                 self.metadata_node(id)?
                     .data
                     .as_ref()
                     .ok_or(IrError::InvalidMetadata)?;
+                self.check_metadata_attachment_scope(id, None)?;
             }
         }
         for global in self.globals.iter().flatten() {

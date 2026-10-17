@@ -6124,3 +6124,58 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_return_edits_build.log. These additive APIs are exercised by native
   mutation/verified print-reparse tests; existing production passes and I/O do
   not call them yet. No new broad corpus or complete-suite run is claimed.
+
+## 2026-10-17 — Owned named-metadata roots and repeated-definition merging
+
+- Replaced raw named-metadata vector positions with module-owned
+  NamedMetadataId handles, including ModuleItem::NamedMetadata. The arena keeps
+  retired slots and never reuses them. add_named_metadata returns the root ID;
+  named_metadata checks ownership/liveness, named_metadata_id looks up decoded
+  byte names, and named_metadata_entries iterates live roots. Printer metadata
+  census and emission use the same checked handles. Existing callers of the
+  raw-position getter were migrated to lookup/iteration.
+- Added rename_named_metadata, set_named_metadata_operands and
+  erase_named_metadata. Ordered/repeated references and forward shells remain
+  supported. Renaming retains root identity and item position; removal retires
+  only that root/item, preserving context nodes and their LLVM value uses.
+  Surviving root handles cannot be redirected by arena compaction. Names may be
+  reused with fresh IDs. Failed/no-op edits preserve state and active hints;
+  successful edits conservatively invalidate hints.
+- Publication checks traverse proposed descendants before editing and consult
+  only live roots afterward. Shared roots continue to pin a node globally after
+  one is removed; clearing the last relevant input permits function-scoped
+  payloads. Republishing local values fails without mutation. Unreferenced
+  anonymous cycles stop printing when their root is erased; numbered definitions
+  and other context/publication roots remain independent.
+- Link verification now checks unique/nonempty names, live module-owned IDs and
+  exactly one module item per root. Independent internal regressions construct
+  missing, retired and foreign item references and check rejection; mutations
+  reject malformed item membership without changing the arena.
+- The LLVM reader audit found a real Rust acceptance gap: repeated named-metadata
+  definitions append operands to one root through getOrInsertNamedMetadata in
+  lib/AsmParser/LLParser.cpp::parseNamedMetadata. Rust formerly rejected the
+  second definition with DuplicateName. The reader now appends using native root
+  editing, preserving first identity/item position and merging equivalent escaped
+  names; printing emits one combined definition. Empty repetitions add nothing.
+  Before/after evidence: /tmp/llparse_named_metadata_{before,after}.log and
+  /tmp/llparse_repeated_named_metadata.ll. No LLVM runtime comparison was used.
+- Python llparse at 25e56113b6db2ba06884855ef1eb7b9d163d6f68 accepts the same
+  repeated-definition input and retains separate entries with all operands;
+  its module_flag lookup scans all of them. The source remains valid when
+  printed that way, so no Python bug is filed from this comparison. Observation:
+  /tmp/llparse_named_metadata_python.log (three named entries with lengths 1/2/0,
+  plus the other root). The earlier rejection was Rust-specific.
+- Five public regressions cover stable handles, rename/replacement/removal,
+  byte names, name reuse, foreign/stale ownership, rollback/no-op hints,
+  shared/publication scopes, forward/cyclic graphs and repeated source definitions.
+  Final focused gates pass 179 tests across six targets: library, named metadata,
+  metadata payload/attachment edits, parser tokens and value graph. Evidence:
+  /tmp/llparse_named_metadata_repeated_focused.log. All-target Clippy with warnings
+  denied, formatting/diff checks and the roundtrip build pass:
+  /tmp/llparse_named_metadata_final_{clippy,build}.log. No new full-suite run is
+  claimed; specialized module-flag/debug-root schemas remain separate work.
+- Final four corpus replays retain identical acceptance and DCE counts per file
+  after verified print/reparse: Assembler 216/216 (128 removed), Transforms 350/350
+  (554), benchmark 250/250 (0) and mixed LLVM 328/350 (690), with the same
+  twenty-two failures. Reports: /tmp/llparse_named_metadata_final_{assembler,
+  transforms,bench,mixed}.json.

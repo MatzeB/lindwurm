@@ -1460,7 +1460,14 @@ fn metadata_names_preserve_escaped_byte_identity() {
         module.attach_instruction_metadata(ret, "42abc".into(), node),
         Err(IrError::InvalidMetadata)
     );
-    assert_eq!(module.named_metadata(0).unwrap().name.as_bytes(), b"1named");
+    assert_eq!(
+        module
+            .named_metadata(module.named_metadata_id("1named").unwrap())
+            .unwrap()
+            .name
+            .as_bytes(),
+        b"1named"
+    );
     assert_eq!(
         llvm_parse::parse_metadata_name("\\41bc")
             .unwrap()
@@ -2208,7 +2215,9 @@ fn metadata_strings_preserve_non_utf8_bytes() {
         "!named = !{!0}\n!0 = !{!\"\\FF\\00\", !DIFile(filename: \"\\80\", directory: \"\")}\n";
     let module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
-    let named = module.named_metadata(0).unwrap();
+    let named = module
+        .named_metadata(module.named_metadata_id("named").unwrap())
+        .unwrap();
     let MetadataNodeData::Tuple { operands, .. } = module
         .metadata_node(named.operands[0])
         .unwrap()

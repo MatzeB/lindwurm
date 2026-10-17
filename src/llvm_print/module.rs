@@ -760,7 +760,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 continue;
             }
             ModuleItem::NamedMetadata(index) => {
-                let named = module.named_metadata(*index).ok_or(IrError::BrokenLink)?;
+                let named = module.named_metadata(*index)?;
                 write!(out, "!{} = !{{", named.name).unwrap();
                 for (index, &node) in named.operands.iter().enumerate() {
                     if index > 0 {

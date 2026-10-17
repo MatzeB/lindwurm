@@ -1546,6 +1546,38 @@ emission kinds and name-table kinds. Each named symbol exposes its numeric value
 an unsigned integer variant represents numeric expression/flag words. Ordinary
 strings remain byte data, and custom attachment/named-metadata names stay open.
 
+Named metadata roots now use module-owned NamedMetadataId handles.
+`add_named_metadata(name, operands)` returns the new root handle;
+`named_metadata(id)` checks module ownership/liveness, `named_metadata_id(name)`
+looks up its semantic byte name, and `named_metadata_entries()` borrows live
+roots in allocation order. ModuleItem::NamedMetadata also carries that typed
+handle. The former raw-position `named_metadata(usize)` API is removed: use a
+name lookup or collect handles from iteration. Retired slots are skipped and
+never reused, so removing one root cannot redirect another client's handle.
+
+`rename_named_metadata` checks nonempty/unique byte names while retaining the
+root handle, operands and module item position. `set_named_metadata_operands`
+replaces its ordered node references, including duplicates and forward shells,
+without replacing nodes or their LLVM value operand slots. Module publication
+checks follow all final descendants and reject function-local values. Subsequent
+payload edits consult all live roots, including shared/cyclic graphs; erased
+roots and cleared root inputs no longer impose global publication constraints.
+
+`erase_named_metadata` removes only the root and its module item. Metadata nodes,
+their contents, scopes and LLVM value uses remain context-owned; numbered
+definitions and other roots can still publish them. Detached anonymous cycles
+without other printing roots are no longer emitted. Names can be reused with
+fresh root handles. Foreign/stale handles, invalid names, collisions and scope
+violations fail before mutation. Exact no-ops and failures preserve state and
+use-list hints; successful edits discard hints conservatively. Link verification
+checks unique root names, live module-owned handles and one item per root.
+The reader appends operands from repeated named-metadata source definitions to
+the same root, including decoded equivalent name spellings, following LLVM's
+get-or-insert behavior. The first root identity/item position survives; empty
+repetitions add nothing and printing emits one combined definition. Native
+add_named_metadata still rejects creating a second object with an existing name;
+native clients explicitly edit the existing root's ordered operands instead.
+
 The checked-in schema inventory covers the pinned LLVM reader's 31 specialized
 forms, 92 distinct fields and 466 named symbols. `DebugNodeKind::fields` and
 `field_schema` expose allowed/required fields, value categories and numeric
