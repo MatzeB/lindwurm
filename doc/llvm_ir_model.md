@@ -708,6 +708,28 @@ handles, and missing supported input links have explicit errors.
 
 ### Complete instruction construction
 
+`clone_instruction_before(source, anchor, name, remap)` and
+`clone_instruction_to_end(source, block, name, remap)` copy a complete operation
+with fresh instruction/result/operand identities through the checked constructor.
+Typed flags, call signatures/bundles, memory and EH properties, and metadata
+attachments are retained. `None` leaves the new result unnamed; void instructions
+reject a supplied name. Original result users and neighboring debug records are
+not copied or redirected. The caller proves duplication is valid and repairs
+CFG/PHIs, placement, and dominance; terminators and PHIs support staged work.
+
+The explicit `(old_value, new_value)` map applies once to each original direct
+operand. Values must have matching types; unused entries are still checked,
+identical duplicates are allowed, and conflicting entries report
+`ConflictingValueMapping`. Mapping does not rewrite shared constants or metadata
+internally. A copied PHI's self-reference therefore remains the original value
+unless subsequently remapped. Cross-function copies require suitable operand
+maps and compatible metadata scope. Metadata nodes and constant roots remain
+shared; copy/remap their nested references explicitly when required. Debug
+locations are copied unchanged, so source-level scope repair also belongs to
+the transformation. All preflight failures and constructor failures preserve
+arenas, links, use order, names, and formatting hints. Success invalidates use-list
+directives like ordinary complete construction.
+
 `append_instruction_with_operands(block, opcode, result, data, values)` and
 `insert_instruction_with_operands_before(anchor, opcode, result, data, values)`
 create an instruction with its typed properties and complete operand list in

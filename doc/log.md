@@ -3432,3 +3432,38 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_opcode_queries_clippy.log. The full Rust suite was not rerun for
   this chunk. No LLVM binary ran and no external checkout was changed. Broader
   native IR coverage, transformation APIs, and intrinsic semantics remain ongoing.
+
+## 2026-10-16 — Checked native instruction cloning
+
+- Added clone_instruction_before and clone_instruction_to_end. Copies receive
+  fresh instruction/result/operand handles, preserve typed properties and
+  metadata attachments, and accept an explicit result name (or remain unnamed).
+  Void instructions reject a supplied name. Original result users and neighboring
+  debug records are unchanged; successful creation invalidates use-list hints.
+- Direct operand maps apply simultaneously, require matching types, validate
+  even unused entries, permit identical duplicates, and reject conflicting
+  entries with ConflictingValueMapping. Shared constants/metadata are not
+  recursively changed. A copied PHI's original self-reference stays original
+  until a later mapping/edit. This is an instruction-copy primitive, not bulk
+  graph cloning or a proof that executing a duplicate preserves semantics.
+- Clones reuse complete construction and its transaction. Operand/type/scope
+  and metadata-scope checks prevent partial copies, including cross-function
+  failures. Constructor failures restore arenas, names, links, reverse-use order,
+  and hints. Metadata nodes and debug locations remain shared/copied unchanged;
+  explicit metadata and source-level scope remapping remains the caller's work.
+  CFG/PHI repair, placement, and dominance also remain pass responsibilities.
+- Six tests cover flags/metadata/name/result/slot identity, duplicate and
+  simultaneous maps, self-referencing PHIs, cross-function operands and metadata,
+  calls/bundles, atomic/void operations, branches, landingpad/resume, callbr
+  destination remapping, foreign handles, unused mapping validation, staged
+  inputs, and allocation-time rollback after an invalid GEP selector mapping.
+  Completed copies verify and parse/print stably. Original debug records and
+  result users stay attached to the originals.
+- All 143 targeted tests pass (six new plus 137 construction/rewrite/value-graph
+  tests), as do formatting, Clippy across all targets, and diff checks. Logs:
+  /tmp/llparse_instruction_cloning_verified_tests.log,
+  /tmp/llparse_instruction_cloning_final_tests.log,
+  /tmp/llparse_instruction_cloning_final_clippy.log. The full Rust suite was not
+  rerun for this chunk. No LLVM binary ran and no external checkout was changed.
+  Metadata remapping, bulk graph cloning, intrinsic semantics, and broader IR
+  coverage remain ongoing work.

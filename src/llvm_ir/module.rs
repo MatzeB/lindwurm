@@ -4,6 +4,7 @@ mod block_erasure;
 mod block_order;
 mod cfg_edits;
 mod cfg_queries;
+mod cloning;
 mod comdats;
 mod constant_queries;
 mod construction;
@@ -2157,6 +2158,7 @@ pub enum IrError {
     InvalidInstructionRewrite,
     InvalidOperandCount,
     ConflictingOperandAssignment,
+    ConflictingValueMapping,
     InvalidPredicate,
     InvalidPhi,
     NonDominatingUse,
