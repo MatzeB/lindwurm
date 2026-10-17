@@ -57,7 +57,8 @@ pub use effect_queries::{CallBehavior, UnwindMode};
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
 pub use loop_queries::{Loop, LoopInfo};
-use num_bigint::{BigInt, BigUint};
+use num_bigint::{BigInt, BigUint, Sign};
+use num_traits::{ToPrimitive, Zero};
 pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
     SwitchCase, SwitchOperands,
@@ -400,7 +401,19 @@ impl IntegerValue {
 
     /// Construct an arbitrary-precision integer; module builders apply type widths.
     pub fn from_bigint(value: &BigInt) -> Self {
-        Self::from_decimal(&value.to_string()).expect("BigInt prints a decimal integer")
+        let mut magnitude = value.magnitude().clone();
+        let mut limbs = Vec::new();
+        while !magnitude.is_zero() {
+            limbs.push((&magnitude % 1_000_000_000_u32).to_u32().unwrap());
+            magnitude /= 1_000_000_000_u32;
+        }
+        if limbs.is_empty() {
+            limbs.push(0);
+        }
+        Self {
+            negative: value.sign() == Sign::Minus,
+            limbs,
+        }
     }
 
     pub(crate) fn fits_bits(&self, bits: u32) -> bool {
@@ -449,7 +462,7 @@ impl IntegerValue {
         if signed && hex.as_bytes()[0].to_ascii_lowercase() >= b'8' {
             value -= BigInt::from(1_u8) << (hex.len() * 4);
         }
-        Self::from_decimal(&value.to_string())
+        Some(Self::from_bigint(&value))
     }
     pub fn from_decimal(text: &str) -> Option<Self> {
         let (negative, digits) = if let Some(digits) = text.strip_prefix('-') {
@@ -484,6 +497,31 @@ impl IntegerValue {
         self.limbs.iter().rev().try_fold(0usize, |value, &limb| {
             value.checked_mul(1_000_000_000)?.checked_add(limb as usize)
         })
+    }
+}
+
+macro_rules! integer_value_from {
+    ($($ty:ty),+ $(,)?) => {
+        $(impl From<$ty> for IntegerValue {
+            fn from(value: $ty) -> Self {
+                Self::from_bigint(&BigInt::from(value))
+            }
+        })+
+    };
+}
+integer_value_from!(
+    i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize
+);
+
+impl From<BigInt> for IntegerValue {
+    fn from(value: BigInt) -> Self {
+        Self::from_bigint(&value)
+    }
+}
+
+impl From<&BigInt> for IntegerValue {
+    fn from(value: &BigInt) -> Self {
+        Self::from_bigint(value)
     }
 }
 
@@ -4018,10 +4056,17 @@ impl Module {
         if !self.constant_fits_type(&constant, &ty) {
             return Err(IrError::InvalidConstant);
         }
-        let constant = if constant == Constant::ZeroInitializer {
-            Constant::parse(&ty, "zeroinitializer").ok_or(IrError::InvalidConstant)?
-        } else {
-            constant
+        let constant = match (&ty, constant) {
+            (Type::Integer(_) | Type::Byte(_), Constant::ZeroInitializer) => {
+                Constant::Integer(0.into())
+            }
+            (Type::Pointer { .. } | Type::TypedPointer { .. }, Constant::ZeroInitializer) => {
+                Constant::Null
+            }
+            (ty, Constant::ZeroInitializer) if super::float_format::floating_type(ty) => {
+                Constant::Floating(0)
+            }
+            (_, constant) => constant,
         };
         let constant = match (&ty, constant) {
             (Type::Integer(bits) | Type::Byte(bits), Constant::Integer(value)) => {
@@ -4029,7 +4074,7 @@ impl Module {
                     .normalized_to_bits(*bits)
                     .ok_or(IrError::InvalidConstant)?;
                 if ty == Type::Integer(1) {
-                    Constant::Bool(value != IntegerValue::from_decimal("0").unwrap())
+                    Constant::Bool(!value.to_bigint().is_zero())
                 } else {
                     Constant::Integer(value)
                 }
@@ -4058,6 +4103,17 @@ impl Module {
         }
         self.resolve_named_type(ty)
             .is_ok_and(|resolved| constant.fits_type(resolved))
+    }
+
+    /// Intern a scalar integer, wrapping its signed or unsigned value to the
+    /// requested type width. i1 values canonicalize to boolean constants.
+    /// Non-integer types are rejected by the ordinary typed constant checks.
+    pub fn add_integer_constant(
+        &mut self,
+        ty: Type,
+        value: impl Into<IntegerValue>,
+    ) -> Result<ValueId, IrError> {
+        self.add_constant_value(ty, Constant::Integer(value.into()))
     }
 
     pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, IrError> {

@@ -188,7 +188,7 @@ fn run(
         return Ok(false);
     }
     for (id, index, bits, shift) in plans {
-        let amount = module.add_literal_constant(Type::Integer(bits), &shift.to_string())?;
+        let amount = module.add_integer_constant(Type::Integer(bits), shift)?;
         module.rewrite_instruction(
             id,
             Opcode::Shl,

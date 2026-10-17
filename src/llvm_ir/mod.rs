@@ -7,7 +7,7 @@
 //!     "define i32 @id(i32 %x) {\nentry:\n  ret i32 %x\n}\n"
 //! )?;
 //! let argument = module.functions().next().unwrap().1.arguments()[0];
-//! let seven = module.add_literal_constant(Type::Integer(32), "7")?;
+//! let seven = module.add_integer_constant(Type::Integer(32), 7)?;
 //! assert!(matches!(module.value(seven)?.constant, Some(Constant::Integer(_))));
 //! module.replace_all_uses(argument, seven)?;
 //! module.verify()?;

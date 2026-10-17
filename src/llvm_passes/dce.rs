@@ -1,7 +1,7 @@
 //! Transformations over the module-owned LLVM value graph.
 use crate::llvm_ir::{
-    FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId, MetadataNodeData,
-    MetadataValue, Module, ValueId, ValueKind,
+    Constant, FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId,
+    MetadataNodeData, MetadataValue, Module, ValueId, ValueKind,
 };
 use std::collections::HashSet;
 
@@ -123,7 +123,7 @@ fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result
     for &id in &dead {
         if let Some(result) = module.instruction(id)?.result {
             let ty = module.value(result)?.ty.clone();
-            let undef = module.add_literal_constant(ty, "undef")?;
+            let undef = module.add_constant_value(ty, Constant::Undef)?;
             module.replace_all_uses(result, undef)?;
         }
     }

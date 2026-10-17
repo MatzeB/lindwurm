@@ -4979,3 +4979,33 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_bounded_opcode_final_{assembler,transforms,bench,mixed}.json.
   This verifies the bounded-tag cleanup, not full LLVM coverage or LSR parity.
 
+## 2026-10-17 — Typed constant construction for transformations
+
+- Added Module::add_integer_constant, accepting primitive signed/unsigned Rust
+  integers, IntegerValue and owned/borrowed BigInt values. It uses the existing
+  type checks, modular width normalization, i1 boolean canonicalization and
+  literal interning. Non-integer types are rejected.
+- DCE constructs typed undef values; countdowns construct typed zero, negative
+  steps and entry distances; address scaling constructs typed shift amounts.
+  The public native-construction example also uses the typed builder. An audit
+  finds no literal parsing or numeric format-to-parse paths in LLVM passes.
+- IntegerValue::from_bigint now converts numerically into its base-10^9 limb
+  storage, rather than formatting and parsing decimal text. LLVM hexadecimal
+  reading also avoids that intermediate conversion. Scalar zero initializers
+  normalize by type directly, retaining exact positive floating zero bits,
+  pointer nulls, i1 booleans and aggregate zero forms.
+- Added five regressions covering numeric sign/limb boundaries, all primitive
+  integer bounds, modular wrapping through i512 and interning, exact floating
+  zeros across seven formats, invalid-type rejection without values, and a
+  native wide-integer global edit through RAUW/use lists and verified printing.
+- All 218 focused tests across eleven integration targets pass:
+  /tmp/llparse_typed_constants_final.log. All-target Clippy with warnings denied
+  and formatting/diff checks pass: /tmp/llparse_typed_constants_clippy.log.
+  Literal source helpers remain for the subsequent reader/printer boundary
+  migration; specialized metadata, ThinLTO schemas and broader LLVM coverage
+  remain unfinished. No new Python bug was found.
+
+- The complete Rust suite passes, including doctests:
+  /tmp/llparse_typed_constants_full.log. This run includes the preceding opcode,
+  direct-countdown and address-matching additions as well as typed constants.
+

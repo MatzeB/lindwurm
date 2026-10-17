@@ -828,6 +828,17 @@ queries include each destination in operand order, including repeated labels.
 `blockaddress` constants link a function value and one of its block values.
 They can appear in global aggregates or instruction operands, and replacing a
 block updates their printed references through the same use lists.
+`Module::add_integer_constant(type, value)` accepts Rust signed/unsigned integers,
+owned or borrowed BigInt values, and IntegerValue directly. Values wrap to their
+declared scalar width and i1 constants normalize to booleans before interning.
+`add_constant_value` handles typed undef, poison, null, exact floating bits and
+zero initializers; scalar zero normalization uses typed rules without parsing.
+IntegerValue conversion from numeric values also uses numeric limb operations,
+without formatting and reparsing a decimal string. DCE, countdown and scaled
+address transformations use these typed construction paths exclusively.
+The textual literal convenience API remains until the reader/printer boundary
+migration described in doc/textual_removal_plan.md.
+
 Floating constants store their exact bits in the module arena. Parsing decimal
 and hexadecimal forms rounds with integer arithmetic for each LLVM format;
 printing preserves signed zero and NaN payloads. Passes can inspect or replace

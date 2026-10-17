@@ -209,8 +209,8 @@ fn reduce_recurrence(
         predecessor
     };
     let ty = Type::Integer(recurrence.bits);
-    let minus_one = module.add_literal_constant(ty.clone(), "-1")?;
-    let zero = module.add_literal_constant(ty, "0")?;
+    let minus_one = module.add_integer_constant(ty.clone(), -1)?;
+    let zero = module.add_integer_constant(ty, 0)?;
     module.set_phi_incomings(phi, &[(next_value, latch), (limit, preheader)])?;
     module.rewrite_instruction(
         update,
@@ -367,7 +367,7 @@ fn reduce_direct_comparison(
         block
     };
     let ty = Type::Integer(recurrence.bits);
-    let zero = module.add_literal_constant(ty.clone(), "0")?;
+    let zero = module.add_integer_constant(ty.clone(), 0)?;
     let initial = if start_literal
         .as_ref()
         .is_some_and(|n| n.to_bigint() == 0.into())
@@ -376,10 +376,7 @@ fn reduce_direct_comparison(
     } else if limit == recurrence.start {
         zero
     } else if let (Some(limit), Some(start)) = (limit_literal, start_literal) {
-        module.add_literal_constant(
-            ty.clone(),
-            &(limit.to_bigint() - start.to_bigint()).to_string(),
-        )?
+        module.add_integer_constant(ty.clone(), limit.to_bigint() - start.to_bigint())?
     } else {
         let anchor = *module.block(preheader)?.instructions().last().unwrap();
         let difference = module.insert_instruction_with_operands_before(
@@ -391,7 +388,7 @@ fn reduce_direct_comparison(
         )?;
         module.instruction(difference)?.result.unwrap()
     };
-    let step = module.add_literal_constant(ty, &(-recurrence.step.to_bigint()).to_string())?;
+    let step = module.add_integer_constant(ty, -recurrence.step.to_bigint())?;
     module.set_phi_incomings(phi, &[(next, latch), (initial, preheader)])?;
     module.rewrite_instruction(
         update,

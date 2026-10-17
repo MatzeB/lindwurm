@@ -18,19 +18,21 @@ Debug names already live in the module name map rather than value identity.
 - The alternate textual IR, reader, printer and pass implementations are gone.
   The remaining reader builds the module-owned graph directly and the printer
   follows its typed properties and operand links.
-- The current uncommitted cleanup closes `Opcode`, makes unknown spellings a
+- Commit `763cf20` closes `Opcode`, makes unknown spellings a
   parse error, removes directive pseudo-opcodes and deletes an orphaned source
-  file from the retired verifier. It still needs its final verification and
-  implementation commit.
-- Residual text dependencies include literal construction in passes, parsing
-  and spelling helpers in the IR, a module data-layout string, generic debug
+  file from the retired verifier. Focused tests, linting and four corpus
+  replays passed with unchanged per-file acceptance.
+- Passes now construct literal constants through typed APIs; numeric conversion
+  and zero-initializer normalization also avoid formatting/parsing roundtrips.
+- Residual text dependencies include parsing and spelling helpers in the IR,
+  a module data-layout string, generic debug
   metadata tags/fields and generic ThinLTO summary fields.
 
 ## Ordered work
 
 ### 0. Finish the existing opcode cleanup
 
-Complete the pending checks and commit the existing change. Audit both active
+Completed in `763cf20`. Audit both active
 callers and orphaned tracked files. Keep LLVM instruction tags bounded; module
 directives belong to their own structured objects.
 
@@ -38,6 +40,8 @@ Done when keyword/error/directive regressions pass and corpus acceptance has
 no unexplained regression. This is a small closure task already in progress.
 
 ### 1. Remove literal text from pass and semantic construction paths
+
+Implemented, with verification recorded in `doc/log.md`.
 
 Use `add_constant_value` with `Constant` and `IntegerValue`; add ergonomic typed
 builders only where they improve callers. IntegerValue already supports
