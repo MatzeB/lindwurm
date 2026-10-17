@@ -20,7 +20,9 @@ reads one of its masks has an integer form:
   (the lane's bit of the mask's sign bits, which all extracts of a mask
   share); by a `bitcast` to `iN` and the `or`, `and` and
   `xor` reductions, which take the mask's sign bits with the target's
-  `movmsk` intrinsic (`MaskTarget.movmsk()`) on each 128-bit chunk.
+  `movmsk` intrinsic (`MaskTarget.movmsk()`) on each 128-bit chunk; by a
+  masked load or store the target keeps (isel/masked_memory.py), which
+  then reads the mask at the data's lane width (`set_masked_mask()`).
 
 Masks of different widths meet through integer `sext`/`trunc` of the masks.
 A select under a constant mask takes the operand where all lanes agree, else
@@ -56,6 +58,7 @@ from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
 from isel.rewrite import as_value, insert_before
 from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
@@ -71,6 +74,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
+    PointerType,
     Type,
     VectorType,
     typ_double,
@@ -174,6 +178,13 @@ def _element_bits(typ: Type) -> int | None:
     return None
 
 
+def _data_bits(ctx: _Context, typ: VectorType) -> int | None:
+    """The lane width of the mask a masked access of `typ` reads."""
+    if isinstance(typ.element_type, PointerType):
+        return ctx.layout.store_size(typ.element_type) * 8
+    return _element_bits(typ.element_type)
+
+
 def _makes_mask(ctx: _Context, operation: Operation) -> bool:
     """Whether `operation`, defining a mask, has an integer form."""
     name = operation.name
@@ -222,6 +233,13 @@ def _reads_mask(ctx: _Context, operation: Operation, value: Value) -> bool:
             isinstance(result_type, IntegerType)
             and result_type.bits <= 64
             and ctx.layout.little_endian
+        )
+    if name is ops.I_Call and masked_kind(operation) is not None:
+        stored, pointer, _, mask, passthru, typ = masked_parts(operation)
+        return (
+            mask is value
+            and value not in (stored, pointer, passthru)
+            and _data_bits(ctx, typ) is not None
         )
     if name is ops.I_Call:
         target = _call_name(operation)
@@ -664,8 +682,15 @@ def _int(anchor: Operation, bits: int, number: int) -> Value:
 
 
 def _read(ctx: _Context, user: Operation, value: Value) -> None:
-    """Replace `user`, reading mask `value` and making no mask."""
+    """Replace `user`, reading mask `value` and making no mask; a masked
+    access reads the integer mask instead."""
     name = user.name
+    if name is ops.I_Call and masked_kind(user) is not None:
+        *_, typ = masked_parts(user)
+        bits = _data_bits(ctx, typ)
+        assert bits is not None
+        set_masked_mask(user, _mask(ctx, user, value, bits))
+        return
     inputs = g.data_inputs(user)
     result = user.results[0]
     typ = g.value_type(result)

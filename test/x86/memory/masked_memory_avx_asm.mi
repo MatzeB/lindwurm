@@ -1,0 +1,337 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// AVX2 masked loads and stores from masked_memory_avx.ll, run to emission:
+// vpmaskmovd/vpmaskmovq for integer lanes, vmaskmovps/vmaskmovpd for
+// floating-point ones, in YMM registers; a pass-through other than zero or
+// poison blends in with vblendvps; a constant mask is a pool constant; a
+// load whose readers all go lane by lane expands, a branch per lane.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @load_first_v8i32(ptr, i32, ptr) #0
+declare void @store_first_v8i32(ptr, i32, ptr) #0
+declare void @load_positive_v4f64(ptr, ptr, ptr) #0
+declare void @store_inner_v8i32(ptr) #0
+declare void @load_all_v4i32(ptr, ptr) #0
+declare void @load_negative_v8f32(ptr, ptr, ptr) #0
+declare void @store_greater_v4i64(ptr, ptr, ptr) #0
+declare void @load_divided_v4i32(ptr, ptr, ptr) #0
+declare <8 x float> @llvm.masked.load.v8f32.p0(ptr, i32, <8 x i1>, <8 x float>)
+declare void @llvm.masked.store.v4i64.p0(<4 x i64>, ptr, i32, <4 x i1>)
+declare <8 x i32> @llvm.masked.load.v8i32.p0(ptr, i32, <8 x i1>, <8 x i32>)
+declare void @llvm.masked.store.v8i32.p0(<8 x i32>, ptr, i32, <8 x i1>)
+declare <4 x double> @llvm.masked.load.v4f64.p0(ptr, i32, <4 x i1>, <4 x double>)
+declare <4 x i32> @llvm.masked.load.v4i32.p0(ptr, i32, <4 x i1>, <4 x i32>)
+attributes #0 = { "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2" }
+}
+g = import generic
+func @load_first_v8i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -2, i32 -3, i32 -4, i32 -5, i32 -6, i32 -7, i32 -8>"]
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.load.v8i32.p0:llvm<ptr> = g.global [@llvm.masked.load.v8i32.p0]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %5:llvm<<8 x i32>> = g.poison
+    %6:llvm<i64> = g.constant [constant="i64 0"]
+    %7:llvm<<8 x i32>> = g.poison
+    %i:llvm<<8 x i32>> = g.insert_element %7, %n, %6
+    %s:llvm<<8 x i32>> = g.shuffle_vector %i, %5, %4
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %3, %s
+    %v:llvm<<8 x i32>>, %8:state = g.call [function_type=llvm<"<8 x i32> (ptr, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.load.v8i32.p0, %p, %2, %m, %1, %0
+    %9:state = g.store [align=4] %v, %out, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// load_first_v8i32:
+// 	.cfi_startproc
+// 	vmovd	%esi, %xmm0
+// 	vpbroadcastd	%xmm0, %ymm0
+// 	vxorps	.Lconst.load_first_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0, %ymm0
+// 	vpcmpgtd	.Lconst.load_first_v8i32.v256.8000000780000006800000058000000480000003800000028000000180000000(%rip), %ymm0, %ymm0
+// 	vpmaskmovd	(%rdi), %ymm0, %ymm1
+// 	vmovups	.Lconst.load_first_v8i32.v256.fffffff8fffffff9fffffffafffffffbfffffffcfffffffdfffffffeffffffff(%rip), %ymm2
+// 	vblendvps	%ymm0, %ymm1, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.load_first_v8i32.v256.8000000780000006800000058000000480000003800000028000000180000000:
+// 	.quad	9223372043297226752
+// 	.quad	9223372051887161346
+// 	.quad	9223372060477095940
+// 	.quad	9223372069067030534
+// .section	.rodata
+// .Lconst.load_first_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// .section	.rodata
+// .Lconst.load_first_v8i32.v256.fffffff8fffffff9fffffffafffffffbfffffffcfffffffdfffffffeffffffff:
+// 	.quad	18446744069414584319
+// 	.quad	18446744060824649725
+// 	.quad	18446744052234715131
+// 	.quad	18446744043644780537
+// ```
+func @store_first_v8i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>, %in:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.store.v8i32.p0:llvm<ptr> = g.global [@llvm.masked.store.v8i32.p0]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %4:llvm<<8 x i32>> = g.poison
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %6:llvm<<8 x i32>> = g.poison
+    %v:llvm<<8 x i32>>, %7:state = g.load [align=4] %in, %0
+    %i:llvm<<8 x i32>> = g.insert_element %6, %n, %5
+    %s:llvm<<8 x i32>> = g.shuffle_vector %i, %4, %3
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %2, %s
+    %8:state = g.call [function_type=llvm<"void (<8 x i32>, ptr, i32, <8 x i1>)">] %llvm.masked.store.v8i32.p0, %v, %p, %1, %m, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// store_first_v8i32:
+// 	.cfi_startproc
+// 	vmovd	%esi, %xmm0
+// 	vpbroadcastd	%xmm0, %ymm0
+// 	vxorps	.Lconst.store_first_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0, %ymm0
+// 	vpcmpgtd	.Lconst.store_first_v8i32.v256.8000000780000006800000058000000480000003800000028000000180000000(%rip), %ymm0, %ymm0
+// 	vmovups	(%rdx), %ymm1
+// 	vpmaskmovd	%ymm1, %ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.store_first_v8i32.v256.8000000780000006800000058000000480000003800000028000000180000000:
+// 	.quad	9223372043297226752
+// 	.quad	9223372051887161346
+// 	.quad	9223372060477095940
+// 	.quad	9223372069067030534
+// .section	.rodata
+// .Lconst.store_first_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// ```
+func @load_positive_v4f64 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %2:llvm<i32> = g.constant [constant="i32 8"]
+    %llvm.masked.load.v4f64.p0:llvm<ptr> = g.global [@llvm.masked.load.v4f64.p0]
+    %3:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %k:llvm<<4 x double>>, %4:state = g.load [align=8] %keys, %0
+    %m:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %k, %3
+    %v:llvm<<4 x double>>, %5:state = g.call [function_type=llvm<"<4 x double> (ptr, i32, <4 x i1>, <4 x double>)">] %llvm.masked.load.v4f64.p0, %p, %2, %m, %1, %4
+    %6:state = g.store [align=8] %v, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// load_positive_v4f64:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vcmppd	$1, %ymm0, %ymm1, %ymm1
+// 	vmaskmovpd	(%rdi), %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_inner_v8i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 false>"]
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 poison, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 poison>"]
+    %llvm.masked.store.v8i32.p0:llvm<ptr> = g.global [@llvm.masked.store.v8i32.p0]
+    %4:state = g.call [function_type=llvm<"void (<8 x i32>, ptr, i32, <8 x i1>)">] %llvm.masked.store.v8i32.p0, %3, %p, %2, %1, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// store_inner_v8i32:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.store_inner_v8i32.v256.00000000ffffffffffffffffffffffffffffffffffffffffffffffff00000000(%rip), %ymm0
+// 	vmovups	.Lconst.store_inner_v8i32.v256.0000000000000001000000010000000100000001000000010000000100000000(%rip), %ymm1
+// 	vpmaskmovd	%ymm1, %ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.store_inner_v8i32.v256.00000000ffffffffffffffffffffffffffffffffffffffffffffffff00000000:
+// 	.quad	18446744069414584320
+// 	.quad	18446744073709551615
+// 	.quad	18446744073709551615
+// 	.quad	4294967295
+// .section	.rodata
+// .Lconst.store_inner_v8i32.v256.0000000000000001000000010000000100000001000000010000000100000000:
+// 	.quad	4294967296
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	1
+// ```
+func @load_all_v4i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.load.v4i32.p0:llvm<ptr> = g.global [@llvm.masked.load.v4i32.p0]
+    %v:llvm<<4 x i32>>, %4:state = g.call [function_type=llvm<"<4 x i32> (ptr, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.load.v4i32.p0, %p, %3, %2, %1, %0
+    %5:state = g.store [align=4] %v, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// load_all_v4i32:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load_negative_v8f32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x float>> = g.poison
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.load.v8f32.p0:llvm<ptr> = g.global [@llvm.masked.load.v8f32.p0]
+    %3:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %k:llvm<<8 x float>>, %4:state = g.load [align=4] %keys, %0
+    %m:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %k, %3
+    %v:llvm<<8 x float>>, %5:state = g.call [function_type=llvm<"<8 x float> (ptr, i32, <8 x i1>, <8 x float>)">] %llvm.masked.load.v8f32.p0, %p, %2, %m, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// load_negative_v8f32:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vcmpps	$1, %ymm1, %ymm0, %ymm0
+// 	vmaskmovps	(%rdi), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_greater_v4i64 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %values:llvm<ptr>, %keys:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 8"]
+    %llvm.masked.store.v4i64.p0:llvm<ptr> = g.global [@llvm.masked.store.v4i64.p0]
+    %v:llvm<<4 x i64>>, %2:state = g.load [align=8] %values, %0
+    %k:llvm<<4 x i64>>, %3:state = g.load [align=8] %keys, %0
+    %m:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %k, %v
+    %4:state = g.call [function_type=llvm<"void (<4 x i64>, ptr, i32, <4 x i1>)">] %llvm.masked.store.v4i64.p0, %v, %p, %1, %m, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// store_greater_v4i64:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdx), %ymm1
+// 	vpcmpgtq	%ymm0, %ymm1, %ymm1
+// 	vpmaskmovq	%ymm0, %ymm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load_divided_v4i32 {
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %divisors:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.load.v4i32.p0:llvm<ptr> = g.global [@llvm.masked.load.v4i32.p0]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %d:llvm<<4 x i32>>, %4:state = g.load [align=4] %divisors, %0
+    %m:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %d, %3
+    %v:llvm<<4 x i32>>, %5:state = g.call [function_type=llvm<"<4 x i32> (ptr, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.load.v4i32.p0, %p, %2, %m, %1, %4
+    %r:llvm<<4 x i32>>, %6:state = g.udiv %v, %d, %5
+    %7:state = g.store [align=4] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// load_divided_v4i32:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movl	12(%rsi), %ecx
+// 	movl	8(%rsi), %r8d
+// 	movl	4(%rsi), %r9d
+// 	movl	(%rsi), %esi
+// 	xorl	%eax, %eax
+// 	xorl	%r10d, %r10d
+// 	testl	%esi, %esi
+// 	je	.LBB7_2
+// 	movl	(%rdi), %r10d
+// .LBB7_2:
+// 	xorl	%r11d, %r11d
+// 	testl	%r9d, %r9d
+// 	je	.LBB7_4
+// 	movl	4(%rdi), %r11d
+// .LBB7_4:
+// 	testl	%r8d, %r8d
+// 	je	.LBB7_6
+// 	movq	%rbx, 8(%rsp)
+// 	.cfi_offset %rbx, -24
+// 	movl	8(%rdi), %ebx
+// 	movq	%rbx, (%rsp)
+// 	movq	8(%rsp), %rbx
+// 	jmp	.LBB7_7
+// .LBB7_6:
+// 	.cfi_restore %rbx
+// 	movq	%rax, (%rsp)
+// .LBB7_7:
+// 	testl	%ecx, %ecx
+// 	je	.LBB7_9
+// 	movl	12(%rdi), %edi
+// 	jmp	.LBB7_10
+// .LBB7_9:
+// 	xorl	%edi, %edi
+// .LBB7_10:
+// 	movq	%r10, %rax
+// 	movq	%rdx, %r10
+// 	xorl	%edx, %edx
+// 	divl	%esi
+// 	movq	%rax, %rsi
+// 	movq	%r11, %rax
+// 	xorl	%edx, %edx
+// 	divl	%r9d
+// 	movq	%rax, %r9
+// 	movq	(%rsp), %rax
+// 	xorl	%edx, %edx
+// 	divl	%r8d
+// 	movq	%rax, %r8
+// 	movq	%rdi, %rax
+// 	xorl	%edx, %edx
+// 	divl	%ecx
+// 	movl	%esi, (%r10)
+// 	movl	%r9d, 4(%r10)
+// 	movl	%r8d, 8(%r10)
+// 	movl	%eax, 12(%r10)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

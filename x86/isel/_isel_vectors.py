@@ -14,6 +14,7 @@ from isel import matchers as g
 from isel.generic_ops import LLVMValueType
 from isel.isel import Forward, isel_map_state, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
+from isel.masked_memory import masked_parts
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -57,7 +58,7 @@ from ..operands import (
     add_state_op,
     add_state_res,
 )
-from ._isel_address import AddressMatch
+from ._isel_address import AddressMatch, match_address
 from .legalize import vector_pool_entry
 
 
@@ -1578,6 +1579,60 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     return _binary(
         ctx, block, ins.I_ADDPSrr if width == 32 else ins.I_ADDPDrr, product, c
     )
+
+
+def _masked_move(ctx: X86ISel, typ: VectorType, store: bool) -> MIOperationName:
+    """`vmaskmovps`/`vmaskmovpd` for floating-point lanes, and for integer
+    ones without AVX2, which brings `vpmaskmovd`/`vpmaskmovq`."""
+    wide = element_bits(typ) == 64
+    if typ.element_type in (typ_float, typ_double) or (
+        X86Feature.FeatureAVX2 not in ctx.policy.features
+    ):
+        stem = "VMASKMOVPD" if wide else "VMASKMOVPS"
+    else:
+        stem = "VPMASKMOVQ" if wide else "VPMASKMOVD"
+    op = getattr(ins, f"I_{stem}{'mr' if store else 'rm'}")
+    assert isinstance(op, MIOperationName)
+    return _form(ctx, op)
+
+
+def select_masked_memory(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:
+    """A masked load or store that `masked_memory_legality()` kept, its mask
+    integer lanes of the data's width: `vmaskmov*`, which leaves the memory
+    of inactive lanes alone and does not fault on it, and loads zeros
+    there. A load under a pass-through other than zero, poison or undef
+    blends it in. The state after, and the loaded value."""
+    stored, pointer, _, mask, passthru, typ = masked_parts(call)
+    block = isel_parent(ctx, call)
+    address = match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses)
+    op = _masked_move(ctx, typ, stored is not None)
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    isel._isel_reg_op(ctx, operation, op.OP_src1, mask)
+    if stored is not None:
+        isel._isel_reg_op(ctx, operation, op.OP_src2, stored)
+        isel._isel_address_op(ctx, operation, op.OP_dst, address)
+    else:
+        isel._isel_address_op(ctx, operation, op.OP_src2, address)
+    state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, call, state)
+    if stored is not None:
+        return state, None
+    loaded = add_reg_res(operation, op.RES_dst)
+    assert passthru is not None
+    payload = (
+        g.payload(passthru) if g.matches(passthru, generic_ops.I_Constant) else None
+    )
+    if g.is_undef_or_poison(passthru) or isinstance(payload, ConstantAggregateZero):
+        return state, loaded
+    blend = _form(
+        ctx, ins.I_VBLENDVPDrrr if element_bits(typ) == 64 else ins.I_VBLENDVPSrrr
+    )
+    selection = new_mi_operation(blend, block)
+    isel._isel_reg_op(ctx, selection, blend.OP_src1, passthru)
+    add_reg_op(selection, blend.OP_src2, loaded)
+    isel._isel_reg_op(ctx, selection, blend.OP_src3, mask)
+    return state, add_reg_res(selection, blend.RES_dst)
 
 
 def _bitcast(ctx: X86ISel, instruction: Operation) -> Value | Forward:

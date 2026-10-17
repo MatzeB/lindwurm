@@ -54,6 +54,7 @@ from isel.magic_division import (
     signed_division,
     unsigned_division,
 )
+from isel.masked_memory import MaskedKind, masked_kind
 from isel.mir_bounds import unsigned_upper_bound
 from isel.mir_state import (
     contract_load_state,
@@ -1375,6 +1376,11 @@ def _isel_builtin(
     source_operands = g.data_inputs(llvm_call)
     llvm_target = source_operands[0]
     target_name = g.attr(llvm_target, "name")
+    if masked_kind(llvm_call) in (MaskedKind.LOAD, MaskedKind.STORE):
+        state, loaded = _isel_vectors.select_masked_memory(ctx, llvm_call)
+        if loaded is not None:
+            isel_map_value(ctx, llvm_call, loaded)
+        return state, loaded
     if target_name is not None:
         vector_result = _isel_vectors.select_intrinsic(ctx, llvm_call, target_name)
         if vector_result is not None:

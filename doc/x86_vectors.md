@@ -90,8 +90,19 @@ state wiring; see [isel.md](isel.md#vector-legalization). It preserves current
 MIR operands and leaves the LLVM graph unchanged. Scalar legalization consumes
 the resulting operations and supplies integer/pointer carriers afterward.
 
-Masked loads and stores are expanded before this pass (`doc/isel.md`,
-"Masked memory intrinsics"). Lanes at a variable index go through a stack
+With AVX, masked loads and stores of a whole XMM or YMM register of 32- or
+64-bit lanes stay calls (`masked_memory_legality()` in
+`x86/isel/memops.py`); the others are expanded before this pass
+(`doc/isel.md`, "Masked memory intrinsics"). The mask pass gives a kept
+call its mask as integer lanes of the data's width, and this pass splits a
+256-bit call into two of 128 bits where the graph keeps to XMM registers,
+the second 16 bytes on. Selection makes them `vmaskmovps`/`vmaskmovpd`, or
+`vpmaskmovd`/`vpmaskmovq` for integer lanes with AVX2, which leave the
+memory of inactive lanes alone, fault on none of it and load zeros there;
+a pass-through other than zero or poison is blended in with
+`vblendvps`/`vblendvpd`. A call whose mask stays `<N x i1>`, because every
+reader of what it loads goes lane by lane, expands after the mask pass
+(`lower_masked_memory_masks()`). Lanes at a variable index go through a stack
 slot (doc/vector_legalization.md, step 4). Vector ABI splitting,
 volatile/atomic or packed-bit memory, inactive gathers and other vector
 intrinsics are rejected.
@@ -667,6 +678,7 @@ Operations on legal types are legal where selection has a packed form
 | qword compares without SSE4.1 (equality) or SSE4.2 (order) | unroll | dword compares and shuffles, as LLVM does |
 | vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
+| masked loads and stores | with AVX, legal on whole XMM or YMM registers of 32- or 64-bit lanes (`vmaskmov*`), in halves without YMM pieces; the rest expanded before legalization | wider ones split and short ones widened, as LLVM does |
 | gathers | with fast AVX2 gathers and a constant mask, kept as `g.gather` and split; otherwise expanded before legalization (`expand_masked_memory()`) | variable masks at the lane width of the data |
 | scatters | expanded before legalization | |
 

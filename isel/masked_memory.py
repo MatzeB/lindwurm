@@ -25,6 +25,13 @@ LLVM's `isLegalMaskedLoad`/`isLegalMaskedStore`/`isLegalMaskedGather`/
 and answers whether vector legalization and selection take the call as it
 is. A load or store with a mask of all ones becomes the plain vector access
 without asking: it is always as cheap.
+
+A call the target keeps reads its mask as integer lanes of the data's
+width once `lower_vector_masks()` has run, as LLVM's x86 lowering passes
+`VMASKMOV` a vector mask: the mask pass rewrites the masks it promotes
+(`set_masked_mask()`), and `lower_masked_memory_masks()` then gives a
+constant mask its integer lanes and expands the calls whose mask stayed
+`<N x i1>` after all.
 """
 
 from __future__ import annotations
@@ -40,7 +47,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.gather import form_gather
 from isel.generic_ops import GenericAttributes, LLVMValueType
-from isel.rewrite import as_value
+from isel.rewrite import as_value, declare_function
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -51,7 +58,17 @@ from llvm_ir.constants import (
     PoisonValue,
 )
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_i1, typ_void
+from llvm_ir.types import (
+    FunctionType,
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+    typ_i1,
+    typ_void,
+)
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import MIFunction, set_value_name
 from mir.mistate import StateType, type_state
@@ -102,7 +119,7 @@ def masked_kind(call: Operation) -> MaskedKind | None:
     return None
 
 
-def _parts(
+def masked_parts(
     call: Operation,
 ) -> tuple[Value | None, Value, int | None, Value, Value | None, VectorType]:
     """`(stored value, pointer, alignment, mask, pass-through, vector type)`
@@ -129,6 +146,88 @@ def _parts(
         align = None
     assert isinstance(typ, VectorType)
     return stored, pointer, align, mask, passthru, typ
+
+
+def masked_address_operand(operation: Operation) -> int | None:
+    """The operand number of the address of a masked load or store, which
+    the access can compute in its address mode as a plain one does; None
+    for anything else, gathers and scatters included."""
+    kind = masked_kind(operation)
+    if kind is MaskedKind.LOAD:
+        return 1
+    if kind is MaskedKind.STORE:
+        return 2
+    return None
+
+
+def _mask_index(call: Operation) -> int:
+    """The position of the mask among the call's arguments: last of a store,
+    in front of the pass-through of a load."""
+    stored = masked_kind(call) in (MaskedKind.STORE, MaskedKind.SCATTER)
+    return len(g.call_arguments(call)) - (1 if stored else 2)
+
+
+def _type_name(typ: Type) -> str:
+    """LLVM's intrinsic name mangling of a vector type: `v8f32`, `v4i64`,
+    `v4p0`."""
+    if isinstance(typ, VectorType):
+        return f"v{typ.num_elements}{_type_name(typ.element_type)}"
+    if isinstance(typ, IntegerType):
+        return f"i{typ.bits}"
+    if isinstance(typ, PointerType):
+        return f"p{typ.address_space_id}"
+    if typ is typ_float:
+        return "f32"
+    if typ is typ_double:
+        return "f64"
+    raise ValueError(f"No intrinsic name for {typ}")
+
+
+def masked_signature(
+    call: Operation, typ: VectorType, mask: Type, pointer: Type | None = None
+) -> tuple[str, FunctionType]:
+    """The name and function type of masked call `call` with data of `typ`,
+    a mask of type `mask` and, for a gather or scatter, pointers of type
+    `pointer`; the other parameters keep theirs."""
+    kind = masked_kind(call)
+    assert kind is not None
+    old = g.attr(call, "function_type")
+    parameters = list(old.parameter_types)
+    stored = kind in (MaskedKind.STORE, MaskedKind.SCATTER)
+    if stored:
+        parameters[0] = typ
+        address = 1
+    else:
+        parameters[-1] = typ
+        address = 0
+    if pointer is not None:
+        parameters[address] = pointer
+    parameters[_mask_index(call)] = mask
+    function_type = FunctionType(
+        typ_void if stored else typ, tuple(parameters), old.variable_arguments
+    )
+    name = (
+        f"llvm.masked.{kind.value}.{_type_name(typ)}.{_type_name(parameters[address])}"
+    )
+    return name, function_type
+
+
+def set_masked_mask(call: Operation, mask: Value) -> None:
+    """Make masked call `call` read `mask`, an integer mask after mask
+    lowering, and name the intrinsic of that type."""
+    block = call.block
+    assert block is not INVALID_BLOCK
+    *_, typ = masked_parts(call)
+    name, function_type = masked_signature(call, typ, g.value_type(mask))
+    call.operands[1 + _mask_index(call)].set(mask)
+    callee = declare_function(call, name, function_type)
+    old = call.operands[0].value
+    call.operands[0].set(_constant(block, callee, call))
+    if not old.uses and isinstance(old.owner, Operation):
+        invalidate_operation(old.owner)
+    call.properties = GenericAttributes(
+        {"function_type": function_type}, call.properties
+    )
 
 
 def _emit(
@@ -187,7 +286,7 @@ class _Lanes:
     def __init__(self, call: Operation, layout: DataLayout) -> None:
         self.call = call
         self.layout = layout
-        stored, pointer, align, mask, passthru, typ = _parts(call)
+        stored, pointer, align, mask, passthru, typ = masked_parts(call)
         self.stored = stored
         self.pointer = pointer
         # A gather or scatter: each lane has its own address.
@@ -540,3 +639,41 @@ def expand_masked_memory(
         else:
             _expand_variable(call, lanes, blocks)
     return expanded
+
+
+def _lane_bits(typ: VectorType, layout: DataLayout) -> int:
+    return layout.store_size(typ.element_type) * 8
+
+
+def lower_masked_memory_masks(function: MIFunction, layout: DataLayout) -> bool:
+    """After `lower_vector_masks()`: give the masked calls left with a
+    constant `<N x i1>` mask its lanes as integers of the data's width, and
+    expand those whose variable mask stayed `<N x i1>`, as the mask pass
+    leaves a group whose other readers go lane by lane."""
+    changed = False
+    blocks = _Blocks(function)
+    calls = [op for block in function for op in block if masked_kind(op)]
+    for call in calls:
+        *_, mask, _, typ = masked_parts(call)
+        mask_type = g.value_type(mask)
+        assert isinstance(mask_type, VectorType)
+        if mask_type.element_type != typ_i1:
+            continue
+        changed = True
+        lanes = _constant_mask(mask)
+        undefined = g.matches(mask, ops.I_PoisonValue, ops.I_UndefValue)
+        if lanes is None and not undefined:
+            _expand_variable(call, _Lanes(call, layout), blocks)
+            continue
+        block = call.block
+        assert block is not INVALID_BLOCK
+        bits = IntegerType(_lane_bits(typ, layout))
+        integer = ConstantVector(
+            VectorType(bits, typ.num_elements),
+            [
+                ConstantInt(bits, -1 if active else 0)
+                for active in (lanes or [False] * typ.num_elements)
+            ],
+        )
+        set_masked_mask(call, _constant(block, integer, call))
+    return changed

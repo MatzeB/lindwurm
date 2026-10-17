@@ -41,6 +41,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.generic_print import type_text
+from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
 from isel.rewrite import as_value, emit_before, insert_before, replace_pure
 from llvm_ir.constants import (
     BINARY_OPCODES,
@@ -704,6 +705,10 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
             anchor,
             (PoisonValue if name is ops.I_PoisonValue else UndefValue)(part_type),
         )
+    elif not lanes and masked_kind(anchor) is MaskedKind.LOAD:
+        loaded = _masked_part(ctx, anchor, number, part_type, offset)
+        assert loaded is not None
+        result = loaded
     elif name is ops.I_Load:
         result = _load_part(
             ctx,
@@ -1049,6 +1054,42 @@ def _store_part(
             align=gcd(align, offset + at),
         ).results[0]
     return state
+
+
+def _masked_part(
+    ctx: Context, anchor: Operation, number: int, part_type: Type, offset: int
+) -> Value | None:
+    """Piece `number` of masked load or store `anchor`, `offset` bytes into
+    its memory: the same call on the pieces of its data and mask, after the
+    pieces before it in the state chain. The loaded piece, None for a
+    store. The target keeps only vectors whose pieces are whole."""
+    stored, pointer, align, mask, passthru, _ = masked_parts(anchor)
+    assert isinstance(part_type, VectorType)
+    mask_piece = _get_piece(ctx, mask, number)
+    name, function_type = masked_signature(anchor, part_type, g.value_type(mask_piece))
+    callee = declare_function(anchor, name, function_type)
+    address = _address(ctx, anchor, pointer, offset)
+    arguments = (
+        [_get_piece(ctx, stored, number), address] if stored is not None else [address]
+    )
+    if align is not None:
+        arguments.append(_integer(anchor, gcd(align, offset) if offset else align))
+    arguments.append(mask_piece)
+    if passthru is not None:
+        arguments.append(_get_piece(ctx, passthru, number))
+    state = _state_input(anchor)
+    if state is not None and ctx.states.get(anchor):
+        state = ctx.states[anchor][-1]
+    call = _emit(
+        ctx,
+        anchor,
+        ops.I_Call,
+        typ_void if stored is not None else part_type,
+        [_constant(anchor, callee), *arguments],
+        state=state,
+        attributes={"num_arguments": len(arguments), "function_type": function_type},
+    )
+    return None if stored is not None else call.results[0]
 
 
 def _regroups(source: Value, typ: VectorType) -> bool:
@@ -1637,6 +1678,14 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
     inputs = g.data_inputs(operation)
     lanes = operation in ctx.unrolled
     result: Value
+    if masked_kind(operation) is MaskedKind.STORE:
+        assert not lanes
+        *_, vector_type = masked_parts(operation)
+        offset = 0
+        for n, part_type in enumerate(_part_types(ctx, vector_type, False)):
+            _masked_part(ctx, operation, n, part_type, offset)
+            offset += ctx.layout.store_size(part_type)
+        return
     if name is ops.I_Store:
         vector, ptr = inputs
         vector_type = g.value_type(vector)
@@ -2445,6 +2494,12 @@ _PIECE_OPERATIONS = frozenset(
 
 
 def _piece_rewritable(ctx: Context, op: Operation) -> bool:
+    if op.name is ops.I_Call and masked_kind(op) in (
+        MaskedKind.LOAD,
+        MaskedKind.STORE,
+    ):
+        # Pieces of the target's sizes, which it keeps (`_masked_part()`).
+        return True
     if op.name is ops.I_Call:
         name = _call_name(op)
         if name.startswith("llvm.vector.reduce."):

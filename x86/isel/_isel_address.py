@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.masked_memory import masked_address_operand
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT
@@ -102,8 +103,10 @@ def protected_addresses(function: MIFunction) -> frozenset[Value]:
                     user = use.owner
                     if user.name is generic_ops.I_PtrAdd:
                         continue
-                    if (user.name is generic_ops.I_Load and use.number == 0) or (
-                        user.name is generic_ops.I_Store and use.number == 1
+                    if (
+                        (user.name is generic_ops.I_Load and use.number == 0)
+                        or (user.name is generic_ops.I_Store and use.number == 1)
+                        or masked_address_operand(user) == use.number
                     ):
                         continue
                     materializing_blocks.add(user.block)
@@ -159,7 +162,8 @@ def _single_local_use(value: Value) -> bool:
 
 
 def _only_addressed(value: Value) -> bool:
-    """Whether every use of `value` is the address of a load or store: then
+    """Whether every use of `value` is the address of a load or store,
+    masked ones included: then
     no instruction needs it as a value, and each access can compute it in
     its address mode, where it costs nothing. Its operands dominate it and
     so every access, in whichever block."""
@@ -170,6 +174,8 @@ def _only_addressed(value: Value) -> bool:
         if user.name is generic_ops.I_Load and use.number == 0:
             continue
         if user.name is generic_ops.I_Store and use.number == 1:
+            continue
+        if masked_address_operand(user) == use.number:
             continue
         return False
     return True

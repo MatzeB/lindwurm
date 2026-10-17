@@ -250,7 +250,11 @@ vector operations before types are legalized, independent of them:
 - `expand_masked_memory()` (`isel/masked_memory.py`): masked loads and
   stores, gathers and scatters, all-active gathers included (step 6): one
   scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin
-  does.
+  does, except for the calls the target keeps through its legality hook.
+  A kept call reads its mask as integer lanes after the mask pass, splits
+  into calls on the pieces of its data and mask, each in the state chain
+  after the one before (`_masked_part()`), and has no lane form: it never
+  unrolls, and a neighbor that does hands it its lanes put together.
 - `expand_vector_intrinsics()` (`isel/vector_intrinsics.py`): ordered
   `llvm.vector.reduce.fadd`/`fmul` and `llvm.experimental.cttz.elts`.
 - Aggregates with vector members: `insertvalue`/`extractvalue` of a

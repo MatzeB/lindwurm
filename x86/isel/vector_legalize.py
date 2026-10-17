@@ -6,6 +6,7 @@ from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.vector_intrinsics import expand_vector_intrinsics
 from isel.vector_legalize import (
     OperationAction,
@@ -287,7 +288,7 @@ def _ymm_conversion(operation: Operation) -> bool:
 def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     """Whether `operation` has a selection for YMM pieces (`_YMM_LANEWISE`,
     mask compares and their extensions, bitcasts between vectors, native
-    lane-wise intrinsics)."""
+    lane-wise intrinsics, masked loads and stores)."""
     name = operation.name
     if name in _YMM_LANEWISE or name is ops.I_Gather:
         return True
@@ -316,6 +317,12 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
                 for v in (operation.results[0], operation.operands[0].value)
             )
         )
+    if name is ops.I_Call and masked_kind(operation) in (
+        MaskedKind.LOAD,
+        MaskedKind.STORE,
+    ):
+        # `vmaskmovps` and the rest, kept by `masked_memory_legality()`.
+        return True
     if name is ops.I_Call:
         target = g.attr(operation.operands[0].value, "name", "") or ""
         if target.startswith("llvm.vector.reduce."):
@@ -766,7 +773,8 @@ def legalize_x86_vectors(
     """Check vector features, then legalize the function's vectors with the
     x86 policy (doc/vector_legalization.md): vector intrinsics expand into
     other vector operations first, as LLVM expands them before type
-    legalization, then masks become integer lanes."""
+    legalization, then masks become integer lanes; the masked loads and
+    stores the target keeps read them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
     expanded = expand_vector_intrinsics(function)
     vectors = X86VectorLegalization(policy.features)
@@ -777,6 +785,7 @@ def legalize_x86_vectors(
         X86MaskTarget(policy.features),
         exclude=_lane_bound_masks(function, layout, vectors),
     )
+    changed = lower_masked_memory_masks(function, layout) or changed
     return (
         legalize_vectors(function, vectors, layout, parallel_loads=parallel_loads)
         or changed

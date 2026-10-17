@@ -47,10 +47,23 @@ def _legal_masked(features: X86Feature, access: MaskedAccess) -> bool:
     return _legal_gather_scatter(features, access)
 
 
-def _legal_masked_load_store(_features: X86Feature, _access: MaskedAccess) -> bool:
-    """`VMASKMOVPS`/`VMASKMOVPD` and `VPMASKMOVD`/`VPMASKMOVQ`; not selected
-    yet."""
-    return False
+def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool:
+    """`vmaskmovps`/`vmaskmovpd` with AVX, `vpmaskmovd`/`vpmaskmovq` with
+    AVX2, for whole XMM or YMM registers of 32- or 64-bit integer or
+    floating-point lanes, as `X86TTIImpl::isLegalMaskedLoad` allows them
+    without AVX-512. A 256-bit vector works in two halves where its graph
+    keeps to XMM registers. Wider and shorter vectors, which LLVM splits
+    or widens, still expand."""
+    if X86Feature.FeatureAVX not in features:
+        return False
+    element = access.typ.element_type
+    if element in (typ_float, typ_double):
+        bits = 32 if element is typ_float else 64
+    elif isinstance(element, IntegerType) and element.bits in (32, 64):
+        bits = element.bits
+    else:
+        return False
+    return bits * access.typ.num_elements in (128, 256)
 
 
 def _legal_gather_scatter(features: X86Feature, access: MaskedAccess) -> bool:
