@@ -7663,3 +7663,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   preallocated.arg index/attribute rules and teardown-token rules remain open.
   These are subsequent protocol checks, rather than claims made by this chunk.
   No new Python bug is asserted. The broad LLVM IR goal remains active.
+
+## 2026-10-17 — Audit the remaining preallocation intrinsic protocol
+
+- Kept the Rust sources at fe718480 unchanged while its fresh full-suite gate
+  runs. Read pinned Verifier.cpp's call_preallocated_setup/arg/teardown cases,
+  the three Intrinsics.td signatures, and LangRef's protocol sections.
+- An independent 15-case LLVM 21.1.8/Rust probe establishes eleven remaining
+  rejection gaps: unused dynamic/undef setup counts; missing arg call-site
+  attributes; negative/out-of-range/dynamic/undef argument indices; wrong arg
+  and teardown tokens; setup tokens used as ordinary intrinsic arguments; and
+  preallocated function attributes on ordinary calls. All LLVM rejections are
+  ordinary verifier diagnostics, not crashes. Evidence and complete inputs:
+  /tmp/llparse_preallocated_protocol_audit.{py,json,log} and
+  /tmp/llparse_preallocated_protocol_cases/.
+- Four follow-up probes establish three more gaps: declaration-provided
+  preallocated does not satisfy an arg call's required call-site attribute;
+  a group-provided attribute on an ordinary call is invalid; and an unused
+  setup declaration with an i64 count violates the intrinsic signature.
+  A call-site attribute group on preallocated.arg is a valid positive control.
+  Evidence: /tmp/llparse_preallocated_protocol_attribute_audit.json.
+- Positive controls also establish that LLVM accepts unused literal zero and
+  negative setup counts. Do not replace the required literal check with an
+  unconditional positive-count constraint. Argument indices use signed i32
+  comparisons against their corresponding setup count. Runtime acceptance is
+  not proof of defined stack/lifetime behavior or valid target lowering.
+- Next implementation: classify the three intrinsic operations, validate their
+  signatures and standalone local rules, check setup users and matching token
+  origins, and extend candidate views/affected-user checks to index edits and
+  call-site attribute-group definitions. Cover forward groups and staged links,
+  exact rollback, native construction, token/callee/name changes, cloning and
+  joint edits. Call-site groups count as call-site attributes; declaration
+  attributes must not be inherited for this requirement.
+- Keep nesting, dynamic stack lifetime and target ABI lowering separate from
+  structural verifier checks. The LangRef describes additional runtime/UB
+  conditions not established by these probes. No new Python or LLVM bug is
+  asserted by this audit. The broad LLVM IR goal remains active.
