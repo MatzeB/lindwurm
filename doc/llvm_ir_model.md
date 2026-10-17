@@ -3820,3 +3820,44 @@ for traversal/verification, and compares both outputs after LLVM canonicalizes
 metadata numbering and omits unreferenced metadata definitions. This requires
 an LLVM library exporting the Itanium member symbols, as Nix LLVM 21.1.8 does;
 it does not require headers or a matching local checkout build.
+
+## Post-dominance and CFG control dependence
+
+`Module::post_dominance_info(function)` and
+`ControlFlowGraph::post_dominance_info()` build an immutable, module-borrowed
+`PostDominanceInfo`. It includes every function block, including entry-unreachable
+regions. A synthetic exit is represented only inside the analysis; no IR block
+or value is allocated. Declarations have an empty real-block analysis.
+
+`immediate_post_dominator` and `nearest_common_post_dominator` return a real
+`BlockId`, or `None` when the answer is the synthetic exit. `post_dominates` is
+reflexive; `strictly_post_dominates` excludes equality. All block arguments are
+checked for ownership, validity and function scope. Rebuild after CFG edits;
+the immutable borrow prevents using the view while mutating its module.
+
+`roots()` exposes reverse-DFS roots: real CFG exits plus representatives of
+exitless regions. Root selection follows LLVM's GenericDomTreeConstruction:
+cover real exits backwards, use a function-layout-ordered forward DFS to select
+the furthest uncovered node, cover its predecessors, then remove roots that can
+reach another root. This gives deterministic LLVM-style results inside infinite
+and irreducible regions without asserting termination or quantifying over every
+infinite execution. Swapping branch successor order does not change root choice.
+
+`virtual_exit_children()` lists all real blocks immediately below the synthetic
+exit in function layout order. These are not the same as `roots()`; a branch
+between returning and nonreturning regions can be a virtual-exit child without
+being a selected reverse-DFS root.
+
+`post_dominance_frontier(block)` lists blocks with a successor post-dominated by
+`block` that are not strictly post-dominated by it. Results are unique and in
+function layout order, including self-frontiers at cycles. It uses explicit CFG
+edges and LLVM's selected-root convention, not implicit throwing/nonreturning
+call behavior, and is not by itself a proof of safe instruction motion.
+Parallel successor occurrences do not duplicate frontier members.
+
+The implementation uses iterative root walks and the existing iterative
+Lengauer–Tarjan dominator engine on the augmented reverse graph. The
+`post_dominators` example prints immediate post-dominators. The repeatable
+`scripts/compare_llvm_post_dominators.py` comparison decodes actual opt trees,
+including versions that omit an explicit virtual root for a single exit, and
+checks named fixtures and generated CFGs.

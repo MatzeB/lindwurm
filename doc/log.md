@@ -7975,3 +7975,46 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Existing passes/parser/printer paths are unchanged by these new explicit
   operations; no broader corpus/Python solver parity claim is made here.
   Full LLVM expressiveness and the general strength-reduction solver remain open.
+
+## 2026-10-17 — Native post-dominance and control-dependence queries
+
+- Added `PostDominanceInfo` through Module/CFG constructors, complementing
+  forward dominance. Queries provide immediate/common post-dominators,
+  reflexive/strict relations, selected reverse-DFS roots, virtual-exit children
+  and ordered unique post-dominance frontiers. Every public block argument is
+  ownership/scope checked; declarations have no real nodes. The view borrows
+  the module immutably and is rebuilt after CFG edits.
+- Covered all blocks, including unreachable and exitless/irreducible regions.
+  Root selection follows local GenericDomTreeConstruction.h::FindRoots and
+  RemoveRedundantRoots: backward coverage of real exits, layout-ordered LIFO
+  forward DFS, reverse coverage of a furthest node and redundant-root pruning.
+  The synthetic exit is an analysis-only Option tag, never an allocated IR
+  value/block. Selected roots are distinct from all virtual-exit tree children.
+  Infinite-region results follow LLVM's convention, not a termination proof or
+  a universal claim about infinite execution. Frontiers describe explicit CFG
+  control dependence, not implicit call effects or speculation safety.
+- Reused the iterative Lengauer–Tarjan engine over an augmented reverse graph.
+  Added five tests covering diamonds, multiple/different exits, parallel edges,
+  unreachable regions, self/infinite/irreducible cycles, independent path
+  avoidance for every block pair, immediate/common relations and frontiers,
+  ownership/scope errors, no mutation, declarations and native reconstruction
+  after edits. A 12,000-block exitless native graph verifies iterative behavior.
+  Focused evidence: `/tmp/llparse_postdom_native.log`.
+- Added the post_dominators example and repeatable actual-opt comparison script.
+  LLVM 21.1.8 agrees on all 301 inputs (the eight-function fixture plus 300
+  generated CFGs, seed 42): `/tmp/llparse_postdom_llvm_final.log`. A separate
+  invoke/landingpad/resume and callbr fixture also matches:
+  `/tmp/llparse_postdom_llvm_eh_callbr.log`. The decoder handles opt's omission
+  of an explicit virtual-root node for a single real exit. No Python or LLVM
+  bug is asserted.
+- Full Nix suite passes 1,219 tests across 162 targets including both doctests:
+  `/tmp/llparse_postdom_full_tests.log`. The final focused target also passes
+  after strengthening its edit test: inserting an earlier exit changes selected
+  roots and removes the old root's post-dominance of the entry chain, while
+  retaining the disconnected infinite region. Evidence:
+  `/tmp/llparse_postdom_native_final.log`. Final all-target Clippy with warnings
+  denied passes: `/tmp/llparse_postdom_clippy_final.log`; formatting and diff
+  checks pass, and the example is built in validation and main targets.
+  This adds an explicit analysis without changing existing parser/printer/pass
+  paths. Full LLVM expressiveness and the general strength-reduction solver
+  remain open; no broader corpus or Python parity claim is made by this item.

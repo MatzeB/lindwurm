@@ -59,6 +59,7 @@ mod pointer_facts;
 mod pointer_metadata;
 mod pointer_queries;
 mod poison_flags;
+mod post_dominance;
 mod preallocated;
 mod preallocated_protocol;
 mod predecessor_splitting;
@@ -117,6 +118,7 @@ pub use operand_views::{
 };
 pub use pointer_facts::{PointerDereferenceability, PointerQueryError};
 pub use pointer_metadata::PointerResultMetadata;
+pub use post_dominance::PostDominanceInfo;
 pub use profile_weights::BranchWeightProfile;
 pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;

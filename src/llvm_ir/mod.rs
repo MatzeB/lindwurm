@@ -86,6 +86,7 @@ pub use module::MAX_ALIGNMENT;
 pub use module::NoAliasScopeConflict;
 pub use module::NoAliasScopeDeclaration;
 pub use module::PointerResultMetadata;
+pub use module::PostDominanceInfo;
 pub use module::RegionClone;
 pub(crate) use module::valid_alignment;
 pub use module::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
