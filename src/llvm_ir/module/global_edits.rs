@@ -160,18 +160,7 @@ impl Module {
         value: ValueId,
     ) -> Result<(), IrError> {
         let candidate = self.value(value)?;
-        if self.value_function(value)?.is_some() {
-            return Err(IrError::CrossFunction);
-        }
-        if !matches!(
-            candidate.kind,
-            ValueKind::Constant
-                | ValueKind::Global(_)
-                | ValueKind::Function(_)
-                | ValueKind::IndirectSymbol(_)
-        ) {
-            return Err(IrError::InvalidConstant);
-        }
+        self.check_constant_input(value)?;
         if candidate.ty != *value_type {
             return Err(IrError::TypeMismatch);
         }

@@ -5742,3 +5742,40 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   correction after b5fe4ca's recorded full-suite gate, not a new full-suite run.
 - All-target Clippy with warnings denied passes:
   /tmp/llparse_pending_metadata_print_clippy.log. Formatting and diff checks pass.
+## 2026-10-17 — Enforce LLVM Constant input categories throughout the graph
+
+- Reproduced a native validation gap: add_cast_constant accepted pointer-valued
+  InlineAsm as an operand, returning a new constant rather than InvalidConstant.
+  Before-fix evidence: /tmp/llparse_constant_inputs_before.log. Pointer type and
+  absence of function-local scope do not make an LLVM Value a Constant. LLVM's
+  Constants.h:1145 takes Constant* for getCast; InlineAsm.h:34 derives InlineAsm
+  from Value, while GlobalValue.h:48 derives addresses from Constant. These are
+  source checks against the pinned checkout, not an LLVM runtime comparison or
+  a confirmed Python bug.
+- Added Value::is_constant for the bounded LLVM category: literal/expression,
+  global, function, alias and ifunc values. This is independent of a global's
+  mutable/constant storage flag and independent of the optional literal/expression
+  payload on Value. Inline assembly, locals, blocks and metadata wrappers are not
+  Constants. Blockaddress keeps its dedicated function/block-label operand roles.
+- Added one shared kind/scope check for constant operands. Splat, aggregate, GEP,
+  vector-operation, pointer-authentication, cast, binary and comparison builders
+  now preflight it before allocation/interning. Symbol modifiers already have a
+  stricter symbol-kind check. Ordinary operand edits, batch edits/RAUW, global
+  initializers, function data, alias/ifunc targets and verification share the
+  guard. Failed kind checks preserve arenas, caches, names, reverse-use order and
+  hints; foreign/stale/local inputs retain ownership/scope diagnostics.
+- Six integration regressions cover all pointer-constant builder families,
+  exact failed-construction state, ordinary/batch/RAUW rejection, alias/ifunc
+  targets, address-category queries, valid blockaddress labels and checked
+  foreign/stale/local errors. An internal verifier regression constructs the
+  formerly accepted cast with reciprocal links and verifies semantic rejection.
+  Final focused gates pass 158 tests across five targets:
+  /tmp/llparse_constant_inputs_complete_focused.log. All-target Clippy with
+  warnings denied and the roundtrip example build pass:
+  /tmp/llparse_constant_inputs_clippy.log and /tmp/llparse_constant_inputs_build.log.
+- Four corpus replays preserve identical per-file acceptance: Assembler 216/216,
+  Transforms 350/350, benchmark 250/250 and mixed LLVM 328/350 with the same
+  twenty-two failures. Reports: /tmp/llparse_constant_inputs_{assembler,transforms,
+  bench,mixed}.json. Formatting and diff checks pass. This bounded validation
+  follow-up uses focused runtime gates and all-target linting; the preceding
+  full-suite gate remains recorded under b5fe4ca rather than claiming a new one.

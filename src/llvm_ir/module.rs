@@ -12,6 +12,7 @@ mod cfg_queries;
 mod cloning;
 mod comdats;
 mod constant_erasure;
+mod constant_inputs;
 mod constant_queries;
 mod construction;
 mod convergence;
@@ -719,6 +720,19 @@ pub struct Value {
 }
 
 impl Value {
+    /// LLVM's Constant category, including global/function/alias/ifunc
+    /// addresses. The `constant` payload exists only on literal/expression
+    /// values; this query is independent of a global's storage mutability.
+    pub fn is_constant(&self) -> bool {
+        matches!(
+            self.kind,
+            ValueKind::Constant
+                | ValueKind::Global(_)
+                | ValueKind::Function(_)
+                | ValueKind::IndirectSymbol(_)
+        )
+    }
+
     pub fn uses(&self) -> &[OperandId] {
         &self.uses
     }
@@ -4087,9 +4101,7 @@ impl Module {
         if *count == 0 || self.value(element)?.ty != **element_type {
             return Err(IrError::TypeMismatch);
         }
-        if self.value_function(element)?.is_some() {
-            return Err(IrError::CrossFunction);
-        }
+        self.check_constant_input(element)?;
         if !scalable {
             let count = usize::try_from(*count).map_err(|_| IrError::InvalidConstant)?;
             return self.add_aggregate_constant(ty, vec![element; count]);
@@ -4126,9 +4138,7 @@ impl Module {
             if self.value(element)?.ty != *ty {
                 return Err(IrError::TypeMismatch);
             }
-            if self.value_function(element)?.is_some() {
-                return Err(IrError::CrossFunction);
-            }
+            self.check_constant_input(element)?;
         }
         if let Some(id) = self.find_operand_constant(&ty, &elements, |constant| {
             matches!(constant, Constant::Aggregate(_))
@@ -4200,9 +4210,7 @@ impl Module {
                 }
                 observed_shape = Some(shape);
             }
-            if self.value_function(value)?.is_some() {
-                return Err(IrError::CrossFunction);
-            }
+            self.check_constant_input(value)?;
         }
         if observed_shape != result_shape {
             return Err(IrError::TypeMismatch);
@@ -4246,9 +4254,7 @@ impl Module {
         self.check_type_structure(&ty)?;
         self.check_vector_constant_operands(&ty, opcode, &values)?;
         for &value in &values {
-            if self.value_function(value)?.is_some() {
-                return Err(IrError::CrossFunction);
-            }
+            self.check_constant_input(value)?;
         }
         if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::VectorOperation { opcode: existing, .. } if *existing == opcode))? {
             return Ok(id);
@@ -4438,9 +4444,7 @@ impl Module {
             if *ty != expected {
                 return Err(IrError::TypeMismatch);
             }
-            if self.value_function(value)?.is_some() {
-                return Err(IrError::CrossFunction);
-            }
+            self.check_constant_input(value)?;
         }
         Ok(())
     }
@@ -4454,9 +4458,7 @@ impl Module {
         let ty = self.prepare_type(ty)?;
         self.check_type_structure(&ty)?;
         let source_type = &self.value(source)?.ty;
-        if self.value_function(source)?.is_some() {
-            return Err(IrError::CrossFunction);
-        }
+        self.check_constant_input(source)?;
         if !matches!(
             opcode,
             Opcode::Trunc
@@ -4508,9 +4510,7 @@ impl Module {
             if self.value(value)?.ty != ty {
                 return Err(IrError::TypeMismatch);
             }
-            if self.value_function(value)?.is_some() {
-                return Err(IrError::CrossFunction);
-            }
+            self.check_constant_input(value)?;
         }
         if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::Binary { opcode: existing_opcode, flags: existing_flags, .. } if *existing_opcode == opcode && *existing_flags == flags))? {
             return Ok(id);
@@ -4551,9 +4551,7 @@ impl Module {
             return Err(IrError::TypeMismatch);
         }
         for value in values {
-            if self.value_function(value)?.is_some() {
-                return Err(IrError::CrossFunction);
-            }
+            self.check_constant_input(value)?;
         }
         if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::Compare { predicate: existing, .. } if *existing == predicate))? {
             return Ok(id);
@@ -7265,18 +7263,7 @@ impl Module {
                 self.check_global_initializer_linkage(&global.properties, value)
             }
             OperandOwner::Function(owner) => {
-                if self.value_function(value)?.is_some() {
-                    return Err(IrError::CrossFunction);
-                }
-                if !matches!(
-                    candidate.kind,
-                    ValueKind::Constant
-                        | ValueKind::Global(_)
-                        | ValueKind::Function(_)
-                        | ValueKind::IndirectSymbol(_)
-                ) {
-                    return Err(IrError::InvalidConstant);
-                }
+                self.check_constant_input(value)?;
                 let data = self
                     .function(owner)?
                     .data
@@ -7291,9 +7278,7 @@ impl Module {
                 Ok(())
             }
             OperandOwner::IndirectSymbol(owner) => {
-                if self.value_function(value)?.is_some() {
-                    return Err(IrError::CrossFunction);
-                }
+                self.check_constant_input(value)?;
                 let symbol = self.indirect_symbol(owner)?;
                 if symbol.target != id || operand.index != 0 {
                     return Err(IrError::BrokenLink);
@@ -7395,9 +7380,7 @@ impl Module {
                     }
                     return Ok(());
                 }
-                if self.value_function(value)?.is_some() {
-                    return Err(IrError::CrossFunction);
-                }
+                self.check_constant_input(value)?;
                 if self.constant_reaches(value, owner)? {
                     return Err(IrError::InvalidConstant);
                 }

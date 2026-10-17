@@ -1870,6 +1870,22 @@ uses. Merged literals/expressions, removed operands and unpublished context user
 can therefore suppress a directive while unrelated directives survive. A folded
 target's directive can survive if all its incoming uses still correspond. An
 active native hint does not by itself promise that the printer will emit it.
+`Value::is_constant()` exposes LLVM's Constant category: literal/expression
+values and global/function/alias/ifunc addresses. A global address is a Constant
+even when its storage is mutable; its Value.constant payload is still None.
+Inline assembly, instructions, arguments, blocks and metadata wrappers are not
+Constants. Blockaddress's function/block input roles remain a dedicated exception
+for label references, without classifying the block itself as a Constant.
+
+Constant builders preflight both input types and this category before allocating
+values/slots. The same guard applies to ordinary constant operand edits, batch
+edits/RAUW, global initializers, function data and alias/ifunc targets, and is
+rechecked by verification. Inline assembly cannot enter a cast, aggregate, splat,
+GEP, comparison, vector operation or pointer-authentication constant merely by
+having pointer type. Rejected kind checks preserve native state, interning,
+reciprocal uses and hints. Foreign/stale handles and function-local inputs retain
+their checked ownership/scope errors. Inline assembly remains a valid call target.
+
 Immutable operand-free constants share value identity by type and normalized
 payload within a module. Composite builders reuse existing values with the same
 type, properties, and input handles. The least used input's reverse uses index
