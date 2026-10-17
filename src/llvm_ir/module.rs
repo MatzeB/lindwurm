@@ -19,6 +19,7 @@ mod cycle_queries;
 mod declaration_erasure;
 mod dominance_queries;
 mod effect_queries;
+mod function_erasure;
 mod gep_queries;
 mod integer_folding;
 mod intrinsic_upgrade;

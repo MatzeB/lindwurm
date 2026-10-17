@@ -4662,3 +4662,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   tests pass in /tmp/llparse_amdgpu_upgrade_docs.log. Clippy across all targets
   with warnings denied, formatting and diff checks pass. The broader IR goal
   remains active, including intrinsic schemas and general symbol lifecycle APIs.
+
+## 2026-10-16 — Checked complete function erasure
+
+- Added Module::erase_functions and erase_function for definitions and
+  declarations, including staged definitions without blocks. Removes entry/body
+  blocks, instruction results, arguments, function-data inputs and debug records
+  together. Recursive references between selected functions are supported.
+- Traverses dependent constant and metadata-value user graphs iteratively,
+  retiring internal blockaddress/cast chains and local debug wrappers. Wrappers
+  with explicit selected-function scope also retire when unused. Ordinary input
+  constants and context metadata nodes survive. Outside calls, global
+  initializers, metadata nodes or dependent wrappers with surviving users reject
+  the complete edit; no implicit undef/null replacement or partial edit occurs.
+- Preflight checks symbol/value identity, block parents and instruction/item
+  order, slot ownership/index and reciprocal links before any mutation. Grouped
+  input disconnection preserves surviving use order. Every retired handle is a
+  tombstone; symbols can be recreated with fresh IDs. Scoped use-order hints,
+  including pending targets, are discarded and their scope cleared. The older
+  declaration-only API retains its stricter contract and rejects definitions.
+- Six integration tests cover recursive batches, outside-reference rollback,
+  entry blocks and indirect branches, blockaddress global pins and repair,
+  debug/context metadata lifetime, retained use order, fresh allocation/name
+  reuse, staged/foreign/stale handles, declaration/definition data cycles and
+  dependent constant chains. An internal corruption test checks late missing or
+  duplicate reverse links fail before retiring any function or changing hints.
+  CFG construction and DCE on survivors run after function slots are removed.
+- All 44 distinct focused tests pass: library plus declaration/block/constant
+  erasure and borrowed traversal in /tmp/llparse_function_erasure_targeted.log,
+  with the six final function tests in /tmp/llparse_function_erasure_final.log.
+  Clippy across all targets with warnings denied passes:
+  /tmp/llparse_function_erasure_final_clippy.log. Formatting and diff checks pass.
+  This adds an opt-in editing API; ordinary parser/printer behavior is unchanged.
+  No new confirmed Python issue was found.
+- General symbol erasure and intrinsic schemas remain unfinished. Strength
+  reduction's native pipeline covers migrated preparation/countdown/address
+  stages; the general Python formula/cost solver remains unported. The legacy
+  Rust entry point is itself pattern-based. Finishing caller/API migration can
+  remove textual dependencies independently of completing that general solver.

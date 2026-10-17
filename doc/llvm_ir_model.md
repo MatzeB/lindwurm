@@ -245,7 +245,30 @@ order stay intact. Callers can retarget a call, remove orphaned constant users,
 and then retire an obsolete intrinsic declaration before creating/reusing its
 replacement. Erased values' type annotations no longer participate in type
 binding or verification; surviving staged values still require their missing
-definitions. Function-definition and global-symbol erasure remain separate work.
+definitions. Global-symbol erasure remains separate work.
+
+`erase_functions(functions)` removes complete definitions and declarations;
+`erase_function(function)` handles one. This includes entry blocks, arguments,
+instructions, debug records and function-data inputs. Recursive calls and
+references among selected functions disappear together. The operation discovers
+transitive constant and metadata-value users of erased values, including
+blockaddress expressions, no-op native constant casts and wrappers used by debug
+records. These dependencies can retire only if all their users are inside the
+selected graph. Wrappers explicitly scoped to erased functions also retire,
+including unused wrappers with no operand links. Context metadata nodes and
+unrelated input constants remain context-owned. A surviving call, global,
+metadata node or other outside use rejects the whole edit; callers must repair
+such references first. Nothing is implicitly replaced with undef or null.
+
+Preflight checks function/block/item ownership, value kinds, input slot indices
+and reciprocal links before changing any arena. Erasure filters each affected
+reverse-use list once, preserving retained-use order. All owned value, block,
+instruction, debug, wrapper and operand handles become tombstones; surviving
+handles retain identity. Symbol names become available for new allocations,
+which do not recycle retired handles. Scoped source use-list directives are
+invalidated and their scope cleared, including pending directives. Empty edits
+and failures preserve state. Staged definitions without blocks are supported;
+the declaration-only API continues to reject definitions.
 
 `erase_blocks(blocks)` removes a checked set of non-entry blocks, including
 their instructions and debug records; `erase_block(block)` handles one block.
