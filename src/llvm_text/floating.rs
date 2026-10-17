@@ -1,7 +1,7 @@
 //! Bit-exact LLVM floating constants. Values retain their encoding, including
 //! signed zero and NaN payloads; decimal spellings are converted with integer
 //! arithmetic and round-to-nearest-even.
-use crate::llvm_ir::Type;
+use crate::llvm_ir::{Type, floating::canonical_x86_fp80_bits};
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
 
@@ -353,6 +353,9 @@ fn parse_value(text: &str) -> Option<Value> {
 }
 
 fn parse_bits(text: &str, width: u32) -> Option<u128> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
     let bits = u128::from_str_radix(text, 16).ok()?;
     (bits < (1u128.checked_shl(width).unwrap_or(0)) || width == 128).then_some(bits)
 }
@@ -360,27 +363,54 @@ fn parse_bits(text: &str, width: u32) -> Option<u128> {
 /// Parse a scalar floating literal into the exact encoding of its LLVM type.
 pub fn parse_floating_bits(ty: &Type, text: &str) -> Option<u128> {
     if let Some(hex) = text.strip_prefix("0xK") {
-        return (*ty == Type::X86Fp80)
-            .then(|| parse_bits(hex, 80))
-            .flatten();
-    }
-    if let Some(hex) = text.strip_prefix("0xL") {
-        if *ty != Type::Fp128 || hex.len() > 32 {
+        if *ty != Type::X86Fp80
+            || hex.is_empty()
+            || hex.len() > 20
+            || !hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
             return None;
         }
-        let padded = format!("{hex:0>32}");
-        let low = u64::from_str_radix(&padded[..16], 16).ok()?;
-        let high = u64::from_str_radix(&padded[16..], 16).ok()?;
-        return Some(u128::from(low) | (u128::from(high) << 64));
+        // LLLexer::FP80HexToIntPair consumes up to four exponent/sign
+        // hexits first, then up to sixteen significand hexits, without padding.
+        let (high, low) = hex.split_at(hex.len().min(4));
+        let high = parse_bits(high, 16)?;
+        let low = if low.is_empty() {
+            0
+        } else {
+            parse_bits(low, 64)?
+        };
+        return Some(canonical_x86_fp80_bits((high << 64) | low));
     }
-    if let Some(hex) = text.strip_prefix("0xM") {
-        if *ty != Type::PpcFp128 || hex.len() > 32 {
+    if let Some((hex, required)) = text
+        .strip_prefix("0xL")
+        .map(|hex| (hex, Type::Fp128))
+        .or_else(|| text.strip_prefix("0xM").map(|hex| (hex, Type::PpcFp128)))
+    {
+        if *ty != required
+            || hex.is_empty()
+            || hex.len() > 32
+            || !hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
             return None;
         }
-        let padded = format!("{hex:0>32}");
-        let low = u64::from_str_radix(&padded[..16], 16).ok()?;
-        let high = u64::from_str_radix(&padded[16..], 16).ok()?;
-        return Some(u128::from(low) | (u128::from(high) << 64));
+        // LLLexer::HexToIntPair fills the low word only when at least
+        // sixteen hexits are present. Remaining hexits fill the high word.
+        let (low, high) = if hex.len() >= 16 {
+            hex.split_at(16)
+        } else {
+            ("", hex)
+        };
+        let low = if low.is_empty() {
+            0
+        } else {
+            parse_bits(low, 64)?
+        };
+        let high = if high.is_empty() {
+            0
+        } else {
+            parse_bits(high, 64)?
+        };
+        return Some(low | (high << 64));
     }
     if let Some(hex) = text.strip_prefix("0xH") {
         return (*ty == Type::Half).then(|| parse_bits(hex, 16)).flatten();
@@ -472,7 +502,7 @@ fn encode_ppc(value: Value) -> Option<u128> {
 /// Print the canonical LLVM spelling of a stored floating encoding.
 pub fn format_floating_bits(ty: &Type, bits: u128) -> Option<String> {
     match ty {
-        Type::X86Fp80 => return Some(format!("0xK{bits:020X}")),
+        Type::X86Fp80 => return Some(format!("0xK{:020X}", canonical_x86_fp80_bits(bits))),
         Type::Fp128 | Type::PpcFp128 => {
             let prefix = if *ty == Type::Fp128 { 'L' } else { 'M' };
             return Some(format!(

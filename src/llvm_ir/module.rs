@@ -3983,6 +3983,7 @@ impl Module {
     /// Return the module's shared value for an immutable literal constant.
     /// Integer values wrap to their bit width; scalar zero and i1 spellings
     /// normalize before interning. Constants with operands use separate builders.
+    /// x87 encodings normalize through APFloat's unnormal/pseudo-denormal rules.
     pub fn add_constant_value(&mut self, ty: Type, constant: Constant) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
         self.check_type_structure(&ty)?;
@@ -3990,6 +3991,9 @@ impl Module {
             return Err(IrError::InvalidConstant);
         }
         let constant = match (&ty, constant) {
+            (Type::X86Fp80, Constant::Floating(bits)) => {
+                Constant::Floating(super::floating::canonical_x86_fp80_bits(bits))
+            }
             (Type::Integer(_) | Type::Byte(_), Constant::ZeroInitializer) => {
                 Constant::Integer(0.into())
             }

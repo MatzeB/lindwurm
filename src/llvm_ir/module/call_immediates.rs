@@ -236,6 +236,11 @@ impl Module {
                                 };
                                 let raw = raw.to_u128().ok_or(IrError::InvalidConstant)?;
                                 if *ty != Type::PpcFp128 || raw == 0 {
+                                    let raw = if *ty == Type::X86Fp80 {
+                                        super::super::floating::canonical_x86_fp80_bits(raw)
+                                    } else {
+                                        raw
+                                    };
                                     return Ok(Some(Constant::Floating(raw)));
                                 }
                             }

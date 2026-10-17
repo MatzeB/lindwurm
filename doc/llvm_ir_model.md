@@ -972,6 +972,20 @@ Floating constants store their exact bits in the module arena. Parsing decimal
 and hexadecimal forms rounds with integer arithmetic for each LLVM format;
 printing preserves signed zero and NaN payloads. Passes can inspect or replace
 those constants without depending on source spellings.
+Native x87 construction and integer-bitcast folding follow APFloat's encoding
+normalization: unnormals become NaNs with sign/significand preserved, while
+pseudo-denormals become equivalent exponent-one normal values. This happens
+before literal interning and also applies at the source boundary. Ordinary
+normal/subnormal values, signed zero, infinities and NaN payloads survive.
+Extended hexadecimal spellings follow LLVM's lexical word boundaries even when
+shortened: 0xK consumes up to four high-word digits before the low word; 0xL/0xM
+consume a sixteen-digit low word only if at least sixteen digits are present,
+then place remaining digits in the high word. They are not whole-number strings
+that can be padded before decoding. Payloads require nonempty ASCII hex digits
+and at most 20 (0xK) or 32 (0xL/0xM) digits. Canonical output uses full widths.
+`scripts/compare_llvm_hex_floats.py` compares all 84 payload lengths plus direct
+and integer-bitcast x87 edge encodings with Clang's IR reader, independently of
+Rust reader/printer symmetry.
 Scalable vector splats retain one linked scalar operand without expanding a
 runtime-sized vector. Fixed splats normalize to ordinary aggregate element
 slots. Scalar edits preserve element types and recheck dependent shuffle-mask

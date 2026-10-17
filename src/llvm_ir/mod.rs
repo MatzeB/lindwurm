@@ -47,6 +47,7 @@ mod data_layout;
 mod debug;
 mod debug_expression;
 mod debug_metadata;
+pub(crate) mod floating;
 mod gep;
 mod integer_range;
 mod module;

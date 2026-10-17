@@ -7154,3 +7154,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   claimed for this item.
 - All-target Clippy with warnings denied passes:
   /tmp/llparse_constant_cloning_clippy.log. Formatting and diff checks pass.
+
+## 2026-10-17 — Extended hexadecimal float words and native x87 normalization
+
+- Audited 1,000 fresh annotated-positive LLVM test inputs (seed 20261017).
+  Transform/Feature/Linker/Instrumentation inputs roundtrip 499/500; CodeGen
+  roundtrips 488/500. The selector is heuristic: raw failures include a Linker
+  FileCheck driver, eight RISC-V iXLen templates, an AMDGPU version template,
+  an NVPTX file whose RUN commands append missing metadata, an ARM file with
+  34 hexadecimal fp128 digits, and a BPF call-site vararg immarg contract failure.
+  These results do not establish that all selected files are standalone valid
+  LLVM input, or settle the BPF verifier discrepancy. Audit reports:
+  /tmp/llparse_ir_{coverage,codegen_coverage}_audit.json.
+- Inspection of pinned LLLexer.cpp::HexToIntPair/FP80HexToIntPair exposed a real
+  Rust decoding bug independently of those raw failures: zero-padding shortened
+  fp128/ppc_fp128 tokens before splitting placed bits in the wrong words, while
+  x86_fp80 tokens were incorrectly decoded as whole integers. The reader now
+  follows LLVM's component consumption at every accepted payload length.
+- An independent Clang comparison then exposed x87 unsupported-encoding
+  normalization. Added a native semantic helper following APFloat.cpp's x87
+  import/export rules. Unnormals become NaNs preserving sign/significand, and
+  pseudo-denormals use exponent one. Native literal creation canonicalizes before
+  interning; scalar integer-bitcast queries/materialization, reader and printer
+  use the same rule. Ordinary signed zeros, subnormals, normals, infinities and
+  NaN payloads retain their encodings. This is native semantics, with no source
+  codec dependency introduced into IR or transformations.
+- Hex payloads require nonempty ASCII digits before component slicing; signs,
+  separators, Unicode and oversized extended payloads fail cleanly. This also
+  closes empty 0xL/0xM acceptance and radix-parser leading-plus acceptance.
+- Four regressions cover exact independent expected words at length boundaries,
+  native values/canonical module output, malformed payloads, and x87 direct
+  construction, interning, scalar-fold queries and materialization.
+- Added scripts/compare_llvm_hex_floats.py. Nix Clang 21.1.8 agrees on 104/104
+  emitted literal encodings: all 84 accepted extended payload lengths plus ten
+  x87 edge encodings in direct and integer-bitcast form. The comparison ignores
+  unrelated Clang module/global properties and tests IR reading/emission, not
+  execution or target machine code. Evidence: /tmp/llparse_hex_float_final_oracle.log.
+- Focused Nix gates pass 201 tests across seven targets:
+  /tmp/llparse_hex_float_final_focused.log. The rebuilt roundtrip example replays
+  both exact new manifests with identical per-file successes and failure text:
+  499/500 and 488/500. Reports: /tmp/llparse_hex_float_final_{core,codegen}_corpus.json.
+  No fresh full-suite run or Python bug/comparison is claimed for this item.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_hex_float_final_clippy.log. Formatting, Python syntax and diff
+  checks pass.
