@@ -147,11 +147,15 @@ impl ConstantPlan {
                     if !metadata_seen.insert(id) {
                         continue;
                     }
-                    let data = module
-                        .metadata_node(id)?
-                        .data
-                        .as_ref()
-                        .ok_or(IrError::InvalidMetadata)?;
+                    let node = module.metadata_node(id)?;
+                    let Some(data) = node.data.as_ref() else {
+                        // Unverified diagnostics can spell a numbered forward
+                        // reference without inventing its unfinished payload.
+                        if node.number.is_some() {
+                            continue;
+                        }
+                        return Err(IrError::InvalidMetadata);
+                    };
                     for value in data.values() {
                         match value {
                             MetadataValue::Node(child) => pending.push(Visit::Metadata(*child)),

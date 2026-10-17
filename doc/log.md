@@ -5725,3 +5725,20 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   requires completed metadata. Full pointer/vector/floating canonicalization,
   LLVM-wide validation and the general strength-reduction solver remain open;
   the broad IR goal stays active.
+
+## 2026-10-17 — Preserve pending metadata in unverified print diagnostics
+
+- Follow-up to b5fe4ca: the constant-use census now skips unfinished numbered
+  metadata payloads, allowing the existing unverified printer to emit references
+  such as !tag !42 without inventing a definition. Anonymous unfinished nodes
+  still return InvalidMetadata, and verified output still requires completed
+  published metadata. Once the numbered definition is filled, ordinary verified
+  normalization and stable printing resume.
+- Added a regression checking linked staging, verified rejection, unchanged
+  module state, absence of invented definitions, completion and anonymous-node
+  rejection. Focused gates pass 150 tests across native constant printing,
+  metadata payload edits and the value graph:
+  /tmp/llparse_pending_metadata_print_tests.log. This is a narrow diagnostic
+  correction after b5fe4ca's recorded full-suite gate, not a new full-suite run.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_pending_metadata_print_clippy.log. Formatting and diff checks pass.

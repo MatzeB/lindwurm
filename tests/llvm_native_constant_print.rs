@@ -319,3 +319,48 @@ fn merging_symbolic_parents_after_child_folding_does_not_emit_phantom_use_hints(
     let output = stable(&module);
     assert!(!output.contains("uselistorder"));
 }
+
+#[test]
+fn unverified_printing_retains_numbered_metadata_references_during_staging() {
+    let mut module = Module::new();
+    let g = module
+        .add_global_declaration("g", Type::Integer(8), false)
+        .unwrap();
+    let pending = module.metadata_reference(42);
+    module
+        .attach_global_metadata(g, "tag".into(), pending)
+        .unwrap();
+    module.verify_links().unwrap();
+    assert_eq!(
+        llvm_print::print_module(&module),
+        Err(IrError::InvalidMetadata)
+    );
+    let before = format!("{module:?}");
+    let diagnostic = llvm_print::print_module_unverified(&module).unwrap();
+    assert!(diagnostic.contains("!tag !42"));
+    assert!(!diagnostic.contains("!42 ="));
+    assert_eq!(format!("{module:?}"), before);
+    module
+        .define_metadata(
+            42,
+            false,
+            MetadataNodeData::Tuple {
+                operands: vec![MetadataValue::String(b"done".to_vec())],
+            },
+        )
+        .unwrap();
+    assert!(stable(&module).contains("!42 = !{!\"done\"}"));
+
+    let mut anonymous = Module::new();
+    let g = anonymous
+        .add_global_declaration("g", Type::Integer(8), false)
+        .unwrap();
+    let pending = anonymous.reserve_inline_metadata(false);
+    anonymous
+        .attach_global_metadata(g, "tag".into(), pending)
+        .unwrap();
+    assert_eq!(
+        llvm_print::print_module_unverified(&anonymous),
+        Err(IrError::InvalidMetadata)
+    );
+}

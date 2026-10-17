@@ -1843,6 +1843,10 @@ for invoke results, ordinary dominance for callbr results, and funclet parent
 tags and nesting. The default
 parser and printer verify semantics; explicit unverified entry points support
 inspection of linked intermediate modules that fail the semantic verifier.
+Unverified output can retain numbered forward metadata references while their
+payloads are staged; it does not invent definitions for them. Anonymous nodes
+still need payloads to be spelled. Verified output requires completed published
+metadata. The temporary constant-use census respects this diagnostic behavior.
 Blocks expose an ordered item sequence for instructions and distinct debug
 records, alongside the instruction sequence used by analyses. Debug-record
 arguments are linked metadata values, and their insertion and erasure maintain
