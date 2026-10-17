@@ -1434,7 +1434,13 @@ with `--cleanup`, to exercise all three native stages.
 temporary PHIs after loop rewrites. A PHI with one distinct non-self incoming
 value is replaced through every ordinary/metadata/debug use and erased. Selected
 PHI users are revisited until stable; PHIs outside the set retain their handles
-even if their inputs become equal. Empty/all-self PHIs remain. All candidates
+even if their inputs become equal. Mutually dependent selected PHIs also collapse
+when their strongly connected component has exactly one distinct external input.
+Components are processed with dependencies first and current operands re-read,
+so folding one component never leaves stale replacement handles in another.
+Components with no external input or distinct external inputs are not collapsed
+as a group; individual trivial PHIs can still simplify within them. Empty/all-self
+PHIs remain. All candidates
 are validated before mutation, duplicates are deduplicated, and both boundaries
 verify the module. Use this after transformations finish relying on temporary
 LCSSA boundaries. The `form_lcssa` example and differential driver accept

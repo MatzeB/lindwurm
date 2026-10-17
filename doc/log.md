@@ -4090,3 +4090,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full Rust tests and doctests pass, 625 passed with zero failures/ignored:
   /tmp/llparse_lcssa_general_full_tests.log. Complete LLVM IR coverage and
   transformation usability remain active work.
+
+## 2026-10-16 — Cleanup of mutually dependent temporary PHIs
+
+- Extended native remove_trivial_phis to collapse selected PHI components with
+  exactly one distinct external input, including cyclic LCSSA exit boundaries.
+  Uses the existing iterative graph SCC/DFS utilities; processes dependencies
+  first and re-reads current operands after upstream replacements. The ordinary
+  single-PHI worklist revisits affected selected users after component removal.
+  All ordinary/metadata/debug links use Module replacements and group erasure;
+  unselected instruction and operand identities survive. Components with no
+  external input or distinct inputs are not collapsed as a group; existing
+  individual trivial folds can still simplify them. Empty/all-self PHIs remain.
+- Six additional tests exercise uniform cycles, distinct and source-free cycles,
+  partial selections, metadata uses, dependent components in either candidate
+  order, stable unselected users and operand handles, and rings of 2/3/8/31/64
+  values. An end-to-end LCSSA case has mutually reachable non-dedicated exits:
+  verifies actual loop closure before cleanup and returns exactly to the
+  original printed module afterward. All 44 focused cleanup, LCSSA, native
+  pipeline and SSA repair tests pass:
+  /tmp/llparse_phi_scc_final_targeted.log.
+- Rebuilt form_lcssa and repeated the previous 20-file LLVM cleanup comparison:
+  39 matches, 2 native extensions, zero mismatches/errors:
+  /tmp/llparse_phi_scc_python_sample.log. This confirms compatibility on that
+  sample; it does not imply complete LLVM coverage. Example build, formatting,
+  diff checks and Clippy across all targets pass:
+  /tmp/llparse_phi_scc_build.log and /tmp/llparse_phi_scc_final_clippy.log.
+- Python reference issues now have a persistent index and a verified reproduction
+  script in doc/python_bugs.md (committed separately as 6c03788). General LLVM
+  IR coverage and transformation usability remain active work.
