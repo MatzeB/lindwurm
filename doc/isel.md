@@ -898,6 +898,15 @@ loads each lane from the call's incoming state, as the pieces of a split
 load do, and joins their states; ScalarizeMaskedMemIntrin does the same
 where the target has no gather.
 
+A target keeps the calls it can select through a legality hook, as LLVM's
+`isLegalMaskedLoad`, `isLegalMaskedStore`, `isLegalMaskedGather` and
+`isLegalMaskedScatter` let ScalarizeMaskedMemIntrin skip them: the hook
+receives a `MaskedAccess` with the kind of call, the vector type and the
+promised alignment, and the call stays for vector legalization and
+selection where it answers yes. A load or store of every lane becomes the
+plain access without asking. x86's hook is `masked_memory_legality()` in
+`x86/isel/memops.py`.
+
 Lane `i` of a load or store is at byte `i` times the element's store size,
 its alignment the call's reduced by that offset. The accesses keep the call's metadata, its
 branches and freezes none. The lanes keep the call's place in the state

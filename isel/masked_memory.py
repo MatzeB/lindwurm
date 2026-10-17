@@ -18,10 +18,20 @@ Lanes a mask turns off are not accessed: they may lie outside the object. A
 load's result takes the pass-through operand there. The lanes keep the
 call's order in the state chain. Effects the rest of the block orders
 independently of the call come before the first lane once the block splits.
+
+A target keeps the calls it has instructions for through its legality hook,
+LLVM's `isLegalMaskedLoad`/`isLegalMaskedStore`/`isLegalMaskedGather`/
+`isLegalMaskedScatter`: it receives a `MaskedAccess` describing the call
+and answers whether vector legalization and selection take the call as it
+is. A load or store with a mask of all ones becomes the plain vector access
+without asking: it is always as cheap.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import Enum
 from math import gcd
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
@@ -47,8 +57,48 @@ from mir.mistate import StateType, type_state
 from mir.state_join import join_states
 
 
+class MaskedKind(Enum):
+    LOAD = "load"
+    STORE = "store"
+    GATHER = "gather"
+    SCATTER = "scatter"
+
+
+@dataclass(frozen=True, slots=True)
+class MaskedAccess:
+    """What a legality hook decides on: the kind of call, the vector it
+    loads or stores, and the alignment it promises, 1 where it gives none;
+    for a gather or scatter, that of each lane."""
+
+    kind: MaskedKind
+    typ: VectorType
+    align: int
+
+
+# True where the target takes the call as it is.
+MaskedMemoryLegality = Callable[[MaskedAccess], bool]
+
+_KINDS = {
+    "llvm.masked.load.": MaskedKind.LOAD,
+    "llvm.masked.store.": MaskedKind.STORE,
+    "llvm.masked.gather.": MaskedKind.GATHER,
+    "llvm.masked.scatter.": MaskedKind.SCATTER,
+}
+
+
 def _target(call: Operation) -> str:
     return g.attr(call.operands[0].value, "name", "") or ""
+
+
+def masked_kind(call: Operation) -> MaskedKind | None:
+    """The kind of masked memory intrinsic `call` calls, if any."""
+    if call.name is not ops.I_Call:
+        return None
+    target = _target(call)
+    for prefix, kind in _KINDS.items():
+        if target.startswith(prefix):
+            return kind
+    return None
 
 
 def _parts(
@@ -446,30 +496,28 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: _Blocks) -> None:
     blocks.function.blocks[position:position] = [*new_blocks, final]
 
 
-def expand_masked_memory(function: MIFunction, layout: DataLayout) -> bool:
-    """Replace every masked vector load and store, gather and scatter by
-    ordinary accesses."""
+def _never(_access: MaskedAccess) -> bool:
+    return False
+
+
+def expand_masked_memory(
+    function: MIFunction, layout: DataLayout, legal: MaskedMemoryLegality = _never
+) -> bool:
+    """Replace every masked vector load and store, gather and scatter that
+    `legal` does not keep by ordinary accesses."""
     calls = [
-        op
-        for block in function
-        for op in block
-        if op.name is ops.I_Call
-        and _target(op).startswith(
-            (
-                "llvm.masked.load.",
-                "llvm.masked.store.",
-                "llvm.masked.gather.",
-                "llvm.masked.scatter.",
-            )
-        )
+        (op, kind) for block in function for op in block if (kind := masked_kind(op))
     ]
     blocks = _Blocks(function)
     expanded = False
-    for call in calls:
+    for call, kind in calls:
         lanes = _Lanes(call, layout)
         if g.attr(call, "bundles"):
             raise ValueError("Masked memory with operand bundles is not supported")
         mask = _constant_mask(lanes.mask)
+        plain = mask is not None and all(mask) and not lanes.scattered
+        if not plain and legal(MaskedAccess(kind, lanes.typ, lanes.align)):
+            continue
         expanded = True
         if mask is not None:
             _expand_constant(call, lanes, mask)

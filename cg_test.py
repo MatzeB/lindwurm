@@ -106,7 +106,7 @@ from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
-from x86.isel.memops import memory_lowering_policy
+from x86.isel.memops import masked_memory_legality, memory_lowering_policy
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
 from x86.lsda import ModuleExceptions, exception_table_notes
@@ -436,7 +436,11 @@ def _stage_lower_memory_intrinsics(state: StageContext) -> None:
 
 def _stage_expand_masked_memory(state: StageContext) -> None:
     run_pass(
-        state.codegen.pass_context, expand_masked_memory, state.mir(), state.layout
+        state.codegen.pass_context,
+        expand_masked_memory,
+        state.mir(),
+        state.layout,
+        masked_memory_legality(state.policy),
     )
 
 
