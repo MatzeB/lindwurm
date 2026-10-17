@@ -199,7 +199,8 @@ Implemented operations:
   AVX2 pack works in each 128-bit half, so VPERMQ joins qwords 0 and 2
   before reading the narrowed XMM result. SSE2-only exact clamps may stay
   packed without SSE4.1 min/max when their single-use chain is entirely
-  covered by the pack; escaping intermediates retain scalar legalization.
+  covered by the pack and has a power-of-two lane count of at least two;
+  escaping intermediates and other shapes retain scalar legalization.
   Pure vector min/max calls shed their conservative state chain before
   selection, allowing the covered comparisons to disappear.
 - Shifts by a constant splat count: left/logical-right for 16/32/64-bit lanes,

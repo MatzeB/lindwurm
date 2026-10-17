@@ -118,24 +118,25 @@ def test_minmax(minmax_library: ctypes.CDLL, name: str) -> None:
             assert out.raw[1 : size + 1] == struct.pack(fmt, *expected)
 
 
-@pytest.mark.parametrize("lanes", [4, 8, 16])
 @pytest.mark.parametrize(
-    "mode",
+    "lanes,mode",
     [
-        "normal",
-        "reversed",
-        "tight_low",
-        "tight_high",
-        "loose_low",
-        "loose_high",
-        "sse2",
-    ],
+        (lanes, mode)
+        for lanes in (4, 8, 16)
+        for mode in (
+            "normal",
+            "reversed",
+            "tight_low",
+            "tight_high",
+            "loose_low",
+            "loose_high",
+        )
+    ]
+    + [(lanes, "sse2") for lanes in (1, 2, 3, 4, 5, 8)],
 )
 def test_saturating_truncate(
     minmax_library: ctypes.CDLL, lanes: int, mode: str
 ) -> None:
-    if mode == "sse2" and lanes == 16:
-        pytest.skip("SSE2 split coverage uses four and eight lanes")
     low = {"tight_low": -32767, "loose_low": -32769}.get(mode, -32768)
     high = {"tight_high": 32766, "loose_high": 32768}.get(mode, 32767)
     values = [

@@ -89,6 +89,11 @@ def folded_saturation_only(operation: Operation, depth: int = 0) -> bool:
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, VectorType) or typ.element_type != IntegerType(32):
         return False
+    # Non-power-of-two and one-lane casts may widen to a different lane
+    # count, breaking the two-call pattern before instruction selection.
+    lanes = typ.num_elements
+    if lanes < 2 or lanes & (lanes - 1):
+        return False
     target = g.attr(operation.operands[0].value, "name", "") or ""
     if target not in (
         f"llvm.smin.v{typ.num_elements}i32",

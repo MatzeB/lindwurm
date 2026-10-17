@@ -29,6 +29,18 @@ declare void @clamp_loose_high_16(ptr, ptr) "target-features"="+avx2"
 declare void @clamp_sse2_4(ptr, ptr) "target-features"="+sse2"
 declare void @clamp_sse2_8(ptr, ptr) "target-features"="+sse2"
 declare void @clamp_escape_4(ptr, ptr, ptr) "target-features"="+sse2"
+declare <1 x i32> @llvm.smin.v1i32(<1 x i32>, <1 x i32>)
+declare <1 x i32> @llvm.smax.v1i32(<1 x i32>, <1 x i32>)
+declare void @clamp_sse2_1(ptr, ptr) "target-features"="+sse2"
+declare <2 x i32> @llvm.smin.v2i32(<2 x i32>, <2 x i32>)
+declare <2 x i32> @llvm.smax.v2i32(<2 x i32>, <2 x i32>)
+declare void @clamp_sse2_2(ptr, ptr) "target-features"="+sse2"
+declare <3 x i32> @llvm.smin.v3i32(<3 x i32>, <3 x i32>)
+declare <3 x i32> @llvm.smax.v3i32(<3 x i32>, <3 x i32>)
+declare void @clamp_sse2_3(ptr, ptr) "target-features"="+sse2"
+declare <5 x i32> @llvm.smin.v5i32(<5 x i32>, <5 x i32>)
+declare <5 x i32> @llvm.smax.v5i32(<5 x i32>, <5 x i32>)
+declare void @clamp_sse2_5(ptr, ptr) "target-features"="+sse2"
 }
 g = import generic
 x = import x86
@@ -1004,5 +1016,265 @@ func @clamp_escape_4 {
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%46:state, %47:x.rsp, %48:x.rbx, %49:x.rbp, %50:x.r12, %51:x.r13, %52:x.r14, %53:x.r15):
+// }
+// ```
+func @clamp_sse2_1 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [32767]
+    %llvm.smin.v1i32:i64<ptr> = g.global [@llvm.smin.v1i32]
+    %2:i32 = g.iconst [-32768]
+    %llvm.smax.v1i32:i64<ptr> = g.global [@llvm.smax.v1i32]
+    %3:i32, %4:state = g.load [align=1] %p, %0
+    %5:i64<ptr> = g.global [@llvm.smax.i32]
+    %6:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %3
+    %7:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %6, %2
+    %8:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %7, %6, %2
+    %9:i64<ptr> = g.global [@llvm.smin.i32]
+    %10:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %8
+    %11:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %10
+    %12:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %11, %1, %10
+    %13:i32<i16> = g.trunc %12
+    %14:state = g.store [align=1] %13, %out, %4
+    g.return
+    > ^exit %14
+  ^exit(%15:state):
+}
+// ```output
+// func @clamp_sse2_1 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV16mr [(#2)] %16:state, %12:x.gr64<sub_16bit>, %2:x.gr64
+//     %11:x.eflags = x.CMP32ri [32767] %14:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %11:x.eflags, %14:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %13:x.eflags = x.CMP32ri [4294934528] %17:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %13:x.eflags, %18:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [32767]
+//     %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     %18:x.gr64 = x.MOV64ri32 [-32768]
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @clamp_sse2_2 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 32767, i32 32767>"]
+    %llvm.smin.v2i32:i64<ptr> = g.global [@llvm.smin.v2i32]
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 -32768, i32 -32768>"]
+    %llvm.smax.v2i32:i64<ptr> = g.global [@llvm.smax.v2i32]
+    %x:llvm<<2 x i32>>, %3:state = g.load [align=1] %p, %0
+    %4:llvm<<2 x i32>> = g.call [function_type=llvm<"<2 x i32> (<2 x i32>, <2 x i32>)">] %llvm.smax.v2i32, %x, %2
+    %5:llvm<<2 x i32>> = g.call [function_type=llvm<"<2 x i32> (<2 x i32>, <2 x i32>)">] %llvm.smin.v2i32, %1, %4
+    %r:llvm<<2 x i16>> = g.trunc %5
+    %6:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @clamp_sse2_2 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOVSSmr [(#2)] %12:state, %11:x.vr128, %2:x.gr64
+//     %11:x.vr128 = x.PACKSSDWrr %13:x.vr128, %13:x.vr128
+//     %12:state, %13:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @clamp_sse2_3 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [32767]
+    %llvm.smin.v3i32:i64<ptr> = g.global [@llvm.smin.v3i32]
+    %2:i32 = g.iconst [-32768]
+    %llvm.smax.v3i32:i64<ptr> = g.global [@llvm.smax.v3i32]
+    %3:i32, %4:state = g.load [align=1] %p, %0
+    %5:i64<ptr> = g.ptr_add %p, %39
+    %6:i32, %7:state = g.load [align=1] %5, %0
+    %8:i64 = g.iconst [8]
+    %9:i64<ptr> = g.ptr_add %p, %8
+    %10:i32, %11:state = g.load [align=1] %9, %0
+    %12:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %3
+    %13:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %12, %2
+    %14:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %13, %12, %2
+    %15:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %6
+    %16:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %15, %2
+    %17:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %16, %15, %2
+    %18:i64<ptr> = g.global [@llvm.smax.i32]
+    %19:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %10
+    %20:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %19, %2
+    %21:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %20, %19, %2
+    %22:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %14
+    %23:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %22
+    %24:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %23, %1, %22
+    %25:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %17
+    %26:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %25
+    %27:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %26, %1, %25
+    %28:i64<ptr> = g.global [@llvm.smin.i32]
+    %29:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %21
+    %30:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %29
+    %31:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %30, %1, %29
+    %32:i32<i16> = g.trunc %24
+    %33:i32<i16> = g.trunc %27
+    %34:i32<i16> = g.trunc %31
+    %35:state = g.store [align=1] %32, %out, %42
+    %36:i64 = g.iconst [2]
+    %37:i64<ptr> = g.ptr_add %out, %36
+    %38:state = g.store [align=1] %33, %37, %35
+    %39:i64 = g.iconst [4]
+    %40:i64<ptr> = g.ptr_add %out, %39
+    %41:state = g.store [align=1] %34, %40, %38
+    %42:state = g.state_join %4:state, %7:state, %11:state
+    g.return
+    > ^exit %41
+  ^exit(%43:state):
+}
+// ```output
+// func @clamp_sse2_3 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV16mr [4(#2)] %19:state, %12:x.gr64<sub_16bit>, %2:x.gr64
+//     %11:x.eflags = x.CMP32ri [32767] %14:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %11:x.eflags, %14:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %13:x.eflags = x.CMP32ri [4294934528] %17:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %13:x.eflags, %18:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [32767]
+//     %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
+//     %18:x.gr64 = x.MOV64ri32 [-32768]
+//     %19:state = x.MOV16mr [2(#2)] %26:state, %21:x.gr64<sub_16bit>, %2:x.gr64
+//     %20:x.eflags = x.CMP32ri [32767] %23:x.gr64<sub_32bit>
+//     %21:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %20:x.eflags, %23:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %22:x.eflags = x.CMP32ri [4294934528] %25:x.gr64<sub_32bit>
+//     %23:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %22:x.eflags, %18:x.gr64<sub_32bit>, %25:x.gr64<sub_32bit>
+//     %24:state, %25:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %1:x.gr64
+//     %26:state = x.MOV16mr [(#2)] %27:state, %29:x.gr64<sub_16bit>, %2:x.gr64
+//     %27:state = g.state_join %32:state, %24:state, %16:state
+//     %28:x.eflags = x.CMP32ri [32767] %31:x.gr64<sub_32bit>
+//     %29:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %28:x.eflags, %31:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %30:x.eflags = x.CMP32ri [4294934528] %33:x.gr64<sub_32bit>
+//     %31:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %30:x.eflags, %18:x.gr64<sub_32bit>, %33:x.gr64<sub_32bit>
+//     %32:state, %33:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+func @clamp_sse2_5 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
+    %1:i32 = g.iconst [32767]
+    %llvm.smin.v5i32:i64<ptr> = g.global [@llvm.smin.v5i32]
+    %2:i32 = g.iconst [-32768]
+    %llvm.smax.v5i32:i64<ptr> = g.global [@llvm.smax.v5i32]
+    %3:i32, %4:state = g.load [align=1] %p, %0
+    %5:i64<ptr> = g.ptr_add %p, %60
+    %6:i32, %7:state = g.load [align=1] %5, %0
+    %8:i64<ptr> = g.ptr_add %p, %66
+    %9:i32, %10:state = g.load [align=1] %8, %0
+    %11:i64 = g.iconst [12]
+    %12:i64<ptr> = g.ptr_add %p, %11
+    %13:i32, %14:state = g.load [align=1] %12, %0
+    %15:i64 = g.iconst [16]
+    %16:i64<ptr> = g.ptr_add %p, %15
+    %17:i32, %18:state = g.load [align=1] %16, %0
+    %19:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %3
+    %20:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %19, %2
+    %21:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %20, %19, %2
+    %22:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %6
+    %23:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %22, %2
+    %24:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %23, %22, %2
+    %25:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %9
+    %26:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %25, %2
+    %27:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %26, %25, %2
+    %28:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %13
+    %29:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %28, %2
+    %30:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %29, %28, %2
+    %31:i64<ptr> = g.global [@llvm.smax.i32]
+    %32:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %17
+    %33:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.sgt] %32, %2
+    %34:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %33, %32, %2
+    %35:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %21
+    %36:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %35
+    %37:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %36, %1, %35
+    %38:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %24
+    %39:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %38
+    %40:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %39, %1, %38
+    %41:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %27
+    %42:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %41
+    %43:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %42, %1, %41
+    %44:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %30
+    %45:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %44
+    %46:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %45, %1, %44
+    %47:i64<ptr> = g.global [@llvm.smin.i32]
+    %48:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %34
+    %49:i32<i1> = g.icmp [function_type=llvm<"i32 (i32, i32)">, num_arguments=2, pred=$g.slt] %1, %48
+    %50:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %49, %1, %48
+    %51:i32<i16> = g.trunc %37
+    %52:i32<i16> = g.trunc %40
+    %53:i32<i16> = g.trunc %43
+    %54:i32<i16> = g.trunc %46
+    %55:i32<i16> = g.trunc %50
+    %56:state = g.store [align=1] %51, %out, %69
+    %57:i64 = g.iconst [2]
+    %58:i64<ptr> = g.ptr_add %out, %57
+    %59:state = g.store [align=1] %52, %58, %56
+    %60:i64 = g.iconst [4]
+    %61:i64<ptr> = g.ptr_add %out, %60
+    %62:state = g.store [align=1] %53, %61, %59
+    %63:i64 = g.iconst [6]
+    %64:i64<ptr> = g.ptr_add %out, %63
+    %65:state = g.store [align=1] %54, %64, %62
+    %66:i64 = g.iconst [8]
+    %67:i64<ptr> = g.ptr_add %out, %66
+    %68:state = g.store [align=1] %55, %67, %65
+    %69:state = g.state_join %4:state, %7:state, %10:state, %14:state, %18:state
+    g.return
+    > ^exit %68
+  ^exit(%70:state):
+}
+// ```output
+// func @clamp_sse2_5 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = x.MOV16mr [8(#2)] %19:state, %12:x.gr64<sub_16bit>, %2:x.gr64
+//     %11:x.eflags = x.CMP32ri [32767] %14:x.gr64<sub_32bit>
+//     %12:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %11:x.eflags, %14:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %13:x.eflags = x.CMP32ri [4294934528] %17:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %13:x.eflags, %18:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [32767]
+//     %16:state, %17:x.gr64<sub_32bit> = x.MOV32rm [16(#1)] %0:state, %1:x.gr64
+//     %18:x.gr64 = x.MOV64ri32 [-32768]
+//     %19:state = x.MOV16mr [6(#2)] %26:state, %21:x.gr64<sub_16bit>, %2:x.gr64
+//     %20:x.eflags = x.CMP32ri [32767] %23:x.gr64<sub_32bit>
+//     %21:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %20:x.eflags, %23:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %22:x.eflags = x.CMP32ri [4294934528] %25:x.gr64<sub_32bit>
+//     %23:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %22:x.eflags, %18:x.gr64<sub_32bit>, %25:x.gr64<sub_32bit>
+//     %24:state, %25:x.gr64<sub_32bit> = x.MOV32rm [12(#1)] %0:state, %1:x.gr64
+//     %26:state = x.MOV16mr [4(#2)] %33:state, %28:x.gr64<sub_16bit>, %2:x.gr64
+//     %27:x.eflags = x.CMP32ri [32767] %30:x.gr64<sub_32bit>
+//     %28:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %27:x.eflags, %30:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %29:x.eflags = x.CMP32ri [4294934528] %32:x.gr64<sub_32bit>
+//     %30:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %29:x.eflags, %18:x.gr64<sub_32bit>, %32:x.gr64<sub_32bit>
+//     %31:state, %32:x.gr64<sub_32bit> = x.MOV32rm [8(#1)] %0:state, %1:x.gr64
+//     %33:state = x.MOV16mr [2(#2)] %40:state, %35:x.gr64<sub_16bit>, %2:x.gr64
+//     %34:x.eflags = x.CMP32ri [32767] %37:x.gr64<sub_32bit>
+//     %35:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %34:x.eflags, %37:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %36:x.eflags = x.CMP32ri [4294934528] %39:x.gr64<sub_32bit>
+//     %37:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %36:x.eflags, %18:x.gr64<sub_32bit>, %39:x.gr64<sub_32bit>
+//     %38:state, %39:x.gr64<sub_32bit> = x.MOV32rm [4(#1)] %0:state, %1:x.gr64
+//     %40:state = x.MOV16mr [(#2)] %41:state, %43:x.gr64<sub_16bit>, %2:x.gr64
+//     %41:state = g.state_join %46:state, %38:state, %31:state, %24:state, %16:state
+//     %42:x.eflags = x.CMP32ri [32767] %45:x.gr64<sub_32bit>
+//     %43:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %42:x.eflags, %45:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %44:x.eflags = x.CMP32ri [4294934528] %47:x.gr64<sub_32bit>
+//     %45:x.gr64<sub_32bit> = x.CMOV32rr [$x.greater] %44:x.eflags, %18:x.gr64<sub_32bit>, %47:x.gr64<sub_32bit>
+//     %46:state, %47:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%48:state, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):
 // }
 // ```
