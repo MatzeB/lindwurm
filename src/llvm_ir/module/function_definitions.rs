@@ -1,7 +1,83 @@
-//! Checked declaration-to-definition transitions preserving function identity.
+//! Checked function body lifecycle preserving symbol and parameter identity.
 use super::*;
 
 impl Module {
+    /// Remove a definition's body, function-data inputs and metadata attachments,
+    /// retaining the function symbol, parameters, signature and attributes.
+    /// Default final properties use external linkage and no comdat. Already
+    /// declared functions are no-ops. Returns the number of retired blocks.
+    /// A staged empty definition still becomes a declaration with a zero count.
+    /// Outside references to locals/blockaddresses and aliases/ifuncs requiring
+    /// this definition must be repaired first. Failures preserve the whole graph.
+    pub fn delete_function_body(&mut self, function: FunctionId) -> Result<usize, IrError> {
+        let original = self.function(function)?;
+        if original.declaration {
+            if !original.blocks.is_empty() {
+                return Err(IrError::InvalidDeclaration);
+            }
+            return Ok(0);
+        }
+        let mut properties = original.properties.clone();
+        properties.linkage = Linkage::External;
+        properties.comdat = None;
+        self.delete_function_body_with_properties(function, properties)
+    }
+
+    /// Delete a body with final declaration properties checked atomically.
+    /// Entry/non-entry blocks, instructions, debug records and dependent context
+    /// constants/wrappers retire together when no outside uses remain. Metadata
+    /// nodes remain context-owned; their local-value references can pin a body.
+    /// Argument-only wrappers may survive because the function and args survive.
+    /// On an existing declaration, this edits properties without detaching data.
+    pub fn delete_function_body_with_properties(
+        &mut self,
+        function: FunctionId,
+        properties: FunctionProperties,
+    ) -> Result<usize, IrError> {
+        let original = self.function(function)?;
+        if original.declaration {
+            if !original.blocks.is_empty() {
+                return Err(IrError::InvalidDeclaration);
+            }
+            self.set_function_properties(function, properties)?;
+            return Ok(0);
+        }
+        self.check_function_property_assignment(function, true, &properties)?;
+        self.check_definition_users(function)?;
+        let count = original.blocks.len();
+        let value = original.value;
+        self.erase_function_body_contents(function)?;
+        self.values[value.slot].ty = Type::Pointer {
+            address_space: properties.address_space,
+        };
+        let declaration = self.functions[function.slot].as_mut().unwrap();
+        declaration.declaration = true;
+        declaration.properties = properties;
+        Ok(count)
+    }
+
+    fn check_definition_users(&self, function: FunctionId) -> Result<(), IrError> {
+        let mut pending = vec![self.function(function)?.value];
+        let mut seen = HashSet::new();
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            for &slot in self.value(value)?.uses() {
+                let operand = self.operand(slot)?;
+                if operand.value != Some(value) {
+                    return Err(IrError::BrokenLink);
+                }
+                match operand.owner {
+                    OperandOwner::Constant(constant) => pending.push(constant),
+                    OperandOwner::IndirectSymbol(_) => return Err(IrError::LiveUses),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Begin defining an existing declaration and return its empty entry block.
     /// Function/argument/value handles, callers, signature, attributes, metadata,
     /// item order and existing use-list hints survive. The caller must finish
@@ -102,6 +178,33 @@ impl Module {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_body_input_link_failures_preserve_symbols_arguments_arenas_and_properties() {
+        let mut module = Module::new();
+        let f = module.add_function("f");
+        let x = module
+            .add_argument(f, Type::Integer(32), Some("x".into()))
+            .unwrap();
+        let entry = module.append_block(f, Some("entry".into())).unwrap();
+        let add = module
+            .append_instruction_with_operands(
+                entry,
+                Opcode::Add,
+                Some((Type::Integer(32), Some("sum".into()))),
+                InstructionData::IntegerArithmetic(IntegerFlags::default()),
+                &[x, x],
+            )
+            .unwrap();
+        module
+            .append_instruction_with_operands(entry, Opcode::Ret, None, InstructionData::Plain, &[])
+            .unwrap();
+        let slot = module.instruction(add).unwrap().operands()[1];
+        module.values[x.slot].uses.retain(|&s| s != slot);
+        let before = format!("{module:?}");
+        assert_eq!(module.delete_function_body(f), Err(IrError::BrokenLink));
+        assert_eq!(format!("{module:?}"), before);
+    }
 
     #[test]
     fn final_verification_checks_properties_independently_of_checked_setters() {

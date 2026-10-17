@@ -6022,3 +6022,57 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   128/554/0/690. Reports: /tmp/llparse_function_definitions_{assembler,transforms,
   bench,mixed}.json. Existing-body deletion/replacement and complete intrinsic
   function schemas remain separate work.
+
+## 2026-10-17 — Checked function body deletion retaining symbol identity
+
+- Added delete_function_body and delete_function_body_with_properties. They
+  retain the function/value/argument handles, signature, attributes/groups,
+  calling convention, callers, symbol name and module item position while
+  retiring entry/non-entry blocks, instructions, debug records and dependent
+  constant/value-wrapper graphs. Function-data inputs and metadata attachments
+  are cleared; ordinary input constants and context metadata nodes survive.
+  Argument-only wrappers and function-only scopes can survive because their
+  owners remain alive. Native begin_function_definition can then rebuild the
+  same function without call-site repair or source reconstruction.
+- Default final properties use external linkage with no comdat, producing a
+  valid declaration from local/comdat definitions. The joint API checks explicit
+  final declaration properties before any mutation. An existing declaration is
+  a default no-op; the joint API may edit its properties without clearing data.
+  Return values count retired blocks, including zero for a staged empty
+  definition that still changes into a declaration. Unfilled bodies can be
+  torn down. Foreign/stale handles retain checked errors.
+- Reused the checked symbol-graph erasure planner with a retained-function mode,
+  preserving the existing whole-symbol mode. Reciprocal input links, local
+  ownership and dependent user closure are validated before mutation. Local
+  handles become tombstones without slot reuse; retained uses keep relative
+  order. Success discards hints and detaches body-scoped directives; failures
+  and declaration no-ops preserve the prior graph and active hints.
+- External references to locals/blockaddresses and retained context metadata
+  pin a body. Alias/ifunc definition consumers reached through constant users
+  also pin it until repaired, even if ordinary call sites could use a declaration.
+  These checks prevent introducing invalid alias/resolver targets. Context-owned
+  metadata is not implicitly rewritten or erased; callers explicitly repair it.
+- Behavior was compared with local LLVM Function::deleteBody/deleteBodyImpl in
+  include/llvm/IR/Function.h and lib/IR/Function.cpp: linkage becomes external,
+  and function data/metadata and blocks are removed while symbol/args remain.
+  The checked Rust API also clears default comdat membership and rejects outside
+  blockaddress/local/definition consumers instead of silently rewriting them.
+  No LLVM runtime or Python comparison, or new Python bug, is claimed.
+- Eight public regressions cover recursive loops/callers, parameters and
+  attributes, function data/metadata, retired handles and retained reverse-use
+  order, blockaddresses, alias/ifunc pins, explicit declaration properties,
+  result versus argument wrappers, context metadata repair, staged bodies,
+  declaration no-ops, hints and deletion/redefinition. An internal regression
+  corrupts a late body-input reverse link and proves complete failure rollback.
+  The first recursive-loop test's retirement oracle was corrected to include
+  the native local-value wrapper created for its debug record.
+- Final focused gates pass 66 tests across eight targets: library, function
+  body/definition lifecycle, whole-function/symbol/declaration/block erasure and
+  ifunc resolvers. Evidence: /tmp/llparse_function_body_final_focused.log.
+  All-target Clippy with warnings denied, formatting/diff checks and the roundtrip
+  example build pass: /tmp/llparse_function_body_{clippy,build}.log. This bounded
+  erasure-planner extension does not claim a new full-suite run.
+- Four corpus replays retain identical per-file acceptance and DCE counts after
+  verified print/reparse: Assembler 216/216 (128 removed), Transforms 350/350
+  (554), benchmark 250/250 (0), mixed LLVM 328/350 (690) with the same twenty-two
+  failures. Reports: /tmp/llparse_function_body_{assembler,transforms,bench,mixed}.json.

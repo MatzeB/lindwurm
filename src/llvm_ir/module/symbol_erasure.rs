@@ -35,6 +35,23 @@ impl Module {
     /// and retires value/object/operand handles without reusing their slots.
     /// Returns the number of distinct selected symbols, excluding dependents.
     pub fn erase_global_values(&mut self, symbols: &[ValueId]) -> Result<usize, IrError> {
+        self.erase_symbol_graph(symbols, None)
+    }
+
+    pub(super) fn erase_function_body_contents(
+        &mut self,
+        function: FunctionId,
+    ) -> Result<(), IrError> {
+        let value = self.function(function)?.value;
+        self.erase_symbol_graph(&[value], Some(function))
+            .map(|_| ())
+    }
+
+    fn erase_symbol_graph(
+        &mut self,
+        symbols: &[ValueId],
+        retained_function: Option<FunctionId>,
+    ) -> Result<usize, IrError> {
         let mut function_ids = Vec::new();
         let mut globals = HashSet::new();
         let mut indirect = HashSet::new();
@@ -91,13 +108,17 @@ impl Module {
                 return Err(IrError::BrokenLink);
             }
             ordered.push(id);
-            values.push(function.value);
             owners.push(OperandOwner::Function(id));
+            if Some(id) != retained_function {
+                values.push(function.value);
+            }
             if let Some(super::super::ValueName::Named(name)) = self.names.get(&function.value) {
                 if self.global_names.get(name) != Some(&function.value) {
                     return Err(IrError::BrokenLink);
                 }
-                names.push(name.clone());
+                if Some(id) != retained_function {
+                    names.push(name.clone());
+                }
             }
             for (index, &argument) in function.arguments.iter().enumerate() {
                 if self.value(argument)?.kind
@@ -108,7 +129,9 @@ impl Module {
                 {
                     return Err(IrError::BrokenLink);
                 }
-                values.push(argument);
+                if Some(id) != retained_function {
+                    values.push(argument);
+                }
             }
             for &block_id in &function.blocks {
                 let block = self.block(block_id)?;
@@ -162,7 +185,10 @@ impl Module {
         // Include even unused wrappers, so no context scope outlives its owner.
         for (slot, wrapper) in self.metadata_values.iter().enumerate() {
             let Some(wrapper) = wrapper else { continue };
-            if wrapper.scope.is_some_and(|scope| selected.contains(&scope)) {
+            if wrapper
+                .scope
+                .is_some_and(|scope| selected.contains(&scope) && Some(scope) != retained_function)
+            {
                 let id = MetadataAsValueId {
                     module: self.id,
                     slot,
@@ -289,7 +315,15 @@ impl Module {
             self.blocks[id.slot] = None;
         }
         for &id in &ordered {
-            self.functions[id.slot] = None;
+            if Some(id) == retained_function {
+                let function = self.functions[id.slot].as_mut().unwrap();
+                function.blocks.clear();
+                function.data.clear();
+                function.metadata.clear();
+                function.use_list_orders.clear();
+            } else {
+                self.functions[id.slot] = None;
+            }
         }
         for &id in &globals {
             self.globals[id.slot] = None;
@@ -301,7 +335,7 @@ impl Module {
             self.global_names.remove(&name);
         }
         self.items.retain(|item| match item {
-            ModuleItem::Function(id) => !selected.contains(id),
+            ModuleItem::Function(id) => Some(*id) == retained_function || !selected.contains(id),
             ModuleItem::Global(id) => !globals.contains(id),
             ModuleItem::IndirectSymbol(id) => !indirect.contains(id),
             _ => true,

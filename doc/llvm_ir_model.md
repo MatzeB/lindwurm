@@ -235,8 +235,31 @@ extern_weak/dllimport declaration to an internal definition, or adding comdat
 membership while defining it. Address-space changes with live function-value
 uses remain rejected. All checks precede allocation; failures preserve the
 complete prior graph, and existing definitions cannot be begun a second time.
-Foreign and stale handles retain checked errors. This does not erase or replace
-an existing body; whole-function erasure remains separate.
+Foreign and stale handles retain checked errors.
+
+`delete_function_body(function)` performs the reverse transition while keeping
+the function symbol, arguments, signature, attributes/groups, calling convention
+and callers. It retires all blocks (including entry), instructions, debug records,
+body-dependent constants and value wrappers when their users belong to the
+removed graph. Function-data inputs (prefix/prologue/personality) and function
+metadata attachments are detached. Ordinary input constants and context metadata
+nodes survive. Wrappers scoped only through retained arguments/function identity
+can survive; context metadata that still references erased locals pins the body
+until explicitly repaired. External blockaddress users likewise prevent removal.
+Aliases and ifuncs reached through constant users require a definition and pin it
+even when no ordinary callers need the body. Failure preserves the full graph.
+
+Default declaration properties use external linkage and clear comdat membership.
+`delete_function_body_with_properties` validates final declaration properties
+atomically. The function/value/argument handles, symbol name and module item
+position survive; local handles retire without slot reuse, retained reverse uses
+keep their relative order, and body-scoped use-list directives are discarded and
+detached. Other use-list hints expire on successful teardown. Declarations are
+no-ops under the default operation; the joint variant can edit their properties.
+The returned count is retired blocks, so a staged empty definition can become a
+declaration with count zero. Unfilled staged bodies can be torn down. Combine
+deletion with begin_function_definition to replace a body through native APIs.
+Whole-function erasure remains separate.
 
 Function property setters, definition transitions and final verification share
 linkage/storage validation. Declarations require external or extern_weak linkage;
