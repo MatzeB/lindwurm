@@ -326,7 +326,7 @@ impl Module {
         &self,
         replacement: GroupReplacement<'_>,
     ) -> Result<(), IrError> {
-        for global in &self.globals {
+        for global in self.globals.iter().flatten() {
             if replacement.is_none_or(|(id, _)| global.attribute_groups.contains(&id)) {
                 self.check_global_attribute_set(
                     &global.attributes,

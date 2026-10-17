@@ -51,7 +51,7 @@ impl Module {
         for group in &self.attribute_groups {
             attributes.extend(group.attributes.iter().flatten());
         }
-        for global in &self.globals {
+        for global in self.globals.iter().flatten() {
             attributes.extend(&global.attributes);
         }
         for function in self.functions.iter().flatten() {

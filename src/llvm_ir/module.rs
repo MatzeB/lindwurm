@@ -19,7 +19,6 @@ mod cycle_queries;
 mod declaration_erasure;
 mod dominance_queries;
 mod effect_queries;
-mod function_erasure;
 mod gep_queries;
 mod integer_folding;
 mod intrinsic_upgrade;
@@ -36,6 +35,7 @@ mod shuffle_queries;
 mod signature_attributes;
 mod ssa_repair;
 mod summary_edits;
+mod symbol_erasure;
 mod tail_calls;
 mod traversal;
 mod type_aliases;
@@ -2123,6 +2123,7 @@ pub enum IrError {
     InvalidBlockOrder,
     InvalidCall,
     InvalidGlobalProperties,
+    InvalidGlobalValue,
     InvalidMetadata,
     InvalidAttribute,
     InvalidIndirectSymbol,
@@ -2162,8 +2163,8 @@ pub struct Module {
     type_indices: HashMap<TypeName, usize>,
     defer_type_binding: bool,
     functions: Vec<Option<Function>>,
-    globals: Vec<Global>,
-    indirect_symbols: Vec<IndirectSymbol>,
+    globals: Vec<Option<Global>>,
+    indirect_symbols: Vec<Option<IndirectSymbol>>,
     inline_asm: Vec<InlineAsm>,
     metadata_values: Vec<Option<MetadataAsValue>>,
     sync_scopes: Vec<Vec<u8>>,
@@ -2508,7 +2509,11 @@ impl Module {
         let mut groups = data.attribute_groups.clone();
         groups.push(group);
         self.check_global_attribute_set(&data.attributes, &groups, None)?;
-        self.globals[global.slot].attribute_groups.push(group);
+        self.globals[global.slot]
+            .as_mut()
+            .unwrap()
+            .attribute_groups
+            .push(group);
         Ok(())
     }
 
@@ -2522,7 +2527,7 @@ impl Module {
         let mut attributes = data.attributes.clone();
         attributes.push(attribute);
         self.check_global_attribute_set(&attributes, &data.attribute_groups, None)?;
-        self.globals[global.slot].attributes = attributes;
+        self.globals[global.slot].as_mut().unwrap().attributes = attributes;
         Ok(())
     }
 
@@ -2697,6 +2702,8 @@ impl Module {
         self.global(global)?;
         self.discard_use_list_orders();
         self.globals[global.slot]
+            .as_mut()
+            .unwrap()
             .metadata
             .push(MetadataAttachment { kind, node });
         Ok(())
@@ -3068,19 +3075,27 @@ impl Module {
 
     pub fn global(&self, id: GlobalId) -> Result<&Global, IrError> {
         self.check(id.module)?;
-        self.globals.get(id.slot).ok_or(IrError::InvalidHandle)
+        self.globals
+            .get(id.slot)
+            .and_then(Option::as_ref)
+            .ok_or(IrError::InvalidHandle)
     }
 
     pub fn globals(&self) -> impl Iterator<Item = (GlobalId, &Global)> {
-        self.globals.iter().enumerate().map(|(slot, global)| {
-            (
-                GlobalId {
-                    module: self.id,
-                    slot,
-                },
-                global,
-            )
-        })
+        self.globals
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, global)| {
+                global.as_ref().map(|global| {
+                    (
+                        GlobalId {
+                            module: self.id,
+                            slot,
+                        },
+                        global,
+                    )
+                })
+            })
     }
 
     pub fn metadata_as_value(&self, id: MetadataAsValueId) -> Result<&MetadataAsValue, IrError> {
@@ -3208,6 +3223,7 @@ impl Module {
         self.check(id.module)?;
         self.indirect_symbols
             .get(id.slot)
+            .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
 
@@ -3215,14 +3231,16 @@ impl Module {
         self.indirect_symbols
             .iter()
             .enumerate()
-            .map(|(slot, symbol)| {
-                (
-                    IndirectSymbolId {
-                        module: self.id,
-                        slot,
-                    },
-                    symbol,
-                )
+            .filter_map(|(slot, symbol)| {
+                symbol.as_ref().map(|symbol| {
+                    (
+                        IndirectSymbolId {
+                            module: self.id,
+                            slot,
+                        },
+                        symbol,
+                    )
+                })
             })
     }
 
@@ -3260,14 +3278,14 @@ impl Module {
             index: 0,
             value: None,
         }));
-        self.indirect_symbols.push(IndirectSymbol {
+        self.indirect_symbols.push(Some(IndirectSymbol {
             value,
             kind,
             value_type,
             target,
             properties,
             metadata: Vec::new(),
-        });
+        }));
         self.items.push(ModuleItem::IndirectSymbol(id));
         Ok(id)
     }
@@ -3279,7 +3297,7 @@ impl Module {
         properties: IndirectSymbolProperties,
     ) -> Result<(), IrError> {
         self.check_indirect_symbol_properties(self.indirect_symbol(id)?.kind, &properties)?;
-        self.indirect_symbols[id.slot].properties = properties;
+        self.indirect_symbols[id.slot].as_mut().unwrap().properties = properties;
         Ok(())
     }
 
@@ -3323,6 +3341,8 @@ impl Module {
         }
         self.discard_use_list_orders();
         self.indirect_symbols[symbol.slot]
+            .as_mut()
+            .unwrap()
             .metadata
             .push(MetadataAttachment { kind, node });
         Ok(())
@@ -3733,7 +3753,7 @@ impl Module {
             }));
             slot
         });
-        self.globals.push(Global {
+        self.globals.push(Some(Global {
             value,
             value_type,
             constant,
@@ -3743,7 +3763,7 @@ impl Module {
             metadata: Vec::new(),
             attribute_groups: Vec::new(),
             attributes: Vec::new(),
-        });
+        }));
         self.items.push(ModuleItem::Global(id));
         id
     }
@@ -3791,7 +3811,7 @@ impl Module {
         {
             return Err(IrError::TypeMismatch);
         }
-        self.globals[id.slot].properties = properties;
+        self.globals[id.slot].as_mut().unwrap().properties = properties;
         Ok(())
     }
 
@@ -3804,7 +3824,7 @@ impl Module {
             return Err(IrError::InvalidAlignment);
         }
         self.global(id)?;
-        self.globals[id.slot].alignment = alignment;
+        self.globals[id.slot].as_mut().unwrap().alignment = alignment;
         Ok(())
     }
 
@@ -7104,14 +7124,14 @@ impl Module {
                 return Ok(false);
             }
         }
-        for global in &self.globals {
+        for global in self.globals.iter().flatten() {
             for attachment in &global.metadata {
                 if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
                     return Ok(false);
                 }
             }
         }
-        for symbol in &self.indirect_symbols {
+        for symbol in self.indirect_symbols.iter().flatten() {
             for attachment in symbol.metadata() {
                 if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
                     return Ok(false);
@@ -8256,10 +8276,16 @@ impl Module {
                     .iter()
                     .filter_map(|definition| definition.body.as_ref()),
             )
-            .chain(self.globals.iter().map(|global| &global.value_type))
+            .chain(
+                self.globals
+                    .iter()
+                    .flatten()
+                    .map(|global| &global.value_type),
+            )
             .chain(
                 self.indirect_symbols
                     .iter()
+                    .flatten()
                     .map(|symbol| &symbol.value_type),
             )
             .chain(
@@ -8397,7 +8423,7 @@ impl Module {
                     .ok_or(IrError::InvalidMetadata)?;
             }
         }
-        for global in &self.globals {
+        for global in self.globals.iter().flatten() {
             let ty = self
                 .resolve_type(&global.value_type)
                 .map_err(|_| IrError::InvalidType)?;

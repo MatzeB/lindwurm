@@ -1,4 +1,4 @@
-//! Checked retirement of complete functions and their dependent context values.
+//! Checked retirement of global symbols and their dependent context values.
 use super::*;
 
 impl Module {
@@ -15,6 +15,30 @@ impl Module {
     /// release symbol names. Surviving handles and use order remain stable, and
     /// no retired arena slot is reused. Returns the distinct function count.
     pub fn erase_functions(&mut self, functions: &[FunctionId]) -> Result<usize, IrError> {
+        let values = functions
+            .iter()
+            .map(|&id| self.function(id).map(|f| f.value))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.erase_global_values(&values)
+    }
+
+    /// Erase global variables, aliases, ifuncs and complete functions as one set.
+    /// References between selected symbols are allowed, including recursive
+    /// initializer/call graphs. Dependent constants and metadata-as-value
+    /// wrappers retire when every use is internal to the deletion set. Ordinary
+    /// input constants, context metadata nodes, attribute groups and comdats
+    /// survive. Any outside user prevents deletion; metadata is never salvaged
+    /// implicitly. Unfilled inputs can be torn down during staged construction.
+    ///
+    /// All checks precede mutation. Duplicate IDs are ignored. Failure and empty
+    /// selections preserve state. Success releases names, discards use-list hints
+    /// and retires value/object/operand handles without reusing their slots.
+    /// Returns the number of distinct selected symbols, excluding dependents.
+    pub fn erase_global_values(&mut self, symbols: &[ValueId]) -> Result<usize, IrError> {
+        let mut function_ids = Vec::new();
+        let mut globals = HashSet::new();
+        let mut indirect = HashSet::new();
+        let mut symbol_set = HashSet::new();
         let mut selected = HashSet::new();
         let mut ordered = Vec::new();
         let mut values = Vec::new();
@@ -23,7 +47,42 @@ impl Module {
         let mut instructions = HashSet::new();
         let mut records = HashSet::new();
         let mut names = Vec::new();
-        for &id in functions {
+        for &value in symbols {
+            let kind = self.value(value)?.kind;
+            if !symbol_set.insert(value) {
+                continue;
+            }
+            match kind {
+                ValueKind::Function(id) => {
+                    if self.function(id)?.value != value {
+                        return Err(IrError::BrokenLink);
+                    }
+                    function_ids.push(id);
+                    continue;
+                }
+                ValueKind::Global(id) => {
+                    if self.global(id)?.value != value || !globals.insert(id) {
+                        return Err(IrError::BrokenLink);
+                    }
+                    owners.push(OperandOwner::Global(id));
+                }
+                ValueKind::IndirectSymbol(id) => {
+                    if self.indirect_symbol(id)?.value != value || !indirect.insert(id) {
+                        return Err(IrError::BrokenLink);
+                    }
+                    owners.push(OperandOwner::IndirectSymbol(id));
+                }
+                _ => return Err(IrError::InvalidGlobalValue),
+            }
+            values.push(value);
+            if let Some(super::super::ValueName::Named(name)) = self.names.get(&value) {
+                if self.global_names.get(name) != Some(&value) {
+                    return Err(IrError::BrokenLink);
+                }
+                names.push(name.clone());
+            }
+        }
+        for &id in &function_ids {
             let function = self.function(id)?;
             if !selected.insert(id) {
                 continue;
@@ -96,7 +155,7 @@ impl Module {
                 }
             }
         }
-        if ordered.is_empty() {
+        if symbol_set.is_empty() {
             return Ok(0);
         }
         // Scoped wrappers can retain a function without an operand reference.
@@ -232,12 +291,51 @@ impl Module {
         for &id in &ordered {
             self.functions[id.slot] = None;
         }
+        for &id in &globals {
+            self.globals[id.slot] = None;
+        }
+        for &id in &indirect {
+            self.indirect_symbols[id.slot] = None;
+        }
         for name in names {
             self.global_names.remove(&name);
         }
-        self.items
-            .retain(|item| !matches!(item, ModuleItem::Function(id) if selected.contains(id)));
-        Ok(ordered.len())
+        self.items.retain(|item| match item {
+            ModuleItem::Function(id) => !selected.contains(id),
+            ModuleItem::Global(id) => !globals.contains(id),
+            ModuleItem::IndirectSymbol(id) => !indirect.contains(id),
+            _ => true,
+        });
+        Ok(symbol_set.len())
+    }
+
+    /// Erase global variables with no users outside the selected deletion graph.
+    pub fn erase_globals(&mut self, globals: &[GlobalId]) -> Result<usize, IrError> {
+        let values = globals
+            .iter()
+            .map(|&id| self.global(id).map(|g| g.value))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.erase_global_values(&values)
+    }
+
+    pub fn erase_global(&mut self, global: GlobalId) -> Result<(), IrError> {
+        self.erase_globals(&[global]).map(|_| ())
+    }
+
+    /// Erase aliases/ifuncs with no users outside the selected deletion graph.
+    pub fn erase_indirect_symbols(
+        &mut self,
+        symbols: &[IndirectSymbolId],
+    ) -> Result<usize, IrError> {
+        let values = symbols
+            .iter()
+            .map(|&id| self.indirect_symbol(id).map(|s| s.value))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.erase_global_values(&values)
+    }
+
+    pub fn erase_indirect_symbol(&mut self, symbol: IndirectSymbolId) -> Result<(), IrError> {
+        self.erase_indirect_symbols(&[symbol]).map(|_| ())
     }
 
     /// Erase one complete function with no outside users of its owned values.
@@ -288,6 +386,45 @@ mod tests {
             assert!(module.named_global(b"first").is_some());
             assert!(module.named_global(b"second").is_some());
             assert!(module.operand(slot).is_ok());
+        }
+    }
+
+    #[test]
+    fn broken_variable_and_alias_inputs_roll_back_the_whole_mixed_selection() {
+        for corrupt_alias in [false, true] {
+            for duplicate in [false, true] {
+                let mut module = crate::llvm_parse::parse_module(
+                    "@first = global i32 1\n@second = global i32 1\n@a = alias i32, ptr @second\ndefine void @f() {\nentry:\n ret void\n}\n"
+                ).unwrap();
+                let values: Vec<_> = [b"first".as_slice(), b"second", b"a", b"f"]
+                    .into_iter()
+                    .map(|name| module.named_global(name).unwrap())
+                    .collect();
+                let input = if corrupt_alias {
+                    values[1]
+                } else {
+                    let global = module.globals().nth(1).unwrap().1;
+                    module
+                        .operand(global.initializer.unwrap())
+                        .unwrap()
+                        .value
+                        .unwrap()
+                };
+                let slot = *module.value(input).unwrap().uses().last().unwrap();
+                if duplicate {
+                    module.values[input.slot].uses.push(slot);
+                } else {
+                    module.values[input.slot].uses.retain(|&s| s != slot);
+                }
+                let hint = module.reserve_use_list_order(None, vec![1, 0]).unwrap();
+                let before = format!("{module:?}");
+                assert_eq!(
+                    module.erase_global_values(&values),
+                    Err(IrError::BrokenLink)
+                );
+                assert_eq!(format!("{module:?}"), before);
+                assert!(!module.use_list_orders[hint.slot].discarded);
+            }
         }
     }
 }

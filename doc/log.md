@@ -5544,3 +5544,46 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Formatting and diff checks pass. This completes P2 and the planned textual
   representation cleanup. Full LLVM coverage, deeper debug semantics and the
   general strength-reduction solver remain open; the broad IR goal stays active.
+## 2026-10-17 — Checked erasure of mixed global-symbol graphs
+
+- Added erase_global_values for mixed function, global-variable, alias and ifunc
+  sets. Recursive calls/initializers and references between selected categories
+  can retire together. This extends the existing complete-function transaction;
+  erase_functions now delegates to it. Added typed erase_globals/erase_global and
+  erase_indirect_symbols/erase_indirect_symbol conveniences. Non-symbol ValueIds
+  return InvalidGlobalValue; stale and foreign handles retain their own errors.
+- Global and indirect-symbol arenas now use vacant retired slots, matching the
+  function arena. Accessors reject retired IDs and iterators skip them. New
+  allocations never reuse those IDs. Updated type binding/type validation,
+  global attributes, comdat checks and metadata-scope walks to ignore retired
+  slots while continuing to validate surviving objects.
+- Preflight discovers dependent constants and metadata-value wrappers and checks
+  all owned operand roles, reciprocal uses and external consumers. Failure and
+  empty selections preserve state. Success retires owned slots/objects/values,
+  releases names and filters reverse uses without disturbing surviving order.
+  Ordinary input constants, context metadata, groups and comdats survive.
+  Metadata/debug/outside symbol users must be explicitly repaired first. Staged
+  unfilled initializers/targets can be torn down. Installed use-order directives
+  expire; unfinished module directives with no target remain staged.
+- Eight integration regressions cover native mutual initializers and dependent
+  wrappers/constants, mixed function/global/alias/ifunc retirement, shared live
+  inputs, metadata/call/global blockers, staged/foreign/stale/wrong-kind handles,
+  vacant-slot traversal/type binding, name reuse, blockaddresses and active hints.
+  Added internal mixed-selection corruption checks for absent/duplicate reverse
+  links, asserting exact state preservation. Final focused gates pass 33 tests:
+  /tmp/llparse_symbol_erasure_complete_focused.log. All-target Clippy with warnings
+  denied and the roundtrip example build pass: /tmp/llparse_symbol_erasure_clippy.log
+  and /tmp/llparse_symbol_erasure_build.log.
+- A test initially expected unfinished module hints to expire; source inspection
+  showed they deliberately remain staged. Replaced that assertion with an actual
+  active-directive regression. The queued full run was cancelled before running
+  tests, then the corrected focused gate passed before starting the final run.
+  No LLVM/Python bug or pass-algorithm change is claimed.
+- The complete Rust suite passed with --no-fail-fast: 853 tests across 112
+  targets, including both doctests. Evidence: /tmp/llparse_symbol_erasure_full.log.
+  Formatting and diff checks pass. Four corpus replays preserve identical per-file
+  acceptance: Assembler 216/216, Transforms 350/350, benchmark 250/250 and mixed
+  LLVM 328/350 with the same twenty-two failures. Reports:
+  /tmp/llparse_symbol_erasure_{assembler,transforms,bench,mixed}.json. This closes
+  the checked global-symbol erasure gap; broader LLVM coverage and deeper
+  semantics remain open, and the broad IR goal remains active.

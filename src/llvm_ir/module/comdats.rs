@@ -136,6 +136,7 @@ impl Module {
             .chain(
                 self.globals
                     .iter()
+                    .flatten()
                     .filter_map(|global| global.properties.comdat),
             )
         {

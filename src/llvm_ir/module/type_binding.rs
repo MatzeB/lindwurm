@@ -295,11 +295,11 @@ impl Module {
                 attributes(&mut out, list);
             }
         }
-        for global in &mut self.globals {
+        for global in self.globals.iter_mut().flatten() {
             out.push(&mut global.value_type);
             attributes(&mut out, &mut global.attributes);
         }
-        for symbol in &mut self.indirect_symbols {
+        for symbol in self.indirect_symbols.iter_mut().flatten() {
             out.push(&mut symbol.value_type);
         }
         for assembly in &mut self.inline_asm {

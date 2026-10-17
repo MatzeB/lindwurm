@@ -243,7 +243,8 @@ order stay intact. Callers can retarget a call, remove orphaned constant users,
 and then retire an obsolete intrinsic declaration before creating/reusing its
 replacement. Erased values' type annotations no longer participate in type
 binding or verification; surviving staged values still require their missing
-definitions. Global-symbol erasure remains separate work.
+definitions. Global-variable and indirect-symbol erasure share the transaction
+described below.
 
 `erase_functions(functions)` removes complete definitions and declarations;
 `erase_function(function)` handles one. This includes entry blocks, arguments,
@@ -267,6 +268,25 @@ which do not recycle retired handles. Scoped source use-list directives are
 invalidated and their scope cleared, including pending directives. Empty edits
 and failures preserve state. Staged definitions without blocks are supported;
 the declaration-only API continues to reject definitions.
+
+`erase_global_values(values)` extends that transaction to mixed sets of function,
+global-variable, alias and ifunc values. This permits removing a function together
+with its alias/global initializer users, or mutually recursive global initializers.
+Only these three `ValueKind` categories are accepted; other native values return
+`InvalidGlobalValue`. The return count includes distinct selected symbols, not
+transitive context dependencies. `erase_globals` / `erase_global` and
+`erase_indirect_symbols` / `erase_indirect_symbol` are typed conveniences;
+`erase_functions` now uses the same shared implementation.
+
+Global and indirect-symbol arenas now also keep vacant retired slots. Accessors
+reject old IDs, iterators skip them, and new allocations never reuse them. Input
+slots retire and reciprocal uses are filtered without disturbing survivors.
+Context metadata nodes, attribute groups, comdats and ordinary input constants
+survive; metadata/debug users must be explicitly repaired before erasure. The
+operation can tear down staged unfilled initializers/targets. Failed and empty
+edits preserve names, items, links and use-list directives; successful edits
+invalidate installed directives and clear scopes owned by erased functions.
+Unfinished module-level directives without targets remain staged.
 
 `erase_blocks(blocks)` removes a checked set of non-entry blocks, including
 their instructions and debug records; `erase_block(block)` handles one block.
