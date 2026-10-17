@@ -600,8 +600,15 @@ time a change before keeping it.
     revertBits 4.4 times), `floor` as `vroundpd`/`roundsd` instead of libm
     (mpeg2 IDCT), fast-math FMA contraction and `rsqrt` (HACC).
 
-Not examined yet: JM/lencod, SmallPT, TSVC Expansion-dbl and
-InductionVariable-dbl.
+11. **`sqrt` with errno: hardware path plus cold libcall** (SmallPT
+    `radiance`, +4.4e9 own Ir, 18.8e9 against 14.4e9; stack-reference
+    instructions 4.9e9 against 1.8e9). llpc calls `sqrt@PLT` and spills the
+    live registers around it; llc emits `vucomisd`/`jb` and then `vsqrtsd`,
+    calling `sqrt@PLT` only for negative input, which never happens at run
+    time. Expand a call to `sqrt` (not `llvm.sqrt`) the same way, so the
+    libcall sits on a cold path and the registers stay live on the hot one.
+
+Not examined yet: JM/lencod, TSVC Expansion-dbl and InductionVariable-dbl.
 
 ## Smaller items
 
