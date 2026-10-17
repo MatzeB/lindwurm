@@ -189,6 +189,37 @@ print_module(print_context(output, module), module)
 print(output.getvalue())
 ```
 
+## PY-007: LCSSA routes swifterror storage through an illegal PHI
+
+**Reproduced:** 2026-10-17 on the recorded Python revision.
+
+**Affected:** `isel/loop_simplify.py::form_lcssa`.
+
+On [swift_error_lcssa.ll](../tests/fixtures/swift_error_lcssa.ll), Python returns
+one exit PHI and redirects the outside call through it. A swifterror alloca
+cannot be used by a PHI, and a fixed swifterror call argument must originate
+from marked storage or a marked caller parameter. Both restrictions fail.
+
+The Python parser/printer's output before the pass is accepted by Nix LLVM
+21.1.8's verifier. After the pass it is rejected with diagnostics identifying
+the new PHI as both an illegal storage user and an invalid call argument.
+The same input also exposes LLVM-006 in [llvm_bugs.md](llvm_bugs.md): LLVM
+21.1.8's own LCSSA pass introduces the same invalid construction. This bug is
+therefore not unique to the Python implementation.
+
+Expected: decline before editing or avoid introducing illegal swifterror uses.
+Rust's preflight now declines escaping swifterror storage without changing the
+module. Regression: `lcssa_declines_escaping_swift_storage_before_editing_the_loop`
+in [llvm_swift_error.rs](../tests/llvm_swift_error.rs).
+
+This concerns the standalone LCSSA stage before trivial-PHI cleanup. Cleanup
+can remove this particular single-input PHI, masking the intermediate violation;
+no full-pipeline miscompile is claimed. The Python checkout remains unchanged.
+The local reproducer `/tmp/llparse_swift_error_lcssa_reference.py` parses a fresh
+module, computes its loop/dominator tree, calls form_lcssa, prints before/after
+modules and checks both with LLVM. Evidence is retained in
+`/tmp/llparse_swift_error_lcssa_reference.log` and its named before/after files.
+
 ## Reproduce PY-001 through PY-004
 
 Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.

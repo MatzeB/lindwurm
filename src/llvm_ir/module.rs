@@ -66,6 +66,7 @@ mod shuffle_queries;
 mod signature_attributes;
 mod ssa_repair;
 mod summary_edits;
+mod swift_error;
 mod symbol_erasure;
 mod tail_calls;
 #[cfg(test)]
@@ -116,6 +117,7 @@ pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
+use swift_error::SwiftErrorView;
 pub use type_queries::{TypeQueryError, TypeSizeKind};
 pub use use_queries::ValueUse;
 
@@ -2209,6 +2211,7 @@ pub enum IrError {
     InvalidAggregateIndex,
     InvalidShuffleMask,
     InvalidAlloca,
+    InvalidSwiftError,
     InvalidSwitch,
     InvalidBlockAddress,
     DuplicateName,
@@ -3104,6 +3107,16 @@ impl Module {
             &self.value(argument)?.ty,
         )?;
         self.check_function_signature_attributes(function, Some((index, &attributes)))?;
+        if !self.defer_instruction_metadata_contracts {
+            let view = SwiftErrorView {
+                parameter: Some((function, index, &attributes)),
+                ..SwiftErrorView::default()
+            };
+            self.check_swift_error_users(argument, view)?;
+            // A declaration's parameter attributes also constrain matching
+            // direct call sites which inherit the changed attribute.
+            self.check_swift_error_users(data.value, view)?;
+        }
         let entry = self.functions[function.slot]
             .as_mut()
             .unwrap()
@@ -6173,6 +6186,14 @@ impl Module {
         {
             return Err(IrError::TypeMismatch);
         }
+        if !self.defer_instruction_metadata_contracts {
+            let view = SwiftErrorView {
+                alloca: Some((id, &properties)),
+                ..SwiftErrorView::default()
+            };
+            self.check_swift_error_instruction(id, view, true)?;
+            self.check_swift_error_users(result, view)?;
+        }
         self.instructions[id.slot]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
@@ -6463,6 +6484,16 @@ impl Module {
             {
                 return Err(IrError::TypeMismatch);
             }
+        }
+        if !self.defer_instruction_metadata_contracts {
+            self.check_swift_error_instruction(
+                id,
+                SwiftErrorView {
+                    call: Some((id, &properties)),
+                    ..SwiftErrorView::default()
+                },
+                true,
+            )?;
         }
         self.instructions[id.slot]
             .as_mut()
@@ -7389,6 +7420,7 @@ impl Module {
                 }
                 self.check_operand_type(id, value)?;
                 if !self.defer_instruction_metadata_contracts {
+                    self.check_swift_error_operand(id, value, SwiftErrorView::default(), true)?;
                     self.read_noalias_scope_declaration(instruction, true, Some((id, value)))?;
                 }
                 Ok(())
@@ -7934,6 +7966,9 @@ impl Module {
         let result = instruction.result.ok_or(IrError::TypeMismatch)?;
         if self.value(result)?.ty != self.value(value)?.ty {
             return Err(IrError::TypeMismatch);
+        }
+        if !self.defer_instruction_metadata_contracts && self.is_swift_error_value(value)? {
+            return Err(IrError::InvalidSwiftError);
         }
         let label = self.block(predecessor)?.value;
         let start = self.instructions[phi.slot]
@@ -8980,6 +9015,7 @@ impl Module {
                     let form = self.instruction_form(id)?;
                     self.verify_instruction_sizedness(instruction)?;
                     self.verify_instruction_data(instruction, false)?;
+                    self.check_swift_error_instruction(id, SwiftErrorView::default(), false)?;
                     if instruction.parent != block_id
                         || (instruction.opcode.is_terminator()
                             && index + 1 != block.instructions().len())

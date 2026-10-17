@@ -53,7 +53,7 @@ fn exit_phi(
 /// Original handles and CFG remain unchanged. This establishes LCSSA for the
 /// selected loop; it does not recursively close newly introduced values in
 /// other loops. Tokens are excluded, as required by LLVM's LCSSA convention.
-/// Metadata and unavailable boundary values may decline.
+/// Escaping metadata, swifterror storage and unavailable boundary values may decline.
 /// None means no edits; all decline checks precede mutation. The input and
 /// completed output undergo module verification.
 pub fn form_lcssa(
@@ -107,7 +107,7 @@ pub fn form_lcssa(
             if uses.is_empty() {
                 continue;
             }
-            if module.value(value)?.ty == Type::Metadata {
+            if module.value(value)?.ty == Type::Metadata || module.is_swift_error_value(value)? {
                 return Ok(None);
             }
             // Only loop-edge inputs need the original result. Outside inputs

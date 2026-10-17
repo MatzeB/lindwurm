@@ -1940,7 +1940,40 @@ Signature checks enforce unique `nest` and `returned` parameters,
 unique fixed `sret`/Swift parameters, the first-or-second position for `sret`,
 void function returns with `sret`, and the last-parameter position for
 `inalloca`. Native argument edits and argument appends preflight these rules;
-the reader checks full signatures after construction. Variadic calls check
+the reader checks full signatures after construction.
+
+`Module::is_swift_error_value` classifies installed argument attributes and
+alloca flags without matching source text. Verification enforces LLVM's
+swifterror storage rules: an alloca stores a pointer and has an omitted or
+literal-one count; ordinary users are loads, stores, calls or invokes. A store
+must address the swifterror value (including LLVM's permitted self-store).
+Call arguments using such storage need an explicit or matching direct-callee
+swifterror attribute; fixed swifterror call arguments must originate from a
+marked alloca or caller argument. Aliases and mismatched call prototypes do not
+provide inherited attributes. Callbr users are rejected, matching the pinned
+verifier. Metadata/debug references are not ordinary LLVM Users and remain
+permitted. This mirrors the verifier's use and fixed-argument checks rather
+than adding stronger restrictions on variadic attributes or operand bundles.
+
+Native operand edits, RAUW, instruction construction/rewrites, allocation/call
+property edits and parameter-attribute edits share those checks. Proposed
+properties are inspected without publication; changes to a callee's parameter
+attribute also check direct callers. Related operand changes validate the final
+batch state, preserving use order and hints on failure. PHI append rejects
+swifterror input before allocating slots. Staged call inputs can wait for a
+callee which may provide an inherited attribute; final verification requires
+complete links. The predicate itself reports installed flags, not a proof that
+an unfinished or unchecked module is valid. General function signature edits
+retain their documented caller-repair responsibilities.
+For a related caller/callee contract change, detach the affected call inputs
+with `clear_operand`, update the flags, then relink those same operand slots.
+
+LCSSA declines escaping swifterror storage during planning: an exit PHI would
+violate both the storage-use and call-origin rules. This is an unsupported
+closure case, not an exemption that makes the original loop LCSSA. Other
+ordinary values and nonescaping swifterror storage retain existing behavior.
+
+Variadic calls check
 fixed and trailing operands separately, including GC statepoint's special
 allowance for variadic `sret`. Callee operand assignment/replacement rechecks
 that allowance before editing links. Renaming or clearing a function symbol also

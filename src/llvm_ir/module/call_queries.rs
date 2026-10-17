@@ -55,6 +55,14 @@ impl Module {
             .operand(operands.callee)?
             .value
             .ok_or(IrError::BrokenLink)?;
+        self.called_function_for_signature(properties, callee)
+    }
+
+    pub(super) fn called_function_for_signature(
+        &self,
+        properties: &CallProperties,
+        callee: ValueId,
+    ) -> Result<Option<FunctionId>, IrError> {
         let ValueKind::Function(function) = self.value(callee)?.kind else {
             return Ok(None);
         };

@@ -72,6 +72,9 @@ impl Module {
         let instruction = self.instruction(id)?;
         self.verify_instruction_sizedness(instruction)?;
         self.verify_instruction_data(instruction, true)?;
+        if !self.defer_instruction_metadata_contracts {
+            self.check_swift_error_instruction(id, SwiftErrorView::default(), true)?;
+        }
         for &slot in instruction.operands() {
             self.check_operand_assignment(
                 slot,

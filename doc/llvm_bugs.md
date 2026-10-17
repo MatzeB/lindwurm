@@ -2,7 +2,8 @@
 
 These entries describe source-derived behavior at LLVM revision
 `096d061c1c2f91edef7186bd8b61067020f49898` in `~/dev/llvm-project`.
-They have not been reproduced with a built LLVM executable in this environment.
+Unless an entry records an explicit executable/version reproduction, they have
+not been reproduced with a built LLVM executable in this environment.
 Source paths below are relative to that checkout. The Rust regressions exercise
 our intended semantics and serialization; they do not constitute an LLVM runtime
 comparison. The LLVM checkout has not been modified.
@@ -105,3 +106,41 @@ rejects both forms. `tests/llvm_alias_queries.rs` covers direct and GEP-mediated
 interposable aliases. This is a source-derived discrepancy, not a reproduction
 with a built LLVM verifier, and does not claim that the module can be lowered
 successfully by LLVM's object writer.
+
+## LLVM-006: LCSSA inserts illegal PHIs for swifterror storage
+
+**Executable reproduction:** Nix LLVM 21.1.8 opt on macOS, 2026-10-17.
+This is not an executable reproduction of the pinned source checkout revision.
+
+On [swift_error_lcssa.ll](../tests/fixtures/swift_error_lcssa.ll), ordinary
+verification succeeds, but `opt -passes=lcssa -S` inserts an exit pointer PHI
+for the loop-local swifterror alloca and redirects the outside call through it.
+The final verifier aborts: a swifterror alloca cannot be used by PHIs, and a
+fixed swifterror call argument cannot originate from a PHI. The diagnostic
+identifies both `%e` and the newly created `%e.lcssa`.
+
+The pinned source's `llvm/lib/Transforms/Utils/LCSSA.cpp` builds exit PHIs for
+escaping non-token results without a swifterror exclusion. Its verifier's
+`verifySwiftErrorValue` and call-origin checks prohibit the resulting graph.
+The executable observation above is limited to 21.1.8; the checkout has not
+been rebuilt or modified to establish its current runtime behavior.
+
+Reproduce with the checked-in fixture:
+
+```sh
+opt -passes=verify -disable-output tests/fixtures/swift_error_lcssa.ll
+opt -passes=lcssa -S tests/fixtures/swift_error_lcssa.ll -o /tmp/swift-error-after.ll
+```
+
+The first command succeeds and the second fails verification after the pass.
+Rust now declines this case before editing the loop, preserving valid input
+and reporting unsupported LCSSA rather than claiming closure. The regression
+is `lcssa_declines_escaping_swift_storage_before_editing_the_loop` in
+[llvm_swift_error.rs](../tests/llvm_swift_error.rs). Python's standalone helper
+has the same issue, recorded as PY-007; cleanup may mask this particular PHI,
+so no complete-pipeline miscompile is claimed.
+
+Local evidence: `/tmp/llparse_swift_error_lcssa_reference.py` and
+`/tmp/llparse_swift_error_lcssa_reference.log`, including separate verifier
+checks of Python's before/after modules. Core dumps were disabled for the
+LLVM pass invocation in this local probe.

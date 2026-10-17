@@ -7472,3 +7472,50 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   and strength-reduction solver coverage remain open.
 - All-target Clippy with warnings denied passes:
   /tmp/llparse_target_extension_clippy.log. Formatting and diff checks pass.
+
+## 2026-10-17 — Swift error storage contracts and safe LCSSA decline
+
+- Added Module::is_swift_error_value for installed argument/alloca tags. Shared
+  native checks enforce pointer/single-object allocation, allowed instruction
+  users, store-address use, marked call arguments and fixed-parameter origins.
+  Explicit and matching direct-callee attributes contribute; aliases and
+  mismatched prototypes do not. Callbr, escaping arithmetic/casts and PHI uses
+  are rejected. Metadata/debug references are not ordinary LLVM Users.
+- Proposed operand, allocation, call and parameter-attribute changes use a
+  read-only view of their final flags/inputs, including callers inheriting a
+  callee attribute. Native creation, property edits, RAUW, rewrites and batched
+  links share validation and existing rollback machinery. PHI append rejects
+  forbidden values before allocating slots. Staged inputs support a valid
+  caller/callee transition without publishing mismatched contracts.
+- Kept LLVM's exact user/fixed-argument rules, including permitted self-stores
+  and separate variadic/bundle behavior. Full signature checks are only needed
+  when a direct callee actually marks the candidate parameter, avoiding a new
+  quadratic prototype scan for ordinary large call argument lists.
+- LCSSA preflight now declines escaping swifterror storage without edits.
+  Found that Python and LLVM 21.1.8 both create an illegal exit PHI here. The
+  original and Python-roundtripped input verify; Python's transformed output
+  fails verification, while LLVM's own LCSSA invocation aborts on its inserted
+  PHI. Recorded PY-007 and LLVM-006 with the checked-in reproducer. No external
+  checkout was changed and no full-pipeline miscompile is claimed. Evidence:
+  /tmp/llparse_swift_error_lcssa_reference.py and its .log/before/after files.
+- Added scripts/compare_llvm_swift_error.py, comparing verifier acceptance and
+  verified Rust roundtrips with opt. Nix LLVM 21.1.8 agrees on all 23 cases,
+  covering allocation shape, use escape, inherited/explicit provenance, invoke,
+  indirect calls, mismatched prototypes, variadic attributes and callbr.
+  Evidence: /tmp/llparse_swift_error_llvm_comparison.log.
+- Focused gates passed 41 tests across six targets. The final ten-test Swift
+  target additionally exercises staged multi-object contract changes:
+  /tmp/llparse_swift_error_focused.log and
+  /tmp/llparse_swift_error_final_target.log. All-target Clippy passed, and the
+  final test target's lint also passed:
+  /tmp/llparse_swift_error_clippy.log and
+  /tmp/llparse_swift_error_final_target_clippy.log.
+- Exact corpus replays preserve all per-file statuses/errors/removal counts:
+  assembler 216/216 with 128 DCE removals, transforms 350/350 with 554 removals,
+  bench 250/250 with no removals. Reports:
+  /tmp/llparse_swift_error_{assembler,transforms,bench}_after.json and
+  /tmp/llparse_swift_error_corpus_comparison.log.
+- The complete Nix Rust suite passes 1,163 tests across 153 targets, including doctests:
+  /tmp/llparse_swift_error_full_tests.log. Formatting and diff checks pass.
+  General LLVM expressiveness and the general strength-reduction solver remain
+  open; this adds native contract enforcement and fixes one unsupported stage.
