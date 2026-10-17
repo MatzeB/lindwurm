@@ -7343,3 +7343,46 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - All-target Clippy with warnings denied passes on the final consumer matrix:
   /tmp/llparse_shuffle_verification_final_matrix_clippy.log. Formatting and diff
   checks pass.
+
+## 2026-10-17 — Pointer producer alignment and preferred global placement
+
+- Added Module::pointer_alignment and an explicit-layout variant. Native
+  producers provide function-pointer target alignment, global guarantees,
+  parameter align/sret facts, alloca alignment/default ABI alignment, call-site
+  or matching direct-callee return alignment, and load !align metadata. Memory
+  access alignment and byval pointee storage do not imply pointer alignment.
+- Added global_preferred_alignment and an explicit-layout variant, following
+  LLVM's global storage preference: explicit section/alignment pairs are exact,
+  small explicit alignments outside sections receive ABI promotion, and large
+  initialized objects prefer at least 16 bytes. Pointer guarantees use this
+  preference only for strong linker definitions; declarations and weak
+  definitions use ABI alignment unless explicitly aligned.
+- Default queries snapshot module layout/type bodies. Explicit snapshots remain
+  usable after module layout edits. AlignmentQueryError retains distinct native
+  IR, type-resolution and layout causes. Queries preserve arenas, operand/use
+  links, source names and hints; unsized opaque declarations conservatively
+  return one while requests for their preferred storage layout fail.
+- Numeric constants/null use pointer width and LLVM's maximum alignment clamp.
+  Nonzero width-changing inttoptr pairs conservatively return one, matching the
+  upstream OnlyIfReduced conversion query; zero folds to null across widths.
+  Constant casts/all-zero GEPs are stripped. Other symbolic constants, nonzero
+  GEPs, PHIs, aliases and unsupported producers remain conservative; this does
+  not add general known-bits or assumption analysis.
+- Compared against the pinned Value::getPointerAlignment and
+  DataLayout::getPreferredAlign source. Independently invoked both helpers in
+  the local Nix LLVM 21.1.8 dylib for 53 producer/preference/numeric facts. The
+  temporary probe uses LLVM 21's one-byte Align ABI on this macOS machine; it is
+  not a portable C API or an exact-version claim about the pinned checkout.
+  Evidence: /tmp/llparse_alignment_reference.py and
+  /tmp/llparse_alignment_reference.log. Its numeric expectations are asserted;
+  the fixture tables agree with the emitted producer/preference facts.
+- Five new tests cover native construction and edits, layout snapshots, named
+  storage, linker distinctions, call/metadata precedence, numeric widths,
+  unknown types, unfilled callees, foreign handles and stable verified output.
+- Focused Nix gates pass 30 tests across five targets:
+  /tmp/llparse_alignment_queries_final_focused.log. Formatting and diff checks
+  pass. All-target Clippy with warnings denied passes:
+  /tmp/llparse_alignment_queries_final_clippy.log.
+  No fresh full-suite or corpus replay is claimed: these additive queries
+  do not change existing reader/printer or pass behavior.
+  Full LLVM expressiveness and general strength-reduction parity remain open.

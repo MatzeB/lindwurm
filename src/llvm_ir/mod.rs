@@ -78,6 +78,7 @@ pub use debug_metadata::{
 };
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use integer_range::{IntegerRangeError, IntegerRangeSet};
+pub use module::AlignmentQueryError;
 pub use module::BlockClone;
 pub use module::BranchWeightProfile;
 pub use module::FunctionEntryProfile;

@@ -1852,6 +1852,41 @@ reject unresolved function attribute groups. The rules follow the pinned LLVM
 `Value::getPointerAlignment`; they do not infer alignment for arbitrary pointer
 expressions or aliases.
 
+`Module::pointer_alignment(value)` generalizes producer alignment queries to
+scalar pointers. It resolves function-pointer target rules; explicit global
+alignment; preferred placement for strong global definitions versus ABI
+alignment for declarations/weak definitions; parameter alignment and `sret`
+storage; alloca alignment (defaulting to its allocated type's ABI); call-site
+return alignment or a matching direct callee's return attribute; and load
+`!align` metadata. A load's memory-access alignment and a `byval` pointee's
+alignment do not imply alignment of the pointer result/argument itself.
+
+`global_preferred_alignment(global)` exposes LLVM's storage placement policy,
+including exactly honoring explicit section/alignment pairs, ABI promotion of
+small explicit alignments outside sections, and a 16-byte preference for
+initialized objects larger than 128 bits. This preference alone is not a
+guarantee for weak definitions or declarations; explicit global alignment
+remains a separate pointer guarantee even when smaller than the ABI alignment.
+
+Both queries have `_with_layout` variants for a supplied analysis snapshot.
+Default queries snapshot the module layout and named type bodies. Explicit
+snapshots need `DataLayout::for_module` to resolve named storage types and retain
+their previous layout after target-layout edits. Rebuild snapshots after named
+type-body edits. `AlignmentQueryError` distinguishes
+IR handles/links, unresolved/invalid types, and layout errors. Opaque unsized
+global declarations conservatively have pointer alignment one; asking for their
+preferred storage layout is an error.
+
+Numeric pointer constants and null use pointer width, with alignment capped at
+`MAX_ALIGNMENT`, following LLVM's constant reduction query. Pointer casts and
+all-zero constant GEPs are stripped before this check. An `inttoptr` integer
+must have pointer width to cancel a nonzero conversion pair; zero folds to null
+even across widths. Other width-changing pairs,
+symbolic constants and unsupported constant expressions return one. Poison and
+undef also return one. These queries are nonmutating producer facts, not a
+general known-bits/assumption analysis: arbitrary instruction casts, nonzero
+GEPs, PHIs and aliases do not inherit facts through their operands.
+
 Signature checks enforce unique `nest` and `returned` parameters,
 unique fixed `sret`/Swift parameters, the first-or-second position for `sret`,
 void function returns with `sret`, and the last-parameter position for

@@ -2,6 +2,7 @@
 mod alias_queries;
 mod alias_scope_cloning;
 mod alias_scopes;
+mod alignment_queries;
 mod amdgpu_upgrade;
 mod attribute_validation;
 mod block_cloning;
@@ -79,6 +80,7 @@ use super::{
 };
 use crate::graph::dominance::DominatorTree;
 pub use alias_scopes::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
+pub use alignment_queries::AlignmentQueryError;
 pub use block_cloning::{BlockClone, RegionClone};
 pub use call_immediates::ScalarConstantFold;
 pub use cfg_queries::ControlFlowGraph;
