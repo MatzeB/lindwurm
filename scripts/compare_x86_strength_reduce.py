@@ -22,6 +22,10 @@ def main() -> int:
     options.add_argument("--replay", type=Path, help="Use paths from a corpus probe JSON report")
     options.add_argument("--stage", choices=("strength", "geps"), default="strength")
     options.add_argument("--per-function", action="store_true")
+    options.add_argument(
+        "--ignore-local-names", action="store_true",
+        help="Compare numbered local values/blocks, allowing passes to retain different debug names",
+    )
     options.add_argument("--max-functions", type=int, metavar="N", help="check at most N definitions per file in per-function mode")
     options.add_argument("--sample-files", type=int, metavar="N", help="sample N evenly spaced files from the sorted input")
     options.add_argument("--max-bytes", type=int, metavar="N", help="skip files larger than N bytes before sampling")
@@ -55,6 +59,14 @@ def main() -> int:
                             lower_geps(function, layout, scalar_only=True)
                         else:
                             x86_strength_reduce(function, layout, x86_policy(function))
+            if args.ignore_local_names:
+                for function in module.functions:
+                    for argument in function.arguments:
+                        argument.name = None
+                    for block in function:
+                        block.name = None
+                        for instruction in block:
+                            instruction.name = None
             output = StringIO()
             print_module(print_context(output, module), module)
             return output.getvalue()

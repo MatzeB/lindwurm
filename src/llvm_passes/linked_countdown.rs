@@ -21,8 +21,9 @@ fn only_users(module: &Module, value: ValueId, allowed: &[InstructionId]) -> Res
         .all(|owner| matches!(owner, OperandOwner::Instruction(id) if allowed.contains(id))))
 }
 
-/// Reduce the three-block `i=0; distance=n-i; i++; if i==n exit` loop
-/// to a countdown. Calls consuming distance keep their identity/properties;
+/// Reduce `i=0; distance=n-i; i++; if i==n exit` loops to a countdown.
+/// The update/test can share the header or occupy a separate latch. Block
+/// layout after the entry is immaterial. Calls retain their identity/properties;
 /// the PHI, update, comparison and branch retain their handles and positions.
 /// Only the redundant distance instruction is erased. Uses of the original
 /// induction values outside this pattern, arithmetic flags, and attachments
@@ -32,45 +33,46 @@ pub fn reduce_simple_countdown(module: &mut Module, function: FunctionId) -> Res
     module.function(function)?;
     module.verify()?;
     let data = module.function(function)?;
-    let [entry, header, exit] = *data.blocks() else {
+    if !matches!(data.blocks().len(), 3 | 4) {
         return Ok(false);
-    };
+    }
+    let entry = data.blocks()[0];
     let [limit] = *data.arguments() else {
         return Ok(false);
     };
-    let entry_body = module.block(entry)?.instructions();
-    let exit_body = module.block(exit)?.instructions();
-    if entry_body.len() != 1
-        || exit_body.len() != 1
-        || module.instruction(exit_body[0])?.opcode != Opcode::Ret
-        || !module.instruction(exit_body[0])?.operands().is_empty()
+    let recurrences = analyze_affine_recurrences(module, function)?;
+    let [recurrence] = recurrences.as_slice() else {
+        return Ok(false);
+    };
+    let (header, latch) = (recurrence.header, recurrence.latch);
+    if recurrence.preheader != entry
+        || recurrence.step.to_bigint() != 1.into()
+        || data.blocks().len() != if header == latch { 3 } else { 4 }
+        || module.block(entry)?.instructions().len() != 1
     {
         return Ok(false);
     }
     let body = module.block(header)?.instructions();
-    if body.len() < 6 {
+    if body.len() < if header == latch { 6 } else { 4 } {
         return Ok(false);
     }
     let (phi, distance) = (body[0], body[1]);
-    let (update, stop, branch) = (
-        body[body.len() - 3],
-        body[body.len() - 2],
-        body[body.len() - 1],
-    );
-    let calls = body[2..body.len() - 3].to_vec();
-    let Some(recurrence) = analyze_affine_recurrences(module, function)?
-        .into_iter()
-        .find(|r| {
-            r.phi == phi
-                && r.update == update
-                && r.header == header
-                && r.latch == header
-                && r.preheader == entry
-                && r.step.to_bigint() == 1.into()
-        })
-    else {
+    let tail = if header == latch {
+        &body[body.len() - 3..]
+    } else {
+        if module.successors(header)? != [latch] {
+            return Ok(false);
+        }
+        module.block(latch)?.instructions()
+    };
+    let [update, stop, branch] = *tail else {
         return Ok(false);
     };
+    let call_end = body.len() - if header == latch { 3 } else { 1 };
+    let calls = body[2..call_end].to_vec();
+    if recurrence.phi != phi || recurrence.update != update {
+        return Ok(false);
+    }
     if module.value(recurrence.start)?.kind != ValueKind::Constant
         || !matches!(module.fold_integer_constant(recurrence.start)?, IntegerConstantFold::Value(n) if n.to_bigint() == 0.into())
     {
@@ -119,9 +121,16 @@ pub fn reduce_simple_countdown(module: &mut Module, function: FunctionId) -> Res
         return Ok(false);
     };
     let resolve = |slot| module.operand(slot)?.value.ok_or(IrError::BrokenLink);
+    let ValueKind::Block(exit) = module.value(resolve(true_destination)?)?.kind else {
+        return Ok(false);
+    };
+    let exit_body = module.block(exit)?.instructions();
     if resolve(condition)? != stop_value
-        || resolve(true_destination)? != module.block(exit)?.value
         || resolve(false_destination)? != module.block(header)?.value
+        || [entry, header, latch].contains(&exit)
+        || exit_body.len() != 1
+        || module.instruction(exit_body[0])?.opcode != Opcode::Ret
+        || !module.instruction(exit_body[0])?.operands().is_empty()
     {
         return Ok(false);
     }
@@ -143,7 +152,7 @@ pub fn reduce_simple_countdown(module: &mut Module, function: FunctionId) -> Res
     let ty = Type::Integer(recurrence.bits);
     let minus_one = module.add_literal_constant(ty.clone(), "-1")?;
     let zero = module.add_literal_constant(ty, "0")?;
-    module.set_phi_incomings(phi, &[(next_value, header), (limit, entry)])?;
+    module.set_phi_incomings(phi, &[(next_value, latch), (limit, entry)])?;
     module.rewrite_instruction(
         update,
         Opcode::Add,

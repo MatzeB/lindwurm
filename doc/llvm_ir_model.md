@@ -1197,14 +1197,19 @@ Unreachable/irreducible cycles, multiple latches, non-dedicated preheaders and
 updates outside the latch are excluded from this simple analysis.
 
 `llvm_passes::reduce_simple_countdown(module, function)` uses that analysis to
-rewrite the three-block count-up/distance loop directly in the graph. It
+rewrite count-up/distance loops with a shared header/latch or a separate latch
+directly in the graph. It discovers blocks through recurrence and terminator
+links, so non-entry block layout does not affect matching. It
 changes PHI inputs, the update and comparison, redirects distance uses, and
 erases the redundant subtraction. Surviving handles, names, calls, blocks and
 branches remain intact. Unsupported shapes return `false` without mutation;
 extra induction uses, arithmetic flags and metadata on changed instructions
 currently prevent the rewrite. Both pass boundaries verify the module. The
-`simple_countdown` example exercises this subpass. The full x86 strength
-reduction pipeline still uses the syntax model pending migration of its other
+`simple_countdown` example exercises this subpass and accepts an optional
+`--function NAME` selection. Differential checks can pass
+`--ignore-local-names` to `scripts/compare_x86_strength_reduce.py` to compare
+numbered values/blocks rather than the two passes' debug naming choices.
+The full x86 strength reduction pipeline still uses the syntax model pending migration of its other
 loop shapes and preparation stages.
 
 The generic `ir::Context` already implements stable IDs, operand slots, and

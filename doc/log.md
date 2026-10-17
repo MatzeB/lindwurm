@@ -3535,3 +3535,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   corpus replay was needed for these opt-in pass additions, and no external
   checkout changed. Other countdown shapes, LCSSA/loop preparation and scaled
   address rewrites still need migration; broad IR coverage remains ongoing.
+
+## 2026-10-16 — Native countdowns with a separate latch
+
+- Extended reduce_simple_countdown to handle the header/latch pattern through
+  the same checked PHI/use/rewrite APIs as the self-loop case. Header, latch
+  and exit now come from recurrence/terminator links rather than block-list
+  positions. Both patterns retain the original block order and surviving
+  instruction/result identities; the PHI backedge names the actual latch.
+- Tests cover all six non-entry layouts for the separate-latch pattern and
+  both self-loop layouts, odd integer widths, multiple calls, preserved call
+  attributes/metadata, correct PHI incoming values/blocks, and conservative
+  skips for extra counter uses/flags. Existing parity/identity tests now also
+  include the separate-latch fixture and check survivors in every block.
+- The example accepts --function NAME. Added --ignore-local-names to the
+  Python differential driver so native passes retaining existing debug names
+  can compare against Python's generated names without weakening structural
+  comparisons of operands, types, properties, block order or instructions.
+  The option is off by default. Five fixtures match Python both module-wide
+  and per-function (5/5 each): /tmp/llparse_two_block_native_python.log and
+  /tmp/llparse_two_block_native_per_function.log.
+- All 36 targeted tests pass (7 countdown, 5 recurrence, 24 existing passes):
+  /tmp/llparse_two_block_native_tests.log. Formatting, diff checks, example build
+  and Clippy across all targets pass: /tmp/llparse_two_block_native_build.log
+  and /tmp/llparse_two_block_native_clippy.log. No external checkout changed
+  and no LLVM binary ran. Branching-entry preparation, LCSSA and scaled-address
+  cases remain on the legacy pipeline; the broader IR goal remains active.
