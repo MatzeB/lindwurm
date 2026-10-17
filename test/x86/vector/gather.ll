@@ -121,6 +121,17 @@ define void @pointers(ptr %pointers, ptr %out) #0 {
   ret void
 }
 
+; A variable mask needs the lane width of the data, which only compares
+; give it: such a gather is still expanded, a branch per lane.
+define void @variable_mask(ptr %base, ptr %indices, ptr %out) #0 {
+  %i = load <4 x i32>, ptr %indices, align 4
+  %mask = icmp sgt <4 x i32> %i, splat (i32 -1)
+  %p = getelementptr inbounds i32, ptr %base, <4 x i32> %i
+  %v = call <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr> %p, i32 4, <4 x i1> %mask, <4 x i32> zeroinitializer)
+  store <4 x i32> %v, ptr %out, align 4
+  ret void
+}
+
 ; Without fast gathers, the generic x86-64 CPU expands the gather.
 define void @expanded(ptr %base, ptr %indices, ptr %out) {
   %i = load <4 x i32>, ptr %indices, align 4

@@ -1,13 +1,13 @@
-// RUN: --start-before=x86.isel.vector_legalize.legalize_x86_vectors
-// The gathers of gather.ll as `g.gather` (isel/gather.py), from vector
-// legalization to the assembly: one form for each lane and index width
-// (doc/x86_vectors.md, "Gathers"). @column's second gather shares the
-// first one's index, four rows further in the displacement; @lookup takes
-// dword indices from a global's address, which needs a lea; @strided makes
-// chunks of four lanes, an XMM result from a YMM index, and the second
-// pair's +4 is a displacement; two lanes gather with the mask clear in the
-// lanes the register has beyond them; @masked keeps the pass-through value
-// in its turned-off lane; @pointers has no base.
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// The assembly of gather.ll's gathers (doc/x86_vectors.md, "Gathers"):
+// one form for each lane and index width. @column's second gather shares
+// the first one's index, its rows 512 bytes further in the displacement;
+// @lookup's global base needs a lea, since VSIB has no RIP-relative form;
+// @strided gathers four lanes at a time, an XMM result from a YMM index,
+// the second pair with displacement 4; gathers of two lanes clear the
+// mask in the lanes the register has beyond them; @masked keeps the
+// pass-through value in its turned-off lane; @pointers has no base.
+// @variable_mask and @expanded are expanded.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -22,6 +22,8 @@ declare void @two_floats_dword(ptr, ptr, ptr) #0
 declare void @qwords(ptr, ptr, ptr, ptr) #0
 declare void @masked(ptr, ptr, ptr) #0
 declare void @pointers(ptr, ptr) #0
+declare void @variable_mask(ptr, ptr, ptr) #0
+declare void @expanded(ptr, ptr, ptr)
 declare <4 x double> @llvm.masked.gather.v4f64.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x double>)
 declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, i32, <8 x i1>, <8 x i32>)
 declare <8 x float> @llvm.masked.gather.v8f32.v8p0(<8 x ptr>, i32, <8 x i1>, <8 x float>)
@@ -52,23 +54,15 @@ func @column {
     %splat:llvm<<4 x i64>> = g.shuffle_vector %first, %10, %9
     %rows:llvm<<4 x i64>> = g.add %splat, %8
     %next:llvm<<4 x i64>> = g.add %rows, %7
-    %13:llvm<i64> = g.constant [constant="i64 8"]
-    %14:llvm<i64> = g.mul %col, %13
-    %15:llvm<ptr> = g.ptr_add %m, %14
-    %16:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 128, i64 128, i64 128, i64 128>"]
-    %17:llvm<<4 x i64>> = g.mul %rows, %16
-    %18:llvm<<4 x double>>, %19:state = g.gather [align=8, scale=1] %15, %17, %5, %4, %0
-    %20:llvm<i64> = g.constant [constant="i64 8"]
-    %21:llvm<i64> = g.mul %col, %20
-    %22:llvm<ptr> = g.ptr_add %m, %21
-    %23:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 128, i64 128, i64 128, i64 128>"]
-    %24:llvm<<4 x i64>> = g.mul %next, %23
-    %25:llvm<<4 x double>>, %26:state = g.gather [align=8, scale=1] %22, %24, %2, %1, %19
-    %s:llvm<<4 x double>> = g.fadd %18, %25
-    %27:state = g.store [align=8] %s, %out, %26
+    %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[16 x double]>] %m, %rows, %col
+    %q:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[16 x double]>] %m, %next, %col
+    %a:llvm<<4 x double>>, %13:state = g.call [function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %llvm.masked.gather.v4f64.v4p0, %p, %6, %5, %4, %0
+    %b:llvm<<4 x double>>, %14:state = g.call [function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %llvm.masked.gather.v4f64.v4p0, %q, %3, %2, %1, %13
+    %s:llvm<<4 x double>> = g.fadd %a, %b
+    %15:state = g.store [align=8] %s, %out, %14
     g.return
-    > ^exit %27
-  ^exit(%28:state):
+    > ^exit %15
+  ^exit(%16:state):
 }
 // ```output
 // column:
@@ -106,11 +100,13 @@ func @lookup {
     %4:llvm<i64> = g.constant [constant="i64 0"]
     %table:llvm<ptr> = g.global [@table]
     %i:llvm<<8 x i32>>, %5:state = g.load [align=4] %indices, %0
-    %6:llvm<<8 x i32>>, %7:state = g.gather [align=4, scale=4] %table, %i, %2, %1, %5
-    %8:state = g.store [align=4] %6, %out, %7
+    %wide:llvm<<8 x i64>> = g.sext %i
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[256 x i32]>] %table, %4, %wide
+    %v:llvm<<8 x i32>>, %6:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %p, %3, %2, %1, %5
+    %7:state = g.store [align=4] %v, %out, %6
     g.return
-    > ^exit %8
-  ^exit(%9:state):
+    > ^exit %7
+  ^exit(%8:state):
 }
 // ```output
 // lookup:
@@ -137,15 +133,15 @@ func @strided {
     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
     %7:llvm<i64> = g.constant [constant="i64 4"]
     %i:llvm<<8 x i64>>, %8:state = g.load [align=8] %indices, %0
-    %9:llvm<<8 x i32>>, %10:state = g.gather [align=4, scale=4] %base, %i, %5, %4, %8
-    %11:llvm<i64> = g.constant [constant="i64 4"]
-    %12:llvm<ptr> = g.ptr_add %base, %11
-    %13:llvm<<8 x i32>>, %14:state = g.gather [align=4, scale=4] %12, %i, %2, %1, %10
-    %s:llvm<<8 x i32>> = g.add %9, %13
-    %15:state = g.store [align=4] %s, %out, %14
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
+    %q:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %a:llvm<<8 x i32>>, %9:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %p, %6, %5, %4, %8
+    %b:llvm<<8 x i32>>, %10:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %q, %3, %2, %1, %9
+    %s:llvm<<8 x i32>> = g.add %a, %b
+    %11:state = g.store [align=4] %s, %out, %10
     g.return
-    > ^exit %15
-  ^exit(%16:state):
+    > ^exit %11
+  ^exit(%12:state):
 }
 // ```output
 // strided:
@@ -183,11 +179,12 @@ func @floats {
     %3:llvm<i32> = g.constant [constant="i32 4"]
     %llvm.masked.gather.v8f32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8f32.v8p0]
     %i:llvm<<8 x i32>>, %4:state = g.load [align=4] %indices, %0
-    %5:llvm<<8 x float>>, %6:state = g.gather [align=4, scale=4] %base, %i, %2, %1, %4
-    %7:state = g.store [align=4] %5, %out, %6
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+    %v:llvm<<8 x float>>, %5:state = g.call [function_type=llvm<"<8 x float> (<8 x ptr>, i32, <8 x i1>, <8 x float>)">] %llvm.masked.gather.v8f32.v8p0, %p, %3, %2, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
     g.return
-    > ^exit %7
-  ^exit(%8:state):
+    > ^exit %6
+  ^exit(%7:state):
 }
 // ```output
 // floats:
@@ -209,11 +206,12 @@ func @doubles {
     %3:llvm<i32> = g.constant [constant="i32 8"]
     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
-    %5:llvm<<4 x double>>, %6:state = g.gather [align=8, scale=8] %base, %i, %2, %1, %4
-    %7:state = g.store [align=8] %5, %out, %6
+    %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<double>] %base, %i
+    %v:llvm<<4 x double>>, %5:state = g.call [function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %llvm.masked.gather.v4f64.v4p0, %p, %3, %2, %1, %4
+    %6:state = g.store [align=8] %v, %out, %5
     g.return
-    > ^exit %7
-  ^exit(%8:state):
+    > ^exit %6
+  ^exit(%7:state):
 }
 // ```output
 // doubles:
@@ -235,11 +233,12 @@ func @two_floats {
     %3:llvm<i32> = g.constant [constant="i32 4"]
     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
     %i:llvm<<2 x i64>>, %4:state = g.load [align=8] %indices, %0
-    %5:llvm<<2 x float>>, %6:state = g.gather [align=4, scale=4] %base, %i, %2, %1, %4
-    %7:state = g.store [align=4] %5, %out, %6
+    %p:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+    %v:llvm<<2 x float>>, %5:state = g.call [function_type=llvm<"<2 x float> (<2 x ptr>, i32, <2 x i1>, <2 x float>)">] %llvm.masked.gather.v2f32.v2p0, %p, %3, %2, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
     g.return
-    > ^exit %7
-  ^exit(%8:state):
+    > ^exit %6
+  ^exit(%7:state):
 }
 // ```output
 // two_floats:
@@ -264,11 +263,12 @@ func @two_floats_dword {
     %3:llvm<i32> = g.constant [constant="i32 4"]
     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
     %i:llvm<<2 x i32>>, %4:state = g.load [align=4] %indices, %0
-    %5:llvm<<2 x float>>, %6:state = g.gather [align=4, scale=4] %base, %i, %2, %1, %4
-    %7:state = g.store [align=4] %5, %out, %6
+    %p:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+    %v:llvm<<2 x float>>, %5:state = g.call [function_type=llvm<"<2 x float> (<2 x ptr>, i32, <2 x i1>, <2 x float>)">] %llvm.masked.gather.v2f32.v2p0, %p, %3, %2, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
     g.return
-    > ^exit %7
-  ^exit(%8:state):
+    > ^exit %6
+  ^exit(%7:state):
 }
 // ```output
 // two_floats_dword:
@@ -298,15 +298,17 @@ func @qwords {
     %7:llvm<i32> = g.constant [constant="i32 8"]
     %llvm.masked.gather.v4i64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i64.v4p0]
     %i:llvm<<4 x i64>>, %8:state = g.load [align=8] %indices, %0
-    %9:llvm<<4 x i64>>, %10:state = g.gather [align=8, scale=8] %base, %i, %6, %5, %8
-    %11:state = g.store [align=8] %9, %out, %10
-    %j:llvm<<2 x i32>>, %12:state = g.load [align=4] %narrow, %11
-    %13:llvm<<2 x i64>>, %14:state = g.gather [align=8, scale=8] %base, %j, %3, %2, %12
+    %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i64>] %base, %i
+    %a:llvm<<4 x i64>>, %9:state = g.call [function_type=llvm<"<4 x i64> (<4 x ptr>, i32, <4 x i1>, <4 x i64>)">] %llvm.masked.gather.v4i64.v4p0, %p, %7, %6, %5, %8
+    %10:state = g.store [align=8] %a, %out, %9
+    %j:llvm<<2 x i32>>, %11:state = g.load [align=4] %narrow, %10
+    %q:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i64>] %base, %j
+    %b:llvm<<2 x i64>>, %12:state = g.call [function_type=llvm<"<2 x i64> (<2 x ptr>, i32, <2 x i1>, <2 x i64>)">] %llvm.masked.gather.v2i64.v2p0, %q, %4, %3, %2, %11
     %o:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %1
-    %15:state = g.store [align=8] %13, %o, %14
+    %13:state = g.store [align=8] %b, %o, %12
     g.return
-    > ^exit %15
-  ^exit(%16:state):
+    > ^exit %13
+  ^exit(%14:state):
 }
 // ```output
 // qwords:
@@ -333,11 +335,12 @@ func @masked {
     %3:llvm<i32> = g.constant [constant="i32 4"]
     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
-    %5:llvm<<4 x i32>>, %6:state = g.gather [align=4, scale=4] %base, %i, %2, %1, %4
-    %7:state = g.store [align=4] %5, %out, %6
+    %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
+    %v:llvm<<4 x i32>>, %5:state = g.call [function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.gather.v4i32.v4p0, %p, %3, %2, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
     g.return
-    > ^exit %7
-  ^exit(%8:state):
+    > ^exit %6
+  ^exit(%7:state):
 }
 // ```output
 // masked:
@@ -366,13 +369,11 @@ func @pointers {
     %3:llvm<i32> = g.constant [constant="i32 8"]
     %llvm.masked.gather.v4i64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i64.v4p0]
     %p:llvm<<4 x ptr>>, %4:state = g.load [align=8] %pointers, %0
-    %5:llvm<ptr> = g.constant [constant="ptr null"]
-    %6:llvm<<4 x i64>> = g.ptrtoint %p
-    %7:llvm<<4 x i64>>, %8:state = g.gather [align=8, scale=1] %5, %6, %2, %1, %4
-    %9:state = g.store [align=8] %7, %out, %8
+    %v:llvm<<4 x i64>>, %5:state = g.call [function_type=llvm<"<4 x i64> (<4 x ptr>, i32, <4 x i1>, <4 x i64>)">] %llvm.masked.gather.v4i64.v4p0, %p, %3, %2, %1, %4
+    %6:state = g.store [align=8] %v, %out, %5
     g.return
-    > ^exit %9
-  ^exit(%10:state):
+    > ^exit %6
+  ^exit(%7:state):
 }
 // ```output
 // pointers:
@@ -385,4 +386,123 @@ func @pointers {
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
+// ```
+func @variable_mask {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
+    %mask:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %i, %3
+    %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
+    %v:llvm<<4 x i32>>, %5:state = g.call [function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.gather.v4i32.v4p0, %p, %2, %mask, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// variable_mask:
+// 	.cfi_startproc
+// 	movslq	12(%rsi), %rax
+// 	movslq	8(%rsi), %rcx
+// 	movslq	4(%rsi), %r8
+// 	movslq	(%rsi), %rsi
+// 	xorl	%r9d, %r9d
+// 	testl	%esi, %esi
+// 	js	.LBB10_2
+// 	movl	(%rdi,%rsi,4), %esi
+// 	jmp	.LBB10_3
+// .LBB10_2:
+// 	xorl	%esi, %esi
+// .LBB10_3:
+// 	testl	%r8d, %r8d
+// 	js	.LBB10_5
+// 	movl	(%rdi,%r8,4), %r8d
+// 	jmp	.LBB10_6
+// .LBB10_5:
+// 	xorl	%r8d, %r8d
+// .LBB10_6:
+// 	testl	%ecx, %ecx
+// 	js	.LBB10_8
+// 	movl	(%rdi,%rcx,4), %ecx
+// 	jmp	.LBB10_9
+// .LBB10_8:
+// 	xorl	%ecx, %ecx
+// .LBB10_9:
+// 	testl	%eax, %eax
+// 	js	.LBB10_11
+// 	movl	(%rdi,%rax,4), %r9d
+// .LBB10_11:
+// 	vmovd	%esi, %xmm0
+// 	vpinsrd	$1, %r8d, %xmm0, %xmm0
+// 	vpinsrd	$2, %ecx, %xmm0, %xmm0
+// 	vpinsrd	$3, %r9d, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @expanded {
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
+    %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
+    %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
+    %v:llvm<<4 x i32>>, %5:state = g.call [function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.gather.v4i32.v4p0, %p, %3, %2, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// expanded:
+// 	.cfi_startproc
+// 	movslq	4(%rsi), %rax
+// 	movslq	12(%rsi), %rcx
+// 	movslq	8(%rsi), %r8
+// 	movslq	(%rsi), %rsi
+// 	movl	(%rdi,%rax,4), %eax
+// 	movl	(%rdi,%rsi,4), %esi
+// 	movl	(%rdi,%r8,4), %r8d
+// 	movl	(%rdi,%rcx,4), %edi
+// 	movd	%eax, %xmm0
+// 	movd	%esi, %xmm1
+// 	movups	.Lconst.expanded.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	andps	%xmm2, %xmm0
+// 	pslldq	$4, %xmm0
+// 	andps	.Lconst.expanded.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm1
+// 	orps	%xmm0, %xmm1
+// 	movd	%r8d, %xmm0
+// 	andps	.Lconst.expanded.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm1
+// 	andps	%xmm2, %xmm0
+// 	pslldq	$8, %xmm0
+// 	orps	%xmm0, %xmm1
+// 	movd	%edi, %xmm0
+// 	andps	%xmm2, %xmm0
+// 	andps	.Lconst.expanded.v128.00000000ffffffffffffffffffffffff(%rip), %xmm1
+// 	pslldq	$12, %xmm0
+// 	orps	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.expanded.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// .section	.rodata
+// .Lconst.expanded.v128.00000000ffffffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	4294967295
+// .section	.rodata
+// .Lconst.expanded.v128.ffffffff00000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446744069414584320
+// .section	.rodata
+// .Lconst.expanded.v128.ffffffffffffffff00000000ffffffff:
+// 	.quad	4294967295
+// 	.quad	18446744073709551615
 // ```

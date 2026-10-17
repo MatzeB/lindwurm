@@ -15,7 +15,7 @@ from functools import partial
 
 from isel.lower_memops import SCALAR_ACCESSES, MemOpAccess, MemoryLoweringPolicy
 from isel.masked_memory import MaskedAccess, MaskedKind, MaskedMemoryLegality
-from llvm_ir.types import IntegerType, VectorType
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
 
@@ -53,7 +53,26 @@ def _legal_masked_load_store(_features: X86Feature, _access: MaskedAccess) -> bo
     return False
 
 
-def _legal_gather_scatter(_features: X86Feature, _access: MaskedAccess) -> bool:
-    """`VGATHERDPS` and the other AVX2 gathers; not selected yet. x86 has
-    scatters only with AVX-512."""
-    return False
+def _legal_gather_scatter(features: X86Feature, access: MaskedAccess) -> bool:
+    """AVX2's gathers, as LLVM's `isLegalMaskedGather()` keeps them: on a
+    CPU with fast gathers that does not prefer to avoid them, for float,
+    double, i32, i64 and pointer lanes, a power of two of them and more
+    than one (doc/x86_vectors.md, "Gathers"). Scatters need AVX-512, and
+    selection has none of its forms; CPUs with AVX-512 take AVX2's."""
+    if (
+        access.kind is not MaskedKind.GATHER
+        or X86Feature.FeatureAVX2 not in features
+        or X86Feature.TuningFastGather not in features
+        or X86Feature.TuningPreferNoGather in features
+    ):
+        return False
+    typ = access.typ
+    lanes = typ.num_elements
+    if typ.scalable or lanes < 2 or lanes & (lanes - 1):
+        return False
+    element = typ.element_type
+    if isinstance(element, PointerType):
+        return element.address_space_id == 0
+    if isinstance(element, IntegerType):
+        return element.bits in (32, 64)
+    return element in (typ_float, typ_double)

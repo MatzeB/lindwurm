@@ -432,20 +432,21 @@ entries").
 
 ## Gathers
 
-This section is a plan. Today `expand_masked_memory()` turns every gather
-into one load per lane, and each lane computes its own address.
+`isel/gather.py` forms the generic gather, vector legalization splits it,
+and `x86/isel/_isel_gather.py` selects it. Gathers with a variable mask
+are still expanded lane by lane, as are all gathers on other CPUs.
 
 ### When a gather is kept
 
 LLVM's x86 target keeps `llvm.masked.gather` where `isLegalMaskedGather()`
 allows it. That is with AVX-512, or with AVX2 on a CPU that has fast
 gathers (`TuningFastGather`: Skylake and later, Alder Lake, Raptor Lake),
-unless the CPU prefers to avoid them (`TuningPreferNoGather`: the CPUs
-whose microcode slows gathers down against Gather Data Sampling). The lanes
+unless its tuning prefers to avoid them (`TuningPreferNoGather`). The lanes
 must be float, double, i32, i64 or pointers, and there must be more than
-one. ScalarizeMaskedMemIntrin expands every other gather, as we do. The
+one; we also require a power of two of them. ScalarizeMaskedMemIntrin expands every other gather, as we do. The
 target answers this through the legality hook of `expand_masked_memory()`
-(`MaskedAccess`, x86 in `x86/isel/memops.py`), with these rules.
+(`MaskedAccess`, x86's `_legal_gather_scatter()` in `x86/isel/memops.py`),
+with these rules.
 
 Scatters, and the AVX-512 forms of gathers, need the `k` mask registers
 and EVEX encodings, and the backend has neither. A CPU with AVX-512 also
@@ -522,6 +523,10 @@ The form follows from the element and index width:
   add of a splat constant to the index becomes the displacement: always for
   i64 lanes, and for i32 lanes only where the add does not wrap (`nsw`),
   since the hardware sign-extends the lane first.
+
+`test/x86/vector/gather.ll` has a function for each form;
+`gather_masked_memory.mi` shows how they are formed, `gather_asm.mi`
+their assembly, and `cg.gather.t` runs them against llc's results.
 
 ### Address arithmetic around gathers
 
@@ -662,7 +667,8 @@ Operations on legal types are legal where selection has a packed form
 | qword compares without SSE4.1 (equality) or SSE4.2 (order) | unroll | dword compares and shuffles, as LLVM does |
 | vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
-| gathers and scatters | expanded before legalization (`expand_masked_memory()`) | |
+| gathers | with fast AVX2 gathers and a constant mask, kept as `g.gather` and split; otherwise expanded before legalization (`expand_masked_memory()`) | variable masks at the lane width of the data |
+| scatters | expanded before legalization | |
 
 ## Validation and future quality work
 

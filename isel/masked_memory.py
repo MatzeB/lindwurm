@@ -38,6 +38,7 @@ from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Val
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.gather import form_gather
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import as_value
 from llvm_ir.constants import (
@@ -517,7 +518,22 @@ def expand_masked_memory(
         mask = _constant_mask(lanes.mask)
         plain = mask is not None and all(mask) and not lanes.scattered
         if not plain and legal(MaskedAccess(kind, lanes.typ, lanes.align)):
-            continue
+            if kind is not MaskedKind.GATHER:
+                continue
+            if mask is not None and any(mask):
+                # Variable masks need the lanes' width first, which only
+                # constant ones have (doc/x86_vectors.md, "Gathers").
+                assert lanes.passthru is not None
+                form_gather(
+                    call,
+                    layout,
+                    lanes.pointer,
+                    lanes.align,
+                    lanes.mask,
+                    lanes.passthru,
+                    lanes.typ,
+                )
+                continue
         expanded = True
         if mask is not None:
             _expand_constant(call, lanes, mask)
