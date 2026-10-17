@@ -8107,3 +8107,58 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   grammar or existing pass algorithms; broader corpus/Python solver comparisons
   were not repeated for this isolated resolver change. Full LLVM expressiveness
   and general strength-reduction parity remain open.
+
+## 2026-10-17 — Complete the LLVM 21 built-in attribute catalogue
+
+- The assumption API audit exposed a prerequisite: nine LLVM 21 built-in kinds
+  were absent from the frontend, and alignstack lacked its return position.
+  Comparing the official llvmorg-21.1.8 Attributes.td with the native table
+  identified HybridPatchable, NoDivergenceSource, NoExt, DeadOnReturn,
+  SanitizeType, SanitizeNumericalStability, SanitizeRealtime,
+  SanitizeRealtimeBlocking and CoroElideSafe. Added all nine and the missing
+  return position. The final inventory covers all 99 modern built-in kinds,
+  payload classes and required positions, retaining four legacy entries:
+  `/tmp/llparse_modern_attribute_inventory_after.json`.
+- Shared native/source validation now checks dead_on_return's scalar-pointer
+  parameter placement and the sanitize_realtime/sanitize_realtime_blocking
+  conflict, including calls, inline/group combinations and proposed group
+  replacement/completion. Native failures preserve exact graph state. Actual
+  LLVM probes established that noext accepts noninteger/aggregate/void results
+  and coexists with sign/zero extension; no extra restriction was invented.
+- Added AttributeKind::is_integer_encoded, separating LLVM IntAttr encoding
+  from structured frontend payloads. This includes memory/captures/FP masks/
+  allocation information/unwind/vector-length payloads, but excludes enum,
+  type, constant-range and initialization-list classes. It does not weaken
+  typed constructor validation. This is needed to decode assumption facts
+  without mistaking all structured attributes for noninteger attributes.
+- Four new integration tests exercise native construction, source roundtrips,
+  placement/type constraints, inline/call/group conflicts, atomic failed group
+  replacement and forward completion, and payload classification. The complete
+  fixture covers inline/group function attributes, call/return/parameter uses
+  and aggregate noext. Focused evidence:
+  `/tmp/llparse_modern_attributes_focused_final.log`.
+- Added scripts/compare_llvm_modern_attributes.py. Actual LLVM 21.1.8 agrees on
+  all 48 cases and independently verifies each positive Rust output:
+  `/tmp/llparse_modern_attributes_llvm_final.log`. Rejections require semantic
+  diagnostics (including LLVM parser placement diagnostics), not crashes or
+  unsupported syntax. The initial 22-case audit had nineteen valid inputs
+  rejected by the old Rust frontend: `/tmp/llparse_modern_attribute_audit.json`.
+- The assumption probe also reproduced LLVM-008: ignore or a recognized string
+  attribute bundle can bypass validation of a later malformed assumption.
+  Recorded actual sources/status/diagnostics in doc/llvm_bugs.md and
+  `/tmp/llparse_assume_ignore_verifier_audit.json`. No Python bug is asserted.
+  Typed assumption APIs and assumption-specific validation are still open;
+  this chunk completes their catalogue prerequisite rather than claiming that
+  feature implemented or the broad IR goal complete.
+- Final Nix suite passes 1,232 tests across 165 targets including both doctests:
+  `/tmp/llparse_modern_attributes_full_tests.log`. All-target Clippy with
+  warnings denied passes: `/tmp/llparse_modern_attributes_clippy.log`.
+  Formatting/diff checks and both example builds pass; validation and main
+  roundtrip/strength-reduction binaries were rebuilt.
+- Exact corpus replays retain every per-file status/error/DCE count: Assembler
+  216/216 (128 removals), Transforms 350/350 (554), benchmark 250/250 (0).
+  Reports: `/tmp/llparse_modern_attributes_{assembler,transforms,bench}_after.json`.
+  Python strength-reduction fixtures remain 18/19 with local names ignored,
+  zero Rust failures and the same equivalent layout spelling difference:
+  `/tmp/llparse_modern_attributes_python_lsr.log`. Full LLVM expressiveness,
+  assumption APIs/validation and general strength-reduction parity remain open.

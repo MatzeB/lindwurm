@@ -180,3 +180,38 @@ last argument and handles zero-fixed-parameter calls safely. Native regressions
 cover marked/unmarked frames and unknown roots for these variadic forms.
 The repeatable `scripts/compare_llvm_inalloca.py` matrix covers ordinary
 provenance cases separately, avoiding the known LLVM crash.
+
+## LLVM-008: Ignored assume bundles bypass later bundle validation
+
+**Reproduced:** Nix LLVM 21.1.8 `opt -passes=verify -disable-output` on macOS.
+**Affected source:** `Verifier.cpp`, the `Intrinsic::assume` case; its
+`Kind == Attribute::None` branch exits the bundle loop for `ignore` and known
+string attributes. The same branch is present in the pinned checkout.
+
+This malformed assumption is rejected with an argument-count error:
+
+```llvm
+declare void @llvm.assume(i1)
+define void @f() {
+  call void @llvm.assume(i1 true) ["nonnull"()]
+  ret void
+}
+```
+
+Adding `"ignore"(),` before `"nonnull"()` makes verification succeed.
+Using `"no-nans-fp-math"(),` as the prefix also succeeds. Moving `ignore` after
+the malformed bundle restores the error. The first bundle should not remove
+schema requirements from later bundles: the nonnull assumption still lacks its
+required subject. LangRef describes each bundle's tag and arguments separately.
+
+Evidence: `/tmp/llparse_assume_ignore_verifier_audit.json` records all four
+sources, exit codes and diagnostics. The executable is
+`/nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt`.
+The [LLVM 21.1.8 verifier](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/llvm/lib/IR/Verifier.cpp)
+contains the loop exit.
+
+**Rust status:** assumption-specific validation and typed fact APIs remain
+unimplemented; Rust currently accepts the malformed call too. The attribute
+catalogue/encoding groundwork does not fix this. When adding assumption schema
+checks, validate every bundle and retain this as a documented LLVM-oracle
+exception rather than using LLVM acceptance as proof of valid schemas.

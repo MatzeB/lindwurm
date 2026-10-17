@@ -3921,3 +3921,41 @@ before publication with exact graph/use/hint rollback. In particular, null or
 other scalar literal callbacks cannot bypass the incremental role check.
 Unfilled callback links remain stageable. Existing valid handles, operand slots,
 context-owned constructor DAGs and names survive queries and canonical printing.
+
+## LLVM 21 attribute catalogue and payload classification
+
+The native catalogue now represents all 99 built-in enum/integer/type/range/list
+attribute kinds in LLVM 21.1.8's Attributes.td, plus four supported legacy kinds.
+Quoted string attributes retain their open byte-valued namespace. This is a
+catalogue/position inventory, not a claim of complete target-specific attribute
+semantics or intrinsic schemas.
+
+Added kinds are `HybridPatchable`, `NoDivergenceSource`, `NoExt`, `DeadOnReturn`,
+`SanitizeType`, `SanitizeNumericalStability`, `SanitizeRealtime`,
+`SanitizeRealtimeBlocking` and `CoroElideSafe`. They use the ordinary typed
+AttributeKind/Flag APIs and parser/printer. StackAlignment now also supports
+return attributes. DeadOnReturn requires a scalar pointer parameter; realtime
+and realtime-blocking sanitizer attributes conflict, including across inline
+attributes and groups. Native setters and group replacement/completion use the
+existing atomic validation paths.
+
+NoExt is deliberately not classified as an integer-only extension promise: LLVM
+accepts it on floating/pointer/aggregate/void results and together with sign/zero
+extension attributes. It does not inherit the integer type restrictions of SExt
+and ZExt. This records IR validity, not target ABI lowering behavior.
+
+`AttributeKind::is_integer_encoded()` identifies LLVM's IntAttr payload class,
+which is distinct from frontend syntax/native payload forms. Memory effects,
+captures, allocation sizes/kinds, FP-class masks, unwind-table levels and vector
+length ranges use integer storage despite structured native payloads. Constant
+ranges and initialization-range lists use different classes. This query does not
+make Attribute::Integer a valid substitute for those structured constructors.
+
+The schema inventory was compared with the official
+[LLVM 21.1.8 Attributes.td](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/llvm/include/llvm/IR/Attributes.td).
+`scripts/compare_llvm_modern_attributes.py` compares source validity with opt and
+also verifies Rust's printed positive outputs using LLVM. Semantic placement
+diagnostics from LLVM's parser count as rejections; syntax failures/crashes do
+not. Typed assumption facts and assumption-specific validation remain open;
+this catalogue/encoding work is their prerequisite. LLVM-008 in llvm_bugs.md
+records an independently reproduced assumption-verifier caveat.

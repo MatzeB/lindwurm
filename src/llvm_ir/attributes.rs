@@ -35,6 +35,13 @@ macro_rules! attribute_kinds {
             pub const ALL: &'static [Self] = &[$(Self::$kind,)+];
             pub const fn as_str(self) -> &'static str { match self { $(Self::$kind => $name,)+ } }
             pub const fn form(self) -> AttributeForm { match self { $(Self::$kind => AttributeForm::$form,)+ } }
+            /// LLVM's IntAttr payload classification. Structured syntax such
+            /// as memory effects or captures can still use an integer payload;
+            /// ranges and initialization lists have separate payload classes.
+            pub const fn is_integer_encoded(self) -> bool {
+                !matches!(self.form(), AttributeForm::Flag | AttributeForm::Type
+                    | AttributeForm::Range | AttributeForm::Initializes)
+            }
             /// Allowed signature positions, before type and intrinsic-specific checks.
             pub const fn supports_position(self, position: AttributePosition) -> bool {
                 match self { $(Self::$kind => matches!(position, $(AttributePosition::$position)|+),)+ }
@@ -71,6 +78,7 @@ attribute_kinds! {
     DisableSanitizerInstrumentation => ("disable_sanitizer_instrumentation", Flag, [Function]),
     ElementType => ("elementtype", Type, [Parameter]),
     FnRetThunkExtern => ("fn_ret_thunk_extern", Flag, [Function]),
+    HybridPatchable => ("hybrid_patchable", Flag, [Function]),
     InAlloca => ("inalloca", Type, [Parameter]),
     InlineHint => ("inlinehint", Flag, [Function]),
     InReg => ("inreg", Flag, [Parameter, Return]),
@@ -83,10 +91,13 @@ attribute_kinds! {
     NoAlias => ("noalias", Flag, [Parameter, Return]),
     NoBuiltin => ("nobuiltin", Flag, [Function]),
     NoCallback => ("nocallback", Flag, [Function]),
+    NoDivergenceSource => ("nodivergencesource", Flag, [Function]),
     NoCapture => ("nocapture", Flag, [Parameter]),
     NoDuplicate => ("noduplicate", Flag, [Function]),
     NoFree => ("nofree", Flag, [Function, Parameter]),
     DeadOnUnwind => ("dead_on_unwind", Flag, [Parameter]),
+    DeadOnReturn => ("dead_on_return", Flag, [Parameter]),
+    NoExt => ("noext", Flag, [Parameter, Return]),
     NoImplicitFloat => ("noimplicitfloat", Flag, [Function]),
     NoInline => ("noinline", Flag, [Function]),
     NonLazyBind => ("nonlazybind", Flag, [Function]),
@@ -117,7 +128,7 @@ attribute_kinds! {
     SafeStack => ("safestack", Flag, [Function]),
     ShadowCallStack => ("shadowcallstack", Flag, [Function]),
     SExt => ("signext", Flag, [Parameter, Return]),
-    StackAlignment => ("alignstack", Integer, [Function, Parameter]),
+    StackAlignment => ("alignstack", Integer, [Function, Parameter, Return]),
     Speculatable => ("speculatable", Flag, [Function]),
     StackProtect => ("ssp", Flag, [Function]),
     StackProtectReq => ("sspreq", Flag, [Function]),
@@ -127,6 +138,10 @@ attribute_kinds! {
     SanitizeAddress => ("sanitize_address", Flag, [Function]),
     SanitizeThread => ("sanitize_thread", Flag, [Function]),
     SanitizeMemory => ("sanitize_memory", Flag, [Function]),
+    SanitizeType => ("sanitize_type", Flag, [Function]),
+    SanitizeNumericalStability => ("sanitize_numerical_stability", Flag, [Function]),
+    SanitizeRealtime => ("sanitize_realtime", Flag, [Function]),
+    SanitizeRealtimeBlocking => ("sanitize_realtime_blocking", Flag, [Function]),
     SanitizeHWAddress => ("sanitize_hwaddress", Flag, [Function]),
     SanitizeMemTag => ("sanitize_memtag", Flag, [Function]),
     SpeculativeLoadHardening => ("speculative_load_hardening", Flag, [Function]),
@@ -142,6 +157,7 @@ attribute_kinds! {
     MustProgress => ("mustprogress", Flag, [Function]),
     PresplitCoroutine => ("presplitcoroutine", Flag, [Function]),
     CoroDestroyOnlyWhenComplete => ("coro_only_destroy_when_complete", Flag, [Function]),
+    CoroElideSafe => ("coro_elide_safe", Flag, [Function]),
     // Legacy memory-effect spellings still accepted by LLVM's reader.
     ArgMemOnly => ("argmemonly", Flag, [Function]),
     InaccessibleMemOnly => ("inaccessiblememonly", Flag, [Function]),

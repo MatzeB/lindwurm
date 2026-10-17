@@ -125,6 +125,7 @@ impl Module {
                 | DereferenceableOrNull
                 | Writable
                 | DeadOnUnwind
+                | DeadOnReturn
                 | Nest
                 | SwiftError
                 | Preallocated
@@ -148,7 +149,8 @@ impl Module {
             }
         }
         let conflict = |a, b| kinds.contains(&a) && kinds.contains(&b);
-        if conflict(NoInline, AlwaysInline) {
+        if conflict(NoInline, AlwaysInline) || conflict(SanitizeRealtime, SanitizeRealtimeBlocking)
+        {
             return Err(IrError::InvalidAttribute);
         }
         if position != AttributePosition::Function {
