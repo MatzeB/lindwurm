@@ -952,15 +952,24 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                     .operand(symbol.target)?
                     .value
                     .ok_or(IrError::BrokenLink)?;
-                let expression = matches!(
-                    module.value(target)?.constant,
-                    Some(
-                        Constant::GetElementPtr { .. }
-                            | Constant::Cast { .. }
-                            | Constant::Binary { .. }
-                            | Constant::BlockAddress(_)
-                    )
-                );
+                // The constant plan may replace an expression with a symbol or
+                // literal. Choose the target's grammar from that semantic form.
+                let canonical = context.constants.keys.get(&target);
+                let printed_target = match canonical {
+                    Some(constant_plan::CanonicalValue::Native(value)) => *value,
+                    _ => target,
+                };
+                let expression =
+                    !matches!(canonical, Some(constant_plan::CanonicalValue::Literal(..)))
+                        && matches!(
+                            module.value(printed_target)?.constant,
+                            Some(
+                                Constant::GetElementPtr { .. }
+                                    | Constant::Cast { .. }
+                                    | Constant::Binary { .. }
+                                    | Constant::BlockAddress(_)
+                            )
+                        );
                 if !expression {
                     write!(
                         out,

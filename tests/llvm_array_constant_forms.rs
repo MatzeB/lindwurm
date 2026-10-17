@@ -36,6 +36,12 @@ const CASES: &[(&str, &str, ArrayConstantForm, bool)] = &[
     (
         "[1 x ptr]",
         "[ptr getelementptr (i8, ptr @typeinfo, i64 0)]",
+        Elements,
+        true,
+    ),
+    (
+        "[1 x ptr]",
+        "[ptr getelementptr (i8, ptr @typeinfo, i64 1)]",
         Unevaluated,
         true,
     ),

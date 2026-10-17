@@ -4,7 +4,8 @@ use super::*;
 use num_traits::ToPrimitive;
 
 /// A nonmutating scalar constructor fold. Literal results have no operands;
-/// Value identifies a same-type bitcast input. Unevaluated retains the source DAG.
+/// Value identifies an operand preserved by a same-type constructor identity.
+/// Unevaluated retains the source DAG.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScalarConstantFold {
     Literal(Constant),
@@ -32,6 +33,66 @@ impl Module {
                     return Err(IrError::InvalidConstant);
                 }
                 return Ok(ScalarConstantFold::Value(input));
+            }
+        }
+        if let Constant::Cast {
+            opcode: Opcode::AddrSpaceCast,
+            operand,
+        } = constant
+        {
+            let input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+            if let Some(Constant::Cast {
+                opcode: Opcode::AddrSpaceCast,
+                operand,
+            }) = &self.value(input)?.constant
+            {
+                let original = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+                if self.value(original)?.ty == value.ty {
+                    if original == root {
+                        return Err(IrError::InvalidConstant);
+                    }
+                    return Ok(ScalarConstantFold::Value(original));
+                }
+            }
+        }
+        if let Constant::GetElementPtr {
+            properties,
+            operands,
+        } = constant
+            && matches!(value.ty, Type::Pointer { .. } | Type::TypedPointer { .. })
+        {
+            let (&base, indices) = operands.split_first().ok_or(IrError::InvalidGep)?;
+            let input = self.operand(base)?.value.ok_or(IrError::BrokenLink)?;
+            if self.value(input)?.ty == value.ty
+                && (indices.is_empty() || properties.inrange.is_none())
+            {
+                let mut folder = IntegerFolder::new(self);
+                let mut identity = true;
+                for &index in indices {
+                    let index = self.operand(index)?.value.ok_or(IrError::BrokenLink)?;
+                    identity &= match folder.fold(index)? {
+                        IntegerConstantFold::Value(integer) => integer.is_zero(),
+                        IntegerConstantFold::Undef | IntegerConstantFold::Poison => true,
+                        IntegerConstantFold::Unevaluated => false,
+                    };
+                    if !identity {
+                        break;
+                    }
+                }
+                if identity {
+                    // The reader retires folded construction temporaries. Do
+                    // not let normalization erase an invalid source type.
+                    if !self
+                        .is_type_sized(&properties.source_element_type)
+                        .map_err(|_| IrError::InvalidType)?
+                    {
+                        return Err(IrError::UnsizedType);
+                    }
+                    if input == root {
+                        return Err(IrError::InvalidConstant);
+                    }
+                    return Ok(ScalarConstantFold::Value(input));
+                }
             }
         }
         if constant.operands().is_empty() && !matches!(constant, Constant::ZeroInitializer) {
@@ -65,7 +126,13 @@ impl Module {
     /// Returns the original handle for unsupported/symbolic forms. Supported
     /// integer folds may refine undef or poison, following LLVM constructors.
     /// Same-type bitcasts return their input for all supported types, including
-    /// global/function pointers and vectors. The original graph and its uses
+    /// global/function pointers and vectors. Inverse address-space casts return
+    /// the original same-typed input. Scalar-pointer GEPs return their same-typed
+    /// base when indices are zero/undef/poison and no inrange information is lost;
+    /// an empty index list is an identity even with inrange. Choosing zero for
+    /// undef/poison indices is an explicit constructor refinement. These are
+    /// syntactic constructor folds, not target-layout offset cancellation.
+    /// The original graph and its uses
     /// remain intact; callers choose which uses
     /// to replace. Literal replacements share the module's constant cache.
     pub fn materialize_scalar_constant(&mut self, root: ValueId) -> Result<ValueId, IrError> {

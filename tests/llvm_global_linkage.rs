@@ -225,7 +225,12 @@ fn null_value_queries_are_native_nonmutating_and_distinguish_unknown_from_nonnul
         ("[2 x i8]", "c\"\\00\\00\"", Some(true)),
         ("[2 x ptr]", "[ptr null, ptr null]", Some(true)),
         ("[2 x ptr]", "[ptr null, ptr @address]", Some(false)),
-        ("ptr", "getelementptr (i8, ptr @address, i64 0)", None),
+        (
+            "ptr",
+            "getelementptr (i8, ptr @address, i64 0)",
+            Some(false),
+        ),
+        ("ptr", "getelementptr (i8, ptr @address, i64 1)", None),
     ] {
         let module = llvm_parse::parse_module(&format!(
             "@address = external global i8\n@g = global {ty} {source}\n"

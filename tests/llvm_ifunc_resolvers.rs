@@ -3,10 +3,9 @@ use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 fn stable(module: &Module) -> String {
     module.verify().unwrap();
     let text = llvm_print::print_module(module).unwrap();
-    assert_eq!(
-        llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
-        text
-    );
+    let reparsed =
+        llvm_parse::parse_module(&text).unwrap_or_else(|error| panic!("{error:?}\n{text}"));
+    assert_eq!(llvm_print::print_module(&reparsed).unwrap(), text);
     text
 }
 
@@ -107,7 +106,22 @@ fn gep_and_cast_edits_recheck_resolvers_and_final_batches() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let dynamic = symbol(&module, "dynamic");
     let target = module.indirect_symbol(dynamic).unwrap().target;
-    let gep = module.operand(target).unwrap().value.unwrap();
+    let base_value = module.operand(target).unwrap().value.unwrap();
+    let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
+    let gep = module
+        .add_gep_constant(
+            Type::Pointer { address_space: 0 },
+            GepProperties {
+                source_element_type: Type::Integer(8),
+                inbounds: false,
+                nusw: false,
+                nuw: false,
+                inrange: None,
+            },
+            vec![base_value, zero],
+        )
+        .unwrap();
+    module.set_operand(target, gep).unwrap();
     let Some(Constant::GetElementPtr { operands, .. }) =
         module.value(gep).unwrap().constant.as_ref()
     else {

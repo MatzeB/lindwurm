@@ -10,7 +10,7 @@ target datalayout = "e-p:64:64-i32:32"
 @g = global %S { i32 7 }
 @u = global %S undef
 @alias = alias %S, ptr @g
-@offset = global ptr getelementptr (%S, ptr @g, i64 0, i32 0)
+@offset = global ptr getelementptr (%S, ptr @g, i64 1, i32 0)
 declare void @callee(ptr byval(%S))
 define %S @f(%S %x, ptr byval(%S) %p) {
 entry:

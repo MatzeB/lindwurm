@@ -2347,13 +2347,24 @@ no inputs and use a value scan. Editing a shared constant affects every user.
 Edits that make two existing constants identical preserve both stable handles;
 the module does not automatically merge them. `fold_scalar_constant` exposes a
 nonmutating `ScalarConstantFold`: `Literal(Constant)` for an operand-free result,
-`Value(ValueId)` for a same-type bitcast input, or `Unevaluated`. Existing literals
-also pass through the query. Identity-cast results are one step; the printer
+`Value(ValueId)` for a same-type constructor identity, or `Unevaluated`. Existing literals
+also pass through the query. Bitcasts and inverse address-space-cast pairs can
+return their original same-typed input, including pointers/vectors. Scalar-pointer
+GEPs return their same-typed base for zero/undef/poison indices when no inrange
+information is lost; zero is chosen as a constructor refinement for undef/poison.
+An empty index list is an identity even with inrange. Nonzero/symbolic indices,
+nonempty inrange paths and layout-dependent offset cancellation remain unevaluated.
+GEP identity folding checks source-type sizedness before the reader can retire
+the original expression. Unsized structs/functions/void cannot disappear through
+normalization; a sized homogeneous scalable struct can fold before the stricter
+rules for retained GEP operations apply.
+Identity results are one step; the printer
 resolves chains iteratively. Integer i1 results use Bool, floating bitcasts retain
 raw bits, and LLVM constructor undef/poison/no-wrap refinements are shared with
 materialization. The query never allocates arena values or changes caches/uses.
 `materialize_scalar_constant` consumes the same query and returns an interned result for supported scalar integer folds (including
 constructor undef/poison refinements) and scalar bitcasts to floating types.
+It also returns the existing handle for supported pointer constructor identities.
 It leaves the original handle, operands, users and hints intact; passes select
 uses to replace explicitly. Nonzero PPC double-double bit reinterpretation is
 left unevaluated because it depends on target endianness. General floating

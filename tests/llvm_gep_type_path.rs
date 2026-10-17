@@ -1,6 +1,6 @@
 use llparse::llvm_ir::{
-    Constant, GepIndexKind as Kind, InstructionId, IntegerFlags, IrError, Module, Opcode, Type,
-    ValueId,
+    Constant, GepIndexKind as Kind, GepProperties, InstructionId, IntegerFlags, IrError, Module,
+    Opcode, Type, ValueId,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -73,12 +73,22 @@ fn linked_paths_distinguish_every_step_and_preserve_nominal_type_identity() {
             .map(|step| (&step.kind, &step.container_type, &step.result_type))
             .collect::<Vec<_>>()
     );
-    assert!(
-        module
-            .constant_gep_type_path(initializer(&module, "empty"))
-            .unwrap()
-            .is_empty()
-    );
+    let null = initializer(&module, "empty");
+    assert_eq!(module.value(null).unwrap().constant, Some(Constant::Null));
+    let empty = module
+        .add_gep_constant(
+            Type::Pointer { address_space: 0 },
+            GepProperties {
+                source_element_type: outer.clone(),
+                inbounds: false,
+                nusw: false,
+                nuw: false,
+                inrange: None,
+            },
+            vec![null],
+        )
+        .unwrap();
+    assert!(module.constant_gep_type_path(empty).unwrap().is_empty());
     assert_eq!(stable(&module), before); // queries do not rewrite or fold the graph
     let outer_id = module.named_type_id("Outer").unwrap();
     module.rename_named_type(outer_id, "Renamed").unwrap();

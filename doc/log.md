@@ -7766,3 +7766,67 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   use rules remain a concrete follow-up; constructor preflight/rollback and
   folded callee forms need coverage before imposing them across the native IR.
   Inputs: /tmp/llparse_preallocated_protocol_cases/address-{global,argument}.ll.
+
+## 2026-10-17 — Native pointer constructor identities before intrinsic-use validation
+
+- Audited intrinsic function uses against pinned Function::hasAddressTaken and
+  instruction verification, then independently probed Nix LLVM 21.1.8. Globals,
+  ordinary arguments/returns/comparisons, nonzero/inrange GEP callees and reserved
+  namespace definitions expose remaining Rust validation gaps. Metadata and
+  direct/constructor-folded callees are positive controls. Evidence:
+  /tmp/llparse_intrinsic_uses_audit.json and
+  /tmp/llparse_intrinsic_constant_callees_audit.json. General intrinsic-use rules
+  remain open; enforcing them without native constructor folding would reject
+  valid LLVM inputs.
+- Extended fold_scalar_constant/materialize_scalar_constant with same-type
+  scalar-pointer GEP identities (zero, undef/poison-refined or folded-zero
+  indices, plus empty paths) and inverse address-space-cast pairs, including
+  vectors. Nonempty inrange paths retain their constraints; nonzero/symbolic
+  paths and layout-offset cancellation remain unevaluated. Native construction
+  nodes, stable handles, reverse uses, active hints and caches remain unchanged
+  by queries/materialization. Reader/printer share this semantic query.
+- The source reader now recovers direct function identity, inherited returned
+  attributes and the three preallocation intrinsic protocols through folded
+  callees. The new complete positive fixture previously failed Rust with
+  InvalidPreallocated despite verifying in LLVM:
+  /tmp/llparse_pointer_constructor_before.log. Native graph tests check direct
+  call/returned queries; source parsing no longer needs to retain those identity
+  expressions to represent their values.
+- Broad tests exposed an existing printer issue: an expression folded to an
+  ifunc resolver symbol omitted its pointer type. The indirect-symbol writer
+  now chooses grammar from the canonical native/literal form, fixing malformed
+  `ifunc void (), @b` output. Empty-path and editable resolver tests now build
+  native expressions explicitly. Nominal/nested source-path fixtures use genuine
+  nonidentity GEPs; array/null tests retain both canonical identity facts and
+  unevaluated nonzero coverage.
+- Before finalizing, independent invalid-input probes caught identity folding
+  erasing unsized struct/function/void source types. The fold now checks
+  sizedness before returning its input. A second LLVM control established that
+  sized homogeneous scalable structs can fold despite restrictions on retained
+  GEPs; the guard deliberately checks the constructor precondition, not that
+  later operation restriction. Native/source regressions cover both directions.
+- Added scripts/compare_llvm_pointer_constructor_folds.py for actual LLVM
+  initializer results, including zero/undef/poison/folded indices, no-wrap flags,
+  empty/inrange paths, inverse/vector casts and unsized-source rejections.
+- The final Nix suite passes 1,193 tests across 158 targets, including five new
+  pointer-fold tests and both doctests:
+  /tmp/llparse_pointer_constructor_sized_full_tests.log. All-target Clippy with
+  warnings denied passes: /tmp/llparse_pointer_constructor_sized_clippy.log.
+  Roundtrip and strength-reduction example builds, formatting, Python script
+  syntax and diff checks pass.
+- The independent Nix LLVM 21.1.8 comparison agrees on all 31 constructor folds
+  and all three invalid unsized-source rejections, including the positive sized
+  scalable-struct control: /tmp/llparse_pointer_constructor_sized_llvm_comparison.log.
+  Both the complete new protocol/callee fixture and the revised nested-GEP
+  fixture also verify directly with LLVM opt.
+- Exact final corpus replays retain every file's status, error and DCE count:
+  Assembler 216/216 (128 removals), Transforms 350/350 (554), benchmark 250/250
+  (0). Reports: /tmp/llparse_pointer_constructor_sized_{assembler,transforms,bench}_after.json.
+  Python strength-reduction fixtures retain 18/19 matches after ignoring local
+  names, with zero Rust failures/unsupported cases and the same equivalent
+  e-i64:64 versus i64:64 layout spelling difference:
+  /tmp/llparse_pointer_constructor_sized_python_lsr.log.
+- The general intrinsic address-use project still needs publication/context
+  checks, constructor preflight/rollback and folded callee handling. No new
+  Python or LLVM bug is asserted. Full LLVM expressiveness and general
+  strength-reduction solver coverage remain open.
