@@ -45,7 +45,7 @@ impl Module {
             self.check_entry_block_constraints(entry)?;
         }
         self.discard_use_list_orders();
-        self.functions[function.slot].blocks = blocks.to_vec();
+        self.functions[function.slot].as_mut().unwrap().blocks = blocks.to_vec();
         Ok(())
     }
 

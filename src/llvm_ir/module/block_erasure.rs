@@ -91,6 +91,8 @@ impl Module {
         }
         for parent in parents {
             self.functions[parent.slot]
+                .as_mut()
+                .unwrap()
                 .blocks
                 .retain(|block| !selected.contains(block));
         }

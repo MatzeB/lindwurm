@@ -131,6 +131,7 @@ impl Module {
         for id in self
             .functions
             .iter()
+            .flatten()
             .filter_map(|function| function.properties.comdat)
             .chain(
                 self.globals

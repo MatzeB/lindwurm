@@ -181,6 +181,28 @@ for incremental edits; complete replacement can also fill previously unfilled
 operand slots. This uses the same link/shape transaction as ordinary instruction
 rewrites, while keeping the PHI's operation and caller-managed properties.
 
+`erase_function_declarations(&[functions])` removes a checked declaration set;
+`erase_function_declaration(function)` handles one. Definitions, including staged
+definitions without blocks, require a different operation and are rejected.
+Function, argument and owned function-data input handles become tombstones;
+function arena slots are not reused and iteration skips them. Function-data
+references within the selected set may be removed together. Every outside
+value use, including metadata/debug wrappers, prevents the edit. Context
+metadata wrappers explicitly scoped to a selected function also pin it even
+without operand uses; callers retire or repair these first. Declaration
+metadata and attribute groups remain separately context-owned after detachment.
+
+All checks precede mutation, including symbol-index and reciprocal input-use
+checks. Failure and empty selections preserve arenas, names, links, hints and
+ordering. Actual edits free the symbol names and discard use-list hints;
+directives scoped to a retired function are discarded and their scope cleared,
+including incomplete directives with no target yet. Surviving handles and use
+order stay intact. Callers can retarget a call, remove orphaned constant users,
+and then retire an obsolete intrinsic declaration before creating/reusing its
+replacement. Erased values' type annotations no longer participate in type
+binding or verification; surviving staged values still require their missing
+definitions. Function-definition and global-symbol erasure remain separate work.
+
 `erase_blocks(blocks)` removes a checked set of non-entry blocks, including
 their instructions and debug records; `erase_block(block)` handles one block.
 Repeated IDs are ignored, and batch erasure returns the distinct block count.

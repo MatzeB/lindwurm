@@ -87,7 +87,7 @@ impl Module {
             return Ok(());
         }
         self.discard_use_list_orders();
-        self.functions[function.slot].metadata = metadata;
+        self.functions[function.slot].as_mut().unwrap().metadata = metadata;
         Ok(())
     }
 }

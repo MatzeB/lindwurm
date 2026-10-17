@@ -194,7 +194,7 @@ impl Module {
             self.names.remove(&argument);
             self.values[argument.slot].kind = ValueKind::Erased;
         }
-        let data = &mut self.functions[function.slot];
+        let data = self.functions[function.slot].as_mut().unwrap();
         data.arguments = arguments.to_vec();
         data.argument_attributes = parameter_attributes;
         data.variadic = variadic;

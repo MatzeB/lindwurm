@@ -15,6 +15,7 @@ mod constant_queries;
 mod construction;
 mod convergence;
 mod cycle_queries;
+mod declaration_erasure;
 mod dominance_queries;
 mod effect_queries;
 mod gep_queries;
@@ -2251,7 +2252,7 @@ pub struct Module {
     named_types: Vec<NamedTypeDefinition>,
     type_indices: HashMap<TypeName, usize>,
     defer_type_binding: bool,
-    functions: Vec<Function>,
+    functions: Vec<Option<Function>>,
     globals: Vec<Global>,
     indirect_symbols: Vec<IndirectSymbol>,
     inline_asm: Vec<InlineAsm>,
@@ -2479,7 +2480,11 @@ impl Module {
             discarded: false,
         });
         if let Some(scope) = scope {
-            self.functions[scope.slot].use_list_orders.push(id);
+            self.functions[scope.slot]
+                .as_mut()
+                .unwrap()
+                .use_list_orders
+                .push(id);
         } else {
             self.items.push(ModuleItem::UseListOrder(id));
         }
@@ -2593,12 +2598,12 @@ impl Module {
 
     pub fn use_list_order_is_active(&self, id: UseListOrderId) -> Result<bool, IrError> {
         let order = self.use_list_order(id)?;
-        let Some(target) = order.target else {
-            return Err(IrError::InvalidUseListOrder);
-        };
         if order.discarded {
             return Ok(false);
         }
+        let Some(target) = order.target else {
+            return Err(IrError::InvalidUseListOrder);
+        };
         Ok(self
             .use_list_target_value(target)
             .ok()
@@ -3055,7 +3060,10 @@ impl Module {
 
     pub fn function(&self, id: FunctionId) -> Result<&Function, IrError> {
         self.check(id.module)?;
-        self.functions.get(id.slot).ok_or(IrError::InvalidHandle)
+        self.functions
+            .get(id.slot)
+            .and_then(Option::as_ref)
+            .ok_or(IrError::InvalidHandle)
     }
 
     pub fn set_function_calling_convention(
@@ -3064,7 +3072,7 @@ impl Module {
         convention: CallingConvention,
     ) -> Result<(), IrError> {
         self.function(id)?;
-        self.functions[id.slot].calling_convention = convention;
+        self.functions[id.slot].as_mut().unwrap().calling_convention = convention;
         Ok(())
     }
 
@@ -3091,7 +3099,7 @@ impl Module {
             return Err(IrError::LiveUses);
         }
         self.values[value.slot].ty = ty;
-        self.functions[id.slot].properties = properties;
+        self.functions[id.slot].as_mut().unwrap().properties = properties;
         Ok(())
     }
 
@@ -3111,7 +3119,7 @@ impl Module {
         {
             return Err(IrError::InvalidFunctionProperties);
         }
-        let index = self.functions[function.slot].data.len();
+        let index = self.functions[function.slot].as_mut().unwrap().data.len();
         let operand = OperandId {
             module: self.id,
             slot: self.operands.len(),
@@ -3122,6 +3130,8 @@ impl Module {
             value: None,
         }));
         self.functions[function.slot]
+            .as_mut()
+            .unwrap()
             .data
             .push(FunctionData { kind, ty, operand });
         Ok(operand)
@@ -3142,7 +3152,7 @@ impl Module {
             true,
             None,
         )?;
-        self.functions[function.slot].attributes = attributes;
+        self.functions[function.slot].as_mut().unwrap().attributes = attributes;
         Ok(())
     }
 
@@ -3154,7 +3164,10 @@ impl Module {
         let attributes = self.prepare_attributes(attributes)?;
         let data = self.function(function)?;
         self.check_value_attributes(&attributes, AttributePosition::Return, &data.return_type)?;
-        self.functions[function.slot].return_attributes = attributes;
+        self.functions[function.slot]
+            .as_mut()
+            .unwrap()
+            .return_attributes = attributes;
         Ok(())
     }
 
@@ -3174,6 +3187,8 @@ impl Module {
         )?;
         self.check_function_signature_attributes(function, Some((index, &attributes)))?;
         let entry = self.functions[function.slot]
+            .as_mut()
+            .unwrap()
             .argument_attributes
             .get_mut(index)
             .ok_or(IrError::InvalidHandle)?;
@@ -3197,7 +3212,11 @@ impl Module {
             true,
             None,
         )?;
-        self.functions[function.slot].attribute_groups.push(group);
+        self.functions[function.slot]
+            .as_mut()
+            .unwrap()
+            .attribute_groups
+            .push(group);
         Ok(())
     }
 
@@ -3215,21 +3234,28 @@ impl Module {
         self.check_metadata_attachment_scope(node, Some(function))?;
         self.discard_use_list_orders();
         self.functions[function.slot]
+            .as_mut()
+            .unwrap()
             .metadata
             .push(MetadataAttachment { kind, node });
         Ok(())
     }
 
     pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &Function)> {
-        self.functions.iter().enumerate().map(|(slot, function)| {
-            (
-                FunctionId {
-                    module: self.id,
-                    slot,
-                },
-                function,
-            )
-        })
+        self.functions
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, function)| {
+                function.as_ref().map(|function| {
+                    (
+                        FunctionId {
+                            module: self.id,
+                            slot,
+                        },
+                        function,
+                    )
+                })
+            })
     }
 
     pub fn global(&self, id: GlobalId) -> Result<&Global, IrError> {
@@ -3750,7 +3776,7 @@ impl Module {
             Some(name.clone()),
             ValueKind::Function(id),
         );
-        self.functions.push(Function {
+        self.functions.push(Some(Function {
             value,
             return_type,
             variadic,
@@ -3766,7 +3792,7 @@ impl Module {
             arguments: Vec::new(),
             blocks: Vec::new(),
             use_list_orders: Vec::new(),
-        });
+        }));
         Ok(id)
     }
 
@@ -4923,8 +4949,14 @@ impl Module {
             )?;
         }
         let value = self.add_value(ty, name, ValueKind::Argument { function, index });
-        self.functions[function.slot].arguments.push(value);
         self.functions[function.slot]
+            .as_mut()
+            .unwrap()
+            .arguments
+            .push(value);
+        self.functions[function.slot]
+            .as_mut()
+            .unwrap()
             .argument_attributes
             .push(Vec::new());
         Ok(value)
@@ -4949,7 +4981,11 @@ impl Module {
             instructions: Vec::new(),
             items: Vec::new(),
         }));
-        self.functions[function.slot].blocks.push(id);
+        self.functions[function.slot]
+            .as_mut()
+            .unwrap()
+            .blocks
+            .push(id);
         Ok(id)
     }
 
@@ -5180,8 +5216,10 @@ impl Module {
             }
         }
         let target = self.append_block(function, name)?;
-        self.functions[function.slot].blocks.pop();
+        self.functions[function.slot].as_mut().unwrap().blocks.pop();
         self.functions[function.slot]
+            .as_mut()
+            .unwrap()
             .blocks
             .insert(block_index + 1, target);
         let instructions = self.blocks[source.slot]
@@ -5325,8 +5363,10 @@ impl Module {
             phi_labels.push(labels[occurrence]);
         }
         let split = self.append_block(function, name)?;
-        self.functions[function.slot].blocks.pop();
+        self.functions[function.slot].as_mut().unwrap().blocks.pop();
         self.functions[function.slot]
+            .as_mut()
+            .unwrap()
             .blocks
             .insert(position + 1, split);
         let branch = self.append_instruction(split, Opcode::Br, None, 1)?;
@@ -8400,6 +8440,7 @@ impl Module {
         for ty in self
             .values
             .iter()
+            .filter(|value| value.kind != ValueKind::Erased)
             .map(|value| &value.ty)
             .chain(
                 self.named_types
@@ -8417,10 +8458,16 @@ impl Module {
                     .iter()
                     .map(|assembly| &assembly.function_type),
             )
-            .chain(self.functions.iter().map(|function| &function.return_type))
             .chain(
                 self.functions
                     .iter()
+                    .flatten()
+                    .map(|function| &function.return_type),
+            )
+            .chain(
+                self.functions
+                    .iter()
+                    .flatten()
                     .flat_map(|function| function.data.iter().map(|data| &data.ty)),
             )
         {

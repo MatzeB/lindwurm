@@ -2,7 +2,7 @@
 use super::type_aliases::AliasResolver;
 use super::{
     Attribute, CallProperties, Constant, InstructionData, IrError, MetadataAsValueData,
-    MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName,
+    MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName, ValueKind,
 };
 use std::collections::HashMap;
 
@@ -273,6 +273,9 @@ impl Module {
     fn stored_types_mut(&mut self) -> Vec<&mut Type> {
         let mut out = Vec::new();
         for value in &mut self.values {
+            if value.kind == ValueKind::Erased {
+                continue;
+            }
             out.push(&mut value.ty);
             if let Some(Constant::GetElementPtr { properties, .. }) = &mut value.constant {
                 out.push(&mut properties.source_element_type);
@@ -281,7 +284,7 @@ impl Module {
         for definition in &mut self.named_types {
             out.extend(definition.body.iter_mut());
         }
-        for function in &mut self.functions {
+        for function in self.functions.iter_mut().flatten() {
             out.push(&mut function.return_type);
             for data in &mut function.data {
                 out.push(&mut data.ty);

@@ -54,7 +54,7 @@ impl Module {
         for global in &self.globals {
             attributes.extend(&global.attributes);
         }
-        for function in &self.functions {
+        for function in self.functions.iter().flatten() {
             attributes.extend(&function.attributes);
             attributes.extend(&function.return_attributes);
             attributes.extend(function.argument_attributes.iter().flatten());

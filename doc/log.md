@@ -4505,3 +4505,51 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   sets; obsolete select/zext/etc. expressions in .bc reference sources are not
   evidence for adding invalid modern constant-expression nodes. General LLVM
   IR coverage, compatibility conversion and pass usability remain active work.
+
+## 2026-10-16 — Checked function-declaration retirement
+
+- The memory-intrinsic upgrade needs to replace obsolete declarations with
+  canonical overloads, including reusing an existing canonical symbol. Added
+  erase_function_declaration and erase_function_declarations as the native
+  lifecycle prerequisite. Definitions, including staged definitions without
+  blocks, are rejected. Function-data references inside a selected declaration
+  set can be removed together; all outside function/argument uses prevent the
+  edit. Context metadata wrappers scoped to a selected function also pin it,
+  even without operand uses. Callers repair or retire these explicitly.
+- Converted the function arena to optional slots, matching block/instruction
+  tombstones. Public lookup rejects retired IDs and iteration skips them without
+  renumbering surviving IDs. Removed function/argument values and owned input
+  slots are retired, symbol/debug names are removed and available for reuse,
+  and module items are removed. Metadata nodes, attribute groups, constants and
+  other symbols retain their separate context ownership.
+- Checks of names, argument ownership, input slots and reciprocal reverse uses
+  precede every mutation. Failure/empty sets preserve all state; repeated IDs
+  count once. Grouped input disconnection preserves surviving use order. Actual
+  edits discard use-list hints, and directives scoped to retired declarations
+  lose their scope and are discarded even if their target was still pending.
+- Testing exposed an existing tombstone issue: erased values' unresolved type
+  annotations still blocked type binding and verification. Both now skip erased
+  values. Live staged values still require definitions; deleting a declaration
+  does not hide unrelated unresolved types or delete separately owned metadata.
+- Seven integration tests cover lookup/iteration/name reuse and argument
+  retirement, call retargeting and orphaned constant cleanup, closed prefix-data
+  cycles, failure preservation, metadata argument users and scope-only pins,
+  pending hints, staged unfilled inputs and unresolved-type cleanup. The call
+  replacement case also builds a CFG and runs native DCE with a hole in the
+  function arena. An internal test injects late missing/duplicate input reverse
+  uses and checks that earlier symbols, arenas, namespace indices and pending
+  hint state remain untouched on failure.
+- Focused declaration, constant, parameter and block erasure checks pass:
+  /tmp/llparse_declaration_erasure_targeted.log. Final declaration integration
+  checks pass (7 tests): /tmp/llparse_declaration_erasure_final_targeted.log.
+  Both public documentation examples pass: /tmp/llparse_declaration_erasure_docs.log.
+  Clippy across all targets with warnings denied passes:
+  /tmp/llparse_declaration_erasure_clippy.log. Nix reported ignored evaluation
+  cache contention during concurrent startup and completed the checks.
+- The intrinsic compatibility conversion is not implemented by this prerequisite
+  commit; the two previously recorded legacy memory/AMDGPU upgrade fixtures still
+  need it. Function-definition and global-symbol erasure also remain separate
+  lifecycle work. No new confirmed Python bugs were found in this native API
+  slice; the broader LLVM IR goal remains active.
+- Full Nix suite: all 714 tests across 109 targets pass:
+  /tmp/llparse_declaration_erasure_full.log. Formatting and diff checks pass.
