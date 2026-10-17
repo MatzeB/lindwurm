@@ -1624,3 +1624,185 @@ timed = false
 path = "MultiSource/Benchmarks/tramp3d-v4"
 code_size = "medium"
 timed = false
+
+# TSVC programs verified on 2026-10-17.
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/ControlFlow-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/ControlFlow-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/ControlLoops-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/ControlLoops-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/CrossingThresholds-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/CrossingThresholds-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Equivalencing-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Equivalencing-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Expansion-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Expansion-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/GlobalDataFlow-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/GlobalDataFlow-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/IndirectAddressing-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/IndirectAddressing-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/InductionVariable-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/InductionVariable-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/LinearDependence-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/LinearDependence-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/LoopRerolling-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/LoopRerolling-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/LoopRestructuring-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/LoopRestructuring-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/NodeSplitting-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/NodeSplitting-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Packing-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Packing-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Recurrences-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Recurrences-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Reductions-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Reductions-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Searching-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Searching-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/StatementReordering-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/StatementReordering-flt"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Symbolics-dbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/TSVC/Symbolics-flt"
+code_size = "medium"
+timed = false
