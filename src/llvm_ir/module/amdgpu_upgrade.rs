@@ -129,14 +129,8 @@ impl Module {
                     InstructionData::AtomicRmw(Some(properties)),
                     &[pointer, value],
                     &[Some(pointer_slot), Some(value_slot)],
+                    true,
                 )?;
-                self.instructions[call.slot]
-                    .as_mut()
-                    .unwrap()
-                    .metadata
-                    .retain(|attachment| {
-                        matches!(attachment.kind.as_bytes(), b"dbg" | b"annotation")
-                    });
                 count += 1;
             }
             self.retire_upgraded_intrinsic_declaration(function)?;

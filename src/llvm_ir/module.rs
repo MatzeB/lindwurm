@@ -45,6 +45,7 @@ mod phi_edits;
 mod pointer_queries;
 mod poison_flags;
 mod predecessor_splitting;
+mod range_metadata;
 mod return_edits;
 mod rewrites;
 mod shuffle_queries;
@@ -2194,6 +2195,7 @@ pub enum IrError {
     InvalidBlockSplit,
     InvalidEdgeSplit,
     InvalidEdgeSelection,
+    InvalidRangeMetadata,
 }
 
 impl std::fmt::Display for IrError {
@@ -7403,6 +7405,9 @@ impl Module {
                 {
                     return Err(IrError::CrossFunction);
                 }
+                if matches!(data, MetadataNodeData::Tuple { .. }) {
+                    self.check_range_metadata_data_users(owner, Some(data), Some((id, value)))?;
+                }
                 Ok(())
             }
             OperandOwner::MetadataAsValue(owner) => {
@@ -8181,6 +8186,7 @@ impl Module {
 
     /// Validate the initialized property schema for one instruction.
     fn verify_instruction_data(&self, instruction: &Instruction) -> Result<(), IrError> {
+        self.check_instruction_range_attachments(instruction, instruction.metadata(), false)?;
         if std::mem::discriminant(instruction.data())
             != std::mem::discriminant(&Self::default_instruction_data(&instruction.opcode))
         {

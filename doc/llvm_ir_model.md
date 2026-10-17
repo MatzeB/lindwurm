@@ -2881,3 +2881,50 @@ The llvm_roundtrip example and scripts/probe_llvm_value_corpus.py accept
 `--merge-blocks` to exercise fixed-point contraction before verified
 printing/reparsing, optionally followed by `--dce`. Corpus reports retain the
 per-file merge count separately from DCE's removed-instruction count.
+
+## Native integer range metadata
+
+`IntegerRangeSet::from_intervals(bits, bounds)` validates nonempty, non-full
+unions of half-open modular integer intervals. Bounds use arbitrary-precision
+IntegerValues normalized to the supplied width. Their signed lower bounds must
+increase; overlapping or contiguous intervals, including modular-boundary
+contiguity, are rejected. Construction preserves interval order rather than
+silently sorting/merging malformed metadata. `bit_width`, `intervals` and
+`contains` expose native data and width-wrapped membership without source I/O.
+This models !range unions, not a general analysis lattice with empty/full states.
+
+`range_metadata(node)` decodes an ordinary context-owned tuple from its typed
+value links. Bounds must be scalar integer constants (including native constant
+expressions that fold to integers), with one common width. Poison/undef and
+symbolic bounds are rejected. `instruction_range(id)` queries an explicit
+load/call/invoke attachment; integer vector results use their scalar width.
+Forward shells/unfilled operand slots report BrokenLink. Return range attributes
+and inferred callee facts are separate from this query. The range is a promise
+about defined results; values outside it can produce poison.
+
+`add_range_metadata(&range)` constructs an anonymous tuple with ordinary shared
+integer constants and reciprocal operand slots. `set_instruction_range(id,
+Some(&range))` replaces only that instruction's attachment, leaving shared old
+nodes alive; None removes it. Equal ranges/removing an absent attachment are
+exact no-ops. Known opcode/type/attachment errors precede allocation. Existing
+generic payload/operand editors support in-place edits of shared range nodes.
+
+Known range contracts are checked when attaching metadata, cloning with explicit
+attachments, rewriting a published payload, redirecting metadata references,
+changing a bound value and changing transitive constant-expression inputs.
+Simultaneous operand assignments use their final graph; rejected edits restore
+payloads, identities, slots, use ordering and hints. Source-numbered definitions
+and unfilled inputs can still be staged; final module verification checks the
+completed shape, placement, scalar widths, intervals and bounds independently.
+Invalid contracts report InvalidRangeMetadata (broken handles/links retain their
+ordinary errors). Other metadata schemas remain separate coverage work.
+
+Instruction rewrites now filter discarded metadata inside their transaction,
+before validating the new operation. This lets a load/call with !range become
+an operation that cannot carry it, while no-ops retain all original metadata and
+failures restore it. The legacy AMDGPU atomic upgrade uses the same policy;
+its existing regression retains annotation while dropping range on atomicrmw.
+The range rules follow local Verifier.cpp::verifyRangeMetadata and
+visitRangeMetadata. Small-width tests compare interval acceptance with an
+independent bitset oracle; native and source tests cover shared graphs, wide and
+wrapped bounds, vector results, edits, rollback and verified print/reparse.

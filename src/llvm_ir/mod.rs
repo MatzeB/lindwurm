@@ -48,6 +48,7 @@ mod debug;
 mod debug_expression;
 mod debug_metadata;
 mod gep;
+mod integer_range;
 mod module;
 mod names;
 mod opcode;
@@ -75,6 +76,7 @@ pub use debug_metadata::{
     DebugSymbolKind,
 };
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
+pub use integer_range::{IntegerRangeError, IntegerRangeSet};
 pub use module::MAX_ALIGNMENT;
 pub(crate) use module::valid_alignment;
 pub use module::{

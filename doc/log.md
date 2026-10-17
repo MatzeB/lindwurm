@@ -6677,3 +6677,50 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Final example build, formatting, Python syntax compilation and diff checks
   pass. All-target Clippy with warnings denied passes on the final source:
   /tmp/llparse_block_merging_final_clippy.log. No fresh whole-suite run is claimed.
+
+## 2026-10-17 — Typed integer ranges and checked range metadata
+
+- Added IntegerRangeSet and IntegerRangeError. Native half-open modular unions
+  preserve ordered interval bounds at arbitrary integer widths; empty/full,
+  overlapping, contiguous and unordered inputs are rejected. Signed ordering,
+  modular-boundary adjacency and width-wrapped membership are explicit, with
+  no source parsing or numeric string conversions. A small-width independent
+  bitset oracle checks all two-interval combinations at i3.
+- Added Module::range_metadata, instruction_range, add_range_metadata and
+  set_instruction_range. Ordinary context-owned tuples, shared integer constants
+  and reciprocal operand slots remain the representation. Scalar/vector
+  load/call/invoke results use scalar-width bounds. Foldable integer constant
+  expressions are accepted; symbolic/undef/poison bounds are rejected. Queries
+  do not infer return range attributes or treat the promise as a proof that an
+  instruction cannot produce poison.
+- Attachment, clone, metadata payload/reference, direct operand and transitive
+  constant-input edits now check known range consumers against their final
+  state. Joint assignments can change both endpoints atomically. Rejected
+  changes preserve original slots, nodes, reverse uses and hints. The typed
+  instruction setter leaves shared old nodes intact and avoids allocation on
+  semantic no-ops or known opcode/width/attachment errors. Pending construction
+  remains supported; final verification checks completed range contracts.
+- Integration required moving metadata filtering into the instruction rewrite
+  transaction, before validating the final opcode/data. Previously public
+  rewrites and the fresh-reader AMDGPU atomic upgrade discarded range only
+  after validating a temporary operation that still carried it. No-ops retain
+  original metadata, and rollback restores it. Existing AMDGPU upgrade coverage
+  plus a new load-to-arithmetic/no-op/failure regression verify this ordering.
+  This is Rust integration work, not a Python bug report.
+- Range rules were checked against local LLVM Verifier.cpp::verifyRangeMetadata
+  and visitRangeMetadata. An internal regression constructs reciprocal but
+  invalid endpoints to prove final verification rejects them independently of
+  checked setters. Native and source tests cover wide/wrapped unions, fixed
+  vectors, calls/invokes, shared graphs, transitive constant edits, metadata
+  replacement, invalid clone attachments, rollback and verified print/reparse.
+- Focused Nix gates pass 221 tests across ten targets:
+  /tmp/llparse_range_metadata_focused.log. The final library/range rerun includes
+  the additional rewrite regression and passes 34 tests (26 library/eight range):
+  /tmp/llparse_range_metadata_final_core.log. All-target Clippy with warnings
+  denied passes (/tmp/llparse_range_metadata_clippy.log); the roundtrip example
+  builds and formatting/diff checks pass. No new whole-suite run is claimed.
+- Five verified print/reparse/DCE corpus replays preserve every per-file
+  (ok, removed) result and failure message: assembler 216/216 (128 removals),
+  transforms 350/350 (554), benchmark 250/250 (0), mixed 328/350 (690), debug
+  349/350 (47). Historical mixed failures and the raw TLS template are unchanged.
+  Reports: /tmp/llparse_range_metadata_{assembler,transforms,bench,mixed,debug}.json.

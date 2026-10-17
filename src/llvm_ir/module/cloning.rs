@@ -119,6 +119,7 @@ impl Module {
             }
         }
         self.check_instruction_metadata_for_function(function, &metadata)?;
+        self.check_instruction_range_attachments(instruction, &metadata, true)?;
         let values = instruction
             .operands()
             .iter()

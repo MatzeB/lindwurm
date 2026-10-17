@@ -60,6 +60,7 @@ impl Module {
             InstructionData::Call(Some(properties)),
             &values,
             &slots,
+            false,
         )?;
         Ok(())
     }

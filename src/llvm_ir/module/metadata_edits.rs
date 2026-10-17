@@ -43,6 +43,7 @@ impl Module {
     ) -> Result<(), IrError> {
         let function = self.block(self.instruction(instruction)?.parent)?.parent;
         self.check_instruction_metadata_for_function(function, &metadata)?;
+        self.check_instruction_range_attachments(self.instruction(instruction)?, &metadata, true)?;
         if self.instruction(instruction)?.metadata() == metadata {
             return Ok(());
         }

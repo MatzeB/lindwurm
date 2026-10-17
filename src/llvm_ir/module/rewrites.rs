@@ -129,13 +129,7 @@ impl Module {
         {
             return Err(IrError::InvalidInstructionData);
         }
-        if self.replace_instruction_state(id, opcode, data, values)? {
-            self.instructions[id.slot]
-                .as_mut()
-                .unwrap()
-                .metadata
-                .retain(|attachment| matches!(attachment.kind.as_bytes(), b"dbg" | b"annotation"));
-        }
+        self.replace_instruction_state(id, opcode, data, values, true)?;
         Ok(())
     }
 
@@ -147,12 +141,20 @@ impl Module {
         opcode: Opcode,
         data: InstructionData,
         values: &[ValueId],
+        drop_unknown_metadata: bool,
     ) -> Result<bool, IrError> {
         let original = self.instruction(id)?;
         let slots: Vec<_> = (0..values.len())
             .map(|i| original.operands.get(i).copied())
             .collect();
-        self.replace_instruction_state_with_slots(id, opcode, data, values, &slots)
+        self.replace_instruction_state_with_slots(
+            id,
+            opcode,
+            data,
+            values,
+            &slots,
+            drop_unknown_metadata,
+        )
     }
 
     /// Transactional replacement with role-selected surviving operand slots.
@@ -165,6 +167,7 @@ impl Module {
         data: InstructionData,
         values: &[ValueId],
         slots: &[Option<OperandId>],
+        drop_unknown_metadata: bool,
     ) -> Result<bool, IrError> {
         for &value in values {
             self.value(value)?;
@@ -249,7 +252,15 @@ impl Module {
             operands: new_slots,
             result: original.result,
             parent: original.parent,
-            metadata: original.metadata.clone(),
+            metadata: original
+                .metadata
+                .iter()
+                .filter(|attachment| {
+                    !drop_unknown_metadata
+                        || matches!(attachment.kind.as_bytes(), b"dbg" | b"annotation")
+                })
+                .cloned()
+                .collect(),
         });
         if let Err(error) = self.check_linked_instruction(id) {
             self.instructions[id.slot] = Some(original);

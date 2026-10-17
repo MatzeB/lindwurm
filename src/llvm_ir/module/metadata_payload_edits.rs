@@ -183,6 +183,7 @@ impl Module {
         // relaxes the old descendant's scope; unrelated nodes need no recheck.
         let validation = (|| {
             self.check_metadata_class_users(id)?;
+            self.check_range_metadata_data_users(id, self.metadata_node(id)?.data.as_ref(), None)?;
             let mut pending = vec![id];
             let mut seen = HashSet::new();
             while let Some(owner) = pending.pop() {
