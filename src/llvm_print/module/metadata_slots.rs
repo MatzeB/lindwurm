@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct MetadataSlots {
     pub numbers: HashMap<MetadataId, u64>,
     pub definitions: Vec<MetadataId>,
+    pub roots: Vec<MetadataId>,
 }
 
 impl MetadataSlots {
@@ -50,6 +51,7 @@ impl MetadataSlots {
                 }
             }
         }
+        result.roots = roots.clone();
         for (_, value) in module.values() {
             if let ValueKind::MetadataAsValue(id) = value.kind
                 && let MetadataAsValueData::Node(node) = module.metadata_as_value(id)?.data()

@@ -335,11 +335,11 @@ common-global proof; missing links and invalid/foreign handles are errors.
 This is not a runtime value-range proof for undef, poison or symbolic addresses.
 Full target-dependent and floating constant folding remains open.
 
-Native constant DAG printing is not yet fully canonical: an unfolded native
-`sub (i32 1, i32 1)` may print as an expression, then reparse as literal zero.
-The graph retains its identity and the semantic roundtrip is correct; byte-exact
-stability starts after reader normalization in that case. Extending native
-printer canonicalization, including use-list traversal effects, remains work.
+Supported native scalar constant DAGs now print in their normalized form on
+the first print: for example `sub (i32 1, i32 1)` prints as literal zero. Printing
+borrows the module and preserves native constant/value/operand identities, caches,
+uses and hints. Symbolic/unsupported expressions retain their structured spelling;
+full pointer/vector/floating constructor canonicalization remains incomplete.
 
 `erase_blocks(blocks)` removes a checked set of non-entry blocks, including
 their instructions and debug records; `erase_block(block)` handles one block.
@@ -1857,14 +1857,29 @@ attachment edits also discard the original hints conservatively: an arena
 constant can keep its operands after losing its last printed user, so the
 target's arena use list alone cannot prove a permutation remains printable.
 Renaming preserves the hints.
+The printer additionally checks assembly visibility without mutating the module.
+Its temporary plan follows actual value and metadata roots, folds supported
+constants, and interns typed expression shapes after normalizing their children.
+Each serialized constant User contributes its input slots once. Directives are
+emitted only when their source operand slots match the target's native ordinary
+uses. Merged literals/expressions, removed operands and unpublished context users
+can therefore suppress a directive while unrelated directives survive. A folded
+target's directive can survive if all its incoming uses still correspond. An
+active native hint does not by itself promise that the printer will emit it.
 Immutable operand-free constants share value identity by type and normalized
 payload within a module. Composite builders reuse existing values with the same
 type, properties, and input handles. The least used input's reverse uses index
 the lookup, so operand edits cannot leave a stale cache. Empty aggregates have
 no inputs and use a value scan. Editing a shared constant affects every user.
 Edits that make two existing constants identical preserve both stable handles;
-the module does not automatically merge them. `materialize_scalar_constant`
-returns an interned result for supported scalar integer folds (including
+the module does not automatically merge them. `fold_scalar_constant` exposes a
+nonmutating `ScalarConstantFold`: `Literal(Constant)` for an operand-free result,
+`Value(ValueId)` for a same-type bitcast input, or `Unevaluated`. Existing literals
+also pass through the query. Identity-cast results are one step; the printer
+resolves chains iteratively. Integer i1 results use Bool, floating bitcasts retain
+raw bits, and LLVM constructor undef/poison/no-wrap refinements are shared with
+materialization. The query never allocates arena values or changes caches/uses.
+`materialize_scalar_constant` consumes the same query and returns an interned result for supported scalar integer folds (including
 constructor undef/poison refinements) and scalar bitcasts to floating types.
 It leaves the original handle, operands, users and hints intact; passes select
 uses to replace explicitly. Nonzero PPC double-double bit reinterpretation is

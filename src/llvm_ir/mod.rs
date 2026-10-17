@@ -89,10 +89,10 @@ pub use module::{
     MetadataAsValue, MetadataAsValueData, MetadataAsValueId, MetadataAttachment, MetadataId,
     MetadataNode, MetadataNodeData, MetadataValue, Module, ModuleItem, NamedComdat, NamedMetadata,
     NamedTypeDefinition, NamedTypeId, Operand, OperandBundle, OperandId, OperandOwner, PhiIncoming,
-    PhiOperands, ShuffleMaskLane, SummaryId, SwitchCase, SwitchOperands, SymbolModifierKind,
-    SyncScopeId, TailCallKind, ThreadLocalMode, TypeQueryError, TypeSizeKind, UnnamedAddr,
-    UnwindMode, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind, ValueUse,
-    Visibility,
+    PhiOperands, ScalarConstantFold, ShuffleMaskLane, SummaryId, SwitchCase, SwitchOperands,
+    SymbolModifierKind, SyncScopeId, TailCallKind, ThreadLocalMode, TypeQueryError, TypeSizeKind,
+    UnnamedAddr, UnwindMode, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId,
+    ValueKind, ValueUse, Visibility,
 };
 pub use names::{ComdatName, MetadataName, TypeName, ValueName};
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode, ParseOpcodeError};

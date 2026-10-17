@@ -1,4 +1,5 @@
 //! LLVM text generated from linked values rather than retained instruction text.
+mod constant_plan;
 mod global_summary;
 mod metadata_slots;
 mod type_summary;
@@ -18,14 +19,18 @@ struct ValuePrintContext<'a> {
     module: &'a Module,
     names: HashMap<ValueId, ValueName>,
     metadata: metadata_slots::MetadataSlots,
+    constants: constant_plan::ConstantPlan,
 }
 
 impl<'a> ValuePrintContext<'a> {
     fn new(module: &'a Module) -> Result<Self, IrError> {
+        let metadata = metadata_slots::MetadataSlots::new(module)?;
+        let constants = constant_plan::ConstantPlan::new(module, &metadata)?;
         let mut context = Self {
             module,
             names: HashMap::new(),
-            metadata: metadata_slots::MetadataSlots::new(module)?,
+            metadata,
+            constants,
         };
         let mut number = 0;
         for item in module.items() {
@@ -165,7 +170,15 @@ fn print_use_list_order(
         return Ok(None);
     }
     let order = module.use_list_order(id)?;
-    let mut out = match order.target.ok_or(IrError::InvalidUseListOrder)? {
+    let target = order.target.ok_or(IrError::InvalidUseListOrder)?;
+    let value = match target {
+        UseListTarget::Value(value) => value,
+        UseListTarget::Block(block) => module.block(block)?.value,
+    };
+    if !context.constants.preserves_uses(module, value)? {
+        return Ok(None);
+    }
+    let mut out = match target {
         UseListTarget::Value(value) => format!(
             "uselistorder {} {}, ",
             super::display_type(module, &module.value(value)?.ty)?,
@@ -437,6 +450,15 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
         return Ok(out);
     }
     if value.kind == ValueKind::Constant {
+        if let Some(key) = context.constants.keys.get(&id) {
+            match key {
+                constant_plan::CanonicalValue::Literal(ty, atom) => return atom.spelling(ty),
+                constant_plan::CanonicalValue::Native(target) if *target != id => {
+                    return spelling(context, *target);
+                }
+                _ => {}
+            }
+        }
         let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
         if let Constant::BlockAddress([function, block]) = constant {
             let function = module

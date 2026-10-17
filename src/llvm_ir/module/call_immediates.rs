@@ -3,7 +3,64 @@ use super::integer_folding::IntegerFolder;
 use super::*;
 use num_traits::ToPrimitive;
 
+/// A nonmutating scalar constructor fold. Literal results have no operands;
+/// Value identifies a same-type bitcast input. Unevaluated retains the source DAG.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScalarConstantFold {
+    Literal(Constant),
+    Value(ValueId),
+    Unevaluated,
+}
+
 impl Module {
+    /// Inspect the same folds used by materialize_scalar_constant, without
+    /// allocating values, changing links/cache state or invalidating hints.
+    pub fn fold_scalar_constant(&self, root: ValueId) -> Result<ScalarConstantFold, IrError> {
+        let value = self.value(root)?;
+        if value.kind != ValueKind::Constant {
+            return Err(IrError::InvalidConstant);
+        }
+        let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+        if let Constant::Cast {
+            opcode: Opcode::BitCast,
+            operand,
+        } = constant
+        {
+            let input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+            if self.value(input)?.ty == value.ty {
+                if input == root {
+                    return Err(IrError::InvalidConstant);
+                }
+                return Ok(ScalarConstantFold::Value(input));
+            }
+        }
+        if constant.operands().is_empty() && !matches!(constant, Constant::ZeroInitializer) {
+            return Ok(if LiteralConstantKey::new(constant).is_some() {
+                ScalarConstantFold::Literal(constant.clone())
+            } else {
+                ScalarConstantFold::Unevaluated
+            });
+        }
+        let ty = &value.ty;
+        let mut folder = IntegerFolder::new(self);
+        let replacement = if matches!(ty, Type::Integer(_) | Type::Byte(_)) {
+            match folder.fold(root)? {
+                IntegerConstantFold::Value(integer) if *ty == Type::Integer(1) => {
+                    Some(Constant::Bool(!integer.is_zero()))
+                }
+                IntegerConstantFold::Value(integer) => Some(Constant::Integer(integer)),
+                IntegerConstantFold::Undef => Some(Constant::Undef),
+                IntegerConstantFold::Poison => Some(Constant::Poison),
+                IntegerConstantFold::Unevaluated => None,
+            }
+        } else if float_width(ty).is_some() {
+            self.fold_immediate_float(root, &mut folder)?
+        } else {
+            None
+        };
+        Ok(replacement.map_or(ScalarConstantFold::Unevaluated, ScalarConstantFold::Literal))
+    }
+
     /// Materialize a supported scalar integer or floating constant fold.
     /// Returns the original handle for unsupported/symbolic forms. Supported
     /// integer folds may refine undef or poison, following LLVM constructors.
@@ -17,38 +74,16 @@ impl Module {
             return Err(IrError::InvalidConstant);
         }
         let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
-        // LLVM's bitcast constructor returns its input for identical types,
-        // including global/function pointers and vector values.
-        if let Constant::Cast {
-            opcode: Opcode::BitCast,
-            operand,
-        } = constant
-        {
-            let input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
-            if self.value(input)?.ty == value.ty {
-                return Ok(input);
-            }
-        }
+        // Keep stable literal handles even when type binding made equivalent
+        // cache entries. Only expression/zero normalization needs allocation.
         if constant.operands().is_empty() && !matches!(constant, Constant::ZeroInitializer) {
             return Ok(root);
         }
         let ty = value.ty.clone();
-        let mut folder = IntegerFolder::new(self);
-        let replacement = if matches!(ty, Type::Integer(_) | Type::Byte(_)) {
-            match folder.fold(root)? {
-                IntegerConstantFold::Value(value) => Some(Constant::Integer(value)),
-                IntegerConstantFold::Undef => Some(Constant::Undef),
-                IntegerConstantFold::Poison => Some(Constant::Poison),
-                IntegerConstantFold::Unevaluated => None,
-            }
-        } else if float_width(&ty).is_some() {
-            self.fold_immediate_float(root, &mut folder)?
-        } else {
-            None
-        };
-        match replacement {
-            Some(constant) => self.add_constant_value(ty, constant),
-            None => Ok(root),
+        match self.fold_scalar_constant(root)? {
+            ScalarConstantFold::Literal(literal) => self.add_constant_value(ty, literal),
+            ScalarConstantFold::Value(value) => Ok(value),
+            ScalarConstantFold::Unevaluated => Ok(root),
         }
     }
 

@@ -2685,7 +2685,7 @@ fn vector_bitcasts_check_total_width_and_keep_constant_links() {
     assert!(
         llvm_print::print_module(&module)
             .unwrap()
-            .contains("@scalar = global i128 bitcast (i128 7 to i128)")
+            .contains("@scalar = global i128 7")
     );
     assert!(llvm_parse::parse_module(&source.replace("to i128", "to i64")).is_err());
     assert!(
@@ -3107,7 +3107,7 @@ fn batch_operand_updates_validate_final_types_and_support_unfilled_slots() {
 #[test]
 fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
     use llparse::llvm_ir::{ModuleItem, UseListTarget};
-    let source = "@a = global i64 add (i64 1, i64 1)\n@b = global i64 add (i64 2, i64 2)\nuselistorder i64 1, { 1, 0 }\n";
+    let source = "@a = global i64 2\n@b = global i64 4\n";
     let mut module = llvm_parse::parse_module("@a = global i64 2\n@b = global i64 4\n").unwrap();
     let one = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let two = module.add_integer_constant(Type::Integer(64), 2).unwrap();

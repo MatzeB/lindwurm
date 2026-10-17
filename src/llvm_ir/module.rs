@@ -50,6 +50,7 @@ use super::{
     SummaryDefinition, SummaryEntry, Type, TypeName,
 };
 use crate::graph::dominance::DominatorTree;
+pub use call_immediates::ScalarConstantFold;
 pub use cfg_queries::ControlFlowGraph;
 pub use constant_queries::ArrayConstantForm;
 pub use convergence::ConvergenceControlKind;

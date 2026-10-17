@@ -5672,3 +5672,56 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   normalized reprint, and the limitation is documented in llvm_ir_model.md.
   Native constant printer canonicalization, including its use-list traversal
   effects, is a concrete next step; broad LLVM expressiveness remains ongoing.
+## 2026-10-17 — Native scalar constant print normalization and use-list projection
+
+- Added nonmutating fold_scalar_constant with ScalarConstantFold::Literal,
+  Value and Unevaluated results, sharing the existing scalar integer and floating
+  bitcast constructors. Integer i1 results normalize to Bool; same-type bitcasts
+  expose their inputs. Materialization consumes the same query while preserving
+  stable existing literal handles. Querying/printing never allocates module arena
+  values, edits caches/uses/names or invalidates native hints.
+- The printer now emits supported scalar expression folds as literals, undef or
+  poison, and resolves same-type cast chains iteratively. Unsupported/symbolic
+  forms (including target-dependent nonzero PPC double-double bitcasts) retain
+  structured spelling. Empty aggregates remain structural constants even though
+  they have no inputs. The previously documented native sub(1, 1) print/reparse
+  difference is fixed; the common-global test now requires stable first output.
+- Added a temporary typed serialization plan following printed value/metadata
+  roots. It groups literal identities and typed expression shapes after child
+  normalization, counts each serialized constant User's input slots once, and
+  compares visible slots with native ordinary uses before emitting use hints.
+  Hints affected by literal/parent-expression merging, eliminated inputs or
+  unpublished context graphs are omitted without changing the native directive.
+  Unrelated hints survive, as can a folded target's hint with unchanged inputs.
+- A new regression reproduced a second-order merge: two distinct symbolic
+  parents become identical after a scalar child folds. The initial plan emitted
+  a phantom two-use directive and reparsing failed with InvalidUseListOrder:
+  /tmp/llparse_constant_print_parent_repro.log. Stopped the running full gate,
+  added typed parent-shape interning and reran the focused gate before starting
+  the final full run. This was a new Rust implementation issue, not a Python bug.
+- Nine native regressions cover scalar wrapping, Bool results, constructor
+  no-wrap refinements, poison propagation, exact floating bits, identity chains,
+  symbolic expressions, literal merges, metadata-only publication, dead context
+  users, preserved/suppressed hints, parent merges and failed cycle edits. Print
+  tests assert exact module state preservation and stable first-print/reparse.
+  Existing graph tests retain link/rollback checks with canonical output
+  expectations. Final focused gates pass 153 tests across four targets:
+  /tmp/llparse_constant_print_complete_focused.log. All-target Clippy with warnings
+  denied and both example rebuilds pass: /tmp/llparse_constant_print_final_clippy.log
+  and /tmp/llparse_constant_print_build.log.
+- Four corpus replays retain identical per-file acceptance: Assembler 216/216,
+  Transforms 350/350, benchmark 250/250 and mixed LLVM 328/350 with the same
+  twenty-two failures. Reports: /tmp/llparse_constant_print_{assembler,transforms,
+  bench,mixed}.json. Python strength-reduction fixtures retain 18/19 matches when
+  local names are ignored, with the sole equivalent e-i64:64 versus canonical
+  i64:64 layout diff, no Rust execution errors and no Python unsupported inputs:
+  /tmp/llparse_constant_print_python_lsr.log. No pass algorithm changed.
+- The complete Rust suite passed with --no-fail-fast: 876 tests across 115
+  targets, including both doctests. Evidence: /tmp/llparse_constant_print_full.log.
+  Formatting and diff checks pass. A separate native staging probe found that
+  the new census rejects an unresolved numbered metadata reference in unverified
+  diagnostic output (/tmp/llparse_pending_metadata_print.log). A narrow follow-up
+  will preserve that existing diagnostic behavior; verified printing still
+  requires completed metadata. Full pointer/vector/floating canonicalization,
+  LLVM-wide validation and the general strength-reduction solver remain open;
+  the broad IR goal stays active.
