@@ -4241,3 +4241,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_convergence_full_tests.log. General LLVM IR coverage, intrinsic
   defaults and schema validation remain active work; this chunk establishes
   the convergence static rules for the represented control/attribute model.
+
+## 2026-10-16 — Preserve inferred intrinsic function prototypes
+
+- Fixed implicit intrinsic declarations to use the normalized call-site function
+  type, preserving fixed parameters and the variadic bit. Calls with different
+  trailing argument counts/types now share one declaration rather than gaining
+  spurious overload names or making their trailing values formal parameters.
+  Equivalent explicit/inferred fixed prototypes and normalized aliases also
+  share identity. Inferred declarations retain default C convention, following
+  LLVM LLParser.cpp's Function::Create; each call keeps its own convention.
+  Python comparison independently exposed the previous convention mismatch.
+- Native called_function now recognizes inferred stackmap/patchpoint varargs and
+  musttail forwarding correctly. The private implicit-function builder accepts
+  the actual variadic bit. Implicit invokes preserve their ordinary arguments
+  and both CFG destinations while using the correct declaration prototype.
+- Overload shorthand retains its existing Python-compatible extension behavior
+  where unambiguous. Reusing a generated canonical symbol checks its function
+  return/parameter/variadic types and address space; conflicting declarations or
+  non-function globals fail explicitly, even in unverified parsing. This avoids
+  silently inventing one function identity for distinct inferred prototypes.
+- Eight new tests cover actual stackmap/patchpoint prototypes with aliases and
+  differing tails, zero-fixed varargs, explicit/inferred fixed prototypes,
+  invokes, canonical declaration reuse/collision, musttail forwarding and
+  independent calling conventions. All 170 focused primary/legacy parser,
+  value-graph, argument-constraint, alias and convergence tests pass:
+  /tmp/llparse_implicit_final_targeted.log.
+- Confirmed and recorded Python extension bug PY-005 in doc/python_bugs.md:
+  two overload prototypes with the same result suffix silently reuse the first
+  declaration. The document's reproducer was executed against the recorded
+  Python revision. It explicitly distinguishes extension behavior from standard
+  LLVM's consistent unresolved-name prototype requirement; no downstream
+  miscompile is claimed. The variadic and convention fixes themselves follow
+  Python's correct output.
+- Python roundtrip comparison checks 16 files: 12 matches, zero text mismatches,
+  four original parser-fixture rejections:
+  /tmp/llparse_implicit_final_python.log. The rejected fixtures cover debug
+  use-list permutations with the wrong ordinary-use count, a catchswitch after
+  a catchpad in the same block, unknown bare attribute keywords, and a global
+  blockaddress of an entry block. These are independent semantic/extension
+  differences; the new stackmap/patchpoint fixture and calling-convention case
+  both match Python. Final example build, formatting, diff checks and Clippy
+  across all targets pass: /tmp/llparse_implicit_final_build.log and
+  /tmp/llparse_implicit_final_clippy.log. Complete intrinsic schemas, defaults
+  and mangling remain unfinished, and the broader IR goal stays active.

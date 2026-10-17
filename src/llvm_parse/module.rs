@@ -12,7 +12,7 @@ use crate::llvm_ir::{
     MetadataAsValueData, MetadataId, MetadataName, MetadataNodeData, MetadataValue, Module, Opcode,
     OperandBundle, OperandId, SummaryAccess, SummaryField, SummaryKind, SummaryValue,
     SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
-    UseListTarget, ValueId, Visibility, decode_llvm_bytes, decode_llvm_string,
+    UseListTarget, ValueId, ValueKind, Visibility, decode_llvm_bytes, decode_llvm_string,
     parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
 };
 use crate::llvm_ir::{
@@ -410,7 +410,8 @@ fn infer_intrinsic_declarations(
     globals: &mut HashMap<ValueName, ValueId>,
 ) -> Result<HashMap<InstructionId, ValueId>, ParseError> {
     struct Signature {
-        properties: CallProperties,
+        prototype: Type,
+        address_space: u32,
         calls: Vec<InstructionId>,
         line: usize,
     }
@@ -445,15 +446,24 @@ fn infer_intrinsic_declarations(
                     groups.push((name.clone(), Vec::new()));
                     groups.len() - 1
                 });
+            let prototype = properties
+                .function_type
+                .clone()
+                .unwrap_or_else(|| Type::Function {
+                    result: Box::new(properties.return_type.clone()),
+                    parameters: properties.argument_types.clone(),
+                    variadic: false,
+                });
             let signatures = &mut groups[group_index].1;
-            if let Some(signature) = signatures.iter_mut().find(|entry| {
-                entry.properties.return_type == properties.return_type
-                    && entry.properties.argument_types == properties.argument_types
-            }) {
+            if let Some(signature) = signatures
+                .iter_mut()
+                .find(|entry| entry.prototype == prototype)
+            {
                 signature.calls.push(pending.id);
             } else {
                 signatures.push(Signature {
-                    properties: properties.clone(),
+                    prototype,
+                    address_space: properties.address_space,
                     calls: vec![pending.id],
                     line: pending.line,
                 });
@@ -465,11 +475,21 @@ fn infer_intrinsic_declarations(
     for (name, signatures) in groups {
         let overloaded = signatures.len() > 1;
         for signature in signatures {
-            let properties = signature.properties;
-            let overloaded_type = if properties.return_type != Type::Void {
-                &properties.return_type
+            let Type::Function {
+                result,
+                parameters,
+                variadic,
+            } = signature.prototype
+            else {
+                return Err(error(
+                    signature.line,
+                    "invalid inferred intrinsic prototype",
+                ));
+            };
+            let overloaded_type = if *result != Type::Void {
+                result.as_ref()
             } else {
-                properties.argument_types.first().unwrap_or(&Type::Void)
+                parameters.first().unwrap_or(&Type::Void)
             };
             let name = if overloaded {
                 format!("{name}.{}", intrinsic_type_suffix(overloaded_type))
@@ -477,24 +497,41 @@ fn infer_intrinsic_declarations(
                 name.clone()
             };
             let value = if let Some(&value) = globals.get(&ValueName::from(name.clone())) {
+                let compatible = if let ValueKind::Function(id) = graph.value(value).unwrap().kind {
+                    let target = graph.function(id).unwrap();
+                    target.return_type == *result
+                        && target.variadic == variadic
+                        && target.arguments().len() == parameters.len()
+                        && target
+                            .arguments()
+                            .iter()
+                            .zip(&parameters)
+                            .all(|(&argument, ty)| &graph.value(argument).unwrap().ty == ty)
+                        && target.properties().address_space == signature.address_space
+                } else {
+                    false
+                };
+                if !compatible {
+                    return Err(error(
+                        signature.line,
+                        format!("conflicting inferred intrinsic declaration @{name}"),
+                    ));
+                }
                 value
             } else {
                 let function = graph
-                    .add_implicit_function_signature(name.clone().into(), properties.return_type)
+                    .add_implicit_function_signature(name.clone().into(), *result, variadic)
                     .map_err(|err| error(signature.line, format!("{err:?}")))?;
                 graph
                     .set_function_properties(
                         function,
                         FunctionProperties {
-                            address_space: properties.address_space,
+                            address_space: signature.address_space,
                             ..FunctionProperties::default()
                         },
                     )
                     .map_err(|err| error(signature.line, format!("{err:?}")))?;
-                graph
-                    .set_function_calling_convention(function, properties.calling_convention)
-                    .map_err(|err| error(signature.line, format!("{err:?}")))?;
-                for ty in properties.argument_types {
+                for ty in parameters {
                     graph
                         .add_argument(function, ty, None)
                         .map_err(|err| error(signature.line, format!("{err:?}")))?;

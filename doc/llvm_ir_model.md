@@ -42,6 +42,24 @@ and unsigned `u0x` hexadecimal array/vector counts, address spaces, and target
 integer parameters. Values normalize to existing numeric fields and print in
 decimal; checked numeric and structural bounds still apply.
 
+Missing intrinsic declarations are inferred from normalized call-site function
+types. An explicit prototype supplies fixed parameter types and its variadic
+bit; trailing call arguments, bundle inputs and CFG destinations do not become
+formal parameters. Calls with the same prototype share one linked declaration,
+including calls with different variadic tails or equivalent alias spellings.
+The declaration uses the default C convention, matching LLVM's assembler; each
+call retains its own convention. Inferred variadic declarations therefore retain
+direct-callee identity for analyses, including musttail forwarding.
+
+Python-compatible implicit overload shorthand remains an extension: multiple
+prototypes under a bare name can acquire a suffix from the return/first parameter
+type. Reusing an existing canonical name requires matching function type and
+address space. A collision with a different prototype or non-function global
+is a parse error, including unverified parsing, rather than a silently merged
+function identity. Use explicit complete intrinsic names where the shorthand's
+simple suffix would be ambiguous; general intrinsic-specific mangling remains
+separate work.
+
 ## Ownership and identity
 
 An editable module owns arenas for functions, blocks, instructions, values,

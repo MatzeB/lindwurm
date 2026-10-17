@@ -88,7 +88,53 @@ not a claim that it violates an explicit atomicity guarantee.
 Rust preplans the edits and declines unchanged. Regression:
 [a_late_unsupported_exit_prevents_all_planned_preheader_and_exit_edits](../tests/llvm_linked_loop_simplify.rs).
 
-## Reproduce all four observations
+## PY-005: Overload shorthand can merge distinct prototypes under one name
+
+**Affected:** `llvm_parse/parser.py::_declare_intrinsic`.
+
+**Scope:** Python's implicit overload-shorthand extension. Standard LLVM IR
+requires consistent call-site function types for an unresolved intrinsic name;
+this reproducer intentionally exercises the extension's promise to create
+separate declarations for separate prototypes.
+
+On [implicit_intrinsic_overload_collision.ll](../tests/fixtures/implicit_intrinsic_overload_collision.ll),
+two calls return `i32` but take `i32` and `i64` respectively. Both generated names
+become `llvm.test.overload.i32`. Python silently reuses the first function
+object, so the second call points at a declaration with the first call's
+parameter type. Its stored call-site prototype still has the second type.
+
+Expected: derive distinct unambiguous names using the intrinsic's actual
+mangling rules, or reject the ambiguous shorthand. Rust now rejects this
+collision, including collisions with explicit declarations of a different
+prototype or with a non-function global. Ordinary compatible overload
+shorthand remains supported.
+
+Rust regressions: [llvm_implicit_intrinsics.rs](../tests/llvm_implicit_intrinsics.rs),
+`ambiguous_overload_names_cannot_silently_discard_distinct_prototypes` and
+`overload_shorthand_reuses_only_compatible_canonical_declarations`.
+
+Run from the Rust repository root with `~/dev/llparse/.venv/bin/python`:
+
+```python
+from io import StringIO
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path.home() / "dev/llparse"))
+from llvm_parse.parser import parse
+from llvm_ir.instructions import CallBase
+
+module = parse(StringIO(Path("tests/fixtures/implicit_intrinsic_overload_collision.ll").read_text()))
+function = next(f for f in module.functions if f.basic_blocks)
+calls = [i for b in function for i in b if isinstance(i, CallBase)]
+print("same target:", calls[0].operands[0] is calls[1].operands[0])
+print("call widths:", [[t.bits for t in c.function_type.parameter_types] for c in calls])
+print("target widths:", [[t.bits for t in c.operands[0].value_type.parameter_types] for c in calls])
+```
+
+Observed: `same target: True`, call widths `[[32], [64]]`, target widths
+`[[32], [32]]`. No downstream miscompile is claimed from this parser observation.
+
+## Reproduce PY-001 through PY-004
 
 Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.
 The script only parses and mutates in-memory modules. It needs the Python and

@@ -3758,9 +3758,10 @@ impl Module {
         &mut self,
         name: super::ValueName,
         return_type: Type,
+        variadic: bool,
     ) -> Result<FunctionId, IrError> {
         let return_type = self.prepare_type(return_type)?;
-        let function = self.add_function_signature(name, return_type, false, true)?;
+        let function = self.add_function_signature(name, return_type, variadic, true)?;
         self.items.pop();
         let position = self
             .items
