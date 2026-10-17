@@ -35,6 +35,34 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-17: complete PAQ8p process instruction profiles
+
+**Harness:** `7eeec6c` (process profiles), with backend
+`79aca7aedfe1ed4d7c0dcaed1949552c44922874`. PAQ8p ran with the suite's
+`-4 file1.in` input, `--callgrind -e ''`, at low priority on CPUs 4–15 in
+`~/bench_state_codex3_harness_processes`. No cycle timing was performed.
+The input IR, assembly, and linked `.text`/`.rodata` match codex_2's
+preserved after-item-3 reference.
+
+The old child profile included pre-fork instructions also counted by the
+parent. The helper retains that prefix as a noncontributing snapshot;
+all post-fork compression and parent decode work contributes exactly once.
+
+| Executable-only component | Ir |
+|---|---:|
+| Preserved raw compression child, including inherited prefix | 62,786,982,948 |
+| Inherited prefix, excluded from the aggregate | 802,131 |
+| New compression child, after resetting inherited counters | 62,786,180,817 |
+| Parent decode, matching the preserved parent | 62,773,905,425 |
+| Combined executable-only work | 125,560,086,242 |
+
+The manifest's global Ir is 125,755,463,946, including shared libraries and the
+small profiling-helper cost. Assembly annotations and instruction-database
+rows instead sum the executable-only total above. A single-process smoke
+program has exactly 224,963 Ir with either the baseline or new collector;
+it retains its raw profile format. Cache reuse was also verified across
+configuration names with identical inputs and environment.
+
 ## 2026-10-17: shared search masks and the remaining profile gaps
 
 **Change:** shared-mask promotion (`f8edb85`); baseline `a8ffea8`.

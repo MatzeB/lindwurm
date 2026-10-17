@@ -93,10 +93,15 @@ N offsets, the others one, as their cycles do not move with the position;
 `--all-offsets` gives every one N. Results are relative to the first
 configuration.
 
-`--callgrind` also runs each timed program once under `valgrind
+`--callgrind` also runs each checked program once under `valgrind
 --tool=callgrind`, after the timing, and reports its instruction count as the
 event `Ir`: exact and the same on every run, unlike perf's, so it needs no
-quiet machine, and these runs go in parallel (`-j`). A failed run reports
+quiet machine, and these runs go in parallel (`-j`). Empty perf events
+(`-e ''`) imply --callgrind; --no-run suppresses both measurements.
+`timed = false` suppresses perf only, so short reference inputs can still
+be instruction-profiled. Select one configured argument variant by its full
+name, such as `bigfib@th_75000`; a source path selects all its variants.
+A failed run reports
 CALLGRIND and its partial profile is not cached. Benchmark subprocesses run
 with core dumps disabled so they cannot leave vgcore files in the suite.
 The profile stays next to
@@ -236,7 +241,7 @@ class Benchmark:
     reference: Path | None = None
     # Lines of generated numbers to feed on stdin instead of a file.
     numbers: int = 0
-    # Build and check only: too short to time, or kept for its reference.
+    # Skip perf timing: too short, or kept for its reference. Profiling is OK.
     timed: bool = True
     # Skip the uninstrumented probe for programs known to fork or exec.
     profile_processes: bool = False
@@ -1723,9 +1728,12 @@ def callgrind(
         if "llparse-fork-prefix" in part.get("trigger", ""):
             part["inherited_Ir"], part["Ir"] = part["Ir"], 0
         parts.append(part)
-    announced = set(re.findall(r"^==(\d+)== Command:", diagnostic, re.MULTILINE))
+    announced = re.findall(r"^==(\d+)== Command:", diagnostic, re.MULTILINE)
+    root_pid = announced[0] if announced else None
     reset = {part["pid"] for part in parts if "inherited_Ir" in part}
-    if any(part["pid"] not in announced | reset for part in parts):
+    # An exec announces the child's PID too. That announcement proves no
+    # fork reset: require its snapshot even when the child subsequently execs.
+    if any(part["pid"] != root_pid and part["pid"] not in reset for part in parts):
         raise RuntimeError(
             "callgrind: fork bypassed pthread_atfork; refusing inherited counts"
         )
@@ -2284,13 +2292,16 @@ def report(
     if len(set(sets.values())) > 1:
         pivot_rows.insert(0, {"field": "set", "sort": "desc"})
     width = max(len(b) for b in benchmarks) + 2
-    for event in events if timed else ():
+    for event in events:
+        measured = benchmarks if event == "Ir" else timed
+        if not measured:
+            continue
         how = "callgrind" if event == "Ir" else "mean"
         print(f"\n{event} ({how}; ratio to {base})")
         print(" " * width + "".join(f"{c.label:>20}" for c in configs))
         totals = dict.fromkeys((c.label for c in configs), 0.0)
         complete = True
-        for name in timed:
+        for name in measured:
             cells = []
             base_value = by[name, base].counters.get(event)
             for config in configs:
@@ -2311,7 +2322,7 @@ def report(
                     text += "!"
                 cells.append(f"{text:>20}")
             print(f"{name:<{width}}" + "".join(cells))
-        if complete and len(timed) > 1:
+        if complete and len(measured) > 1:
             cells = []
             for config in configs:
                 text = fmt(totals[config.label])
@@ -2380,7 +2391,6 @@ def write_html_report(
     the same failure/disturbed-run notes report() prints as text."""
     by = {(r.benchmark, r.config): r for r in results}
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
-    timed = [b for b in benchmarks if b not in untimed]
     base = configs[0].label
     # The set of each benchmark, an outer level of the tables with its own
     # totals where a run mixes them.
@@ -2442,9 +2452,11 @@ def write_html_report(
     bundles: list[dict[str, object]] = []
     if events:
         rows = rows_for(
-            timed,
+            benchmarks,
             events,
-            lambda name, label, metric: by[name, label].counters.get(metric),
+            lambda name, label, metric: by[name, label].counters.get(metric)
+            if metric == "Ir" or name not in untimed
+            else None,
         )
         bundles.append(
             {
@@ -2474,7 +2486,7 @@ def write_html_report(
                     "indexGap": 8,
                 },
                 # One row more for the totals.
-                "height": min(600, 90 + 28 * (len(timed) + 1)),
+                "height": min(600, 90 + 28 * (len(benchmarks) + 1)),
             }
         )
     static_rows = rows_for(
@@ -2592,7 +2604,8 @@ def main() -> None:
         "-e",
         "--events",
         default=",".join(DEFAULT_EVENTS),
-        help="comma-separated perf events (default: %(default)s)",
+        help="comma-separated perf events (default: %(default)s); "
+        "'' disables perf and implies --callgrind",
     )
     parser.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
     parser.add_argument(
@@ -2648,6 +2661,8 @@ def main() -> None:
     )
     args = parser.parse_args()
     args.events = tuple(e for e in args.events.split(",") if e)
+    if not args.events and not args.no_run:
+        args.callgrind = True
     args.suite = args.suite.expanduser().resolve()
     args.build = args.build.expanduser().resolve()
     if (
@@ -2922,7 +2937,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             if expected is None and output is not None and result.status == "ok":
                 expected = output
             results.append(result)
-            if result.status == "ok" and benchmark.timed and output is not None:
+            if result.status == "ok" and output is not None:
                 returncode = int(output.rsplit("exit ", 1)[1])
                 profiled.setdefault(benchmark.name, []).append(
                     (result, asms, returncode)

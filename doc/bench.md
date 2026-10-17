@@ -57,8 +57,8 @@ Process mode supports dynamically linked Linux/x86-64 programs using normal
 libc fork/exec entry points. Exec must preserve the profiling environment.
 Unsupported child instructions and Valgrind option failures reject the run,
 not cache a partial total. Forks bypassing the registered handler are rejected
-where detected. Direct fork/exec syscalls, custom exec environments and
-background children that outlive the benchmark are outside this protocol;
+where detected, including children that later exec. Direct fork/exec
+syscalls, vfork/posix_spawn, custom exec environments and background children that outlive the benchmark are outside this protocol;
 benchmarks must wait for their children and join their worker threads.
 
 For process runs `PROGRAM.callgrind` is a JSON manifest, not a raw profile.
@@ -108,3 +108,16 @@ fresh measurements within one state directory, not across different states.
 Previously cached perf samples are not reused with the controller-isolation
 protocol. No topology selection or affinity change makes busy-machine timings
 reliable.
+
+## Instruction-only runs and named variants
+
+`-e ''` disables perf and implies `--callgrind`, so it reports `Ir` rather
+than only static counts. `--no-run` suppresses both measurements while
+retaining build/output checks. An explicit `--callgrind` profiles every
+successfully checked input, including entries with `timed = false`; that
+setting only suppresses perf. Console, HTML and JSON retain those Ir counts.
+
+A source path selects all configured variants of that source. To select only
+the larger timed variant, use its displayed argument name, for example
+`bigfib@th_75000`; the `@` suffix joins arguments with underscores. Exact full
+names and final path components take precedence over substring matches.

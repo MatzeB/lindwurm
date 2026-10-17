@@ -1603,3 +1603,102 @@ def test_perf_controller_warns_if_no_other_core_is_allowed(
     assert "broaden taskset" in capsys.readouterr().err
     with bench.reserve_perf_core(None):
         assert not changes
+
+
+@pytest.mark.parametrize("no_run", [False, True])
+def test_empty_perf_events_imply_instruction_profiling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_run: bool
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["bench.py", "--state", str(tmp_path), "-e", ""]
+        + (["--no-run"] if no_run else []),
+    )
+    captured: list[Namespace] = []
+    monkeypatch.setattr(bench, "run_benchmarks", captured.append)
+    bench.main()
+    assert len(captured) == 1
+    assert captured[0].callgrind == (not no_run)
+    assert captured[0].events == ()
+
+
+def test_untimed_inputs_are_instruction_profiled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "untimed.ll"
+    source.write_text("IR", encoding="utf-8")
+    benchmark = bench.Benchmark("untimed", source, timed=False)
+    monkeypatch.setattr(bench, "select", lambda *_args: [benchmark])
+    monkeypatch.setattr(bench, "prepare_benchmark", lambda *_args: None)
+    monkeypatch.setattr(bench, "prepare_ir", lambda *_args: {"untimed": [source]})
+    monkeypatch.setattr(bench, "assembly", lambda *_args: tmp_path / "p.s")
+    monkeypatch.setattr(
+        bench, "measure", lambda *_args: (bench.Result("untimed", "llc"), "exit 0\n")
+    )
+    profile = tmp_path / "p.callgrind"
+    profile.write_text("pid: 1\nevents: Ir\nsummary: 10\n", encoding="utf-8")
+    monkeypatch.setattr(bench, "cached_callgrind", lambda *_args: 10)
+    monkeypatch.setattr(bench, "pick_cpu", _unexpected_profile_run)
+    args = Namespace(
+        benchmarks=[str(source)],
+        suite=tmp_path,
+        set=None,
+        code_size="all",
+        config=["llc"],
+        core="p",
+        cpu=None,
+        no_run=False,
+        all_offsets=False,
+        offsets=1,
+        repeat=1,
+        build=tmp_path / "state",
+        march="",
+        jobs=1,
+        work_name="work",
+        events=(),
+        callgrind=True,
+        instruction_db=None,
+        html=tmp_path / "report.html",
+        json=tmp_path / "report.json",
+    )
+    bench.run_benchmarks(args)
+    result = json.loads(args.json.read_text(encoding="utf-8"))["results"][0]
+    assert result["counters"] == {"Ir": 10}
+    assert result["profiles"][0]["Ir"] == 10
+    assert "Ir (callgrind" in capsys.readouterr().out
+    assert '"metric": "Ir", "value": 10' in args.html.read_text(encoding="utf-8")
+
+
+def test_exec_announcement_does_not_hide_a_missing_fork_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        bench, "build_callgrind_helper", lambda _out: tmp_path / "helper.so"
+    )
+
+    def collect(
+        _benchmark: bench.Benchmark,
+        _exe: Path,
+        directory: Path,
+        _returncode: int,
+        _helper: Path,
+    ) -> tuple[list[Path], str]:
+        directory.mkdir()
+        profiles = []
+        for pid in (10, 20):
+            profile = directory / f"profile.{pid}.0"
+            profile.write_text(
+                f"pid: {pid}\nevents: Ir\nsummary: 100\n", encoding="utf-8"
+            )
+            profiles.append(profile)
+        return profiles, "==10== Command: parent\n==20== Command: exec-child\n"
+
+    monkeypatch.setattr(bench, "collect_callgrind", collect)
+    benchmark = bench.Benchmark(
+        "fork-exec", tmp_path / "source.ll", profile_processes=True
+    )
+    out = tmp_path / "program.callgrind"
+    with pytest.raises(RuntimeError, match="fork bypassed pthread_atfork"):
+        bench.callgrind(benchmark, tmp_path / "program", out)
+    assert not out.exists()
