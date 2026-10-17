@@ -4,7 +4,8 @@ use super::*;
 impl Module {
     /// Value of the first ordinary argument marked returned at the call site,
     /// or otherwise on the directly called function with a matching prototype.
-    /// Aliases, casted callees and signature mismatches contribute no attributes.
+    /// Constant constructor identities are followed; aliases, remaining casts
+    /// and signature mismatches contribute no attributes.
     /// Bundle inputs are excluded. A selected unfilled argument is BrokenLink;
     /// resolving inherited attributes also requires a filled callee.
     pub fn call_returned_argument(&self, call: InstructionId) -> Result<Option<ValueId>, IrError> {
@@ -40,7 +41,8 @@ impl Module {
     /// The direct function only when its prototype equals the call-site
     /// prototype, following LLVM CallBase::getCalledFunction. Opaque-pointer
     /// calls may legally use a different signature; those, aliases, inline
-    /// assembly and indirect calls return None. Unlinked callees are errors.
+    /// assembly and indirect calls return None. Constant constructor identities
+    /// are followed without materialization. Unlinked callees are errors.
     pub fn called_function(&self, call: InstructionId) -> Result<Option<FunctionId>, IrError> {
         self.called_function_for_instruction(self.instruction(call)?)
     }
@@ -63,6 +65,7 @@ impl Module {
         properties: &CallProperties,
         callee: ValueId,
     ) -> Result<Option<FunctionId>, IrError> {
+        let callee = self.strip_constant_identities(callee)?;
         let ValueKind::Function(function) = self.value(callee)?.kind else {
             return Ok(None);
         };

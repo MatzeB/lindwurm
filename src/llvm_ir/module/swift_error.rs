@@ -57,16 +57,16 @@ impl Module {
         let Some(callee) = view.input(self, callee)? else {
             return Ok(None);
         };
-        let ValueKind::Function(function) = self.value(callee)?.kind else {
+        let Some(callee) = self.constant_identity_if_ready(callee)? else {
+            return Ok(None);
+        };
+        let Some(function) = self.called_function_for_signature(properties, callee)? else {
             return Ok(Some(false));
         };
         if !view.parameter(self, function, index)?.is_some_and(marked) {
             return Ok(Some(false));
         }
-        Ok(Some(
-            self.called_function_for_signature(properties, callee)?
-                .is_some(),
-        ))
+        Ok(Some(true))
     }
 
     fn check_swift_error_alloca(
@@ -249,8 +249,18 @@ impl Module {
         value: ValueId,
         view: StorageContractView<'_>,
     ) -> Result<(), IrError> {
-        for &slot in self.value(value)?.uses() {
-            self.check_swift_error_operand(slot, value, view, true)?;
+        let mut pending = vec![value];
+        let mut seen = HashSet::new();
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            for &slot in self.value(value)?.uses() {
+                self.check_swift_error_operand(slot, value, view, true)?;
+                if let OperandOwner::Constant(owner) = self.operand(slot)?.owner {
+                    pending.push(owner);
+                }
+            }
         }
         Ok(())
     }

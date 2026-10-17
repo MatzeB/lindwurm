@@ -78,6 +78,11 @@ impl Module {
                 Err(IrError::BrokenLink)
             };
         };
+        let callee = match self.strip_constant_identities(callee) {
+            Ok(callee) => callee,
+            Err(IrError::BrokenLink) if allow_pending => return Ok(None),
+            Err(error) => return Err(error),
+        };
         let ValueKind::Function(function) = self.value(callee)?.kind else {
             return Ok(None);
         };
@@ -219,6 +224,9 @@ impl Module {
                 continue;
             };
             let Some(callee) = self.operand(operands.callee)?.value else {
+                continue;
+            };
+            let Some(callee) = self.constant_identity_if_ready(callee)? else {
                 continue;
             };
             let ValueKind::Function(function) = self.value(callee)?.kind else {

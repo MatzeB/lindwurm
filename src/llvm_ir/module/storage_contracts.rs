@@ -63,7 +63,10 @@ impl StorageContractView<'_> {
         let Some(callee) = callee else {
             return Ok(false);
         };
-        let ValueKind::Function(function) = module.value(callee)?.kind else {
+        let Some(callee) = module.constant_identity_if_ready(callee)? else {
+            return Ok(false);
+        };
+        let Some(function) = module.called_function_for_signature(properties, callee)? else {
             return Ok(false);
         };
         if !self
@@ -76,9 +79,7 @@ impl StorageContractView<'_> {
         {
             return Ok(false);
         }
-        Ok(module
-            .called_function_for_signature(properties, callee)?
-            .is_some())
+        Ok(true)
     }
 
     pub(super) fn returned_argument(
@@ -108,6 +109,9 @@ impl StorageContractView<'_> {
         }
         let slot = *instruction.operands.first().ok_or(IrError::InvalidCall)?;
         let callee = self.input(module, slot)?.ok_or(IrError::BrokenLink)?;
+        let Some(callee) = module.constant_identity_if_ready(callee)? else {
+            return Ok(None);
+        };
         let Some(function) = module.called_function_for_signature(properties, callee)? else {
             return Ok(None);
         };

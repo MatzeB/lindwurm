@@ -106,7 +106,7 @@ impl Module {
         Ok(())
     }
 
-    /// Recheck direct call users (of a function or setup token). No traversal
+    /// Recheck call users through constant DAGs (of a function or setup token). No traversal
     /// through arbitrary token operations is needed: a bundle requires the
     /// setup call itself. Views make this work for unpublished local edits.
     pub(super) fn check_preallocated_users(
@@ -115,17 +115,28 @@ impl Module {
         view: StorageContractView<'_>,
     ) -> Result<(), IrError> {
         let mut seen = HashSet::new();
-        for &slot in self.value(value)?.uses() {
-            if let OperandOwner::Instruction(id) = self.operand(slot)?.owner
-                && seen.insert(id)
-            {
-                self.check_preallocated_call(id, view, true)?;
-                if let Some(result) = self.instruction(id)?.result
-                    && self.value(result)?.ty == Type::Token
+        let mut pending = vec![value];
+        let mut seen_values = HashSet::new();
+        while let Some(value) = pending.pop() {
+            if !seen_values.insert(value) {
+                continue;
+            }
+            for &slot in self.value(value)?.uses() {
+                if let OperandOwner::Constant(owner) = self.operand(slot)?.owner {
+                    pending.push(owner);
+                }
+
+                if let OperandOwner::Instruction(id) = self.operand(slot)?.owner
+                    && seen.insert(id)
                 {
-                    for &user in self.value(result)?.uses() {
-                        if let OperandOwner::Instruction(consumer) = self.operand(user)?.owner {
-                            self.check_preallocated_call(consumer, view, true)?;
+                    self.check_preallocated_call(id, view, true)?;
+                    if let Some(result) = self.instruction(id)?.result
+                        && self.value(result)?.ty == Type::Token
+                    {
+                        for &user in self.value(result)?.uses() {
+                            if let OperandOwner::Instruction(consumer) = self.operand(user)?.owner {
+                                self.check_preallocated_call(consumer, view, true)?;
+                            }
                         }
                     }
                 }

@@ -47,13 +47,26 @@ impl Module {
         if statepoint == is_statepoint_name(self.value_name(value)?) {
             return Ok(());
         }
-        for &slot in data.uses() {
-            let operand = self.operand(slot)?;
-            if operand.index == 0
-                && let OperandOwner::Instruction(instruction) = operand.owner
-                && let Some(properties) = self.instruction(instruction)?.call_properties()
-            {
-                self.check_call_signature_attributes(properties, Some(statepoint))?;
+        let function_value = value;
+        let mut pending = vec![value];
+        let mut seen = HashSet::new();
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            for &slot in self.value(value)?.uses() {
+                if let OperandOwner::Constant(owner) = self.operand(slot)?.owner {
+                    pending.push(owner);
+                }
+
+                let operand = self.operand(slot)?;
+                if operand.index == 0
+                    && let OperandOwner::Instruction(instruction) = operand.owner
+                    && let Some(properties) = self.instruction(instruction)?.call_properties()
+                    && self.strip_constant_identities(value)? == function_value
+                {
+                    self.check_call_signature_attributes(properties, Some(statepoint))?;
+                }
             }
         }
         Ok(())

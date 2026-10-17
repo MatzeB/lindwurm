@@ -6721,9 +6721,14 @@ impl Module {
                 return Err(IrError::InvalidCall);
             }
         }
-        let statepoint = matches!(self.value(callee)?.kind, ValueKind::Function(_))
-            && signature_attributes::is_statepoint_name(self.value_name(callee)?);
-        self.check_call_signature_attributes(properties, Some(statepoint))?;
+        let statepoint = self
+            .constant_identity_if_ready(callee)?
+            .map(|callee| {
+                Ok(matches!(self.value(callee)?.kind, ValueKind::Function(_))
+                    && signature_attributes::is_statepoint_name(self.value_name(callee)?))
+            })
+            .transpose()?;
+        self.check_call_signature_attributes(properties, statepoint)?;
         // Opaque pointers do not carry the declaration's prototype. The call
         // site owns its signature, checked by check_call_properties, even when
         // its callee happens to be a Function with a different prototype.

@@ -44,7 +44,8 @@ impl Module {
         ))
     }
 
-    /// Call-site effects intersected with a direct function's declared effects.
+    /// Call-site effects intersected with a direct function's declared effects,
+    /// following constant constructor identities without changing the graph.
     /// Operand bundles can broaden the callee's effects before intersection;
     /// the call-site restrictions still apply. Indirect calls and aliases use
     /// only call-site restrictions. Unresolved attributes/callees are errors.
@@ -57,6 +58,7 @@ impl Module {
             .operand(operands.callee)?
             .value
             .ok_or(IrError::BrokenLink)?;
+        let callee = self.strip_constant_identities(callee)?;
         let ValueKind::Function(function) = self.value(callee)?.kind else {
             return Ok(effects);
         };

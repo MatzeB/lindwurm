@@ -91,7 +91,7 @@ impl Module {
     }
 
     /// Explicit call-site or direct-callee convergent promise, including groups
-    /// and one constant bitcast. Function attributes are inherited even when
+    /// and constant constructor identities plus one remaining bitcast. Function attributes are inherited even when
     /// the call-site prototype differs. The three control intrinsics carry
     /// their implicit convergent property; other intrinsic defaults are not
     /// inferred. Non-calls return false; aliases/indirect calls inherit nothing.
@@ -123,12 +123,14 @@ impl Module {
             .operand(operands.callee)?
             .value
             .ok_or(IrError::BrokenLink)?;
+        callee = self.strip_constant_identities(callee)?;
         if let Some(Constant::Cast {
             opcode: Opcode::BitCast,
             operand,
         }) = &self.value(callee)?.constant
         {
             callee = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+            callee = self.strip_constant_identities(callee)?;
         }
         let ValueKind::Function(function) = self.value(callee)?.kind else {
             return Ok(false);

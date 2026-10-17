@@ -14,6 +14,38 @@ pub enum ScalarConstantFold {
 }
 
 impl Module {
+    /// Follow constant constructor identities to their existing value without
+    /// allocating or changing the graph. Stops at a nonidentity expression or
+    /// literal fold: only identity results with an existing handle are followed.
+    /// Does not follow aliases, instruction casts or layout-offset cancellation.
+    /// Missing inputs and cyclic identities are errors.
+    pub fn strip_constant_identities(&self, mut value: ValueId) -> Result<ValueId, IrError> {
+        let mut seen = HashSet::new();
+        while self.value(value)?.kind == ValueKind::Constant {
+            if !seen.insert(value) {
+                return Err(IrError::InvalidConstant);
+            }
+            match self.fold_scalar_constant(value)? {
+                ScalarConstantFold::Value(input) => value = input,
+                ScalarConstantFold::Literal(_) | ScalarConstantFold::Unevaluated => break,
+            }
+        }
+        Ok(value)
+    }
+
+    // Checked construction defers missing nested inputs just as it defers an
+    // unfilled callee slot. Public analyses and final verification stay strict.
+    pub(super) fn constant_identity_if_ready(
+        &self,
+        value: ValueId,
+    ) -> Result<Option<ValueId>, IrError> {
+        match self.strip_constant_identities(value) {
+            Ok(value) => Ok(Some(value)),
+            Err(IrError::BrokenLink) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Inspect the same folds used by materialize_scalar_constant, without
     /// allocating values, changing links/cache state or invalidating hints.
     pub fn fold_scalar_constant(&self, root: ValueId) -> Result<ScalarConstantFold, IrError> {

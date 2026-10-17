@@ -7884,3 +7884,53 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   difference: `/tmp/llparse_intrinsic_uses_python_lsr.log`.
   Full LLVM expressiveness, intrinsic-schema completeness and the general
   strength-reduction formula/cost solver remain open.
+
+## 2026-10-17 — Consistent native constructor identities in call analyses
+
+- Found a native/query inconsistency after the intrinsic-use work: zero GEPs
+  and cancelling address-space-cast chains printed/reparsed as direct callees,
+  but most call analyses still treated the original native graph as indirect.
+  Added public `strip_constant_identities`, an iterative nonmutating query over
+  existing-value scalar constructor folds. It stops at nonidentity/literal
+  expressions, preserves graph identity and hints, and reports foreign handles,
+  missing inputs and identity cycles explicitly.
+- Integrated the same interpretation into matching-prototype callee/parameter/
+  returned queries, memory/control effects, convergence, Swift-error and
+  preallocation contracts, noalias declarations and statepoint signature checks.
+  Kept LLVM's distinct lookup rules: function effects may come from a direct
+  function with a mismatching prototype, while parameter attributes require
+  prototype equality. Aliases, dynamic targets and nonidentity expressions
+  retain their conservative behavior. Checked protocol/parameter name edits
+  now traverse constant users, preventing those wrappers from hiding consumers.
+- Evidence comes from local `InstrTypes.h::getCalledFunction` and
+  `Instructions.cpp::{hasFnAttrOnCalledFunction,getMemoryEffects}`, together
+  with the constructor-fold comparisons recorded in the preceding chunks.
+  Queries recognize constructor identities rather than general pointer
+  equivalence or offset cancellation. No Python/LLVM bug is asserted.
+- Added seven integration tests. Native nested GEP/bitcast/address-space-cast
+  wrappers preserve query snapshots and canonical print/reparse across control,
+  memory, returned parameters, convergence, noalias, Swift-error and frame
+  fixtures. Tests also cover mismatching prototypes, changing an index away
+  from/back to zero, DCE removing a pure wrapped call, ownership and missing
+  links, native-only construction, parameter/rename rollback and staged edits.
+- A staged-construction test exposed newly strict nested-link checks rejecting
+  otherwise repairable property edits. Checked construction now defers missing
+  nested callee inputs, including setup frames used by consumers; public
+  analyses and final verification stay strict. Restoring the link produces
+  verified stable output. Focused evidence:
+  `/tmp/llparse_call_identities_native_frozen.log` and
+  `/tmp/llparse_call_identities_focused_frozen.log`.
+- Final frozen-source Nix suite passes 1,209 tests across 160 targets including
+  both doctests: `/tmp/llparse_call_identities_frozen_tests.log`. All-target
+  Clippy with warnings denied passes:
+  `/tmp/llparse_call_identities_clippy_final.log`. Formatting, diff checks and
+  both example builds pass; the main target's examples were rebuilt too.
+- Actual LLVM 21.1.8 comparison retains all 36 matching intrinsic-use cases:
+  `/tmp/llparse_call_identities_llvm_comparison.log`. Exact corpus replays retain
+  all per-file statuses/errors/DCE counts: Assembler 216/216 (128 removals),
+  Transforms 350/350 (554), benchmark 250/250 (0). Reports:
+  `/tmp/llparse_call_identities_{assembler,transforms,bench}_after.json`.
+  Python strength-reduction fixtures remain 18/19 with local names ignored,
+  zero Rust failures and the same equivalent layout spelling difference:
+  `/tmp/llparse_call_identities_python_lsr.log`. Full LLVM expressiveness and
+  the general strength-reduction solver remain open.

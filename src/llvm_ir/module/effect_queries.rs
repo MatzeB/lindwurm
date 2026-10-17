@@ -90,7 +90,8 @@ impl Module {
     }
 
     /// Combine control promises from the call site and directly called
-    /// function, including referenced groups and one constant bitcast.
+    /// function, including referenced groups, constructor identities and one remaining
+    /// constant bitcast.
     /// Aliases and indirect calls provide no inferred callee promises. No
     /// function-body or intrinsic-attribute inference is performed.
     pub fn call_behavior(&self, call: InstructionId) -> Result<CallBehavior, IrError> {
@@ -102,12 +103,14 @@ impl Module {
             .operand(operands.callee)?
             .value
             .ok_or(IrError::BrokenLink)?;
+        callee = self.strip_constant_identities(callee)?;
         if let Some(Constant::Cast {
             opcode: Opcode::BitCast,
             operand,
         }) = &self.value(callee)?.constant
         {
             callee = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+            callee = self.strip_constant_identities(callee)?;
         }
         if let ValueKind::Function(function) = self.value(callee)?.kind {
             result.add_attributes(&self.function_attributes(function)?);

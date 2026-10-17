@@ -59,6 +59,9 @@ impl Module {
         let Some(target) = view.input(self, slot)? else {
             return Ok(None);
         };
+        let Some(target) = self.constant_identity_if_ready(target)? else {
+            return Ok(None);
+        };
         if !matches!(self.value(target)?.kind, ValueKind::Function(_)) {
             return Ok(None);
         }
@@ -142,6 +145,7 @@ impl Module {
         let target = self
             .preallocated_input(id, 0, view, false)?
             .ok_or(IrError::BrokenLink)?;
+        let target = self.strip_constant_identities(target)?;
         let ValueKind::Function(function) = self.value(target)?.kind else {
             return Err(IrError::InvalidPreallocated);
         };
@@ -161,10 +165,10 @@ impl Module {
         if value.ty != Type::Token || self.instruction(id)?.opcode != Opcode::Call {
             return Err(IrError::InvalidPreallocated);
         }
-        if self
-            .preallocated_input(id, 0, view, allow_pending)?
-            .is_none()
-        {
+        let Some(callee) = self.preallocated_input(id, 0, view, allow_pending)? else {
+            return Ok(None);
+        };
+        if allow_pending && self.constant_identity_if_ready(callee)?.is_none() {
             return Ok(None);
         }
         if self.preallocated_call_kind(id, view)? != Some(PreallocatedIntrinsic::Setup) {

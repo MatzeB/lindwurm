@@ -2065,6 +2065,8 @@ argument attributes from both the call site and a direct function declaration
 with an identical call-site prototype. `Module::called_function(call)` exposes
 that function identity; signature mismatches, aliases, inline assembly and
 indirect targets return `None`, following LLVM's getCalledFunction semantics.
+Native constant constructor identities are followed without materialization,
+so the query agrees with the canonical printed/reparsed call.
 Indirect calls and aliases contribute only call-site attributes. It uses linked
 callee identity and enum attribute kinds; it does not infer intrinsic attributes
 from names. Bundle inputs and successor operands are excluded, and invalid
@@ -2084,8 +2086,8 @@ intrinsic-specific signature checks are still incomplete.
 `call_returned_argument(call)` returns the first ordinary argument with a
 call-site returned attribute, otherwise the first returned parameter inherited
 from the direct matching-prototype function. Explicit call-site attributes take
-precedence over inherited ones; aliases/casted callees/signature mismatches
-contribute none. Bundle inputs and destinations are excluded. The query supports
+precedence over inherited ones; aliases, nonidentity casts and signature
+mismatches contribute none. Constructor identities recover the direct callee. Bundle inputs and destinations are excluded. The query supports
 all call-like opcodes and integer as well as pointer arguments. A selected
 unfilled argument reports BrokenLink. Resolving inheritance requires a filled
 callee, while an explicit returned argument can be queried before filling it.
@@ -2180,8 +2182,9 @@ intrinsic-specific and complete signature-wide verification remain future work.
 groups into a `MemoryEffects` restriction, including legacy readnone/readonly/
 writeonly and argmem/inaccessiblemem forms. `call_memory_effects(instruction)`
 combines restrictions using `CallSite & (DirectFunction | OperandBundles)`.
-Indirect calls, aliases, and pointer casts retain the conservative call-site
-restriction rather than assuming the target's effects. Deopt/funclet bundles
+Constant constructor identities recover a direct function without changing the
+graph. Indirect calls, aliases and remaining pointer casts retain the conservative
+call-site restriction. Deopt/funclet bundles
 can add reads, unknown bundles can add reads and writes, and ptrauth/kcfi
 bundles add neither. Assume bundles describe facts without adding heap effects.
 Call-site restrictions still take precedence. Effects are not inferred from
@@ -2209,7 +2212,8 @@ control guarantees below.
 `Module::call_behavior(instruction)` exposes independent `CallBehavior`
 promises: `no_unwind`, `will_return`, and `no_return`. Call-site and directly
 called function attributes (including groups) both contribute; one constant
-bitcast is recognized, matching LLVM's control-attribute lookup. Aliases and
+bitcast is recognized, matching LLVM's control-attribute lookup. Constant
+constructor identities are resolved first. Aliases and
 indirect targets contribute no inferred guarantees. False means a guarantee
 is unavailable, rather than asserting its opposite. `noreturn` prohibits
 normal return, while `willreturn` permits returning control through unwinding;
@@ -3750,3 +3754,29 @@ Rejected edits preserve arena lengths, reciprocal use ordering, names and hints.
 Final verification independently checks all published roots and definitions.
 This covers structural intrinsic uses, not complete intrinsic signatures,
 automatic attributes, target lowering or path-dependent runtime contracts.
+
+
+## Constructor identities in native call analyses
+
+`strip_constant_identities(value)` follows existing-value results of
+`fold_scalar_constant` iteratively, stopping at literal folds, nonidentity
+expressions and nonconstants. It never allocates a replacement or edits a link,
+cache, name or use-list hint. Missing links and identity cycles are errors;
+foreign handles retain their ordinary ownership error. It does not strip aliases,
+instruction casts or layout-dependent pointer expressions.
+
+Native call analyses share this interpretation with the reader/printer:
+matching-prototype direct-function and parameter/returned-argument queries,
+function-wide memory/control effects, convergence, Swift-error and frame
+contracts, noalias declarations and statepoint signature checks. Function-wide
+effects retain LLVM's distinct lookup rule and can inherit from a direct function
+with a mismatching call-site prototype; parameter attributes require equality.
+Constant-chain users are included when revalidating declaration parameter or
+protocol-name edits. Dependent constant operand transactions still check the
+final published call graph and restore exact state on failure.
+
+This is constructor normalization rather than a pointer-provenance proof:
+nonzero/inrange GEPs, noncancelling address-space casts, aliases and dynamic
+callees retain their previous conservative treatment. Queries inspect current
+links, so editing an index from zero to nonzero removes inherited promises
+immediately; restoring it recovers them without a cache rebuild.
