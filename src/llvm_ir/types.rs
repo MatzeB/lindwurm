@@ -57,6 +57,15 @@ pub enum Type {
     },
 }
 
+/// LLVM target-extension properties, independent of source spelling and layout
+/// size. A sized extension need not support zero initialization or global use.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TargetExtensionInfo {
+    pub layout_type: Type,
+    pub has_zero_initializer: bool,
+    pub can_be_global: bool,
+}
+
 impl Type {
     /// Bit width of a scalar floating encoding; vectors and non-floats return None.
     pub fn floating_bit_width(&self) -> Option<u32> {
@@ -74,19 +83,39 @@ impl Type {
     /// Unknown extensions have a void (unsized) layout. Non-extension types
     /// return None.
     pub fn target_extension_layout(&self) -> Option<Self> {
+        self.target_extension_info().map(|info| info.layout_type)
+    }
+
+    /// Target-extension layout and legality properties from LLVM's target type
+    /// table. Unknown names have void layout and neither property. Returns None
+    /// for non-extension types. Type/integer parameters do not change these
+    /// name-based properties; callers still validate their parameter types.
+    pub fn target_extension_info(&self) -> Option<TargetExtensionInfo> {
         let Self::TargetExt { name, .. } = self else {
             return None;
         };
         Some(if name.starts_with(b"spirv.") {
-            Self::Pointer { address_space: 0 }
+            TargetExtensionInfo {
+                layout_type: Self::Pointer { address_space: 0 },
+                has_zero_initializer: name != b"spirv.Image",
+                can_be_global: true,
+            }
         } else if name == b"aarch64.svcount" {
-            Self::Vector {
-                count: 16,
-                scalable: true,
-                element: Box::new(Self::Integer(1)),
+            TargetExtensionInfo {
+                layout_type: Self::Vector {
+                    count: 16,
+                    scalable: true,
+                    element: Box::new(Self::Integer(1)),
+                },
+                has_zero_initializer: true,
+                can_be_global: false,
             }
         } else {
-            Self::Void
+            TargetExtensionInfo {
+                layout_type: Self::Void,
+                has_zero_initializer: false,
+                can_be_global: false,
+            }
         })
     }
 

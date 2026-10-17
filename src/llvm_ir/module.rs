@@ -68,6 +68,8 @@ mod ssa_repair;
 mod summary_edits;
 mod symbol_erasure;
 mod tail_calls;
+#[cfg(test)]
+mod target_extension_tests;
 mod traversal;
 mod type_aliases;
 mod type_binding;
@@ -717,9 +719,14 @@ impl Constant {
             Self::Bool(_) => *ty == Type::Integer(1),
             Self::Null => matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }),
             Self::TokenNone => *ty == Type::Token,
-            Self::Undef | Self::Poison | Self::ZeroInitializer => {
-                ty.is_first_class() && !matches!(ty, Type::Label)
+            Self::ZeroInitializer => {
+                ty.is_first_class()
+                    && !matches!(ty, Type::Label)
+                    && ty
+                        .target_extension_info()
+                        .is_none_or(|info| info.has_zero_initializer)
             }
+            Self::Undef | Self::Poison => ty.is_first_class() && !matches!(ty, Type::Label),
             Self::Aggregate(_) => matches!(
                 ty,
                 Type::Array { .. }
@@ -3835,6 +3842,12 @@ impl Module {
         ) {
             return Err(IrError::InvalidType);
         }
+        if value_type
+            .target_extension_info()
+            .is_some_and(|info| !info.can_be_global)
+        {
+            return Err(IrError::InvalidType);
+        }
         Type::Pointer {
             address_space: properties.address_space,
         }
@@ -4037,6 +4050,14 @@ impl Module {
     }
 
     fn constant_fits_type(&self, constant: &Constant, ty: &Type) -> bool {
+        // Named reader input may precede its definition. Once resolved, target
+        // extension zero legality must not be bypassed by the named-type leaf.
+        if matches!(constant, Constant::ZeroInitializer)
+            && let Ok(resolved) = self.resolve_type(ty)
+            && let Some(info) = resolved.target_extension_info()
+        {
+            return info.has_zero_initializer;
+        }
         if constant.fits_type(ty) {
             return true;
         }
@@ -8641,9 +8662,12 @@ impl Module {
                     | Type::Token
                     | Type::Function { .. }
                     | Type::X86Amx
-            ) || self
-                .contains_scalable_type(&global.value_type)
-                .map_err(|_| IrError::InvalidType)?
+            ) || ty
+                .target_extension_info()
+                .is_some_and(|info| !info.can_be_global)
+                || self
+                    .contains_scalable_type(&global.value_type)
+                    .map_err(|_| IrError::InvalidType)?
             {
                 return Err(IrError::InvalidType);
             }

@@ -52,7 +52,9 @@ pub fn parse_literal_constant(ty: &Type, text: &str) -> Option<Constant> {
             Some(Constant::Null)
         }
         (ty, "zeroinitializer") if ty.floating_bit_width().is_some() => Some(Constant::Floating(0)),
-        (_, "zeroinitializer") => Some(Constant::ZeroInitializer),
+        (_, "zeroinitializer") => Constant::ZeroInitializer
+            .fits_type(ty)
+            .then_some(Constant::ZeroInitializer),
         (Type::Pointer { .. } | Type::TypedPointer { .. }, "null") => Some(Constant::Null),
         (Type::Token, "none") => Some(Constant::TokenNone),
         (Type::Integer(1), "true") => Some(Constant::Bool(true)),

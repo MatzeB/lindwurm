@@ -7431,3 +7431,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   SQLite contention during concurrent startup; both gates completed successfully.
   No full-suite/corpus replay is claimed; production reader/printer and existing
   pass behavior are unchanged by these additive queries and the error re-export.
+
+## 2026-10-17 — Target extension layout and legality properties
+
+- Audited scalable/target storage against the pinned verifier. Existing final
+  checks already reject scalable globals and unsized memory operations. Found
+  missing HasZeroInit/CanBeGlobal handling for target extension types instead.
+- Added Type::target_extension_info and TargetExtensionInfo, separating layout,
+  zero-initializer support and global-storage permission. The existing layout
+  query delegates to that table. spirv.Image retains pointer layout/global use
+  but forbids zero; other spirv.* types allow both. aarch64.svcount allows zero
+  but not globals. Unknown extensions have void layout and neither property.
+  Byte-valued names and type/integer parameters remain native data.
+- Native/fragment zero construction rejects forbidden initializers. Native
+  global construction rejects direct disallowed target types. Final verification
+  rechecks resolved constants/global storage, including named/forward aliases.
+  Undef/poison remain legal first-class values. Aggregate-member restrictions
+  are not invented beyond the pinned LLVM checks on direct target types.
+- Four integration tests cover properties, prefix/exact-name distinctions,
+  native rejected-construction snapshots, parameters, valid graph uses and
+  stable roundtrips. Two internal tests construct reciprocal but invalid
+  constant/global graphs and confirm final verification catches both.
+- Nix LLVM 21.1.8 opt verifies the same 12 zero/undef/global cases as the rebuilt
+  Rust roundtrip binary, with 12/12 acceptance decisions agreeing. Evidence:
+  /tmp/llparse_target_extension_llvm_reference.log and
+  /tmp/llparse_target_extension_rust_reference.log. This independent compiler is
+  not claimed to be the exact pinned checkout version.
+- Confirmed Python accepts/prints the forbidden spirv.Image/unknown zero
+  initializers and unknown global. Recorded PY-006 in doc/python_bugs.md, with
+  reproducers and source references. The external checkout remains unchanged.
+  /tmp/llparse_target_extension_python_reference.log records the observations;
+  all eight accepted matrix cases match Python through the differential driver:
+  /tmp/llparse_target_extension_python_positive.log.
+- Focused Nix gates pass 149 integration tests across six targets and both new
+  internal verifier tests: /tmp/llparse_target_extension_focused.log and
+  /tmp/llparse_target_extension_verifier.log. No fresh full-suite run is claimed.
+- Exact assembler/DCE replay remains 216/216 with 128 removals. Every per-file
+  status/error/removal count is unchanged from the previous manifest:
+  /tmp/llparse_target_extension_assembler_after.json. General LLVM expressiveness
+  and strength-reduction solver coverage remain open.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_target_extension_clippy.log. Formatting and diff checks pass.

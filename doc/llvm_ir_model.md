@@ -725,6 +725,18 @@ are unsized. `contains_scalable_type` examines storage aggregates without
 looking through pointers. Target extension sizedness follows the local LLVM
 layout rules for `spirv.*` and `aarch64.svcount`; other extensions have an
 unsized void layout.
+`Type::target_extension_info()` additionally exposes `TargetExtensionInfo`:
+the layout type, `has_zero_initializer` and `can_be_global` are independent
+properties. In particular, `spirv.Image` has pointer layout and global-storage
+permission but forbids zero initialization; other `spirv.*` types have both
+permissions. `aarch64.svcount` permits zero but not global storage. Unknown
+extensions have neither permission, and ordinary types return `None`.
+The fragment literal reader and native constant construction reject forbidden
+zero initializers while preserving undef/poison. Global construction rejects
+disallowed direct target types. Final verification checks constants and global
+storage after resolving named aliases, so forward spellings cannot bypass the
+properties. These rules apply to the direct target extension type, following
+LLVM's property checks; no recursive aggregate restriction is inferred.
 Module verification checks named references and typed annotations, rejects
 unsized alloca/load/store/GEP uses, and rejects scalable global storage and
 GEP instructions targeting structs containing scalable vectors. Opaque global/function

@@ -127,4 +127,4 @@ pub use summary::{
     SummaryTypeId, SummaryVTableFunction, SummaryVirtualFunction, TypeIdSummary, TypeTestKind,
     TypeTestResolution, VariableSummary, VariableSummaryFlags,
 };
-pub use types::{Type, TypeValidationError};
+pub use types::{TargetExtensionInfo, Type, TypeValidationError};

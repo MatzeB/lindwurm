@@ -5,7 +5,8 @@ include the affected function, a reproducer, the observed and expected behavior,
 and a Rust regression when available. Document unsupported features separately;
 a deliberate decline is not itself a bug.
 
-All entries below were reproduced on 2026-10-16 against Python llparse commit
+Unless otherwise dated, entries below were reproduced on 2026-10-16 against
+Python llparse commit
 `25e56113b6db2ba06884855ef1eb7b9d163d6f68`. They have not been fixed in the
 Python checkout as part of this work. Python source paths below are relative to
 `~/dev/llparse`; LLVM source paths are relative to `~/dev/llvm-project/llvm`.
@@ -133,6 +134,60 @@ print("target widths:", [[t.bits for t in c.operands[0].value_type.parameter_typ
 
 Observed: `same target: True`, call widths `[[32], [64]]`, target widths
 `[[32], [32]]`. No downstream miscompile is claimed from this parser observation.
+
+## PY-006: Target extension zero/global properties are not checked
+
+**Reproduced:** 2026-10-17 on the Python revision recorded above.
+
+**Affected:** `llvm_parse/parser.py::_parse_zero_initializer` and `_parse_global`.
+
+Python accepts and prints all three inputs below:
+
+```llvm
+define void @f() {
+  %x = freeze target("spirv.Image") zeroinitializer
+  %y = freeze target("unknown_target_type") zeroinitializer
+  ret void
+}
+```
+
+```llvm
+@g = external global target("unknown_target_type")
+```
+
+Expected: reject both zero constants and the unknown target-type global. LLVM's
+target type table gives `spirv.Image` a pointer layout and global-storage
+permission, but no `HasZeroInit`; unknown extensions have neither `HasZeroInit`
+nor `CanBeGlobal`. Sizedness or being first class does not imply either property.
+See `lib/IR/Type.cpp::getTargetTypeInfo`, the reader's `ValID::t_Zero` handling,
+and `Verifier::visitGlobalVariable`. Nix LLVM 21.1.8 independently rejects these
+inputs with “invalid type for null constant” or “illegal target extension type”.
+
+Python's zero parser creates `ConstantTargetNone` for any `TargetExtType`, and
+its global path has no corresponding target-property check. This is a parser
+validation gap; no downstream miscompile is claimed. The Python checkout was
+not modified.
+
+Rust regressions: [llvm_target_extensions.rs](../tests/llvm_target_extensions.rs),
+including the LLVM acceptance matrix, native rejected-edit snapshots and named
+aliases. Internal verifier regressions also construct reciprocal but invalid
+constant/global graphs. Local evidence:
+`/tmp/llparse_target_extension_python_reference.log` and
+`/tmp/llparse_target_extension_llvm_reference.log`.
+
+Reproduce each source separately from the Python checkout using:
+
+```python
+from io import StringIO
+from llvm_parse.parser import parse
+from llvm_print.print import print_context, print_module
+
+source = '@g = external global target("unknown_target_type")\n'
+module = parse(StringIO(source))
+output = StringIO()
+print_module(print_context(output, module), module)
+print(output.getvalue())
+```
 
 ## Reproduce PY-001 through PY-004
 
