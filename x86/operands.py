@@ -54,6 +54,7 @@ from .gen.registers import (
     CLS_GR32,
     CLS_GR64,
     CLS_VR128,
+    CLS_VR256,
     X86SubReg,
 )
 
@@ -139,13 +140,35 @@ class AddressProperties:
     def operand_indices(self) -> Iterable[int]:
         return (self.base, self.index)
 
+    def index_class(self) -> RegisterClass:
+        return CLS_GR64
+
     def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
-        """Base and index are 64-bit registers (`add_address_op()`)."""
-        return ((self.base, CLS_GR64), (self.index, CLS_GR64))
+        """Base and index are 64-bit registers (`add_address_op()`), the
+        index of a VSIB address a vector register."""
+        return ((self.base, CLS_GR64), (self.index, self.index_class()))
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         self.base = remapped_operand_index(mapping, self.base)
         self.index = remapped_operand_index(mapping, self.index)
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class XMMIndexAddress(AddressProperties):
+    """The VSIB address of an AVX2 gather with its indices in an XMM
+    register: each lane's address is the base plus that lane's index,
+    sign-extended and scaled, plus the displacement."""
+
+    def index_class(self) -> RegisterClass:
+        return CLS_VR128
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class YMMIndexAddress(AddressProperties):
+    """A VSIB address with its indices in a YMM register."""
+
+    def index_class(self) -> RegisterClass:
+        return CLS_VR256
 
 
 class CCODE(Enum):
@@ -419,7 +442,7 @@ def add_address_op(
         properties.base = operand.number
         operand.set(base)
     if index is not None:
-        constraint = RegisterClassOperand(CLS_GR64)
+        constraint = RegisterClassOperand(properties.index_class())
         operand = add_mi_operand(operation, constraint)
         properties.index = operand.number
         operand.set(index)

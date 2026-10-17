@@ -44,6 +44,8 @@ class OperandType:
 
 FIELD_SPECS = {
     "AddressProperties": "field(init=False, default_factory=AddressProperties)",
+    "XMMIndexAddress": "field(init=False, default_factory=XMMIndexAddress)",
+    "YMMIndexAddress": "field(init=False, default_factory=YMMIndexAddress)",
 }
 
 OPERAND_TYPES = {
@@ -107,6 +109,20 @@ OPERAND_TYPES = {
     ),
     "anymem": OperandType(
         "AddressOperand", "-1", "AddressProperties", variable_operands=True
+    ),
+    # The VSIB addresses of AVX2's gathers: a vector of indices in an XMM or
+    # YMM register, the size that of one element.
+    "vx32mem": OperandType(
+        "AddressOperand", "32", "XMMIndexAddress", variable_operands=True
+    ),
+    "vx64mem": OperandType(
+        "AddressOperand", "64", "XMMIndexAddress", variable_operands=True
+    ),
+    "vy32mem": OperandType(
+        "AddressOperand", "32", "YMMIndexAddress", variable_operands=True
+    ),
+    "vy64mem": OperandType(
+        "AddressOperand", "64", "YMMIndexAddress", variable_operands=True
     ),
 }
 
@@ -365,6 +381,8 @@ class OperandInfo:
 SAME_CONSTRAINT = re.compile(
     r"\$(?P<src>[a-zA-Z_][a-zA-Z0-9_]*) = \$(?P<dst>[a-zA-Z_][a-zA-Z0-9_]*)"
 )
+VSIB_MEMORY = ("vx32mem", "vx64mem", "vy32mem", "vy64mem")
+EARLY_CLOBBER = re.compile(r"@earlyclobber \$(?P<name>[a-zA-Z_][a-zA-Z0-9_]*)")
 
 
 def _register_class(data: dict[str, Instance], value: Instance) -> Instance:
@@ -385,6 +403,7 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
     unsupported: list[str] = []
 
     same_constraints: dict[str, str] = {}
+    early_clobbers: list[str] = []
     constraints = instance.get("Constraints")
     if constraints:
         constraint_list = constraints.split(",")
@@ -394,8 +413,21 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
                 # LLVM can put the output on either side of an operand tie.
                 same_constraints[m.group("dst")] = m.group("src")
                 same_constraints[m.group("src")] = m.group("dst")
+            elif (m := EARLY_CLOBBER.match(constraint)) is not None:
+                early_clobbers.append(m.group("name"))
             else:
                 unsupported.append(f"unsupported constraint '{constraint}'")
+    # An early-clobbered result must not share a register with any input.
+    # The AVX2 gathers' results are tied to the pass-through value and the
+    # mask, which are live at the instruction beside the index, so they
+    # cannot, as long as selection gives the three operands different
+    # values (x86/isel/_isel_gather.py). Other early clobbers are not
+    # modeled.
+    in_args = instance["InOperandList"]["args"]
+    vsib = any(arg.get("def") in VSIB_MEMORY for arg, _ in in_args)
+    for name in early_clobbers:
+        if not vsib or name not in same_constraints:
+            unsupported.append(f"unsupported constraint '@earlyclobber ${name}'")
 
     # State handling
     operand_index = 0
@@ -658,6 +690,8 @@ from x86.operands import (
     CCodeOperand,
     ImmediateOperand,
     ConstantAddress,
+    XMMIndexAddress,
+    YMMIndexAddress,
 )
 from x86.gen import registers
 

@@ -55,6 +55,8 @@ from .operands import (
     ConstantAddress,
     RelocationType,
     Segment,
+    XMMIndexAddress,
+    YMMIndexAddress,
 )
 from .setcc import I_SETCC32r
 from .trap import I_TRAP_KEEP, TrapProperties
@@ -267,7 +269,9 @@ def _resolve_stack_reference(
     address.relocation = RelocationType.STACK_ADDRESS
 
 
-def _parse_address(parse: Parser) -> AddressProperties:
+def _parse_address(
+    parse: Parser, kind: type[AddressProperties] = AddressProperties
+) -> AddressProperties:
     """`12345(#1,#2,4)` -- the constant part, then base, index and scale,
     with a segment in front: `$x.segment.fs:@x@TPOFF`."""
     segment = None
@@ -304,7 +308,7 @@ def _parse_address(parse: Parser) -> AddressProperties:
                 scale = multiplier.bit_length() - 1
         parse.expect(RPAREN)
 
-    return AddressProperties(address, base, index, scale, segment)
+    return kind(address, base, index, scale, segment)
 
 
 def _parse_property(parse: Parser, field: Field[Any]) -> Any:
@@ -314,6 +318,10 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             return parse.expect_number(f"a value for '{field.name}'")
         case "AddressProperties":
             return _parse_address(parse)
+        case "XMMIndexAddress":
+            return _parse_address(parse, XMMIndexAddress)
+        case "YMMIndexAddress":
+            return _parse_address(parse, YMMIndexAddress)
         case "ConstantAddress":
             return _parse_constant_address(parse)
         case "int | ConstantAddress":

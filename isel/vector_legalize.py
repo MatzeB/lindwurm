@@ -484,6 +484,9 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
         not lanes and _piece_rewritable(ctx, operation)
     ):
         pass
+    elif lanes and name is ops.I_Gather:
+        # Its lanes are the expansion's (`expand_masked_memory()`).
+        return "Cannot unroll a gather"
     elif lanes and name is ops.I_Call:
         target = _call_name(operation)
         args = g.call_arguments(operation)
@@ -776,6 +779,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         ).results[0]
     elif not lanes and (
         name in _LANEWISE
+        or name is ops.I_Gather
         or (name is ops.I_Call and lane_intrinsic(_call_name(anchor)) is not None)
     ):
         assert isinstance(part_type, VectorType)
@@ -1211,9 +1215,14 @@ def _chunked(
                 _scalar_call(ctx, anchor, name, chunk_type, operands, lanewise=True)
             )
             continue
-        state = _state_input(anchor)
-        if state is not None and ctx.states.get(anchor):
-            state = ctx.states[anchor][-1]
+        if anchor.name is ops.I_Gather:
+            # Each chunk reads from the gather's state, as the pieces of a
+            # split load do.
+            state = _load_state(ctx, anchor)
+        else:
+            state = _state_input(anchor)
+            if state is not None and ctx.states.get(anchor):
+                state = ctx.states[anchor][-1]
         chunks.append(
             _emit(ctx, anchor, anchor.name, chunk_type, operands, state=state).results[
                 0
@@ -2017,7 +2026,10 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
         if states:
             assert len(states) == 1
             outputs = ctx.states.get(operation, ())
-            parallel = ctx.parallel_loads and operation.name is ops.I_Load
+            parallel = ctx.parallel_loads and operation.name in (
+                ops.I_Load,
+                ops.I_Gather,
+            )
             replacement = join_states(
                 operation.block,
                 outputs if parallel else outputs[-1:],
@@ -2426,6 +2438,7 @@ _PIECE_OPERATIONS = frozenset(
         ops.I_InsertElement,
         ops.I_ShuffleVector,
         ops.I_BitCast,
+        ops.I_Gather,
         *(_LANEWISE - {ops.I_ICmp, ops.I_FCmp, ops.I_Select}),
     )
 )

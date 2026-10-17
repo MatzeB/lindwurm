@@ -50,6 +50,9 @@ I_BitTest = _name("bit_test")
 # Reverse bytes within the logical integer width, independently of its carrier.
 I_BSwap = _name("bswap")
 I_Load = _name("load")
+# A masked gather the target selects as it is (isel/gather.py): lane i loads
+# from `base + sext(index[i]) * scale` where the mask is set.
+I_Gather = _name("gather")
 I_Store = _name("store")
 I_AtomicCmpXchg = _name("atomic_cmp_xchg")
 I_AtomicRMW = _name("atomic_rmw")

@@ -1,0 +1,243 @@
+"""Select `g.gather` as an AVX2 gather (doc/x86_vectors.md, "Gathers").
+
+The form follows from the lanes' and the index's width; the `Y` form where
+the data or the index takes a YMM register. A form gathers a fixed number
+of lanes, and a gather of fewer, `<2 x float>` with dword indices, has the
+mask clear in the others, which the instruction then neither loads nor
+faults on.
+
+The destination is tied to the pass-through value and the mask to the
+mask the instruction clears as lanes complete: two inputs live beside the
+index, so neither result shares the index's register, which LLVM's
+early clobbers demand. Where an input is the same value as the index, it
+is copied first.
+"""
+
+from __future__ import annotations
+
+from ir.ir import Operation, Value
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.isel import (
+    isel_map_state,
+    isel_map_value,
+    isel_parent,
+    isel_set_or_enqueue,
+)
+from llvm_ir.constants import ConstantInt, ConstantPointerNull, ConstantVector
+from llvm_ir.instructions import FLAG_NSW
+from llvm_ir.types import IntegerType, PointerType, VectorType
+from mir.mioperation import (
+    MIOperationName,
+    RegisterClassOperand,
+    add_mi_operand,
+    new_mi_operation,
+)
+
+from .. import isel
+from ..gen import instructions as ins
+from ..gen.features import X86Feature
+from ..gen.registers import CLS_GR64
+from ..operands import (
+    AddressProperties,
+    ConstantAddress,
+    RelocationType,
+    add_reg_op,
+    add_reg_res,
+    add_state_res,
+)
+from ._isel_address import AddressMatch, match_address
+from ._isel_vectors import constant_bits
+from .isel_context import X86ISel
+
+# (lane bits, floating point, index bits, Y form) -> instruction.
+_FORMS: dict[tuple[int, bool, int, bool], MIOperationName] = {
+    (64, True, 32, False): ins.I_VGATHERDPDrm,
+    (64, True, 32, True): ins.I_VGATHERDPDYrm,
+    (64, True, 64, False): ins.I_VGATHERQPDrm,
+    (64, True, 64, True): ins.I_VGATHERQPDYrm,
+    (32, True, 32, False): ins.I_VGATHERDPSrm,
+    (32, True, 32, True): ins.I_VGATHERDPSYrm,
+    (32, True, 64, False): ins.I_VGATHERQPSrm,
+    (32, True, 64, True): ins.I_VGATHERQPSYrm,
+    (64, False, 32, False): ins.I_VPGATHERDQrm,
+    (64, False, 32, True): ins.I_VPGATHERDQYrm,
+    (64, False, 64, False): ins.I_VPGATHERQQrm,
+    (64, False, 64, True): ins.I_VPGATHERQQYrm,
+    (32, False, 32, False): ins.I_VPGATHERDDrm,
+    (32, False, 32, True): ins.I_VPGATHERDDYrm,
+    (32, False, 64, False): ins.I_VPGATHERQDrm,
+    (32, False, 64, True): ins.I_VPGATHERQDYrm,
+}
+
+
+def _lanes(lane_bits: int, index_bits: int, ymm: bool) -> int:
+    """How many lanes a form gathers: as many as the wider of data and index
+    lanes fit in the register that holds them."""
+    return (256 if ymm else 128) // max(lane_bits, index_bits)
+
+
+def _data_bits(lane_bits: int, index_bits: int, ymm: bool) -> int:
+    """The register width of the data and the mask."""
+    return _lanes(lane_bits, index_bits, ymm) * lane_bits if ymm else 128
+
+
+def _mask_lanes(mask: Value, lanes: int) -> list[bool]:
+    payload = g.payload(mask)
+    assert isinstance(payload, ConstantVector), "gathers have constant masks"
+    active = [isinstance(c, ConstantInt) and c.value != 0 for c in payload.operands]
+    assert len(active) == lanes
+    return active
+
+
+def _splat_addend(value: Value, lane_bits: int) -> tuple[Value, int] | None:
+    """`(x, c)` where every lane of `value` is that of `x` plus c, so that c
+    can move into the displacement: always for qword lanes, which wrap as
+    addresses do, for dword lanes only where the add does not wrap, since
+    the gather sign-extends the lane first."""
+    if not g.matches(value, ops.I_Add):
+        return None
+    if lane_bits == 32 and not (g.attr(value, "flags") or 0) & FLAG_NSW:
+        return None
+    left, right = g.data_inputs(g.operation(value))
+    for x, c in ((left, right), (right, left)):
+        payload = g.payload(c) if g.matches(c, ops.I_Constant) else None
+        if not isinstance(payload, ConstantVector):
+            continue
+        lanes = {
+            v.value if isinstance(v, ConstantInt) else None for v in payload.operands
+        }
+        constant = lanes.pop() if len(lanes) == 1 else None
+        if constant is not None:
+            return x, constant
+    return None
+
+
+def _base_match(ctx: X86ISel, base: Value) -> AddressMatch | None:
+    """The base register and displacement of the gather's scalar base:
+    None for a null base. VSIB has no index register to spare and no
+    RIP-relative form, so a base that needs either is a register of its
+    own. A constant added to the base goes into the displacement even
+    where other gathers share the sum, as loop_unroll's gathers of a
+    struct's fields do."""
+    offset = 0
+    while g.matches(base, ops.I_PtrAdd):
+        pointer, amount = g.data_inputs(g.operation(base))
+        constant = g.int_constant(amount)
+        if constant is None:
+            break
+        base, offset = pointer, offset + constant
+    if g.int_constant(base) == 0 or (
+        g.matches(base, ops.I_Constant)
+        and isinstance(g.payload(base), ConstantPointerNull)
+    ):
+        if offset == 0:
+            return None
+        return AddressMatch(ConstantAddress(offset), None, None, 0)
+    match = match_address(base, ctx.data_layout, protected=ctx.protected_addresses)
+    address = match.address
+    if (
+        match.index is None
+        and match.segment is None
+        and match.base is not None
+        and (
+            address is None
+            or (
+                address.symbol_or_stackaddress is None
+                and address.relocation is RelocationType.ABSOLUTE
+            )
+        )
+    ):
+        offset += address.offset if address is not None else 0
+        return AddressMatch(ConstantAddress(offset), match.base, None, 0)
+    return AddressMatch(ConstantAddress(offset), base, None, 0)
+
+
+def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
+    """The state and value of `gather`."""
+    if X86Feature.FeatureAVX2 not in ctx.policy.features:
+        raise ValueError("Gathers need AVX2")
+    base, index, mask, passthru = g.data_inputs(gather)
+    typ = g.value_type(gather.results[0])
+    index_type = g.value_type(index)
+    assert isinstance(typ, VectorType) and isinstance(index_type, VectorType)
+    element = typ.element_type
+    lane_bits = (
+        64
+        if isinstance(element, PointerType)
+        else ctx.data_layout.size_in_bits(element)
+    )
+    floating = not isinstance(element, (IntegerType, PointerType))
+    index_element = index_type.element_type
+    assert isinstance(index_element, IntegerType)
+    index_bits = index_element.bits
+    lanes = typ.num_elements
+    ymm = lanes > _lanes(lane_bits, index_bits, False)
+    op = _FORMS[lane_bits, floating, index_bits, ymm]
+    width = _lanes(lane_bits, index_bits, ymm)
+    data_bits = _data_bits(lane_bits, index_bits, ymm)
+    active = _mask_lanes(mask, lanes)
+
+    scale = g.attr(gather, "scale")
+    assert scale in (1, 2, 4, 8)
+    displacement = 0
+    while (peeled := _splat_addend(index, index_bits)) is not None:
+        moved = displacement + peeled[1] * scale
+        if not -(1 << 31) <= moved < 1 << 31:
+            break
+        index, displacement = peeled[0], moved
+
+    block = isel_parent(ctx, gather)
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, gather))
+    # The destination starts as the pass-through value; where no lane keeps
+    # it, a zeroing idiom, so that it does not wait for the register's last
+    # writer.
+    if all(active) or g.is_undef_or_poison(passthru):
+        add_reg_op(operation, op.OP_src1, constant_bits(ctx, 0, data_bits))
+    elif passthru is index:
+        add_reg_op(operation, op.OP_src1, _copy(ctx, block, passthru, data_bits))
+    else:
+        isel._isel_reg_op(ctx, operation, op.OP_src1, passthru)
+    mask_bits = 0
+    for lane in range(width):
+        if lane < lanes and active[lane]:
+            mask_bits |= ((1 << lane_bits) - 1) << (lane * lane_bits)
+    add_reg_op(operation, op.OP_mask, constant_bits(ctx, mask_bits, data_bits))
+
+    name = op.OP_src2.name
+    assert name is not None
+    properties = getattr(operation.properties, name)
+    assert isinstance(properties, AddressProperties)
+    properties.scale = scale.bit_length() - 1
+    match = _base_match(ctx, base)
+    if match is not None:
+        offset = match.address.offset if match.address is not None else 0
+        if -(1 << 31) <= displacement + offset < 1 << 31:
+            displacement += offset
+        else:
+            match = AddressMatch(None, base, None, 0)
+    if match is not None and match.base is not None:
+        constraint = RegisterClassOperand(CLS_GR64)
+        operand = add_mi_operand(operation, constraint)
+        properties.base = operand.number
+        isel_set_or_enqueue(ctx, operand, match.base)
+    if displacement:
+        properties.address = ConstantAddress(offset=displacement)
+    operand = add_mi_operand(operation, RegisterClassOperand(properties.index_class()))
+    properties.index = operand.number
+    isel_set_or_enqueue(ctx, operand, index)
+
+    state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, gather, state)
+    value = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_mask_wb)
+    isel_map_value(ctx, gather, value)
+    return state, value
+
+
+def _copy(ctx: X86ISel, block: object, value: Value, bits: int) -> Value:
+    op = ins.I_VMOVAPSYrr if bits == 256 else ins.I_MOVAPSrr
+    operation = new_mi_operation(op, block)  # ty: ignore[invalid-argument-type]
+    isel._isel_reg_op(ctx, operation, op.OP_src, value)
+    return add_reg_res(operation, op.RES_dst)

@@ -397,6 +397,7 @@ from . import (
     _isel_eh,
     _isel_fp80,
     _isel_fp_select,
+    _isel_gather,
     _isel_intrinsics,
     _isel_switch,
     _isel_tls,
@@ -4611,6 +4612,16 @@ def _isel_load_value(ctx: X86ISel, llvm_load: Operation) -> Value:
     return value
 
 
+def _isel_gather_state(ctx: X86ISel, gather: Operation) -> Value:
+    state, _value = _isel_gather.select_gather(ctx, gather)
+    return state
+
+
+def _isel_gather_value(ctx: X86ISel, gather: Operation) -> Value:
+    _state, value = _isel_gather.select_gather(ctx, gather)
+    return value
+
+
 # The instructions that can update memory in place, by LLVM operation, and
 # whether their flags are those of `test` (logic) or only ZF and SF describe
 # the result (arithmetic); `sub` only with the loaded value on the left.
@@ -5204,6 +5215,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_Xor: _isel_xor,
     generic_ops.I_Mul: _isel_mul,
     generic_ops.I_Load: _isel_load_value,
+    generic_ops.I_Gather: _isel_gather_value,
     generic_ops.I_Call: _isel_call_value,
     generic_ops.I_Invoke: _value_invoke,
     generic_ops.I_ExtractValue: _isel_eh.extract_value,
@@ -5238,6 +5250,7 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_Return: _isel_return,
     generic_ops.I_Unreachable: _isel_unreachable,
     generic_ops.I_Load: _isel_load_state,
+    generic_ops.I_Gather: _isel_gather_state,
     generic_ops.I_Store: _isel_store,
 }
 

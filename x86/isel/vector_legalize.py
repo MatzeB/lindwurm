@@ -289,7 +289,7 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     mask compares and their extensions, bitcasts between vectors, native
     lane-wise intrinsics)."""
     name = operation.name
-    if name in _YMM_LANEWISE:
+    if name in _YMM_LANEWISE or name is ops.I_Gather:
         return True
     if name in (ops.I_ICmp, ops.I_FCmp):
         return _mask_compare(operation, features)
@@ -302,10 +302,19 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         return True
     if name in _YMM_CONVERSIONS:
         return _ymm_conversion(operation)
-    if name is ops.I_BitCast:
+    if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
+        # Pointers are qword lanes: the casts between them and integers of
+        # that width are bitcasts.
         return all(
-            isinstance(g.value_type(v), VectorType)
+            isinstance(t := g.value_type(v), VectorType)
+            and element_bits(t) == element_bits(g.value_type(operation.results[0]))  # ty: ignore[invalid-argument-type]
             for v in (operation.results[0], operation.operands[0].value)
+        ) or (
+            name is ops.I_BitCast
+            and all(
+                isinstance(g.value_type(v), VectorType)
+                for v in (operation.results[0], operation.operands[0].value)
+            )
         )
     if name is ops.I_Call:
         target = g.attr(operation.operands[0].value, "name", "") or ""
@@ -443,6 +452,10 @@ class X86VectorLegalization(VectorLegalizationPolicy):
 
     def _unroll(self, operation: Operation, layout: DataLayout) -> bool:
         if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
+            return False
+        if operation.name is ops.I_Gather:
+            # A form for every chunk of legal pieces (doc/x86_vectors.md,
+            # "Gathers"); its mask is a constant.
             return False
         # A compare whose mask its sign extensions read, and those
         # extensions: one packed compare (isel/vector_masks.py).
