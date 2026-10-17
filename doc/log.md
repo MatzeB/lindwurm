@@ -6376,3 +6376,22 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   remain intact. The affected target's six tests pass on rerun:
   /tmp/llparse_alias_names_repair.log. The full run is still continuing with
   no-fail-fast, so this is a targeted repair gate rather than a fresh full run.
+
+### Alias validation: completed broader verification
+
+- The no-fail-fast full run completed 128 targets with 975 passing tests and
+  one failing test. Its sole failed target was llvm_names, repaired in 20002f7;
+  all six tests in that target passed on the recorded rerun. The original full
+  run's other targets passed, including 126 value-graph regressions, eight pointer
+  queries, eight ifunc-resolver tests and both doctests. Full evidence:
+  /tmp/llparse_alias_full.log; repair: /tmp/llparse_alias_names_repair.log.
+- This is explicitly a complete run plus the repaired target rerun, not a claim
+  of a subsequent single green full invocation. The final native query/library
+  gate additionally passes 28 tests, covering the query-only Sub short-circuit
+  refinement and the two public regressions added after the full-run build
+  snapshot (/tmp/llparse_alias_verified_core.log).
+- Formatting/diff checks and all-target Clippy with warnings denied pass after
+  the fixture repair (/tmp/llparse_alias_fixture_clippy.log). Corpus outcomes
+  and per-file removal counts remain unchanged as recorded above. No remaining
+  failure was observed in these gates. Broader LLVM IR completeness, including
+  target-specific alias expression representability, remains ongoing.
