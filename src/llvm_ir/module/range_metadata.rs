@@ -199,6 +199,7 @@ impl Module {
             .cloned()
             .collect();
         self.check_instruction_metadata_for_function(function, &others)?;
+        self.check_instruction_metadata_contracts(instruction, &others, true)?;
         match range {
             Some(range) => {
                 let node = self.add_range_metadata(range)?;
@@ -237,22 +238,15 @@ impl Module {
         Ok(())
     }
 
-    pub(super) fn check_range_metadata_data_users(
+    pub(super) fn check_range_metadata_data(
         &self,
+        instruction: &Instruction,
         node: MetadataId,
         data: Option<&MetadataNodeData>,
         replacement: Option<(OperandId, ValueId)>,
     ) -> Result<(), IrError> {
-        for instruction in self.instructions.iter().flatten() {
-            if instruction
-                .metadata()
-                .iter()
-                .any(|a| a.node == node && a.kind.as_bytes() == b"range")
-            {
-                let bits = self.range_result_bits(instruction)?;
-                self.read_range_metadata(node, data, Some(bits), true, replacement)?;
-            }
-        }
+        let bits = self.range_result_bits(instruction)?;
+        self.read_range_metadata(node, data, Some(bits), true, replacement)?;
         Ok(())
     }
 }

@@ -34,6 +34,7 @@ mod intrinsic_upgrade;
 mod loop_queries;
 mod memory_queries;
 mod metadata_classes;
+mod metadata_contracts;
 mod metadata_edits;
 mod metadata_payload_edits;
 mod metadata_uses;
@@ -42,6 +43,7 @@ mod named_metadata;
 mod operand_views;
 mod parameter_edits;
 mod phi_edits;
+mod pointer_metadata;
 mod pointer_queries;
 mod poison_flags;
 mod predecessor_splitting;
@@ -87,6 +89,7 @@ pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
     SwitchCase, SwitchOperands,
 };
+pub use pointer_metadata::PointerResultMetadata;
 pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;
 use std::collections::{HashMap, HashSet};
@@ -2196,6 +2199,7 @@ pub enum IrError {
     InvalidEdgeSplit,
     InvalidEdgeSelection,
     InvalidRangeMetadata,
+    InvalidPointerMetadata,
 }
 
 impl std::fmt::Display for IrError {
@@ -2221,6 +2225,7 @@ pub struct Module {
     named_types: Vec<NamedTypeDefinition>,
     type_indices: HashMap<TypeName, usize>,
     defer_type_binding: bool,
+    defer_instruction_metadata_contracts: bool,
     functions: Vec<Option<Function>>,
     globals: Vec<Option<Global>>,
     indirect_symbols: Vec<Option<IndirectSymbol>>,
@@ -2266,6 +2271,7 @@ impl Module {
             named_types: Vec::new(),
             type_indices: HashMap::new(),
             defer_type_binding: false,
+            defer_instruction_metadata_contracts: false,
             functions: Vec::new(),
             globals: Vec::new(),
             indirect_symbols: Vec::new(),
@@ -7406,7 +7412,7 @@ impl Module {
                     return Err(IrError::CrossFunction);
                 }
                 if matches!(data, MetadataNodeData::Tuple { .. }) {
-                    self.check_range_metadata_data_users(owner, Some(data), Some((id, value)))?;
+                    self.check_metadata_contract_users(owner, Some(data), Some((id, value)))?;
                 }
                 Ok(())
             }
@@ -8186,7 +8192,7 @@ impl Module {
 
     /// Validate the initialized property schema for one instruction.
     fn verify_instruction_data(&self, instruction: &Instruction) -> Result<(), IrError> {
-        self.check_instruction_range_attachments(instruction, instruction.metadata(), false)?;
+        self.check_instruction_metadata_contracts(instruction, instruction.metadata(), false)?;
         if std::mem::discriminant(instruction.data())
             != std::mem::discriminant(&Self::default_instruction_data(&instruction.opcode))
         {

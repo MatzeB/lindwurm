@@ -272,7 +272,7 @@ impl Module {
                 MetadataUseOwner::Function(function) => Some(function),
                 MetadataUseOwner::Instruction(instruction) => {
                     let data = self.instruction(instruction)?;
-                    self.check_instruction_range_attachments(data, data.metadata(), true)?;
+                    self.check_instruction_metadata_contracts(data, data.metadata(), true)?;
                     Some(self.block(self.instruction(instruction)?.parent)?.parent)
                 }
                 MetadataUseOwner::MetadataAsValue(wrapper) => {

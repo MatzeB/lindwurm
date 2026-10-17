@@ -2928,3 +2928,53 @@ The range rules follow local Verifier.cpp::verifyRangeMetadata and
 visitRangeMetadata. Small-width tests compare interval acceptance with an
 independent bitset oracle; native and source tests cover shared graphs, wide and
 wrapped bounds, vector results, edits, rollback and verified print/reparse.
+
+## Explicit pointer-result metadata
+
+`PointerResultMetadata` is a native snapshot of nonnull, result alignment,
+dereferenceable bytes and dereferenceable-or-null bytes. `instruction_pointer_metadata`
+decodes these four explicit attachments through their context-owned nodes and
+typed value links. It does not infer attributes, address-space-specific null
+semantics, or nonnull from dereferenceability. Result alignment is separate from
+the alignment of a load's memory access. Absent byte counts and Some(0) differ;
+the complete unsigned i64 range, including u64::MAX, is preserved.
+
+Nonnull and alignment apply to scalar pointer loads; dereferenceability metadata
+also applies to scalar inttoptr results. Calls/invokes use attributes instead.
+Nonnull requires a node without operands. Besides empty tuples, LLVM's zero-
+operand DIExpression and DIAssignID classes are accepted; expression words are
+numeric data rather than MDNode operands. Numeric promises require a single
+i64 constant, including supported constant expressions that fold to integers.
+Alignment must be a nonzero power of two no greater than MAX_ALIGNMENT (2^32).
+Zero dereferenceable byte counts are accepted, matching metadata's verifier
+contract rather than the stricter attribute constructor. Pending nodes/inputs
+are supported during construction and report BrokenLink from complete queries.
+
+`set_instruction_pointer_metadata(id, facts)` edits the four promises together.
+It preserves other attachment order/identity and reuses unchanged fact nodes.
+Changed facts receive fresh nodes so shared old nodes remain intact. A default
+snapshot removes these promises. Placement, alignment and remaining attachment
+contracts are checked before allocation; semantic no-ops preserve all state.
+
+Range and pointer metadata now share instruction publication and consumer-edit
+validation. Checks cover ordinary attachment edits, cloning with explicit
+attachments, final verification, shared payload/reference replacement and bound
+operand/constant-expression changes. Rejected edits preserve payloads, slots,
+reverse-use ordering and hints. Instruction rewrites filter discarded promises
+inside their existing transaction before checking the new opcode, preserving
+no-op/failure behavior. Other metadata schemas and broader semantic inference
+remain separate coverage work. Rules were checked against local Verifier.cpp's
+visitDereferenceableMetadata and visitInstruction, LangRef.rst's load/inttoptr
+sections, and DebugInfoMetadata.h's zero-operand node constructors.
+
+Fresh reader construction defers known instruction metadata contracts until
+links, types and upgrades are complete. Verified reading then checks them;
+unverified reading preserves malformed contracts for inspection/repair and
+restores checked native editing before returning. This private construction
+phase is not an option for native callers to disable validation. For example,
+the historical Bitcode/compatibility-{3.9,4.0,6.0}.ll fixtures attach nonnull to
+!{i32 1}; those graphs remain readable/printable unverified, while verified
+reading rejects them under the current operandless-node rule. Their RUN lines
+disassemble stored bitcode rather than verifying that textual fixture. Python
+llparse also preserves a minimal version through parse/print; no Python
+semantic-verifier bug is inferred from that I/O behavior.

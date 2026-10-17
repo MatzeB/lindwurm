@@ -6724,3 +6724,65 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   transforms 350/350 (554), benchmark 250/250 (0), mixed 328/350 (690), debug
   349/350 (47). Historical mixed failures and the raw TLS template are unchanged.
   Reports: /tmp/llparse_range_metadata_{assembler,transforms,bench,mixed,debug}.json.
+
+## 2026-10-17 — Native pointer-result metadata and shared contract checks
+
+- Added PointerResultMetadata plus instruction_pointer_metadata and
+  set_instruction_pointer_metadata. The snapshot exposes explicit nonnull,
+  pointer-result alignment, dereferenceable bytes and dereferenceable-or-null
+  bytes through context-owned metadata/value links. It preserves zero byte
+  counts and all unsigned i64 values, and does not infer call attributes,
+  address-space null behavior, nonnull from dereferenceability or load-access
+  alignment. Native setters reuse unchanged fact nodes and preserve other
+  attachment order/identity; changed facts leave shared old nodes alive.
+- Validate scalar-pointer placement (load for nonnull/alignment, load/inttoptr
+  for dereferenceability), operand counts/types, integer constants and alignment
+  powers/limits. Pending nodes/slots remain available during construction.
+  Checked the local Verifier.cpp, LangRef.rst load/inttoptr sections and
+  Value.h's MaximumAlignment. Zero dereferenceable bytes are valid metadata,
+  unlike the stricter attribute constructor. DebugInfoMetadata.h confirms that
+  DIExpression and DIAssignID have no MDNode operands, so nonnull accepts those
+  classes without confusing expression words with metadata edges.
+- Range and pointer contracts share one instruction-publication and
+  metadata-consumer dispatcher. Known constraints are checked for attachments,
+  clones, shared payload/reference edits, direct bound changes and transitive
+  constant-expression edits. Final verification checks contracts independently.
+  Native typed setters preflight all remaining known attachments before
+  allocation. Rejected changes and semantic no-ops preserve graph state/hints;
+  rewrites retain their transactional final-metadata filtering behavior.
+- Tests cover native construction, readonly queries, unchanged node identity,
+  shared consumers, scalar pointer address spaces, zero/max counts, the maximum
+  alignment, malformed shapes/placement, staged completion, generic editing,
+  transitive constants, cloning, rewrite no-ops/failures, and stable verified
+  print/reparse. An internal test bypasses setters to construct a reciprocal
+  but invalid alignment graph and confirms final verification rejects it.
+- Focused Nix gates pass 211 tests across nine targets (library, pointer/range
+  metadata, payload/reference edits, cloning, rewrites, call edits and the value
+  graph): /tmp/llparse_pointer_metadata_verified.log. No fresh whole-suite run
+  is claimed for this item.
+- Corpus review identified three historical Bitcode compatibility fixtures
+  (3.9/4.0/6.0) using nonnull !{i32 1}. Modern Verifier.cpp requires zero
+  operands; their RUN lines disassemble .bc and do not assert that this textual
+  IR passes verification. These are intentional new verified rejections, not
+  evidence that modern valid nonnull metadata needs a compatibility exception.
+- Fresh-reader construction now defers the known range/pointer contracts until
+  linking, type binding and upgrades finish. Verified reading then checks them;
+  unverified reading retains malformed promises as native graphs and restores
+  checked editing before returning. A regression roundtrips malformed nonnull
+  and range metadata unverified, repairs nonnull through the native setter,
+  and proves later checked attachment edits reject the old invalid node. All
+  three full historical files pass unverified stable print/reparse:
+  /tmp/llparse_pointer_metadata_historical_unverified.log.
+- Python llparse parse/print at the pinned revision also preserves the minimal
+  nonnull !{i32 1} input. Its I/O acceptance alone is not a semantic-verifier
+  bug, so no Python bug entry is filed. Local LLVM source rules, not a built
+  LLVM verifier run, establish the expected current verified rejection.
+- Final verified print/reparse/DCE replays cover the same 1,516 inputs.
+  Assembler 216/216 (128 removals), transforms 350/350 (554), benchmark 250/250
+  (0) and debug 349/350 (47) preserve every result and failure message. Mixed
+  now passes 325/350 (336 removals), with exactly the three explained historical
+  nonnull rejections; all other per-file results/messages are unchanged. The
+  removal-total difference comes solely from excluding those three files.
+  Reports: /tmp/llparse_pointer_metadata_final_{assembler,transforms,bench,mixed,debug}.json.
+- Final example build, formatting and diff checks pass. All-target Clippy with
+  warnings denied passes: /tmp/llparse_pointer_metadata_final_clippy.log.

@@ -3910,6 +3910,8 @@ pub fn parse_module(input: &str) -> Result<Module, ParseError> {
 
 /// Construct a linked graph without running the final semantic verifier.
 /// Operand resolution and mutation contracts still apply during construction.
+/// Known instruction-result metadata contracts are deferred until completion;
+/// invalid contracts remain inspectable here, with checked native edits restored.
 pub fn parse_module_unverified(input: &str) -> Result<Module, ParseError> {
     parse_module_impl(input, false)
 }
@@ -4281,6 +4283,7 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
 fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
     let mut graph = Module::new();
     graph.defer_type_names();
+    graph.defer_instruction_metadata_contracts(true);
     let mut lines: VecDeque<_> = value_source_statements(input)?.into();
     let mut function_names = HashSet::new();
     let mut global_names = HashMap::new();
@@ -5210,6 +5213,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
         graph
             .bind_type_names()
             .map_err(|err| error(1, format!("{err:?}")))?;
+        graph.defer_instruction_metadata_contracts(false);
         graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
     } else {
         graph
@@ -5218,6 +5222,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
         graph
             .verify_links()
             .map_err(|err| error(1, format!("{err:?}")))?;
+        graph.defer_instruction_metadata_contracts(false);
     }
     graph.discard_source_numbers();
     Ok(graph)
