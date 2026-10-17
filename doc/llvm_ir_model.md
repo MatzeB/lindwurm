@@ -3780,3 +3780,43 @@ nonzero/inrange GEPs, noncancelling address-space casts, aliases and dynamic
 callees retain their previous conservative treatment. Queries inspect current
 links, so editing an index from zero to nonzero removes inherited promises
 immediately; restoring it recovers them without a cache rebuild.
+
+## Weakening instruction promises
+
+`Instruction::has_poison_generating_metadata` recognizes `range`, `nonnull` and
+`align` attachments, following LLVM's classification independently of flags,
+call attributes or other attachments. `has_poison_generating_flags_or_metadata`
+combines the two explicit classifications. Module mutation helpers return
+whether anything changed:
+
+- `drop_poison_generating_metadata` detaches only those three kinds.
+- `drop_poison_generating_flags_and_metadata` also weakens the existing explicit
+  integer/cast/GEP/comparison/fast-math promises.
+- `drop_ub_implying_attributes_and_metadata` removes explicit call-site parameter
+  and return `noundef`, `dereferenceable` and `dereferenceable_or_null` attributes,
+  and retains only annotation/range/nonnull/align and debug attachments.
+- `drop_ub_implying_attributes_and_unknown_metadata(id, known)` uses the caller's
+  exact retained-kind list instead of that default. Debug locations (`dbg`) and
+  assignment identities (`DIAssignID`) always survive.
+
+These are distinct operations: poison weakening retains immediate-UB metadata
+such as `noundef`, while UB weakening deliberately retains poison-producing
+facts. UB weakening covers ordinary calls, invokes and callbr, preserving CFG,
+operand roles, bundles, function attributes and declaration contracts. Inherited
+callee contracts still apply after explicit call-site attributes are removed.
+No helper proves speculation safety, weakens inherent operation UB, analyzes
+intrinsic controls or changes runtime lifetimes.
+
+All operations preserve values, operand slots, reverse uses, attachment order
+among survivors, shared metadata nodes and debug records. Detached nodes stay
+context-owned. Native/staged construction is supported without requiring an
+unrelated complete graph. Invalid handles fail before changes, exact no-ops
+preserve all state and real changes invalidate use-list hints.
+
+`examples/weaken_instruction_promises` applies these operations to an input
+module. `scripts/compare_llvm_instruction_promises.py` invokes the corresponding
+actual LLVM C++ members through an exported shared library, uses LLVM's C API
+for traversal/verification, and compares both outputs after LLVM canonicalizes
+metadata numbering and omits unreferenced metadata definitions. This requires
+an LLVM library exporting the Itanium member symbols, as Nix LLVM 21.1.8 does;
+it does not require headers or a matching local checkout build.

@@ -7934,3 +7934,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   zero Rust failures and the same equivalent layout spelling difference:
   `/tmp/llparse_call_identities_python_lsr.log`. Full LLVM expressiveness and
   the general strength-reduction solver remain open.
+
+## 2026-10-17 — Poison metadata and UB-implying call-site promise weakening
+
+- Added the missing native companions to poison flag removal: metadata and
+  combined queries, metadata/combined weakening, and UB-implying attribute plus
+  metadata weakening with default or explicit retained metadata kinds. Poison
+  metadata is range/nonnull/align; UB attribute removal covers explicit
+  parameter/return noundef/dereferenceable/dereferenceable_or_null. Debug
+  locations and assignment IDs survive. These operations retain declaration and
+  function contracts, operand roles, bundles, graph identity and context-owned
+  shared nodes. No-ops/errors preserve hints; actual changes invalidate them.
+- The two classifications are intentionally separate. Poison removal preserves
+  immediate-UB metadata; default UB weakening preserves annotation and the three
+  poison metadata kinds. Neither operation proves motion/speculation safety or
+  removes inherent operation UB, inherited callee contracts or intrinsic control
+  semantics. Staged calls with unset properties remain supported.
+- Audited local LLVM Instruction.cpp's companion helpers,
+  Attributes.cpp::getUBImplyingAttributes and
+  Metadata.cpp::dropUnknownNonDebugMetadata. The latter preserves DIAssignID;
+  debug locations live separately in LLVM and must be explicitly retained in our
+  attachment model. No Python/LLVM bug is asserted.
+- Added five native/source tests for each classification, metadata/node/use
+  identity, call/function contract separation, exact retained-kind order,
+  no-op/hint/error behavior, native construction, unfinished calls and
+  invoke/callbr CFG/operand/result preservation. Fixtures include real debug
+  locations, assignment IDs, poison/UB facts, explicit and inherited attributes,
+  operand bundles, flags and unknown attachments.
+- Added examples/weaken_instruction_promises and the repeatable
+  scripts/compare_llvm_instruction_promises.py oracle. It calls actual exported
+  LLVM Instruction members via the shared library, verifies both results and
+  compares LLVM-canonical output, accounting for numbering and orphan metadata.
+  LLVM 21.1.8 agrees on all eight cases across the two fixtures and four modes:
+  `/tmp/llparse_instruction_promises_llvm_comparison_final.log`.
+- Final Nix verification passes 1,214 tests across 161 targets including both
+  doctests: `/tmp/llparse_instruction_promises_full_tests.log`. All-target Clippy
+  with warnings denied passes: `/tmp/llparse_instruction_promises_clippy.log`.
+  Formatting, diff checks and all three relevant example builds pass; the main
+  target's roundtrip, strength-reduction and weakening examples were rebuilt.
+  Existing passes/parser/printer paths are unchanged by these new explicit
+  operations; no broader corpus/Python solver parity claim is made here.
+  Full LLVM expressiveness and the general strength-reduction solver remain open.
