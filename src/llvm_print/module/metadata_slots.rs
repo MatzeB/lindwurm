@@ -138,6 +138,18 @@ impl MetadataSlots {
                 continue;
             }
             let cyclic = degree[&id] != 0;
+            // DIArgList is Metadata, not an MDNode: even constant-only shared
+            // lists must stay inline instead of gaining an invalid !N definition.
+            if node
+                .data
+                .as_ref()
+                .is_some_and(|data| data.class() == crate::llvm_ir::MetadataClass::ArgumentList)
+            {
+                if cyclic {
+                    return Err(IrError::InvalidMetadata);
+                }
+                continue;
+            }
             if cyclic && local.contains(&id) {
                 return Err(IrError::CrossFunction);
             }

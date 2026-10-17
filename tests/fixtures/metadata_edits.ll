@@ -1,3 +1,4 @@
+; Provisional scope-test graph: ordinary LLVM MDNodes cannot contain SSA locals.
 define i32 @f(i32 %x) {
 entry:
   %a = add i32 %x, 1, !custom !{i32 %x}

@@ -52,6 +52,18 @@ fn subrange(ty: Type, operand: OperandId) -> D {
     }
 }
 
+// Provisional local tuples deliberately exercise construction/scope contracts.
+// They are not complete LLVM MDNodes and must fail final verification.
+fn staged_roundtrip(module: &Module) -> String {
+    module.verify_links().unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
+    let text = llvm_print::print_module_unverified(module).unwrap();
+    let parsed = llvm_parse::parse_module_unverified(&text).unwrap();
+    parsed.verify_links().unwrap();
+    assert_eq!(llvm_print::print_module_unverified(&parsed).unwrap(), text);
+    text
+}
+
 #[test]
 fn numbered_replacement_reorders_retires_and_adds_sparse_slots_without_changing_identity() {
     let mut module = llvm_parse::parse_module("!0 = !{i32 1, !\"old\", i64 2}\n").unwrap();
@@ -246,20 +258,20 @@ fn rejected_new_slots_restore_their_staged_state_and_can_be_retried() {
 
 #[test]
 fn graph_publication_checks_descendants_and_shared_ancestors_not_just_changed_inputs() {
-    let mut module = llvm_parse::parse_module(LOCAL).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let f_node = attached(&module, "f");
     let g_node = attached(&module, "g");
     let f_slot = slots(&module, f_node)[0];
     let x = module.operand(f_slot).unwrap().value.unwrap();
     let uses = module.value(x).unwrap().uses().to_vec();
-    let before = stable(&module);
+    let before = staged_roundtrip(&module);
     assert_eq!(
         module.set_metadata_data(f_node, false, tuple(vec![V::Node(g_node)])),
         Err(IrError::CrossFunction)
     );
     assert_eq!(module.value(x).unwrap().uses(), uses);
     assert_eq!(module.operand(f_slot).unwrap().value, Some(x));
-    assert_eq!(stable(&module), before);
+    assert_eq!(staged_roundtrip(&module), before);
     let bridge = module.add_inline_metadata(false, tuple(vec![])).unwrap();
     for name in ["f", "g"] {
         let instruction = first(&module, name);
@@ -267,12 +279,12 @@ fn graph_publication_checks_descendants_and_shared_ancestors_not_just_changed_in
             .set_instruction_metadata_attachment(instruction, "shared".into(), Some(bridge))
             .unwrap();
     }
-    let before = stable(&module);
+    let before = staged_roundtrip(&module);
     assert_eq!(
         module.set_metadata_data(bridge, false, tuple(vec![V::Node(f_node)])),
         Err(IrError::CrossFunction)
     );
-    assert_eq!(stable(&module), before);
+    assert_eq!(staged_roundtrip(&module), before);
     let instruction = first(&module, "g");
     module
         .set_instruction_metadata_attachment(instruction, "shared".into(), None)
@@ -280,12 +292,12 @@ fn graph_publication_checks_descendants_and_shared_ancestors_not_just_changed_in
     module
         .set_metadata_data(bridge, false, tuple(vec![V::Node(f_node)]))
         .unwrap();
-    stable(&module);
+    staged_roundtrip(&module);
 }
 
 #[test]
 fn cyclic_module_roots_and_scoped_wrappers_cannot_publish_local_descendants() {
-    let mut module = llvm_parse::parse_module(LOCAL).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let local = attached(&module, "f");
     let a = module.add_inline_metadata(true, tuple(vec![])).unwrap();
     let b = module
@@ -295,12 +307,12 @@ fn cyclic_module_roots_and_scoped_wrappers_cannot_publish_local_descendants() {
         .set_metadata_data(a, true, tuple(vec![V::Node(b)]))
         .unwrap();
     module.add_named_metadata("cycle".into(), vec![a]).unwrap();
-    let before = stable(&module);
+    let before = staged_roundtrip(&module);
     assert_eq!(
         module.set_metadata_data(b, true, tuple(vec![V::Node(a), V::Node(local)])),
         Err(IrError::CrossFunction)
     );
-    assert_eq!(stable(&module), before);
+    assert_eq!(staged_roundtrip(&module), before);
     let root = module.metadata_reference(0);
     module.define_metadata(0, false, tuple(vec![])).unwrap();
     assert_eq!(
@@ -316,7 +328,7 @@ fn cyclic_module_roots_and_scoped_wrappers_cannot_publish_local_descendants() {
         module.set_metadata_data(wrapper_node, false, tuple(vec![V::Node(local)])),
         Err(IrError::CrossFunction)
     );
-    stable(&module);
+    staged_roundtrip(&module);
 }
 
 #[test]
@@ -457,7 +469,7 @@ fn unrelated_forward_ifunc_metadata_does_not_block_local_payload_edits() {
     let source = format!(
         "{LOCAL}@indirect = ifunc void (), ptr @resolver\ndefine ptr @resolver() {{\nentry:\n ret ptr null\n}}\n"
     );
-    let mut module = llvm_parse::parse_module(&source).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(&source).unwrap();
     let symbol = module.indirect_symbols().next().unwrap().0;
     let future = module.metadata_reference(99);
     module
@@ -477,7 +489,7 @@ fn unrelated_forward_ifunc_metadata_does_not_block_local_payload_edits() {
         .unwrap();
     assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     module.define_metadata(99, false, tuple(vec![])).unwrap();
-    stable(&module);
+    staged_roundtrip(&module);
 }
 
 #[test]
@@ -507,7 +519,7 @@ fn shared_anonymous_identity_is_numbered_without_mutating_module_handles_or_item
 
 #[test]
 fn local_cycles_have_a_print_scope_error_and_unpublished_cycles_are_not_emitted() {
-    let mut module = llvm_parse::parse_module(LOCAL).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let local = attached(&module, "f");
     let slot = slots(&module, local)[0];
     let x = module.operand(slot).unwrap().value.unwrap();
@@ -529,7 +541,7 @@ fn local_cycles_have_a_print_scope_error_and_unpublished_cycles_are_not_emitted(
             &[(input, x)],
         )
         .unwrap();
-    assert!(!stable(&module).contains("unpublished"));
+    assert!(!staged_roundtrip(&module).contains("unpublished"));
     module
         .set_metadata_data(
             local,
@@ -537,16 +549,16 @@ fn local_cycles_have_a_print_scope_error_and_unpublished_cycles_are_not_emitted(
             tuple(vec![typed(Type::Integer(32), slot), V::Node(local)]),
         )
         .unwrap();
-    module.verify().unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     assert_eq!(
-        llvm_print::print_module(&module),
+        llvm_print::print_module_unverified(&module),
         Err(IrError::CrossFunction)
     );
 }
 
 #[test]
 fn filling_a_reserved_node_checks_existing_wrapper_publication_and_rolls_back() {
-    let mut module = llvm_parse::parse_module(LOCAL).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let local = attached(&module, "f");
     let reserved = module.reserve_inline_metadata(false);
     module
@@ -560,7 +572,7 @@ fn filling_a_reserved_node_checks_existing_wrapper_publication_and_rolls_back() 
     module
         .set_metadata_data(reserved, false, tuple(vec![]))
         .unwrap();
-    stable(&module);
+    staged_roundtrip(&module);
 }
 
 #[test]

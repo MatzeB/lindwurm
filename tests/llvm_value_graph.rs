@@ -2163,8 +2163,12 @@ fn metadata_nodes_attach_and_link_typed_values() {
 #[test]
 fn inline_instruction_metadata_tracks_local_uses() {
     let source = "define i32 @f(i32 %x) {\nentry:\n  %r = add i32 %x, 1, !trace !{i32 %x, !DIExpression(DW_OP_plus_uconst, 4)}\n  ret i32 %r\n}\n";
-    let mut module = llvm_parse::parse_module(source).unwrap();
-    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
+    let mut module = llvm_parse::parse_module_unverified(source).unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
+    assert_eq!(
+        llvm_print::print_module_unverified(&module).unwrap(),
+        source
+    );
     let (_, function) = module.functions().next().unwrap();
     let arg = function.arguments()[0];
     assert_eq!(module.value(arg).unwrap().uses().len(), 2);
@@ -2178,7 +2182,7 @@ fn inline_instruction_metadata_tracks_local_uses() {
 #[test]
 fn metadata_rejects_cross_function_local_values() {
     let source = "define void @a(i32 %x) {\nentry:\n  ret void, !trace !{!{i32 %x}}\n}\ndefine void @b(i32 %y) {\nentry:\n  ret void\n}\n";
-    let mut module = llvm_parse::parse_module(source).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(source).unwrap();
     let functions: Vec<_> = module
         .functions()
         .map(|(_, function)| function.arguments()[0])
@@ -2201,7 +2205,7 @@ fn metadata_rejects_cross_function_local_values() {
         module.add_named_metadata("bad".into(), vec![node]),
         Err(IrError::CrossFunction)
     );
-    assert_eq!(module.verify(), Ok(()));
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     let bad = source.replace(
         "ret void, !trace !{!{i32 %x}}",
         "ret void, !trace !{!{i32 %y}}",

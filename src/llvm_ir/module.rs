@@ -31,6 +31,7 @@ mod integer_folding;
 mod intrinsic_upgrade;
 mod loop_queries;
 mod memory_queries;
+mod metadata_classes;
 mod metadata_edits;
 mod metadata_payload_edits;
 mod metadata_uses;
@@ -71,6 +72,7 @@ pub use effect_queries::{CallBehavior, UnwindMode};
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
 pub use loop_queries::{Loop, LoopInfo};
+pub use metadata_classes::MetadataClass;
 pub use metadata_uses::{MetadataUse, MetadataUseOwner};
 pub use module_flags::{
     CallGraphProfileEntry, ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement, ModuleFlagValue,
@@ -349,6 +351,21 @@ pub enum MetadataNodeData {
 }
 
 impl MetadataNodeData {
+    /// LLVM ordinary metadata nodes and local argument lists have distinct
+    /// publication and operand rules, even though both use context handles.
+    pub fn class(&self) -> MetadataClass {
+        if matches!(
+            self,
+            Self::Specialized {
+                kind: super::DebugNodeKind::ArgumentList,
+                ..
+            }
+        ) {
+            MetadataClass::ArgumentList
+        } else {
+            MetadataClass::Node
+        }
+    }
     /// Values in field order, including scalar properties and metadata-node
     /// edges. Typed LLVM value inputs occupy sparse positions in this sequence.
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &MetadataValue> {
@@ -2612,6 +2629,9 @@ impl Module {
         distinct: bool,
         data: MetadataNodeData,
     ) -> Result<MetadataId, IrError> {
+        if data.class() != MetadataClass::Node {
+            return Err(IrError::InvalidMetadata);
+        }
         let data = self.prepare_metadata_data(data)?;
         data.validate_types()?;
         data.validate_debug(distinct)?;
@@ -2698,7 +2718,7 @@ impl Module {
             return Err(IrError::DuplicateName);
         }
         for &operand in &operands {
-            self.metadata_node(operand)?;
+            self.check_metadata_node_class(operand, true)?;
             self.check_metadata_attachment_scope(operand, None)?;
         }
         let id = NamedMetadataId {
@@ -2739,7 +2759,7 @@ impl Module {
         if kind.is_empty() {
             return Err(IrError::InvalidMetadata);
         }
-        self.metadata_node(node)?;
+        self.check_metadata_node_class(node, true)?;
         self.check_metadata_attachment_scope(node, None)?;
         self.global(global)?;
         self.discard_use_list_orders();
@@ -3075,7 +3095,7 @@ impl Module {
             return Err(IrError::InvalidMetadata);
         }
         self.function(function)?;
-        self.metadata_node(node)?;
+        self.check_metadata_node_class(node, true)?;
         self.check_metadata_attachment_scope(node, Some(function))?;
         self.discard_use_list_orders();
         self.functions[function.slot]
@@ -3390,7 +3410,7 @@ impl Module {
         if kind.is_empty() {
             return Err(IrError::InvalidMetadata);
         }
-        self.metadata_node(node)?;
+        self.check_metadata_node_class(node, true)?;
         self.check_metadata_attachment_scope(node, None)?;
         if self.indirect_symbol(symbol)?.kind != IndirectSymbolKind::IFunc {
             return Err(IrError::InvalidMetadata);
@@ -8535,6 +8555,7 @@ impl Module {
                 self.check_metadata_attachment_scope(id, None)?;
             }
         }
+        self.verify_metadata_classes()?;
         self.check_module_flags()?;
         for global in self.globals.iter().flatten() {
             let ty = self

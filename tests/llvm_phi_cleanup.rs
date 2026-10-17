@@ -1,4 +1,7 @@
-use llparse::llvm_ir::{InstructionId, IrError, Module, Opcode, OperandOwner};
+use llparse::llvm_ir::{
+    DebugNodeKind, InstructionId, IrError, MetadataAsValueData, MetadataNodeData, MetadataValue,
+    Module, Opcode, OperandId, OperandOwner, ValueId,
+};
 use llparse::llvm_passes::{form_lcssa, remove_trivial_phis};
 use llparse::{llvm_parse, llvm_print};
 
@@ -23,6 +26,29 @@ fn stable(module: &Module) -> String {
     output
 }
 const CASCADE: &str = "define i32 @f(i1 %condition, i32 %x) {\nentry:\n br i1 %condition, label %left, label %right\nleft:\n %a = phi i32 [%x, %entry]\n br label %join\nright:\n br label %join\njoin:\n %b = phi i32 [%a, %left], [%x, %right]\n ret i32 %b\n}\n";
+
+// DIArgList/MetadataAsValue can track local values; ordinary MDNodes cannot.
+fn metadata_user(module: &mut Module, value: ValueId) -> OperandId {
+    let function = module.value_function(value).unwrap().unwrap();
+    let ty = module.value(value).unwrap().ty.clone();
+    let node = module.reserve_inline_metadata(false);
+    let slot = module.add_metadata_value_operand(node, 0).unwrap();
+    module
+        .rewrite_metadata_data(
+            node,
+            false,
+            MetadataNodeData::Specialized {
+                kind: DebugNodeKind::ArgumentList,
+                fields: vec![(None, MetadataValue::TypedValue { ty, operand: slot })],
+            },
+            &[(slot, value)],
+        )
+        .unwrap();
+    module
+        .add_metadata_as_value(Some(function), MetadataAsValueData::Node(node))
+        .unwrap();
+    slot
+}
 
 #[test]
 fn selected_users_are_revisited_to_a_fixed_point_even_in_reverse_order() {
@@ -58,17 +84,11 @@ fn phis_outside_the_selected_set_survive_even_if_they_become_trivial() {
 
 #[test]
 fn self_incomings_and_metadata_uses_are_replaced_before_erasure() {
-    let source = "define i32 @f(i1 %c, i32 %x) {\nentry:\n br label %loop\nloop:\n %a = phi i32 [%x, %entry], [%a, %loop]\n br i1 %c, label %loop, label %exit\nexit:\n ret i32 %a, !custom !{i32 %a}\n}\n";
+    let source = "define i32 @f(i1 %c, i32 %x) {\nentry:\n br label %loop\nloop:\n %a = phi i32 [%x, %entry], [%a, %loop]\n br i1 %c, label %loop, label %exit\nexit:\n ret i32 %a\n}\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
     let root = phis(&module)[0];
     let result = module.instruction(root).unwrap().result.unwrap();
-    let metadata_slot = module
-        .value_uses(result)
-        .unwrap()
-        .into_iter()
-        .find(|use_| matches!(use_.owner, OperandOwner::Metadata(_)))
-        .unwrap()
-        .operand;
+    let metadata_slot = metadata_user(&mut module, result);
     let x = module.functions().next().unwrap().1.arguments()[1];
     assert_eq!(remove_trivial_phis(&mut module, &[root]).unwrap(), 1);
     assert_eq!(module.operand(metadata_slot).unwrap().value, Some(x));
@@ -136,7 +156,7 @@ loop:
  %b = phi i32 [%x, %entry], [%a, %loop]
  br i1 %c, label %loop, label %exit
 exit:
- ret i32 %a, !custom !{i32 %b}
+ ret i32 %a
 }
 "#;
 
@@ -144,6 +164,8 @@ exit:
 fn mutually_dependent_phis_fold_all_ordinary_and_metadata_uses() {
     let mut module = llvm_parse::parse_module(CYCLE).unwrap();
     let roots = phis(&module);
+    let result = module.instruction(roots[1]).unwrap().result.unwrap();
+    metadata_user(&mut module, result);
     let x = module.functions().next().unwrap().1.arguments()[1];
     let slots: Vec<_> = roots
         .iter()

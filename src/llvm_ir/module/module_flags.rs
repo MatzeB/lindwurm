@@ -439,7 +439,7 @@ impl Module {
     ) -> Result<(), IrError> {
         match value {
             ModuleFlagValue::Node(node) => {
-                self.metadata_node(*node)?;
+                self.check_metadata_node_class(*node, true)?;
                 self.check_metadata_attachment_scope(*node, None)?;
             }
             ModuleFlagValue::Value(value) => {

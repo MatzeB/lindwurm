@@ -260,6 +260,9 @@ impl Module {
     ) -> Result<(), IrError> {
         let mut pending = vec![];
         for &(use_, new) in changes {
+            if !matches!(use_.owner, MetadataUseOwner::MetadataAsValue(_)) {
+                self.check_metadata_node_class(new, true)?;
+            }
             pending.push(new);
             let scope = match use_.owner {
                 MetadataUseOwner::Metadata(owner) => {

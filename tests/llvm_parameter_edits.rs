@@ -78,9 +78,11 @@ fn unused_parameter_elimination_and_call_repair_keep_function_body_and_result_ha
 
 #[test]
 fn reordering_live_parameters_moves_attributes_without_rewriting_their_users() {
-    let mut module = llvm_parse::parse_module("define i32 @f(i32 signext returned %a, i64 zeroext %b) {\nentry:\n %probe = add i32 %a, 0, !custom !{i64 %b}\n ret i32 %a\n}\n").unwrap();
+    let mut module = llvm_parse::parse_module("define i32 @f(i32 signext returned %a, i64 zeroext %b) {\nentry:\n %probe = add i32 %a, 0, !custom !{i64 0}\n ret i32 %a\n}\n").unwrap();
     let f = function(&module, "f");
     let args = module.function(f).unwrap().arguments().to_vec();
+    module.add_value_as_metadata(args[1]).unwrap();
+
     let attributes: Vec<_> = (0..2)
         .map(|i| {
             module
@@ -203,9 +205,11 @@ fn allocsize_indices_follow_identity_and_shared_groups_are_cloned_only_when_chan
 
 #[test]
 fn ordinary_metadata_and_debug_uses_prevent_parameter_erasure_until_replaced() {
-    let mut module = llvm_parse::parse_module("define i32 @f(i32 %a, i32 %b) {\nentry:\n %r = add i32 %a, %a, !custom !{i32 %b}\n ret i32 %r\n}\n").unwrap();
+    let mut module = llvm_parse::parse_module("define i32 @f(i32 %a, i32 %b) {\nentry:\n %r = add i32 %a, %a, !custom !{i32 0}\n ret i32 %r\n}\n").unwrap();
     let f = function(&module, "f");
     let args = module.function(f).unwrap().arguments().to_vec();
+    module.add_value_as_metadata(args[1]).unwrap();
+
     let before = stable(&module);
     assert_eq!(
         module.set_function_parameters(f, &args[..1], false),
@@ -299,11 +303,13 @@ fn malformed_foreign_and_cross_function_lists_leave_signatures_unchanged() {
 
 #[test]
 fn function_metadata_lists_allow_repeated_type_kinds_and_check_scope_atomically() {
-    let mut module = llvm_parse::parse_module("define i32 @f(i32 %x) !type !0 !type !1 {\nentry:\n %r = add i32 %x, %x\n ret i32 %r\n uselistorder i32 %x, {1, 0}\n}\ndefine i32 @g(i32 %y) {\nentry:\n %r = add i32 %y, 1, !custom !{i32 %y}\n ret i32 %r\n}\n!0 = !{i64 0, !\"type.a\"}\n!1 = !{i64 0, !\"type.b\"}\n").unwrap();
+    let mut module = llvm_parse::parse_module_unverified("define i32 @f(i32 %x) !type !0 !type !1 {\nentry:\n %r = add i32 %x, %x\n ret i32 %r\n uselistorder i32 %x, {1, 0}\n}\ndefine i32 @g(i32 %y) {\nentry:\n %r = add i32 %y, 1, !custom !{i32 %y}\n ret i32 %r\n}\n!0 = !{i64 0, !\"type.a\"}\n!1 = !{i64 0, !\"type.b\"}\n").unwrap();
     let f = function(&module, "f");
     let attachments = module.function(f).unwrap().metadata().to_vec();
     let hint = module.function(f).unwrap().use_list_orders()[0];
-    let before = stable(&module);
+    module.verify_links().unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
+    let before = format!("{module:?}");
     module
         .set_function_metadata(f, attachments.clone())
         .unwrap();
@@ -347,7 +353,7 @@ fn function_metadata_lists_allow_repeated_type_kinds_and_check_scope_atomically(
         Err(IrError::ForeignHandle)
     );
     assert!(module.use_list_order_is_active(hint).unwrap());
-    assert_eq!(stable(&module), before);
+    assert_eq!(format!("{module:?}"), before);
     let reordered = vec![
         attachments[1].clone(),
         attachments[0].clone(),
@@ -356,9 +362,17 @@ fn function_metadata_lists_allow_repeated_type_kinds_and_check_scope_atomically(
     module.set_function_metadata(f, reordered.clone()).unwrap();
     assert_eq!(module.function(f).unwrap().metadata(), reordered);
     assert!(!module.use_list_order_is_active(hint).unwrap());
-    stable(&module);
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     module.set_function_metadata(f, vec![]).unwrap();
     assert!(module.function(f).unwrap().metadata().is_empty());
+    // Repair the provisional local tuple before completing/printing the module.
+    let slot = module
+        .owner_operands(llparse::llvm_ir::OperandOwner::Metadata(other_scope))
+        .unwrap()
+        .next()
+        .unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    module.set_operand(slot, zero).unwrap();
     stable(&module);
 }
 

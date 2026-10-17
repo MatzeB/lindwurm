@@ -13,7 +13,7 @@ impl Module {
         for (index, value) in data.values().enumerate() {
             match value {
                 MetadataValue::Node(node) => {
-                    self.metadata_node(*node)?;
+                    self.check_metadata_node_class(*node, true)?;
                 }
                 MetadataValue::TypedValue { ty, operand } => {
                     let operand = self.operand(*operand)?;
@@ -89,7 +89,7 @@ impl Module {
             if attachment.kind.is_empty() || !kinds.insert(&attachment.kind) {
                 return Err(IrError::InvalidMetadata);
             }
-            self.metadata_node(attachment.node)?;
+            self.check_metadata_node_class(attachment.node, true)?;
             self.check_metadata_attachment_scope(attachment.node, Some(function))?;
         }
         Ok(())
@@ -110,7 +110,7 @@ impl Module {
             if attachment.kind.is_empty() {
                 return Err(IrError::InvalidMetadata);
             }
-            self.metadata_node(attachment.node)?;
+            self.check_metadata_node_class(attachment.node, true)?;
             self.check_metadata_attachment_scope(attachment.node, Some(function))?;
         }
         if self.function(function)?.metadata == metadata {

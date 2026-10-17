@@ -257,7 +257,7 @@ fn joint_graph_edits_can_move_local_scopes_when_individual_edits_cannot() {
     module
         .attach_function_metadata(g, "test".into(), b)
         .unwrap();
-    module.verify().unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     let a_use = module.metadata_uses(xf).unwrap()[0];
     let b_use = module.metadata_uses(yg).unwrap()[0];
     let f_use = module.metadata_uses(a).unwrap()[0];
@@ -272,7 +272,7 @@ fn joint_graph_edits_can_move_local_scopes_when_individual_edits_cannot() {
         module.set_metadata_uses(&[(a_use, yg), (b_use, xf), (f_use, b), (g_use, a)]),
         Ok(4)
     );
-    module.verify().unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     assert_eq!(module.function(f).unwrap().metadata()[0].node, b);
     assert_eq!(module.function(g).unwrap().metadata()[0].node, a);
     assert_eq!(module.value(x).unwrap().uses().len(), 1);
@@ -337,7 +337,7 @@ fn global_publication_shared_roots_and_cross_function_wrappers_roll_back() {
         Ok(1)
     );
     assert_eq!(module.replace_all_metadata_uses(old, local), Ok(1));
-    module.verify().unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
 }
 
 #[test]

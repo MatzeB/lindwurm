@@ -120,19 +120,22 @@ fn cross_function_copies_require_operand_remaps_and_preserve_shared_metadata_sco
     stable(&module);
 
     let source = source.replace("!custom !0", "!custom !{i32 %x}");
-    let mut module = llvm_parse::parse_module(&source).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(&source).unwrap();
     let f = function(&module, "f");
     let g = function(&module, "g");
     let id = instructions(&module, f)[0];
     let anchor = instructions(&module, g)[0];
     let x = module.function(f).unwrap().arguments()[0];
     let z = module.function(g).unwrap().arguments()[0];
-    let before = stable(&module);
+    // The local tuple is provisional construction data, not valid LLVM metadata.
+    module.verify_links().unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
+    let before = format!("{module:?}");
     assert_eq!(
         module.clone_instruction_before(id, anchor, None, &[(x, z)]),
         Err(IrError::CrossFunction)
     );
-    assert_eq!(stable(&module), before); // metadata is not silently remapped
+    assert_eq!(format!("{module:?}"), before); // metadata is not silently remapped
 }
 
 #[test]

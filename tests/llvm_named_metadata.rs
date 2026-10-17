@@ -180,7 +180,7 @@ fn publication_scope_tracks_all_live_roots_after_erasure_and_operand_replacement
         Err(IrError::CrossFunction)
     );
     assert_eq!(format!("{module:?}"), before);
-    stable(&module);
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     module
         .set_metadata_data(node, false, MetadataNodeData::Tuple { operands: vec![] })
         .unwrap();

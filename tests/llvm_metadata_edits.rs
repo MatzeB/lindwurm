@@ -26,6 +26,18 @@ fn stable(module: &Module) -> String {
     printed
 }
 
+// Provisional local tuples deliberately exercise construction/scope contracts.
+// They are not complete LLVM MDNodes and must fail final verification.
+fn staged_roundtrip(module: &Module) -> String {
+    module.verify_links().unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
+    let text = llvm_print::print_module_unverified(module).unwrap();
+    let parsed = llvm_parse::parse_module_unverified(&text).unwrap();
+    parsed.verify_links().unwrap();
+    assert_eq!(llvm_print::print_module_unverified(&parsed).unwrap(), text);
+    text
+}
+
 #[test]
 fn replacement_removal_and_noops_preserve_order_nodes_and_instruction_identity() {
     let mut module =
@@ -132,8 +144,8 @@ fn failed_lists_leave_all_attachments_hints_and_links_unchanged() {
 }
 
 #[test]
-fn detached_anonymous_local_nodes_remain_valid_but_cannot_escape_their_function() {
-    let mut module = llvm_parse::parse_module(LOCAL).unwrap();
+fn detached_provisional_local_nodes_keep_scope_and_fail_final_verification() {
+    let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let id = first(&module, "f");
     let other = first(&module, "g");
     let node = module.instruction(id).unwrap().metadata()[0].node;
@@ -142,7 +154,7 @@ fn detached_anonymous_local_nodes_remain_valid_but_cannot_escape_their_function(
     module.set_instruction_metadata(id, vec![]).unwrap();
     assert_eq!(module.value_uses(x).unwrap(), uses); // stored node operands persist
     assert!(module.metadata_node(node).unwrap().data.is_some());
-    stable(&module);
+    staged_roundtrip(&module);
     assert_eq!(
         module.set_instruction_metadata(
             other,
@@ -160,12 +172,12 @@ fn detached_anonymous_local_nodes_remain_valid_but_cannot_escape_their_function(
     module
         .set_instruction_metadata_attachment(id, "custom".into(), Some(node))
         .unwrap();
-    stable(&module);
+    staged_roundtrip(&module);
 }
 
 #[test]
 fn numbered_metadata_definitions_cannot_publish_local_values_even_with_a_local_attachment() {
-    let mut module = llvm_parse::parse_module(LOCAL).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let id = first(&module, "f");
     let x = module.function(function(&module, "f")).unwrap().arguments()[0];
     let node = module.metadata_reference(8);
@@ -195,12 +207,12 @@ fn numbered_metadata_definitions_cannot_publish_local_values_even_with_a_local_a
     assert_eq!(module.operand(operand).unwrap().value, None);
     let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     module.set_operand(operand, zero).unwrap();
-    stable(&module);
+    staged_roundtrip(&module);
 }
 
 #[test]
 fn explicit_clone_attachments_support_remapped_or_omitted_cross_function_metadata() {
-    let mut module = llvm_parse::parse_module(LOCAL).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let source = first(&module, "f");
     let anchor = first(&module, "g");
     let f = function(&module, "f");
@@ -209,7 +221,7 @@ fn explicit_clone_attachments_support_remapped_or_omitted_cross_function_metadat
     let y = module.function(g).unwrap().arguments()[0];
     let original = module.instruction(source).unwrap().metadata().to_vec();
     let remapped = module.instruction(anchor).unwrap().metadata().to_vec();
-    let before = stable(&module);
+    let before = staged_roundtrip(&module);
     assert_eq!(
         module.clone_instruction_before(source, anchor, None, &[(x, y)]),
         Err(IrError::CrossFunction)
@@ -224,7 +236,7 @@ fn explicit_clone_attachments_support_remapped_or_omitted_cross_function_metadat
         ),
         Err(IrError::InvalidMetadata)
     );
-    assert_eq!(stable(&module), before);
+    assert_eq!(staged_roundtrip(&module), before);
     let copy = module
         .clone_instruction_before_with_metadata(
             source,
@@ -254,12 +266,12 @@ fn explicit_clone_attachments_support_remapped_or_omitted_cross_function_metadat
         )
         .unwrap();
     assert_eq!(module.instruction(source).unwrap().metadata(), original);
-    stable(&module);
+    staged_roundtrip(&module);
 }
 
 #[test]
 fn forward_attachment_nodes_can_be_defined_after_the_list_is_installed() {
-    let mut module = llvm_parse::parse_module(LOCAL).unwrap();
+    let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let id = first(&module, "f");
     let node = module.metadata_reference(500);
     module
@@ -269,5 +281,5 @@ fn forward_attachment_nodes_can_be_defined_after_the_list_is_installed() {
     module
         .define_metadata(500, false, MetadataNodeData::Tuple { operands: vec![] })
         .unwrap();
-    stable(&module);
+    staged_roundtrip(&module);
 }

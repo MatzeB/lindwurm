@@ -1707,8 +1707,9 @@ scope. Definitions are emitted after existing items, avoiding all reserved
 numbers; native handles, stored numbers, allocation and item order remain
 unchanged. Shared anonymous distinct nodes therefore retain one identity through
 print/reparse instead of being duplicated by inlining. Unpublished context nodes
-are not emitted. A cycle containing local values cannot become a legal module
-definition and yields a CrossFunction print error instead of recursive overflow.
+are not emitted. Unverified printing of a provisional local-valued cycle reports
+CrossFunction instead of recursing; ordinary local-valued MDNodes already fail
+normal module verification.
 
 `scripts/generate_llvm_debug_schema.py --check` reproduces the tables from the
 local LLVM checkout without modifying them. The adjacent manifest records its
@@ -2752,9 +2753,44 @@ function body. Constant-bearing inline header tuples now print/reparse correctly
 Python already accepts those inputs. Header SSA locals remain rejected, consistent
 with LLVM's ordinary metadata-node rules.
 
-Known validation gap: LLVM ordinary MDNodes reject LocalAsMetadata operands,
-whereas the current graph's provisional anonymous local tuples can still pass
-its scope-oriented verifier. DIArgList is a separate local metadata form in LLVM.
-The distinction and fuller referent-class checks still need enforcement; this
-use/replacement API does not claim to complete them. Native scope-transaction
-regressions clear provisional local tuples before checking source roundtrips.
+The ordinary-MDNode/local-argument-list distinction is now enforced as described
+below. Native scope-transaction regressions keep provisional local tuples
+explicitly unverified and repair them before checking valid source I/O.
+
+## Metadata classes and ordinary-node verification
+
+`MetadataNodeData::class()` and `Module::metadata_class(id)` distinguish
+`MetadataClass::Node` (LLVM MDNode) from `MetadataClass::ArgumentList` (DIArgList).
+Forward shells report None from the module query; foreign handles fail. Shared
+context handles remain usable while class-sensitive consumers can inspect the
+semantic tag without matching source names. DIArgList derives from Metadata,
+not MDNode, in LLVM; its SSA-valued arguments are local metadata rather than
+operands of a global metadata tuple.
+
+Ordinary nodes cannot contain function-local LLVM values. Neither class can
+wrap a metadata-typed LLVM value again as ValueAsMetadata. Complete module
+verification now rejects those graphs, plus argument lists in ordinary node
+fields, numbered definitions, named roots and global/function/instruction/ifunc
+attachments. Context wrappers may hold argument lists, with existing operand
+and function-scope validation retaining their local contracts. Valid debug
+records with DIArgList inputs print/reparse through that wrapper path. Argument
+lists always stay inline: shared constant-only lists cannot gain temporary global
+metadata numbers either. A regression covers two debug records sharing one list
+after replacing its local argument with a constant.
+
+Known class constraints are also checked before publication and reference
+replacement. Generic payload edits recheck existing consumers when a node's
+class changes, rolling back the payload/slots/uses/hints on failure. Forward
+references are still allowed; filling a globally published forward shell with
+an argument list fails without altering the shell or its consumers. Numbered
+argument-list definitions fail before allocation. A free or appropriately
+wrapped provisional local tuple can be repaired in place into DIArgList while
+preserving its typed LLVM operand slots.
+
+Construction remains separate from complete verification: anonymous ordinary
+nodes with provisional local operands may still be assembled for graph edits,
+but they are invalid completed LLVM metadata and verify() rejects them even
+when they are not printed. Tests of these staging/scope contracts use explicitly
+unverified I/O and assert that final verification fails until repaired. This
+closes the known ordinary-node/local-value class gap; deeper per-debug-field
+referent schemas and other metadata semantic checks remain separate work.

@@ -6510,3 +6510,67 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Formatting and diff checks pass. The remaining ordinary-MDNode/local-metadata
   class distinction is a concrete subsequent validation item, not a completed
   part of this change or a reason to mark the overall IR goal complete.
+
+## 2026-10-17 — Metadata classes and ordinary-node/local-value validation
+
+- Added MetadataClass and native class queries on payloads/module handles.
+  Ordinary MDNodes and DIArgList have distinct contracts; forward shells remain
+  unclassified until filled. DIArgList is a Metadata subclass, not an MDNode,
+  in local LLVM DebugInfoMetadata.h. Verifier.cpp::visitMDNode rejects local
+  ValueAsMetadata inputs and metadata-typed value roundtrips; visitDIArgList
+  handles local inputs separately. No LLVM runtime comparison is claimed.
+- Final module verification now rejects function-local value inputs in ordinary
+  nodes, metadata values wrapped again as ValueAsMetadata, and argument lists in
+  node-only fields, numbered definitions, named roots and attachments. Context
+  wrappers still support argument lists with their existing function-scope rules.
+  Native staging can retain provisional local tuples, but they cannot pass full
+  verification. This closes the concrete class gap recorded in ffdc218.
+- Publication/reference APIs check known classes before accepting node-only
+  references, including generic node edges, named roots, function/instruction/
+  global/ifunc attachments and module-flag node payloads. Generic payload edits
+  recheck existing users when a class changes and restore payload/slots/uses/hints
+  on failure. Forward completion cannot silently turn a published node into a
+  local argument list. Numbered argument-list definitions fail before allocation.
+  Free/scoped-wrapper-only local tuples can be repaired in place into DIArgList
+  without replacing their typed operand slots.
+- Class-focused testing exposed a real printer bug: two debug records sharing
+  a constant-only argument list caused temporary global metadata numbering and
+  an invalid DIArgList definition. The before regression fails with one rendered
+  list instead of two inline uses (/tmp/llparse_metadata_classes_shared_before.log).
+  MetadataSlots now always leaves argument lists inline; malformed cyclic lists
+  error instead of recursive inlining. The corrected case verifies and roundtrips.
+- Added six public regressions covering proper debug-info/argument-list source,
+  class querying, valid local wrappers, ordinary local-tuple rejection and repair,
+  value-metadata-value roundtrips, numbering/nesting/attachment/replacement errors,
+  forwards, ownership, exact rollback and shared constant-list printing. An
+  internal regression bypasses constructors to build structurally linked wrong-
+  class roots/children and proves final verification independently rejects them.
+- Updated older tests whose anonymous local tuples had been incorrectly treated
+  as complete LLVM metadata. Scope/transaction tests now explicitly use unverified
+  staging I/O and assert final rejection; completed-source checks use repaired
+  graphs. The call-edit fixture uses constant metadata. Parameter live-use tests
+  use real ValueAsMetadata wrappers, PHI cleanup tracks locals in DIArgList/context
+  wrappers, and cross-function cloning retains its provisional scope rejection
+  plus exact state rollback. The new final-verifier checks were not weakened.
+- Initial repair/focused gates pass 195 tests across eight targets, plus the five
+  initial class tests. After the printer and final flag-payload guard, the final
+  library/class/module-flag gate passes 37 tests (24 library, six public, seven
+  flag tests): /tmp/llparse_metadata_classes_verified_core.log.
+- A no-fail-fast complete run finished 131 targets with 991 passing tests and
+  eight failures confined to three fixture targets: instruction cloning,
+  parameter edits and PHI cleanup (/tmp/llparse_metadata_classes_full.log). All
+  three repaired targets pass on rerun: six cloning tests
+  (/tmp/llparse_metadata_classes_cloning_repair.log) and twenty parameter/PHI tests
+  (/tmp/llparse_metadata_classes_pass_fixtures_final.log). Other full-run targets
+  and both doctests pass. This is a complete run plus targeted repair reruns;
+  the final core gate covers the shared-list correction added after that build
+  snapshot. No subsequent single green full invocation is claimed.
+- Final all-target Clippy with warnings denied and the roundtrip build pass:
+  /tmp/llparse_metadata_classes_verified_{clippy,build}.log. Formatting/diff checks
+  pass. Deeper specialized referent schemas and other LLVM semantic checks remain
+  separate work; the overall IR objective is ongoing.
+- Five replays using the final roundtrip build retain identical acceptance and
+  removal counts for every path: Assembler 216/216 (128 removed), Transforms
+  350/350 (554), benchmark 250/250 (0), mixed LLVM 328/350 (690), DebugInfo
+  349/350 (47). Historical failures and the raw TLS template remain unchanged.
+  Reports: /tmp/llparse_metadata_classes_verified_{assembler,transforms,bench,mixed,debug}.json.

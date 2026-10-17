@@ -73,7 +73,7 @@ impl Module {
         let original = self.named_metadata(id)?;
         self.check_named_metadata_item(id)?;
         for &node in &operands {
-            self.metadata_node(node)?;
+            self.check_metadata_node_class(node, true)?;
             self.check_metadata_attachment_scope(node, None)?;
         }
         if original.operands == operands {

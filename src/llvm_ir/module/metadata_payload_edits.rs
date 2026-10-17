@@ -182,6 +182,7 @@ impl Module {
         // descendants and check their publication roots. Removing an edge only
         // relaxes the old descendant's scope; unrelated nodes need no recheck.
         let validation = (|| {
+            self.check_metadata_class_users(id)?;
             let mut pending = vec![id];
             let mut seen = HashSet::new();
             while let Some(owner) = pending.pop() {
