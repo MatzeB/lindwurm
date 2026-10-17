@@ -2,6 +2,7 @@
 mod attribute_validation;
 mod block_erasure;
 mod block_order;
+mod call_queries;
 mod cfg_edits;
 mod cfg_queries;
 mod cloning;
@@ -6384,7 +6385,8 @@ impl Module {
             .operand(instruction.operands[0])?
             .value
             .ok_or(IrError::BrokenLink)?;
-        self.check_call_target(callee, properties)
+        self.check_call_target(callee, properties)?;
+        self.verify_immediate_call_arguments(instruction)
     }
 
     fn check_call_properties(

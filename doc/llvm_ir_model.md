@@ -1036,6 +1036,20 @@ shape. Equal bit widths alone do not make different scalar types compatible.
 Intrinsic-specific placement and remaining dependency/conflict checks are
 still incomplete.
 
+`Module::call_argument_has_attribute(call, index, kind)` queries ordinary
+argument attributes from both the call site and a direct function declaration.
+Indirect calls and aliases contribute only call-site attributes. It uses linked
+callee identity and enum attribute kinds; it does not infer intrinsic attributes
+from names. Bundle inputs and successor operands are excluded, and invalid
+indices, foreign handles, non-calls and unlinked callees report errors.
+Call verification enforces explicit/inherited `immarg` constraints for call,
+invoke and callbr: arguments must be scalar integer/boolean/floating literals
+(including scalar zero initializers). Undef, poison, symbolic expressions,
+vectors and dynamic values fail. A call-site `immarg` must also exist on the
+direct declaration. Native edits may stage a violation; module verification
+and the verified parser/printer recheck it. This does not yet identify all LLVM
+intrinsics or check that `immarg` declarations belong to registered intrinsics.
+
 `AllocationSize` indices are checked against scalar integer parameters. Call
 checks use the call's fixed signature, independently of the callee declaration;
 variadic arguments do not count as fixed parameters. Native builders should add

@@ -3882,3 +3882,30 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_native_pipeline_llvm_sample.log. The probe exposed and fixed
   unnamed-function CLI selection. These results establish a baseline, not full
   strength-reduction parity: general recurrence/formula selection remains.
+
+## 2026-10-16 — Linked call argument attribute queries and immediate constraints
+
+- Added Module::call_argument_has_attribute for call-site plus direct-declaration
+  attributes. Queries use enum kinds and linked function identity, exclude
+  bundles/destinations, and report invalid indices, non-calls and foreign handles.
+  Indirect calls and aliases contribute no inherited attributes.
+- Verified call/invoke/callbr operands now obey explicit/inherited immarg:
+  scalar integer/boolean/FP literals and scalar zero initializers are accepted;
+  dynamic values, undef, poison, vectors and symbolic expressions are rejected.
+  Call-site immarg also requires the matching direct declaration attribute.
+  Native edits may stage violations; verified parser/printer/module boundaries
+  catch them. Based on local LLVM Verifier.cpp's visitCallBase checks and the
+  LLVM language reference: https://www.llvm.org/docs/LangRef.html#parameter-attributes.
+  Intrinsic registration/name inference and full declaration placement checks
+  remain incomplete; this change does not claim complete intrinsic verification.
+- Five tests cover inherited/site attributes, indirect calls, scope/kind/index
+  errors, literal categories, native edits, roundtrips, invoke/callbr and bundle
+  separation. A deterministic sample of 100 positive LLVM Transforms tests
+  containing immarg passes verified parse/print/reparse, 100/100:
+  /tmp/llparse_call_constraints_corpus.json. Clippy across all targets passes:
+  /tmp/llparse_call_constraints_clippy.log.
+- Full tests and doctests pass, 591 passed with zero failures/ignored:
+  /tmp/llparse_call_constraints_full_tests.log. The final callbr test uses
+  inline assembly and checks rejection of a call-site-only immarg; all five
+  focused tests pass after that fixture refinement:
+  /tmp/llparse_call_constraints_tests.log. Formatting and diff checks pass.
