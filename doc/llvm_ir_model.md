@@ -3235,3 +3235,51 @@ filtering. A reciprocal-but-corrupted graph proves final verification checks
 headers and weight values independently of the public setters.
 Expected-origin regressions use minimized weight pairs from PENNANT's Parallel
 and Driver inputs and Shootout hash2, including a high-bit unsigned i32 weight.
+
+## Function entry-count profiles
+
+`FunctionEntryProfile { count, synthetic, import_guids }` is a native snapshot
+of function_entry_count or synthetic_function_entry_count metadata. The count
+and each GUID are scalar integer constant ValueIds, including foldable integer
+expressions. Widths, bit patterns, import order and duplicates remain explicit.
+`entry_count_profile(node)` reads a completed tuple; `function_entry_profile(f)`
+also checks the function role and single-prof cardinality. Other named tuple
+families return None. Wrong shapes/types report InvalidFunctionProfile and
+unfinished nodes/inputs report BrokenLink. Functions without prof return None,
+including declarations; an attached profile on a declaration is an error.
+
+`function_entry_count(f, allow_synthetic)` exposes LLVM's effective-count rule:
+zero is a count, a real UINT64_MAX means unknown/no samples, and a synthetic
+UINT64_MAX remains a count when synthetic counts are enabled. The full snapshot
+retains all distinctions, including a present real unknown-count record.
+`function_import_guids(f)` returns sorted unique unsigned GUIDs for real profiles,
+including ones with an unknown count. Synthetic profiles contribute no effective
+GUIDs, but retain their raw import list in the snapshot. Numeric queries reject
+unsigned values larger than u64 instead of narrowing or asserting. Wider native
+integer types with representable values still work; raw snapshots preserve values
+that cannot be represented by the numeric helpers.
+
+`add_function_entry_profile` builds a fresh tuple from existing integer handles.
+Unlike LLVM's set-based builder, it retains explicit GUID order/duplicates and
+scalar widths. `set_function_entry_profile(f, Some(profile))` replaces prof with
+a fresh tuple, preserving shared old consumers and unrelated attachment order
+and multiplicity (including repeated type metadata). Duplicate old prof entries
+are repaired at their first position. None removes all prof entries, including
+malformed/duplicate records and profiles on declarations. Equal single profiles
+and absent removals preserve exact state. Scalar values and remaining attachment
+scope/class constraints validate before allocation; errors restore new nodes,
+slots, reciprocal use order and hint flags. Existing constant identities survive.
+
+These are additive explicit APIs, without new default verifier/parser/generic
+function-metadata constraints. Forward metadata graphs remain available through
+existing generic construction; refresh snapshots after editing them. Integer
+requirements follow the functional consumers in local Function.cpp::getEntryCount
+and getImportGUIDs, rather than treating its looser minimal verifier check as a
+complete usable-count schema. Other profile families remain generic metadata.
+The source references are Function.cpp, MDBuilder.cpp::createFunctionEntryCount
+and Verifier.cpp::verifyFunctionMetadata in the pinned LLVM checkout.
+
+Tests cover native construction, effective real/synthetic/sentinel rules, wide
+integers, shared profiles, order/duplicates, active hint no-ops, repeated other
+attachments, pending completion, declaration/duplicate repair, foreign/invalid
+inputs, readonly errors and verified print/reparse.

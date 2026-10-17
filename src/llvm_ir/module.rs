@@ -27,6 +27,7 @@ mod declaration_erasure;
 mod dominance_queries;
 mod effect_queries;
 mod function_definitions;
+mod function_profiles;
 mod gep_queries;
 mod global_edits;
 mod global_queries;
@@ -81,6 +82,7 @@ pub use convergence::ConvergenceControlKind;
 pub use cycle_queries::{Cycle, CycleInfo};
 pub use dominance_queries::DominanceInfo;
 pub use effect_queries::{CallBehavior, UnwindMode};
+pub use function_profiles::FunctionEntryProfile;
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
 pub use loop_queries::{Loop, LoopInfo};
@@ -2213,6 +2215,7 @@ pub enum IrError {
     InvalidNoAliasScopeDeclaration,
     InvalidNoAliasScopeDomination,
     InvalidBranchWeights,
+    InvalidFunctionProfile,
 }
 
 impl std::fmt::Display for IrError {

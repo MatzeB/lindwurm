@@ -7013,3 +7013,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   with warnings denied pass: /tmp/llparse_profile_contracts_final_clippy.log.
 - The full Nix Rust suite passes 1,084 tests across 142 targets, including
   doctests: /tmp/llparse_profile_contracts_full_suite.log.
+
+## 2026-10-17 — Native function entry profiles and effective count/GUID queries
+
+- Added FunctionEntryProfile with native count/GUID ValueIds and a synthetic
+  flag, complete node/function queries, source-free construction and checked
+  replacement/removal. Integer widths/bit patterns, GUID order/duplicates and
+  synthetic import hints remain represented rather than normalized away.
+- Added effective function_entry_count and function_import_guids queries using
+  local Function.cpp's rules. Real UINT64_MAX means unknown, synthetic counts
+  require explicit inclusion, zero remains a count, and only real profiles
+  contribute effective import GUIDs. Numeric queries return checked unsigned u64
+  values or errors, while full snapshots preserve wider integer values. Effective
+  GUID sets are sorted for deterministic output without rewriting raw lists.
+- Setters isolate shared old tuples, preserve unrelated attachment order and
+  repetition, repair duplicate prof records at the first old position and allow
+  removal from declarations. Equal profiles/absent removals preserve exact state.
+  Input/class/scope checks precede fresh nodes/slots; defensive rollback restores
+  fresh arenas, reciprocal uses and hints on errors. No constants are reformatted
+  or re-created by the profile builders.
+- Checked pinned Function.cpp::getEntryCount/getImportGUIDs,
+  MDBuilder.cpp::createFunctionEntryCount and Verifier.cpp::verifyFunctionMetadata.
+  The explicit APIs require the integer forms used by functional consumers;
+  default parser/verifier and generic function-metadata behavior is unchanged.
+- Seven new regressions cover native creation, real/synthetic/unknown counts,
+  high-bit and wide integers, GUID sets versus raw lists, shared roots, repeated
+  type attachments, no-ops/hints, pending completion, malformed/declaration/
+  duplicate repair, foreign inputs and verified print/reparse.
+- Focused Nix gates pass 28 tests across four targets:
+  /tmp/llparse_function_profiles_focused.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_function_profiles_clippy.log. These additive APIs
+  do not justify another corpus replay or whole-suite run; no fresh broad gate
+  is claimed for this item.
+- Formatting and diff checks pass.
