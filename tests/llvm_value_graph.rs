@@ -859,7 +859,7 @@ fn floating_class_masks_and_unwind_table_kinds_are_typed() {
         data.attributes(),
         &[Attribute::UnwindTable(UnwindTableKind::Synchronous)]
     );
-    let mask: FpClassMask = "nan nzero".parse().unwrap();
+    let mask = FpClassMask::NAN | FpClassMask::from(FpClass::NegativeZero);
     assert!(mask.contains(FpClass::SignalingNan));
     assert!(mask.contains(FpClass::QuietNan));
     assert!(mask.contains(FpClass::NegativeZero));
@@ -884,7 +884,10 @@ fn floating_class_masks_and_unwind_table_kinds_are_typed() {
     );
     for mask in 1..=1023 {
         let mask = FpClassMask::from_bits(mask).unwrap();
-        assert_eq!(mask.to_string().parse::<FpClassMask>(), Ok(mask));
+        assert_eq!(
+            llvm_parse::parse_fp_class_mask(&llvm_print::format_fp_class_mask(mask)),
+            Some(mask)
+        );
     }
     for invalid in ["0", "1024", "-1", "none", "nan 4", "unknown"] {
         let text = format!("declare void @bad(float nofpclass({invalid}))\n");

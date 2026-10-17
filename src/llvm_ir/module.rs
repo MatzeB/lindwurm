@@ -323,7 +323,6 @@ pub enum MetadataValue {
 pub enum MetadataNodeData {
     Tuple {
         operands: Vec<MetadataValue>,
-        bare: bool,
     },
     Specialized {
         kind: super::DebugNodeKind,

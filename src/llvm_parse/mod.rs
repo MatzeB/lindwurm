@@ -39,3 +39,8 @@ pub use types::{AddressSpaces, TypeError, parse_type, parse_type_with_address_sp
 
 mod data_layout;
 pub use data_layout::parse_data_layout;
+
+mod fp_class;
+pub use fp_class::parse_fp_class_mask;
+mod calling_convention;
+pub use calling_convention::parse_calling_convention;

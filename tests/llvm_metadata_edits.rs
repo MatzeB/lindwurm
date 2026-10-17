@@ -179,7 +179,6 @@ fn numbered_metadata_definitions_cannot_publish_local_values_even_with_a_local_a
                     ty: Type::Integer(32),
                     operand,
                 }],
-                bare: false,
             },
         )
         .unwrap();
@@ -268,14 +267,7 @@ fn forward_attachment_nodes_can_be_defined_after_the_list_is_installed() {
         .unwrap();
     assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     module
-        .define_metadata(
-            500,
-            false,
-            MetadataNodeData::Tuple {
-                operands: vec![],
-                bare: false,
-            },
-        )
+        .define_metadata(500, false, MetadataNodeData::Tuple { operands: vec![] })
         .unwrap();
     stable(&module);
 }

@@ -1,12 +1,15 @@
 //! Module-owned LLVM IR with typed values, operand links, and reverse uses.
 //!
 //! ```
-//! use llparse::{llvm_ir::{Constant, Module, Type}, llvm_parse, llvm_print};
+//! use llparse::{llvm_ir::{Constant, InstructionData, Module, Opcode, Type}, llvm_print};
 //!
-//! let mut module: Module = llvm_parse::parse(
-//!     "define i32 @id(i32 %x) {\nentry:\n  ret i32 %x\n}\n"
+//! let mut module = Module::new();
+//! let function = module.add_function_with_type("id", Type::Integer(32))?;
+//! let argument = module.add_argument(function, Type::Integer(32), Some("x".into()))?;
+//! let entry = module.append_block(function, Some("entry".into()))?;
+//! module.append_instruction_with_operands(
+//!     entry, Opcode::Ret, None, InstructionData::Plain, &[argument],
 //! )?;
-//! let argument = module.functions().next().unwrap().1.arguments()[0];
 //! let seven = module.add_integer_constant(Type::Integer(32), 7)?;
 //! assert!(matches!(module.value(seven)?.constant, Some(Constant::Integer(_))));
 //! module.replace_all_uses(argument, seven)?;

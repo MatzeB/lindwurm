@@ -358,14 +358,7 @@ fn sparse_metadata_value_slots_keep_uses_and_reject_other_owners_before_installa
     );
     assert!(module.metadata_node(other).unwrap().data.is_none());
     module
-        .set_metadata_data(
-            other,
-            false,
-            Data::Tuple {
-                operands: vec![],
-                bare: false,
-            },
-        )
+        .set_metadata_data(other, false, Data::Tuple { operands: vec![] })
         .unwrap();
     module
         .add_named_metadata("bounds".into(), vec![owner])

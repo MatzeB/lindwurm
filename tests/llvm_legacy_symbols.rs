@@ -14,9 +14,9 @@ fn stable(module: &llparse::llvm_ir::Module) -> String {
 #[test]
 fn legacy_calling_conventions_share_numeric_identity_on_functions_and_calls() {
     for (keyword, number) in [("hhvmcc", 81), ("hhvm_ccc", 82)] {
-        let convention = CallingConvention::from_keyword(keyword).unwrap();
+        let convention = llvm_parse::parse_calling_convention(keyword).unwrap();
         assert_eq!(convention, CallingConvention::from_number(number).unwrap());
-        assert_eq!(convention.to_string(), keyword);
+        assert_eq!(llvm_print::format_calling_convention(convention), keyword);
         let source = format!(
             "declare cc{number} i32 @g(i32)\ndefine {keyword} i32 @f(i32 %x) {{\nentry:\n%r = musttail call cc {number} i32 @g(i32 %x)\nret i32 %r\n}}\n"
         );

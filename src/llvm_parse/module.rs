@@ -637,11 +637,10 @@ fn parse_attribute(
             .strip_suffix(')')
             .ok_or_else(|| error(line, "invalid attribute argument"))?;
         let structured = match name {
-            "nofpclass" => {
-                Some(Attribute::NoFpClass(arg.parse().map_err(|_| {
-                    error(line, "invalid floating point class mask")
-                })?))
-            }
+            "nofpclass" => Some(Attribute::NoFpClass(
+                super::parse_fp_class_mask(arg)
+                    .ok_or_else(|| error(line, "invalid floating point class mask"))?,
+            )),
             "uwtable" => Some(Attribute::UnwindTable(
                 arg.trim()
                     .parse()
@@ -1067,13 +1066,10 @@ fn parse_metadata_data(
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<MetadataNodeData, ParseError> {
-    let (bare, body) = if let Some(body) = text.strip_prefix("!{") {
-        (false, body)
-    } else if let Some(body) = text.strip_prefix('{') {
-        (true, body)
-    } else {
-        (false, "")
-    };
+    let body = text
+        .strip_prefix("!{")
+        .or_else(|| text.strip_prefix('{'))
+        .unwrap_or("");
     if let Some(body) = body.strip_suffix('}') {
         let mut operands = Vec::new();
         if !body.trim().is_empty() {
@@ -1089,7 +1085,7 @@ fn parse_metadata_data(
                 )?);
             }
         }
-        return Ok(MetadataNodeData::Tuple { operands, bare });
+        return Ok(MetadataNodeData::Tuple { operands });
     }
     let body = text
         .strip_prefix('!')
@@ -1355,12 +1351,21 @@ fn parse_calling_convention(
             .strip_prefix('(')
             .and_then(|tail| tail.split_once(')'))
             .ok_or_else(|| error(line, "invalid RISC-V vector length calling convention"))?;
-        let convention =
-            CallingConvention::from_keyword(&format!("riscv_vls_cc({})", length.trim()))
-                .ok_or_else(|| error(line, "invalid RISC-V vector length calling convention"))?;
+        let length = length.trim();
+        if length.is_empty() || !length.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(error(
+                line,
+                "invalid RISC-V vector length calling convention",
+            ));
+        }
+        let convention = length
+            .parse::<u32>()
+            .ok()
+            .and_then(CallingConvention::from_riscv_vector_length)
+            .ok_or_else(|| error(line, "invalid RISC-V vector length calling convention"))?;
         return Ok((convention, tail.trim_start()));
     }
-    if let Some(convention) = CallingConvention::from_keyword(word) {
+    if let Some(convention) = super::parse_calling_convention(word) {
         return Ok((convention, tail));
     }
     Ok((CallingConvention::C, rest))

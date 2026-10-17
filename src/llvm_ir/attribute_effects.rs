@@ -132,66 +132,6 @@ impl std::ops::BitOr for FpClassMask {
     }
 }
 
-const FP_CLASS_NAMES: &[(u16, &str)] = &[
-    (1023, "all"),
-    (3, "nan"),
-    (1, "snan"),
-    (2, "qnan"),
-    (516, "inf"),
-    (4, "ninf"),
-    (512, "pinf"),
-    (96, "zero"),
-    (32, "nzero"),
-    (64, "pzero"),
-    (144, "sub"),
-    (16, "nsub"),
-    (128, "psub"),
-    (264, "norm"),
-    (8, "nnorm"),
-    (256, "pnorm"),
-];
-
-impl FromStr for FpClassMask {
-    type Err = ();
-    fn from_str(text: &str) -> Result<Self, ()> {
-        if let Ok(bits) = text.trim().parse::<u16>() {
-            return Self::from_bits(bits).ok_or(());
-        }
-        let mut bits = 0;
-        let mut seen = false;
-        for word in text.split_whitespace() {
-            bits |= FP_CLASS_NAMES
-                .iter()
-                .find(|(_, name)| *name == word)
-                .ok_or(())?
-                .0;
-            seen = true;
-        }
-        if seen { Ok(Self(bits)) } else { Err(()) }
-    }
-}
-
-impl fmt::Display for FpClassMask {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut bits = self.0;
-        let mut first = true;
-        if bits == 0 {
-            return f.write_str("none");
-        }
-        for &(mask, name) in FP_CLASS_NAMES {
-            if bits & mask == mask {
-                if !first {
-                    f.write_str(" ")?;
-                }
-                f.write_str(name)?;
-                bits &= !mask;
-                first = false;
-            }
-        }
-        Ok(())
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemoryEffects {
     pub default: MemoryAccess,

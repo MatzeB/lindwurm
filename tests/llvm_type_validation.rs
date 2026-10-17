@@ -190,7 +190,6 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
             ty: invalid,
             operand: module.instruction(instructions[1]).unwrap().operands()[0],
         }],
-        bare: false,
     };
     assert_eq!(
         module.define_metadata(99, false, metadata.clone()),
@@ -210,10 +209,7 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
         .set_metadata_data(
             reserved,
             false,
-            MetadataNodeData::Tuple {
-                operands: vec![],
-                bare: false,
-            },
+            MetadataNodeData::Tuple { operands: vec![] },
         )
         .unwrap();
     assert!(module.named_global(b"bad").is_none());

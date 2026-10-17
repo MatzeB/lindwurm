@@ -5501,3 +5501,46 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   targets, including both doctests. Evidence: /tmp/llparse_metadata_payload_full.log.
   Formatting and diff checks pass. No further full-suite process is pending.
 
+## 2026-10-17 — Final semantic/I/O boundary migration
+
+- Moved compound FP-class mask and calling-convention decoding/formatting from
+  llvm_ir into explicit llvm_parse/llvm_print APIs, with private shared alias
+  tables. Masks retain native bit/class operations; calling conventions retain
+  numeric identities and gain RISC-V vector-length construction/query methods.
+  Module parsing now constructs RISC-V conventions directly instead of formatting
+  and reparsing a string. Signed vector-length tokens are rejected consistently.
+- Removed metadata tuples' bare spelling flag. Legacy bare tuple input remains
+  accepted; the semantic payload stores operands and output is canonical !{...}.
+  Existing native constructors were migrated. Empty FP masks serialize as numeric
+  zero for standalone codec roundtrips; nofpclass still rejects empty masks.
+- Added boundary regressions over all 1024 mask values and calling-convention
+  identities, every native RISC-V vector length, malformed fragments and legacy
+  tuple canonicalization. Focused gates pass 153 tests across four targets:
+  /tmp/llparse_final_boundary_focused.log. All-target Clippy with warnings denied
+  and the three example builds pass: /tmp/llparse_final_boundary_clippy.log and
+  /tmp/llparse_final_boundary_build.log.
+- Added examples/native_ir.rs: native function/instruction/metadata construction,
+  ownership/use inspection, RAUW updating instruction and metadata inputs, and
+  real dead-code elimination before final serialization. The output
+  /tmp/llparse_native_ir.ll passes verified stable roundtrip. The introductory
+  IR doctest now also constructs its function without reading source.
+- Audited compound codecs, string fields, keyword helpers and production source
+  dependencies. No production IR/pass imports or calls reader/printer codecs;
+  IR-source references are documentation or cfg(test), and the sole pass format
+  operation generates a GEP debug name. Legitimate byte/string data, diagnostics,
+  intrinsic names and bounded enum lookups are classified in llvm_ir_model.md.
+  Audit evidence: /tmp/llparse_final_boundary_audit.json and companion search files.
+- Four corpus replays preserve identical acceptance per file: Assembler 216/216,
+  Transforms 350/350, benchmark 250/250 and mixed LLVM 328/350 with the same
+  twenty-two failures. Reports: /tmp/llparse_final_boundary_{assembler,transforms,
+  bench,mixed}.json. The Python strength-reduction fixture comparison retains
+  18/19 matches when local debug names are ignored; the sole exact-output diff is
+  equivalent e-i64:64 versus canonical i64:64 layout spelling. There are no Rust
+  execution errors or Python unsupported cases. Raw debug-name diffs are also
+  retained in /tmp/llparse_final_boundary_python_lsr.log; the numbered comparison
+  is /tmp/llparse_final_boundary_python_lsr_numbered.log. No pass logic changed.
+- The complete Rust suite passed with --no-fail-fast: 844 tests across 111
+  targets, including both doctests. Evidence: /tmp/llparse_final_boundary_full.log.
+  Formatting and diff checks pass. This completes P2 and the planned textual
+  representation cleanup. Full LLVM coverage, deeper debug semantics and the
+  general strength-reduction solver remain open; the broad IR goal stays active.

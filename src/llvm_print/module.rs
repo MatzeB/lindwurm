@@ -253,7 +253,7 @@ fn print_attribute(
             );
             format!("memory({})", fields.join(", "))
         }
-        Attribute::NoFpClass(mask) => format!("nofpclass({mask})"),
+        Attribute::NoFpClass(mask) => format!("nofpclass({})", super::format_fp_class_mask(*mask)),
         Attribute::UnwindTable(crate::llvm_ir::UnwindTableKind::Asynchronous) => "uwtable".into(),
         Attribute::UnwindTable(kind) => format!("uwtable({kind})"),
         Attribute::AllocationKind(kinds) => format!(
@@ -348,11 +348,8 @@ fn print_metadata_node(
         out.push_str("distinct ");
     }
     match node.data.as_ref().ok_or(IrError::InvalidMetadata)? {
-        MetadataNodeData::Tuple { operands, bare } => {
-            if !bare {
-                out.push('!');
-            }
-            out.push('{');
+        MetadataNodeData::Tuple { operands } => {
+            out.push_str("!{");
             for (index, operand) in operands.iter().enumerate() {
                 if index > 0 {
                     out.push_str(", ");
@@ -1006,7 +1003,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             DllStorage::Export => out.push_str("dllexport "),
         }
         if function.calling_convention != CallingConvention::C {
-            write!(out, "{} ", function.calling_convention).unwrap();
+            write!(
+                out,
+                "{} ",
+                super::format_calling_convention(function.calling_convention)
+            )
+            .unwrap();
         }
         for attribute in function.return_attributes() {
             write!(out, "{} ", print_attribute(module, attribute, false)?).unwrap();
@@ -1833,7 +1835,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         out.push_str(opcode.as_str());
                         write_fast_math_flags(&mut out, properties.fast_math);
                         if properties.calling_convention != CallingConvention::C {
-                            write!(out, " {}", properties.calling_convention).unwrap();
+                            write!(
+                                out,
+                                " {}",
+                                super::format_calling_convention(properties.calling_convention)
+                            )
+                            .unwrap();
                         }
                         for attribute in &properties.return_attributes {
                             write!(out, " {}", print_attribute(module, attribute, false)?).unwrap();

@@ -212,3 +212,97 @@ fn staged_type_validation_and_printing_share_the_semantic_ownership_checks() {
         Err(IrError::InvalidType)
     );
 }
+
+#[test]
+fn fp_masks_have_native_bits_and_io_only_compound_spelling() {
+    use llparse::llvm_ir::{FpClass, FpClassMask};
+    for bits in 0..=1023 {
+        let mask = FpClassMask::from_bits(bits).unwrap();
+        assert_eq!(
+            llvm_parse::parse_fp_class_mask(&llvm_print::format_fp_class_mask(mask)),
+            Some(mask)
+        );
+        assert_eq!(mask.contains(FpClass::NegativeZero), bits & 32 != 0);
+    }
+    for text in ["nan nzero", "u0x23", "35"] {
+        assert_eq!(
+            llvm_parse::parse_fp_class_mask(text),
+            FpClassMask::from_bits(35)
+        );
+    }
+    for text in [
+        "",
+        "none",
+        "1024",
+        "u0x400",
+        "+1",
+        "-1",
+        "nan 1",
+        "nan\u{a0}zero",
+    ] {
+        assert!(llvm_parse::parse_fp_class_mask(text).is_none(), "{text:?}");
+    }
+    assert!(llvm_parse::parse_module("declare nofpclass(0) float @f()\n").is_err());
+    let module = llvm_parse::parse_module("declare nofpclass(u0x23) float @f()\n").unwrap();
+    let printed = llvm_print::print_module(&module).unwrap();
+    assert!(printed.contains("nofpclass(nan nzero)"));
+}
+
+#[test]
+fn calling_conventions_roundtrip_all_numeric_identities_and_native_vector_lengths() {
+    use llparse::llvm_ir::CallingConvention as C;
+    for number in 0..=1023 {
+        let cc = C::from_number(number).unwrap();
+        assert_eq!(
+            llvm_parse::parse_calling_convention(&llvm_print::format_calling_convention(cc)),
+            Some(cc)
+        );
+    }
+    for shift in 5..=16 {
+        let length = 1 << shift;
+        let cc = C::from_riscv_vector_length(length).unwrap();
+        assert_eq!(cc.riscv_vector_length(), Some(length));
+        let spelling = format!("riscv_vls_cc ( {length} )");
+        assert_eq!(llvm_parse::parse_calling_convention(&spelling), Some(cc));
+        let module = llvm_parse::parse_module(&format!("declare {spelling} void @f()\n")).unwrap();
+        let printed = llvm_print::print_module(&module).unwrap();
+        assert_eq!(
+            llvm_print::print_module(&llvm_parse::parse_module(&printed).unwrap()).unwrap(),
+            printed
+        );
+    }
+    for length in [0, 16, 33, 65537, 131072, u32::MAX] {
+        assert_eq!(C::from_riscv_vector_length(length), None);
+    }
+    for spelling in [
+        "riscv_vls_cc(+256)",
+        "riscv_vls_cc(-256)",
+        "riscv_vls_cc(33)",
+        "riscv_vls_cc()",
+        "cc 1024",
+        "cc +42",
+        "cc -1",
+    ] {
+        assert!(
+            llvm_parse::parse_calling_convention(spelling).is_none(),
+            "{spelling}"
+        );
+        assert!(
+            llvm_parse::parse_module(&format!("declare {spelling} void @f()\n")).is_err(),
+            "{spelling}"
+        );
+    }
+}
+
+#[test]
+fn legacy_bare_metadata_tuples_are_input_spelling_only() {
+    let bare = llvm_parse::parse_module("!0 = {i32 7, {i64 9}}\n").unwrap();
+    let canonical = llvm_parse::parse_module("!0 = !{i32 7, !{i64 9}}\n").unwrap();
+    let printed = llvm_print::print_module(&bare).unwrap();
+    assert_eq!(printed, llvm_print::print_module(&canonical).unwrap());
+    assert!(printed.contains("!0 = !{i32 7, !{i64 9}}"));
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&printed).unwrap()).unwrap(),
+        printed
+    );
+}

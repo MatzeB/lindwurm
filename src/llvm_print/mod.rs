@@ -11,3 +11,8 @@ pub use types::{TypeDisplay, display_named_type, display_type};
 
 mod data_layout;
 pub use data_layout::format_data_layout;
+
+mod fp_class;
+pub use fp_class::format_fp_class_mask;
+mod calling_convention;
+pub use calling_convention::format_calling_convention;

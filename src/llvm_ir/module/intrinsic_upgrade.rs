@@ -307,7 +307,6 @@ impl Module {
                         false,
                         MetadataNodeData::Tuple {
                             operands: Vec::new(),
-                            bare: false,
                         },
                     )?;
                     let wrapper = self.metadata_values[id.slot]

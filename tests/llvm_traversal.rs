@@ -238,7 +238,6 @@ fn staged_links_and_retired_handles_are_visible_or_rejected_as_appropriate() {
             999,
             false,
             MetadataNodeData::Tuple {
-                bare: false,
                 operands: vec![
                     MetadataValue::Null,
                     MetadataValue::String(b"x".to_vec()),

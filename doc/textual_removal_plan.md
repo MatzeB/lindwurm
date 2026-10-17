@@ -38,10 +38,11 @@ Debug names already live in the module name map rather than value identity.
   codecs are removed. Typed maps, integer fields, bounded resolution kinds and
   linked references replace semantic keyword/field strings.
 
-## Remaining work, prioritized
+## Completion status
 
-The historical steps below describe what has already landed. Use this list for
-the remaining execution order; these are separate, committable work items.
+P0–P2 are complete. Their requirements and execution order are retained below
+for reference. Verification and limitations are recorded in doc/log.md; the
+broader LLVM-IR expressiveness goal remains active.
 
 ### P0 — Replace ThinLTO's generic semantic trees
 
@@ -49,7 +50,7 @@ Implemented across all families; verification is recorded in doc/log.md. The
 former representation blocker was `SummaryValue::Keyword(String)` and optional
 string field names. They have been deleted. Native type-ID/devirtualization maps
 and compatible-vtable records complete the migration, with per-family source
-decoding and checked handle kinds. P1 has also landed; P2 remains.
+decoding and checked handle kinds. P1 and P2 have also landed.
 
 1. Inventory the pinned LLVM reader's summary forms and our supported fixtures.
    Define typed payloads for module/global-value/type-ID/compatible-vtable
@@ -81,7 +82,7 @@ set_debug_metadata_field handles checked named fields. Native identity, numberin
 and item order survive; slots are reindexed/retired with reciprocal uses intact.
 Forward construction remains supported and failed edits preserve prior state.
 The printer now numbers published anonymous cycles/shared nodes without mutating
-their native identities. P2 is the remaining boundary-cleanup priority.
+their native identities. P2 is also complete.
 
 Add checked payload/field replacement while retaining metadata identity.
 Changes must preserve reciprocal value uses, correctly reindex or retire sparse
@@ -103,14 +104,17 @@ debug-name formatting, which is legitimate string data. Keep that distinction.
 Small enum keyword lookup helpers are not an opaque IR representation. Compound
 source grammars and spelling-only fields still belong at the I/O boundary.
 
-Current worktree changes move FP-class mask and calling-convention codecs into
-the reader/printer, expose native RISC-V vector-length construction/queries, and
-remove metadata tuples' spelling-only `bare` flag. Legacy bare input is accepted
-and output is canonical `!{...}`. These edits compile with `cargo check
---all-targets`; they are uncommitted and their final runtime gates remain pending.
-Do not count them as completed yet.
+Implemented: FP-class mask and calling-convention codecs live in the
+reader/printer, native RISC-V vector-length construction/queries are available,
+and metadata tuples no longer carry the spelling-only `bare` flag. Legacy bare
+input is accepted and output is canonical `!{...}`. The native_ir example and
+introductory doctest construct/edit IR without a source reader. The audit is
+recorded in llvm_ir_model.md. All-target Clippy and the full suite pass (844 tests,
+111 targets); four corpus replays retain identical per-file acceptance. The
+Python fixture comparison retains its prior single layout-spelling diff after
+ignoring local names. Detailed evidence is in doc/log.md.
 
-Finish P2 in this order:
+P2 followed this order:
 
 1. **Finish the existing boundary migration.** Check public fragment readers and
    module parsing agree on accepted forms, especially RISC-V length tokens.

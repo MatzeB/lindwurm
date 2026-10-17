@@ -6,10 +6,7 @@ use llparse::{llvm_parse, llvm_print};
 
 const LOCAL: &str = include_str!("fixtures/metadata_edits.ll");
 fn tuple(operands: Vec<V>) -> D {
-    D::Tuple {
-        operands,
-        bare: false,
-    }
+    D::Tuple { operands }
 }
 fn typed(ty: Type, operand: OperandId) -> V {
     V::TypedValue { ty, operand }

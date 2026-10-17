@@ -1179,11 +1179,43 @@ The source-facing API migration is:
 | Byte/string escaping and floating codecs in `llvm_ir` | Decode/parse functions in `llvm_parse`; format functions in `llvm_print` |
 | `DataLayout::new(specification)` | `llvm_parse::parse_data_layout(specification)`; native target edits use validated property setters |
 | `X86_DEFAULT_DATA_LAYOUT` string | `llvm_passes::x86_default_data_layout()` borrowed target object |
+| `FpClassMask::from_str` / `Display` | `llvm_parse::parse_fp_class_mask` / `llvm_print::format_fp_class_mask`; native masks use `from_bits`, class conversion and bitwise union |
+| `CallingConvention::from_keyword` / `Display` | `llvm_parse::parse_calling_convention` / `llvm_print::format_calling_convention`; native construction uses numeric IDs or `from_riscv_vector_length` |
+| `MetadataNodeData::Tuple::bare` | Removed; tuples store operands, the reader accepts legacy bare tuples and the printer emits canonical `!{...}` |
 
-There are no compatibility aliases or source parsing methods on semantic values.
+
+The `native_ir` example constructs a function and metadata from native values,
+checks uses and ownership, replaces inputs and runs dead-code elimination. Its
+only source-facing operation is final serialization. Calling conventions expose
+`number()` and `riscv_vector_length()` queries; FP masks expose native bit and
+class queries. Empty masks are valid analysis values but invalid `nofpclass`
+attributes.
+
+There are no compatibility aliases or compound source parsing methods on semantic values.
 Reader helpers decode source; module builders validate and intern the resulting
 typed constants. Expressions and symbolic literals still require the complete
 module reader so their operands can be resolved into handles.
+
+### Boundary audit
+
+The final migration audit found no production `llvm_ir` or `llvm_passes` calls
+into `llvm_parse`/`llvm_print`. References in IR sources are documentation and
+`cfg(test)` checks. The pass formatting search finds only generated GEP debug
+names. IR formatting is limited to diagnostics, unique names and intrinsic symbol
+names; intrinsic names identify callable symbols rather than stored LLVM syntax.
+
+Retained byte/string fields carry symbol/type/metadata names, source filenames,
+target triples, inline assembly/constraints, string attributes, bundle tags,
+synchronization scopes, section/partition/GC names, metadata/constants and summary
+module paths/global names. Bounded keyword lookup/display helpers describe enum
+members. No compound type/literal/layout/mask/calling-convention grammar remains
+in semantic constructors. Metadata tuples carry operands without spelling flags.
+Use-list ordering hints remain separate serialization directives over native
+handles; analyses and transformations do not interpret source to use the graph.
+
+This boundary is a representation guarantee, not a claim that every LLVM syntax
+version or semantic rule is covered. Deeper debug referent rules, intrinsic
+schemas and broader pass algorithms remain independent work.
 
 After resolving uses to handles,
 the parser discards the source numbers. A temporary
