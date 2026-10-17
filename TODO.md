@@ -372,7 +372,7 @@ next to a `sub` of the same operands shares its flags through the x86 CSE
 policy (`x86/cse.py`), which placement runs over the whole function.
 
 - The old combine also merged `mov C; sub C, x` with `cmp x, C`, giving `abs`
-  its `neg` + `cmovl` (`test/x86/conditions/cg.abs.t` has a `test` more since). That needs a
+  its `neg` + `cmovl` (`test/x86/conditions/abs_asm.mi` has a `test` more since). That needs a
   rule of its own, in the CSE policy or in combine.
 
 Still to do from the list of comparison patterns:

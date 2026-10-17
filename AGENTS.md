@@ -263,7 +263,7 @@ does not come to an end. A new field that links back or sideways needs
 `scripts/test.sh` passes `--shell="$(command -v bash)"` because prysk defaults to
 `/bin/bash`, which does not exist on NixOS. Test paths among its arguments
 replace the default `test/ ir/tests/`, so `bash scripts/test.sh
-test/x86/conditions/cg.abs.t test/x86/isel/pass_abs.mi` runs just those two;
+test/x86/conditions/cg.cmov_conversion.t test/x86/isel/pass_abs.mi` runs just those two;
 other arguments, such as `-k` or `--update-mi`, go to pytest as well.
 
 ## Code style

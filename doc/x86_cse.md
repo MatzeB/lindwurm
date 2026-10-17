@@ -85,7 +85,7 @@ one block, and a CSE rule is enough.
 ## Ideas
 
 - The old combine also merged `mov C; sub C, x` with `cmp x, C`, which gave
-  `abs` a `neg` + `cmovl`; `test/x86/conditions/cg.abs.t` has a `test` more since. A rule of
+  `abs` a `neg` + `cmovl`; `test/x86/conditions/abs_asm.mi` has a `test` more since. A rule of
   its own, here or in combine.
 - A LEA and an `add` of the same operands compute the same value. Flag reuse
   sidesteps the need to merge them today, but a rule that keeps the `add`

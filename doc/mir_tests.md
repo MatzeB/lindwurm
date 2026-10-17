@@ -366,10 +366,10 @@ In `test/x86/conditions/` (names below omit that directory):
 | `cg.cmov_conversion.t` | `cmov_conversion.mi`; shell keeps CLI override/counts |
 | `cg.condition_widening.t` | `condition_widening.mi`, `condition_widening_isel.mi` |
 | `cg.constant_selects.t` | `constant_selects.mi` (rewrite), `constant_selects_isel.mi` |
-| `cg.fcmp_branch.t` | `fcmp_branch.mi`; shell keeps compound JCC emission |
+| `cg.fcmp_branch.t` | `fcmp_branch.mi`; compound JCC emission in `fcmp_branch_asm.mi` |
 | `cg.switch_lowering.t` | `switch_lowering.mi` (lower), `switch_lowering_isel.mi` |
 | `cg.truncated_boolean.t` | `truncated_boolean.mi` (isel) |
-| `cg.abs.t` | Kept: final NEG/TEST/CMOV assembly; isel already has pass coverage |
+| `cg.abs.t` | `abs_asm.mi`: final NEG/TEST/CMOV assembly |
 
 In `test/x86/loops/`:
 

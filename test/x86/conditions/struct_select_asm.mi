@@ -1,0 +1,48 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// A `select` of structs selects member by member, as SelectionDAG splits it
+// (x86/isel/lower_generic.py): one `cmov` per member of the `{ ptr, i32 }`
+// results, on the flags of one comparison.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { ptr, i32 } @best(ptr, i32)
+declare { ptr, i32 } @better(ptr, ptr, i32)
+}
+g = import generic
+func @better {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i32>):
+    %best:llvm<ptr> = g.global [@best]
+    %x:llvm<{ ptr, i32 }>, %1:state = g.call [function_type=llvm<"{ ptr, i32 } (ptr, i32)">] %best, %a, %n, %0
+    %y:llvm<{ ptr, i32 }>, %2:state = g.call [function_type=llvm<"{ ptr, i32 } (ptr, i32)">] %best, %b, %n, %1
+    %dx:llvm<i32> = g.extract_value [indices=(1)] %x
+    %dy:llvm<i32> = g.extract_value [indices=(1)] %y
+    %closer:llvm<i1> = g.icmp [pred=$g.slt] %dx, %dy
+    %r:llvm<{ ptr, i32 }> = g.select %closer, %x, %y
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<{ ptr, i32 }>):
+}
+// ```output
+// better:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rsi, (%rsp)
+// 	movq	%rdx, %rsi
+// 	movq	%rdx, 8(%rsp)
+// 	callq	best@PLT
+// 	movq	(%rsp), %rdi
+// 	movq	8(%rsp), %rsi
+// 	movq	%rdx, (%rsp)
+// 	movq	%rax, 8(%rsp)
+// 	callq	best@PLT
+// 	movq	(%rsp), %rcx
+// 	cmpl	%edx, %ecx
+// 	movq	8(%rsp), %rsi
+// 	cmovlq	%rsi, %rax
+// 	cmovll	%ecx, %edx
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
