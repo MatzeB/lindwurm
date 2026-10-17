@@ -1,0 +1,358 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Keep: emitted data bytes, padding, relocations, visibility and constructors.
+//
+// Record the data bytes, padding, relocation addends, symbol visibility and
+// constructor array directly. Pointer fields must name their actual symbols;
+// embedded zero bytes use length-preserving directives, not string truncation.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.padded = type { i8, i32, double, i16 }
+%struct.nested = type { [3 x i16], %struct.padded, ptr }
+$grp = comdat any
+@i8v = global i8 -5
+@i16v = global i16 -300
+@i64v = global i64 -1234567890123
+@i128v = global i128 170141183460469231731687303715884105727
+@f32v = global float 1.500000e+00
+@f64v = global double -2.250000e+00
+@f80v = global x86_fp80 0xK4000C000000000000000
+@nullv = global ptr null
+@undefv = global i32 undef
+@zerov = global [100 x i32] zeroinitializer
+@doubles = constant [4 x double] [double 1.000000e+00, double 2.500000e+00, double -0.000000e+00, double 0x7FF0000000000000]
+@ints = global [5 x i32] [i32 1, i32 -2, i32 0, i32 2147483647, i32 7]
+@padded = global %struct.padded { i8 1, i32 2, double 3.000000e+00, i16 4 }
+@nested = constant %struct.nested { [3 x i16] [i16 10, i16 20, i16 30], %struct.padded { i8 5, i32 6, double 7.000000e+00, i16 8 }, ptr getelementptr (i8, ptr @ints, i64 8) }
+@packed = global <{ i8, i32 }> <{ i8 9, i32 10 }>
+@vector = global <4 x i32> <i32 11, i32 12, i32 13, i32 14>
+@to_global = global ptr @padded
+@to_field = global ptr getelementptr inbounds (%struct.padded, ptr @padded, i64 0, i32 2)
+@to_function = constant ptr @answer
+@to_element = global ptr getelementptr inbounds ([5 x i32], ptr @ints, i64 0, i64 3)
+@string = private unnamed_addr constant [6 x i8] c"hello\00"
+@to_string = global ptr @string
+@weak = linkonce_odr global i32 42
+@hidden = hidden global i32 43
+@common = common global i64 0, align 8
+@constructed = global i32 0
+@in_section = global i32 44, section ".mydata"
+@in_comdat = linkonce_odr global i32 45, comdat($grp)
+@"quoted name" = global i32 46
+@__unnamed_1 = global i32 47
+@to_unnamed = global ptr @__unnamed_1
+@relative = constant i32 trunc (i64 sub (i64 ptrtoint (ptr @ints to i64), i64 ptrtoint (ptr @relative to i64)) to i32)
+@float_bits = global i32 bitcast (float 1.000000e+00 to i32)
+@extracted = global i32 extractelement (<2 x i32> <i32 48, i32 49>, i32 1)
+@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @construct, ptr null }]
+@llvm.used = appending global [1 x ptr] [ptr @hidden], section "llvm.metadata"
+declare i32 @answer()
+declare internal void @construct()
+}
+g = import generic
+func @answer {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.constant [constant="i32 42"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	answer
+// .p2align	4, 0x90
+// .type	answer,@function
+// answer:
+// 	.cfi_startproc
+// 	movl	$42, %eax
+// 	retq
+// .Lfunc_end0:
+// .size	answer, .Lfunc_end0-answer
+// 	.cfi_endproc
+// ```
+func @construct {
+  ^entry(%0:state):
+    %constructed:llvm<ptr> = g.global [@constructed]
+    %1:llvm<i32> = g.constant [constant="i32 99"]
+    %2:state = g.store %1, %constructed, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// .text
+// .p2align	4, 0x90
+// .type	construct,@function
+// construct:
+// 	.cfi_startproc
+// 	movq	constructed@GOTPCREL(%rip), %rax
+// 	movl	$99, (%rax)
+// 	retq
+// .Lfunc_end1:
+// .size	construct, .Lfunc_end1-construct
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .data
+// .globl	i8v
+// .type	i8v,@object
+// i8v:
+// 	.byte	251
+// .size	i8v, 1
+// .data
+// .p2align	1
+// .globl	i16v
+// .type	i16v,@object
+// i16v:
+// 	.short	65236
+// .size	i16v, 2
+// .data
+// .p2align	3
+// .globl	i64v
+// .type	i64v,@object
+// i64v:
+// 	.quad	18446742839141661493
+// .size	i64v, 8
+// .data
+// .p2align	4
+// .globl	i128v
+// .type	i128v,@object
+// i128v:
+// 	.quad	18446744073709551615
+// 	.quad	9223372036854775807
+// .size	i128v, 16
+// .data
+// .p2align	2
+// .globl	f32v
+// .type	f32v,@object
+// f32v:
+// 	.long	1069547520
+// .size	f32v, 4
+// .data
+// .p2align	3
+// .globl	f64v
+// .type	f64v,@object
+// f64v:
+// 	.quad	13835621005235585024
+// .size	f64v, 8
+// .data
+// .p2align	4
+// .globl	f80v
+// .type	f80v,@object
+// f80v:
+// 	.quad	13835058055282163712
+// 	.short	16384
+// 	.zero	6
+// .size	f80v, 16
+// .bss
+// .p2align	3
+// .globl	nullv
+// .type	nullv,@object
+// nullv:
+// 	.zero	8
+// .size	nullv, 8
+// .bss
+// .p2align	2
+// .globl	undefv
+// .type	undefv,@object
+// undefv:
+// 	.zero	4
+// .size	undefv, 4
+// .bss
+// .p2align	2
+// .globl	zerov
+// .type	zerov,@object
+// zerov:
+// 	.zero	400
+// .size	zerov, 400
+// .section	.rodata
+// .p2align	3
+// .globl	doubles
+// .type	doubles,@object
+// doubles:
+// 	.quad	4607182418800017408
+// 	.quad	4612811918334230528
+// 	.quad	9223372036854775808
+// 	.quad	9218868437227405312
+// .size	doubles, 32
+// .data
+// .p2align	2
+// .globl	ints
+// .type	ints,@object
+// ints:
+// 	.long	1
+// 	.long	4294967294
+// 	.zero	4
+// 	.long	2147483647
+// 	.long	7
+// .size	ints, 20
+// .data
+// .p2align	3
+// .globl	padded
+// .type	padded,@object
+// padded:
+// 	.byte	1
+// 	.zero	3
+// 	.long	2
+// 	.quad	4613937818241073152
+// 	.short	4
+// 	.zero	6
+// .size	padded, 24
+// .section	.data.rel.ro,"aw",@progbits
+// .p2align	3
+// .globl	nested
+// .type	nested,@object
+// nested:
+// 	.short	10
+// 	.short	20
+// 	.short	30
+// 	.zero	2
+// 	.byte	5
+// 	.zero	3
+// 	.long	6
+// 	.quad	4619567317775286272
+// 	.short	8
+// 	.zero	6
+// 	.quad	ints+8
+// .size	nested, 40
+// .data
+// .globl	packed
+// .type	packed,@object
+// packed:
+// 	.byte	9
+// 	.long	10
+// .size	packed, 5
+// .data
+// .p2align	4
+// .globl	vector
+// .type	vector,@object
+// vector:
+// 	.long	11
+// 	.long	12
+// 	.long	13
+// 	.long	14
+// .size	vector, 16
+// .data
+// .p2align	3
+// .globl	to_global
+// .type	to_global,@object
+// to_global:
+// 	.quad	padded
+// .size	to_global, 8
+// .data
+// .p2align	3
+// .globl	to_field
+// .type	to_field,@object
+// to_field:
+// 	.quad	padded+8
+// .size	to_field, 8
+// .section	.data.rel.ro,"aw",@progbits
+// .p2align	3
+// .globl	to_function
+// .type	to_function,@object
+// to_function:
+// 	.quad	answer
+// .size	to_function, 8
+// .data
+// .p2align	3
+// .globl	to_element
+// .type	to_element,@object
+// to_element:
+// 	.quad	ints+12
+// .size	to_element, 8
+// .section	.rodata
+// .type	.Lstring,@object
+// .Lstring:
+// 	.asciz	"hello"
+// .size	.Lstring, 6
+// .data
+// .p2align	3
+// .globl	to_string
+// .type	to_string,@object
+// to_string:
+// 	.quad	.Lstring
+// .size	to_string, 8
+// .data
+// .p2align	2
+// .weak	weak
+// .type	weak,@object
+// weak:
+// 	.long	42
+// .size	weak, 4
+// .data
+// .p2align	2
+// .globl	hidden
+// .hidden	hidden
+// .type	hidden,@object
+// hidden:
+// 	.long	43
+// .size	hidden, 4
+// .comm	common,8,8
+// .bss
+// .p2align	2
+// .globl	constructed
+// .type	constructed,@object
+// constructed:
+// 	.zero	4
+// .size	constructed, 4
+// .section	.mydata,"aw",@progbits
+// .p2align	2
+// .globl	in_section
+// .type	in_section,@object
+// in_section:
+// 	.long	44
+// .size	in_section, 4
+// .section	.data,"awG",@progbits,grp,comdat
+// .p2align	2
+// .weak	in_comdat
+// .type	in_comdat,@object
+// in_comdat:
+// 	.long	45
+// .size	in_comdat, 4
+// .data
+// .p2align	2
+// .globl	"quoted name"
+// .type	"quoted name",@object
+// "quoted name":
+// 	.long	46
+// .size	"quoted name", 4
+// .data
+// .p2align	2
+// .globl	__unnamed_1
+// .type	__unnamed_1,@object
+// __unnamed_1:
+// 	.long	47
+// .size	__unnamed_1, 4
+// .data
+// .p2align	3
+// .globl	to_unnamed
+// .type	to_unnamed,@object
+// to_unnamed:
+// 	.quad	__unnamed_1
+// .size	to_unnamed, 8
+// .section	.rodata
+// .p2align	2
+// .globl	relative
+// .type	relative,@object
+// relative:
+// 	.long	ints-relative
+// .size	relative, 4
+// .data
+// .p2align	2
+// .globl	float_bits
+// .type	float_bits,@object
+// float_bits:
+// 	.long	1065353216
+// .size	float_bits, 4
+// .data
+// .p2align	2
+// .globl	extracted
+// .type	extracted,@object
+// extracted:
+// 	.long	49
+// .size	extracted, 4
+// .section	.init_array,"aw",@init_array
+// .p2align	3
+// 	.quad	construct
+// .section	.note.GNU-stack,"",@progbits
+// ```

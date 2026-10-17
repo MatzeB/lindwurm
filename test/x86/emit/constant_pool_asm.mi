@@ -1,0 +1,148 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Keep: pool encodings/symbols and recreated operands in final assembly.
+//
+// Constants recreated after a call retain their values: the bound 1e6 is loaded
+// into XMM1 after clobber, and each loop iteration computes x*0.5+1.25+i/3.
+// The constant-pool encodings must match those operands. Scale has its own
+// single-precision pool and computes x*0.5+3 (5 becomes 5.5).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @clobber()
+declare double @series(i64)
+declare float @scale(float)
+}
+g = import generic
+func @series {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<double> = g.constant [constant="double 0.000000e+00"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<double> = g.constant [constant="double 1.000000e+06"]
+    %4:llvm<i64> = g.constant [constant="i64 1"]
+    %5:llvm<double> = g.constant [constant="double 3.000000e+00"]
+    %6:llvm<double> = g.constant [constant="double 1.250000e+00"]
+    %7:llvm<double> = g.constant [constant="double 5.000000e-01"]
+    %8:llvm<i64> = g.constant [constant="i64 -1"]
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %9:state = g.call [function_type=llvm<"void ()">] %clobber, %0
+    %lsr.add:llvm<i64> = g.add %n, %8
+    g.br
+    > ^loop %9, %2, %1
+  ^loop(%10:state, %i:llvm<i64>, %acc:llvm<double>):
+    %scaled:llvm<double> = g.fmul %acc, %7
+    %shifted:llvm<double> = g.fadd %scaled, %6
+    %f:llvm<double> = g.sitofp %i
+    %term:llvm<double> = g.fdiv %f, %5
+    %acc.next:llvm<double> = g.fadd %shifted, %term
+    %i.next:llvm<i64> = g.add %i, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %lsr.add, %i
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %acc.next, %3
+    %continue:llvm<i1> = g.and %more, %small
+    g.br [probabilities=(0x7c000000, 0x04000000)] %continue
+    > ^loop %10, %i.next, %acc.next
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11, %acc.next
+  ^abi_exit(%12:state, %13:llvm<double>):
+}
+// ```output
+// .text
+// .globl	series
+// .p2align	4, 0x90
+// .type	series,@function
+// series:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	callq	clobber@PLT
+// 	movq	(%rsp), %rax
+// 	decq	%rax
+// 	xorl	%ecx, %ecx
+// 	xorps	%xmm0, %xmm0
+// 	movsd	.Lconst.series.f64.412e848000000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB0_1:
+// 	mulsd	.Lconst.series.f64.3fe0000000000000(%rip), %xmm0
+// 	addsd	.Lconst.series.f64.3ff4000000000000(%rip), %xmm0
+// 	xorps	%xmm2, %xmm2
+// 	cvtsi2sd	%rcx, %xmm2
+// 	divsd	.Lconst.series.f64.4008000000000000(%rip), %xmm2
+// 	addsd	%xmm2, %xmm0
+// 	cmpq	%rcx, %rax
+// 	je	.LBB0_3
+// 	incq	%rcx
+// 	ucomisd	%xmm0, %xmm1
+// 	ja	.LBB0_1
+// .LBB0_3:
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end0:
+// .size	series, .Lfunc_end0-series
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.series.f64.412e848000000000,@object
+// .Lconst.series.f64.412e848000000000:
+// 	.quad	4696837146684686336
+// .size	.Lconst.series.f64.412e848000000000, 8
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.series.f64.4008000000000000,@object
+// .Lconst.series.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// .size	.Lconst.series.f64.4008000000000000, 8
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.series.f64.3ff4000000000000,@object
+// .Lconst.series.f64.3ff4000000000000:
+// 	.quad	4608308318706860032
+// .size	.Lconst.series.f64.3ff4000000000000, 8
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.series.f64.3fe0000000000000,@object
+// .Lconst.series.f64.3fe0000000000000:
+// 	.quad	4602678819172646912
+// .size	.Lconst.series.f64.3fe0000000000000, 8
+// ```
+func @scale {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.constant [constant="float 3.000000e+00"]
+    %2:llvm<float> = g.constant [constant="float 5.000000e-01"]
+    %r:llvm<float> = g.fmul %x, %2
+    %s:llvm<float> = g.fadd %r, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// .text
+// .globl	scale
+// .p2align	4, 0x90
+// .type	scale,@function
+// scale:
+// 	.cfi_startproc
+// 	mulss	.Lconst.scale.f32.3f000000(%rip), %xmm0
+// 	addss	.Lconst.scale.f32.40400000(%rip), %xmm0
+// 	retq
+// .Lfunc_end1:
+// .size	scale, .Lfunc_end1-scale
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	2
+// .type	.Lconst.scale.f32.40400000,@object
+// .Lconst.scale.f32.40400000:
+// 	.long	1077936128
+// .size	.Lconst.scale.f32.40400000, 4
+// .section	.rodata
+// .p2align	2
+// .type	.Lconst.scale.f32.3f000000,@object
+// .Lconst.scale.f32.3f000000:
+// 	.long	1056964608
+// .size	.Lconst.scale.f32.3f000000, 4
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```

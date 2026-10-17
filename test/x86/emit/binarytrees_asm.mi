@@ -1,0 +1,338 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Keep: whole-program recursive calls, loop joins and final register/stack flow.
+//
+//
+// Recursive pointer results and loop-carried totals must survive calls. Main
+// keeps the tree pointer across item_check for delete_tree, adds the 64-bit
+// check to the total, and visits depths 4,6,... through the requested bound.
+// The default bound is 12; an explicit bound below 4 prints a zero total.
+//
+//
+// Each node has two 64-bit child pointers at offsets 0 and 8. Both null leaf
+// inputs and both recursive results must survive malloc and reach their own
+// stores; in particular, the second recursion must not overwrite the first.
+//
+//
+// A leaf counts as 1. Each loop iteration recursively counts the left child,
+// adds 1 for the current node, and advances to the right child; the final
+// right leaf contributes another 1. The pointer and 64-bit accumulator must
+// survive the recursive call in distinct preserved registers.
+//
+//
+// Deletion keeps the original node across both child calls and passes that
+// node to free. Both paths restore RSP before the tail jump.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@.str = private constant [12 x i8] c"check: %ld\0A\00", align 1
+declare i32 @main(i32 noundef, ptr noundef readonly)
+declare i32 @atoi(ptr noundef)
+declare internal ptr @bottom_up_tree(i32 noundef)
+declare internal i64 @item_check(ptr noundef readonly)
+declare internal void @delete_tree(ptr noundef)
+declare i32 @printf(ptr noundef, ...)
+declare ptr @malloc(i64 noundef)
+declare void @free(ptr noundef)
+}
+g = import generic
+func @main {
+  ^entry(%0:state, %argc:llvm<i32>, %argv:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<i32> = g.constant [constant="i32 12"]
+    %6:llvm<i32> = g.constant [constant="i32 2"]
+    %delete_tree:llvm<ptr> = g.global [@delete_tree]
+    %item_check:llvm<ptr> = g.global [@item_check]
+    %bottom_up_tree:llvm<ptr> = g.global [@bottom_up_tree]
+    %.str:llvm<ptr> = g.global [@.str]
+    %printf:llvm<ptr> = g.global [@printf]
+    %7:llvm<i32> = g.constant [constant="i32 4"]
+    %atoi:llvm<ptr> = g.global [@atoi]
+    %8:llvm<i64> = g.constant [constant="i64 8"]
+    %9:llvm<i32> = g.constant [constant="i32 2"]
+    %cmp:llvm<i1> = g.icmp [pred=$g.eq] %argc, %9
+    g.br [probabilities=(0x40000000, 0x40000000)] %cmp
+    > ^if_end %0
+    > ^for_body_preheader %0, %5
+  ^if_end(%10:state):
+    %arrayidx:llvm<ptr> = g.ptr_add %argv, %8
+    %u0:llvm<ptr>, %11:state = g.load [align=8] %arrayidx, %10
+    %call:llvm<i32>, %12:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (ptr)">, tail_kind=$g.tail_call.tail] %atoi, %u0, %11
+    %cmp1_not10:llvm<i1> = g.icmp [pred=$g.slt] %call, %7
+    g.br [probabilities=(0x40000000, 0x40000000)] %cmp1_not10
+    > ^for_cond_cleanup %12, %4
+    > ^for_body_preheader %12, %call
+  ^for_body_preheader(%13:state, %maxdepth_015:llvm<i32>):
+    g.br
+    > ^for_body %13, %3, %2
+  ^for_body.loopexit(%14:state):
+    g.br
+    > ^for_cond_cleanup %14, %add
+  ^for_cond_cleanup(%15:state, %total_0_lcssa:llvm<i64>):
+    %call5:llvm<i32>, %16:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (ptr, ...)">, tail_kind=$g.tail_call.tail] %printf, %.str, %total_0_lcssa, %15
+    g.return
+    > ^exit %16, %1
+  ^for_body(%17:state, %depth_012:llvm<i32>, %total_011:llvm<i64>):
+    %call2:llvm<ptr>, %18:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"ptr (i32)">, tail_kind=$g.tail_call.tail] %bottom_up_tree, %depth_012, %17
+    %call3:llvm<i64>, %19:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i64 (ptr)">, tail_kind=$g.tail_call.tail] %item_check, %call2, %18
+    %add:llvm<i64> = g.add %call3, %total_011
+    %20:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %delete_tree, %call2, %19
+    %add4:llvm<i32> = g.add %depth_012, %6
+    %cmp1_not:llvm<i1> = g.icmp [pred=$g.sgt] %add4, %maxdepth_015
+    g.br [probabilities=(0x04000000, 0x7c000000)] %cmp1_not
+    > ^for_body.loopexit %20
+    > ^for_body %20, %add4, %add
+  ^exit(%21:state, %22:llvm<i32>):
+}
+// ```output
+// main:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movl	$12, %ecx
+// 	cmpl	$2, %edi
+// 	jne	.LBB0_2
+// 	movq	8(%rsi), %rdi
+// 	callq	atoi@PLT
+// 	movq	%rax, %rcx
+// 	cmpl	$4, %eax
+// 	jl	.LBB0_5
+// .LBB0_2:
+// 	movl	$4, %r15d
+// 	xorl	%r14d, %r14d
+// 	movq	%rcx, %r13
+// 	.p2align	4
+// .LBB0_3:
+// 	movq	%r15, %rdi
+// 	callq	bottom_up_tree
+// 	movq	%rax, %rdi
+// 	movq	%rax, (%rsp)
+// 	callq	item_check
+// 	addq	%rax, %r14
+// 	movq	(%rsp), %rdi
+// 	callq	delete_tree
+// 	addl	$2, %r15d
+// 	cmpl	%r13d, %r15d
+// 	jle	.LBB0_3
+// .LBB0_4:
+// 	leaq	.L.str(%rip), %rdi
+// 	movq	%r14, %rsi
+// 	xorl	%eax, %eax
+// 	callq	printf@PLT
+// 	xorl	%eax, %eax
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_5:
+// 	.cfi_def_cfa_offset 48
+// 	xorl	%r14d, %r14d
+// 	jmp	.LBB0_4
+// 	.cfi_endproc
+// ```
+func @bottom_up_tree {
+  ^entry(%0:state, %depth:llvm<i32>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %bottom_up_tree:llvm<ptr> = g.global [@bottom_up_tree]
+    %3:llvm<i32> = g.constant [constant="i32 -1"]
+    %4:llvm<i64> = g.constant [constant="i64 8"]
+    %5:llvm<i64> = g.constant [constant="i64 16"]
+    %malloc:llvm<ptr> = g.global [@malloc]
+    %6:llvm<i32> = g.constant [constant="i32 0"]
+    %cmp:llvm<i1> = g.icmp [pred=$g.sgt] %depth, %6
+    g.br [probabilities=(0x50000000, 0x30000000)] %cmp
+    > ^if_then %0
+    > ^common_ret %0, %2, %1
+  ^common_ret(%7:state, %sink9:llvm<ptr>, %sink:llvm<ptr>):
+    %call_i7:llvm<ptr>, %8:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"ptr (i64)">, tail_kind=$g.tail_call.tail] %malloc, %5, %7
+    %9:state = g.store [align=8] %sink9, %call_i7, %8
+    %arrayidx1_i8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %call_i7, %4
+    %10:state = g.store [align=8] %sink, %arrayidx1_i8, %9
+    g.return
+    > ^exit %10, %call_i7
+  ^if_then(%11:state):
+    %sub:llvm<i32> = g.add [flags=("nsw")] %depth, %3
+    %call:llvm<ptr>, %12:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"ptr (i32)">, tail_kind=$g.tail_call.tail] %bottom_up_tree, %sub, %11
+    %call2:llvm<ptr>, %13:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"ptr (i32)">, tail_kind=$g.tail_call.tail] %bottom_up_tree, %sub, %12
+    g.br
+    > ^common_ret %13, %call, %call2
+  ^exit(%14:state, %15:llvm<ptr>):
+}
+// ```output
+// bottom_up_tree:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	testl	%edi, %edi
+// 	jg	.LBB1_2
+// 	xorl	%eax, %eax
+// 	xorl	%ebx, %ebx
+// 	jmp	.LBB1_3
+// .LBB1_2:
+// 	leal	-1(%rdi), %ebx
+// 	movq	%rbx, %rdi
+// 	callq	bottom_up_tree
+// 	movq	%rbx, %rdi
+// 	movq	%rax, %rbx
+// 	callq	bottom_up_tree
+// .LBB1_3:
+// 	movl	$16, %edi
+// 	movq	%rax, (%rsp)
+// 	callq	malloc@PLT
+// 	movq	%rbx, (%rax)
+// 	movq	(%rsp), %rcx
+// 	movq	%rcx, 8(%rax)
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @item_check {
+  ^entry(%0:state, %tree:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %4:llvm<ptr> = g.constant [constant="ptr null"]
+    %5:llvm<i64> = g.constant [constant="i64 1"]
+    %6:llvm<i64> = g.constant [constant="i64 8"]
+    %item_check:llvm<ptr> = g.global [@item_check]
+    %7:llvm<ptr> = g.constant [constant="ptr null"]
+    %u0:llvm<ptr>, %8:state = g.load [align=8] %tree, %0
+    %cmp7:llvm<i1> = g.icmp [pred=$g.eq] %u0, %7
+    g.br [probabilities=(0x30000000, 0x50000000)] %cmp7
+    > ^return %8, %2
+    > ^if_end.preheader %8
+  ^if_end.preheader(%9:state):
+    g.br
+    > ^if_end %9, %u0, %tree, %1
+  ^if_end(%10:state, %u1:llvm<ptr>, %tree_tr9:llvm<ptr>, %accumulator_tr8:llvm<i64>):
+    %call:llvm<i64>, %11:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"i64 (ptr)">, tail_kind=$g.tail_call.tail] %item_check, %u1, %10
+    %arrayidx2:llvm<ptr> = g.ptr_add %tree_tr9, %6
+    %u2:llvm<ptr>, %12:state = g.load [align=8] %arrayidx2, %11
+    %add:llvm<i64> = g.add %accumulator_tr8, %5
+    %add4:llvm<i64> = g.add %add, %call
+    %u3:llvm<ptr>, %13:state = g.load [align=8] %u2, %11
+    %cmp:llvm<i1> = g.icmp [pred=$g.eq] %u3, %4
+    %14:state = g.state_join %12:state, %13:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %cmp
+    > ^return_loopexit %14
+    > ^if_end %14, %u3, %u2, %add4
+  ^return_loopexit(%15:state):
+    %u4:llvm<i64> = g.add %add4, %3
+    g.br
+    > ^return %15, %u4
+  ^return(%16:state, %accumulator_tr_lcssa:llvm<i64>):
+    g.return
+    > ^exit %16, %accumulator_tr_lcssa
+  ^exit(%17:state, %18:llvm<i64>):
+}
+// ```output
+// item_check:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	testq	%rax, %rax
+// 	je	.LBB2_4
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rdi, %r14
+// 	xorl	%r15d, %r15d
+// 	movq	%rax, %rdi
+// 	.p2align	4
+// .LBB2_2:
+// 	callq	item_check
+// 	leaq	1(%r15,%rax), %r15
+// 	movq	8(%r14), %r14
+// 	movq	(%r14), %rdi
+// 	testq	%rdi, %rdi
+// 	jne	.LBB2_2
+// 	leaq	1(%r15), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_4:
+// 	.cfi_restore %r15
+// 	.cfi_restore %r14
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @delete_tree {
+  ^entry(%0:state, %tree:llvm<ptr>):
+    %free:llvm<ptr> = g.global [@free]
+    %1:llvm<i64> = g.constant [constant="i64 8"]
+    %delete_tree:llvm<ptr> = g.global [@delete_tree]
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %u0:llvm<ptr>, %3:state = g.load [align=8] %tree, %0
+    %cmp_not:llvm<i1> = g.icmp [pred=$g.eq] %u0, %2
+    g.br [probabilities=(0x30000000, 0x50000000)] %cmp_not
+    > ^if_end %3
+    > ^if_then %3
+  ^if_then(%4:state):
+    %5:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %delete_tree, %u0, %4
+    %arrayidx2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %tree, %1
+    %u1:llvm<ptr>, %6:state = g.load [align=8] %arrayidx2, %5
+    %7:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %delete_tree, %u1, %6
+    g.br
+    > ^if_end %7
+  ^if_end(%8:state):
+    %9:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %free, %tree, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// delete_tree:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	(%rdi), %rax
+// 	testq	%rax, %rax
+// 	jne	.LBB3_2
+// 	movq	%rdi, (%rsp)
+// 	jmp	.LBB3_3
+// .LBB3_2:
+// 	movq	%rdi, (%rsp)
+// 	movq	%rax, %rdi
+// 	callq	delete_tree
+// 	movq	(%rsp), %rax
+// 	movq	8(%rax), %rdi
+// 	callq	delete_tree
+// .LBB3_3:
+// 	movq	(%rsp), %rdi
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	free@PLT
+// 	.cfi_endproc
+// ```

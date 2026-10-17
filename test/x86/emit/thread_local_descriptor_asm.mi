@@ -1,0 +1,141 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=gd_load --function=gd_address --function=ld_sum --function=ld_address
+// TLS descriptors, Fuchsia's default and --enable-tlsdesc elsewhere, as llc's
+// -enable-tlsdesc: `leaq x@tlsdesc(%rip), %rax` and `callq *x@tlscall(%rax)`,
+// which the linker may rewrite together, return the variable's offset from
+// the thread pointer; local dynamic asks the descriptor of _TLS_MODULE_BASE_
+// for the block's. The call keeps every register but RAX and the flags.
+target triple = "x86_64-unknown-fuchsia"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@gd = thread_local global i32 5, align 4
+@ld = internal thread_local global i64 100, align 8
+@ld_array = internal thread_local global [4 x i32] zeroinitializer, align 16
+@vec = thread_local global <8 x i32> zeroinitializer, align 32
+@ie = thread_local(initialexec) global i32 7, align 4
+declare i32 @gd_load()
+declare ptr @gd_address()
+declare i64 @ld_sum(i64)
+declare i32 @ie_load()
+declare ptr @ld_address()
+declare void @ymm_across(i32) #0
+attributes #0 = { "target-features"="+avx2" }
+!llvm.module.flags = !{!0}
+!0 = !{i32 8, !"PIC Level", i32 2}
+}
+g = import generic
+func @gd_load {
+  ^entry(%0:state):
+    %gd:llvm<ptr> = g.thread_local [@gd]
+    %v:llvm<i32>, %1:state = g.load %gd, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// gd_load:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leaq	gd@tlsdesc(%rip), %rax
+// 	callq	*gd@tlscall(%rax)
+// 	movl	%fs:(%rax), %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @gd_address {
+  ^entry(%0:state):
+    %gd:llvm<ptr> = g.thread_local [@gd]
+    g.return
+    > ^exit %0, %gd
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// gd_address:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leaq	gd@tlsdesc(%rip), %rax
+// 	callq	*gd@tlscall(%rax)
+// 	addq	%fs:0, %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ld_sum {
+  ^entry(%0:state, %i:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %ld_array:llvm<ptr> = g.thread_local [@ld_array]
+    %2:llvm<i64> = g.constant [constant="i64 3"]
+    %ld:llvm<ptr> = g.thread_local [@ld]
+    %a:llvm<i64>, %3:state = g.load %ld, %0
+    %j:llvm<i64> = g.and %i, %2
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[4 x i32]>] %ld_array, %1, %j
+    %b:llvm<i32>, %4:state = g.load %slot, %0
+    %b.64:llvm<i64> = g.sext %b
+    %s:llvm<i64> = g.add %a, %b.64
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %s
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// ld_sum:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	andq	$3, %rdi
+// 	leaq	_TLS_MODULE_BASE_@tlsdesc(%rip), %rax
+// 	callq	*_TLS_MODULE_BASE_@tlscall(%rax)
+// 	movslq	%fs:ld_array@DTPOFF(%rax,%rdi,4), %rdi
+// 	addq	%fs:ld@DTPOFF(%rax), %rdi
+// 	movq	%rdi, %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ie_load {
+  ^entry(%0:state):
+    %ie:llvm<ptr> = g.thread_local [@ie]
+    %v:llvm<i32>, %1:state = g.load %ie, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+func @ld_address {
+  ^entry(%0:state):
+    %ld_array:llvm<ptr> = g.thread_local [@ld_array]
+    g.return
+    > ^exit %0, %ld_array
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// ld_address:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leaq	_TLS_MODULE_BASE_@tlsdesc(%rip), %rax
+// 	callq	*_TLS_MODULE_BASE_@tlscall(%rax)
+// 	movq	%fs:0, %rcx
+// 	leaq	ld_array@DTPOFF(%rcx,%rax), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ymm_across {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %x:llvm<i32>):
+    %gd:llvm<ptr> = g.thread_local [@gd]
+    %vec:llvm<ptr> = g.thread_local [@vec]
+    %v:llvm<<8 x i32>>, %1:state = g.load %vec, %0
+    %w:llvm<<8 x i32>> = g.add %v, %v
+    %2:state = g.store %x, %gd, %1
+    %3:state = g.store %w, %vec, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}

@@ -274,14 +274,12 @@ tools, and stay. The assembly tests become `.mi` tests:
 - `--reparse-after`, `--update` and `--check` work as for MIR output.
   `test/mir/assembly_output.mi` shows the parts.
 
-The conversions go a directory at a time, each with the suite green and
-every converted test's assembly equal to that of its `.t`: first the
-directories whose tests check function bodies only (`x86/memory`,
-`x86/regalloc`, `x86/regalloc_loops`, `x86/schedule`, `x86/frame_layout`,
-`x86/loops`, `x86/arith`, `x86/conditions`, `x86/address`, `x86/vector`),
-then those that check module output as well (`x86/calls` for the LSDA and
-`DW.ref`, `x86/emit` for global data, aliases, thread-local data and
-Mach-O).
+The conversions went a directory at a time, each with the suite green;
+every converted test's blocks equal what its `.t` expected, or contain
+every line it checked where the `.t` filtered more narrowly. Tests whose
+input runs from the transfer are named `<input>_asm.mi`. What stays `.t`
+runs programs, compares two runs, tests command-line options, messages
+and the driver, or parses LLVM IR.
 
 ## Text conventions
 
@@ -508,15 +506,15 @@ In `test/x86/emit/`:
 
 | Old test | Single-pass tests / retained shell guard |
 |---|---|
-| `cg.thread_local.t` | `thread_local_isel.mi`; shell keeps TLS assembly and MIR roundtrips |
-| `cg.binarytrees.t` | Kept: recursive calls, loop joins and whole-program final value flow |
-| `cg.constant_pool.t` | Kept: emitted pool encodings/symbols and rematerialized operands |
-| `cg.function_filter.t` | Kept: driver filtering/order, diagnostics and output handling |
-| `cg.global_data.t` | Kept: data bytes, padding, relocations, visibility and constructors |
-| `cg.minimal.t` | Kept: constant-return assembly and function/symbol directives |
-| `cg.minimal2.t` | Kept: argument-return assembly and fixed result-register move |
-| `cg.q2.t` | Kept: whole-program control/value flow and final data directives |
-| `cg.simple_sub.t` | Kept: final subtraction/result-register copy and directives |
+| `cg.thread_local.t` | `thread_local_isel.mi`; the assembly in `thread_local_asm.mi`, `thread_local_lib_asm.mi`, `thread_local_lib_tlsdesc_asm.mi`, `thread_local_darwin_asm.mi`, `thread_local_descriptor_asm.mi` and `thread_local_got_asm.mi`; the MIR roundtrips are `test_mir_roundtrip.py`'s |
+| `cg.binarytrees.t` | `binarytrees_asm.mi`: recursive calls, loop joins and whole-program final value flow |
+| `cg.constant_pool.t` | `constant_pool_asm.mi`: emitted pool encodings/symbols and rematerialized operands |
+| `cg.function_filter.t` | Kept: driver filtering/order, diagnostics and output handling; the assembly of a selected definition in `function_filter_asm.mi` |
+| `cg.global_data.t` | `global_data_asm.mi`: data bytes, padding, relocations, visibility and constructors |
+| `cg.minimal.t` | `minimal_asm.mi`: constant-return assembly and function/symbol directives |
+| `cg.minimal2.t` | `minimal2_asm.mi`: argument-return assembly and fixed result-register move |
+| `cg.q2.t` | `q2_asm.mi`: whole-program control/value flow and final data directives |
+| `cg.simple_sub.t` | `simple_sub_asm.mi`: final subtraction/result-register copy and directives |
 | `cg.stop_after.t` | Kept: stop/output/verbose behavior at multiple boundaries |
 | `emit.cost.t` | Kept: post-layout reports, fallthrough/epilogue integration and CLI output |
 

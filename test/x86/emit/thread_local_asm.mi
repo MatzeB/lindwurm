@@ -1,0 +1,322 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Keep: TLS relocation/section spelling, resolver calls and MIR roundtrips.
+//
+//
+// Each sequence below was compared by hand with llc 21 (-O2, and
+// -relocation-model=pic for the shared library): they agree but for the
+// prologue and register choice, and where noted.
+//
+// An executable (no "PIC Level"): its own variables, dso_local, are at a
+// constant offset from the thread pointer (local exec). A load adds it as a
+// displacement to the %fs segment, here with an index.
+//
+//
+// A LEA ignores segments, so the address itself loads the thread pointer from
+// %fs:0; local exec wins over the local dynamic the IR asks for.
+//
+//
+// Other variables, such as a shared library's, are at an offset the dynamic
+// linker writes into the GOT (initial exec): an access goes through %fs with
+// that offset as base, an address adds it to %fs:0. llvm.threadlocal.address
+// is the variable's address; an extern_weak variable is no different.
+//
+//
+// The GOT load is invariant and goes in front of the loop; llc also folds the
+// volatile load into the add.
+//
+//
+// Definitions that are not dso_local, a constant, a common, a comdat and an
+// explicitly placed variable, are initial exec; the hidden weak and the
+// private variable are local exec.
+//
+//
+// The images: .tdata, .tbss when all zeros and neither constant nor in a
+// section of their own, comdat in its group, common as a weak definition.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+$group = comdat any
+@le = dso_local thread_local global i32 1, align 4
+@le_array = internal thread_local global [8 x i64] zeroinitializer, align 16
+@le_requested_ld = dso_local thread_local(localdynamic) global i32 2, align 4
+@ie = external thread_local global i32
+@ie_definition = thread_local global i32 3, align 4
+@ew = extern_weak thread_local global i32
+@constant = thread_local constant i32 0, align 4
+@common = common thread_local global i64 0, align 8
+@group = linkonce_odr thread_local global i32 0, comdat, align 4
+@weak = weak hidden thread_local global i16 4, align 2
+@private = private thread_local global i8 5
+@own_section = thread_local global i32 0, section "my_tls", align 4
+declare ptr @llvm.threadlocal.address.p0(ptr)
+declare i32 @load_le()
+declare void @store_le_element(i64, i64)
+declare i64 @load_le_constant_element()
+declare ptr @address_le()
+declare i32 @load_ie()
+declare ptr @address_ie()
+declare ptr @address_extern_weak()
+declare i32 @sum_ie(i32)
+declare i32 @load_others()
+}
+g = import generic
+func @load_le {
+  ^entry(%0:state):
+    %le:llvm<ptr> = g.thread_local [@le]
+    %v:llvm<i32>, %1:state = g.load %le, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load_le:
+// 	.cfi_startproc
+// 	movl	%fs:le@TPOFF, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_le_element {
+  ^entry(%0:state, %i:llvm<i64>, %v:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %le_array:llvm<ptr> = g.thread_local [@le_array]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<[8 x i64]>] %le_array, %1, %i
+    %2:state = g.store %v, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_le_element:
+// 	.cfi_startproc
+// 	movq	%rsi, %fs:le_array@TPOFF(,%rdi,8)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load_le_constant_element {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr ([8 x i64], ptr @le_array, i64 0, i64 3)"]
+    %v:llvm<i64>, %2:state = g.load %1, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// load_le_constant_element:
+// 	.cfi_startproc
+// 	movq	%fs:le_array@TPOFF+24, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @address_le {
+  ^entry(%0:state):
+    %le_requested_ld:llvm<ptr> = g.thread_local [@le_requested_ld]
+    g.return
+    > ^exit %0, %le_requested_ld
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// address_le:
+// 	.cfi_startproc
+// 	movq	%fs:0, %rax
+// 	leaq	le_requested_ld@TPOFF(%rax), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load_ie {
+  ^entry(%0:state):
+    %ie:llvm<ptr> = g.thread_local [@ie]
+    %v:llvm<i32>, %1:state = g.load %ie, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load_ie:
+// 	.cfi_startproc
+// 	movq	ie@GOTTPOFF(%rip), %rax
+// 	movl	%fs:(%rax), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @address_ie {
+  ^entry(%0:state):
+    %ie_definition:llvm<ptr> = g.thread_local [@ie_definition]
+    g.return
+    > ^exit %0, %ie_definition
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// address_ie:
+// 	.cfi_startproc
+// 	movq	%fs:0, %rax
+// 	addq	ie_definition@GOTTPOFF(%rip), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @address_extern_weak {
+  ^entry(%0:state):
+    %ew:llvm<ptr> = g.thread_local [@ew]
+    g.return
+    > ^exit %0, %ew
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// address_extern_weak:
+// 	.cfi_startproc
+// 	movq	%fs:0, %rax
+// 	addq	ew@GOTTPOFF(%rip), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sum_ie {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %3:llvm<i32> = g.constant [constant="i32 -1"]
+    %ie:llvm<ptr> = g.thread_local [@ie]
+    g.br
+    > ^loop %0, %n, %1
+  ^loop(%4:state, %lsr.iv:llvm<i32>, %sum:llvm<i32>):
+    %v:llvm<i32>, %5:state = g.load [volatile=true] %ie, %4
+    %sum.1:llvm<i32> = g.add %sum, %v
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %5
+    > ^loop %5, %lsr.iv.next, %sum.1
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %sum.1
+  ^abi_exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// sum_ie:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	movq	ie@GOTTPOFF(%rip), %rcx
+// 	.p2align	4
+// .LBB7_1:
+// 	movl	%fs:(%rcx), %edx
+// 	addl	%edx, %eax
+// 	decl	%edi
+// 	jne	.LBB7_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load_others {
+  ^entry(%0:state):
+    %own_section:llvm<ptr> = g.thread_local [@own_section]
+    %private:llvm<ptr> = g.thread_local [@private]
+    %weak:llvm<ptr> = g.thread_local [@weak]
+    %group:llvm<ptr> = g.thread_local [@group]
+    %common:llvm<ptr> = g.thread_local [@common]
+    %constant:llvm<ptr> = g.thread_local [@constant]
+    %a:llvm<i32>, %1:state = g.load %constant, %0
+    %b:llvm<i64>, %2:state = g.load %common, %0
+    %c:llvm<i32>, %3:state = g.load %group, %0
+    %d:llvm<i16>, %4:state = g.load %weak, %0
+    %e:llvm<i8>, %5:state = g.load %private, %0
+    %f:llvm<i32>, %6:state = g.load %own_section, %0
+    %b.32:llvm<i32> = g.trunc %b
+    %d.32:llvm<i32> = g.sext %d
+    %e.32:llvm<i32> = g.sext %e
+    %s.1:llvm<i32> = g.add %a, %b.32
+    %s.2:llvm<i32> = g.add %s.1, %c
+    %s.3:llvm<i32> = g.add %s.2, %d.32
+    %s.4:llvm<i32> = g.add %s.3, %e.32
+    %s.5:llvm<i32> = g.add %s.4, %f
+    %7:state = g.state_join %1:state, %2:state, %3:state, %4:state, %5:state, %6:state
+    g.return
+    > ^exit %7, %s.5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// load_others:
+// 	.cfi_startproc
+// 	movq	common@GOTTPOFF(%rip), %rax
+// 	movq	%fs:(%rax), %rax
+// 	movq	constant@GOTTPOFF(%rip), %rcx
+// 	addl	%fs:(%rcx), %eax
+// 	movq	group@GOTTPOFF(%rip), %rcx
+// 	addl	%fs:(%rcx), %eax
+// 	movswl	%fs:weak@TPOFF, %ecx
+// 	addl	%ecx, %eax
+// 	movsbl	%fs:.Lprivate@TPOFF, %ecx
+// 	addl	%ecx, %eax
+// 	movq	own_section@GOTTPOFF(%rip), %rcx
+// 	addl	%fs:(%rcx), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.tdata,"awT",@progbits
+// .p2align	2
+// .globl	le
+// .type	le,@object
+// le:
+// 	.long	1
+// .size	le, 4
+// .section	.tbss,"awT",@nobits
+// .p2align	4
+// .type	le_array,@object
+// le_array:
+// 	.zero	64
+// .size	le_array, 64
+// .section	.tdata,"awT",@progbits
+// .p2align	2
+// .globl	le_requested_ld
+// .type	le_requested_ld,@object
+// le_requested_ld:
+// 	.long	2
+// .size	le_requested_ld, 4
+// .section	.tdata,"awT",@progbits
+// .p2align	2
+// .globl	ie_definition
+// .type	ie_definition,@object
+// ie_definition:
+// 	.long	3
+// .size	ie_definition, 4
+// .weak	ew
+// .section	.tdata,"awT",@progbits
+// .p2align	2
+// .globl	constant
+// .type	constant,@object
+// constant:
+// 	.zero	4
+// .size	constant, 4
+// .section	.tbss,"awT",@nobits
+// .p2align	3
+// .weak	common
+// .type	common,@object
+// common:
+// 	.zero	8
+// .size	common, 8
+// .section	.tbss,"awTG",@nobits,group,comdat
+// .p2align	2
+// .weak	group
+// .type	group,@object
+// group:
+// 	.zero	4
+// .size	group, 4
+// .section	.tdata,"awT",@progbits
+// .p2align	1
+// .weak	weak
+// .hidden	weak
+// .type	weak,@object
+// weak:
+// 	.short	4
+// .size	weak, 2
+// .section	.tdata,"awT",@progbits
+// .type	.Lprivate,@object
+// .Lprivate:
+// 	.byte	5
+// .size	.Lprivate, 1
+// .section	my_tls,"awT",@progbits
+// .p2align	2
+// .globl	own_section
+// .type	own_section,@object
+// own_section:
+// 	.zero	4
+// .size	own_section, 4
+// .section	.note.GNU-stack,"",@progbits
+// ```

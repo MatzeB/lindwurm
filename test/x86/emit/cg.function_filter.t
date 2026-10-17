@@ -1,29 +1,7 @@
 Keep: driver filtering/order, missing-function diagnostics and output handling.
+function_filter_asm.mi has the assembly of a selected definition.
 
   $ PATH=${TESTDIR}/../../..:$PATH
-
-Selecting the second definition preserves its original function number and globals.
-
-  $ cg_test.py --function second ${TESTDIR}/function_filter.ll
-  .text
-  .globl\tsecond (esc)
-  .p2align\t4, 0x90 (esc)
-  .type\tsecond,@function (esc)
-  second:
-  \t.cfi_startproc (esc)
-  \tmovl\t$2, %eax (esc)
-  \tretq (esc)
-  .Lfunc_end1:
-  .size\tsecond, .Lfunc_end1-second (esc)
-  \t.cfi_endproc (esc)
-  .data
-  .p2align\t2 (esc)
-  .globl\tdata (esc)
-  .type\tdata,@object (esc)
-  data:
-  \t.long\t42 (esc)
-  .size\tdata, 4 (esc)
-  .section\t.note.GNU-stack,"",@progbits (esc)
 
 Repeated selections compile in module order, without duplicate output.
 

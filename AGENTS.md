@@ -209,7 +209,9 @@ actual output next to it as `foo.t.err`; after an intended change, move it over
 `prysk -i -y test/x86/isel/foo.t` (with the same `--shell`) does the same in
 place.
 
-A single-pass MIR test is a `.mi` file alone: a `// RUN:` line with driver
+A test of the emitted assembly is a `.mi` file too, captured right after
+`llvm2mir` and run to emission (`*_asm.mi`; doc/mir_tests.md). A single-pass
+MIR test is a `.mi` file alone: a `// RUN:` line with driver
 options, the input functions, and after each function a `// ```output` block
 of comment lines holding what it prints. pytest, and with it
 `scripts/test.sh`, collects every `.mi` with a RUN line (`conftest.py`), so
@@ -234,14 +236,14 @@ See `doc/mir_tests.md`.
 | `test/x86/address/` | Addressing modes, `lea`, GEP offsets |
 | `test/x86/arith/` | Arithmetic, division, extensions, demanded bits, conversions, intrinsics |
 | `test/x86/memory/` | Read-modify-write, store merging, masked memory, narrow memory operations |
-| `test/x86/conditions/` | Single-pass `.mi` for flags, conditions, selects, cmov conversion and switches; `.t` for compound branch emission and CLI integration |
-| `test/x86/loops/` | Single-pass `.mi` placement/hoisting; `.t` for LLVM strength reduction and scheduler/allocation interactions |
-| `test/x86/calls/` | Single-pass `.mi` call lowering, ABI, selection and invoke allocation; `.t` for unwind/tail-jump integration |
+| `test/x86/conditions/` | Single-pass `.mi` for flags, conditions, selects, cmov conversion and switches; `*_asm.mi` for emitted assembly; `.t` for CLI integration |
+| `test/x86/loops/` | Single-pass `.mi` placement/hoisting; `*_asm.mi` for LLVM strength reduction and scheduler/allocation interactions in the assembly |
+| `test/x86/calls/` | Single-pass `.mi` call lowering, ABI, selection and invoke allocation; `*_asm.mi` for emitted calls, tail jumps and exception tables; `.t` for running unwinding |
 | `test/x86/regalloc/` | Single-pass allocation, spilling and rematerialization; assembly integration and stub reconciliation |
 | `test/x86/regalloc_loops/` | Single-pass loop allocation; assembly guards for cold frames and saved-register restoration |
 | `test/x86/frame_layout/` | Single-pass frame/edge/epilogue/dependency tests; assembly integration and CLI guards |
 | `test/x86/vector/` | Single-pass `.mi` SSE/AVX legalization, selection, spills and `vzeroupper`; `.t` feature diagnostics and approved guarded division oracle |
-| `test/x86/emit/` | Assembly directives/relocations, pools, driver options and whole programs; TLS pass captures |
+| `test/x86/emit/` | Assembly directives/relocations, pools, global data and whole programs as `*_asm.mi`; driver options as `.t`; TLS pass captures |
 
 A `.t` keeps its inputs, `_check` runtime checkers, `_sse4`/`_avx` variants
 and `.c` sources in its own directory; an input that tests of different areas

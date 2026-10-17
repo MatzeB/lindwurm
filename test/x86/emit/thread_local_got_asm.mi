@@ -1,0 +1,48 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=sum
+// With "RtLibUseGOT" (-fno-plt), __tls_get_addr is called through its GOT
+// entry. That call is two bytes longer than the one through the PLT, so the
+// general dynamic sequence drops a data16 to stay at 16 bytes.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@gd = thread_local global i32 5, align 4
+@ld = internal thread_local global i32 1, align 4
+declare i32 @sum()
+!llvm.module.flags = !{!0, !1}
+!0 = !{i32 8, !"PIC Level", i32 2}
+!1 = !{i32 7, !"RtLibUseGOT", i32 1}
+}
+g = import generic
+func @sum {
+  ^entry(%0:state):
+    %ld:llvm<ptr> = g.thread_local [@ld]
+    %gd:llvm<ptr> = g.thread_local [@gd]
+    %a:llvm<i32>, %1:state = g.load %gd, %0
+    %b:llvm<i32>, %2:state = g.load %ld, %0
+    %s:llvm<i32> = g.add %a, %b
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %s
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// sum:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	data16
+// 	leaq	gd@TLSGD(%rip), %rdi
+// 	data16
+// 	rex64
+// 	callq	*__tls_get_addr@GOTPCREL(%rip)
+// 	movl	(%rax), %ebx
+// 	leaq	ld@TLSLD(%rip), %rdi
+// 	callq	*__tls_get_addr@GOTPCREL(%rip)
+// 	addl	ld@DTPOFF(%rax), %ebx
+// 	movq	%rbx, %rax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

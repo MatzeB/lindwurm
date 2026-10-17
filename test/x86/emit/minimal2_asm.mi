@@ -1,0 +1,30 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Keep: whole-pipeline argument-return assembly and fixed result-register move.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @foobar(i64)
+}
+g = import generic
+func @foobar {
+  ^entry(%0:state, %arg:llvm<i64>):
+    g.return
+    > ^exit %0, %arg
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	foobar
+// .p2align	4, 0x90
+// .type	foobar,@function
+// foobar:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	retq
+// .Lfunc_end0:
+// .size	foobar, .Lfunc_end0-foobar
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```

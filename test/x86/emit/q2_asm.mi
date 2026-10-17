@@ -1,0 +1,315 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Keep: whole-program control/value flow plus final data and function directives.
+//
+//
+// The n-queens search keeps its board, row and solution count through the
+// nested loops. The default board size is 8, argc=2 parses a size, and other
+// argument counts print usage without entering the search.
+//
+// In the conflict loop, subtracting the stored column first rejects equal
+// columns. The reverse subtraction and CMOVS form the absolute column distance,
+// which is compared against the decreasing row distance. A successful last-row
+// placement increments the solution count; exhaustion stores the column and
+// backs up one row. The signed row test stops after backtracking past row zero.
+// Record the whole function to retain the branch targets and register/stack
+// value flow through all of these joins.
+//
+//
+// ELF functions and private objects carry type and size metadata, and all three
+// strings are null-terminated, including the default usage name.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@.str = private unnamed_addr constant [7 x i8] c"queens\00", align 1
+@.str.1 = private unnamed_addr constant [41 x i8] c"The %d-queens problem has %d solutions.\0A\00", align 1
+@.str.2 = private unnamed_addr constant [11 x i8] c"usage: %s\0A\00", align 1
+declare noalias noundef ptr @malloc(i64 noundef) local_unnamed_addr
+declare void @free(ptr allocptr nocapture noundef) local_unnamed_addr
+declare i32 @main(i32 noundef, ptr nocapture noundef readonly) local_unnamed_addr
+declare i32 @atoi(ptr nocapture noundef)
+declare noundef i32 @printf(ptr nocapture noundef readonly, ...)
+declare i32 @llvm.abs.i32(i32, i1 immarg)
+}
+g = import generic
+func @main {
+  ^bb(%0:state, %arg:llvm<i32>, %arg1:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i32> = g.constant [constant="i32 0"]
+    %4:llvm<i32> = g.constant [constant="i32 0"]
+    %5:llvm<i32> = g.constant [constant="i32 8"]
+    %.str.1:llvm<ptr> = g.global [@.str.1]
+    %free:llvm<ptr> = g.global [@free]
+    %6:llvm<i32> = g.constant [constant="i32 -1"]
+    %7:llvm<i32> = g.constant [constant="i32 -1"]
+    %8:llvm<i32> = g.constant [constant="i32 -1"]
+    %9:llvm<i64> = g.constant [constant="i64 4"]
+    %10:llvm<i32> = g.constant [constant="i32 1"]
+    %11:llvm<i32> = g.constant [constant="i32 1"]
+    %12:llvm<i32> = g.constant [constant="i32 1"]
+    %13:llvm<i32> = g.constant [constant="i32 -1"]
+    %14:llvm<i64> = g.constant [constant="i64 4"]
+    %15:llvm<i1> = g.constant [constant="i1 true"]
+    %llvm.abs.i32:llvm<ptr> = g.global [@llvm.abs.i32]
+    %16:llvm<i32> = g.constant [constant="i32 1"]
+    %17:llvm<i64> = g.constant [constant="i64 2"]
+    %18:llvm<i32> = g.constant [constant="i32 1"]
+    %19:llvm<i64> = g.constant [constant="i64 4"]
+    %20:llvm<i32> = g.constant [constant="i32 -1"]
+    %21:llvm<i32> = g.constant [constant="i32 -1"]
+    %malloc:llvm<ptr> = g.global [@malloc]
+    %22:llvm<i64> = g.constant [constant="i64 2"]
+    %.str:llvm<ptr> = g.global [@.str]
+    %.str.2:llvm<ptr> = g.global [@.str.2]
+    %printf:llvm<ptr> = g.global [@printf]
+    %atoi:llvm<ptr> = g.global [@atoi]
+    %23:llvm<i64> = g.constant [constant="i64 8"]
+    %24:llvm<i32> = g.constant [constant="i32 2"]
+    %25:llvm<i32> = g.constant [constant="i32 1"]
+    %is1:llvm<i1> = g.icmp [pred=$g.eq] %arg, %25
+    g.br [probabilities=(0x40000000, 0x40000000)] %is1
+    > ^bb7 %0, %5
+    > ^bbs2 %0
+  ^bbs2(%26:state):
+    %is2:llvm<i1> = g.icmp [pred=$g.eq] %arg, %24
+    g.br [probabilities=(0x40000000, 0x40000000)] %is2
+    > ^bb2 %26
+    > ^bb5 %26
+  ^bb2(%27:state):
+    %i:llvm<ptr> = g.ptr_add %arg1, %23
+    %i3:llvm<ptr>, %28:state = g.load [align=8] %i, %27
+    %i4:llvm<i32>, %29:state = g.call [argument_attributes=((Attribute(name="nocapture", argument=null, is_string=false), Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (ptr)">, tail_kind=$g.tail_call.tail] %atoi, %i3, %28
+    g.br
+    > ^bb7 %29, %i4
+  ^bb5(%30:state):
+    %i6:llvm<i32>, %31:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="dereferenceable", argument=1, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"i32 (ptr, ...)">, tail_kind=$g.tail_call.tail] %printf, %.str.2, %.str, %30
+    g.br
+    > ^bb57 %31
+  ^bb7(%32:state, %i8:llvm<i32>):
+    %i9:llvm<i64> = g.sext %i8
+    %i10:llvm<i64> = g.shl [flags=("nsw")] %i9, %22
+    %i11:llvm<ptr>, %33:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"ptr (i64)">, tail_kind=$g.tail_call.tail] %malloc, %i10, %32
+    %34:state = g.store [align=4] %21, %i11, %33
+    %i12:llvm<i32> = g.add [flags=("nsw")] %i8, %20
+    g.br
+    > ^bb13 %34, %4, %3
+  ^bb13(%35:state, %i14:llvm<i32>, %i15:llvm<i32>):
+    %i16:llvm<i64> = g.zext %i14
+    %gep.prep.1:llvm<i64> = g.mul [flags=("nsw")] %i16, %19
+    %i17:llvm<ptr> = g.ptr_add %i11, %gep.prep.1
+    %i18:llvm<i32>, %36:state = g.load [align=4] %i17, %35
+    %i19:llvm<i32> = g.add [flags=("nsw")] %i18, %18
+    %i20:llvm<i1> = g.icmp [pred=$g.slt] %i19, %i8
+    %lsr.cast:llvm<i64> = g.zext %i14
+    %lsr.shl:llvm<i64> = g.shl %lsr.cast, %17
+    %lsr.add:llvm<i32> = g.add %i14, %16
+    g.br [probabilities=(0x40000000, 0x40000000)] %i20
+    > ^bb21 %36, %i19
+    > ^bb48 %36, %i19
+  ^bb21(%37:state, %i22:llvm<i32>):
+    g.br
+    > ^bb23 %37, %lsr.add, %2
+  ^bb23(%38:state, %lsr.iv1:llvm<i32>, %lsr.iv:llvm<i64>):
+    %i26:llvm<i1> = g.icmp [pred=$g.eq] %lsr.shl, %lsr.iv
+    g.br [probabilities=(0x04000000, 0x7c000000)] %i26
+    > ^bb40 %38
+    > ^bb27 %38
+  ^bb27(%39:state):
+    %scevgep:llvm<ptr> = g.ptr_add %i11, %lsr.iv
+    %i29:llvm<i32>, %40:state = g.load [align=4] %scevgep, %39
+    %i30:llvm<i1> = g.icmp [pred=$g.eq] %i22, %i29
+    g.br [probabilities=(0x04000000, 0x7c000000)] %i30
+    > ^bb37 %40
+    > ^bb31 %40
+  ^bb31(%41:state):
+    %i32:llvm<i32> = g.sub [flags=("nsw")] %i22, %i29
+    %i33:llvm<i32>, %42:state = g.call [function_type=llvm<"i32 (i32, i1)">, tail_kind=$g.tail_call.tail] %llvm.abs.i32, %i32, %15, %41
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %14
+    %lsr.iv.next1:llvm<i32> = g.add %lsr.iv1, %13
+    %i35:llvm<i1> = g.icmp [pred=$g.eq] %i33, %lsr.iv.next1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %i35
+    > ^bb37 %42
+    > ^bb23 %42, %lsr.iv.next1, %lsr.iv.next
+  ^bb37(%43:state):
+    %i38:llvm<i32> = g.add %i22, %12
+    %i39:llvm<i1> = g.icmp [pred=$g.eq] %i38, %i8
+    g.br [probabilities=(0x04000000, 0x7c000000)] %i39
+    > ^bb48 %43, %i8
+    > ^bb21 %43, %i38
+  ^bb40(%44:state):
+    %45:state = g.store [align=4] %i22, %i17, %44
+    %i41:llvm<i1> = g.icmp [pred=$g.eq] %i14, %i12
+    g.br [probabilities=(0x40000000, 0x40000000)] %i41
+    > ^bb42 %45
+    > ^bb44 %45
+  ^bb42(%46:state):
+    %i43:llvm<i32> = g.add [flags=("nsw")] %i15, %11
+    g.br
+    > ^bb51 %46, %i43, %i12
+  ^bb44(%47:state):
+    %i45:llvm<i32> = g.add [flags=("nsw")] %i14, %10
+    %i46:llvm<i64> = g.sext %i45
+    %gep.prep.5:llvm<i64> = g.mul [flags=("nsw")] %i46, %9
+    %i47:llvm<ptr> = g.ptr_add %i11, %gep.prep.5
+    %48:state = g.store [align=4] %8, %i47, %47
+    g.br
+    > ^bb51 %48, %i15, %i45
+  ^bb48(%49:state, %i49:llvm<i32>):
+    %50:state = g.store [align=4] %i49, %i17, %49
+    %i50:llvm<i32> = g.add [flags=("nsw")] %i14, %7
+    g.br
+    > ^bb51 %50, %i15, %i50
+  ^bb51(%51:state, %i52:llvm<i32>, %i53:llvm<i32>):
+    %i54:llvm<i1> = g.icmp [pred=$g.sgt] %i53, %6
+    g.br [probabilities=(0x7c000000, 0x04000000)] %i54
+    > ^bb13 %51, %i53, %i52
+    > ^bb55 %51
+  ^bb55(%52:state):
+    %53:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false))), function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %free, %i11, %52
+    %i56:llvm<i32>, %54:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="dereferenceable", argument=1, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (ptr, ...)">, tail_kind=$g.tail_call.tail] %printf, %.str.1, %i8, %i52, %53
+    g.br
+    > ^bb57 %54
+  ^bb57(%55:state):
+    g.return
+    > ^exit %55, %1
+  ^exit(%56:state, %57:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	main
+// .p2align	4, 0x90
+// .type	main,@function
+// main:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	xorl	%eax, %eax
+// 	movl	$8, %ecx
+// 	cmpl	$1, %edi
+// 	je	.LBB0_4
+// 	cmpl	$2, %edi
+// 	je	.LBB0_3
+// 	leaq	.L.str(%rip), %rsi
+// 	leaq	.L.str.2(%rip), %rdi
+// 	callq	printf@PLT
+// 	jmp	.LBB0_18
+// .LBB0_3:
+// 	movq	8(%rsi), %rdi
+// 	callq	atoi@PLT
+// 	movq	%rax, %rcx
+// .LBB0_4:
+// 	movq	%r14, (%rsp)
+// 	.cfi_offset %r14, -48
+// 	movslq	%ecx, %rdx
+// 	leaq	(,%rdx,4), %rdi
+// 	movq	%rcx, 8(%rsp)
+// 	callq	malloc@PLT
+// 	movl	$4294967295, (%rax)
+// 	movq	8(%rsp), %rcx
+// 	leal	-1(%rcx), %edx
+// 	movq	%rax, %rdi
+// 	movq	%rdx, %rbx
+// 	xorl	%eax, %eax
+// 	xorl	%ebp, %ebp
+// 	.p2align	4
+// .LBB0_5:
+// 	movl	(%rdi,%rax,4), %edx
+// 	incl	%edx
+// 	leal	1(%rax), %esi
+// 	leaq	(,%rax,4), %r8
+// 	cmpl	%ecx, %edx
+// 	jl	.LBB0_9
+// .LBB0_6:
+// 	movl	%edx, (%rdi,%rax,4)
+// 	decl	%eax
+// .LBB0_7:
+// 	testl	%eax, %eax
+// 	jns	.LBB0_5
+// 	jmp	.LBB0_17
+// 	.p2align	4
+// .LBB0_8:
+// 	incl	%edx
+// 	cmpl	%ecx, %edx
+// 	je	.LBB0_13
+// .LBB0_9:
+// 	movq	%rsi, %r10
+// 	xorl	%r9d, %r9d
+// 	.p2align	4
+// .LBB0_10:
+// 	cmpq	%r9, %r8
+// 	je	.LBB0_14
+// 	movl	(%rdi,%r9), %r11d
+// 	movq	%rdx, %r14
+// 	subl	%r11d, %r14d
+// 	je	.LBB0_8
+// 	subl	%edx, %r11d
+// 	cmovsl	%r14d, %r11d
+// 	decl	%r10d
+// 	addq	$4, %r9
+// 	cmpl	%r10d, %r11d
+// 	je	.LBB0_8
+// 	jmp	.LBB0_10
+// .LBB0_13:
+// 	movq	%rcx, %rdx
+// 	jmp	.LBB0_6
+// 	.p2align	4
+// .LBB0_14:
+// 	movl	%edx, (%rdi,%rax,4)
+// 	cmpl	%ebx, %eax
+// 	je	.LBB0_16
+// 	movslq	%esi, %rax
+// 	movl	$4294967295, (%rdi,%rax,4)
+// 	movq	%rsi, %rax
+// 	jmp	.LBB0_7
+// 	.p2align	4
+// .LBB0_16:
+// 	incl	%ebp
+// 	movq	%rbx, %rax
+// 	jmp	.LBB0_7
+// .LBB0_17:
+// 	movq	%rcx, %rbx
+// 	callq	free@PLT
+// 	leaq	.L.str.1(%rip), %rdi
+// 	movq	%rbx, %rsi
+// 	movq	%rbp, %rdx
+// 	xorl	%eax, %eax
+// 	callq	printf@PLT
+// 	movq	(%rsp), %r14
+// .LBB0_18:
+// 	.cfi_restore %r14
+// 	xorl	%eax, %eax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end0:
+// .size	main, .Lfunc_end0-main
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.rodata
+// .type	.L.str,@object
+// .L.str:
+// 	.asciz	"queens"
+// .size	.L.str, 7
+// .section	.rodata
+// .type	.L.str.1,@object
+// .L.str.1:
+// 	.asciz	"The %d-queens problem has %d solutions.\n"
+// .size	.L.str.1, 41
+// .section	.rodata
+// .type	.L.str.2,@object
+// .L.str.2:
+// 	.asciz	"usage: %s\n"
+// .size	.L.str.2, 11
+// .section	.note.GNU-stack,"",@progbits
+// ```

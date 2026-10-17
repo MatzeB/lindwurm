@@ -1,0 +1,32 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Keep: whole-pipeline subtraction, result-register copy and assembly directives.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @add_two(i32, i32)
+}
+g = import generic
+func @add_two {
+  ^entry(%0:state, %a0:llvm<i32>, %a1:llvm<i32>):
+    %res:llvm<i32> = g.sub %a0, %a1
+    g.return
+    > ^exit %0, %res
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	add_two
+// .p2align	4, 0x90
+// .type	add_two,@function
+// add_two:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	subl	%esi, %eax
+// 	retq
+// .Lfunc_end0:
+// .size	add_two, .Lfunc_end0-add_two
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```
