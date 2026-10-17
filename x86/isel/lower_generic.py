@@ -166,6 +166,10 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         return True
     if name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
         typ = g.attr(operation, "function_type").return_type
+        # Vector legalization has already unrolled unsupported min/max;
+        # supported forms survive to packed instruction selection.
+        if isinstance(typ, VectorType):
+            return False
         if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
             raise ValueError(f"Unsupported integer min/max width: {typ.bits}")
     for expand in (

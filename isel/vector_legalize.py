@@ -2360,7 +2360,23 @@ def _shuffle_reduction(operation: Operation) -> Operation:
         upper = emit_before(
             operation, ops.I_ShuffleVector, typ, (value, PoisonValue(typ), mask)
         )
-        value = emit_before(operation, _REDUCTIONS[kind], typ, (value, upper))
+        if kind in _MINMAX_REDUCTIONS:
+            assert isinstance(typ.element_type, IntegerType)
+            signature = FunctionType(typ, (typ, typ), False)
+            target = declare_function(
+                operation, f"llvm.{kind}.v{lanes}i{typ.element_type.bits}", signature
+            )
+            value = emit_before(
+                operation,
+                ops.I_Call,
+                typ,
+                (target, value, upper),
+                function_type=signature,
+                num_arguments=2,
+                argument_attributes=((), ()),
+            )
+        else:
+            value = emit_before(operation, _REDUCTIONS[kind], typ, (value, upper))
     return emit_before(
         operation,
         ops.I_ExtractElement,

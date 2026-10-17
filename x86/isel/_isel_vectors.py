@@ -59,6 +59,7 @@ from ..operands import (
     add_state_res,
 )
 from ._isel_address import AddressMatch, match_address
+from .integer_minmax import minmax_opcode
 from .legalize import vector_pool_entry
 
 
@@ -1601,6 +1602,26 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     ):
         (source,) = g.call_arguments(call)
         return reverse_bits(ctx, isel_parent(ctx, call), source, width)
+    if isinstance(typ.element_type, IntegerType):
+        kind = name.removeprefix("llvm.").split(".")[0]
+        opcode = minmax_opcode(kind, width, ctx.policy.features)
+        if opcode is None:
+            return None
+        arguments = g.call_arguments(call)
+        if (
+            name != f"llvm.{kind}.v{typ.num_elements}i{width}"
+            or len(arguments) != 2
+            or any(g.value_type(arg) != typ for arg in arguments)
+            or g.attr(call, "function_type").variable_arguments
+        ):
+            raise ValueError(f"Invalid vector intrinsic: {name}")
+        return _binary(
+            ctx,
+            isel_parent(ctx, call),
+            getattr(ins, f"I_{opcode}rr"),
+            arguments[0],
+            arguments[1],
+        )
     if typ.element_type not in (typ_float, typ_double):
         return None
     suffix = f"v{typ.num_elements}f{width}"

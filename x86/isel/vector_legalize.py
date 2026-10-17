@@ -33,22 +33,17 @@ from llvm_ir.types import (
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
+from x86.isel.integer_minmax import minmax_opcode
 from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
 
 
 def _shuffle_reduction(operation: Operation, features: X86Feature) -> bool:
-    """Whether `operation` is a multiplication of a power of two integer
-    lanes that one instruction multiplies packed, `pmullw` for words and
-    with SSE4.1 `pmulld` for dwords, which reduces as a tree of packed
-    multiplications (LLVM's shuffle reduction). Other lanes multiply in
-    long sequences, slower than a multiplication per lane; add, and, or and
-    xor reduce in selection, and the other reductions go lane by lane until
-    there are packed min and max."""
+    """Whether a power-of-two integer reduction has a packed tree step."""
     if operation.name is not ops.I_Call:
         return False
     target = _call_target(operation)
-    if not target.startswith("llvm.vector.reduce.mul."):
+    if not target.startswith("llvm.vector.reduce."):
         return False
     arguments = g.call_arguments(operation)
     if len(arguments) != 1:
@@ -58,8 +53,18 @@ def _shuffle_reduction(operation: Operation, features: X86Feature) -> bool:
         isinstance(typ, VectorType)
         and isinstance(typ.element_type, IntegerType)
         and (
-            typ.element_type.bits == 16
-            or (typ.element_type.bits == 32 and X86Feature.FeatureSSE41 in features)
+            (
+                target.split(".")[3] == "mul"
+                and (
+                    typ.element_type.bits == 16
+                    or (
+                        typ.element_type.bits == 32
+                        and X86Feature.FeatureSSE41 in features
+                    )
+                )
+            )
+            or minmax_opcode(target.split(".")[3], typ.element_type.bits, features)
+            is not None
         )
         and typ.num_elements > 1
         and typ.num_elements & (typ.num_elements - 1) == 0
@@ -72,9 +77,10 @@ def _call_target(operation: Operation) -> str:
 
 def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> bool:
     """Whether vector selection has a packed form of element-wise intrinsic
-    `name` (`select_intrinsic()`): `sqrt`, `fabs` and `fmuladd` of float and
-    double lanes, plus integer `bitreverse` with GFNI or SSSE3. Selection
-    checks the rest."""
+    `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, integer
+    bitreverse with GFNI or SSSE3, and integer min/max where the CPU has
+    the lane width and signedness. Selection checks the rest.
+    """
     typ = g.attr(operation, "function_type").return_type
     if (
         isinstance(typ, VectorType)
@@ -83,6 +89,15 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
         and name.startswith("llvm.bitreverse.")
     ):
         return bool(features & (X86Feature.FeatureGFNI | X86Feature.FeatureSSSE3))
+    if isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType):
+        return (
+            minmax_opcode(
+                name.removeprefix("llvm.").split(".")[0],
+                typ.element_type.bits,
+                features,
+            )
+            is not None
+        )
     return (
         isinstance(typ, VectorType)
         and typ.element_type in (typ_float, typ_double)

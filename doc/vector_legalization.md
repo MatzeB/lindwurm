@@ -390,10 +390,12 @@ code shows in the existing captures and is checked there.
     instruction multiplies the lanes, `pmullw` for words and with SSE4.1
     `pmulld` for dwords (test/x86/vector/vector_reduce_mul.mi); bytes and
     qwords multiply in long sequences, slower than a multiplication per
-    lane, and stay unrolled. The min/max reductions wait for packed min and
-    max in selection (SSE4.1 `pminsd`/`pmaxud` and friends, which LLVM marks
-    legal), and with them the min/max intrinsics; variable shifts without
-    AVX2 (LLVM's shifts by each splat count, blended) and division by
+    lane, and stay unrolled. Power-of-two integer min/max reductions also
+    expand where the target has a packed step: each shuffle is combined
+    with the element-wise min/max intrinsic, which the usual type and
+    operation actions legalize. Unsupported lane widths or features retain
+    the unrolled reduction. Variable shifts without AVX2 (LLVM's shifts by
+    each splat count, blended) and division by
     differing constants (per-lane magic numbers) are selection work as
     well and still unroll.
 11. **Removal** (done). The scalar mode went with step 2; the docs and

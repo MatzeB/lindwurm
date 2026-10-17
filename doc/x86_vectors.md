@@ -55,9 +55,10 @@ memory reads lane by lane and those of unsupported operations, vector GEPs,
 variable shift counts and per-lane counts beyond those above, integer
 division/remainder of qword lanes, by a variable divisor or by different
 constants per lane, and conversions with integer lanes other than i32.
-Min/max reductions and products of bytes and qwords, or of dwords without
-SSE4.1, unroll too (other products expand to a tree of halves);
-integer add/and/or/xor reductions stay packed. Wider vectors of packed
+Products of bytes and qwords, or of dwords without SSE4.1, unroll too.
+Other products and power-of-two integer min/max reductions with a native
+packed step expand to a shuffle tree; unsupported min/max reductions unroll.
+Integer add/and/or/xor reductions stay packed. Wider vectors of packed
 operations split into 128-bit pieces (below). Each such operation goes lane
 by lane on its own, its neighbors with it where that is cheaper than
 converting between lanes and vectors (doc/vector_legalization.md,
@@ -74,10 +75,13 @@ element type, `llvm.fmuladd.v4f64` four calls of `llvm.fmuladd.f64`, and a
 scalar operand such as `abs`'s poison flag goes to every lane. Scalar
 lowering after the pass then handles them as it would the source's own
 scalar calls: `fmuladd` as `vfmadd` or `mulsd`/`addsd`, min/max as `cmp`
-and `cmov`. The policy keeps `sqrt`, `fabs` and `fmuladd` of float and
-double lanes packed, and `bitreverse` with GFNI or SSSE3. It unrolls other
-element-wise calls that vector selection cannot select packed. Supported
-256-bit calls use YMM pieces with AVX2.
+and `cmov`. The policy keeps floating `sqrt`, `fabs`, `fmuladd`, integer
+`bitreverse` with GFNI or SSSE3, and supported integer min/max packed.
+SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
+unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
+YMM forms; without it, wide integer operations split into XMM pieces.
+Qword min/max remains scalar. Scalar min/max expansion leaves supported
+vector calls intact for selection. Other element-wise calls unroll.
 The rewrites that run later read such calls through their MIR attributes
 rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a lane's `llvm.fmuladd` is `vfmadd213sd`/`ss`, and
 a 128-bit one the policy leaves packed `vfmadd213pd`/`ps`; without FMA,
