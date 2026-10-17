@@ -1,7 +1,43 @@
-//! Atomic replacement/removal of instruction metadata attachment lists.
+//! Metadata graph input checks and atomic attachment-list edits.
 use super::*;
 
 impl Module {
+    /// Check graph inputs before installing a metadata payload. Forward nodes
+    /// and unfilled slots are permitted, but handles and sparse owner indices
+    /// must already belong to this node and module.
+    pub(super) fn check_metadata_inputs(
+        &self,
+        owner: MetadataId,
+        data: &MetadataNodeData,
+    ) -> Result<(), IrError> {
+        let values: Vec<_> = match data {
+            MetadataNodeData::Tuple { operands, .. } => operands.iter().collect(),
+            MetadataNodeData::Specialized { fields, .. } => {
+                fields.iter().map(|(_, value)| value).collect()
+            }
+        };
+        for (index, value) in values.into_iter().enumerate() {
+            match value {
+                MetadataValue::Node(node) => {
+                    self.metadata_node(*node)?;
+                }
+                MetadataValue::TypedValue { ty, operand } => {
+                    let operand = self.operand(*operand)?;
+                    if operand.owner != OperandOwner::Metadata(owner) || operand.index != index {
+                        return Err(IrError::BrokenLink);
+                    }
+                    if let Some(value) = operand.value
+                        && self.value(value)?.ty != *ty
+                    {
+                        return Err(IrError::TypeMismatch);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// Replace an instruction's ordered attachment list. Kinds must be nonempty
     /// and unique, nodes must belong to this module, and local values must fit
     /// the enclosing function. Shared nodes and their value operands remain

@@ -42,6 +42,7 @@ mod attributes;
 mod calling_convention;
 mod data_layout;
 mod debug;
+mod debug_metadata;
 mod gep;
 mod module;
 mod names;
@@ -62,6 +63,10 @@ pub use data_layout::{
     ManglingMode, PointerLayout, StructLayout, TypeSize,
 };
 pub use debug::DebugRecordKind;
+pub use debug_metadata::{
+    DebugField, DebugFieldSchema, DebugFieldType, DebugNodeForm, DebugNodeKind, DebugSymbol,
+    DebugSymbolKind,
+};
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use module::MAX_ALIGNMENT;
 pub(crate) use module::valid_alignment;

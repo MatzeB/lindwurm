@@ -93,8 +93,8 @@ fn arena_and_owner_traversals_cover_every_live_link_including_non_value_users() 
 
 #[test]
 fn metadata_fields_keep_sparse_indices_and_mixed_ended_iterators_are_fused() {
-    let mut module = llvm_parse::parse_module("@g = global i32 0\n!named = !{!0, !1}\n!0 = !{null, ptr @g, !\"text\", ptr @g, null}\n!1 = !TestNode(name: \"test\", first: ptr @g, flag: true, second: ptr @g, tail: 8)\n").unwrap();
-    for number in [0, 1] {
+    let mut module = llvm_parse::parse_module("@g = global i32 0\n!named = !{!0, !1}\n!0 = !{null, ptr @g, !\"text\", ptr @g, null}\n!1 = !DISubrange(upperBound: null, count: i64 7, lowerBound: 0, stride: i64 9)\n").unwrap();
+    for (number, field_count) in [(0, 5), (1, 4)] {
         let node = module.metadata_reference(number);
         let owner = OperandOwner::Metadata(node);
         let slots: Vec<_> = module.owner_operands(owner).unwrap().collect();
@@ -106,7 +106,7 @@ fn metadata_fields_keep_sparse_indices_and_mixed_ended_iterators_are_fused() {
             [1, 3]
         );
         let mut inputs = module.owner_operands(owner).unwrap();
-        assert_eq!(inputs.size_hint(), (0, Some(5)));
+        assert_eq!(inputs.size_hint(), (0, Some(field_count)));
         assert_eq!(inputs.next(), Some(slots[0]));
         assert_eq!(inputs.next_back(), Some(slots[1]));
         assert_eq!(inputs.next_back(), None);

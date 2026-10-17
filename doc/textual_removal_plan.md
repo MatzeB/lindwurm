@@ -29,8 +29,9 @@ Debug names already live in the module name map rather than value identity.
   native integer storage is BigInt and needs no decimal representation bridge.
 - Module target layouts are now structured, natively editable and printed
   canonically; source specifications are decoded by the reader only.
-- Residual generic semantic keyword storage remains in specialized debug
-  metadata tags/fields and ThinLTO summary fields.
+- Specialized debug kinds, fields and symbols now use bounded tags with
+  per-kind schemas. Deeper debug semantics and payload editing remain.
+- ThinLTO summary fields still contain generic semantic keywords.
 
 ## Ordered work
 
@@ -95,8 +96,14 @@ roundtrips. This removes another real semantic dependency on source spelling.
 
 ### 4. Type specialized debug metadata
 
-`MetadataNodeData::Specialized` currently uses string kinds/field names, and
-`MetadataValue::Keyword` stores keyword lists. Introduce bounded metadata kinds,
+Typed-tag/schema foundation implemented: 31 node kinds, 92 fields and 466 named
+symbols from the pinned LLVM sources, with checked native construction and
+reader/printer support. Remaining work includes referent-class constraints,
+semantic defaults/flags, expression semantics and installed-payload edits.
+
+The requirement was to replace string kinds/field names in
+`MetadataNodeData::Specialized` and keyword lists in `MetadataValue::Keyword`.
+Introduce bounded metadata kinds,
 field identifiers and typed enums/flags for supported debug forms, using LLVM's
 metadata definitions as the inventory. Add per-kind field validation rather
 than requiring consumers to interpret those strings. Keep real metadata

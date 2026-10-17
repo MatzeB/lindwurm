@@ -10,7 +10,7 @@ enum OwnerOperands<'a> {
     Single(Option<OperandId>),
     Function(slice::Iter<'a, FunctionData>),
     Tuple(slice::Iter<'a, MetadataValue>),
-    Fields(slice::Iter<'a, (Option<String>, MetadataValue)>),
+    Fields(slice::Iter<'a, (Option<super::super::DebugField>, MetadataValue)>),
 }
 
 fn typed_slot(value: &MetadataValue) -> Option<OperandId> {

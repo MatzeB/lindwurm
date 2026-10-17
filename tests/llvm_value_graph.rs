@@ -2152,7 +2152,7 @@ fn inline_assembly_is_a_typed_value_with_call_uses() {
 
 #[test]
 fn metadata_nodes_attach_and_link_typed_values() {
-    let source = "@g = global i32 1, !type !0\ndefine void @f() {\nentry:\n  ret void, !dbg !2\n}\n!named.md = !{!0, !1}\n!0 = !{ptr @g, !1}\n!1 = distinct !DIFile(filename: \"x.c\", directory: \"/\", flags: DIFlagArtificial | DIFlagPrototyped)\n!2 = !{!2}\n";
+    let source = "@g = global i32 1, !type !0\ndefine void @f() {\nentry:\n  ret void, !dbg !2\n}\n!named.md = !{!0, !1}\n!0 = !{ptr @g, !1}\n!1 = distinct !DIFile(filename: \"x.c\", directory: \"/\")\n!2 = !{!2}\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let (_, global) = module.globals().next().unwrap();
@@ -2194,7 +2194,7 @@ fn inline_instruction_metadata_tracks_local_uses() {
 
 #[test]
 fn metadata_rejects_cross_function_local_values() {
-    let source = "define void @a(i32 %x) {\nentry:\n  ret void, !trace !{!DIExpression(i32 %x)}\n}\ndefine void @b(i32 %y) {\nentry:\n  ret void\n}\n";
+    let source = "define void @a(i32 %x) {\nentry:\n  ret void, !trace !{!{i32 %x}}\n}\ndefine void @b(i32 %y) {\nentry:\n  ret void\n}\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
     let functions: Vec<_> = module
         .functions()
@@ -2220,8 +2220,8 @@ fn metadata_rejects_cross_function_local_values() {
     );
     assert_eq!(module.verify(), Ok(()));
     let bad = source.replace(
-        "ret void, !trace !{!DIExpression(i32 %x)}",
-        "ret void, !trace !{!DIExpression(i32 %y)}",
+        "ret void, !trace !{!{i32 %x}}",
+        "ret void, !trace !{!{i32 %y}}",
     );
     assert!(llvm_parse::parse_module(&bad).is_err());
 }

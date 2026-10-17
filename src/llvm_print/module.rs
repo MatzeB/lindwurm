@@ -318,7 +318,11 @@ fn print_metadata_value(
         MetadataValue::FieldString(value) => format_llvm_bytes(value),
         MetadataValue::Integer(value) => value.to_string(),
         MetadataValue::Boolean(value) => value.to_string(),
-        MetadataValue::Keyword(words) => words.join(" | "),
+        MetadataValue::Symbols(words) => words
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(" | "),
         MetadataValue::Node(id) => print_metadata_node(context, *id, false)?,
         MetadataValue::TypedValue { ty, operand } => {
             let value = module.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;

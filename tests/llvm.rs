@@ -48,7 +48,7 @@ fn stable(module: &Module) -> String {
     );
     text
 }
-fn metadata_field(module: &Module, key: &str) -> Vec<u8> {
+fn metadata_field(module: &Module, key: llparse::llvm_ir::DebugField) -> Vec<u8> {
     module
         .items()
         .iter()
@@ -63,7 +63,7 @@ fn metadata_field(module: &Module, key: &str) -> Vec<u8> {
             };
             fields.iter().find_map(|(name, value)| match value {
                 MetadataValue::String(bytes) | MetadataValue::FieldString(bytes)
-                    if name.as_deref() == Some(key) =>
+                    if *name == Some(key) =>
                 {
                     Some(bytes.clone())
                 }
@@ -476,16 +476,19 @@ fn backslash_before_closing_quote_in_metadata() {
     let source = r#"!1 = !DIFile(filename: "test.cpp", directory: "C:\")
 "#;
     let module = llvm_parse::parse(source).unwrap();
-    assert_eq!(metadata_field(&module, "directory"), b"C:\\");
+    assert_eq!(
+        metadata_field(&module, llparse::llvm_ir::DebugField::Directory),
+        b"C:\\"
+    );
     stable(&module);
 }
 
 #[test]
 fn multiline_metadata_string_preserves_indentation() {
-    let source = "!0 = !DIFile(filename: \"x.c\", source: \"void f() {\n  // keep spaces\n}\n\")\n";
+    let source = "!0 = !DIFile(filename: \"x.c\", directory: \"\", source: \"void f() {\n  // keep spaces\n}\n\")\n";
     let module = llvm_parse::parse(source).unwrap();
     assert_eq!(
-        metadata_field(&module, "source"),
+        metadata_field(&module, llparse::llvm_ir::DebugField::Source),
         b"void f() {\n  // keep spaces\n}\n"
     );
     stable(&module);

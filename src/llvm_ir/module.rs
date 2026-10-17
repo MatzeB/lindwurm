@@ -312,7 +312,7 @@ pub enum MetadataValue {
     FieldString(Vec<u8>),
     Integer(IntegerValue),
     Boolean(bool),
-    Keyword(Vec<String>),
+    Symbols(Vec<super::DebugSymbol>),
     Node(MetadataId),
     TypedValue { ty: Type, operand: OperandId },
 }
@@ -324,12 +324,34 @@ pub enum MetadataNodeData {
         bare: bool,
     },
     Specialized {
-        kind: String,
-        fields: Vec<(Option<String>, MetadataValue)>,
+        kind: super::DebugNodeKind,
+        fields: Vec<(Option<super::DebugField>, MetadataValue)>,
     },
 }
 
 impl MetadataNodeData {
+    pub fn debug_kind(&self) -> Option<super::DebugNodeKind> {
+        match self {
+            Self::Specialized { kind, .. } => Some(*kind),
+            _ => None,
+        }
+    }
+    pub fn debug_field(&self, field: super::DebugField) -> Option<&MetadataValue> {
+        match self {
+            Self::Specialized { fields, .. } => fields
+                .iter()
+                .find(|(name, _)| *name == Some(field))
+                .map(|(_, value)| value),
+            _ => None,
+        }
+    }
+    fn validate_debug(&self, distinct: bool) -> Result<(), IrError> {
+        if let Self::Specialized { kind, fields } = self {
+            kind.validate(distinct, fields)?;
+        }
+        Ok(())
+    }
+
     fn validate_types(&self) -> Result<(), IrError> {
         let (tuple, fields): (&[_], &[_]) = match self {
             Self::Tuple { operands, .. } => (operands.as_slice(), &[]),
@@ -2651,6 +2673,16 @@ impl Module {
     ) -> Result<MetadataId, IrError> {
         let data = self.prepare_metadata_data(data)?;
         data.validate_types()?;
+        data.validate_debug(distinct)?;
+        let owner = self
+            .metadata_numbers
+            .get(&number)
+            .copied()
+            .unwrap_or(MetadataId {
+                module: self.id,
+                slot: self.metadata_nodes.len(),
+            });
+        self.check_metadata_inputs(owner, &data)?;
         let id = self.metadata_reference(number);
         if self.metadata_nodes[id.slot].data.is_some() {
             return Err(IrError::InvalidMetadata);
@@ -2669,10 +2701,12 @@ impl Module {
     ) -> Result<MetadataId, IrError> {
         let data = self.prepare_metadata_data(data)?;
         data.validate_types()?;
+        data.validate_debug(distinct)?;
         let id = MetadataId {
             module: self.id,
             slot: self.metadata_nodes.len(),
         };
+        self.check_metadata_inputs(id, &data)?;
         self.metadata_nodes.push(MetadataNode {
             number: None,
             distinct,
@@ -2702,7 +2736,9 @@ impl Module {
     ) -> Result<(), IrError> {
         let data = self.prepare_metadata_data(data)?;
         data.validate_types()?;
+        data.validate_debug(distinct)?;
         self.metadata_node(id)?;
+        self.check_metadata_inputs(id, &data)?;
         if self.metadata_nodes[id.slot].number.is_some()
             || self.metadata_nodes[id.slot].data.is_some()
         {
@@ -7325,6 +7361,7 @@ impl Module {
             OperandOwner::Metadata(owner) => {
                 let node = self.metadata_node(owner)?;
                 let data = node.data.as_ref().ok_or(IrError::InvalidMetadata)?;
+                data.validate_debug(node.distinct)?;
                 let field = match data {
                     MetadataNodeData::Tuple { operands, .. } => operands.get(operand.index),
                     MetadataNodeData::Specialized { fields, .. } => {
@@ -8423,6 +8460,7 @@ impl Module {
         }
         for node in &self.metadata_nodes {
             let data = node.data.as_ref().ok_or(IrError::InvalidMetadata)?;
+            data.validate_debug(node.distinct)?;
             if let Some(number) = node.number {
                 let id = self
                     .metadata_numbers

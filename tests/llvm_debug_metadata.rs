@@ -1,0 +1,419 @@
+use llparse::llvm_ir::{
+    DebugField as F, DebugFieldType, DebugNodeForm, DebugNodeKind as K, DebugSymbol as S,
+    DebugSymbolKind, IrError, MetadataNodeData as Data, MetadataValue as V, Module, OperandOwner,
+    Type,
+};
+use llparse::{llvm_parse, llvm_print};
+
+fn node(kind: K, fields: Vec<(F, V)>) -> Data {
+    Data::Specialized {
+        kind,
+        fields: fields
+            .into_iter()
+            .map(|(field, value)| (Some(field), value))
+            .collect(),
+    }
+}
+fn stable(module: &Module) -> String {
+    module.verify().unwrap();
+    let text = llvm_print::print_module(module).unwrap();
+    let reparsed = llvm_parse::parse_module(&text).unwrap();
+    assert_eq!(llvm_print::print_module(&reparsed).unwrap(), text);
+    text
+}
+
+#[test]
+fn kind_field_and_symbol_inventories_are_bounded_and_domains_preserve_numeric_meaning() {
+    for &kind in K::ALL {
+        assert_eq!(K::from_keyword(kind.as_str()), Some(kind));
+        let mut fields = std::collections::HashSet::new();
+        for field in kind.fields() {
+            assert!(fields.insert(field.field));
+            assert_eq!(kind.field_schema(field.field), Some(field));
+        }
+    }
+    for &field in F::ALL {
+        assert_eq!(F::from_keyword(field.as_str()), Some(field));
+    }
+    for &symbol in S::ALL {
+        assert_eq!(S::from_keyword(symbol.as_str().unwrap()), Some(symbol));
+    }
+    assert_eq!(S::DwTagStructureType.kind(), DebugSymbolKind::Tag);
+    assert_eq!(S::DwTagStructureType.value(), 0x13);
+    assert_eq!(S::DwOpLlvmFragment.value(), 0x1000);
+    assert_eq!(S::SpFlagDefinition.value(), 1 << 3);
+    assert_eq!(K::Location.form(), DebugNodeForm::Named);
+    assert_eq!(K::Expression.form(), DebugNodeForm::Expression);
+    assert_eq!(K::ArgumentList.form(), DebugNodeForm::ArgumentList);
+    assert_eq!(
+        K::File.field_schema(F::Filename).unwrap().value_type,
+        DebugFieldType::String { allow_empty: true }
+    );
+    assert!(K::from_keyword("DIFutureNode").is_none());
+    assert!(F::from_keyword("futureField").is_none());
+    assert!(S::from_keyword("DW_OP_future_op").is_none());
+    assert!(S::from_keyword("DIFlagZero").is_none());
+    assert!(S::from_keyword("DISPFlagZero").is_none());
+}
+
+#[test]
+fn native_debug_nodes_build_forward_links_and_query_fields_without_strings() {
+    let mut module = Module::new();
+    let scope = module.metadata_reference(1);
+    let location = module
+        .define_metadata(
+            0,
+            false,
+            node(
+                K::Location,
+                vec![
+                    (F::Line, V::Integer(23.into())),
+                    (F::Column, V::Integer(7.into())),
+                    (F::Scope, V::Node(scope)),
+                ],
+            ),
+        )
+        .unwrap();
+    module
+        .define_metadata(
+            1,
+            true,
+            node(
+                K::Subprogram,
+                vec![(F::Name, V::FieldString(b"function".to_vec()))],
+            ),
+        )
+        .unwrap();
+    let data = module
+        .metadata_node(location)
+        .unwrap()
+        .data
+        .as_ref()
+        .unwrap();
+    assert_eq!(data.debug_kind(), Some(K::Location));
+    assert_eq!(data.debug_field(F::Line), Some(&V::Integer(23.into())));
+    assert_eq!(data.debug_field(F::Scope), Some(&V::Node(scope)));
+    assert_eq!(data.debug_field(F::Filename), None);
+    assert!(stable(&module).contains("!DILocation(line: 23, column: 7, scope: !1)"));
+}
+
+#[test]
+fn specialized_node_contracts_reject_missing_duplicate_wrong_and_out_of_range_fields() {
+    let mut module = Module::new();
+    let scope = module.metadata_reference(0);
+    module
+        .define_metadata(0, true, node(K::Subprogram, vec![]))
+        .unwrap();
+    let invalid = [
+        (K::Location, vec![]),
+        (K::Location, vec![(F::Scope, V::Null)]),
+        (
+            K::Location,
+            vec![
+                (F::Scope, V::Node(scope)),
+                (F::Filename, V::FieldString(vec![])),
+            ],
+        ),
+        (
+            K::Location,
+            vec![
+                (F::Scope, V::Node(scope)),
+                (F::Line, V::Integer(1.into())),
+                (F::Line, V::Integer(2.into())),
+            ],
+        ),
+        (
+            K::Location,
+            vec![
+                (F::Scope, V::Node(scope)),
+                (F::Column, V::Integer(65536.into())),
+            ],
+        ),
+        (
+            K::Location,
+            vec![
+                (F::Scope, V::Node(scope)),
+                (F::Line, V::Integer((-1).into())),
+            ],
+        ),
+        (
+            K::Location,
+            vec![
+                (F::Scope, V::Node(scope)),
+                (F::IsImplicitCode, V::Integer(1.into())),
+            ],
+        ),
+        (
+            K::File,
+            vec![
+                (F::Filename, V::String(vec![])),
+                (F::Directory, V::FieldString(vec![])),
+            ],
+        ),
+        (
+            K::File,
+            vec![
+                (F::Filename, V::FieldString(vec![])),
+                (F::Directory, V::FieldString(vec![])),
+                (F::ChecksumKind, V::Symbols(vec![S::CskMd5])),
+            ],
+        ),
+        (
+            K::BasicType,
+            vec![(F::Encoding, V::Symbols(vec![S::DwTagBaseType]))],
+        ),
+        (
+            K::BasicType,
+            vec![(
+                F::Encoding,
+                V::Symbols(vec![S::DwAteSigned, S::DwAteUnsigned]),
+            )],
+        ),
+        (
+            K::Subprogram,
+            vec![(
+                F::ThisAdjustment,
+                V::Integer(i64::from(i32::MAX).checked_add(1).unwrap().into()),
+            )],
+        ),
+    ];
+    let before = stable(&module);
+    for (kind, fields) in invalid {
+        assert_eq!(
+            module.add_inline_metadata(false, node(kind, fields)),
+            Err(IrError::InvalidMetadata)
+        );
+        assert_eq!(stable(&module), before);
+    }
+    assert_eq!(
+        module.add_inline_metadata(false, node(K::AssignId, vec![])),
+        Err(IrError::InvalidMetadata)
+    );
+    assert_eq!(
+        module.add_inline_metadata(false, node(K::CompileUnit, vec![])),
+        Err(IrError::InvalidMetadata)
+    );
+    assert_eq!(
+        module.add_inline_metadata(false, node(K::Subprogram, vec![])),
+        Err(IrError::InvalidMetadata)
+    );
+    module
+        .add_inline_metadata(
+            false,
+            node(K::Subprogram, vec![(F::IsDefinition, V::Boolean(false))]),
+        )
+        .unwrap();
+    module
+        .add_inline_metadata(
+            false,
+            node(
+                K::Subprogram,
+                vec![
+                    (F::SpFlags, V::Integer(0.into())),
+                    (F::IsDefinition, V::Boolean(true)),
+                ],
+            ),
+        )
+        .unwrap();
+    assert_eq!(
+        module.add_inline_metadata(
+            false,
+            node(
+                K::Subprogram,
+                vec![
+                    (F::SpFlags, V::Symbols(vec![S::SpFlagDefinition])),
+                    (F::IsDefinition, V::Boolean(false))
+                ]
+            )
+        ),
+        Err(IrError::InvalidMetadata)
+    );
+}
+
+#[test]
+fn typed_symbols_and_numeric_flag_terms_roundtrip_with_their_domains() {
+    let source = "!0 = !DIBasicType(name: \"i\", size: 32, encoding: DW_ATE_signed, flags: DIFlagArtificial | 4)\n!1 = distinct !DISubprogram(spFlags: DISPFlagDefinition | DISPFlagOptimized)\n!2 = !DIExpression(DW_OP_LLVM_convert, 32, DW_ATE_signed)\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    assert_eq!(stable(&module), source);
+    let mut module = module;
+    let id = module.metadata_reference(0);
+    let data = module.metadata_node(id).unwrap().data.as_ref().unwrap();
+    let V::Symbols(flags) = data.debug_field(F::Flags).unwrap() else {
+        panic!("typed flags")
+    };
+    assert_eq!(flags.as_slice(), [S::DiFlagArtificial, S::Integer(4)]);
+    assert_eq!(
+        flags.iter().map(|flag| flag.value()).fold(0, |a, b| a | b),
+        (1 << 6) | 4
+    );
+}
+
+#[test]
+fn positional_expression_and_argument_forms_have_distinct_operand_contracts() {
+    let mut module = Module::new();
+    for data in [
+        Data::Specialized {
+            kind: K::Expression,
+            fields: vec![(None, V::Integer((-1).into()))],
+        },
+        Data::Specialized {
+            kind: K::Expression,
+            fields: vec![(None, V::Symbols(vec![S::DwTagBaseType]))],
+        },
+        node(K::Expression, vec![(F::Line, V::Integer(1.into()))]),
+        Data::Specialized {
+            kind: K::ArgumentList,
+            fields: vec![(None, V::Integer(1.into()))],
+        },
+        Data::Specialized {
+            kind: K::AssignId,
+            fields: vec![(None, V::Integer(1.into()))],
+        },
+    ] {
+        assert_eq!(
+            module.add_inline_metadata(data.debug_kind() == Some(K::AssignId), data),
+            Err(IrError::InvalidMetadata)
+        );
+    }
+    assert_eq!(
+        module.add_inline_metadata(
+            true,
+            Data::Specialized {
+                kind: K::ArgumentList,
+                fields: vec![]
+            }
+        ),
+        Err(IrError::InvalidMetadata)
+    );
+    let expression = module
+        .add_inline_metadata(
+            false,
+            Data::Specialized {
+                kind: K::Expression,
+                fields: vec![
+                    (None, V::Symbols(vec![S::DwOpPlusUconst])),
+                    (None, V::Integer(8.into())),
+                ],
+            },
+        )
+        .unwrap();
+    module
+        .add_named_metadata("expression".into(), vec![expression])
+        .unwrap();
+    assert!(stable(&module).contains("!DIExpression(DW_OP_plus_uconst, 8)"));
+}
+
+#[test]
+fn sparse_metadata_value_slots_keep_uses_and_reject_other_owners_before_installation() {
+    let mut module = Module::new();
+    let owner = module.reserve_inline_metadata(false);
+    let slot = module.add_metadata_value_operand(owner, 1).unwrap();
+    let seven = module.add_integer_constant(Type::Integer(64), 7).unwrap();
+    let eight = module.add_integer_constant(Type::Integer(64), 8).unwrap();
+    module
+        .set_metadata_data(
+            owner,
+            false,
+            node(
+                K::Subrange,
+                vec![
+                    (F::LowerBound, V::Integer(0.into())),
+                    (
+                        F::Count,
+                        V::TypedValue {
+                            ty: Type::Integer(64),
+                            operand: slot,
+                        },
+                    ),
+                ],
+            ),
+        )
+        .unwrap();
+    module.set_operand(slot, seven).unwrap();
+    assert_eq!(
+        module.operand(slot).unwrap().owner,
+        OperandOwner::Metadata(owner)
+    );
+    assert_eq!(module.value_operands(seven).unwrap().count(), 0);
+    assert!(module.value(seven).unwrap().uses().contains(&slot));
+    module.replace_all_uses(seven, eight).unwrap();
+    assert!(module.value(eight).unwrap().uses().contains(&slot));
+    let other = module.reserve_inline_metadata(false);
+    assert_eq!(
+        module.set_metadata_data(
+            other,
+            false,
+            node(
+                K::Subrange,
+                vec![(
+                    F::Count,
+                    V::TypedValue {
+                        ty: Type::Integer(64),
+                        operand: slot
+                    }
+                )]
+            )
+        ),
+        Err(IrError::BrokenLink)
+    );
+    assert!(module.metadata_node(other).unwrap().data.is_none());
+    module
+        .set_metadata_data(
+            other,
+            false,
+            Data::Tuple {
+                operands: vec![],
+                bare: false,
+            },
+        )
+        .unwrap();
+    module
+        .add_named_metadata("bounds".into(), vec![owner])
+        .unwrap();
+    assert!(stable(&module).contains("count: i64 8"));
+}
+
+#[test]
+fn native_metadata_references_reject_foreign_handles_without_installing_nodes() {
+    let mut module = Module::new();
+    let mut foreign = Module::new();
+    let foreign = foreign.reserve_inline_metadata(false);
+    let owner = module.reserve_inline_metadata(false);
+    assert_eq!(
+        module.set_metadata_data(
+            owner,
+            false,
+            node(K::Location, vec![(F::Scope, V::Node(foreign))])
+        ),
+        Err(IrError::ForeignHandle)
+    );
+    assert!(module.metadata_node(owner).unwrap().data.is_none());
+    assert_eq!(
+        module.define_metadata(
+            0,
+            false,
+            node(K::Location, vec![(F::Scope, V::Node(foreign))])
+        ),
+        Err(IrError::ForeignHandle)
+    );
+    assert!(module.items().is_empty());
+}
+
+#[test]
+fn reader_rejects_unknown_kinds_fields_and_symbols_with_physical_line_diagnostics() {
+    for source in [
+        "!0 = !DIFutureNode()",
+        "!0 = !DIFile(filename: \"x\", directory: \"\", future: 1)",
+        "!0 = !DIBasicType(encoding: DW_ATE_future)",
+        "!0 = !DILocation(line: 1)",
+        "!0 = !DIFile(filename: \"x\", directory: \"\", filename: \"y\")",
+    ] {
+        for parse in [
+            llvm_parse::parse_module,
+            llvm_parse::parse_module_unverified,
+        ] {
+            let error = parse(&format!("; preceding\n{source}\n")).unwrap_err();
+            assert_eq!(error.line, 2, "{source}");
+        }
+    }
+}

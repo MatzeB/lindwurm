@@ -1343,6 +1343,48 @@ metadata use operand slots and reciprocal use lists, so passes can replace a
 value without leaving stale metadata spelling behind.
 Metadata strings and specialized string fields store bytes so LLVM hex escapes
 roundtrip even when their contents are not valid UTF-8.
+
+Specialized nodes use closed `DebugNodeKind` and `DebugField` enums rather than
+string tags or field-name lookup. `MetadataValue::Symbols` holds typed
+`DebugSymbol` values; symbol domains distinguish DWARF tags, languages, encodings,
+operations, calling conventions, macro codes, DI/subprogram flags, checksums,
+emission kinds and name-table kinds. Each named symbol exposes its numeric value;
+an unsigned integer variant represents numeric expression/flag words. Ordinary
+strings remain byte data, and custom attachment/named-metadata names stay open.
+
+The checked-in schema inventory covers the pinned LLVM reader's 31 specialized
+forms, 92 distinct fields and 466 named symbols. `DebugNodeKind::fields` and
+`field_schema` expose allowed/required fields, value categories and numeric
+bounds. Named forms reject duplicates and positional inputs; DIExpression,
+DIArgList and DIAssignID have their own positional/empty contracts. Constructor
+and final-module checks enforce required distinctness, nullable fields,
+string/boolean categories, signed/unsigned bounds, symbol domains and flag
+combinations. DIFile checksum kind/value presence is checked together.
+Subprogram definitions require distinct nodes; explicit `spFlags` take
+precedence over legacy `isDefinition`, including its default of true. Arg lists
+cannot be distinct. Zero DI flags use numeric zero, not bookkeeping symbols.
+`MetadataNodeData::debug_kind` and `debug_field` give typed inspection without
+matching assembly keywords.
+
+Metadata construction checks input ownership before installing a payload.
+Forward metadata references and unfilled LLVM-value operand slots remain valid
+during construction, but foreign nodes, slots owned by another node, wrong
+sparse indices and already-linked type mismatches are rejected. LLVM value
+inputs retain ordinary operand/use links and RAUW behavior. Completing a module
+still requires resolving forward definitions and filling declared inputs.
+
+`scripts/generate_llvm_debug_schema.py --check` reproduces the tables from the
+local LLVM checkout without modifying them. The adjacent manifest records its
+LLVM revision and hashes of all six input files and generated output. Normal
+Cargo tests use checked-in tables and require no LLVM checkout or Python.
+Obsolete metadata fields/symbols in historical bitcode-description `.ll` files
+are rejected rather than retained as opaque properties. Their `.bc` upgrade
+tests do not establish that those descriptions are current textual IR.
+
+This provides typed tags and local schemas, not full debug-info verification:
+referent-class checks, semantic default/flag normalization, DIExpression opcode
+and stack validation, and convenient edits of installed payloads remain work.
+
 `set_instruction_metadata(instruction, attachments)` atomically replaces the
 ordered attachment list; kinds must be nonempty and unique, and nodes must be
 owned by the module with compatible local-value scope.

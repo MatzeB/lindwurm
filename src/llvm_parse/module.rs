@@ -1164,13 +1164,8 @@ fn parse_metadata_data(
     let fields = fields
         .strip_suffix(')')
         .ok_or_else(|| error(line, "invalid specialized metadata"))?;
-    if kind.is_empty()
-        || !kind
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    {
-        return Err(error(line, "invalid specialized metadata kind"));
-    }
+    let kind = crate::llvm_ir::DebugNodeKind::from_keyword(kind.trim())
+        .ok_or_else(|| error(line, "unknown specialized metadata kind"))?;
     let mut parsed = Vec::new();
     if !fields.trim().is_empty() {
         for field in split_top_level(fields, ',') {
@@ -1182,7 +1177,13 @@ fn parse_metadata_data(
                             .bytes()
                             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                 }) {
-                (Some(name.trim().to_string()), value.trim_start())
+                (
+                    Some(
+                        crate::llvm_ir::DebugField::from_keyword(name.trim())
+                            .ok_or_else(|| error(line, "unknown specialized metadata field"))?,
+                    ),
+                    value.trim_start(),
+                )
             } else {
                 (None, field)
             };
@@ -1194,7 +1195,7 @@ fn parse_metadata_data(
         }
     }
     Ok(MetadataNodeData::Specialized {
-        kind: kind.to_string(),
+        kind,
         fields: parsed,
     })
 }
@@ -1257,16 +1258,20 @@ fn parse_metadata_value(
             return Ok(MetadataValue::TypedValue { ty, operand: slot });
         }
     }
-    let words: Vec<_> = text.split('|').map(str::trim).collect();
-    if words.iter().all(|word| {
-        !word.is_empty()
-            && word
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    }) {
-        return Ok(MetadataValue::Keyword(
-            words.into_iter().map(str::to_string).collect(),
-        ));
+    let words: Option<Vec<_>> = text
+        .split('|')
+        .map(str::trim)
+        .map(|word| {
+            crate::llvm_ir::DebugSymbol::from_keyword(word).or_else(|| {
+                let value = word.parse::<u64>().ok()?;
+                word.bytes()
+                    .all(|byte| byte.is_ascii_digit())
+                    .then_some(crate::llvm_ir::DebugSymbol::Integer(value))
+            })
+        })
+        .collect();
+    if let Some(words) = words {
+        return Ok(MetadataValue::Symbols(words));
     }
     Err(error(line, "unsupported metadata value"))
 }

@@ -5116,3 +5116,66 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   targets, including 102 integration targets and both doctests. Evidence:
   /tmp/llparse_structured_layout_full.log.
 
+## 2026-10-17 — Typed specialized metadata kinds, fields and symbols
+
+- Replaced specialized metadata kind/field strings with closed Copy enums
+  DebugNodeKind and DebugField. Replaced MetadataValue::Keyword string lists
+  with Symbols containing typed DebugSymbol values. Numeric words are unsigned
+  integers; symbol domains distinguish DWARF tags, encodings, languages, calling
+  conventions, virtuality, macro/operation codes, DI/subprogram flags, checksums,
+  emission and name-table kinds. Native consumers have numeric symbol values
+  and typed debug_kind/debug_field queries rather than keyword matching.
+- Added a reproducible generator using the local LLVM reader/metadata/DWARF
+  definitions: 31 node forms, 92 fields, 466 accepted named symbols. The manifest
+  pins the LLVM revision and hashes six inputs and the generated output.
+  Generator --check and Ruff lint/format pass. Tables are checked in, so normal
+  Cargo tests need neither Python nor an LLVM source checkout.
+- Per-kind schemas enforce allowed/required fields, duplicates, positional
+  versus named forms, booleans, byte strings, nullable metadata, numeric bounds,
+  symbol domains and legal flag combinations. DIExpression words, DIArgList
+  value inputs and empty DIAssignID nodes have separate contracts. Constructors
+  and final verification enforce these contracts. DIFile checksum fields are
+  paired; compile units/assign IDs and subprogram definitions require distinct
+  nodes. Explicit spFlags override legacy isDefinition defaults. Arg lists
+  cannot be distinct; flag Zero/Largest bookkeeping is not a source keyword.
+- Metadata installation now checks child module ownership, sparse operand
+  owner/index and already-linked input types before publication. Forward nodes
+  and unfilled declared slots remain supported. Failed construction preserves
+  the reserved node, module items and existing links/uses. IR-value inputs keep
+  ordinary reciprocal slots and RAUW behavior.
+- Added eight regressions for inventory/schema/domain queries, native forward
+  construction, field/width/flag/distinctness errors, positional forms, numeric
+  flag terms, exact roundtrips, sparse uses/RAUW, foreign and reused-slot errors,
+  and physical-line reader diagnostics. Corrected old test payloads that used
+  a DIFile without directory, DIFile flags, LLVM values inside DIExpression,
+  and an invented TestNode. Their original byte-string, graph, scope and sparse
+  iterator assertions remain, using valid metadata forms instead.
+- The current focused run passes 155 tests across four targets:
+  /tmp/llparse_debug_schema_current_targets.log. All-target Clippy with warnings
+  denied and the native roundtrip/strength-reduction builds pass:
+  /tmp/llparse_debug_schema_complete_clippy.log and
+  /tmp/llparse_debug_schema_complete_build.log. Schema/string-storage audit:
+  /tmp/llparse_debug_schema_audit.json.
+- Final verified corpus results: Assembler 216/216, Transforms 350/350 and
+  benchmark 250/250 retain identical per-file acceptance. Mixed LLVM is 328/350:
+  its fourteen prior failures plus eight historical bitcode descriptions now
+  rejected for removed fields/symbols or missing distinctness. Every additional
+  rejection has RUN lines reading .bc, not assembling that .ll. Current local
+  LLVM source independently confirms the removed syntax. Case-by-case evidence:
+  /tmp/llparse_debug_schema_historical.json. Corpus reports:
+  /tmp/llparse_debug_schema_complete_{assembler,transforms,mixed,bench}.json.
+- Strict Python LSR comparison remains 18/19 with no Rust/Python execution
+  errors. The sole diff is the already documented equivalent data-layout
+  spelling; no new transformation diff was found in these fixtures:
+  /tmp/llparse_debug_schema_complete_python_lsr.log. No new Python bug was found.
+- This completes the typed-tag/local-schema foundation. Referent-class checks,
+  semantic defaults/flag normalization, DIExpression semantics and installed
+  payload editing remain; this is not full debug-info or LLVM verification.
+  ThinLTO's generic field/keyword trees and general LSR parity are also open.
+- The complete current Rust suite passes with --no-fail-fast: 788 tests across
+  105 targets, including 103 integration targets and both doctests:
+  /tmp/llparse_debug_schema_complete_full.log. The corrected traversal fixture
+  also passed its focused rerun and Clippy gate:
+  /tmp/llparse_debug_schema_current_targets.log and
+  /tmp/llparse_debug_schema_traversal_clippy.log.
+

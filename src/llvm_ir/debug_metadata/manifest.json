@@ -1,0 +1,15 @@
+{
+  "llvm_revision": "096d061c1c2f91edef7186bd8b61067020f49898",
+  "inputs": {
+    "lib/AsmParser/LLParser.cpp": "deaec5d5edd5257ea6ab1ff34b9f3e914b87c1d9a9be58ff0053ba506c222482",
+    "include/llvm/IR/Metadata.def": "8110684102a0dd68681333e9dd30da4329cf02738ab54547d9ca34b207aba61c",
+    "include/llvm/BinaryFormat/Dwarf.def": "97a810afbb04337ab270faf26a013a666e9c8efc9b097f78ef34ce9a6f269f02",
+    "include/llvm/BinaryFormat/Dwarf.h": "46240f66592ad4983931397882c14def412dbc5059fd2b1d7cf52a980fab8016",
+    "include/llvm/IR/DebugInfoFlags.def": "82695a73dc56007b89ea0aae4148618412213ec8781b87749fe8659d991be6a4",
+    "include/llvm/IR/DebugInfoMetadata.h": "1523610c6377ceb0b3efa4219abd935524a628ac70fd6f5be66fb0e896755ff4"
+  },
+  "node_kinds": 31,
+  "fields": 92,
+  "named_symbols": 466,
+  "output_sha256": "3a75b53f07f6014a031e45a46ef950e24a8cbbe6003b88a0c56e925d4a4f6476"
+}
