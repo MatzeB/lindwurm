@@ -1,0 +1,155 @@
+# Python llparse bugs found during the Rust port
+
+Record confirmed reference issues here as they are found. Each entry should
+include the affected function, a reproducer, the observed and expected behavior,
+and a Rust regression when available. Document unsupported features separately;
+a deliberate decline is not itself a bug.
+
+All entries below were reproduced on 2026-10-16 against Python llparse commit
+`25e56113b6db2ba06884855ef1eb7b9d163d6f68`. They have not been fixed in the
+Python checkout as part of this work. Python source paths below are relative to
+`~/dev/llparse`; LLVM source paths are relative to `~/dev/llvm-project/llvm`.
+
+## PY-001: LCSSA inserts an illegal token PHI
+
+**Affected:** `isel/loop_simplify.py::form_lcssa`.
+
+On LLVM's `test/Transforms/LCSSA/mixed-catch.ll`, the catchswitch token is defined
+inside the loop and used by an outside catchpad. Python inserts a `phi token`
+in `catch2` and redirects the catchpad to it. Token values cannot be merged
+through PHIs; the LLVM fixture explicitly checks that this block has no PHI.
+
+Expected: leave token uses alone, following LLVM's default
+`Loop::isLCSSAForm(..., IgnoreTokens=true)` convention. See
+`lib/Analysis/LoopInfo.cpp` and `include/llvm/Analysis/LoopInfo.h`.
+
+Rust regression: [tokens_keep_original_uses_while_ordinary_values_are_closed](../tests/llvm_lcssa_reconstruction.rs).
+The LLVM fixture supplies an actual exception-handling case; the Rust test
+checks the token exemption together with ordinary value closure.
+
+**Caveat:** Python's subsequent trivial-PHI cleanup removes this PHI, masking
+the invalid intermediate IR. Reproduce before cleanup.
+
+## PY-002: LCSSA reports success with an unclosed outside-edge use
+
+**Affected:** `isel/loop_simplify.py::form_lcssa`, called on a loop with a
+non-dedicated exit.
+
+Take [lcssa_downstream_merge.ll](../tests/fixtures/lcssa_downstream_merge.ll)
+and redirect `b` to `a`. Python inserts one boundary PHI in `a`, with the
+original `%next` as the value incoming from `b`. A PHI reads its incoming value
+on its predecessor edge: this is an outside-loop use of `%next`, so the result
+is still not LCSSA. Ordinary SSA validity alone does not catch it.
+
+Expected: close the use through a boundary in `b` as well, or decline without
+edits. LLVM's `lib/Transforms/Utils/LCSSA.cpp` also accounts for outside incoming
+PHI uses during reconstruction.
+
+Rust regression: [non_dedicated_exit_inputs_read_another_exit_boundary](../tests/llvm_lcssa_reconstruction.rs).
+
+**Scope:** this concerns the standalone helper. The usual strength-reduction
+pipeline calls loop simplification first, which prepares dedicated exits.
+Python's documented decline for general downstream SSA reconstruction is a
+separate limitation, not this bug.
+
+## PY-003: Parallel edges are counted as one preheader/backedge
+
+**Affected:** `isel/loop_simplify.py::simplify_loop`.
+
+On [loop_simplify_parallel_edges.ll](../tests/fixtures/loop_simplify_parallel_edges.ll),
+Python returns `True` without editing the four-block function. The header still
+has four predecessor occurrences: two entry edges and two latch edges. The
+checks deduplicate predecessor blocks and successor destinations, losing edge
+multiplicity.
+
+Expected under LLVM's loop form rules: introduce a preheader and latch so the
+header has one entering edge and one backedge. See
+`include/llvm/Support/GenericLoopInfoImpl.h` (`getLoopPreheader`, `getLoopLatch`)
+and `lib/IR/BasicBlock.cpp` (`isLegalToHoistInto`).
+
+Rust regression: [parallel_entry_and_latch_occurrences_become_single_header_edges](../tests/llvm_linked_loop_simplify.rs).
+This is a loop-form discrepancy; it does not by itself establish a miscompile.
+
+## PY-004: Failed loop preparation leaves partial CFG edits
+
+**Affected:** `isel/loop_simplify.py::simplify_loop`.
+
+On [loop_simplify_unsupported_exit.ll](../tests/fixtures/loop_simplify_unsupported_exit.ll),
+Python returns `False` after increasing the function from eight blocks to ten.
+It creates a preheader and splits an earlier exit before discovering a later
+unsupported exit edge.
+
+Expected for a failure that callers can safely skip: preflight all required
+edges before editing, or explicitly expose the partial mutation in the API
+contract. The current docstring promises readiness as the return value but does
+not promise rollback, so this is recorded as an API/partial-mutation hazard,
+not a claim that it violates an explicit atomicity guarantee.
+
+Rust preplans the edits and declines unchanged. Regression:
+[a_late_unsupported_exit_prevents_all_planned_preheader_and_exit_edits](../tests/llvm_linked_loop_simplify.rs).
+
+## Reproduce all four observations
+
+Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.
+The script only parses and mutates in-memory modules. It needs the Python and
+LLVM checkouts at the paths above, but no LLVM executable or Rust build.
+
+```python
+from io import StringIO
+from itertools import count
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path.home() / 'dev/llparse'))
+from graph.dominance import compute_dominator_tree
+from llvm_analysis.loops import function_loops
+from llvm_parse.parser import parse
+from isel.loop_simplify import form_lcssa, simplify_loop
+
+
+def load(source, header):
+    module = parse(StringIO(source))
+    function = next(f for f in module.functions if f.basic_blocks)
+    loop = next(l for l in function_loops(function) if l.header.name == header)
+    serial = count()
+    fresh = lambda base: f'{base}.bug_repro.{next(serial)}'
+    return function, loop, fresh
+
+
+def close(function, loop, fresh):
+    tree = compute_dominator_tree(function.basic_blocks[0], lambda b: b.predecessors(), lambda b: b.successors())
+    return form_lcssa(loop, tree, fresh)
+
+source = (Path.home() / 'dev/llvm-project/llvm/test/Transforms/LCSSA/mixed-catch.ll').read_text()
+f, loop, fresh = load(source, 'for.cond')
+added = close(f, loop, fresh)
+print('PY-001:', [(p.name, str(p.type)) for p in added])
+
+source = Path('tests/fixtures/lcssa_downstream_merge.ll').read_text().replace('b:\n  br label %join', 'b:\n  br label %a')
+f, loop, fresh = load(source, 'loop')
+added = close(f, loop, fresh)
+unclosed = [(p.operands[i].name, p.parent.name, p.operands[i + 1].name)
+            for p in added for i in range(0, len(p.operands), 2)
+            if p.operands[i].parent in loop.blocks and p.operands[i + 1] not in loop.blocks]
+print('PY-002: added=', len(added), 'unclosed=', unclosed)
+
+for issue, file, header in [
+    ('PY-003', 'loop_simplify_parallel_edges.ll', 'header'),
+    ('PY-004', 'loop_simplify_unsupported_exit.ll', 'loop'),
+]:
+    f, loop, fresh = load(Path('tests/fixtures', file).read_text(), header)
+    before = len(f.basic_blocks)
+    ready = simplify_loop(loop, fresh)
+    print(issue, 'ready=', ready, 'blocks=', (before, len(f.basic_blocks)),
+          'header predecessors=', len(list(loop.header.predecessors())))
+```
+
+Expected observations on the recorded Python revision:
+
+- `PY-001`: the added PHI has token type.
+- `PY-002`: one added PHI; unclosed use `('next', 'a', 'b')`.
+- `PY-003`: `ready=True`, blocks `(4, 4)`, four header predecessors.
+- `PY-004`: `ready=False`, blocks `(8, 10)`.
+
+When an upstream fix lands, retain its reproducer and record the fixing revision
+and the changed observation here.
