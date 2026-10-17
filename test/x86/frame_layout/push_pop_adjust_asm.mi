@@ -1,0 +1,150 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=int_return --function=after_saves --asm=full
+// Keep: emitted register spelling and nesting; pass guards are in .mi files.
+//
+// One-slot stack adjustments as emitted (push_pop_adjust.mi has the rest):
+// the push of the ARBITRARY register names rax, and the slot's push and pop
+// nest inside those of the callee-saved registers.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @g()
+declare i32 @h(i32)
+declare { i64, i64 } @pair()
+declare double @fp(double)
+declare void @k(i64)
+declare void @void_return()
+declare i32 @int_return(i32)
+declare { i64, i64 } @pair_return()
+declare double @fp_return(double)
+declare void @tail_call(i64)
+declare i64 @after_saves(i64)
+}
+g = import generic
+func @void_return {
+  ^entry(%0:state):
+    %g:llvm<ptr> = g.global [@g]
+    %1:state = g.call [function_type=llvm<"void ()">] %g, %0
+    %2:state = g.call [function_type=llvm<"void ()">] %g, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @int_return {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %h:llvm<ptr> = g.global [@h]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %h, %x, %0
+    %s:llvm<i32> = g.add %r, %1
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	int_return
+// .p2align	4, 0x90
+// .type	int_return,@function
+// int_return:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	h@PLT
+// 	incl	%eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end1:
+// .size	int_return, .Lfunc_end1-int_return
+// 	.cfi_endproc
+// ```
+func @pair_return {
+  ^entry(%0:state):
+    %pair:llvm<ptr> = g.global [@pair]
+    %r:llvm<{ i64, i64 }>, %1:state = g.call [function_type=llvm<"{ i64, i64 } ()">] %pair, %0
+    %a:llvm<i64> = g.extract_value [indices=(0)] %r
+    %b:llvm<i64> = g.extract_value [indices=(1)] %r
+    %s:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %r, %b
+    %t:llvm<{ i64, i64 }> = g.insert_value [indices=(1)] %s, %a
+    g.return
+    > ^exit %1, %t
+  ^exit(%2:state, %3:llvm<{ i64, i64 }>):
+}
+func @fp_return {
+  ^entry(%0:state, %x:llvm<double>):
+    %fp:llvm<ptr> = g.global [@fp]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %fp, %x, %0
+    %s:llvm<double> = g.fmul %r, %r
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<double>):
+}
+func @tail_call {
+  ^entry(%0:state, %x:llvm<i64>):
+    %k:llvm<ptr> = g.global [@k]
+    %g:llvm<ptr> = g.global [@g]
+    %1:state = g.call [function_type=llvm<"void ()">] %g, %0
+    %2:state = g.call [function_type=llvm<"void (i64)">, tail_kind=$g.tail_call.tail] %k, %x, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+func @after_saves {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %h:llvm<ptr> = g.global [@h]
+    g.br
+    > ^loop %0, %1
+  ^loop(%3:state, %i:llvm<i64>):
+    %x:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %h, %2, %3
+    %w:llvm<i64> = g.zext %x
+    %i1:llvm<i64> = g.add %i, %w
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %a
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^loop %4, %i1
+    > ^exit %4
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %i1
+  ^abi_exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	after_saves
+// .p2align	4, 0x90
+// .type	after_saves,@function
+// after_saves:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r14
+// 	.p2align	4
+// .LBB5_1:
+// 	xorl	%edi, %edi
+// 	callq	h@PLT
+// 	movl	%eax, %eax
+// 	addq	%rax, %r15
+// 	cmpq	%r14, %r15
+// 	jb	.LBB5_1
+// 	movq	%r15, %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end5:
+// .size	after_saves, .Lfunc_end5-after_saves
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```

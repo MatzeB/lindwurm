@@ -1,0 +1,144 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Keep: final UD2 emission and frame/return liveness across the whole pipeline.
+//
+// `unreachable` becomes `ud2`, a terminator without an outgoing edge. Nothing is
+// live behind it: the trapping path restores no callee-saved register, keeps no
+// value across the call in front of it and does not tear down the frame.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @abort()
+declare i32 @checked(i32)
+declare void @never()
+declare i32 @next(i32)
+declare i32 @pressure(i32, i32, i32)
+}
+g = import generic
+func @checked {
+  ^entry(%0:state, %a:llvm<i32>):
+    %abort:llvm<ptr> = g.global [@abort]
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %bad:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
+    g.br [probabilities=(0x00000000, 0x80000000)] %bad
+    > ^dead %0
+    > ^live %0
+  ^dead(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">] %abort, %2
+    g.unreachable %3
+  ^live(%4:state):
+    g.return
+    > ^exit %4, %a
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	checked
+// .p2align	4, 0x90
+// .type	checked,@function
+// checked:
+// 	.cfi_startproc
+// 	testl	%edi, %edi
+// 	js	.LBB0_2
+// 	movq	%rdi, %rax
+// 	retq
+// .LBB0_2:
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	abort@PLT
+// 	ud2
+// .Lfunc_end0:
+// .size	checked, .Lfunc_end0-checked
+// 	.cfi_endproc
+// ```
+func @never {
+  ^entry(%0:state):
+    g.unreachable %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	never
+// .p2align	4, 0x90
+// .type	never,@function
+// never:
+// 	.cfi_startproc
+// 	ud2
+// .Lfunc_end1:
+// .size	never, .Lfunc_end1-never
+// 	.cfi_endproc
+// ```
+func @pressure {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>):
+    %abort:llvm<ptr> = g.global [@abort]
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %next:llvm<ptr> = g.global [@next]
+    %x:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %next, %a, %0
+    %bad:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    g.br [probabilities=(0x00000000, 0x80000000)] %bad
+    > ^dead %2
+    > ^loop.preheader %2
+  ^dead(%3:state):
+    %4:state = g.call [function_type=llvm<"void ()">] %abort, %3
+    g.unreachable %4
+  ^loop.preheader(%5:state):
+    g.br
+    > ^loop %5, %x
+  ^loop(%6:state, %i:llvm<i32>):
+    %n:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">] %next, %i, %6
+    %sum:llvm<i32> = g.add %n, %b
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %sum, %c
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %n
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8, %sum
+  ^abi_exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	pressure
+// .p2align	4, 0x90
+// .type	pressure,@function
+// pressure:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rdx, (%rsp)
+// 	movq	%rsi, 8(%rsp)
+// 	callq	next@PLT
+// 	testl	%eax, %eax
+// 	je	.LBB2_4
+// 	movq	%r15, 24(%rsp)
+// 	.cfi_offset %r15, -24
+// 	movq	%r14, 16(%rsp)
+// 	.cfi_offset %r14, -32
+// 	movq	%rax, %rdi
+// 	movq	8(%rsp), %r15
+// 	movq	(%rsp), %r14
+// 	.p2align	4
+// .LBB2_2:
+// 	callq	next@PLT
+// 	leal	(%rax,%r15), %ecx
+// 	movq	%rax, %rdi
+// 	cmpl	%r14d, %ecx
+// 	jne	.LBB2_2
+// 	movq	%rcx, %rax
+// 	movq	16(%rsp), %r14
+// 	movq	24(%rsp), %r15
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_4:
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_restore %r15
+// 	.cfi_restore %r14
+// 	callq	abort@PLT
+// 	ud2
+// .Lfunc_end2:
+// .size	pressure, .Lfunc_end2-pressure
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.note.GNU-stack,"",@progbits
+// ```

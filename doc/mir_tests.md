@@ -440,16 +440,16 @@ In `test/x86/frame_layout/`:
 
 | Old test | Single-pass tests / retained shell guard |
 |---|---|
-| `cg.dynamic_alloca.t` | `dynamic_alloca.mi`, `dynamic_alloca_epilogue.mi` |
+| `cg.dynamic_alloca.t` | `dynamic_alloca.mi`, `dynamic_alloca_epilogue.mi`; the assembly in `dynamic_alloca_asm.mi` |
 | `cg.edge_moves_argument.t` | `edge_moves_argument.mi` (positive/negative hoisting) |
 | `cg.false_dependencies.t` | `false_dependencies.mi` (insertion and real dependencies) |
 | `cg.isel_alloca.t` | `alloca.mi`, `alloca_frame.mi` |
 | `cg.push_pop.t` | `push_pop.mi` (prologue/epilogue) |
 | `cg.stack_coloring_alloca.t` | `stack_coloring_alloca.mi`, `stack_coloring_alloca_disabled.mi` |
-| `cg.tail_duplication.t` | `tail_duplication.mi`, `tail_duplication_late.mi`; shell keeps CLI disable |
-| `cg.unreachable.t` | `unreachable.mi` (isel); shell keeps final UD2/frame liveness |
-| `cg.push_pop_adjust.t` | Kept: emitted register spelling/nesting; pass tests already exist |
-| `cg.shrink_wrap_cursor.t` | Kept: shrink wrapping/allocation/epilogue integration |
+| `cg.tail_duplication.t` | `tail_duplication.mi`, `tail_duplication_late.mi`; the shell test stays for the options that disable it |
+| `cg.unreachable.t` | `unreachable.mi` (isel); the assembly in `unreachable_asm.mi` |
+| `cg.push_pop_adjust.t` | `push_pop_adjust_asm.mi`: emitted register spelling and nesting |
+| `cg.shrink_wrap_cursor.t` | `shrink_wrap_cursor_asm.mi`: shrink wrapping, allocation and epilogues together |
 
 Late duplication uses its explicit second-occurrence RUN selector. Its inputs
 were captured per function using the documented numeric stop boundary, because

@@ -424,9 +424,9 @@ the cut by cost (step 6) came later.
   CFGs checked for every block being placed exactly once.
 - `test/x86/frame_layout/loop_rotation.mi` runs layout alone on loops that
   skip an arm, reduced from nsieve-bits, ks and sieve, and
-  `cg.loop_rotation.t` shows their assembly.
-- `test/x86/frame_layout/cg.unreachable.t` and the other `cg.*.t` tests show the layout in the
-  emitted assembly.
+  `loop_rotation_asm.mi` shows their assembly.
+- `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
+  show the layout in the emitted assembly.
 
 Join-register coalescing also affects the graph this pass sees. A split
 bypass containing an edge copy remains a real block and can hide the
