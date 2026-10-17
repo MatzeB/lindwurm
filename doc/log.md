@@ -7609,8 +7609,10 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Assembler 216/216 with 128 DCE removals, Transforms 350/350 with 554 removals,
   benchmark 250/250 with no removals. Reports:
   /tmp/llparse_inalloca_{assembler,transforms,bench}_after.json.
-- The full Nix suite is running in /tmp/llparse_inalloca_full_tests.log; focused
-  and corpus results above are complete, but no full-suite pass is claimed yet.
+- The full Nix run finished with 1,173 tests passing across 155 targets,
+  including doctests: /tmp/llparse_inalloca_full_tests.log. Selected focused
+  targets were rebuilt during the subsequent preallocated work, so this run
+  is not claimed as a fresh single-state full gate for that later chunk.
 - This does not claim stack-order/lifetime/target-lowering validation, complete
   LLVM expressiveness, or additional general strength-reduction solver coverage.
   No new Python bug is asserted by this work.
@@ -7654,8 +7656,9 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   (0). Reports: /tmp/llparse_preallocated_{assembler,transforms,bench}_after.json.
 - All-target Clippy with warnings denied, formatting, Python script syntax
   and diff checks pass: /tmp/llparse_preallocated_final_clippy.log. A fresh
-  full-suite gate for this chunk is still required after the earlier running
-  gate finishes; no full-suite pass for this state is claimed yet.
+  full-suite gate started after commit fe718480 and after the earlier run
+  finished: /tmp/llparse_preallocated_full_tests.log. No full-suite pass for
+  this state is claimed while that gate is running.
 - General preallocation intrinsic schemas, standalone setup uses,
   preallocated.arg index/attribute rules and teardown-token rules remain open.
   These are subsequent protocol checks, rather than claims made by this chunk.
