@@ -3415,7 +3415,8 @@ and external successors, and restores dominance and EH/convergence placement.
 Debug inline scopes and alias/loop identity adaptation also require caller
 decisions; existing alias-scope cloning APIs can provide the latter's alias
 portion. Local instruction contracts, types and metadata scopes are checked.
-The operation does not perform region cloning, inlining or CFG repair itself.
+Region copies use the batch API below. These APIs do not perform inlining or
+automatic repair of CFG boundaries.
 
 Errors restore fresh arena lengths, destination layout, exact pre-existing use
 lists and use-order hint flags. Names are installed only after fallible checks,
@@ -3425,3 +3426,51 @@ debug descriptor fixture, external PHI repair, landingpads, callbr exit mappings
 global-to-local argument lists and late failure after allocating copied objects.
 Successful examples pass native verification and stable print/reparse checks;
 these checks do not establish LLVM runtime or full inlining equivalence.
+
+## Region cloning
+
+`clone_blocks_to_end(sources, destination, mapping)` appends a batch of blocks in
+the requested order. Each source entry pairs a BlockId with an optional new debug
+name. Sources must be distinct live blocks from one function; they need not be
+contiguous, in their original layout order, or closed under control-flow edges.
+The destination must be a definition and may be the source function. An empty
+selection validates destination/maps and otherwise preserves exact state.
+
+`RegionClone` returns ordered old/new block, instruction, record, value and
+assignment-ID pairs. Value pairs start with all selected block labels, then
+instruction results in block/instruction order, then changed metadata wrappers
+in mixed-layout first-use order. Explicit external maps remain separate. The
+single-block API delegates to this implementation and retains its return shape.
+
+All new block labels and instruction results exist before any operands are
+installed. One complete map rewrites internal branches, cross-block PHIs and
+SSA/debug references, including backedges and forward references. The region
+shares one metadata remap and one fresh identity per reachable source DIAssignID,
+even when the copied store and debug assignment occur in different blocks.
+Mixed instruction/record layout is preserved separately in every block.
+Source-function membership is indexed once for the batch, rather than scanning
+the function's full layout for every copied block.
+
+External maps have the same simultaneous, same-type rules as single-block
+copying; all owned definitions in the entire selection are protected from
+overrides. Cross-function external locals/labels require explicit maps. Constant
+graphs retain shared identities: use clone_constants_with_values with returned
+definition maps, then replace selected copied operands where necessary. No
+automatic remapping of constant interiors, debug inline scopes, or alias/loop
+identity decisions is implied.
+
+Internal edges follow the copied blocks, while unmapped external exits retain
+their original destinations. Callers wire incoming edges and repair boundary
+PHIs, and establish duplication validity, dominance and EH/convergence placement.
+A whole-function body copied to an empty compatible definition can be complete
+immediately; copying a subregion may leave a staged graph until boundary repair.
+Names are installed only after validation. Any failure rolls back the entire
+batch, including metadata/wrappers, destination layout, exact old uses and hints.
+
+Tests cover a reordered loop body copied across functions, cross-block forward
+debug references and argument lists, shared assignment identities, explicit
+external PHI repair, invoke/landingpad and callbr regions, late rollback with
+active hints, invalid/empty selections and a natively constructed 1,024-block
+chain. Completed examples pass native verification and stable print/reparse.
+The API copies block contents; it does not copy function attributes, prototypes,
+personality or function metadata, or establish full inlining equivalence.

@@ -7198,3 +7198,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - All-target Clippy with warnings denied passes:
   /tmp/llparse_hex_float_final_clippy.log. Formatting, Python syntax and diff
   checks pass.
+
+## 2026-10-17 — Atomic native region cloning
+
+- Added clone_blocks_to_end and RegionClone, accepting ordered source-block/new
+  debug-name pairs and returning old/new blocks, instructions, records, values
+  and assignment IDs. Sources are distinct blocks from one function; selection
+  need not be contiguous, layout ordered or CFG closed. The destination may be
+  the source function or another definition in the same module.
+- Generalized single-block copying rather than adding a separate remapper.
+  clone_block_to_end delegates and retains its existing BlockClone shape. Every
+  selected block label and instruction result is reserved before any operands
+  are installed. Cross-block PHIs, SSA uses, branches, forward debug references
+  and backedges use one complete definition map. Mixed item layout is restored
+  independently in each block.
+- The whole region shares one metadata copy and one fresh DIAssignID per source
+  identity, including stores and assignment records in different blocks.
+  Wrappers and DIArgLists follow the complete local map. Typed properties and
+  result debug names retain their existing copying behavior.
+- Source-function membership is indexed once for batch validation, avoiding a
+  full source layout scan per selected block. Empty selections still validate
+  destination/maps but preserve exact state. Duplicate/mixed-function/foreign
+  selections and overrides of any owned definition fail without mutation.
+- Copies remain staged at CFG boundaries: callers wire incoming edges, repair
+  boundary PHIs and establish dominance, duplication validity and EH/convergence
+  placement. Constants remain shared internally; the constant remapper can use
+  returned definition maps for explicit follow-up edits. Function properties,
+  debug inline scopes and alias/loop identities require caller decisions. This
+  is not a complete function-inlining or cross-module import implementation.
+- Rejected edits roll back every block in the batch, metadata/wrappers, new
+  arenas, destination layout, exact old uses and hint flags. Names are installed
+  only after validation. Eight new regressions cover reordered loop bodies across
+  functions, cross-block debug/list remapping, assignment identity sharing,
+  external PHI repair, invoke/landingpad and callbr regions, late failure with
+  active hints, invalid/empty selections and a 1,024-block native chain.
+  Completed cases check native verification and stable print/reparse.
+- Focused Nix gates pass 76 tests across seven targets:
+  /tmp/llparse_region_cloning_final_focused.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_region_cloning_final_clippy.log. Formatting and
+  diff checks pass. No default parser/printer/pass path uses the new batch API;
+  the existing single-block regressions cover the delegated implementation.
+  No fresh full-suite, corpus replay or LLVM/Python runtime comparison is claimed.

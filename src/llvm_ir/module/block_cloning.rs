@@ -17,8 +17,30 @@ pub struct BlockClone {
     pub assignment_ids: Vec<(MetadataId, MetadataId)>,
 }
 
+/// Ordered maps for a staged multi-block copy. Block/value pairs begin with
+/// blocks in requested layout order, followed by results in block/instruction
+/// order and changed metadata-wrapper values in mixed-layout first-use order.
+/// Instruction/record pairs include every copied item in their category;
+/// assignment-ID pairs preserve metadata discovery order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RegionClone {
+    pub blocks: Vec<(BlockId, BlockId)>,
+    pub instructions: Vec<(InstructionId, InstructionId)>,
+    pub debug_records: Vec<(DebugRecordId, DebugRecordId)>,
+    pub values: Vec<(ValueId, ValueId)>,
+    pub assignment_ids: Vec<(MetadataId, MetadataId)>,
+}
+
+struct CopyBlock {
+    original: BlockId,
+    value: ValueId,
+    name: Option<super::super::ValueName>,
+    items: Vec<BlockItem>,
+}
+
 struct CopyInstruction {
     original: InstructionId,
+    parent: BlockId,
     opcode: Opcode,
     result: Option<(Type, Option<super::super::ValueName>)>,
     data: InstructionData,
@@ -28,6 +50,7 @@ struct CopyInstruction {
 
 struct CopyRecord {
     original: DebugRecordId,
+    parent: BlockId,
     kind: DebugRecordKind,
     inputs: Vec<ValueId>,
 }
@@ -66,59 +89,137 @@ impl Module {
         name: Option<super::super::ValueName>,
         mapping: &[(ValueId, ValueId)],
     ) -> Result<BlockClone, IrError> {
-        let block = self.block(source)?;
-        let source_function = self.function(block.parent)?;
-        if source_function
-            .blocks()
-            .iter()
-            .filter(|&&b| b == source)
-            .count()
-            != 1
-            || self.value(block.value)?.kind != ValueKind::Block(source)
-            || self.value(block.value)?.ty != Type::Label
-        {
-            return Err(IrError::BrokenLink);
-        }
+        let copied = self.clone_blocks_to_end(&[(source, name)], destination, mapping)?;
+        Ok(BlockClone {
+            block: copied.blocks[0].1,
+            instructions: copied.instructions,
+            debug_records: copied.debug_records,
+            values: copied.values,
+            assignment_ids: copied.assignment_ids,
+        })
+    }
+
+    /// Append copies of distinct blocks from one source function, in requested
+    /// order, reserving every block and instruction definition before remapping
+    /// any operand. Internal branches, PHIs, forward SSA/debug uses and shared
+    /// assignment identities follow one region-wide map. The input need not be
+    /// contiguous or closed under CFG edges. Each pair selects a new debug name.
+    ///
+    /// External mapping, metadata/constant behavior and caller obligations are
+    /// those of clone_block_to_end. The caller wires incoming CFG edges, repairs
+    /// boundary PHIs and proves dominance/duplication/EH/convergence validity.
+    /// This does not infer inline scopes or clone alias/loop identities. Source
+    /// objects remain unchanged. Errors roll back the entire region. An empty
+    /// request validates destination/maps and otherwise preserves exact state.
+    pub fn clone_blocks_to_end(
+        &mut self,
+        sources: &[(BlockId, Option<super::super::ValueName>)],
+        destination: FunctionId,
+        mapping: &[(ValueId, ValueId)],
+    ) -> Result<RegionClone, IrError> {
         if self.function(destination)?.declaration {
             return Err(IrError::InvalidDeclaration);
         }
-        let source_value = block.value;
-        let items = block.items.clone();
-        let mut owned = HashSet::from([source_value]);
+        let mut blocks = vec![];
+        let mut source_parent = None;
+        let mut source_membership = HashMap::<BlockId, usize>::new();
+        let mut seen_blocks = HashSet::new();
+        let mut owned = HashSet::new();
         let mut instructions = vec![];
         let mut records = vec![];
         let mut seen_records = HashSet::new();
         let mut seen_instructions = HashSet::new();
-        for item in &items {
-            match *item {
-                BlockItem::Instruction(id) => {
-                    let data = self.instruction(id)?;
-                    if data.parent != source || !seen_instructions.insert(id) {
-                        return Err(IrError::BrokenLink);
+        for (source, name) in sources {
+            let source = *source;
+            let block = self.block(source)?;
+            if !seen_blocks.insert(source) {
+                return Err(IrError::InvalidBlockOrder);
+            }
+            if source_parent.is_some_and(|parent| parent != block.parent) {
+                return Err(IrError::CrossFunction);
+            }
+            if source_parent.is_none() {
+                for &member in self.function(block.parent)?.blocks() {
+                    *source_membership.entry(member).or_default() += 1;
+                }
+            }
+            source_parent = Some(block.parent);
+            if source_membership.get(&source) != Some(&1)
+                || self.value(block.value)?.kind != ValueKind::Block(source)
+                || self.value(block.value)?.ty != Type::Label
+            {
+                return Err(IrError::BrokenLink);
+            }
+            let source_value = block.value;
+            let items = block.items.clone();
+            owned.insert(source_value);
+            let instruction_start = instructions.len();
+            for item in &items {
+                match *item {
+                    BlockItem::Instruction(id) => {
+                        let data = self.instruction(id)?;
+                        if data.parent != source || !seen_instructions.insert(id) {
+                            return Err(IrError::BrokenLink);
+                        }
+                        self.check_linked_instruction(id)?;
+                        let result = data
+                            .result
+                            .map(|value| {
+                                if self.value(value)?.kind != ValueKind::Instruction(id) {
+                                    return Err(IrError::BrokenLink);
+                                }
+                                owned.insert(value);
+                                Ok((
+                                    self.value(value)?.ty.clone(),
+                                    self.value_name(value)?.cloned(),
+                                ))
+                            })
+                            .transpose()?;
+                        let inputs = data
+                            .operands()
+                            .iter()
+                            .enumerate()
+                            .map(|(index, &slot)| {
+                                let operand = self.operand(slot)?;
+                                let value = operand.value.ok_or(IrError::BrokenLink)?;
+                                if operand.owner != OperandOwner::Instruction(id)
+                                    || operand.index != index
+                                    || self
+                                        .value(value)?
+                                        .uses()
+                                        .iter()
+                                        .filter(|&&use_| use_ == slot)
+                                        .count()
+                                        != 1
+                                {
+                                    return Err(IrError::BrokenLink);
+                                }
+                                Ok(value)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        instructions.push(CopyInstruction {
+                            original: id,
+                            parent: source,
+                            opcode: data.opcode,
+                            result,
+                            data: data.data.clone(),
+                            inputs,
+                            metadata: data.metadata.clone(),
+                        });
                     }
-                    self.check_linked_instruction(id)?;
-                    let result = data
-                        .result
-                        .map(|value| {
-                            if self.value(value)?.kind != ValueKind::Instruction(id) {
-                                return Err(IrError::BrokenLink);
-                            }
-                            owned.insert(value);
-                            Ok((
-                                self.value(value)?.ty.clone(),
-                                self.value_name(value)?.cloned(),
-                            ))
-                        })
-                        .transpose()?;
-                    let inputs = data
-                        .operands()
-                        .iter()
-                        .enumerate()
-                        .map(|(index, &slot)| {
-                            let operand = self.operand(slot)?;
-                            let value = operand.value.ok_or(IrError::BrokenLink)?;
-                            if operand.owner != OperandOwner::Instruction(id)
-                                || operand.index != index
+                    BlockItem::DebugRecord(id) => {
+                        let data = self.debug_record(id)?;
+                        if data.parent != source
+                            || !seen_records.insert(id)
+                            || data.operands.len() != data.kind.argument_count()
+                        {
+                            return Err(IrError::InvalidDebugRecord);
+                        }
+                        let mut inputs = vec![];
+                        for (index, &slot) in data.operands().iter().enumerate() {
+                            let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
+                            if self.operand(slot)?.owner != OperandOwner::DebugRecord(id)
+                                || self.operand(slot)?.index != index
                                 || self
                                     .value(value)?
                                     .uses()
@@ -129,58 +230,31 @@ impl Module {
                             {
                                 return Err(IrError::BrokenLink);
                             }
-                            Ok(value)
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    instructions.push(CopyInstruction {
-                        original: id,
-                        opcode: data.opcode,
-                        result,
-                        data: data.data.clone(),
-                        inputs,
-                        metadata: data.metadata.clone(),
-                    });
-                }
-                BlockItem::DebugRecord(id) => {
-                    let data = self.debug_record(id)?;
-                    if data.parent != source
-                        || !seen_records.insert(id)
-                        || data.operands.len() != data.kind.argument_count()
-                    {
-                        return Err(IrError::InvalidDebugRecord);
-                    }
-                    let mut inputs = vec![];
-                    for (index, &slot) in data.operands().iter().enumerate() {
-                        let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
-                        if self.operand(slot)?.owner != OperandOwner::DebugRecord(id)
-                            || self.operand(slot)?.index != index
-                            || self
-                                .value(value)?
-                                .uses()
-                                .iter()
-                                .filter(|&&use_| use_ == slot)
-                                .count()
-                                != 1
-                        {
-                            return Err(IrError::BrokenLink);
+                            self.check_operand_assignment(slot, value)?;
+                            inputs.push(value);
                         }
-                        self.check_operand_assignment(slot, value)?;
-                        inputs.push(value);
+                        records.push(CopyRecord {
+                            original: id,
+                            parent: source,
+                            kind: data.kind,
+                            inputs,
+                        });
                     }
-                    records.push(CopyRecord {
-                        original: id,
-                        kind: data.kind,
-                        inputs,
-                    });
                 }
             }
-        }
-        if instructions
-            .iter()
-            .map(|plan| plan.original)
-            .ne(block.instructions().iter().copied())
-        {
-            return Err(IrError::BrokenLink);
+            if instructions[instruction_start..]
+                .iter()
+                .map(|plan| plan.original)
+                .ne(block.instructions().iter().copied())
+            {
+                return Err(IrError::BrokenLink);
+            }
+            blocks.push(CopyBlock {
+                original: source,
+                value: source_value,
+                name: name.clone(),
+                items,
+            });
         }
         let mut mapped = HashMap::new();
         for &(old, new) in mapping {
@@ -194,6 +268,9 @@ impl Module {
             {
                 return Err(IrError::ConflictingValueMapping);
             }
+        }
+        if blocks.is_empty() {
+            return Ok(RegionClone::default());
         }
         let mut touched = HashSet::new();
         for &(old, new) in mapping {
@@ -216,7 +293,7 @@ impl Module {
             .map(|(index, plan)| (plan.original, index))
             .collect();
         // First-use order across the actual mixed instruction/record layout.
-        for item in &items {
+        for item in blocks.iter().flat_map(|block| &block.items) {
             let inputs = match item {
                 BlockItem::Instruction(id) => &instructions[instruction_indices[id]].inputs,
                 BlockItem::DebugRecord(id) => &records[record_indices[id]].inputs,
@@ -320,19 +397,18 @@ impl Module {
         let result = (|| {
             // Names are debug data. Install them only after validation, keeping
             // even the existing name-map allocation/order intact on failures.
-            let block = self.append_block(destination, None)?;
-            let new_label = self.block(block)?.value;
-            let mut copied = BlockClone {
-                block,
-                instructions: vec![],
-                debug_records: vec![],
-                values: vec![(source_value, new_label)],
-                assignment_ids: vec![],
-            };
-            mapped.insert(source_value, new_label);
+            let mut copied = RegionClone::default();
+            for plan in &blocks {
+                let block = self.append_block(destination, None)?;
+                let new_label = self.block(block)?.value;
+                copied.blocks.push((plan.original, block));
+                copied.values.push((plan.value, new_label));
+                mapped.insert(plan.value, new_label);
+            }
+            let block_map: HashMap<_, _> = copied.blocks.iter().copied().collect();
             for plan in &instructions {
                 let id = self.append_instruction(
-                    block,
+                    block_map[&plan.parent],
                     plan.opcode,
                     plan.result.as_ref().map(|(ty, _)| (ty.clone(), None)),
                     plan.inputs.len(),
@@ -430,7 +506,7 @@ impl Module {
             }
             let mut record_map = HashMap::new();
             for plan in &records {
-                let id = self.append_debug_record(block, plan.kind)?;
+                let id = self.append_debug_record(block_map[&plan.parent], plan.kind)?;
                 operand_assignments.extend(
                     self.debug_record(id)?.operands().iter().copied().zip(
                         plan.inputs
@@ -442,13 +518,17 @@ impl Module {
                 copied.debug_records.push((plan.original, id));
             }
             let instruction_map: HashMap<_, _> = copied.instructions.iter().copied().collect();
-            self.blocks[block.slot].as_mut().unwrap().items = items
-                .iter()
-                .map(|item| match item {
-                    BlockItem::Instruction(id) => BlockItem::Instruction(instruction_map[id]),
-                    BlockItem::DebugRecord(id) => BlockItem::DebugRecord(record_map[id]),
-                })
-                .collect();
+            for plan in &blocks {
+                let block = block_map[&plan.original];
+                self.blocks[block.slot].as_mut().unwrap().items = plan
+                    .items
+                    .iter()
+                    .map(|item| match item {
+                        BlockItem::Instruction(id) => BlockItem::Instruction(instruction_map[id]),
+                        BlockItem::DebugRecord(id) => BlockItem::DebugRecord(record_map[id]),
+                    })
+                    .collect();
+            }
             self.set_operands(&operand_assignments)?;
             for &(_, id) in &copied.instructions {
                 self.check_linked_instruction(id)?;
@@ -460,8 +540,10 @@ impl Module {
                 let instruction = self.instruction(id)?;
                 self.check_instruction_metadata_for_function(destination, instruction.metadata())?;
             }
-            if let Some(name) = name {
-                self.names.insert(new_label, name);
+            for plan in &blocks {
+                if let Some(name) = &plan.name {
+                    self.names.insert(mapped[&plan.value], name.clone());
+                }
             }
             for (plan, &(_, id)) in instructions.iter().zip(&copied.instructions) {
                 if let Some((_, Some(name))) = &plan.result {

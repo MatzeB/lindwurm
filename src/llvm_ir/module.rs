@@ -78,7 +78,7 @@ use super::{
 };
 use crate::graph::dominance::DominatorTree;
 pub use alias_scopes::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
-pub use block_cloning::BlockClone;
+pub use block_cloning::{BlockClone, RegionClone};
 pub use call_immediates::ScalarConstantFold;
 pub use cfg_queries::ControlFlowGraph;
 pub use constant_queries::ArrayConstantForm;
