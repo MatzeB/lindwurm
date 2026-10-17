@@ -8271,3 +8271,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   for this chunk are finished. Following the user's steering, the next work item
   returns directly to the general strength-reduction port; further IR gaps will
   be addressed as the solver requires them.
+
+## 2026-10-17 — Start the general LSR port with native recurrence algebra
+
+- Returned directly to strength reduction following the user's steering.
+  Inspected Python's recurrence, formula, expansion and target-policy code and
+  the actual native pipeline. Added doc/strength_reduction_port.md with the
+  implementation order and independent comparison points. The general solver
+  remains open; existing selected-pattern execution is unchanged.
+- Added llvm_analysis::recurrence with canonical modular Linear forms, native
+  value and whole-form extension terms, arbitrary-width coefficients, duplicate
+  combination, modulo-zero removal, addition/scaling/truncation and Python's
+  exact signed stride quotient. Equality/ordering uses context IDs and native
+  value identities, never source names or expression text. Explicit extensions
+  retain the source width, preserving truncation before re-extension. Pointer
+  widths come from target layout; unsupported nonscalar values return None.
+- A shared arena interns terms without recursively owning expression trees.
+  Context/width/foreign-module checks reject malformed operations without arena
+  changes. RecurrenceExpressions borrows the module while analyzing, then
+  into_data moves the owned ExpressionData arena out for mutable expansion.
+  Existing Linear roots retain their IDs; the handoff requires no tree clone.
+  These remain snapshots, not automatically refreshed facts after IR edits.
+- Added generate_recurrence_algebra_expectations.py and a committed 588-case
+  TSV/manifest from Python llparse, including direct recurrence/formula source
+  hashes, reference revision and output hash. All native results agree with
+  Python on widths 1, 8, 32, 64, 127 and 257, signed/unsigned extension, wrapped
+  coefficients/constants, cancellation and exact stride quotients (including
+  the reference's zero/zero identity convention). --check reproduces the files.
+- Six new native tests include an independent bitvector evaluator, identity and
+  ownership rejection, target pointer size versus index width, unsupported
+  types, extension interning, 8,192-term construction/drop and the handoff to a
+  mutable module with preserved value identity. Existing recurrence and native
+  pipeline suites also pass: 18 tests across three targets in
+  /tmp/llparse_recurrence_algebra_frozen_tests.log. This chunk adds no PHI/value
+  description, invariant-product/quotient/min-max terms, candidate generation or
+  solver execution yet; those remain the next porting stages, not IR audit work.
+- Final all-target Clippy with warnings denied passes:
+  /tmp/llparse_recurrence_algebra_clippy_frozen.log. Formatting, diff and generated
+  expectation reproducibility checks pass. Validation is the focused suites plus
+  all-target compilation/linting; the full suite and broad pass-output corpora
+  were not rerun because this new analysis module is not wired into execution.
+  No Python or LLVM bug was found by this algebra comparison. Next is native
+  per-loop expression description and PHI recurrence discovery using these forms.
