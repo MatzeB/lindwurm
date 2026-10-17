@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -75,8 +76,8 @@ def test_rewrite_stop_after_prints_expanded_gep() -> None:
 def test_stop_after_does_not_bypass_verification(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def broken_transfer(source: Function, **policy: bool) -> MIFunction:
-        function = llvm2mir(source, **policy)
+    def broken_transfer(source: Function, **options: Any) -> MIFunction:
+        function = llvm2mir(source, **options)
         function.entry().operations.clear()
         return function
 

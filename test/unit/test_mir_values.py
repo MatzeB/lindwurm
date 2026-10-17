@@ -115,5 +115,5 @@ func @second {
   ^exit(%1:state):
 }
 """
-    first, second = parse_mir(StringIO(source))
+    first, second = parse_mir(StringIO(source)).functions
     assert (first.name, second.name) == ("first", "second")

@@ -248,8 +248,8 @@ def test_jump_table_mir_roundtrip(stop: str) -> None:
     check_function(check, function)
     assert not check.errors, check.errors
     out = StringIO()
-    assert function.target is not None
-    print_file(print_context(out), [function], function.target)
+    assert function.module is not None
+    print_file(print_context(out), function.module)
     assert out.getvalue() == text
 
 

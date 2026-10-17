@@ -20,6 +20,7 @@ from .target import MIRTarget
 if TYPE_CHECKING:
     from .exceptions import FunctionExceptions, LandingPadActions
     from .jump_table import MIJumpTable
+    from .mimodule import MIModule
     from .mistack import StackObject
 
 
@@ -155,7 +156,8 @@ def set_block_alignment(block: Block, alignment: int) -> None:
 @dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
     name: str = field(init=False, default="")
-    target: MIRTarget | None = field(init=False, default=None)
+    # The compilation unit, which holds the target; MIModule.add() sets it.
+    module: MIModule | None = field(init=False, default=None, repr=False)
     names: set[str] = field(init=False, default_factory=set)
     # Block labels and SSA names occupy separate namespaces in MIR text, but
     # their spellings are stored together in value_names.
@@ -196,6 +198,10 @@ class MIFunction(Region):
 
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"
+
+    @property
+    def target(self) -> MIRTarget | None:
+        return self.module.target if self.module is not None else None
 
     def entry(self) -> Block:
         return self.blocks[0]

@@ -11,6 +11,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
 from mir.parse import ParseError
 from mir.print import print_file
 from mir.target import MIRTarget
@@ -48,11 +49,12 @@ def test_multiple_functions_share_one_target_pair() -> None:
         'target triple = "x86_64-apple-darwin"\n'
         'target datalayout = "e-p:64:64"\nfunc @one {\n}\nfunc @two {\n}\n'
     )
-    functions = parse_mir(StringIO(text))
+    module = parse_mir(StringIO(text))
     target = MIRTarget("x86_64-apple-darwin", "e-p:64:64")
-    assert all(f.target == target for f in functions)
+    assert module.target == target
+    assert all(f.target == target for f in module.functions)
     out = StringIO()
-    print_file(print_context(out), functions, target)
+    print_file(print_context(out), module)
     assert out.getvalue() == text
 
 
@@ -82,7 +84,7 @@ def test_capture_records_effective_nonempty_target(explicit: bool) -> None:
         module.functions[0],
         0,
     )
-    (function,) = parse_mir(StringIO(out.getvalue()))
+    (function,) = parse_mir(StringIO(out.getvalue())).functions
     assert function.target == target
     assert "target_triple" not in function.capture_metadata
     assert "data_layout" not in function.capture_metadata
@@ -99,7 +101,7 @@ def test_driver_distinguishes_llvm_target_declarations(tmp_path: Path) -> None:
         text=True,
         check=True,
     )
-    assert len(parse_mir(StringIO(result.stdout))) == 1
+    assert len(parse_mir(StringIO(result.stdout)).functions) == 1
     mir = tmp_path / "no_extension"
     mir.write_text(result.stdout)
     reprint = subprocess.run(
@@ -109,3 +111,29 @@ def test_driver_distinguishes_llvm_target_declarations(tmp_path: Path) -> None:
         check=True,
     )
     assert reprint.stdout == result.stdout
+
+
+def test_driver_module_holds_functions_in_flight() -> None:
+    module = parse(
+        StringIO(
+            'target triple = "x86_64-apple-darwin"\n'
+            "define i32 @f(i32 %x) { ret i32 %x }\n"
+            "define i32 @g(i32 %x) { ret i32 %x }\n"
+        )
+    )
+    assert module is not None
+    seen = []
+
+    def record(_ctx: PassRunContext, _name: str, function: object) -> None:
+        if isinstance(function, MIFunction) and function.module is not None:
+            seen.append((function.name, function.module.target.triple))
+            assert function.module.functions == [function]
+
+    context = CGContext(
+        StringIO(), {}, pass_context=PassRunContext(hooks_after=[record])
+    )
+    for number, function in enumerate(module.functions):
+        cg_function(context, function, number)
+    assert {name for name, _ in seen} == {"f", "g"}
+    assert {triple for _, triple in seen} == {"x86_64-apple-darwin"}
+    assert context.mir_module is not None and not context.mir_module.functions

@@ -5289,9 +5289,13 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     calling_convention = plan.function or decide_calling_conv(
         function_type, for_call=False
     )
-    data_layout = DataLayout(
-        g.source_function(graph).parent.data_layout
-        or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+    data_layout = (
+        graph.module.data_layout
+        if graph.module is not None
+        else DataLayout(
+            g.source_function(graph).parent.data_layout
+            or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+        )
     )
     if (
         not data_layout.little_endian
@@ -5321,6 +5325,8 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     prune_constant_pool(function)
     vex.select_vex(function, policy)
     function.policy = decide_frame_pointer(function, policy)
+    if graph.module is not None:
+        graph.module.replace(graph, function)
     return function
 
 

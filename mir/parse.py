@@ -32,6 +32,7 @@ from .mifunction import (
     set_no_edge_hoist,
     set_value_name,
 )
+from .mimodule import MIModule
 from .mioperation import (
     FixedRegisterOperand,
     MIOperationProperties,
@@ -361,22 +362,19 @@ class Parser:
 
     # -------------------------------------------------------------- function
 
-    def parse(self) -> list[MIFunction]:
-        """Every function in the input."""
-        result: list[MIFunction] = []
+    def parse(self) -> MIModule:
+        """The module the input describes."""
         self.advance()
         self.skip_newlines()
-        target = self._parse_target()
+        module = MIModule(self._parse_target())
         self._parse_imports()
         while self.token is not EOS:
             # A dump written function by function imports a dialect where a
             # function first needs it.
             self._parse_imports()
-            function = self._parse_function()
-            function.target = target
-            result.append(function)
+            module.add(self._parse_function())
             self.skip_newlines()
-        return result
+        return module
 
     def _parse_imports(self) -> None:
         """Read file-scoped aliases: after the target declarations, or between
@@ -817,11 +815,11 @@ class Parser:
         self.end_of_line()
 
 
-def parse_file(context: ParseContext, fp: TextIO) -> list[MIFunction]:
+def parse_file(context: ParseContext, fp: TextIO) -> MIModule:
     scanner = Scanner(fp)
     scanner.begin()
     try:
-        functions = Parser(scanner, context).parse()
+        module = Parser(scanner, context).parse()
     except ParseError as error:
         # The parser only sees an `error` token; the scanner knows what was
         # actually wrong with it, and that is the message worth showing.
@@ -830,4 +828,4 @@ def parse_file(context: ParseContext, fp: TextIO) -> list[MIFunction]:
         raise
     if scanner.errors:
         raise ParseError("; ".join(scanner.errors))
-    return functions
+    return module

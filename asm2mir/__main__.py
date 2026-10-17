@@ -4,6 +4,7 @@ import argparse
 import sys
 from contextlib import ExitStack
 
+from mir.mimodule import MIModule
 from mir.print import print_file
 from x86.gen.registers import R_RAX
 from x86.print import print_context
@@ -58,7 +59,10 @@ def main() -> None:
             )
             functions = parse_assembly(stream, return_registers=registers)
         if not args.cost_only:
-            print_file(print_context(sys.stdout), functions, effective_target())
+            module = MIModule(effective_target())
+            for function in functions:
+                module.add(function)
+            print_file(print_context(sys.stdout), module)
         for function in functions:
             if args.cost or args.cost_only:
                 print_function_cost(

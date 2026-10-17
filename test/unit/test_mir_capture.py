@@ -113,11 +113,11 @@ def _dump(source: str, stop: str, *, capture: bool, before: bool) -> str:
 def test_capture_roundtrip_and_resume(source: str, boundary: str) -> None:
     text = _dump(source, boundary, capture=True, before=True)
     assert _header_options(text) == [f"--run-pass={boundary}"]
-    function = parse_mir(StringIO(text))[0]
+    function = parse_mir(StringIO(text)).functions[0]
     assert "start_before" not in function.capture_metadata
     output = StringIO()
-    assert function.target is not None
-    print_file(print_context(output), [function], function.target)
+    assert function.module is not None
+    print_file(print_context(output), function.module)
     assert output.getvalue() == text.split("\n", 1)[1]
     expected = _dump(source, ISEL, capture=False, before=False)
     output = StringIO()
@@ -133,17 +133,20 @@ def test_capture_roundtrip_and_resume(source: str, boundary: str) -> None:
     assert output.getvalue() == expected
     if boundary == ISEL:
         output = StringIO()
-        cg_mir(CGContext(output, {}, run_passes=(ISEL,)), parse_mir(StringIO(text))[0])
+        cg_mir(
+            CGContext(output, {}, run_passes=(ISEL,)),
+            parse_mir(StringIO(text)).functions[0],
+        )
         assert output.getvalue() == expected
 
 
 def test_selected_capture_preserves_policy() -> None:
     text = _dump(SOURCES[-1], ISEL, capture=True, before=False)
-    function = parse_mir(StringIO(text))[0]
+    function = parse_mir(StringIO(text)).functions[0]
     assert function_policy(function).has_frame_pointer
     output = StringIO()
-    assert function.target is not None
-    print_file(print_context(output), [function], function.target)
+    assert function.module is not None
+    print_file(print_context(output), function.module)
     assert output.getvalue() == text.split("\n", 1)[1]
 
 
@@ -161,7 +164,7 @@ def test_capture_resumes_at_second_invocation() -> None:
         module.functions[0],
         0,
     )
-    function = parse_mir(StringIO(out.getvalue()))[0]
+    function = parse_mir(StringIO(out.getvalue())).functions[0]
     assert _header_options(out.getvalue()) == [f"--run-pass={repeated}@2"]
     assert "start_occurrence" not in function.capture_metadata
     resumed = StringIO()
@@ -185,7 +188,7 @@ def test_capture_preserves_policy_derived_from_module_flags() -> None:
     !0 = !{i32 7, !"PIC Level", i32 2}
     """
     text = _dump(source, ISEL, capture=True, before=True)
-    function = parse_mir(StringIO(text))[0]
+    function = parse_mir(StringIO(text)).functions[0]
     assert function_policy(function).shared_library
     signature = function.source_signature
     assert isinstance(signature, Function)
@@ -206,7 +209,7 @@ def test_boundary_fields_are_rejected(key: str) -> None:
 
 def test_capture_without_run_options_only_reprints() -> None:
     text = _dump(SOURCES[0], ISEL, capture=True, before=True)
-    function = parse_mir(StringIO(text))[0]
+    function = parse_mir(StringIO(text)).functions[0]
     out = StringIO()
     cg_mir(CGContext(out, {}), function)
     assert out.getvalue() == text.split("\n", 1)[1]
@@ -222,13 +225,13 @@ def test_multi_function_capture_has_one_header() -> None:
     for i, function in enumerate(module.functions):
         cg_function(ctx, function, i)
     assert _header_options(out.getvalue()) == [f"--run-pass={ISEL}"]
-    assert len(parse_mir(StringIO(out.getvalue()))) == 2
+    assert len(parse_mir(StringIO(out.getvalue())).functions) == 2
 
 
 def test_capture_after_last_stage_has_empty_run_list() -> None:
     text = _dump(SOURCES[0], pipeline_stages()[-1].name, capture=True, before=False)
     assert _header_options(text) == ["--run-pass="]
-    assert "start_before" not in parse_mir(StringIO(text))[0].capture_metadata
+    assert "start_before" not in parse_mir(StringIO(text)).functions[0].capture_metadata
 
 
 @pytest.mark.parametrize("suffix", ["0", "3", "-1", "", "late", "2@1"])

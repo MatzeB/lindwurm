@@ -8,7 +8,7 @@ Value names live on the function, so separate contexts agree on their names.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import IntEnum
 from io import StringIO
@@ -33,6 +33,7 @@ from .mifunction import (
     landing_pad_actions,
     prepare_value_names,
 )
+from .mimodule import MIModule
 from .mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -263,18 +264,14 @@ def print_target(out: PrintContext, target: MIRTarget) -> None:
     out.write(f"target datalayout = {quote_string(target.data_layout)}\n")
 
 
-def print_file(
-    out: PrintContext, functions: Sequence[MIFunction], target: MIRTarget
-) -> None:
+def print_file(out: PrintContext, module: MIModule) -> None:
     """A complete MIR file; print_function() alone is a diagnostic fragment."""
-    print_target(out, target)
-    used = set().union(*(function_dialects(function) for function in functions))
+    print_target(out, module.target)
+    used = set().union(*(function_dialects(function) for function in module.functions))
     for dialect, alias in (("generic", "g"), ("x86", "x")):
         if dialect in used:
             out.write(f"{alias} = import {dialect}\n")
-    for function in functions:
-        if function.target is not None and function.target != target:
-            raise ValueError("MIR functions must share the file's target declarations")
+    for function in module.functions:
         print_function(out, function)
 
 

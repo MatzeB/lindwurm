@@ -101,13 +101,12 @@ def _dump(path: Path) -> str:
 
 def _reprint(text: str) -> str:
     out = StringIO()
-    functions = parse_mir(StringIO(text))
-    for function in functions:
+    module = parse_mir(StringIO(text))
+    for function in module.functions:
         verify = MIVerifyContext()
         check_function(verify, function)
         assert not verify.errors
-    assert functions[0].target is not None
-    print_file(print_context(out), functions, functions[0].target)
+    print_file(print_context(out), module)
     return out.getvalue()
 
 

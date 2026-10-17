@@ -42,4 +42,4 @@ def parse_mir_fragment(stream: TextIO) -> list[MIFunction]:
             "x = import x86\n",
         ]
         text = "".join(lines)
-    return parse_mir(StringIO(text))
+    return parse_mir(StringIO(text)).functions

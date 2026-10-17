@@ -44,6 +44,7 @@ from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction, set_successor_probabilities, set_value_name
+from mir.mimodule import MIModule
 from mir.mistate import type_state
 from mir.state_join import join_states
 
@@ -427,8 +428,10 @@ def llvm2mir(
     fixed_alloca_state: bool = True,
     no_code_intrinsic_state: bool = True,
     parallel_read_calls: bool = True,
+    module: MIModule | None = None,
 ) -> MIFunction:
-    """Copy a defined LLVM function into unscheduled MIR with planned state."""
+    """Copy a defined LLVM function into unscheduled MIR with planned state,
+    added to `module` if one is given."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
     for block in llvm_function.basic_blocks:
@@ -460,6 +463,8 @@ def llvm2mir(
     )
     function = MIFunction(None)
     function.name = llvm_function.name
+    if module is not None:
+        module.add(function)
     blocks: dict[BasicBlock, Block] = {}
     for index, source in enumerate(llvm_function.basic_blocks):
         block = Block(parent=function)

@@ -85,8 +85,8 @@ def test_instruction_selection(
     mir = _compile(source, "x86.isel.x86_select_instructions")
     (function,) = list(parse_mir_fragment(StringIO(mir)))
     output = StringIO()
-    assert function.target is not None
-    print_file(print_context(output), [function], function.target)
+    assert function.module is not None
+    print_file(print_context(output), function.module)
     assert output.getvalue() == mir
 
 

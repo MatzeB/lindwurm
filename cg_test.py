@@ -51,6 +51,7 @@ from llvm_parse.parser import parse
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
+from mir.mimodule import MIModule
 from mir.notes import Analysis, NotesPrinter
 from mir.output_blocks import (
     OutputBlockError,
@@ -165,6 +166,9 @@ class CGContext:
     capture: bool = False
     capture_header: str | None = field(default=None, init=False)
     output_target: MIRTarget | None = field(default=None, init=False)
+    # The MIR module of the LLVM module being compiled, made on first use.
+    mir_module: MIModule | None = field(default=None, init=False, repr=False)
+    mir_module_source: Module | None = field(default=None, init=False, repr=False)
     output_dialects: set[str] = field(default_factory=set, init=False)
     run_passes: tuple[str, ...] | None = None
     # Analyses whose notes go with the printed MIR (mir/notes.py).
@@ -316,9 +320,13 @@ class StageContext:
 
     codegen: CGContext
     source: LLVMFunction
-    layout: DataLayout
+    module: MIModule
     policy: X86Policy
     value: LLVMFunction | MIFunction
+
+    @property
+    def layout(self) -> DataLayout:
+        return self.module.data_layout
 
     def mir(self) -> MIFunction:
         assert isinstance(self.value, MIFunction)
@@ -346,6 +354,7 @@ def _stage_llvm2mir(state: StageContext) -> None:
         state.codegen.pass_context,
         llvm2mir,
         state.source,
+        module=state.module,
         parallel_loads=state.codegen.parallel_loads,
         constant_load_state=state.codegen.constant_load_state,
         pure_call_state=state.codegen.pure_call_state,
@@ -686,13 +695,30 @@ def cg_function(
     policy = configured_policy(
         ctx, replace(x86_policy(llvm_function), object_format=ctx.object_format)
     )
-    state = StageContext(
-        ctx,
-        llvm_function,
-        DataLayout(llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT),
-        policy,
-        llvm_function,
-    )
+    module = _mir_module(ctx, llvm_function.parent)
+    state = StageContext(ctx, llvm_function, module, policy, llvm_function)
+    try:
+        _run_function(ctx, state, function_number, footer=footer)
+    finally:
+        # The module holds only the functions in flight.
+        if isinstance(state.value, MIFunction) and state.value.module is module:
+            module.remove(state.value)
+
+
+def _mir_module(ctx: CGContext, llvm_module: Module) -> MIModule:
+    """The MIR module for the functions of `llvm_module`."""
+    if ctx.mir_module is None or ctx.mir_module_source is not llvm_module:
+        ctx.mir_module = MIModule(
+            effective_target(llvm_module.target_triple, llvm_module.data_layout)
+        )
+        ctx.mir_module_source = llvm_module
+    return ctx.mir_module
+
+
+def _run_function(
+    ctx: CGContext, state: StageContext, function_number: int, *, footer: bool
+) -> None:
+    llvm_function = state.source
     try:
         stages = selected_stages(ctx)
         last_index = 0
@@ -742,19 +768,14 @@ def cg_function(
             constant_pool,
             ctx.symbol_names,
             object_format=ctx.object_format,
-            data_layout=DataLayout(
-                llvm_function.parent.data_layout or DEFAULT_DATA_LAYOUT
-            ),
+            data_layout=state.layout,
             footer=False,
         )
 
 
 def write_mir(state: StageContext, function: MIFunction) -> None:
     ctx = state.codegen
-    target = function.target or effective_target(
-        state.source.parent.target_triple, state.source.parent.data_layout
-    )
-    function.target = target
+    target = state.module.target
     out = print_context(ctx.asm_out)
     if ctx.output_target is None:
         print_target(out, target)
@@ -807,9 +828,6 @@ def write_stopped(
         elif ctx.capture_header != header:
             raise ValueError("captured functions require the same RUN options")
         policy = value.policy if isinstance(value.policy, X86Policy) else state.policy
-        value.target = value.target or effective_target(
-            state.source.parent.target_triple, state.source.parent.data_layout
-        )
         pipeline = pipeline_stages()
         materialize_index = next(
             i
@@ -895,10 +913,11 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
         plan_x86_abi(function, source)
     if stages:
         function.capture_metadata = {}
+    assert function.module is not None
     state = StageContext(
         ctx,
         source,
-        DataLayout(source.parent.data_layout or DEFAULT_DATA_LAYOUT),
+        function.module,
         configured_policy(ctx, function_policy(function)),
         function,
     )
@@ -1340,7 +1359,7 @@ def main(argv: list[str] | None = None) -> None:
             f"{llvm_ir}: .mir is reserved for LLVM MIR; rename llparse MIR "
             "text files to .mi"
         )
-    mir_functions: list[MIFunction] | None = None
+    mir_module: MIModule | None = None
     first_line = next(
         (
             line.strip()
@@ -1358,7 +1377,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     ):
         try:
-            mir_functions = parse_mir(StringIO(text))
+            mir_module = parse_mir(StringIO(text))
         except ParseError as error:
             sys.stderr.write(f"{llvm_ir}: {error}\n")
             sys.exit(1)
@@ -1369,14 +1388,14 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(1)
     if args.run_pass is not None and (args.start_before or args.start_after):
         parser.error("--run-pass cannot be combined with --start-before/--start-after")
-    if mir_functions is None and (args.start_before or args.start_after):
+    if mir_module is None and (args.start_before or args.start_after):
         parser.error("--start-before/--start-after require MIR input")
 
     selected_functions = set(args.function) if args.function is not None else None
     if selected_functions is not None:
         definitions = (
-            {f.name for f in mir_functions}
-            if mir_functions is not None
+            {f.name for f in mir_module.functions}
+            if mir_module is not None
             else {f.name for f in llvm_module.functions if f}
         )
         missing = selected_functions - definitions
@@ -1385,7 +1404,7 @@ def main(argv: list[str] | None = None) -> None:
                 "function definitions not found: " + ", ".join(sorted(missing))
             )
 
-    if (args.check or args.update) and mir_functions is None:
+    if (args.check or args.update) and mir_module is None:
         parser.error("--check/--update require MIR input")
     if args.check or args.update:
         asm_out = StringIO()
@@ -1465,8 +1484,9 @@ def main(argv: list[str] | None = None) -> None:
             register_pressure_out=sys.stderr if args.register_pressure else None,
             check_regalloc=args.check_regalloc,
         )
-        if mir_functions is not None:
-            for function in mir_functions:
+        if mir_module is not None:
+            # Selection replaces a function in the module with its result.
+            for function in list(mir_module.functions):
                 if selected_functions is None or function.name in selected_functions:
                     cg_mir(cg_context, function)
             if args.check or args.update:

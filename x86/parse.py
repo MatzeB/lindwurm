@@ -9,7 +9,7 @@ from isel import generic_parse
 from isel.generic_symbols import SYMBOL_NAMESPACES
 from mir.arbitrary import ARBITRARY
 from mir.infinite_loops import LOOP_INFINITE
-from mir.mifunction import MIFunction
+from mir.mimodule import MIModule
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -493,14 +493,14 @@ def parse_context() -> ParseContext:
     )
 
 
-def parse_mir(fp: TextIO) -> list[MIFunction]:
-    """Every function in a MIR dump. Raises `ParseError` on bad input."""
-    functions = parse_file(parse_context(), fp)
+def parse_mir(fp: TextIO) -> MIModule:
+    """The module of a MIR file. Raises `ParseError` on bad input."""
+    module = parse_file(parse_context(), fp)
     # Captures may omit context when their signature and target facts are
     # derivable from the function header and block argument types.
-    for function in functions:
+    for function in module.functions:
         # Keep the ordinary parser independent of instruction selection.
         from .mir_context import restore_context  # noqa: PLC0415
 
         restore_context(function)
-    return functions
+    return module

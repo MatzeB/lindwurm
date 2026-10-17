@@ -297,7 +297,7 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
 `test/` are regenerated in the step that changes them, and
 `doc/mir_syntax.md` and `doc/mir_tests.md` follow each step.
 
-1. **MIModule.** Add the class, holding the target and the functions, with
+1. **MIModule** (done). Add the class, holding the target and the functions, with
    `MIFunction.module`. `parse_file()`, `print_file()`, `cg_test.py` and
    `cg_mir` work on it. Passes take the data layout from
    `function.module.target`, and `state.layout` goes away after `llvm2mir`.
