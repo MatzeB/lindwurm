@@ -442,6 +442,37 @@ impl MetadataNodeData {
             _ => None,
         }
     }
+    /// Read a named debug field, retaining whether it was supplied explicitly.
+    /// Omitted optional fields use the generated reader omission contract;
+    /// missing required and unsupported fields return None. This does not
+    /// synthesize metadata nodes, resolve links, or prove node validity.
+    pub fn debug_field_or_default(
+        &self,
+        field: super::DebugField,
+    ) -> Option<super::DebugFieldValue<'_>> {
+        let schema = self.debug_kind()?.field_schema(field)?;
+        if let Some(value) = self.debug_field(field) {
+            Some(super::DebugFieldValue::Explicit(value))
+        } else {
+            schema.default.map(super::DebugFieldValue::Default)
+        }
+    }
+
+    /// Effective DISubprogram flags, including legacy boolean/virtuality
+    /// conversion and explicit spFlags precedence. Other node kinds return
+    /// None. Checks local field contracts, not referent classes or scope.
+    pub fn debug_subprogram_flags(&self) -> Result<Option<u32>, IrError> {
+        let Self::Specialized {
+            kind: super::DebugNodeKind::Subprogram,
+            fields,
+        } = self
+        else {
+            return Ok(None);
+        };
+        super::DebugNodeKind::Subprogram.validate(true, fields)?;
+        super::debug_metadata::subprogram_flags(fields).map(Some)
+    }
+
     fn validate_debug(&self, distinct: bool) -> Result<(), IrError> {
         if let Self::Specialized { kind, fields } = self {
             kind.validate(distinct, fields)?;

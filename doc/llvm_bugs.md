@@ -215,3 +215,35 @@ every bundle, including bundles following ignore/string attributes. Rust rejects
 both malformed-prefix examples. Native regressions exercise rejection and repair;
 `scripts/compare_llvm_assumptions.py` records the two LLVM acceptances as explicit
 oracle exceptions rather than treating acceptance as proof of valid schemas.
+
+## LLVM-009: Subprogram flag printing drops unknown high bits in mixed masks
+
+**Reproduced:** Nix LLVM 21.1.8 `opt -passes=verify -S` on macOS.
+A declaration with `spFlags: 4100` (LocalToUnit's bit 4 plus the unknown bit
+4096) verifies but prints as `spFlags: DISPFlagLocalToUnit`, losing bit 4096.
+An isolated `spFlags: 4096` verifies and prints unchanged. The full unsigned
+32-bit mask prints as known flags plus 1024, retaining only the low twelve bits.
+
+```llvm
+!keep = !{!0}
+!0 = !DISubprogram(spFlags: 4100)
+```
+
+This is a printing loss, not parser normalization. Two non-distinct subprogram
+nodes with masks 4100 and 4 are *not* interchangeable for a module-flag Require
+comparison: LLVM rejects the requirement. Using 4100 for both makes it pass.
+This establishes that LLVM retains the extra bit in its native metadata before
+printing. All four sources, outputs and diagnostics are recorded in
+`/tmp/llparse_debug_flags_unknown_audit.json`.
+
+In the pinned source, `DISubprogram::splitFlags` clears recognized flags with
+`Flags &= ~Bit`; BitmaskEnum's complement masks its result to the enum's declared
+range. That drops higher unknown bits when any recognized flag is cleared.
+See [DebugInfoMetadata.cpp](https://github.com/llvm/llvm-project/blob/096d061c1c2f91edef7186bd8b61067020f49898/llvm/lib/IR/DebugInfoMetadata.cpp)
+and [BitmaskEnum.h](https://github.com/llvm/llvm-project/blob/096d061c1c2f91edef7186bd8b61067020f49898/llvm/include/llvm/ADT/BitmaskEnum.h).
+
+**Rust status:** the native effective-flags query retains all unsigned 32-bit
+bits, and native parse/print/reparse preserves the numeric field. The comparison
+script records mixed-mask and full-mask printing differences as explicit LLVM-009
+exceptions; ordinary known-mask and isolated-unknown-mask comparisons must agree.
+No change to Python llparse is made or inferred.

@@ -73,8 +73,8 @@ pub use debug_expression::{
     DebugExpression, DebugExpressionError, DebugExpressionFragment, DebugExpressionOperation,
 };
 pub use debug_metadata::{
-    DebugField, DebugFieldSchema, DebugFieldType, DebugNodeForm, DebugNodeKind, DebugSymbol,
-    DebugSymbolKind,
+    DebugField, DebugFieldDefault, DebugFieldSchema, DebugFieldType, DebugFieldValue,
+    DebugNodeForm, DebugNodeKind, DebugSymbol, DebugSymbolKind,
 };
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use integer_range::{IntegerRangeError, IntegerRangeSet};

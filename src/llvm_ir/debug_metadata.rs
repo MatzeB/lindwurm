@@ -107,11 +107,39 @@ pub enum DebugFieldType {
     },
 }
 
+/// State supplied for an omitted optional field by the pinned LLVM reader.
+/// This is independent of spelling and does not allocate nodes or value slots.
+/// It is not a complete canonical node key: constructors can combine fields
+/// (notably legacy DISubprogram flags) or interpret numeric sentinels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DebugFieldDefault {
+    Integer(i128),
+    Boolean(bool),
+    Symbol(DebugSymbol),
+    Null,
+    EmptyString,
+    EmptyList,
+    /// Presence is meaningful: LLVM does not use the numeric initialization
+    /// placeholder of an unseen checksum or signed-or-metadata field.
+    Unspecified,
+}
+
+/// A debug field supplied explicitly or obtained from its omission contract.
+/// Explicit values retain their native operand/node identities and field order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DebugFieldValue<'a> {
+    Explicit(&'a MetadataValue),
+    Default(DebugFieldDefault),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugFieldSchema {
     pub field: DebugField,
     pub required: bool,
     pub value_type: DebugFieldType,
+    /// None for required fields; Some for every optional field. A default is
+    /// not necessarily legal when explicitly supplied (e.g. an empty name).
+    pub default: Option<DebugFieldDefault>,
 }
 
 mod generated;
@@ -198,31 +226,9 @@ impl DebugNodeKind {
                     return Err(IrError::InvalidMetadata);
                 }
                 if self == Self::Subprogram && !distinct {
-                    let field = |wanted| {
-                        fields
-                            .iter()
-                            .find(|(name, _)| *name == Some(wanted))
-                            .map(|(_, value)| value)
-                    };
-                    // Explicit spFlags override legacy isDefinition, whose
-                    // default is true in LLVM's reader.
-                    let definition = match field(DebugField::SpFlags) {
-                        Some(MetadataValue::Integer(value)) => {
-                            value.as_bigint().to_u64().ok_or(IrError::InvalidMetadata)?
-                                & DebugSymbol::SpFlagDefinition.value()
-                                != 0
-                        }
-                        Some(MetadataValue::Symbols(words)) => {
-                            words.iter().fold(0, |bits, word| bits | word.value())
-                                & DebugSymbol::SpFlagDefinition.value()
-                                != 0
-                        }
-                        None => !matches!(
-                            field(DebugField::IsDefinition),
-                            Some(MetadataValue::Boolean(false))
-                        ),
-                        _ => return Err(IrError::InvalidMetadata),
-                    };
+                    let definition = subprogram_flags(fields)?
+                        & DebugSymbol::SpFlagDefinition.value() as u32
+                        != 0;
                     if definition {
                         return Err(IrError::InvalidMetadata);
                     }
@@ -260,4 +266,58 @@ impl DebugNodeKind {
         }
         Ok(())
     }
+}
+
+/// Shared legacy conversion used by native queries and the distinctness check.
+pub(super) fn subprogram_flags(
+    fields: &[(Option<DebugField>, MetadataValue)],
+) -> Result<u32, IrError> {
+    let field = |wanted| {
+        fields
+            .iter()
+            .find(|(name, _)| *name == Some(wanted))
+            .map(|(_, value)| value)
+    };
+    let numeric = |value: &MetadataValue| -> Result<u32, IrError> {
+        match value {
+            MetadataValue::Integer(integer) => {
+                integer.as_bigint().to_u32().ok_or(IrError::InvalidMetadata)
+            }
+            MetadataValue::Symbols(words) => {
+                u32::try_from(words.iter().fold(0, |mask, word| mask | word.value()))
+                    .map_err(|_| IrError::InvalidMetadata)
+            }
+            _ => Err(IrError::InvalidMetadata),
+        }
+    };
+    if let Some(value) = field(DebugField::SpFlags) {
+        return numeric(value);
+    }
+    let boolean = |wanted| -> Result<bool, IrError> {
+        match field(wanted) {
+            Some(MetadataValue::Boolean(value)) => Ok(*value),
+            None => match DebugNodeKind::Subprogram
+                .field_schema(wanted)
+                .and_then(|schema| schema.default)
+            {
+                Some(DebugFieldDefault::Boolean(value)) => Ok(value),
+                _ => Err(IrError::InvalidMetadata),
+            },
+            _ => Err(IrError::InvalidMetadata),
+        }
+    };
+    let mut flags = match field(DebugField::Virtuality) {
+        Some(value) => numeric(value)?,
+        None => 0,
+    };
+    for (field, flag) in [
+        (DebugField::IsLocal, DebugSymbol::SpFlagLocalToUnit),
+        (DebugField::IsDefinition, DebugSymbol::SpFlagDefinition),
+        (DebugField::IsOptimized, DebugSymbol::SpFlagOptimized),
+    ] {
+        if boolean(field)? {
+            flags |= flag.value() as u32;
+        }
+    }
+    Ok(flags)
 }

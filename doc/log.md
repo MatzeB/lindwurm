@@ -8217,3 +8217,57 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The final Nix full suite passes 1,239 tests across 166 targets, including both
   doctests: /tmp/llparse_assumptions_full_tests.log. No test process remains
   pending for this chunk.
+
+## 2026-10-17 — Native debug omission contracts and effective subprogram flags
+
+- Investigated the open cross-flag Require equality dependency. Actual LLVM
+  probes distinguish equal acyclic tuples from independent self/two-node cycles
+  and distinct nodes, while reordered/defaulted debug fields and folded integer
+  expressions can compare equal. A graph-handle comparison or simple cyclic
+  bisimulation would be incorrect. Require matching remains open pending native
+  constant/metadata identity semantics; this chunk supplies debug prerequisites.
+- Extended the pinned schema generator to record all 165 optional field defaults
+  among 198 field contracts across 31 kinds/92 field names. Required fields have
+  no omission default. DebugFieldDefault distinguishes integer, boolean, symbol,
+  null, empty string/list and presence-sensitive Unspecified states. Unseen
+  checksum and signed-or-metadata fields do not acquire the constructor's unused
+  numeric placeholder. The generator manifest retains source hashes/revision
+  and now records contract/default counts; --check is reproducible.
+- Added MetadataNodeData::debug_field_or_default, exposing borrowed explicit
+  values versus typed omission defaults without constructing graph nodes,
+  changing fields or resolving references. Defaults are reader contracts, not
+  canonical metadata keys or a promise that an explicit default spelling is
+  accepted. Native handles, explicit presence, field ordering and links remain
+  available through the existing graph APIs.
+- Added debug_subprogram_flags, which checks local field contracts and computes
+  the effective u32 mask. Explicit spFlags takes precedence; otherwise the shared
+  converter combines legacy booleans, true-by-default isDefinition and virtuality.
+  Validation's definition/distinctness check now uses the same converter. Unknown
+  bits survive; no graph ownership, referent or scope rules are weakened.
+- Four native regressions cover omission completeness and exceptional defaults,
+  pure explicit/default queries, 24 legacy combinations, numeric/symbolic explicit
+  precedence, malformed fields, distinctness and unknown-bit stable roundtrips.
+  The focused debug/payload/module-flag suites pass:
+  /tmp/llparse_debug_defaults_focused_final.log.
+- Added the debug_subprogram_flags example and actual-LLVM oracle. All 79 cases
+  have their expected results against LLVM 21.1.8, with two separately counted
+  LLVM-009 printing exceptions: /tmp/llparse_debug_defaults_llvm_final.log.
+  Positive LLVM inputs pass verification with no diagnostics. The oracle exposed
+  that LLVM drops unknown high bits when printing a mixed mask. Independent
+  Require comparisons prove the high bits remain in LLVM's internal metadata;
+  recorded sources/outputs in /tmp/llparse_debug_flags_unknown_audit.json and
+  doc/llvm_bugs.md. Rust preserves those bits rather than matching printing loss.
+  No Python bug is asserted.
+- Generator --check, formatting/diff checks and all-target Clippy with warnings
+  denied pass: /tmp/llparse_debug_defaults_clippy.log. Main roundtrip,
+  strength-reduction and debug-query examples were rebuilt:
+  /tmp/llparse_debug_defaults_main_build.log. No source grammar or transformation
+  algorithm changed; broader corpus/Python solver comparisons were not repeated
+  for this query/schema improvement. Full LLVM expressiveness, native metadata
+  identity comparison, cross-flag Require validation and general LSR parity remain
+  open.
+- Final Nix full-suite verification passes 1,243 tests across 166 targets,
+  including both doctests: /tmp/llparse_debug_defaults_full_tests.log. All gates
+  for this chunk are finished. Following the user's steering, the next work item
+  returns directly to the general strength-reduction port; further IR gaps will
+  be addressed as the solver requires them.

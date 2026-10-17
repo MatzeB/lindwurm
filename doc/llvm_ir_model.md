@@ -4007,3 +4007,42 @@ rejects the malformed later bundles accepted by LLVM-008. The repeatable oracle
 verifies every successful Rust output with actual LLVM 21.1.8. These APIs do not
 provide an assumption cache, dominance-based fact inference or general intrinsic
 schema completeness.
+
+## Debug field omission contracts and effective subprogram flags
+
+The generated DebugFieldSchema now exposes `default: Option<DebugFieldDefault>`:
+None for a required field, Some for each of the 165 optional field contracts.
+The inventory contains 198 contracts across 31 node kinds and 92 field names.
+Defaults retain integer/boolean/symbol/null/empty-string/empty-list categories.
+Unspecified distinguishes presence-sensitive checksum kinds and signed-or-metadata
+fields: LLVM does not use their constructor's numeric placeholder when the field
+was not seen. In particular, omitted DISubrange count is not blindly made -1.
+These are reader omission contracts, not fully canonicalized LLVM metadata keys.
+Numeric sentinels and cross-field constructor rules remain relevant. A default
+need not be legal as an explicitly supplied field, such as an empty optional
+name whose explicit spelling must be nonempty.
+
+`MetadataNodeData::debug_field_or_default(field)` returns a borrowed Explicit
+value or a typed Default. Unsupported fields and missing required fields return
+None. It does not allocate nodes/values, resolve links, fill fields or change
+native identities. `debug_field` continues to query only supplied values. The
+query does not assert that the complete node or its referents are valid.
+
+`debug_subprogram_flags()` returns the effective unsigned 32-bit DISPFlags mask,
+checking local subprogram field contracts. It converts legacy isLocal,
+isDefinition (default true), isOptimized and virtuality fields, while an explicit
+spFlags field takes precedence over all legacy inputs. Symbolic and numeric
+masks share the same conversion; unknown bits are preserved. Other node kinds
+return None. The same converter supplies the definition/distinctness check, so
+native queries and validation cannot acquire separate legacy rules. Referent
+classes, attachment scope and actual node distinctness remain module checks.
+The debug_subprogram_flags example demonstrates parsing then querying this API.
+
+`scripts/generate_llvm_debug_schema.py --check` verifies pinned source hashes,
+generated contracts and manifest. `scripts/compare_llvm_debug_subprogram_flags.py`
+compares effective native masks with actual LLVM's verified canonical output;
+LLVM-009's unknown-bit printing loss is tracked separately. This does not close
+module-flag Require equality: equivalence must also handle constant folding,
+field ordering/defaults, constructor semantics and identity-sensitive cyclic or
+distinct metadata. Independent cyclic graphs do not simply compare by
+bisimulation in LLVM. No graph uniquing or cross-flag validation is added here.

@@ -10,6 +10,8 @@
   },
   "node_kinds": 31,
   "fields": 92,
+  "field_contracts": 198,
+  "optional_field_defaults": 165,
   "named_symbols": 466,
-  "output_sha256": "3a75b53f07f6014a031e45a46ef950e24a8cbbe6003b88a0c56e925d4a4f6476"
+  "output_sha256": "8db578b3d5ba2311d22e6cdaabecd87192497e591d55f67b8ab6e7c118bc813f"
 }

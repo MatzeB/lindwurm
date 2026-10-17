@@ -410,3 +410,191 @@ fn reader_rejects_unknown_kinds_fields_and_symbols_with_physical_line_diagnostic
         }
     }
 }
+
+#[test]
+fn omission_contracts_cover_every_optional_field_and_preserve_presence_sensitive_defaults() {
+    use llparse::llvm_ir::DebugFieldDefault as D;
+    let mut total = 0;
+    let mut optional = 0;
+    for &kind in K::ALL {
+        for schema in kind.fields() {
+            total += 1;
+            assert_eq!(schema.default.is_some(), !schema.required);
+            optional += usize::from(schema.default.is_some());
+        }
+    }
+    assert_eq!((total, optional), (198, 165));
+    let default = |kind: K, field| kind.field_schema(field).unwrap().default;
+    assert_eq!(
+        default(K::BasicType, F::Tag),
+        Some(D::Symbol(S::DwTagBaseType))
+    );
+    assert_eq!(
+        default(K::StringType, F::Tag),
+        Some(D::Symbol(S::DwTagStringType))
+    );
+    assert_eq!(
+        default(K::MacroFile, F::Type),
+        Some(D::Symbol(S::DwMacinfoStartFile))
+    );
+    assert_eq!(
+        default(K::DerivedType, F::DwarfAddressSpace),
+        Some(D::Integer(u32::MAX.into()))
+    );
+    assert_eq!(
+        default(K::CompileUnit, F::SplitDebugInlining),
+        Some(D::Boolean(true))
+    );
+    assert_eq!(
+        default(K::Subprogram, F::IsDefinition),
+        Some(D::Boolean(true))
+    );
+    assert_eq!(
+        default(K::GlobalVariable, F::IsDefinition),
+        Some(D::Boolean(true))
+    );
+    assert_eq!(default(K::Subrange, F::Count), Some(D::Unspecified));
+    assert_eq!(default(K::Subrange, F::LowerBound), Some(D::Unspecified));
+    assert_eq!(default(K::File, F::ChecksumKind), Some(D::Unspecified));
+    assert_eq!(default(K::Generic, F::Operands), Some(D::EmptyList));
+    assert_eq!(default(K::Location, F::InlinedAt), Some(D::Null));
+    assert_eq!(default(K::File, F::Filename), None);
+}
+
+#[test]
+fn field_queries_preserve_explicit_values_and_do_not_materialize_omitted_defaults() {
+    use llparse::llvm_ir::{DebugFieldDefault as D, DebugFieldValue as Q};
+    let mut module = Module::new();
+    let id = module
+        .define_metadata(
+            0,
+            false,
+            node(
+                K::File,
+                vec![
+                    (F::Filename, V::FieldString(b"native.rs".to_vec())),
+                    (F::Directory, V::FieldString(vec![])),
+                ],
+            ),
+        )
+        .unwrap();
+    let before = format!("{module:?}");
+    let data = module.metadata_node(id).unwrap().data.as_ref().unwrap();
+    assert_eq!(
+        data.debug_field_or_default(F::Source),
+        Some(Q::Default(D::EmptyString))
+    );
+    assert_eq!(
+        data.debug_field_or_default(F::ChecksumKind),
+        Some(Q::Default(D::Unspecified))
+    );
+    assert!(
+        matches!(data.debug_field_or_default(F::Directory), Some(Q::Explicit(V::FieldString(bytes))) if bytes.is_empty())
+    );
+    assert_eq!(data.debug_field(F::Source), None);
+    assert_eq!(data.debug_field_or_default(F::Size), None);
+    assert_eq!(data.debug_subprogram_flags(), Ok(None));
+    assert_eq!(format!("{module:?}"), before);
+    let missing_required = node(K::File, vec![]);
+    assert_eq!(missing_required.debug_field_or_default(F::Filename), None);
+    let tuple = Data::Tuple { operands: vec![] };
+    assert_eq!(tuple.debug_field_or_default(F::Line), None);
+    stable(&module);
+}
+
+#[test]
+fn effective_subprogram_flags_convert_legacy_fields_and_honor_explicit_precedence() {
+    let mask = |symbol: S| symbol.value() as u32;
+    assert_eq!(
+        node(K::Subprogram, vec![]).debug_subprogram_flags(),
+        Ok(Some(mask(S::SpFlagDefinition)))
+    );
+    for local in [false, true] {
+        for definition in [false, true] {
+            for optimized in [false, true] {
+                for virtuality in 0..3 {
+                    let fields = vec![
+                        (F::IsLocal, V::Boolean(local)),
+                        (F::IsDefinition, V::Boolean(definition)),
+                        (F::IsOptimized, V::Boolean(optimized)),
+                        (F::Virtuality, V::Integer(virtuality.into())),
+                    ];
+                    let expected = virtuality as u32
+                        | if local { mask(S::SpFlagLocalToUnit) } else { 0 }
+                        | if definition {
+                            mask(S::SpFlagDefinition)
+                        } else {
+                            0
+                        }
+                        | if optimized {
+                            mask(S::SpFlagOptimized)
+                        } else {
+                            0
+                        };
+                    let data = node(K::Subprogram, fields.clone());
+                    assert_eq!(data.debug_subprogram_flags(), Ok(Some(expected)));
+                    assert_eq!(
+                        K::Subprogram
+                            .validate(
+                                false,
+                                match &data {
+                                    Data::Specialized { fields, .. } => fields,
+                                    _ => unreachable!(),
+                                }
+                            )
+                            .is_ok(),
+                        !definition
+                    );
+                    for explicit in [
+                        V::Integer(0.into()),
+                        V::Symbols(vec![S::SpFlagPure, S::SpFlagOptimized]),
+                    ] {
+                        let mut fields = fields.clone();
+                        fields.push((F::SpFlags, explicit.clone()));
+                        let expected = if matches!(explicit, V::Integer(_)) {
+                            0
+                        } else {
+                            mask(S::SpFlagPure) | mask(S::SpFlagOptimized)
+                        };
+                        assert_eq!(
+                            node(K::Subprogram, fields).debug_subprogram_flags(),
+                            Ok(Some(expected))
+                        );
+                    }
+                }
+            }
+        }
+    }
+    for fields in [
+        vec![(F::SpFlags, V::Integer((-1).into()))],
+        vec![(F::SpFlags, V::Symbols(vec![S::DiFlagArtificial]))],
+        vec![(F::IsLocal, V::Integer(1.into()))],
+        vec![(F::Virtuality, V::Integer(3.into()))],
+        vec![
+            (F::SpFlags, V::Integer(0.into())),
+            (F::SpFlags, V::Integer(0.into())),
+        ],
+    ] {
+        assert_eq!(
+            node(K::Subprogram, fields).debug_subprogram_flags(),
+            Err(IrError::InvalidMetadata)
+        );
+    }
+}
+
+#[test]
+fn effective_subprogram_flags_and_native_roundtrips_retain_unknown_bits() {
+    let data = node(
+        K::Subprogram,
+        vec![(F::SpFlags, V::Integer(u32::MAX.into()))],
+    );
+    assert_eq!(data.debug_subprogram_flags(), Ok(Some(u32::MAX)));
+    let module =
+        llvm_parse::parse_module("!keep = !{!0}\n!0 = !DISubprogram(spFlags: 4100)\n").unwrap();
+    let data = module
+        .metadata_nodes()
+        .find_map(|(_, node)| node.data.as_ref())
+        .unwrap();
+    assert_eq!(data.debug_subprogram_flags(), Ok(Some(4100)));
+    assert!(stable(&module).contains("spFlags: 4100"));
+}
