@@ -81,3 +81,27 @@ same-module definition checks for present targets. The direct Rust reproducer
 reference`; it now roundtrips. Native/source/checked-edit coverage is in
 `tests/llvm_global_summary.rs`'s distributed-alias tests. The pinned LLVM reader's
 source discrepancy remains; no LLVM runtime comparison was performed.
+
+## LLVM-005: Alias expressions skip an intermediate alias's linkage checks
+
+**Affected:** `llvm/lib/IR/Verifier.cpp::visitAliaseeSubExpr`.
+
+The function checks declaration/interposable linkage when its current constant
+is a GlobalAlias. When traversing constant operands, however, its GlobalAlias
+branch recurses directly into that alias's aliasee rather than visiting the alias
+itself. This bypasses the intermediate alias's own linkage checks in expressions
+such as:
+
+```llvm
+@g = global i8 0
+@a = weak alias i8, ptr @g
+@b = alias i8, ptr getelementptr (i8, ptr @a, i64 1)
+```
+
+LangRef's Aliases section says no alias in the expression may be weak; the
+verifier's direct `@b = alias i8, ptr @a` path checks this explicitly, but the
+constant-operand branch bypasses it. Rust traverses the intermediate alias and
+rejects both forms. `tests/llvm_alias_queries.rs` covers direct and GEP-mediated
+interposable aliases. This is a source-derived discrepancy, not a reproduction
+with a built LLVM verifier, and does not claim that the module can be lowered
+successfully by LLVM's object writer.

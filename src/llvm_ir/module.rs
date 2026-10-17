@@ -1,4 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
+mod alias_queries;
 mod amdgpu_upgrade;
 mod attribute_validation;
 mod block_erasure;
@@ -3319,13 +3320,33 @@ impl Module {
     }
 
     /// Edit alias/ifunc properties without changing its value or target slot.
+    /// Alias target and dependent alias/ifunc constraints use the proposed
+    /// properties. Failure restores prior properties without changing links,
+    /// identities, use ordering or hints; unfilled targets permit staged edits.
     pub fn set_indirect_symbol_properties(
         &mut self,
         id: IndirectSymbolId,
         properties: IndirectSymbolProperties,
     ) -> Result<(), IrError> {
         self.check_indirect_symbol_properties(self.indirect_symbol(id)?.kind, &properties)?;
-        self.indirect_symbols[id.slot].as_mut().unwrap().properties = properties;
+        if self.indirect_symbol(id)?.properties == properties {
+            return Ok(());
+        }
+        let previous = std::mem::replace(
+            &mut self.indirect_symbols[id.slot].as_mut().unwrap().properties,
+            properties,
+        );
+        let validation = (|| {
+            let symbol = self.indirect_symbol(id)?;
+            if symbol.kind == IndirectSymbolKind::Alias {
+                self.check_alias_target(id, self.operand(symbol.target)?.value, true)?;
+            }
+            self.check_dependent_value_uses(std::iter::once(symbol.value))
+        })();
+        if let Err(error) = validation {
+            self.indirect_symbols[id.slot].as_mut().unwrap().properties = previous;
+            return Err(error);
+        }
         Ok(())
     }
 
@@ -3863,6 +3884,13 @@ impl Module {
             })
         {
             return Err(IrError::TypeMismatch);
+        }
+        if global.properties.linkage != properties.linkage {
+            self.check_alias_definition_change(
+                global.value,
+                properties.linkage,
+                global.initializer.is_none(),
+            )?;
         }
         self.globals[id.slot].as_mut().unwrap().properties = properties;
         Ok(())
@@ -7319,6 +7347,8 @@ impl Module {
                 }
                 if symbol.kind == IndirectSymbolKind::IFunc {
                     self.check_ifunc_target(Some(value), true)?;
+                } else {
+                    self.check_alias_target(owner, Some(value), true)?;
                 }
                 Ok(())
             }
@@ -8752,6 +8782,7 @@ impl Module {
             )?;
         }
         self.check_ifunc_resolvers(false)?;
+        self.check_aliases()?;
         for (function_id, function) in self.functions() {
             if !self
                 .resolve_type(&function.return_type)

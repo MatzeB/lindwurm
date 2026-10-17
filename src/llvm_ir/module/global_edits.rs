@@ -89,6 +89,15 @@ impl Module {
             return Ok(());
         }
 
+        if global.properties.linkage != properties.linkage
+            || old_slot.is_some() != initializer.is_some()
+        {
+            self.check_alias_definition_change(
+                global.value,
+                properties.linkage,
+                initializer.is_none(),
+            )?;
+        }
         // Preflight is complete. Slot allocation and the following edits cannot
         // fail; unmodified links retain their original reverse-use positions.
         let new_slot = match (old_slot, initializer) {

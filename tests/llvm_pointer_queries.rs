@@ -179,10 +179,13 @@ fn native_staged_links_cycles_and_handles_are_checked_without_mutation() {
         Err(IrError::BrokenLink)
     );
     let alias_slot = module.indirect_symbol(alias).unwrap().target;
-    module.set_operand(alias_slot, alias_value).unwrap();
+    assert_eq!(
+        module.set_operand(alias_slot, alias_value),
+        Err(IrError::InvalidIndirectSymbol)
+    );
     assert_eq!(
         module.strip_pointer_casts_and_aliases(alias_value),
-        Ok(alias_value)
+        Err(IrError::BrokenLink)
     );
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     assert_eq!(module.strip_pointer_casts(zero), Ok(zero));

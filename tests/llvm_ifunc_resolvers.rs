@@ -173,6 +173,15 @@ fn function_linkage_edits_preserve_resolver_definitions() {
     let other = function(&module, "other");
     let other_value = module.function(other).unwrap().value;
     module.set_operand(target, other_value).unwrap();
+    // Retargeting the ifunc alone leaves ordinary aliases requiring a definition.
+    assert_eq!(
+        module.set_function_properties(resolver, properties.clone()),
+        Err(IrError::InvalidIndirectSymbol)
+    );
+    let a = symbol(&module, "a");
+    module
+        .set_operand(module.indirect_symbol(a).unwrap().target, other_value)
+        .unwrap();
     module
         .set_function_properties(resolver, properties)
         .unwrap();

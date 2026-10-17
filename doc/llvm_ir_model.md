@@ -2634,3 +2634,45 @@ one. Both queries report `BrokenLink` for an unfilled initializer slot rather
 than offering an unusable guarantee. Queries preserve the graph and use order;
 non-global, retired and foreign handles return errors. Malformed flags propagate
 errors when the query depends on them, with independent answers short-circuited.
+
+## Alias object queries and definition constraints
+
+`alias_aliasee_object(alias_id)` returns the underlying global variable,
+function or ifunc ValueId, or None when the supported walk finds no unique
+object. It follows aliases, nonzero as well as zero GEP bases, bitcasts,
+ptrtoint/inttoptr, and Add/Sub constant expressions. Add requires a single
+object-bearing side; Sub rejects an object-bearing right side before inspecting
+its left. Address-space casts and other operations stop the object walk, matching
+local LLVM Globals.cpp::findBaseObject. IFuncs remain object endpoints; their
+resolver is not the aliasee. The query does not prove equal addresses, a legal
+alias definition, interposability or target object-file representability. Native
+handle errors propagate, unfinished traversed slots report BrokenLink, and the
+iterative walk terminates on cycles without changing the graph or use ordering.
+
+Completed aliases require a global value or constant-expression target. Null,
+undef, poison and other bare literal targets are invalid. Ordinary aliases may
+refer to definitions and constant expressions containing definitions, including
+integer address expressions; declarations and available-externally targets are
+invalid. Available-externally aliases require available-externally global-value
+targets throughout their chain. Alias cycles and interposable aliases in the
+aliasee expression are rejected. The checker follows constant operand links and
+aliases without recursing into function bodies or global initializers. Final
+verification checks completed definitions independently of checked setters.
+
+`set_operand`/`set_operands`, RAUW and constant edits revalidate alias targets and
+transitive alias users using the existing final-graph operand transaction. Batches
+may fix a temporary cycle when their joint final graph is valid. Unfilled links
+and declarations remain usable during forward construction, but callers must
+finish them before verification. Known invalid literal targets, cycles and
+incompatible linkage are rejected by checked assignments.
+
+Function/global linkage changes and global initializer removal preflight alias
+users through constant expressions. Aliases pin the required definition until
+the client repairs them. `set_indirect_symbol_properties` checks its own aliasee
+and dependent alias/ifunc users against proposed properties, restoring the
+previous properties if validation fails. No-op/failure states retain identities,
+operands, reverse-use order and formatting hints. Jointly changing an alias's
+linkage and target can be staged by clearing its target, changing properties and
+binding the replacement before verification. Target-specific assembly-time
+expression representability and broader global-property verification remain
+separate work.

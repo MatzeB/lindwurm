@@ -33,7 +33,7 @@ fn module_layout_defaults_resolve_named_types_and_defer_to_explicit_layouts() {
 
 #[test]
 fn calls_accept_linked_constant_callees_and_symbol_wrappers() {
-    let source = "declare i32 @target(i32)\n@alias = alias i32 (i32), ptr @target\ndefine i32 @f(i32 %x) {\nentry:\n  %a = call i32 dso_local_equivalent @alias(i32 %x)\n  %b = call i32 no_cfi @target(i32 %a)\n  %c = call i32 inttoptr (i64 1234 to ptr)(i32 %b)\n  ret i32 %c\n}\n";
+    let source = "define i32 @target(i32 %x) {\nentry:\n  ret i32 %x\n}\n@alias = alias i32 (i32), ptr @target\ndefine i32 @f(i32 %x) {\nentry:\n  %a = call i32 dso_local_equivalent @alias(i32 %x)\n  %b = call i32 no_cfi @target(i32 %a)\n  %c = call i32 inttoptr (i64 1234 to ptr)(i32 %b)\n  ret i32 %c\n}\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let alias = module.indirect_symbols().next().unwrap().1.value;

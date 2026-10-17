@@ -171,7 +171,13 @@ impl Module {
         {
             return Err(IrError::LiveUses);
         }
-        self.check_ifunc_function_linkage(function, properties.linkage)
+        self.check_ifunc_function_linkage(function, properties.linkage)?;
+        let original = self.function(function)?;
+        if original.declaration != declaration || original.properties.linkage != properties.linkage
+        {
+            self.check_alias_definition_change(value, properties.linkage, declaration)?;
+        }
+        Ok(())
     }
 }
 

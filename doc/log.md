@@ -6310,3 +6310,59 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - All-target Clippy with warnings denied passes after moving the internal
   test module after production items (/tmp/llparse_cg_profile_final_clippy.log).
   Formatting and diff checks pass.
+
+## 2026-10-17 — Alias object identity and definition validation
+
+- Added alias_aliasee_object over native Alias/Constant operand links. It returns
+  the underlying global, function or ifunc identity through aliases, nonzero/zero
+  GEPs, bitcasts and ptrtoint/inttoptr with Add/Sub address expressions. Multiple
+  object bases, unsupported operations and address-space casts stop the walk.
+  Sub inspects its right side first and declines without touching a staged left
+  side if the right has an object base. Iterative tasks avoid recursive Rust
+  stack growth and terminate on malformed cycles. This is an identity query,
+  not proof of alias validity, equal addresses or object-file representability.
+- Completed alias verification checks global-value/constant-expression targets,
+  definition requirements, available-externally chains, cycles and interposable
+  aliases throughout constant operands. It stops at global objects instead of
+  traversing global initializers or function bodies. Literal null/undef/poison
+  targets, declaration leaves and ordinary aliases of available-externally
+  objects are rejected; valid absolute integer address expressions remain valid.
+- Checked assignments, batches, RAUW and constant rewrites use the alias checker
+  through existing final-graph operand transactions. Forward declarations and
+  unfilled target links remain supported during construction; final verification
+  requires completion. Function/global definition/linkage changes preflight alias
+  users through constant expressions. Alias property edits check their proposed
+  properties and dependent alias/ifunc uses, restoring properties on failure.
+  Tests check exact rollback and a batch whose intermediate cycle is repaired by
+  the final assignment. Global initializer removal cannot silently leave an
+  alias pointing to a declaration.
+- LLVM rules were inspected in Globals.cpp::findBaseObject and Verifier.cpp's
+  visitGlobalAlias/visitAliaseeSubExpr, with LangRef's Aliases section supplying
+  the intermediate-weak-alias restriction. The pinned verifier's constant-operand
+  branch skips the intermediate alias's own linkage checks; Rust checks it.
+  Source-derived discrepancy LLVM-005 records this explicitly. No LLVM runtime
+  or Python bug is claimed from that source comparison.
+- Repaired existing test assumptions exposed by the stricter rules: the linked
+  constant-callee fixture now defines the aliased function; native alias-cycle
+  construction checks rejection and preserves its unfilled slot; the ifunc
+  linkage test must repair ordinary alias uses as well as retargeting the ifunc.
+- Six public regressions cover expression/object identity, casts, ifunc endpoints,
+  invalid targets/linkages, forward construction, ownership/stale handles,
+  definition/property edits, batches, rollback and verified print/reparse. An
+  internal test builds reciprocal alias-cycle links independently of setters,
+  verifies structural links and checks both semantic rejection and query
+  termination without mutation.
+- The final native query/library gate passes 28 tests (22 library and six
+  alias regressions): /tmp/llparse_alias_verified_core.log. All-target Clippy
+  with warnings denied passes (/tmp/llparse_alias_verified_clippy.log), as do
+  formatting/diff checks and the roundtrip build. The earlier complete-suite
+  snapshot predates the query-only Sub short-circuit refinement; this focused
+  gate checks that refinement and the additional property/batch regressions.
+- Four verified print/reparse/DCE corpus replays retain identical per-file
+  acceptance and removal counts against the call-graph-profile baseline:
+  Assembler 216/216 (128 removed), Transforms 350/350 (554), benchmark 250/250
+  (0), mixed LLVM 328/350 (690), with the same twenty-two failures. Reports:
+  /tmp/llparse_alias_{assembler,transforms,bench,mixed}.json.
+- The broader no-fail-fast cargo test run is still executing at this commit;
+  results will be recorded after the process completes. Its evidence path is
+  /tmp/llparse_alias_full.log. This entry does not claim a completed full gate.
