@@ -71,7 +71,7 @@ impl Module {
         self.instruction_form(id)?;
         let instruction = self.instruction(id)?;
         self.verify_instruction_sizedness(instruction)?;
-        self.verify_instruction_data(instruction)?;
+        self.verify_instruction_data(instruction, true)?;
         for &slot in instruction.operands() {
             self.check_operand_assignment(
                 slot,

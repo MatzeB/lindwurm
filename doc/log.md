@@ -6830,3 +6830,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   unchanged. Reports: /tmp/llparse_alias_scopes_{assembler,transforms,bench,mixed,debug}.json.
 - The roundtrip example builds; formatting and diff checks pass. All-target
   Clippy with warnings denied passes: /tmp/llparse_alias_scopes_clippy.log.
+
+## 2026-10-17 — Native noalias scope declarations and checked consumers
+
+- Added NoAliasScopeDeclaration and Module::noalias_scope_declaration, exposing
+  a direct call's actual wrapper/list/scope handles. Known declarations require
+  a declaration-only void(metadata) nonvariadic prototype, an ordinary call,
+  metadata-as-value node input and exactly one valid scope/domain. Unused bad
+  prototypes are rejected by final verification too. Ordinary/indirect/aliased
+  callees are not inferred to be declarations.
+- Added declare_noalias_scope_intrinsic for source-free construction with the
+  existing typed call/metadata builders, and set_noalias_scope_declaration for
+  replacing a call's scope. The setter retains instruction/argument-slot IDs,
+  leaves shared old wrappers/lists alive and preserves equal-scope no-ops. Link
+  failures restore fresh metadata/wrapper/value entries and hint flags. No
+  intrinsic attribute set, no-alias proof or lifetime inference is added.
+- Direct operand edits check proposed callees/arguments, including simultaneous
+  final call changes. Shared list/scope/domain and wrapper-reference edits
+  revalidate declaration users through the existing metadata contracts. Checked
+  instruction construction/rewrites accept pending metadata graphs, while final
+  verification requires completion. Reader deferral retains malformed known
+  declarations for unverified inspection and native repair.
+- Checked local Verifier.cpp::verifyNoAliasScopeDecl, the intrinsic-call rules
+  and Intrinsics.td's definition. This implements the default structural
+  single-scope rule. The reference's optional declaration-domination check,
+  automatic scope remapping and broader lifetime analysis remain open.
+- Seven public regressions cover native creation, constructor reuse, shared
+  wrappers, identity-preserving edits, callee/argument previews, metadata graph
+  rollback, malformed calls/prototypes, unverified repair, forward construction
+  and foreign handles. Temporary ordinary metadata-function targets in the
+  operand-transaction test are construction-only and erased before verified I/O.
+  An internal test deliberately corrupts a parent to force failure after fresh
+  allocation, proving exact arena/state rollback while a use-list hint is active.
+- Focused Nix gates pass 227 tests across eleven targets:
+  /tmp/llparse_noalias_declarations_focused.log. No fresh whole-suite run is
+  claimed for this item.
+- Five final verified print/reparse/DCE corpus replays retain every per-file
+  acceptance, failure message and removal count across 1,516 inputs: assembler
+  216/216 (128 removals), transforms 350/350 (554), benchmark 250/250 (0), mixed
+  325/350 (336) and debug 349/350 (47). Reports:
+  /tmp/llparse_noalias_declarations_{assembler,transforms,bench,mixed,debug}.json.
+- The roundtrip example builds; formatting and diff checks pass. All-target
+  Clippy with warnings denied passes: /tmp/llparse_noalias_declarations_clippy.log.

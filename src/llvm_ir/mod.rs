@@ -78,6 +78,7 @@ pub use debug_metadata::{
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use integer_range::{IntegerRangeError, IntegerRangeSet};
 pub use module::MAX_ALIGNMENT;
+pub use module::NoAliasScopeDeclaration;
 pub use module::PointerResultMetadata;
 pub(crate) use module::valid_alignment;
 pub use module::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};

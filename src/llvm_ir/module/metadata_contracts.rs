@@ -40,6 +40,7 @@ impl Module {
             return Ok(());
         }
         self.check_alias_scope_consumers(node)?;
+        self.check_noalias_scope_declaration_consumers(node)?;
         for instruction in self.instructions.iter().flatten() {
             for attachment in instruction.metadata().iter().filter(|a| a.node == node) {
                 if attachment.kind.as_bytes() == b"range" {

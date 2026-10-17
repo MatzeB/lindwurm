@@ -3021,3 +3021,36 @@ llvm.experimental.noalias.scope.decl. Generic edits retain context-owned
 identities rather than performing LLVM-wide metadata uniquing; clients should
 refresh snapshots after editing. Those analysis/intrinsic contracts remain
 separate coverage work.
+
+## Noalias scope declarations
+
+`declare_noalias_scope_intrinsic` reuses or constructs the native
+void(metadata) declaration for llvm.experimental.noalias.scope.decl. Existing
+conflicting symbols/prototypes fail before allocation. It does not infer an
+intrinsic attribute set. Calls can be built with ordinary typed CallProperties,
+metadata-as-value wrappers and linked operands, without a source reader.
+
+`noalias_scope_declaration(id)` identifies direct calls and returns a
+NoAliasScopeDeclaration snapshot with wrapper, list and scope IDs. Known
+declarations require the exact nonvariadic signature and declaration-only
+function, an ordinary call, a metadata-as-value node argument and a list with
+exactly one valid scope/domain graph. Ordinary, indirect and aliased callees
+return None; malformed known declarations error. Unfinished arguments or scope
+graphs report BrokenLink from complete queries.
+
+`set_noalias_scope_declaration(id, scope)` retains the call and argument slot,
+creating fresh list/wrapper nodes so other shared consumers survive. Equal
+scope IDs preserve all state, including during forward construction. Failed
+links restore fresh arena entries and hints. Generic argument/callee edits use
+their proposed values, and simultaneous changes validate the final call graph.
+Shared list/scope/domain and wrapper-reference edits recheck declaration users.
+Final verification also rejects unused declarations with a malformed prototype.
+Reader deferral preserves malformed known calls/prototypes unverified and
+restores checked native editing before returning.
+
+Checked instruction construction/rewrites now allow pending metadata contracts;
+final verification requires completed graphs. The local LLVM references are
+Verifier.cpp::verifyNoAliasScopeDecl and the intrinsic-call checks, plus
+Intrinsics.td's definition. LLVM's default verifier enforces the structural
+single-scope rule; its optional declaration-domination check is not added here.
+No lifetime analysis, automatic scope remapping or no-alias proof is inferred.

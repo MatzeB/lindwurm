@@ -41,6 +41,7 @@ mod metadata_payload_edits;
 mod metadata_uses;
 mod module_flags;
 mod named_metadata;
+mod noalias_declarations;
 mod operand_views;
 mod parameter_edits;
 mod phi_edits;
@@ -85,6 +86,7 @@ pub use metadata_uses::{MetadataUse, MetadataUseOwner};
 pub use module_flags::{
     CallGraphProfileEntry, ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement, ModuleFlagValue,
 };
+pub use noalias_declarations::NoAliasScopeDeclaration;
 use num_bigint::{BigInt, Sign};
 use num_traits::{ToPrimitive, Zero};
 pub use operand_views::{
@@ -2203,6 +2205,7 @@ pub enum IrError {
     InvalidRangeMetadata,
     InvalidPointerMetadata,
     InvalidAliasScope,
+    InvalidNoAliasScopeDeclaration,
 }
 
 impl std::fmt::Display for IrError {
@@ -7332,7 +7335,11 @@ impl Module {
                 {
                     return Err(IrError::CrossFunction);
                 }
-                self.check_operand_type(id, value)
+                self.check_operand_type(id, value)?;
+                if !self.defer_instruction_metadata_contracts {
+                    self.read_noalias_scope_declaration(instruction, true, Some((id, value)))?;
+                }
+                Ok(())
             }
             OperandOwner::DebugRecord(owner) => {
                 let record = self.debug_record(owner)?;
@@ -8194,8 +8201,19 @@ impl Module {
     }
 
     /// Validate the initialized property schema for one instruction.
-    fn verify_instruction_data(&self, instruction: &Instruction) -> Result<(), IrError> {
-        self.check_instruction_metadata_contracts(instruction, instruction.metadata(), false)?;
+    fn verify_instruction_data(
+        &self,
+        instruction: &Instruction,
+        allow_pending_metadata: bool,
+    ) -> Result<(), IrError> {
+        self.check_instruction_metadata_contracts(
+            instruction,
+            instruction.metadata(),
+            allow_pending_metadata,
+        )?;
+        if !self.defer_instruction_metadata_contracts {
+            self.read_noalias_scope_declaration(instruction, allow_pending_metadata, None)?;
+        }
         if std::mem::discriminant(instruction.data())
             != std::mem::discriminant(&Self::default_instruction_data(&instruction.opcode))
         {
@@ -8401,6 +8419,7 @@ impl Module {
     /// Check complete operand links and the supported opcode contracts.
     pub fn verify(&self) -> Result<(), IrError> {
         self.verify_links()?;
+        self.verify_noalias_scope_intrinsic_signatures()?;
         if self
             .attribute_groups
             .iter()
@@ -8907,7 +8926,7 @@ impl Module {
                     let instruction = self.instruction(id)?;
                     let form = self.instruction_form(id)?;
                     self.verify_instruction_sizedness(instruction)?;
-                    self.verify_instruction_data(instruction)?;
+                    self.verify_instruction_data(instruction, false)?;
                     if instruction.parent != block_id
                         || (instruction.opcode.is_terminator()
                             && index + 1 != block.instructions().len())

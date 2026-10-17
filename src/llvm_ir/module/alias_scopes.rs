@@ -82,7 +82,7 @@ impl Module {
         }))
     }
 
-    fn read_alias_scope(
+    pub(super) fn read_alias_scope(
         &self,
         node: MetadataId,
         allow_pending: bool,
@@ -105,7 +105,7 @@ impl Module {
         }))
     }
 
-    fn read_alias_scope_list(
+    pub(super) fn read_alias_scope_list(
         &self,
         node: MetadataId,
         allow_pending: bool,
@@ -331,7 +331,7 @@ impl Module {
 
     // The schema has fixed depth: list -> scope -> domain. Self IDs are leaves,
     // not recursive scope edges. This also terminates for malformed cycles.
-    fn alias_scope_list_depends_on(
+    pub(super) fn alias_scope_list_depends_on(
         &self,
         list: MetadataId,
         target: MetadataId,
