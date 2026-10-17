@@ -1,7 +1,6 @@
 use llparse::llvm_ir::{
     DataLayout, FunctionId, InstructionData, IntegerFlags, IrError, Module, Opcode,
 };
-use llparse::llvm_passes::syntax::x86_strength_reduce_with_layout;
 use llparse::llvm_passes::{
     X86_DEFAULT_DATA_LAYOUT, form_lcssa, lower_scalar_geps, reduce_scaled_address_loop,
     remove_trivial_phis, simplify_loop,
@@ -48,7 +47,7 @@ fn without_names(mut module: Module) -> String {
 }
 
 #[test]
-fn loads_and_stores_match_legacy_strength_reduction_with_stable_handles() {
+fn loads_and_stores_match_python_fixtures_with_stable_handles() {
     for bits in [16, 32, 64] {
         for load in [false, true] {
             let source = SOURCE.replace("i32", &format!("i{bits}"));
@@ -86,24 +85,16 @@ fn loads_and_stores_match_legacy_strength_reduction_with_stable_handles() {
             );
             assert!(!reduce_scaled_address_loop(&mut module, f).unwrap());
             assert_eq!(llvm_print::print_module(&module).unwrap(), printed);
-            let mut legacy = llvm_parse::syntax::parse(&source).unwrap();
-            let f = legacy
-                .items
-                .iter_mut()
-                .find_map(|item| match item {
-                    llparse::llvm_ir::syntax::Item::Function(f) => Some(f),
-                    _ => None,
-                })
-                .unwrap();
-            assert!(
-                x86_strength_reduce_with_layout(
-                    f,
-                    &DataLayout::new(X86_DEFAULT_DATA_LAYOUT).unwrap()
-                )
-                .unwrap()
-            );
-            let expected =
-                llvm_parse::parse_module(&llvm_print::syntax::print_module(&legacy)).unwrap();
+            let expected = match (bits, load) {
+                (16, false) => include_str!("fixtures/python_passes/scaled_store_i16.ll"),
+                (16, true) => include_str!("fixtures/python_passes/scaled_load_i16.ll"),
+                (32, false) => include_str!("fixtures/python_passes/scaled_store_i32.ll"),
+                (32, true) => include_str!("fixtures/python_passes/scaled_load_i32.ll"),
+                (64, false) => include_str!("fixtures/python_passes/scaled_store_i64.ll"),
+                (64, true) => include_str!("fixtures/python_passes/scaled_load_i64.ll"),
+                _ => unreachable!(),
+            };
+            let expected = llvm_parse::parse_module(expected).unwrap();
             assert_eq!(without_names(module), without_names(expected));
         }
     }

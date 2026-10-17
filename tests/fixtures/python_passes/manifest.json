@@ -1,0 +1,283 @@
+{
+  "python_commit": "25e56113b6db2ba06884855ef1eb7b9d163d6f68",
+  "imported_source_sha256": {
+    ".venv/lib/python3.14/site-packages/_virtualenv.py": "cfb3db86aaa53bb62b5ff764970bec2d71c9228590a0ebec57f6ec926cc0bf1a",
+    "analysis/__init__.py": "5384bfdb2df380b6557cc7a71d16891415bccaa87699406e236f752c6415389f",
+    "analysis/block_frequency.py": "55185840240723b81917553ad8b0b88b8bb58fb6935fa9af627143ed8b64ecf0",
+    "analysis/branch_probability.py": "9cae99eb09af78ab45ad4370c9bf6664cd772604663b6b01a2bfc62afde6c76e",
+    "analysis/register_pressure.py": "d46fa90f6e78445b0fda18b29c41162f5adf1dffeb28f561996745a80f2b53c5",
+    "graph/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "graph/dfs.py": "94243462f55d9368381461d4dd5a3c98bee776b0487c5cee93dd1d5cc08dc521",
+    "graph/dominance.py": "11e24083893e8fc2b32e8297394db8dbd08c641898a33e205ee2b089dcc22e2d",
+    "graph/loops.py": "3f22a40a2a62e4fa4e7822a7c64e4d9bf9c4458c127e3be19486cc37eb780810",
+    "identity.py": "5225c0d69b0d8a81cfad485e8f5583898d6a0b70ce77ee2b15141b8ea88e6554",
+    "ir/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ir/critical_edges.py": "bfe0c9fbf1de7aa57dc205715123aef8688390c697d78adf397f056c83fac851",
+    "ir/ir.py": "29ce178dad1e48b15a5acb0d4f3cccaa63405e68b7cf595566079c52aed1dc25",
+    "ir/mutate.py": "c51707dcc65b0fc31dbd7a0dd2dc1fd35ef71bd53ffa58a1d41da2d9b6e11706",
+    "ir/names.py": "a643671c5940f258bee2f14cc91a87be92d363d1d80e1c30cff0b78228349aa0",
+    "ir/print.py": "05b1ea2c2c0314103e82eca30559fadd706cbb581debc62d212c71b8fcbaea5b",
+    "ir/ssa_construction.py": "ab71bc10ac6f51acffd968b51828c2848c2a3083f5edf0cffff095af17a582d3",
+    "ir/verify.py": "ff639cb21e1f8551f868d44c081ff68102c6a15ee7518b450199715b62331827",
+    "isel/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "isel/abi_extensions.py": "ea3af754922d5f859e902e5e1d9a265f23c26967041cee11ea2ee57dcb31e002",
+    "isel/cconv.py": "2adbe90b4c4fa397b9b8440ca4ad61c6cf509d59e0843c538e95662abda21fc6",
+    "isel/extension.py": "b7e49e2c38f369c89ee558fcc9e3f9639affd69030ef8a1005483f48ee675cb2",
+    "isel/generic_ops.py": "ec17e0b3e5dcf5b32ec6d504a57413ee6d89aae932730d9c21b995130388e55e",
+    "isel/induction.py": "22f93982572612c3c6914b3abda2b52086525270513d8a060ca991ea3738699e",
+    "isel/isel.py": "518583a5348f6fe1acc7e6f209a6fd818ce55e6578901fc89415a25af7b20b0e",
+    "isel/loop_simplify.py": "d6b1dc0e15e9a9cda4b6ad0a36920d86db58932cafda5ce5dd270a0237958af4",
+    "isel/lsr_expand.py": "4f1bbbee623f430b0e4b6d39cc95e48113eaf291b19b67d4ba7269357bebb06b",
+    "isel/lsr_formula.py": "6e6940a90a5e0ab39e42c35fccff413895f9cbe99668495e77a64f7e20a337d1",
+    "isel/matchers.py": "c559a1cd3dfc3a3b054302af86f15c6b4cba086c4a32a7a86079af8657c10674",
+    "isel/metadata.py": "da3a358bd4c57eb429674fb138c82fbe102744916b3965213f1cd9d6656bd476",
+    "isel/preparation.py": "d3bde8ff0ecea3e15c89bd314b892b9ccf7ff8427f03ffc818285f4ff133e41c",
+    "isel/strength_reduction.py": "0e0dfe3df5294bfad79d80505e9b1c2bebcce6e8f1611eabcd9d7e806b2c5785",
+    "llvm_analysis/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "llvm_analysis/loops.py": "97c91bce31e8a590ec2886b32e2e65c1755fe5d7ebc59c1090a4ee17edad07b7",
+    "llvm_analysis/recurrence.py": "32b6df0fbcd87a788dc8b853d09adc79aae78b3c8580a58522e304f12fea41ea",
+    "llvm_ir/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "llvm_ir/attributes.py": "824bf4d3dd0d84343c0dc119222e71d4aeb319f95ec241476446fa29a7ef8348",
+    "llvm_ir/basic_block.py": "8e683953e5fffaa334b97b415da591abc1dd2a40632f0e2a6a90e7d6c5148746",
+    "llvm_ir/calling_convention.py": "331f568362a93a99c7f2f1178df21f621910c517e3ddd34c58d781ad0834c412",
+    "llvm_ir/constants.py": "25cda779319ce8db4c6eb121137e0dc1121f3aa367f5352f7cd7cc3aace557c0",
+    "llvm_ir/data_layout.py": "6efb50659fe4cbd6c4e55513069a41a6a4f03e01625b8a13e13f9d41812ae92e",
+    "llvm_ir/dll_storage_class.py": "1bc550a7092d686dc31d6c810459651d01d0e86108b6fbb96bb606aab1effed1",
+    "llvm_ir/float_format.py": "daf690f31abd6682ddaa57f4df7cc76977fa6739fd77554db3b25feeb6dc9592",
+    "llvm_ir/function.py": "d72fa8a4c19ffadab8f1849d3f9214c1dac94146d6eedc46f4433dae4f53cafc",
+    "llvm_ir/gep.py": "359d1872645677e649a89c47341c9cada0f989faf1acd205e39af7a59d2f82f9",
+    "llvm_ir/globals.py": "e2888c593adeea33355e76ecdc4d588e13a4e8e772f944551ade0b11226107a8",
+    "llvm_ir/instructions.py": "b2ceae67a6c1b7c94b512596636940f0afa673a0be148b2fdd7ced7928e4e26f",
+    "llvm_ir/linkage.py": "facd9264be399db4c42dd8a0f130bb7e389777e2fe12e4c33b9cd2611dba831f",
+    "llvm_ir/metadata.py": "cc4fb4e6578f4b18758470535be718d93ad60069c48a82f1ea4a3d22ed2235b4",
+    "llvm_ir/module.py": "1bcae93613ded222a9cf2bbfd17c52b585db59e8c2a4124e46966e23172c833d",
+    "llvm_ir/names.py": "791bc2a4c01850d0b0b92692cf40b945b40f7be729604494ccbc458e7ff1a3fb",
+    "llvm_ir/target.py": "889a637cef90a17d3b34a8b3e24d906cb9f0d3517750bc73ae0ff3a9e283f0c5",
+    "llvm_ir/thread_local.py": "5d762502819433b72e8e603f4b3af443229ff734ea38fbed1b0a60cf274e38a0",
+    "llvm_ir/transform.py": "c240820735eb7728c353ad4a6a881ad47b02d0e723d5d5f7307b96b78de3c592",
+    "llvm_ir/types.py": "46b83bf31a2d2a585c2606be900f2dcc8f034454f354c78c0fdea63fedbd4600",
+    "llvm_ir/unnamed_addr.py": "e81e7f9ee1812fb634d3e7815a8f00de164a64538f965ef2548e1ffb87f17180",
+    "llvm_ir/values.py": "230324f44dd86256c2fc2d20e460dcb473711f193fb2376bb7cbab1c6fb7b1fb",
+    "llvm_ir/visibility.py": "fdd56b40d3044d37f3701a57241c07128996500b573c99111b09aa0d326e3514",
+    "llvm_parse/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "llvm_parse/identifiers.py": "33e48ee57aefc9babe8b7c4cc6623073a8d1ce83c3aef108ca8566a5b0399852",
+    "llvm_parse/parser.py": "277f42c5c80bb7bfb11428d7f23a76bf9435e2d59183e450ebfb9310ea44efba",
+    "llvm_parse/scanner.py": "6bd245324083876104a1767e8c04c60de27d7cf907ca99f930e7915909027d89",
+    "llvm_parse/tokens.py": "4917d501b16005d0b2d8315115df01ccc2914e8610182b90aaabe22bd2f9f153",
+    "llvm_print/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "llvm_print/print.py": "eba49ec2519fd12393929ae2a7ddf1e672964985dd002150c33b3681f841abdc",
+    "mir/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "mir/arbitrary.py": "0c19ee89ec6e1a82dc7c9c1e1ffe9f27acfcdb78b5881671c5f00fc8a3b5f9b9",
+    "mir/branch_probability.py": "34ea92c84de510d364eb12675994d097c74eab2ddcdde5b755277c1de6d62a00",
+    "mir/critical_edges.py": "521836433dac8d464840cb3105b75e0fa582093fde5212076a6f7c6f32ae95f7",
+    "mir/data.py": "28a0018c74086b3c8ade97301b72a221b8cbb6b8a32a1a8e70ea08325a87f3e2",
+    "mir/dead_code.py": "93c1260af55ab916420e750950864a8795c26a8f79f1bbc817e5c0f61aaebe45",
+    "mir/jump_table.py": "81c7b42ed2ed4ae72331b4c67e83f3f0c72f87bcb0626e6bf5dc64ca1dd71ad7",
+    "mir/mifunction.py": "c1acf9e1670e687a91c599042c77b01b2c6c63d9f03b3ece77b21e7caf6c23ae",
+    "mir/mioperation.py": "6e2fd3b1766f1d8ac8c7443b858fdf8a63004c201ecf42bd57999342997521fc",
+    "mir/mistack.py": "6c84cf3fab996bb5c501f0ca68090dd1e1996f643311398897b467c9985ef70c",
+    "mir/mistate.py": "2da804fee91dcd98a22d91f2b8467fad5421a7ebd1ee33950507cc23d49b5782",
+    "mir/registers.py": "968c3293c2c933e247f32053f52aba0107c00750ba1d252845def58fb9abcc62",
+    "mir/scan.py": "d311db1f974c1c1227111d1e36975730229c90d3ceb5ce8365774559bd2adc0d",
+    "mir/stack_model.py": "09c6a7ae0f33bde5c82ed2422dc45943278a5d5eaeddfa307291655b317270b8",
+    "mir/target.py": "93bb6b3ae6fdc19474afc4034b22375ccdbb8fc6aea8fab73bd36901a55b893c",
+    "mir/traits.py": "0253467c459725b7b90abdf2429d366b5c3936dcc7fddc48caabec262170239b",
+    "regalloc/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "regalloc/affinities.py": "110639043722edc97939345b899a503e623c9a3683981fa5e501aa1c6c1994bd",
+    "regalloc/belady.py": "612bcb8af1ba726059fc6d161717ec25cc118b4577784c580c9dcd7b23b83e14",
+    "regalloc/check.py": "358b96f2af61b694e1b3abe9e671e7fae0a2133654065ef92564596cb851312a",
+    "regalloc/constraints.py": "00bff92bd43a0a60ad74615352012c7e84ff27388bcb936cab0f450160feef0a",
+    "regalloc/flow.py": "b53fcbbf2ae0a2124882702f5453b57819de0acb5f48dd1177239273f95b7318",
+    "regalloc/liveness.py": "583c8da11f3b09d6ec1c52136cb1a86a351e48f1c6b19b1f1c75a7d6c59a334a",
+    "regalloc/loop_invariants.py": "5c5259cc910d6b82a9709f201368baf948040566d77079ddcc482d6dd1851beb",
+    "regalloc/matching.py": "6fb57b47b9a7d33c9f94ff2f346dbe6ddf1df434c56c3b5e56a711d070e0f519",
+    "regalloc/nextuse.py": "7df3d3e42ac54d439f5ac56aacf4d3a6ca903ebb6242193ad7d323e4900b6fe9",
+    "regalloc/order.py": "b6652add6abed3a0a2fd3d66f297455b66ba5d0b15076e927ac2987203b2b353",
+    "regalloc/post_regalloc_liveness.py": "dd65830fd92027afe2dcba61dc586ea4a70107246a3c8bfa5af8cd9f3e052f10",
+    "regalloc/preference.py": "bcf512b26aaf98121d6d68beb8c9d1d4bdce762b6d1235e2e4060920f70073b6",
+    "regalloc/regalloc.py": "c6f962a60db2f334e6e6ba3273400e1549f1ce94e47103386d9470c760093868",
+    "regalloc/transfers.py": "78549d506cebc99d8d7a4e61c3cf21e28baf97b359a6446ec7855d16605ce8dd",
+    "regalloc/two_phase.py": "63c48a7b9ac0c0c0e23840d757da2c6c9d98ed870d7a6e26d6350e1e199beea3",
+    "target/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "target/mutate.py": "b965467c47619c2e654d82be0ef2737d50a267545dc0716fd5214b85614c1fb6",
+    "target/registers.py": "ddff1488ab5ffb90df75ea66ebe2a5514ba349f5e1c27df34c0efab04bc70f19",
+    "x86/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "x86/emit.py": "c8e97c0e03623745e5e4d582befc5daf6b6b0bd57d526c65ef03de96f2b97635",
+    "x86/emit_data.py": "d2cbb9232cb666c1d44523d5f8fca615fb962e1e810f897e5100eb1dbd51ff2d",
+    "x86/gen/features.py": "b1a4437dde273cec87180d06c02bb7cbef6561b640fbcef623fb0c97ab487e5f",
+    "x86/gen/instructions.py": "92626c737fb57ae82c91f8df9e9619b015c04810728f1d10c9784cc4d65f1c82",
+    "x86/gen/registers.py": "b7570bb163c795120eb4e4aea3ba24f9737a7c482bb4ea53b754695a976da93f",
+    "x86/instruction_lists.py": "50b60cde8fb3ea5008f1e58c645d21726a17902451677c5ff477bb49e773a7cf",
+    "x86/mutate.py": "e36c17a863f55eb8fbbe8a1347934604bc7139bd7aa0e628a4b1bb8862357047",
+    "x86/operands.py": "8ad49d5dd16be7efebd788c84ae7b984c28bdcc2388ef5d4294f0deca8b9f8f8",
+    "x86/placement.py": "00c4c1639c29ba1d597c1e67c8e2db08c1f0dc1437b141da53bd198e9f949bb4",
+    "x86/policy.py": "812b3fab39bcc608d17479adc12f202b77130d534d21709ef43c23cf4e7c2e0b",
+    "x86/regalloc.py": "2e86c0d23ebb86a04100784534d5a0ca235a7e21b144ca6789bfc8a8eda1618c",
+    "x86/setcc.py": "16dd52f219d8263534b6f4ee50ee86724b65de2cd30cfa6dceb90fd177892d21",
+    "x86/strength_reduction.py": "3cdf809b17f5565d4f3dfc6fff93c55539ccfd482d0f74031a69f3b6a049c7c8",
+    "x86/target_info.py": "5703f74245dfcff76a436337b38967a6d0c187704429de64eff72f57c3b53573",
+    "x86/traits.py": "45d869e5c5a47ab94cab0e1aec67c261351709ac3dc2f09f9d819492bb44055e",
+    "x86/vex.py": "e64acfdb6b2fffbc9d45ea0e485090d43ff4d282fec908d31c92c59bbb0868d7"
+  },
+  "cases": [
+    {
+      "name": "countdown",
+      "stage": "strength",
+      "fixture": "strength_reduce_countdown.ll",
+      "replacements": [],
+      "input_sha256": "614de44f1a7f1b54bea957f959d12e1192429eb009b097f6ddd85280464625a0",
+      "output_sha256": "59960aa3275b8c0b22e01eaa0a8460cf6baf24561d72d764cde3aad91bb74e9d"
+    },
+    {
+      "name": "countdown_i16",
+      "stage": "strength",
+      "fixture": "strength_reduce_countdown_i16.ll",
+      "replacements": [],
+      "input_sha256": "b45dc360a44a37361cb23961ee3d95dd23d758b353587f80731aea51170c7511",
+      "output_sha256": "3241f4462feace7a8fa1ce617be3b398dd1730f42fd8631e6b2e67c5faab3ef1"
+    },
+    {
+      "name": "countdown_i32",
+      "stage": "strength",
+      "fixture": "strength_reduce_countdown_i32.ll",
+      "replacements": [],
+      "input_sha256": "5e189c34363b2dc0fc0af999eb8cdf26206afaca22eaa0060c6cfbcd1f197ab4",
+      "output_sha256": "4465a2eaf26d83639c94a1682bee934f24f07c273dc24c49303b66962f0de57b"
+    },
+    {
+      "name": "two_calls",
+      "stage": "strength",
+      "fixture": "strength_reduce_two_calls.ll",
+      "replacements": [],
+      "input_sha256": "a29cf80345dda33f820b042edcc6bcde1d75af07ec141837a2cf9173c2d638c7",
+      "output_sha256": "29a8ca26bdbce2aeb1bc7afd1ed5211d1cfec881f194819a2fb184c0e7f70d54"
+    },
+    {
+      "name": "two_block_countdown",
+      "stage": "strength",
+      "fixture": "strength_reduce_two_block_countdown.ll",
+      "replacements": [],
+      "input_sha256": "7965158f139462bcb1e0c0a1fe9e8c398b5058ed383b68d1337401feaea67bf7",
+      "output_sha256": "37fc8e1086cc5c2b26f19b6e2606d708f278644ecfb8426109b22a9d7c1a1eff"
+    },
+    {
+      "name": "branching_countdown",
+      "stage": "strength",
+      "fixture": "strength_reduce_branching_countdown.ll",
+      "replacements": [],
+      "input_sha256": "86c727975254c0a19afec2f91c65e819c1612a264579887694c2c4310a53fb0a",
+      "output_sha256": "042f3050f20f063b832bd0d71fdaac7c3ad7d2b4090e4aee2e87b07957cc3ebd"
+    },
+    {
+      "name": "scaled_load_i16",
+      "stage": "strength",
+      "fixture": "strength_reduce_scaled_address.ll",
+      "replacements": [
+        [
+          "i32",
+          "i16"
+        ],
+        [
+          "store i16 0, ptr %a",
+          "%x = load i16, ptr %a"
+        ]
+      ],
+      "input_sha256": "0a027dfecf3f904f0ee8c501c69cd4791ac6b668c2ba57db25f6e8982b83cfda",
+      "output_sha256": "e74fe8dc01273af05f5279c1efaade567e6e29bd53ba082daf4d7832f0a5baad"
+    },
+    {
+      "name": "scaled_store_i16",
+      "stage": "strength",
+      "fixture": "strength_reduce_scaled_address.ll",
+      "replacements": [
+        [
+          "i32",
+          "i16"
+        ]
+      ],
+      "input_sha256": "edafaf7dcd20e6c423916bdecab3fc87271fca6e4340df975ab8964660a8bbfb",
+      "output_sha256": "efd16926766f07a2c909509dfbc340c8c0909a2063a28a32f25728c75f51197a"
+    },
+    {
+      "name": "scaled_load_i32",
+      "stage": "strength",
+      "fixture": "strength_reduce_scaled_address.ll",
+      "replacements": [
+        [
+          "i32",
+          "i32"
+        ],
+        [
+          "store i32 0, ptr %a",
+          "%x = load i32, ptr %a"
+        ]
+      ],
+      "input_sha256": "fe4bf86e8c7a3253b84de676cd1b7f8bd29df842f6efb4f48d4dc31d70b5b0f6",
+      "output_sha256": "f64680589bec35a601ef2f3198696bb0efbe7b31f710866b20527e62189657d5"
+    },
+    {
+      "name": "scaled_store_i32",
+      "stage": "strength",
+      "fixture": "strength_reduce_scaled_address.ll",
+      "replacements": [
+        [
+          "i32",
+          "i32"
+        ]
+      ],
+      "input_sha256": "892741f371935bda4f4995e38d4ecf14baa26e58108100a1970b1ebaf8af36e6",
+      "output_sha256": "9244cc0c44dac8afff5cb100941948821e1757aba2eeba05281d9655df94812f"
+    },
+    {
+      "name": "scaled_load_i64",
+      "stage": "strength",
+      "fixture": "strength_reduce_scaled_address.ll",
+      "replacements": [
+        [
+          "i32",
+          "i64"
+        ],
+        [
+          "store i64 0, ptr %a",
+          "%x = load i64, ptr %a"
+        ]
+      ],
+      "input_sha256": "99612f208d465cd9077b654bb8909a8d6fc55c60e644ef5ba51bce8f96cc4977",
+      "output_sha256": "a908233c93d6a2b1a24516fbf7c6145444890873865a62542efc5a0192ecfb47"
+    },
+    {
+      "name": "scaled_store_i64",
+      "stage": "strength",
+      "fixture": "strength_reduce_scaled_address.ll",
+      "replacements": [
+        [
+          "i32",
+          "i64"
+        ]
+      ],
+      "input_sha256": "d2eb8a779b0d2bac287bd44ecd46e3e753abf4bbd340021c2a79d7c73bd7f4c2",
+      "output_sha256": "1cfa4a9e72b42aadc25e560e7390f62bdd2eb2fb37d9668254b23a867268f984"
+    },
+    {
+      "name": "lcssa_one",
+      "stage": "lcssa",
+      "fixture": "strength_reduce_lcssa.ll",
+      "replacements": [],
+      "input_sha256": "e7d2845b2cd49d10bb4a84cf3709cfa007605b5cc7c948334f9fb9ea0267a43a",
+      "output_sha256": "ab7c338f82b6eb33ecce7edaa7ca73b3b486c51a4c44b253103c4a4b68a2f8b5"
+    },
+    {
+      "name": "lcssa_two",
+      "stage": "lcssa",
+      "fixture": "strength_reduce_lcssa.ll",
+      "replacements": [
+        [
+          "%r = mul i64 %i.next, 7",
+          "%r = add i64 %i.next, %x"
+        ]
+      ],
+      "input_sha256": "1e2d923269699beae7e826996b62c65caeeb5a731468ce6df136dae9149d11b8",
+      "output_sha256": "ee0d5304c7ce981447acdcd1abbb1c11562f10cc68214c6cb2df082f9e054f20"
+    }
+  ]
+}

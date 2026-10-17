@@ -139,8 +139,8 @@ and `print_module_unverified` entry points support linked intermediate IR while
 retaining handle and link checks.
 
 The older source-retaining model is available as `llvm_ir::syntax`, with
-`llvm_parse::syntax::parse` and `llvm_print::syntax::print_module`. Historical
-passes are isolated under `llvm_passes::syntax` for migration comparisons.
+`llvm_parse::syntax::parse` and `llvm_print::syntax::print_module`. The
+historical text-based passes have been removed.
 Primary pass APIs and transformation examples use native module/operand handles.
 `llvm_syntax_roundtrip` is the historical model's corpus example. See the
 [LLVM IR model](doc/llvm_ir_model.md) for capabilities and remaining work.
@@ -187,8 +187,8 @@ definitions are not needed for these stages.
 
 Both `x86_strength_reduce` and `native_lsr` examples use this native API;
 `--report` prints the per-loop outcomes. The `loop_preheader` and `loop_lcssa`
-examples also use native loop analysis and editors. Historical pattern-based
-passes live only under the explicit `llvm_passes::syntax` namespace.
+examples also use native loop analysis and editors. Pass regressions use native graph assertions and committed Python reference
+outputs; the Rust text-based pass implementations have been removed.
 
 Compare the supported stage against Python llparse with:
 

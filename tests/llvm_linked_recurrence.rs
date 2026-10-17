@@ -1,6 +1,5 @@
 use llparse::llvm_ir::{FunctionId, IntegerValue, IrError, Module, ValueKind};
 use llparse::llvm_passes::analyze_affine_recurrences;
-use llparse::llvm_passes::syntax::simple_affine_recurrences;
 use llparse::{llvm_parse, llvm_print};
 
 fn function(module: &Module) -> FunctionId {
@@ -12,42 +11,72 @@ fn function(module: &Module) -> FunctionId {
 }
 
 #[test]
-fn matches_existing_recurrence_analysis_on_strength_reduction_inputs() {
-    for source in [
-        include_str!("fixtures/strength_reduce_countdown.ll"),
-        include_str!("fixtures/strength_reduce_countdown_i16.ll"),
-        include_str!("fixtures/strength_reduce_countdown_i32.ll"),
-        include_str!("fixtures/strength_reduce_two_block_countdown.ll"),
-        include_str!("fixtures/strength_reduce_branching_countdown.ll"),
-        include_str!("fixtures/strength_reduce_scaled_address.ll"),
-        include_str!("fixtures/strength_reduce_two_indices.ll"),
+fn recurrence_facts_match_explicit_strength_reduction_inputs() {
+    for (source, bits, header, latch) in [
+        (
+            include_str!("fixtures/strength_reduce_countdown.ll"),
+            64,
+            "loop",
+            "loop",
+        ),
+        (
+            include_str!("fixtures/strength_reduce_countdown_i16.ll"),
+            16,
+            "loop",
+            "loop",
+        ),
+        (
+            include_str!("fixtures/strength_reduce_countdown_i32.ll"),
+            32,
+            "loop",
+            "loop",
+        ),
+        (
+            include_str!("fixtures/strength_reduce_two_block_countdown.ll"),
+            64,
+            "header",
+            "latch",
+        ),
+        (
+            include_str!("fixtures/strength_reduce_branching_countdown.ll"),
+            0,
+            "",
+            "",
+        ),
+        (
+            include_str!("fixtures/strength_reduce_scaled_address.ll"),
+            64,
+            "loop",
+            "loop",
+        ),
+        (
+            include_str!("fixtures/strength_reduce_two_indices.ll"),
+            0,
+            "",
+            "",
+        ),
     ] {
-        let legacy = llvm_parse::syntax::parse(source).unwrap();
-        let old = simple_affine_recurrences(legacy.function("f").unwrap());
         let module = llvm_parse::parse_module(source).unwrap();
         let before = llvm_print::print_module(&module).unwrap();
-        let new = analyze_affine_recurrences(&module, function(&module)).unwrap();
-        assert_eq!(new.len(), old.len(), "{source}");
-        for (new, old) in new.iter().zip(old) {
+        let facts = analyze_affine_recurrences(&module, function(&module)).unwrap();
+        assert_eq!(facts.len(), usize::from(bits != 0), "{source}");
+        for fact in facts {
             let name = |id| module.name(id).unwrap().unwrap();
-            assert_eq!(name(module.block(new.header).unwrap().value), old.header);
+            assert_eq!(name(module.block(fact.header).unwrap().value), header);
+            assert_eq!(name(module.block(fact.preheader).unwrap().value), "entry");
+            assert_eq!(name(module.block(fact.latch).unwrap().value), latch);
             assert_eq!(
-                name(module.block(new.preheader).unwrap().value),
-                old.preheader
-            );
-            assert_eq!(name(module.block(new.latch).unwrap().value), old.latch);
-            assert_eq!(
-                name(module.instruction(new.phi).unwrap().result.unwrap()),
-                old.phi
+                name(module.instruction(fact.phi).unwrap().result.unwrap()),
+                "i"
             );
             assert_eq!(
-                name(module.instruction(new.update).unwrap().result.unwrap()),
-                old.update
+                name(module.instruction(fact.update).unwrap().result.unwrap()),
+                "i.next"
             );
-            assert_eq!(new.bits, old.bits);
-            assert_eq!(
-                new.step,
-                IntegerValue::from_llvm_literal(&old.step.to_string()).unwrap()
+            assert_eq!(fact.bits, bits);
+            assert_eq!(fact.step, IntegerValue::from_llvm_literal("1").unwrap());
+            assert!(
+                matches!(module.fold_integer_constant(fact.start).unwrap(), llparse::llvm_ir::IntegerConstantFold::Value(value) if value.to_bigint()==0.into())
             );
         }
         assert_eq!(llvm_print::print_module(&module).unwrap(), before);

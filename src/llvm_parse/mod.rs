@@ -4,11 +4,8 @@ mod lexical;
 mod module;
 pub mod syntax;
 pub use module::{parse_module, parse_module as parse, parse_module_unverified};
-pub use syntax::parse_syntax_module;
-// Compatibility aliases used only by the historical pass implementation.
-pub(crate) use lexical::{find_next_sigil, sigil_name, split_top_level};
 use std::fmt;
-pub(crate) use syntax::parse_instruction;
+pub use syntax::parse_syntax_module;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {

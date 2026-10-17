@@ -1,5 +1,4 @@
 //! Transformation passes over module-owned LLVM values and operand handles.
-//! Legacy source-retaining passes are isolated under [`syntax`] for comparison.
 mod dce;
 mod linked_countdown;
 mod linked_gep;
@@ -9,7 +8,6 @@ mod linked_phi_cleanup;
 mod linked_pipeline;
 mod linked_recurrence;
 mod linked_scaled_address;
-pub mod syntax;
 use crate::llvm_ir::{DataLayout, FunctionId, LayoutError, Module};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
 pub use linked_countdown::{reduce_simple_countdown, reduce_simple_countdown_in_loop};

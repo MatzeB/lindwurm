@@ -4788,3 +4788,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   their assertions, then deletion of compatibility passes/model/parser/printer,
   syntax layout adapters and llvm_syntax_roundtrip. Textual retirement and the
   broader LLVM IR goal remain incomplete.
+
+## 2026-10-16 — Replace historical pass oracles and remove text-based passes
+
+- Generated fourteen committed reference outputs directly with Python llparse:
+  six countdown variants, six scaled load/store width cases and two standalone
+  LCSSA cases. scripts/generate_llvm_pass_expectations.py records the reference
+  commit, imported source hashes, fixture transformations and input/output
+  hashes in a manifest. --check reproduces all fourteen without writing. Cargo
+  tests read the fixtures without external Python/LLVM dependencies.
+- Replaced the four linked-pass suites' old Rust pass invocations with these
+  reference outputs or explicit recurrence facts. Original handle, operand-slot,
+  use-list, repeat-run and verified roundtrip assertions remain. Every one of
+  the twenty-four legacy pass test cases now runs on native graph APIs. New
+  reports replace legacy unsupported-error expectations; block/PHI links replace
+  generated-name assertions. RAUW checks foreign/wrong-type rejection and exact
+  use counts while preserving inline assembly bytes. GEP cases retain their
+  original inputs, flags, ordered scales, unique names and zero-base checks.
+- Deleted llvm_passes::syntax and its nine implementation files, including text
+  mutation, source-string recurrence matching and old preparation/countdown/
+  address helpers. Removed their reader helper aliases. No tests depend on the
+  syntax IR, parser, printer or layout adapters anymore.
+- All sixty focused pass tests pass: /tmp/llparse_oracle_migration.log. Python
+  fixture regeneration checks pass: /tmp/llparse_oracle_check.log. Clippy across
+  all targets with warnings denied and formatting pass:
+  /tmp/llparse_oracle_clippy.log. No new confirmed Python issue was found.
+- This step removes the historical pass implementation, not the compatibility
+  IR/parser/printer. Those remaining files, layout adapters and the historical
+  roundtrip example are next; complete textual retirement still needs final
+  source/caller audits, full-suite and corpus validation.

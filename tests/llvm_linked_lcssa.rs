@@ -1,6 +1,5 @@
 use llparse::llvm_ir::{BlockId, Module, Opcode, ValueKind};
 use llparse::llvm_passes::form_lcssa;
-use llparse::llvm_passes::syntax::form_simple_lcssa;
 use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("fixtures/strength_reduce_lcssa.ll");
 fn block(module: &Module, name: &str) -> BlockId {
@@ -43,10 +42,16 @@ fn unnamed(mut module: Module) -> String {
     stable(&module)
 }
 #[test]
-fn matches_legacy_on_one_and_two_escaping_values_and_keeps_original_handles() {
-    for source in [
-        SOURCE.to_owned(),
-        SOURCE.replace("%r = mul i64 %i.next, 7", "%r = add i64 %i.next, %x"),
+fn matches_python_on_one_and_two_escaping_values_and_keeps_original_handles() {
+    for (source, expected) in [
+        (
+            SOURCE.to_owned(),
+            include_str!("fixtures/python_passes/lcssa_one.ll"),
+        ),
+        (
+            SOURCE.replace("%r = mul i64 %i.next, 7", "%r = add i64 %i.next, %x"),
+            include_str!("fixtures/python_passes/lcssa_two.ll"),
+        ),
     ] {
         let mut module = llvm_parse::parse_module(&source).unwrap();
         let header = block(&module, "loop");
@@ -72,18 +77,7 @@ fn matches_legacy_on_one_and_two_escaping_values_and_keeps_original_handles() {
         let output = stable(&module);
         assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));
         assert_eq!(stable(&module), output);
-        let mut legacy = llvm_parse::syntax::parse(&source).unwrap();
-        let function = legacy
-            .items
-            .iter_mut()
-            .find_map(|item| match item {
-                llparse::llvm_ir::syntax::Item::Function(f) => Some(f),
-                _ => None,
-            })
-            .unwrap();
-        assert_eq!(form_simple_lcssa(function), Some(true));
-        let expected =
-            llvm_parse::parse_module(&llvm_print::syntax::print_module(&legacy)).unwrap();
+        let expected = llvm_parse::parse_module(expected).unwrap();
         assert_eq!(unnamed(module), unnamed(expected));
     }
 }

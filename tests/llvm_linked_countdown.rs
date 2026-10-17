@@ -1,5 +1,4 @@
 use llparse::llvm_ir::{FunctionId, IrError, Module};
-use llparse::llvm_passes::syntax::x86_strength_reduce;
 use llparse::llvm_passes::{
     form_lcssa, reduce_simple_countdown, remove_trivial_phis, simplify_loop,
 };
@@ -42,13 +41,25 @@ fn without_local_names(mut module: Module) -> String {
 }
 
 #[test]
-fn matches_existing_pass_and_preserves_surviving_graph_handles() {
-    for source in [
-        SOURCE,
-        include_str!("fixtures/strength_reduce_countdown_i16.ll"),
-        include_str!("fixtures/strength_reduce_countdown_i32.ll"),
-        include_str!("fixtures/strength_reduce_two_calls.ll"),
-        TWO_BLOCK,
+fn matches_python_fixtures_and_preserves_surviving_graph_handles() {
+    for (source, expected) in [
+        (SOURCE, include_str!("fixtures/python_passes/countdown.ll")),
+        (
+            include_str!("fixtures/strength_reduce_countdown_i16.ll"),
+            include_str!("fixtures/python_passes/countdown_i16.ll"),
+        ),
+        (
+            include_str!("fixtures/strength_reduce_countdown_i32.ll"),
+            include_str!("fixtures/python_passes/countdown_i32.ll"),
+        ),
+        (
+            include_str!("fixtures/strength_reduce_two_calls.ll"),
+            include_str!("fixtures/python_passes/two_calls.ll"),
+        ),
+        (
+            TWO_BLOCK,
+            include_str!("fixtures/python_passes/two_block_countdown.ll"),
+        ),
     ] {
         let mut module = llvm_parse::parse_module(source).unwrap();
         let f = function(&module);
@@ -82,18 +93,7 @@ fn matches_existing_pass_and_preserves_surviving_graph_handles() {
         assert!(!reduce_simple_countdown(&mut module, f).unwrap());
         assert_eq!(llvm_print::print_module(&module).unwrap(), output);
 
-        let mut legacy = llvm_parse::syntax::parse(source).unwrap();
-        let legacy_function = legacy
-            .items
-            .iter_mut()
-            .find_map(|item| match item {
-                llparse::llvm_ir::syntax::Item::Function(f) if f.name == "f" => Some(f),
-                _ => None,
-            })
-            .unwrap();
-        assert!(x86_strength_reduce(legacy_function).unwrap());
-        let expected =
-            llvm_parse::parse_module(&llvm_print::syntax::print_module(&legacy)).unwrap();
+        let expected = llvm_parse::parse_module(expected).unwrap();
         assert_eq!(without_local_names(module), without_local_names(expected));
     }
 }
@@ -306,21 +306,14 @@ fn branching_entry_splits_only_the_loop_edge_and_repairs_the_phi() {
 }
 
 #[test]
-fn branching_entry_rewrite_matches_legacy_output() {
+fn branching_entry_rewrite_matches_python_output() {
     let mut module = llvm_parse::parse_module(BRANCHING).unwrap();
     let f = function(&module);
     assert!(reduce_simple_countdown(&mut module, f).unwrap());
-    let mut legacy = llvm_parse::syntax::parse(BRANCHING).unwrap();
-    let function = legacy
-        .items
-        .iter_mut()
-        .find_map(|item| match item {
-            llparse::llvm_ir::syntax::Item::Function(f) if f.name == "f" => Some(f),
-            _ => None,
-        })
-        .unwrap();
-    assert!(x86_strength_reduce(function).unwrap());
-    let expected = llvm_parse::parse_module(&llvm_print::syntax::print_module(&legacy)).unwrap();
+    let expected = llvm_parse::parse_module(include_str!(
+        "fixtures/python_passes/branching_countdown.ll"
+    ))
+    .unwrap();
     assert_eq!(without_local_names(module), without_local_names(expected));
 }
 

@@ -1874,3 +1874,26 @@ and tests/llvm_passes.rs. Replacing those historical oracles/legacy assertions
 is the next removal step. The compatibility IR/parser/printer, layout adapters
 and llvm_syntax_roundtrip example still need deletion after those replacements;
 this extraction alone does not complete textual removal.
+
+### Pass oracle retirement
+
+All pass tests now use the native model. The historical llvm_passes::syntax
+implementations and their string-based replacement/recurrence/preparation
+helpers have been deleted. The twenty-four original pass cases remain as
+native regressions. They check typed per-loop reports, RAUW rollback and exact
+uses, structural preheader/exit/PHI links and GEP/scale behavior. The four linked
+pass comparison suites retain their handle/use-list assertions without invoking
+a second Rust IR model. Recurrence expectations state explicit graph facts.
+
+Fourteen committed Python outputs in tests/fixtures/python_passes cover six
+countdowns, six load/store address cases and two standalone LCSSA cases.
+scripts/generate_llvm_pass_expectations.py regenerates them directly with Python
+llparse; --check verifies without writing. Its manifest identifies the Python
+commit, hashes the imported Python sources (including generated modules), and
+records fixture transformations plus input/output hashes. Normal cargo tests
+need neither Python nor LLVM. Debug names are normalized through the native
+printer before comparison. These are targeted reference expectations, not a
+claim of full Python strength-reduction parity.
+
+No tests depend on syntax IR now. Its compatibility reader/printer, layout
+adapters and llvm_syntax_roundtrip remain to be removed in the next step.
