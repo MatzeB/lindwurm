@@ -319,6 +319,33 @@ Token results are excluded, following LLVM's default LCSSA convention, because
 they cannot be merged through PHIs. This checks form separately from type,
 PHI-edge multiplicity and SSA dominance verification.
 
+### General cycles and irreducible regions
+
+`Module::cycle_info(function)` builds a borrowed `CycleInfo` for all reachable
+cyclic regions, including irreducible cycles and their nested subcycles.
+`cycles()` and `roots()` follow header layout order; `cycle_for_header` and
+`innermost_cycle` validate module/function ownership. A `Cycle` exposes its
+header, layout-ordered blocks, membership, entries, parent/child headers and
+one-based depth. Entries are unique blocks, with the header first;
+`is_reducible()` means that it has exactly one entry. Parallel edges do not
+duplicate entries. Unreachable cycles are omitted, but an unreachable incoming
+predecessor still makes its destination an entry, following LLVM CycleInfo.
+
+This uses LLVM's reverse-successor DFS order and bottom-up backedge discovery.
+Discovered child cycles are absorbed as complete regions, preserving the
+innermost membership map and caching current outermost membership. Discovery,
+parent-depth computation and enumeration are iterative. It is separate from
+the older generic Python-style header-removal analysis and from dominance-based
+natural loops. In an irreducible cycle the selected header depends on DFS order
+and need not dominate the region; changing successor order may change the
+forest on the next rebuild. The forest is suitable for convergence cycle rules
+as well as analyses that must account for irreducible control flow.
+
+Like the natural-loop view, it requires linked CFG targets and a valid entry
+without predecessors; ordinary body operands may remain staged. Declarations
+have empty forests. The immutable module borrow prevents edits while the view
+is live. Rebuild after CFG edits; existing block handles remain valid.
+
 ### Named operand roles
 
 Common instruction views expose roles without repeating operand offsets:

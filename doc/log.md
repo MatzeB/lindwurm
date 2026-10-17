@@ -4162,3 +4162,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   guard and its regression also pass the 27 focused tests and final Clippy
   checks recorded above. LLVM IR expressiveness and usability remain active
   work; these gates do not establish complete LLVM coverage.
+
+## 2026-10-16 — Borrowed cycle analysis for irreducible control flow
+
+- Added Module::cycle_info and native Cycle/CycleInfo views. LLVM's convergence
+  verifier requires a cycle forest including irreducible regions; natural-loop
+  analysis and the older generic Python-style decomposition are not substitutes
+  for LLVM's DFS header rules. The new analysis follows local LLVM's
+  GenericCycleImpl.h: reverse-successor DFS, bottom-up backedge discovery,
+  absorption of complete child cycles, original innermost membership and cached
+  current outermost membership. Traversal and depth assignment are iterative.
+- Exposes header lookup, innermost membership, parent/child headers, one-based
+  depth, roots, all member blocks, distinct entries and reducibility. Enumerated
+  cycles/blocks/children follow function layout, while entries retain the chosen
+  header first. Irreducible headers depend on DFS order and need not dominate
+  their regions. Dead cycles are omitted; dead outside predecessors still add
+  entries to reachable cycles, matching LLVM's construction. Parallel edges do
+  not duplicate entries. Module/function scope and invalid entry predecessors
+  are checked. Declarations have an empty forest. A borrowed CFG is available;
+  the immutable module borrow requires rebuilding after edits.
+- Seven new tests cover reducible nesting, irreducible nesting in both DFS
+  orientations, parallel edges and dead inputs, empty/scope/invalid-entry cases,
+  CFG edits with stable block handles and rebuilding, and 256 nested levels.
+  Generated checks compare all 512 three-node graphs plus 128 six-node graphs
+  against an independent transitive-closure SCC oracle with recursive header
+  removal. They also independently check entries, parent containment, child
+  links and innermost membership paths. Together with existing CFG, natural
+  loop and dominance-frontier tests, all 21 focused tests pass:
+  /tmp/llparse_cycles_final_targeted.log.
+- Formatting, diff checks and Clippy across all targets pass:
+  /tmp/llparse_cycles_final_clippy.log. This adds an analysis without changing
+  parser/printer or existing transformation behavior. It supplies the cycle
+  model needed for subsequent convergence region validation; that validation
+  and complete LLVM IR coverage remain unfinished.

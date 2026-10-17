@@ -10,6 +10,7 @@ mod cloning;
 mod comdats;
 mod constant_queries;
 mod construction;
+mod cycle_queries;
 mod dominance_queries;
 mod effect_queries;
 mod gep_queries;
@@ -39,6 +40,7 @@ use super::{
 use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;
 pub use constant_queries::ArrayConstantForm;
+pub use cycle_queries::{Cycle, CycleInfo};
 pub use dominance_queries::DominanceInfo;
 pub use effect_queries::{CallBehavior, UnwindMode};
 pub use gep_queries::{GepIndexKind, GepTypeStep};
