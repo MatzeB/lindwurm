@@ -430,6 +430,117 @@ the timed set run `vzeroupper` noticeably often, and the loop placement
 covers two of them (doc/benchmark_log.md, 2026-10-11, "vzeroupper on loop
 entries").
 
+## Gathers
+
+This section is a plan. Today `expand_masked_memory()` turns every gather
+into one load per lane, and each lane computes its own address.
+
+### When a gather is kept
+
+LLVM's x86 target keeps `llvm.masked.gather` where `isLegalMaskedGather()`
+allows it. That is with AVX-512, or with AVX2 on a CPU that has fast
+gathers (`TuningFastGather`: Skylake and later, Alder Lake, Raptor Lake),
+unless the CPU prefers to avoid them (`TuningPreferNoGather`: the CPUs
+whose microcode slows gathers down against Gather Data Sampling). The lanes
+must be float, double, i32, i64 or pointers, and there must be more than
+one. ScalarizeMaskedMemIntrin expands every other gather, as we do. The
+target answers this through the legality hook of `expand_masked_memory()`
+(`MaskedAccess`, x86 in `x86/isel/memops.py`), with these rules.
+
+Scatters, and the AVX-512 forms of gathers, need the `k` mask registers
+and EVEX encodings, and the backend has neither. A CPU with AVX-512 also
+has fast AVX2 gathers, and gets those.
+
+### The generic form
+
+A gather is kept as the generic operation `g.gather [align=A, scale=S]
+%base, %index, %mask, %passthru, %state`, which gives `%value, %state`. It
+corresponds to LLVM's `MGATHER` node: lane `i` loads from `base +
+sext(index[i]) * S`. `%base` is a scalar pointer, or null for none.
+`%index` is a vector of i32 or i64 lanes. `expand_masked_memory()` forms it
+from a kept call by taking the pointer vector apart through its chain of
+GEPs, as SelectionDAGBuilder's `getUniformBase()` and CodeGenPrepare's
+splitting of GEPs do, but for any number of indices:
+
+- Scalar parts become the base: the base pointer, scalar and splat
+  indices, struct offsets. A GEP of a GEP of the pointer vector, such as
+  loop_unroll's `gep i8, <8 x ptr> %p, i64 4`, adds to them.
+- A single vector index whose stride is 1, 2, 4 or 8 becomes `%index`
+  itself, and its stride the scale. Where the index is `sext <N x i32>`,
+  the dword vector is used instead: the dword forms carry eight lanes in
+  one YMM register (`vpgatherdd`), where qword indices need two.
+- Other vector indices are summed as i64 byte offsets, with scale 1.
+  Polybench's column walks are like this: lu's `[2000 x double]` rows give
+  `%v * 16000`.
+- A pointer vector that is no GEP of a scalar base gets no base. Its
+  pointers become integers and serve as the index.
+
+Only constant masks are kept at first. A variable mask needs the lane
+width of the data, the promotion that masked loads and stores need too
+(`isel/vector_masks.py`). Until that exists, such a gather is expanded.
+
+### Legalization
+
+A gather works lane by lane on `%index`, `%mask`, `%passthru` and its
+result, and treats `%base` as a scalar. A split gather becomes gathers on
+the chunks of lanes that fit one legal piece of every operand
+(`chunk_lanes()`). Each chunk reads from the call's state, as the pieces of
+a split load do, and their states are joined. With YMM pieces, a
+`<8 x i32>` result with an `<8 x i64>` index makes chunks of four lanes:
+an XMM result from a YMM index (`vpgatherqd`, as llc does in
+loop_unroll). A gather is never unrolled: unrolling it would take the lane
+expansion that `expand_masked_memory()` owns. For the YMM choice, a 256-bit
+gather is worth its register.
+
+### Selection
+
+The form follows from the element and index width:
+
+| Data | i32 index | i64 index |
+|---|---|---|
+| double | `vgatherdpd` (2 lanes from XMM, 4 from XMM into YMM) | `vgatherqpd` XMM, YMM |
+| float | `vgatherdps` XMM, YMM | `vgatherqps` (2 or 4 lanes into XMM) |
+| i32 | `vpgatherdd` XMM, YMM | `vpgatherqd` (2 or 4 lanes into XMM) |
+| i64 | `vpgatherdq` | `vpgatherqq` |
+
+- **Operands.** The destination is tied to the pass-through operand. The
+  mask is tied to a second result, since the instruction clears it as
+  lanes complete. LLVM marks both results early-clobber. They must not
+  share a register with the index, and two tied results never do, since
+  their inputs are live alongside the index. Selection copies an input
+  that is the same value as the index.
+- **Pass-through.** Where the pass-through is poison or undef, or the mask
+  is all ones, it is a zeroing idiom (`vpxor`), as LLVM does, so that the
+  destination does not depend on the register's previous value.
+- **Mask.** A mask of all ones is a `vpcmpeqd` for each gather, because
+  each gather clears its own. Another constant mask is a pool constant with
+  the sign bit of each active lane set.
+- **Address.** The address is a VSIB one: a base register, the index
+  register, the scale and a displacement (`XMMIndexAddress`,
+  `YMMIndexAddress` in `x86/operands.py`). VSIB has no RIP-relative form,
+  so the address of a global base takes a `lea`, which placement hoists. An
+  add of a splat constant to the index becomes the displacement: always for
+  i64 lanes, and for i32 lanes only where the add does not wrap (`nsw`),
+  since the hardware sign-extends the lane first.
+
+### Address arithmetic around gathers
+
+About half of what Polybench executes beyond llc is per-lane address
+arithmetic. Generic rewrites before selection take care of it, whether
+the gather is kept or expanded:
+
+- `(x + c1) * c2` becomes `x * c2 + c1 * c2` (`_distribute_multiply()` in
+  `isel/generic_rewrite.py`, as in LLVM's DAG combiner). lu's four gathers
+  of `%v`, `%v + 4`, ... then share one multiplication, and their
+  constants become displacements: `64000(,%ymm7)` in llc's code.
+- `(x + c1) + c2` becomes `x + (c1 + c2)` (`_combine_constant_adds()`).
+- When a gather is expanded, vector legalization unrolls the vector
+  induction variable into one loop-carried argument per lane.
+  `_merge_offset_arguments()` replaces lanes that always differ from the
+  first lane by a constant with `first + k`, as LLVM's IndVarSimplify
+  folds congruent induction variables. The loop then carries one counter,
+  and the lanes' addresses become displacements from one multiplication.
+
 ## Masks
 
 `isel/vector_masks.py` runs before the legalization above and gives each

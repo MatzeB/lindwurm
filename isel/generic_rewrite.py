@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, OperationName, OpOperand, Value
-from ir.mutate import invalidate_operation, replace_uses_with
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -21,6 +21,7 @@ from llvm_ir.constants import (
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
+    ConstantVector,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
@@ -31,7 +32,7 @@ from llvm_ir.instructions import (
     Call,
     Predicate,
 )
-from llvm_ir.types import IntegerType, typ_i1
+from llvm_ir.types import IntegerType, VectorType, typ_i1
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
@@ -94,6 +95,23 @@ class RewriteContext:
             anchor.block,
             LLVMSource(ConstantInt(type=typ, value=value)),
         )
+        result = operation.add_result(LLVMValueType(typ))
+        block = anchor.block
+        block.operations.insert(block.operations.index(anchor), operation)
+        return result
+
+    def splat(
+        self, anchor: Operation, typ: IntegerType | VectorType, value: int
+    ) -> Value:
+        """`value` in an integer type, or in every lane of an integer vector."""
+        if isinstance(typ, IntegerType):
+            return self.constant(anchor, typ, value)
+        lane = typ.element_type
+        assert isinstance(lane, IntegerType)
+        constant = ConstantVector(
+            typ, [ConstantInt(type=lane, value=value)] * typ.num_elements
+        )
+        operation = Operation(ops.I_Constant, anchor.block, LLVMSource(constant))
         result = operation.add_result(LLVMValueType(typ))
         block = anchor.block
         block.operations.insert(block.operations.index(anchor), operation)
@@ -511,6 +529,117 @@ def _split_multiply(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def _combine_constant_adds(ctx: RewriteContext, operation: Operation) -> bool:
+    """`(x + c1) + c2` is `x + (c1 + c2)`, as InstCombine reassociates
+    constants: the inner sum then has one reader fewer, often none, and the
+    lanes of an unrolled vector index `(i + 3) + 4` stay one add from `i`.
+    The flags go."""
+    outer = _constant_add(operation.results[0]) if operation.results else None
+    if outer is None:
+        return False
+    inner = _constant_add(outer[0])
+    typ = g.value_type(operation.results[0])
+    lane = _integer_lanes(typ)
+    if inner is None or lane is None or lane.bits > 64:
+        return False
+    assert isinstance(typ, (IntegerType, VectorType))
+    value, constant = inner
+    if _splat_int(value) is not None:
+        return False
+    total = signed_low_bits(constant + outer[1], lane.bits)
+    result = (
+        value
+        if total == 0
+        else ctx.emit(
+            operation,
+            ops.I_Add,
+            (value, ctx.splat(operation, typ, total)),
+            LLVMValueType(typ),
+        )
+    )
+    inner_add = g.operation(outer[0])
+    ctx.replace(operation, result)
+    if not inner_add.results[0].uses:
+        invalidate_operation(inner_add)
+    return True
+
+
+def _integer_lanes(typ: object) -> IntegerType | None:
+    """The type of an integer, or of an integer vector's lanes."""
+    if isinstance(typ, VectorType):
+        typ = typ.element_type
+    return typ if isinstance(typ, IntegerType) else None
+
+
+def _splat_int(value: Value) -> int | None:
+    """An integer constant, or the one integer in every lane of a constant
+    vector."""
+    constant = g.int_constant(value)
+    if constant is not None:
+        return constant
+    payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
+    if isinstance(payload, ConstantVector):
+        lanes = {
+            c.value if isinstance(c, ConstantInt) else None for c in payload.operands
+        }
+        if len(lanes) == 1 and None not in lanes:
+            return lanes.pop()
+    return None
+
+
+def _distribute_multiply(ctx: RewriteContext, operation: Operation) -> bool:
+    """`(x + c1) * c2` is `x * c2 + c1 * c2`, as LLVM's DAG combiner folds
+    it (`isMulAddWithConstProfitable()`): the constant goes into an address
+    displacement or a LEA, and the lanes of an unrolled vector index,
+    `x`, `x + 1`, ... times a stride, share one multiplication. Only where
+    the add has no other reader, so that it goes away, and where the
+    product fits a signed 32-bit immediate. Vectors of a constant in every
+    lane distribute alike: a gather's index `(v + 4) * 16000` becomes the
+    index `v * 16000` that another gather shares, and a displacement.
+    Wrapping arithmetic makes the identity exact; the flags go."""
+    if operation.name is not ops.I_Mul:
+        return False
+    typ = g.value_type(operation.results[0])
+    lane = _integer_lanes(typ)
+    if lane is None or lane.bits > 64:
+        return False
+    assert isinstance(typ, (IntegerType, VectorType))
+    sum_value, amount = g.data_inputs(operation)
+    factor = _splat_int(amount)
+    if factor is None:
+        sum_value, amount = amount, sum_value
+        factor = _splat_int(amount)
+    add = _single_use_of(sum_value, ops.I_Add)
+    if factor is None or add is None:
+        return False
+    value, addend = g.data_inputs(add)
+    constant = _splat_int(addend)
+    if constant is None:
+        value, addend = addend, value
+        constant = _splat_int(addend)
+    if constant is None or _splat_int(value) is not None:
+        return False
+    product = signed_low_bits(constant * factor, lane.bits)
+    if not -(1 << 31) <= product < 1 << 31:
+        return False
+    result_type = LLVMValueType(typ)
+    scaled = ctx.emit(
+        operation,
+        ops.I_Mul,
+        (value, ctx.splat(operation, typ, signed_low_bits(factor, lane.bits))),
+        result_type,
+    )
+    result = ctx.emit(
+        operation,
+        ops.I_Add,
+        (scaled, ctx.splat(operation, typ, product)),
+        result_type,
+    )
+    ctx.replace(operation, result)
+    invalidate_operation(add)
+    return True
+
+
 def _fold_constant_select(ctx: RewriteContext, operation: Operation) -> bool:
     return ctx.fold_constant_selects and fold_constant_select(
         ctx, operation, ctx.cheap_factors
@@ -879,6 +1008,243 @@ def _rewrite_double_fmul(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+# An edge that passes both arguments on with the same constant added.
+_KEEPS = object()
+
+
+def _constant_add(value: Value) -> tuple[Value, int] | None:
+    """`(x, c)` if `value` is `x + c` for a constant c, in every lane of a
+    vector."""
+    if not g.matches(value, ops.I_Add):
+        return None
+    left, right = g.data_inputs(g.operation(value))
+    constant = _splat_int(right)
+    if constant is None:
+        left, right = right, left
+        constant = _splat_int(right)
+    return None if constant is None else (left, constant)
+
+
+def _difference(
+    first: Value, second: Value, edge_first: Value, edge_second: Value, bits: int
+) -> int | object | None:
+    """What one edge passes `first` and `second`: their constant difference,
+    `_KEEPS` for their own values plus one constant, None otherwise."""
+    a, b = g.int_constant(edge_first), g.int_constant(edge_second)
+    if a is not None and b is not None:
+        return signed_low_bits(b - a, bits)
+    if edge_first is first and edge_second is second:
+        return _KEEPS
+    first_add, second_add = _constant_add(edge_first), _constant_add(edge_second)
+    if (
+        first_add is not None
+        and second_add is not None
+        and first_add[0] is first
+        and second_add[0] is second
+        and signed_low_bits(first_add[1] - second_add[1], bits) == 0
+    ):
+        return _KEEPS
+    return None
+
+
+def _offset(block: Block, first: Value, second: Value, bits: int) -> int | None:
+    """d if `second` is always `first + d`."""
+    offset: int | None = None
+    for edge in block.ins:
+        difference = _difference(
+            first,
+            second,
+            edge.operands[first.number].value,
+            edge.operands[second.number].value,
+            bits,
+        )
+        if difference is None:
+            return None
+        if difference is _KEEPS:
+            continue
+        assert isinstance(difference, int)
+        if offset is not None and offset != difference:
+            return None
+        offset = difference
+    return offset
+
+
+def _constant_lanes(value: Value) -> list[int] | None:
+    """The lanes of a constant integer vector."""
+    payload = g.payload(value) if g.matches(value, ops.I_Constant) else None
+    if isinstance(payload, ConstantAggregateZero):
+        typ = g.value_type(value)
+        assert isinstance(typ, VectorType)
+        return [0] * typ.num_elements
+    if isinstance(payload, ConstantVector) and all(
+        isinstance(c, ConstantInt) for c in payload.operands
+    ):
+        return [c.value for c in payload.operands]  # ty: ignore[unresolved-attribute]
+    return None
+
+
+def _vector_constant(anchor: Operation, typ: VectorType, lanes: list[int]) -> Value:
+    lane = typ.element_type
+    assert isinstance(lane, IntegerType)
+    constant = ConstantVector(
+        typ,
+        [ConstantInt(type=lane, value=signed_low_bits(v, lane.bits)) for v in lanes],
+    )
+    operation = Operation(ops.I_Constant, anchor.block, LLVMSource(constant))
+    result = operation.add_result(LLVMValueType(typ))
+    anchor.block.operations.insert(anchor.block.operations.index(anchor), operation)
+    return result
+
+
+def _vector_recurrence(argument: Value) -> list[tuple[list[int] | None, Value]] | None:
+    """What each incoming edge of a vector block argument passes: constant
+    lanes, or the argument plus a constant vector (its step, as the second
+    item); None if any edge passes something else."""
+    block = argument.owner
+    assert isinstance(block, Block)
+    incoming: list[tuple[list[int] | None, Value]] = []
+    for edge in block.ins:
+        value = edge.operands[argument.number].value
+        lanes = _constant_lanes(value)
+        if lanes is not None:
+            incoming.append((lanes, value))
+            continue
+        if not g.matches(value, ops.I_Add):
+            return None
+        left, right = g.data_inputs(g.operation(value))
+        if right is argument:
+            left, right = right, left
+        if left is not argument or _constant_lanes(right) is None:
+            return None
+        incoming.append((None, value))
+    return incoming
+
+
+def _scale_vector_inductions(ctx: RewriteContext) -> bool:
+    """Give the multiple `v * c` of a vector induction variable `v` a loop
+    argument of its own, as loop strength reduction does for scalars: where
+    every edge into `v`'s block passes constant lanes or `v` plus constant
+    lanes, the product starts at the constants times c and steps by the
+    step times c. A gather's index `v * 16000` is then one add per
+    iteration, rather than a multiplication of qwords, which takes five
+    instructions without AVX-512. Only for lanes of 32 bits or more, whose
+    multiplication costs more than an add and a register; wrapping
+    arithmetic makes it exact."""
+    function = ctx.function
+    changed = False
+    for block in function:
+        if block is function.entry() or block is function.exit() or not block.ins:
+            continue
+        for argument in list(block.arguments):
+            if not isinstance(argument.type, LLVMValueType):
+                continue
+            typ = argument.type.llvm_type
+            if not isinstance(typ, VectorType):
+                continue
+            lane = typ.element_type
+            if not isinstance(lane, IntegerType) or not 32 <= lane.bits <= 64:
+                continue
+            incoming = _vector_recurrence(argument)
+            if incoming is None or all(lanes is not None for lanes, _ in incoming):
+                continue
+            scaled: dict[int, Value] = {}
+            for use in list(argument.uses):
+                if not isinstance(use, OpOperand) or use.owner.name is not ops.I_Mul:
+                    continue
+                multiply = use.owner
+                left, right = g.data_inputs(multiply)
+                factor = _splat_int(right if left is argument else left)
+                if factor is None or (left is argument) == (right is argument):
+                    continue
+                product = scaled.get(factor)
+                if product is None:
+                    product = block.add_argument(LLVMValueType(typ))
+                    for edge, (lanes, value) in zip(block.ins, incoming, strict=True):
+                        anchor = edge.source.terminator()
+                        if lanes is not None:
+                            start = _vector_constant(
+                                anchor, typ, [v * factor for v in lanes]
+                            )
+                            edge.add_operand(start)
+                            continue
+                        step_add = g.operation(value)
+                        left_step, right_step = g.data_inputs(step_add)
+                        step = right_step if left_step is argument else left_step
+                        step_lanes = _constant_lanes(step)
+                        assert step_lanes is not None
+                        anchor = step_add
+                        next_value = ctx.emit(
+                            anchor,
+                            ops.I_Add,
+                            (
+                                product,
+                                _vector_constant(
+                                    anchor, typ, [v * factor for v in step_lanes]
+                                ),
+                            ),
+                            LLVMValueType(typ),
+                        )
+                        edge.add_operand(next_value)
+                    scaled[factor] = product
+                ctx.replace(multiply, product)
+                changed = True
+    return changed
+
+
+def _merge_offset_arguments(ctx: RewriteContext) -> bool:
+    """Replace a block argument that is always another of the same block
+    plus a constant by that sum, as LLVM's IndVarSimplify folds congruent
+    induction variables (`replaceCongruentIVs()`): vector legalization
+    unrolls a vector induction variable `<i, i+1, i+2, i+3>` into one
+    loop-carried argument per lane, each with its own update, and the
+    lanes become `i + k`, which fold into address displacements, or past a
+    multiplication by a stride (`_distribute_multiply()`).
+
+    Two arguments differ by d where every incoming edge passes constants d
+    apart, or both arguments' own values plus one constant, which keeps the
+    difference. Wrapping arithmetic makes the sum exact. The update of the
+    replaced argument goes when nothing else reads it."""
+    function = ctx.function
+    changed = False
+    for block in function:
+        if block is function.entry() or block is function.exit() or not block.ins:
+            continue
+        kept: list[Value] = []
+        for argument in list(block.arguments):
+            typ = argument.type
+            if not isinstance(typ, LLVMValueType) or not isinstance(
+                typ.llvm_type, IntegerType
+            ):
+                continue
+            bits = typ.llvm_type.bits
+            for first in kept:
+                if first.type != typ:
+                    continue
+                offset = _offset(block, first, argument, bits)
+                if offset is None:
+                    continue
+                anchor = block.operations[0]
+                total = ctx.emit(
+                    anchor,
+                    ops.I_Add,
+                    (first, ctx.constant(anchor, typ.llvm_type, offset)),
+                    typ,
+                )
+                updates = [edge.operands[argument.number].value for edge in block.ins]
+                replace_uses_with(argument, total)
+                remove_block_argument(argument)
+                for update in updates:
+                    if not update.uses and _constant_add(update) is not None:
+                        invalidate_operation(g.operation(update))
+                if not total.uses:
+                    invalidate_operation(g.operation(total))
+                changed = True
+                break
+            else:
+                kept.append(argument)
+    return changed
+
+
 REWRITE_RULES = (
     _rewrite_double_fmul,
     _rewrite_gep,
@@ -892,6 +1258,8 @@ REWRITE_RULES = (
     _fold_negation,
     _extend_load_for_its_users,
     _fold_extension_chain,
+    _combine_constant_adds,
+    _distribute_multiply,
     _split_multiply,
     _rewrite_relative_load,
     _rewrite_widen_signed_byte_compose,
@@ -932,7 +1300,7 @@ def rewrite_generic_mir(
         fold_constant_selects,
         extend_loads,
     )
-    changed = False
+    changed = _merge_offset_arguments(ctx)
     again = True
     while again:
         again = False
@@ -943,6 +1311,7 @@ def rewrite_generic_mir(
                         changed = True
                         again = True
                         break
+    changed |= _scale_vector_inductions(ctx)
     changed |= combine_byte_accesses(function, layout, combine_access_bytes)
     changed |= merge_constant_stores(function, layout, merge_store_bytes)
     return changed
