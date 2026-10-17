@@ -16,6 +16,27 @@
 //! assert!(text.contains("ret i32 7"));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! Borrow all context-owned values and follow ordered operand slots without
+//! matching every value or owner variant. Container membership is separate.
+//!
+//! ```
+//! use llparse::{llvm_ir::ValueKind, llvm_parse};
+//!
+//! let module = llvm_parse::parse_module(
+//!     "define i32 @twice(i32 %x) {\nentry:\n %y = add i32 %x, %x\n ret i32 %y\n}\n"
+//! )?;
+//! let (result, _) = module.values()
+//!     .find(|(_, value)| matches!(value.kind, ValueKind::Instruction(_))).unwrap();
+//! let inputs: Vec<_> = module.value_operands(result)?.collect();
+//! assert_eq!(inputs.len(), 2);
+//! assert_ne!(inputs[0], inputs[1]);
+//! assert_eq!(module.operand(inputs[0])?.value, module.operand(inputs[1])?.value);
+//! // Collect handles before editing: borrowed iterators hold an immutable borrow.
+//! let worklist: Vec<_> = module.values().map(|(id, _)| id).collect();
+//! assert!(worklist.contains(&result));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 mod atomic;
 mod attribute_effects;
 mod attributes;

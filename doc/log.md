@@ -4412,3 +4412,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   (/tmp/llparse_constructor_final_clippy.log). The initial suite exposed old
   expression-shape expectations; those tests were updated and the complete
   final suite was rerun successfully.
+
+## 2026-10-16 — Uniform borrowed value and operand traversal
+
+- Added Module::values and Module::operands for allocation-free borrowed traversal
+  of live arena entries, including otherwise unused context-owned constants,
+  metadata wrappers and unfilled operand slots. Tombstones are skipped. Both
+  are double-ended/fused iterators in allocation order, independent of program
+  layout. Passes can collect stable handles into worklists before mutation.
+- Added value_operand_owner to expose a value's User-like role, value_operands
+  for ordered inputs or an empty leaf iterator, and owner_operands covering all
+  eight owner kinds. Void instructions, metadata and debug records need no
+  synthetic result values. Functions expose prefix/prologue/personality inputs;
+  block/function contents remain container edges. Metadata fields expose only
+  typed LLVM value inputs with their original sparse indices. MetadataId
+  references and attachments retain their separate representation.
+- Owner traversal borrows existing slices/fields through a private iterator enum,
+  avoiding per-owner allocations or a duplicate ownership table. It includes
+  unfilled declared slots, rejects foreign/erased handles, distinguishes real
+  Constant owners from fabricated tags, and reports unresolved metadata rather
+  than presenting it as a leaf. Reserved metadata slots become owner inputs
+  when their fields are installed. Queries do not mutate links, hints or text.
+- Seven integration tests cover every live link and owner kind, reverse and
+  mixed-ended/fused iteration, sparse metadata fields, leaf/container semantics,
+  void calls and inline assembly, staged metadata completion, tombstones and
+  ownership errors. A call-growth regression distinguishes owner role order
+  from arena allocation order. A native constant-folding transformation collects
+  arena handles, materializes results, rewrites users and verifies the completed
+  module while retaining unused original constants.
+- Added a compiled public traversal example and documented the API contracts in
+  doc/llvm_ir_model.md. Focused library, traversal, reverse-use, constructor,
+  call-edit and value-graph tests pass (159 tests):
+  /tmp/llparse_traversal_targeted.log. Both documentation examples pass:
+  /tmp/llparse_traversal_docs.log. The final traversal test also checks that
+  completing a staged metadata input restores full module verification:
+  /tmp/llparse_traversal_final.log.
+- Formatting and diff checks pass. Clippy across all targets with warnings
+  denied passes: /tmp/llparse_traversal_clippy.log. Concurrent Nix startup
+  reported ignored evaluation-cache contention and then completed successfully.
+  This slice adds read-only traversal APIs; existing parser/printer and editing
+  semantics remain covered by the focused checks above. Broader LLVM coverage
+  and transformation usability remain active work.

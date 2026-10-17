@@ -30,6 +30,7 @@ mod shuffle_queries;
 mod signature_attributes;
 mod ssa_repair;
 mod tail_calls;
+mod traversal;
 mod type_aliases;
 mod type_binding;
 mod type_queries;

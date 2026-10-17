@@ -89,6 +89,31 @@ OperandId -> Operand { owner: InstructionId | GlobalId | Constant ValueId, posit
 InstructionId -> Instruction { opcode, parent: BlockId, operands, result }
 ```
 
+`Module::values()` borrows all live arena values in allocation order, including
+unused constants and metadata wrappers. `Module::operands()` similarly borrows
+all live operand slots, including unfilled slots during staged construction.
+Both skip tombstones, support reverse iteration, and allocate no snapshots.
+Their order is context allocation order, which differs from program layout and
+can differ from an owner's input order after role-preserving edits. Collect
+handles into a worklist before mutating the module; stable handles remain valid
+until explicitly erased. New values are not part of that collected snapshot.
+
+`value_operand_owner(value)` returns its User-like role, if any.
+`value_operands(value)` gives ordered input slots, or an empty iterator for
+arguments, basic blocks and inline assembly. Function inputs are only their
+prefix/prologue/personality slots; function bodies and block contents are
+containers, not operand edges. Literals and external globals retain a user role
+with zero input slots. `owner_operands(owner)` handles every owner tag uniformly,
+including void instructions, metadata nodes and debug records without result
+values. These borrowed iterators are allocation-free, double-ended and fused.
+Metadata yields only typed LLVM value fields, preserving sparse field indices;
+MetadataId references, attachments and container membership are separate graph
+edges. Unfilled declared inputs retain their slots and have `operand.value ==
+None`. Unresolved metadata reports InvalidMetadata; reserved field slots become
+owner inputs when their fields are installed. Queries reject foreign/erased
+handles and a Constant owner tag applied to a non-constant value. They inspect
+the current structures; semantic verification remains a separate operation.
+
 The module is the only writer of links. Global initializers and aggregate
 constant elements and GEP constant expressions use the same operand and reverse-use mechanism as
 instructions. `set_operand` removes the old reverse
