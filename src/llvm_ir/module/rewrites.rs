@@ -148,17 +148,53 @@ impl Module {
         data: InstructionData,
         values: &[ValueId],
     ) -> Result<bool, IrError> {
+        let original = self.instruction(id)?;
+        let slots: Vec<_> = (0..values.len())
+            .map(|i| original.operands.get(i).copied())
+            .collect();
+        self.replace_instruction_state_with_slots(id, opcode, data, values, &slots)
+    }
+
+    /// Transactional replacement with role-selected surviving operand slots.
+    /// Some slots must be distinct existing operands of this instruction;
+    /// None allocates a fresh slot. Omitted old slots are retired on success.
+    pub(super) fn replace_instruction_state_with_slots(
+        &mut self,
+        id: InstructionId,
+        opcode: Opcode,
+        data: InstructionData,
+        values: &[ValueId],
+        slots: &[Option<OperandId>],
+    ) -> Result<bool, IrError> {
         for &value in values {
             self.value(value)?;
         }
         let original = self.instruction(id)?;
         let old_slots = original.operands.clone();
+        if slots.len() != values.len() {
+            return Err(IrError::InvalidOperandCount);
+        }
+        let allowed: HashSet<_> = old_slots.iter().copied().collect();
+        let mut retained = HashSet::new();
+        for &slot in slots.iter().flatten() {
+            self.operand(slot)?;
+            if !allowed.contains(&slot) {
+                return Err(IrError::InvalidInstructionRewrite);
+            }
+            if !retained.insert(slot) {
+                return Err(IrError::ConflictingOperandAssignment);
+            }
+        }
         let old_operands = old_slots
             .iter()
             .map(|&slot| self.operand(slot).map(|operand| (slot, *operand)))
             .collect::<Result<Vec<_>, _>>()?;
         if original.opcode == opcode
             && original.data == data
+            && slots
+                .iter()
+                .copied()
+                .eq(old_slots.iter().copied().map(Some))
             && old_operands
                 .iter()
                 .map(|(_, operand)| operand.value)
@@ -177,14 +213,19 @@ impl Module {
                 .or_insert_with(|| self.values[value.slot].uses.clone());
         }
         let arena_length = self.operands.len();
-        let mut new_slots = old_slots[..old_slots.len().min(values.len())].to_vec();
-        while new_slots.len() < values.len() {
-            new_slots.push(OperandId {
-                module: self.id,
-                slot: self.operands.len(),
-            });
-            self.operands.push(None);
-        }
+        let new_slots = slots
+            .iter()
+            .map(|slot| {
+                slot.unwrap_or_else(|| {
+                    let slot = OperandId {
+                        module: self.id,
+                        slot: self.operands.len(),
+                    };
+                    self.operands.push(None);
+                    slot
+                })
+            })
+            .collect::<Vec<_>>();
         for &(slot, operand) in &old_operands {
             if let Some(value) = operand.value {
                 self.values[value.slot]

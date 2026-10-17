@@ -941,6 +941,36 @@ operation or inputs. Exact no-op rewrites preserve all attachments/directives.
 The caller remains responsible for semantic equivalence and SSA dominance.
 Result-type changes still require rebuilding the affected values/users.
 
+### Atomic call data edits
+
+`Module::set_call_properties_and_operands(id, properties, values)` edits calls,
+invokes and callbr instructions without changing their CFG edges. `values`
+contains the callee, all ordinary arguments (including variadic trailing
+arguments), then flattened operand-bundle inputs. Destinations are retained
+from the existing instruction, with their order, values and OperandIds intact.
+This permits argument type/count and bundle changes together, without an
+invalid intermediate call signature or rebuilding an invoke/callbr terminator.
+
+The callee slot survives, arguments retain their slots by argument index, and
+bundle inputs retain slots by `(bundle index, input index)`. These role indices
+are positional; reordering bundle tags does not match slots by tag identity.
+New roles allocate fresh slots and removed roles leave tombstones. Destinations
+keep their handles even when their indices move after a longer/shorter input
+prefix. Instruction/result identity and type, position, names and metadata are
+unchanged. As with GEP property/input setters, the caller preserves semantic
+validity and metadata facts; this specialized setter does not drop attachments
+as the generic operation rewrite does.
+
+The shared replacement transaction accepts an explicit plan for surviving
+operand slots. Generic operation/PHI rewrites retain their existing positional
+policy. Call edits run complete local checks for types, scopes, properties,
+attribute groups, typed annotations, immarg/musttail and built-in bundles before
+committing. Failures restore the instruction, exact operand arena, links,
+reverse-use ordering and formatting hints, including role growth/shrinkage.
+No-ops retain all hints. Real edits discard use-list directives conservatively.
+Dominance, function-wide convergence and CFG/EH validity still require final
+module verification after the caller finishes the transformation.
+
 ## Parsing and printing
 
 Keep the present source-retaining syntax reader available during migration for

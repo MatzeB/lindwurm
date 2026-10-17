@@ -4285,3 +4285,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   across all targets pass: /tmp/llparse_implicit_final_build.log and
   /tmp/llparse_implicit_final_clippy.log. Complete intrinsic schemas, defaults
   and mangling remain unfinished, and the broader IR goal stays active.
+
+## 2026-10-16 — Atomic signature and bundle edits for call terminators
+
+- Added Module::set_call_properties_and_operands for call/invoke/callbr. The
+  supplied values contain callee, ordinary arguments and bundle inputs only;
+  existing CFG destinations retain their values, order and operand handles.
+  Properties and inputs validate together, allowing argument type/count and
+  bundle changes without rebuilding a terminator or exposing an invalid
+  intermediate call signature. Instruction/result identity and type, parent,
+  position, names, metadata and result users stay intact. Metadata facts and
+  semantic validity remain the caller's responsibility, matching specialized
+  property/input setters rather than generic opcode replacement policy.
+- Callee and argument slots survive by argument position, bundle inputs by
+  bundle/input position, and destination slots survive input-prefix resizing.
+  Fresh roles append slots; removed roles retire slots without recycling. The
+  shared replacement transaction now accepts an explicit surviving-slot plan;
+  generic instruction/PHI rewrite callers retain their positional policy.
+  Final local types/scopes, call flags, groups/type annotations, immarg/musttail
+  and built-in bundles are checked before commit. Dominance, convergence regions
+  and CFG/EH remain final module gates. No-ops preserve use hints; real edits
+  invalidate directives conservatively. Rejected edits restore all state.
+- Five integration tests exercise invoke growth/shrink/regrowth with stable
+  normal/unwind slots, PHI/result links, metadata and ordinary/bundle slots;
+  callbr assembly/prototype changes with stable indirect-edge slots/results;
+  no-op hint preservation and real-edit invalidation; built-in/attribute/type
+  failures and foreign/cross-function/non-call inputs. An internal regression
+  checks exact operand-arena and reverse-use restoration, including late
+  failure after both growth and removal of role slots. Tests roundtrip verified
+  outputs and check indices after success and rejected invoke rewrites.
+- All 38 focused library, call-edit, generic rewrite, PHI edit, native pipeline
+  and SSA-repair tests pass: /tmp/llparse_call_edits_final_targeted.log.
+  Formatting, diff checks and Clippy across all targets pass:
+  /tmp/llparse_call_edits_clippy.log. Nix reported ignored evaluation-cache lock
+  contention during concurrent startup, then successfully ran the checks; the
+  flake did not need changes. General LLVM IR and transformation coverage
+  remain active work.

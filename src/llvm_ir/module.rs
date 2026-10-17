@@ -3,6 +3,7 @@ mod attribute_validation;
 mod block_erasure;
 mod block_order;
 mod bundle_validation;
+mod call_edits;
 mod call_queries;
 mod cfg_edits;
 mod cfg_queries;
