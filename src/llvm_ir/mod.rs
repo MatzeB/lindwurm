@@ -92,7 +92,7 @@ pub use names::{
     ComdatName, MetadataName, TypeName, ValueName, decode_llvm_bytes, decode_llvm_string,
     decode_name, format_llvm_bytes, format_llvm_string, format_name, quoted_name_end,
 };
-pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
+pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode, ParseOpcodeError};
 pub use operand_bundle::OperandBundleKind;
 pub use summary::{
     SummaryAccess, SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue,

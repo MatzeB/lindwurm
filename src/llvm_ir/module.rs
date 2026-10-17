@@ -4384,7 +4384,7 @@ impl Module {
     ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
         self.check_type_structure(&ty)?;
-        self.check_vector_constant_operands(&ty, opcode.clone(), &values)?;
+        self.check_vector_constant_operands(&ty, opcode, &values)?;
         for &value in &values {
             if self.value_function(value)?.is_some() {
                 return Err(IrError::CrossFunction);
@@ -7614,11 +7614,7 @@ impl Module {
                             })
                             .collect::<Option<Vec<_>>>();
                         if let Some(values) = values {
-                            self.check_vector_constant_operands(
-                                &constant.ty,
-                                opcode.clone(),
-                                &values,
-                            )?;
+                            self.check_vector_constant_operands(&constant.ty, *opcode, &values)?;
                         }
                     }
                     Some(Constant::SymbolModifier {
@@ -8719,7 +8715,7 @@ impl Module {
                     self.check_operand_assignment(operand, linked)?;
                     values.push(linked);
                 }
-                self.check_vector_constant_operands(&value.ty, opcode.clone(), &values)?;
+                self.check_vector_constant_operands(&value.ty, *opcode, &values)?;
             }
             if let Some(Constant::SymbolModifier { operand, .. }) = &value.constant {
                 let owner = ValueId {

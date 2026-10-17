@@ -53,7 +53,7 @@ impl Module {
                     .ok_or(IrError::BrokenLink)?,
             );
         }
-        let opcode = instruction.opcode.clone();
+        let opcode = instruction.opcode;
         self.replace_instruction_state_with_slots(
             id,
             opcode,

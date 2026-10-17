@@ -458,7 +458,7 @@ fn instruction_opcodes_are_typed_and_unknown_spellings_are_rejected() {
     let module = llvm_parse::parse(&source).unwrap();
     let opcodes: Vec<_> = instructions(&module, function(&module, "f"))
         .iter()
-        .map(|&id| module.instruction(id).unwrap().opcode.clone())
+        .map(|&id| module.instruction(id).unwrap().opcode)
         .collect();
     assert_eq!(
         opcodes,

@@ -4952,3 +4952,30 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_address_graph_final_build.log,
   /tmp/llparse_address_graph_final_clippy.log and
   /tmp/llparse_address_graph_fmt_check.log. The broader LLVM IR goal stays active.
+## 2026-10-17 — Close instruction opcodes and audit retired source files
+
+- Opcode is now a closed Copy enum; source recognition uses from_keyword or
+  fallible FromStr with ParseOpcodeError. Removed Unknown(String), directive
+  pseudo-opcodes and their unreachable effect-query cases. Constants and
+  use-list directives retain separate structured grammar paths.
+- Added unknown-token physical-line diagnostics and directive regressions for
+  compact bodies, tabs and blocks named uselistorder/uselistorder_bb, in both
+  reader modes. Removed an unreachable retired verifier source file missed by
+  the earlier caller-focused retirement audit; no second active IR was exposed.
+  Audits now include orphaned files and the retired syntax directory.
+- The local LLVM lexer's 65 instruction spellings are all recognized. The two
+  additional native/reserved spellings are ptradd and ptrtoaddr; this does not
+  imply constructor support for every reserved opcode. Source inventory:
+  /tmp/llparse_bounded_opcode_audit.json.
+- 185 distinct focused tests across nine integration targets passed, including
+  native value graphs, instruction cloning/call edits and intrinsic upgrades.
+  Evidence: /tmp/llparse_bounded_opcode_targeted.log,
+  /tmp/llparse_bounded_opcode_final_tests.log and
+  /tmp/llparse_bounded_opcode_final_api.log. All-target Clippy with warnings
+  denied, example build, formatting and diff checks passed.
+- Final verified roundtrip replays retain identical per-file acceptance:
+  Assembler 216/216, Transforms 350/350, benchmark 250/250, mixed LLVM 336/350.
+  The fourteen mixed failures are unchanged. Reports:
+  /tmp/llparse_bounded_opcode_final_{assembler,transforms,bench,mixed}.json.
+  This verifies the bounded-tag cleanup, not full LLVM coverage or LSR parity.
+

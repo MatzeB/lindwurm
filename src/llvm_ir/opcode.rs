@@ -1,35 +1,56 @@
-//! LLVM IR instruction opcode tags. Unknown spellings are diagnostic sentinels;
-//! the native parser rejects them instead of retaining opaque instructions.
+//! Bounded LLVM IR instruction opcode tags. Source recognition is fallible;
+//! unknown spellings and assembly directives are not instruction values.
+
+/// An unrecognized instruction spelling, kept in the diagnostic only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseOpcodeError {
+    pub spelling: String,
+}
+impl std::fmt::Display for ParseOpcodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unknown LLVM instruction opcode {:?}", self.spelling)
+    }
+}
+impl std::error::Error for ParseOpcodeError {}
 
 macro_rules! opcodes {
     ($($variant:ident => $spelling:literal,)+) => {
-        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Opcode {
             $($variant,)+
-            Unknown(String),
         }
 
         impl Opcode {
-            /// Known enum spellings, including legacy source directives but
-            /// excluding the open-ended Unknown variant.
+            /// Every supported LLVM instruction opcode, with no string-valued
+            /// fallback or assembly directive variants.
             pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
 
             pub fn as_str(&self) -> &str {
                 match self {
                     $(Self::$variant => $spelling,)+
-                    Self::Unknown(spelling) => spelling,
                 }
             }
         }
 
-        impl From<&str> for Opcode {
-            fn from(spelling: &str) -> Self {
+        impl Opcode {
+            /// Recognize an exact, case-sensitive LLVM instruction keyword.
+            pub fn from_keyword(spelling: &str) -> Option<Self> {
                 match spelling {
-                    $($spelling => Self::$variant,)+
-                    _ => Self::Unknown(spelling.to_string()),
+                    $($spelling => Some(Self::$variant),)+
+                    _ => None,
                 }
             }
         }
+
+        impl std::str::FromStr for Opcode {
+            type Err = ParseOpcodeError;
+            fn from_str(spelling: &str) -> Result<Self, Self::Err> {
+                Self::from_keyword(spelling).ok_or_else(|| ParseOpcodeError {
+                    spelling: spelling.to_string(),
+                })
+            }
+        }
+
     };
 }
 
@@ -101,8 +122,6 @@ opcodes! {
     LandingPad => "landingpad",
     CatchPad => "catchpad",
     CleanupPad => "cleanuppad",
-    UserListOrder => "uselistorder",
-    UserListOrderBB => "uselistorder_bb",
 }
 
 impl Opcode {
@@ -251,10 +270,7 @@ impl Opcode {
             | Self::Call
             | Self::LandingPad
             | Self::CatchPad
-            | Self::CleanupPad
-            | Self::UserListOrder
-            | Self::UserListOrderBB
-            | Self::Unknown(_) => None,
+            | Self::CleanupPad => None,
         }
     }
 
@@ -273,10 +289,6 @@ impl Opcode {
                 | Self::CleanupRet
                 | Self::CatchSwitch
         )
-    }
-
-    pub fn is_directive(&self) -> bool {
-        matches!(self, Self::UserListOrder | Self::UserListOrderBB)
     }
 }
 

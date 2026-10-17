@@ -19,22 +19,32 @@ fn known_spellings_are_unique_and_classification_uses_enum_tags() {
     let mut names = HashSet::new();
     for opcode in Opcode::ALL {
         assert!(names.insert(opcode.as_str()));
-        assert_eq!(Opcode::from(opcode.as_str()), *opcode);
+        assert_eq!(Opcode::from_keyword(opcode.as_str()), Some(*opcode));
+        assert_eq!(opcode.as_str().parse::<Opcode>(), Ok(*opcode));
     }
-    for opcode in [
-        Opcode::Unknown("add".into()),
-        Opcode::from("ADD"),
-        Opcode::from("future.operation"),
+    // Unknown source tokens and assembly directives never become IR tags.
+    for spelling in [
+        "",
+        "ADD",
+        "future.operation",
+        "add extra",
+        " add",
+        "add\0",
+        "uselistorder",
+        "uselistorder_bb",
     ] {
-        assert!(!opcode.is_binary_operator());
-        assert!(!opcode.is_unary_operator());
-        assert!(!opcode.is_cast());
-        assert!(!opcode.is_comparison());
-        assert!(!opcode.is_call_like());
-        assert!(!opcode.is_shift());
-        assert!(!opcode.is_commutative());
-        assert_eq!(opcode.fixed_operand_count(), None);
+        assert_eq!(Opcode::from_keyword(spelling), None);
+        let error = spelling.parse::<Opcode>().unwrap_err();
+        assert_eq!(error.spelling, spelling);
+        assert!(
+            error
+                .to_string()
+                .contains("unknown LLVM instruction opcode")
+        );
     }
+    fn requires_copy<T: Copy>() {}
+    requires_copy::<Opcode>();
+    assert!(!std::mem::needs_drop::<Opcode>());
     assert!(Opcode::FNeg.is_unary_operator());
     for opcode in [Opcode::Load, Opcode::Freeze, Opcode::ZExt] {
         assert_eq!(opcode.fixed_operand_count(), Some(1));
@@ -118,13 +128,7 @@ fn arithmetic_classes_drive_native_construction_and_form_validation() {
             )
         };
         let id = module
-            .append_instruction_with_operands(
-                block,
-                opcode.clone(),
-                Some((ty, None)),
-                data,
-                &inputs,
-            )
+            .append_instruction_with_operands(block, *opcode, Some((ty, None)), data, &inputs)
             .unwrap();
         assert_eq!(module.instruction_form(id).unwrap(), form);
     }
@@ -167,7 +171,7 @@ fn every_cast_category_constructs_a_checked_cast_form() {
         let id = module
             .append_instruction_with_operands(
                 block,
-                opcode.clone(),
+                *opcode,
                 Some((result, None)),
                 InstructionData::Cast(CastProperties::default()),
                 &[input],
@@ -217,10 +221,69 @@ fn fixed_counts_match_linked_slots_while_variable_forms_keep_their_own_rules() {
         Opcode::Call,
         Opcode::Alloca,
         Opcode::GetElementPtr,
-        Opcode::UserListOrder,
-        Opcode::UserListOrderBB,
         Opcode::PtrAdd,
     ] {
         assert_eq!(opcode.fixed_operand_count(), None);
+    }
+}
+
+#[test]
+fn unknown_instructions_fail_at_their_line_without_entering_either_reader_mode() {
+    for parse in [
+        llvm_parse::parse_module,
+        llvm_parse::parse_module_unverified,
+    ] {
+        for token in ["future.operation", "ADD", "uselistorder_bb"] {
+            let source =
+                format!("define void @f() {{\nentry:\n %bad = {token} i32 1, 2\n ret void\n}}\n");
+            let error = parse(&source).unwrap_err();
+            assert_eq!(error.line, 3);
+            assert!(error.message.contains(token));
+        }
+    }
+}
+
+#[test]
+fn assembly_directives_remain_structured_body_boundaries_without_opcode_variants() {
+    for source in [
+        "define i32 @f(i32 %x) { entry: %sum = add i32 %x, %x ret i32 %sum uselistorder i32 %x, { 1, 0 } }",
+        "define void @f(i1 %c) { entry: br i1 %c, label %target, label %target target: ret void }\nuselistorder_bb @f, %target, { 1, 0 }\n",
+    ] {
+        for source in [
+            source.to_owned(),
+            source
+                .replace("uselistorder ", "uselistorder\t")
+                .replace("uselistorder_bb ", "uselistorder_bb\t"),
+        ] {
+            for parse in [
+                llvm_parse::parse_module,
+                llvm_parse::parse_module_unverified,
+            ] {
+                let module = parse(&source).unwrap();
+                assert!(
+                    module
+                        .items()
+                        .iter()
+                        .any(|item| matches!(item, llparse::llvm_ir::ModuleItem::UseListOrder(_)))
+                        || module
+                            .functions()
+                            .any(|(_, f)| !f.use_list_orders().is_empty())
+                );
+                stable(&module);
+            }
+        }
+    }
+}
+
+#[test]
+fn directive_spellings_can_still_name_blocks_in_compact_function_bodies() {
+    let source = "define void @f() { entry: br label %uselistorder uselistorder: br label %uselistorder_bb uselistorder_bb: ret void }";
+    for parse in [
+        llvm_parse::parse_module,
+        llvm_parse::parse_module_unverified,
+    ] {
+        let module = parse(source).unwrap();
+        assert_eq!(module.functions().next().unwrap().1.blocks().len(), 3);
+        stable(&module);
     }
 }

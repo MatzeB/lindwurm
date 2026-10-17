@@ -51,7 +51,7 @@ fn invalid_instruction_result_kinds_fail_before_allocating_or_changing_the_block
             assert_eq!(
                 module.insert_instruction_before(
                     ret,
-                    opcode.clone(),
+                    opcode,
                     Some((ty, Some("bad".into()))),
                     count
                 ),

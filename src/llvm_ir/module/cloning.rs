@@ -133,7 +133,7 @@ impl Module {
             .map(|value| self.value(value).map(|value| (value.ty.clone(), name)))
             .transpose()?;
         Ok(InstructionClone {
-            opcode: instruction.opcode.clone(),
+            opcode: instruction.opcode,
             result,
             data: instruction.data.clone(),
             values,

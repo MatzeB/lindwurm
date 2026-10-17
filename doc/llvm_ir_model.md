@@ -548,12 +548,16 @@ memory operations, and aggregate insertion. Integer and floating binary
 subclasses and casts also drive the shared `InstructionForm` classifier.
 `fixed_operand_count()` describes linked graph slots, excluding indices held in
 typed properties such as extractvalue/insertvalue paths. `None` means a variable
-form, source directive, or reserved/unknown opcode; it does not permit arbitrary
+form or currently reserved instruction spelling; it does not permit arbitrary
 counts. Ret/br/alloca and calls still need their form/property checks. The
 exhaustive fixed-count match requires an explicit choice when adding an opcode.
-`Opcode::ALL` enumerates known spellings, including source directives and the
-reserved ptradd spelling; it is not a list of supported native constructors.
-Unknown tags remain unclassified even if manually given a known spelling.
+`Opcode` is a closed Copy enum with no string-valued fallback. `Opcode::ALL`
+enumerates the 67 supported/reserved instruction spellings, including ptradd;
+it is not a list of supported native constructors. Assembly directives are
+module/function data, not opcodes. `Opcode::from_keyword` returns Option for an
+exact keyword without allocating a sentinel; FromStr returns ParseOpcodeError
+for an unrecognized spelling. Only diagnostics retain that spelling. The old
+infallible From<&str>, Unknown variant and directive variants are removed.
 These queries do not choose an instruction-data variant, infer types, establish
 speculation safety, authorize reassociation, or discard arithmetic flags.
 
@@ -1506,7 +1510,7 @@ or repeated overrides without changing the original attribute payload.
 `Module::instruction_memory_access(instruction)` provides a coarse dependence
 query: ordinary/unordered loads read and stores write, while volatile or
 stronger atomic accesses include both directions. Fences, atomic RMW/cmpxchg,
-va_arg, catchpad/catchret, and unknown opcodes conservatively include both;
+va_arg and catchpad/catchret conservatively include both;
 calls use the combined effects above. These access results do not establish
 removability, speculatability, or the absence of unwinding, nontermination,
 control-flow, or synchronization effects. Existing DCE removal rules remain
@@ -1524,7 +1528,7 @@ attributes and links and report unresolved groups/callees and foreign handles.
 
 `instruction_will_return(instruction)` follows LLVM's instruction-level
 query: calls/invokes/callbr need an explicit willreturn guarantee; volatile
-stores and unknown opcodes have no guarantee; other known instructions return
+stores have no guarantee; other instructions return
 true. This describes the instruction itself, not whether the containing
 function returns normally. It does not establish removal or speculation safety.
 `instruction_may_unwind(instruction, UnwindMode)` queries escape from the current
@@ -1535,8 +1539,8 @@ catch-all null clauses and empty filters catch everything, partial landingpads
 may permit escape, and cleanup landingpads distinguish `CleanupOnly` from
 `IncludeSearch` (phase-one search can skip cleanup). Cleanup pads themselves
 also distinguish those modes. Other funclet destinations retain local invoke
-handling. Non-EH unwind destinations accepted during staged construction and
-unknown opcodes are conservative. These queries supply facts for analyses;
+handling. Non-EH unwind destinations accepted during staged construction are
+conservative. These queries supply facts for analyses;
 the existing DCE policy continues to preserve calls and exception machinery.
 
 Inline assembly is a tagged value with a function type and structured flags;
@@ -1903,3 +1907,20 @@ including wrapping and nonterminating cases. Additional cases cover separate
 latches and preserved calls, i1/i7/i32/i128, strides beyond 64 bits, constant
 initial-distance folding, negative-stride reversal and declines before entry
 splitting. The full x86 cost/formula solver is still separate work.
+
+### Closed opcode tags and retirement audit follow-up
+
+Instruction keyword recognition uses Option<Opcode>; unknown tokens cannot be
+stored in instruction tags. Constant-expression families bind a concrete opcode
+only after recognition, leaving literal/symbol keywords in their own grammar.
+Module/function use-list directives have explicit keyword boundaries, including
+tabs and compact bodies, independently of instruction recognition. Labels may
+still use those directive spellings. Invalid instructions keep physical source
+line diagnostics in both verified and unverified readers.
+
+The retirement follow-up also removed an orphaned llvm_ir/syntax/verify.rs that
+was no longer reachable through Rust module declarations. The earlier audit
+checked callers and primary paths but missed that tracked file. Tracked-file
+and directory scans now accompany caller and Cargo target checks; no syntax
+model sources remain. This corrects the source cleanup without changing the
+already retired API surface.

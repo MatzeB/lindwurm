@@ -77,15 +77,14 @@ impl Module {
                     .ok_or(IrError::InvalidInstructionData)?
                     .volatile
             }
-            Opcode::Unknown(_) => false,
             _ => true,
         })
     }
 
     /// Whether unwinding may escape the current function at this instruction.
     /// An invoke inspects its unwind destination, rather than treating its
-    /// callee's ability to throw as an automatic escape. Unknown opcodes and
-    /// unwind destinations without an EH pad are conservative.
+    /// callee's ability to throw as an automatic escape. Unwind destinations
+    /// without an EH pad are conservative.
     pub fn instruction_may_unwind(
         &self,
         id: InstructionId,
@@ -94,7 +93,7 @@ impl Module {
         let instruction = self.instruction(id)?;
         match instruction.opcode {
             Opcode::Call => Ok(!self.call_behavior(id)?.no_unwind),
-            Opcode::Resume | Opcode::Unknown(_) => Ok(true),
+            Opcode::Resume => Ok(true),
             Opcode::CleanupPad => Ok(mode == UnwindMode::IncludeSearch),
             Opcode::CleanupRet => match instruction.operand_roles() {
                 Some(InstructionOperands::CleanupRet {

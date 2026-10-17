@@ -110,8 +110,7 @@ impl Module {
             | Opcode::CmpXchg
             | Opcode::AtomicRmw
             | Opcode::CatchPad
-            | Opcode::CatchRet
-            | Opcode::Unknown(_) => MemoryAccess::ReadWrite,
+            | Opcode::CatchRet => MemoryAccess::ReadWrite,
             _ => MemoryAccess::None,
         })
     }

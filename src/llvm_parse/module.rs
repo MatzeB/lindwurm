@@ -303,17 +303,22 @@ struct PendingUseListOrder {
     line: usize,
 }
 
+fn use_list_directive(text: &str) -> bool {
+    let (keyword, tail) = keyword_prefix(text);
+    matches!(keyword, "uselistorder" | "uselistorder_bb") && !tail.starts_with(':')
+}
+
 fn parse_use_list_order(
     text: &str,
     line: usize,
     scope: Option<crate::llvm_ir::FunctionId>,
     graph: &mut Module,
 ) -> Result<PendingUseListOrder, ParseError> {
-    let (body, block_order) = if let Some(body) = text.strip_prefix("uselistorder_bb ") {
+    let (body, block_order) = if let Some(body) = strip_keyword(text, "uselistorder_bb") {
         (body, true)
     } else {
         (
-            text.strip_prefix("uselistorder ")
+            strip_keyword(text, "uselistorder")
                 .ok_or_else(|| error(line, "expected use-list directive"))?,
             false,
         )
@@ -1034,7 +1039,7 @@ fn call_argument(
                     | "asm"
                     | "splat"
             )
-            || !matches!(Opcode::from(word), Opcode::Unknown(_))
+            || Opcode::from_keyword(word).is_some()
         {
             break;
         }
@@ -1633,19 +1638,21 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
                 if matches!(first, "dso_local_equivalent" | "no_cfi") {
                     index += 1;
                 } else if matches!(
-                    Opcode::from(first),
-                    Opcode::GetElementPtr
-                        | Opcode::BitCast
-                        | Opcode::AddrSpaceCast
-                        | Opcode::IntToPtr
-                        | Opcode::PtrToInt
-                        | Opcode::Trunc
-                        | Opcode::Add
-                        | Opcode::Sub
-                        | Opcode::Xor
-                        | Opcode::ExtractElement
-                        | Opcode::InsertElement
-                        | Opcode::ShuffleVector
+                    Opcode::from_keyword(first),
+                    Some(
+                        Opcode::GetElementPtr
+                            | Opcode::BitCast
+                            | Opcode::AddrSpaceCast
+                            | Opcode::IntToPtr
+                            | Opcode::PtrToInt
+                            | Opcode::Trunc
+                            | Opcode::Add
+                            | Opcode::Sub
+                            | Opcode::Xor
+                            | Opcode::ExtractElement
+                            | Opcode::InsertElement
+                            | Opcode::ShuffleVector
+                    )
                 ) || first == "ptrauth"
                 {
                     while index < tokens.len() && !tokens[index].starts_with('(') {
@@ -1942,17 +1949,17 @@ fn parse_indirect_symbol(
     let keyword_end = target
         .find(|ch: char| ch.is_whitespace() || ch == '(')
         .unwrap_or(target.len());
-    let target_opcode = Opcode::from(&target[..keyword_end]);
+    let target_opcode = Opcode::from_keyword(&target[..keyword_end]);
     let (target_type, target) = if let Some(pointer) = legacy_pointer {
         (pointer, target.to_string())
     } else {
         match target_opcode {
-            Opcode::BitCast | Opcode::AddrSpaceCast | Opcode::IntToPtr => {
+            Some(Opcode::BitCast | Opcode::AddrSpaceCast | Opcode::IntToPtr) => {
                 let (_, ty) =
                     parse_constant_cast_parts(target[keyword_end..].trim_start(), line, spaces)?;
                 (ty, target.to_string())
             }
-            Opcode::GetElementPtr => {
+            Some(Opcode::GetElementPtr) => {
                 let (_, operands) = parse_gep_constant_parts(target, line, spaces)?;
                 let ty = operands[0].0.clone();
                 if operands
@@ -2215,7 +2222,7 @@ fn resolve_constant_inner(
         .unwrap_or(spelling.len());
     let keyword = &spelling[..opcode_end];
     let arguments = spelling[opcode_end..].trim_start();
-    let opcode = Opcode::from(keyword);
+    let opcode = Opcode::from_keyword(keyword);
     if let Some(name) = spelling.strip_prefix('@') {
         let name = parsed_value_name(name, line, "global", false)?;
         let value = *symbols
@@ -2274,7 +2281,7 @@ fn resolve_constant_inner(
             .add_block_address_constant(function, block)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if opcode == Opcode::GetElementPtr {
+    if opcode == Some(Opcode::GetElementPtr) {
         return resolve_gep_constant(graph, symbols, ty, spelling, line);
     }
     for (prefix, kind) in [
@@ -2316,10 +2323,9 @@ fn resolve_constant_inner(
             .add_ptrauth_constant(values)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if matches!(
-        opcode,
-        Opcode::ExtractElement | Opcode::InsertElement | Opcode::ShuffleVector
-    ) {
+    if let Some(opcode @ (Opcode::ExtractElement | Opcode::InsertElement | Opcode::ShuffleVector)) =
+        opcode
+    {
         let contents = arguments
             .trim()
             .strip_prefix('(')
@@ -2340,13 +2346,12 @@ fn resolve_constant_inner(
             .add_vector_operation_constant(ty, opcode, operands)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if matches!(
-        opcode,
-        Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::Xor
-    ) {
+    if let Some(opcode @ (Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::Xor)) =
+        opcode
+    {
         return resolve_binary_constant(graph, symbols, ty, opcode, arguments, line);
     }
-    if matches!(opcode, Opcode::ICmp | Opcode::FCmp) {
+    if let Some(opcode @ (Opcode::ICmp | Opcode::FCmp)) = opcode {
         let open = arguments
             .find('(')
             .ok_or_else(|| error(line, "expected comparison constant operands"))?;
@@ -2389,15 +2394,15 @@ fn resolve_constant_inner(
             .add_compare_constant(predicate, [operands[0], operands[1]])
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if matches!(
-        opcode,
-        Opcode::Trunc
-            | Opcode::BitCast
-            | Opcode::AddrSpaceCast
-            | Opcode::IntToPtr
-            | Opcode::PtrToInt
-            | Opcode::PtrToAddr
-    ) {
+    if let Some(
+        opcode @ (Opcode::Trunc
+        | Opcode::BitCast
+        | Opcode::AddrSpaceCast
+        | Opcode::IntToPtr
+        | Opcode::PtrToInt
+        | Opcode::PtrToAddr),
+    ) = opcode
+    {
         let ((source_type, source), destination_type) =
             parse_constant_cast_parts(arguments, line, spaces)?;
         let destination_type = graph
@@ -2927,7 +2932,12 @@ fn parse_instruction(
     if spelling.is_empty() {
         return Err(error(line, "empty instruction"));
     }
-    let opcode = Opcode::from(spelling);
+    let opcode = Opcode::from_keyword(spelling).ok_or_else(|| {
+        error(
+            line,
+            format!("unknown LLVM instruction opcode {spelling:?}"),
+        )
+    })?;
     if tail_kind != TailCallKind::None && opcode != Opcode::Call {
         return Err(error(line, "tail marker requires call"));
     }
@@ -4074,8 +4084,11 @@ fn body_statement_end(text: &str, graph: &Module, line: usize) -> usize {
         }
         let candidate = label
             || token.starts_with('%') && tail.starts_with('=')
-            || !matches!(Opcode::from(token), Opcode::Unknown(_))
-            || matches!(token, "tail" | "musttail" | "notail");
+            || Opcode::from_keyword(token).is_some()
+            || matches!(
+                token,
+                "tail" | "musttail" | "notail" | "uselistorder" | "uselistorder_bb"
+            );
         if position > 0
             && candidate
             && let Ok(instruction) = parse_instruction(text[..position].trim_end(), line, graph)
@@ -4102,18 +4115,20 @@ fn body_item_start(text: &str) -> bool {
     let tail = text[end..].trim_start();
     text == "}"
         || text.starts_with("#dbg_")
-        || text.starts_with("uselistorder ")
-        || text.starts_with("uselistorder_bb ")
+        || use_list_directive(text)
         || token.starts_with('%') && tail.starts_with('=')
         || tail.starts_with(':')
-        || !matches!(Opcode::from(token), Opcode::Unknown(_))
-        || matches!(token, "tail" | "musttail" | "notail")
+        || Opcode::from_keyword(token).is_some()
+        || matches!(
+            token,
+            "tail" | "musttail" | "notail" | "uselistorder" | "uselistorder_bb"
+        )
 }
 
 fn parsed_instruction_complete(instruction: &ParsedInstruction) -> bool {
     instruction.operands.iter().all(|(_, spelling)| {
         let (head, tail) = keyword_prefix(spelling.trim());
-        if !matches!(Opcode::from(head), Opcode::Unknown(_))
+        if Opcode::from_keyword(head).is_some()
             || matches!(head, "blockaddress" | "ptrauth" | "splat")
         {
             spelling.contains('(')
@@ -4376,7 +4391,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 .map_err(|err| error(line, format!("{err:?}")))?;
             continue;
         }
-        if text.starts_with("uselistorder ") || text.starts_with("uselistorder_bb ") {
+        if use_list_directive(text) {
             pending_use_list_orders.push(parse_use_list_order(text, line, None, &mut graph)?);
             continue;
         }
@@ -4782,7 +4797,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 closed = true;
                 break;
             }
-            if text.starts_with("uselistorder ") || text.starts_with("uselistorder_bb ") {
+            if use_list_directive(text) {
                 pending_use_list_orders.push(parse_use_list_order(
                     text,
                     line,
