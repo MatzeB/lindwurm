@@ -10,33 +10,7 @@ x = import x86
 // Guard cast2: bitcast i64 %s to <2 x float>; preserve matching lanes and
 // value flow.
 func @cast2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
     %1:i64 = g.iconst [-9223372034711411899]
     %2:i32 = g.iconst [-2147483648]
@@ -64,6 +38,7 @@ func @cast2 {
 }
 // ```output
 // func @cast2 {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %17:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
@@ -93,33 +68,7 @@ func @cast2 {
 // Guard cast6: bitcast double %s to <2 x float>; preserve matching lanes and
 // value flow.
 func @cast6 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
     %1:i64 = g.iconst [-36028794875600059]
     %2:i32 = g.iconst [-8388608]
@@ -148,6 +97,7 @@ func @cast6 {
 }
 // ```output
 // func @cast6 {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %17:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>

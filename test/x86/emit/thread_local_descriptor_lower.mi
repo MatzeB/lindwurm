@@ -12,14 +12,11 @@ declare i32 @gd_load()
 declare ptr @gd_address()
 declare i64 @ld_sum(i64)
 declare i32 @ie_load()
+!llvm.module.flags = !{!0}
+!0 = !{i32 8, !"PIC Level", i32 2}
 }
 g = import generic
 func @gd_load {
-  context {
-    policy: {
-      shared_library: true,
-    },
-  }
   ^entry(%0:state):
     %gd:llvm<ptr> = g.thread_local [@gd]
     %v:llvm<i32>, %1:state = g.load %gd, %0
@@ -40,11 +37,6 @@ func @gd_load {
 // }
 // ```
 func @gd_address {
-  context {
-    policy: {
-      shared_library: true,
-    },
-  }
   ^entry(%0:state):
     %gd:llvm<ptr> = g.thread_local [@gd]
     g.return
@@ -63,11 +55,6 @@ func @gd_address {
 // }
 // ```
 func @ld_sum {
-  context {
-    policy: {
-      shared_library: true,
-    },
-  }
   ^entry(%0:state, %i:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 0"]
     %ld_array:llvm<ptr> = g.thread_local [@ld_array, linkage=$g.linkage.internal, dso_local=true]
@@ -112,11 +99,6 @@ func @ld_sum {
 // }
 // ```
 func @ie_load {
-  context {
-    policy: {
-      shared_library: true,
-    },
-  }
   ^entry(%0:state):
     %ie:llvm<ptr> = g.thread_local [@ie, tls=$g.tls.initial_exec]
     %v:llvm<i32>, %1:state = g.load %ie, %0

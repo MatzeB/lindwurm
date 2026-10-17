@@ -319,10 +319,12 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
    `ABIPlan.source`, `source_function()` and `_synthetic_source` go away,
    and varargs and parameter attributes now survive captures taken after
    materialization.
-4. **Attributes, personality, policy.** `llvm2mir` copies the attributes and
-   the personality. `x86_policy()` works from MIR and the module, passes
-   read `function.policy`, and the `policy` and `exceptions` context entries
-   go away. Selection still sets `exceptions`.
+4. **Attributes, personality, policy** (done). `llvm2mir` copies the
+   attributes (`POLICY_ATTRIBUTES`) and the personality. `mir_policy()`
+   derives the policy from MIR and the module's data, and the `policy`
+   context entry goes away. The `exceptions` entry stays for selected
+   functions: their type infos are numbered by selection, which the code
+   relies on, so they cannot be derived.
 5. **Instruction snapshots.** `llvm2mir` copies instruction fields, and the
    metadata a pass interprets becomes attributes. Derived operations set
    their flags explicitly. The fall-through in `g.attr()`, `LLVMSource.value`

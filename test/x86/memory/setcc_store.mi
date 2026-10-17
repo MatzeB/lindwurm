@@ -7,11 +7,6 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 g = import generic
 x = import x86
 func @toggle {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = x.MOV8mr [(#2)] %10:state, %13:x.gr64<sub_8bit>, %1:x.gr64
     %10:state, %11:x.eflags = x.CMP8mi [(#1), 0] %0:state, %1:x.gr64
@@ -32,11 +27,6 @@ func @toggle {
 // }
 // ```
 func @two_stores {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = x.MOV8mr [(#2)] %15:state, %14:x.gr64<sub_8bit>, %3:x.gr64
     %12:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
@@ -60,11 +50,6 @@ func @two_stores {
 // }
 // ```
 func @wide_use {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
     %11:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %10:x.eflags
@@ -87,11 +72,6 @@ func @wide_use {
 // }
 // ```
 func @indexed {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = x.MOV8mr [3(#2,#3,4)] %0:state, %14:x.gr64<sub_8bit>, %2:x.gr64, %3:x.gr64
     %12:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>

@@ -8,8 +8,6 @@ operands. This is a testing format, not a stable cross-version interchange ABI.
 
 from __future__ import annotations
 
-from dataclasses import fields, replace
-from enum import Enum
 from io import StringIO
 from typing import Any
 
@@ -36,15 +34,8 @@ from mir.mifunction import MIFunction, prepare_value_names
 from mir.mioperation import MIOperationName
 from mir.mistate import StateType
 from mir.parse import ParseError
-from x86.gen.features import X86Feature
 from x86.isel.legalize import pool_name_prefix
-from x86.policy import (
-    DEFAULT_POLICY,
-    X86Policy,
-    decide_frame_pointer,
-    subtarget_features,
-    x86_policy,
-)
+from x86.policy import decide_frame_pointer, mir_policy
 
 
 def _object(value: DataValue) -> dict[str, Any]:
@@ -77,64 +68,6 @@ def _read_exceptions(value: DataValue) -> FunctionExceptions | None:
         personality,
         tuple(info for info in infos if info is None or isinstance(info, str)),
     )
-
-
-def _policy_data(policy: X86Policy, triple: str) -> dict[str, Any]:
-    result = {}
-    baseline = x86_policy(_policy_baseline(triple))
-    # Features follow from the CPU names unless target-features changed them.
-    has_feature_override = policy.features != subtarget_features(
-        policy.target_cpu, policy.tune_cpu, ""
-    )
-    for f in fields(policy):
-        value = getattr(policy, f.name)
-        if value == getattr(baseline, f.name):
-            continue
-        if f.name == "features" and not has_feature_override:
-            # CPU and tuning feature sets are derived from their names.
-            continue
-        if isinstance(value, X86Feature):
-            value = [feature.name for feature in X86Feature if feature in value]
-        elif isinstance(value, Enum):
-            value = value.name
-        result[f.name] = value
-    return result
-
-
-def _read_policy(value: DataValue, triple: str) -> X86Policy:
-    if not isinstance(value, dict):
-        raise ValueError("context policy must be an object")
-    data: dict[str, Any] = dict(value)
-    if "features" in data:
-        features = X86Feature(0)
-        for name in data["features"]:
-            features |= X86Feature[name]
-        data["features"] = features
-    baseline = x86_policy(_policy_baseline(triple))
-    if "features" not in data and {"target_cpu", "tune_cpu"} & data.keys():
-        data["features"] = subtarget_features(
-            data.get("target_cpu", baseline.target_cpu),
-            data.get("tune_cpu", baseline.tune_cpu),
-            "",
-        )
-    for key in data:
-        default = getattr(baseline, key)
-        if key != "features" and isinstance(default, Enum):
-            data[key] = type(default)[data[key]]
-    return replace(baseline, **data)
-
-
-def _policy_baseline(triple: str) -> Function:
-    """A function without attributes in a module of `triple` and nothing
-    else: what the policy of a capture is told apart from."""
-    baseline = Function(
-        type=PointerType(0),
-        name="baseline",
-        linkage=Linkage.EXTERNAL,
-        value_type=FunctionType(typ_void, (), False),
-    )
-    Module("mir", target_triple=triple.encode()).add_global(baseline)
-    return baseline
 
 
 def _synthetic_source(function: MIFunction, data: Module | None) -> Function:
@@ -212,17 +145,15 @@ def _has_generic_mir(function: MIFunction) -> bool:
     return False
 
 
-def capture_context(function: MIFunction, policy: X86Policy) -> None:
+def capture_context(function: MIFunction) -> None:
     """Attach a fresh context immediately before writing a captured function."""
     prepare_value_names(function)
     # The function's own declaration, those of its callees, the identified
     # types and the symbols that pool names step around are in the module's
     # data, written beside it.
+    # The policy follows from the function's attributes and personality, the
+    # triple and the module flags, and from the driver's options.
     metadata: dict[str, DataValue] = {}
-    assert function.target is not None
-    policy_data = _policy_data(policy, function.target.triple)
-    if policy_data:
-        metadata["policy"] = policy_data
     if function.defined_values:
         metadata["defined_values"] = list[DataValue](
             sorted(str(v) for v in function.defined_values)
@@ -268,8 +199,15 @@ def restore_context(function: MIFunction) -> None:
     data = function.module.data if function.module is not None else None
     if function.declaration is None:
         function.declaration = _synthetic_source(function, data)
-    if not metadata and not _has_generic_mir(function):
-        function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
+    if "policy" in metadata:
+        raise ParseError(
+            "the policy follows from the function's attributes; it is no context entry"
+        )
+    policy = mir_policy(function)
+    selected = not _has_generic_mir(function)
+    # Selection decided the frame pointer from the code it selected.
+    function.policy = decide_frame_pointer(function, policy) if selected else policy
+    if not metadata and selected:
         return
     target = function.target
     assert target is not None
@@ -284,7 +222,6 @@ def restore_context(function: MIFunction) -> None:
         function.constant_pool = [
             g for g in module.globals if isinstance(g, GlobalVariable)
         ]
-        function.policy = _read_policy(metadata.get("policy", {}), target.triple)
         values = {
             str(v): v
             for block in function

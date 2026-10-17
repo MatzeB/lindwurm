@@ -15,28 +15,7 @@ declare i64 @read_le32_mixed(ptr)
 }
 g = import generic
 func @read_be32 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
     %1:llvm<i64> = g.constant [constant="i64 3"]
     %2:llvm<i32> = g.constant [constant="i32 8"]
@@ -70,6 +49,7 @@ func @read_be32 {
 }
 // ```output
 // func @read_be32 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
 //     %1:llvm<i64> = g.constant [constant="i64 3"]
 //     %2:llvm<i32> = g.constant [constant="i32 8"]
@@ -93,28 +73,7 @@ func @read_be32 {
 // }
 // ```
 func @write_be32 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
     %1:llvm<i64> = g.constant [constant="i64 3"]
     %2:llvm<i32> = g.constant [constant="i32 8"]
@@ -144,6 +103,7 @@ func @write_be32 {
 }
 // ```output
 // func @write_be32 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
 //     %1:llvm<i64> = g.constant [constant="i64 3"]
 //     %2:llvm<i32> = g.constant [constant="i32 8"]
@@ -173,28 +133,7 @@ func @write_be32 {
 // }
 // ```
 func @write_be16 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
     %1:llvm<i64> = g.constant [constant="i64 1"]
     %2:llvm<i16> = g.constant [constant="i16 8"]
@@ -212,6 +151,7 @@ func @write_be16 {
 }
 // ```output
 // func @write_be16 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
 //     %1:llvm<i64> = g.constant [constant="i64 1"]
 //     %2:llvm<i16> = g.constant [constant="i16 8"]
@@ -229,28 +169,7 @@ func @write_be16 {
 // }
 // ```
 func @read_le32 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 24"]
     %2:llvm<i64> = g.constant [constant="i64 3"]
@@ -284,6 +203,7 @@ func @read_le32 {
 }
 // ```output
 // func @read_le32 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
 //     %1:llvm<i32> = g.constant [constant="i32 24"]
 //     %2:llvm<i64> = g.constant [constant="i64 3"]
@@ -306,28 +226,7 @@ func @read_le32 {
 // }
 // ```
 func @write_le32 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 24"]
     %2:llvm<i64> = g.constant [constant="i64 3"]
@@ -357,6 +256,7 @@ func @write_le32 {
 }
 // ```output
 // func @write_le32 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
 //     %1:llvm<i32> = g.constant [constant="i32 24"]
 //     %2:llvm<i64> = g.constant [constant="i64 3"]

@@ -140,6 +140,15 @@ class Scanner:
         self.errors.append(f"line {self._line}: {message}")
         return ERROR
 
+    def rest_of_line(self) -> str:
+        """The rest of the line after the token just scanned, unscanned, for
+        text in another language. Scanning continues with its end."""
+        line: list[str] = []
+        while self._c not in ("\n", ""):
+            line.append(self._c)
+            self._next()
+        return "".join(line).strip()
+
     def raw_block(self) -> str:
         """The lines after the `{` just scanned up to one holding only `}`,
         unscanned, for a block in another language. Scanning continues with

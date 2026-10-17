@@ -1,4 +1,4 @@
-// RUN: --run-pass=x86.passes.x86_duplicate_return_blocks@2
+// RUN: --run-pass=x86.passes.x86_duplicate_return_blocks@2 --early-tail-duplication=0
 // With early duplication disabled, frame duplicates its release and return.
 // serial_get duplicates short returns; varint retains its three-instruction
 // join and allocated copies. Tail calls retain arguments; join_with_call
@@ -12,12 +12,6 @@ x = import x86
 // set where it returns and no copies for the join.
 // Preserve each decoded value/count and the return-join size limit.
 func @varint scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      early_tail_duplication: 0,
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state, %11:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
     %12:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [1]
@@ -111,12 +105,6 @@ func @varint scheduled registers_assigned frame_layouted frame_lowered {
 // the return. Each returns itself.
 // Duplicate short return paths with their width-specific loads/stores.
 func @serial_get scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      early_tail_duplication: 0,
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.eflags = x.CMP32ri [3] %2:x.gr64<sub_32bit>
     x.JCC_1 [$x.less] %11:x.eflags
@@ -273,12 +261,6 @@ func @serial_get scheduled registers_assigned frame_layouted frame_lowered {
 // ```
 // Preserve call results and duplicate eligible epilogue/return blocks.
 func @frame scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      early_tail_duplication: 0,
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.gr64[x.rsp], %12:x.eflags, %13:state = x.SUB64ri32 [24] %4:x.gr64, %0:state
     %14:state, %15:contents(stack) = x.MOV64mr [0(#2)] %13:state, %3:x.gr64, %11:x.gr64
@@ -358,12 +340,6 @@ func @frame scheduled registers_assigned frame_layouted frame_lowered {
 // ```
 // Duplicate the tail jump with each predecessor argument.
 func @tail_call_join scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      early_tail_duplication: 0,
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
     %12:x.gr64[x.rdi] = x.LEA64r [1(#0)] %2:x.gr64
@@ -407,12 +383,6 @@ func @tail_call_join scheduled registers_assigned frame_layouted frame_lowered {
 // makes it too long.
 // Keep the shared call block: calls are ineligible for duplication.
 func @join_with_call scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      early_tail_duplication: 0,
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %4:x.rsp, %5:x.gr64
     %14:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>

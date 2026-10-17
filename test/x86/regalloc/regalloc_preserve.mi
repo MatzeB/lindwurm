@@ -9,11 +9,6 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 x = import x86
 // Copy the original RCX before installing the shift count.
 func @preserve_rcx scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
     %12:x.gr64, %13:x.eflags = x.SHL64rCL %2:x.rcx<sub_8bit>, %1:x.gr64
     %14:x.gr64 = x.LEA64r [(#0,#1)] %12:x.gr64, %4:x.gr64
@@ -35,11 +30,6 @@ func @preserve_rcx scheduled {
 // ```
 // Copy the original RDX before zeroing the implicit dividend high half.
 func @preserve_rdx scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
     %12:state, %13:x.rax, %14:x.rdx, %15:x.eflags = x.DIV64r %0:state, %1:x.rax, %11:x.rdx, %2:x.gr64
@@ -65,11 +55,6 @@ func @preserve_rdx scheduled {
 g = import generic
 // Keep the original RDI for both duplicated call arguments before overwrites.
 func @permute scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:x.rax = x.TAILJMPd64 [@mix@PLT] %0:state, %2:x.rdi, %1:x.rsi, %1:x.rdx, %10:state
@@ -91,11 +76,6 @@ func @permute scheduled {
 // ```
 // Keep the original XMM0 for both duplicated arguments before overwrites.
 func @permute_fp scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:x.xmm0 = x.TAILJMPd64 [@mix_fp@PLT] %0:state, %2:x.xmm0, %1:x.xmm1, %1:x.xmm2, %10:state
@@ -117,11 +97,6 @@ func @permute_fp scheduled {
 // ```
 // Store original RCX before the count move and reload it after mix.
 func @preserve_then_spill scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
     %12:state = g.frame_setup %0:state
     %13:x.gr64, %14:x.eflags = x.SHL64rCL %2:x.rcx<sub_8bit>, %1:x.gr64

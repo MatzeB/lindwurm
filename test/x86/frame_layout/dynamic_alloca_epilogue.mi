@@ -8,11 +8,6 @@ g = import generic
 x = import x86
 // Align the dynamic size and restore the incoming stack pointer at return.
 func @vla scheduled registers_assigned frame_layouted dynamic_stack {
-  context {
-    policy: {
-      frame_pointer: "ALL",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %1:x.gr64<sub_32bit>
@@ -53,11 +48,6 @@ func @vla scheduled registers_assigned frame_layouted dynamic_stack {
 // ```
 // Merge the conditional allocation state/RSP and restore it at return.
 func @branches scheduled registers_assigned frame_layouted dynamic_stack {
-  context {
-    policy: {
-      frame_pointer: "ALL",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
@@ -122,11 +112,6 @@ func @branches scheduled registers_assigned frame_layouted dynamic_stack {
 // ```
 // Keep both aligned allocations live and pass their distinct addresses.
 func @two scheduled registers_assigned frame_layouted dynamic_stack {
-  context {
-    policy: {
-      frame_pointer: "ALL",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:x.gr64[x.rdi] = x.LEA64r [15(,#0,4)] %1:x.gr64

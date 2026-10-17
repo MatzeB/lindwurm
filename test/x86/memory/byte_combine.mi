@@ -6,28 +6,7 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 g = import generic
 x = import x86
 func @read_be32 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
     %1:i64 = g.iconst [3]
     %2:i32 = g.iconst [8]
@@ -51,6 +30,7 @@ func @read_be32 {
 }
 // ```output
 // func @read_be32 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.state_join %11:state, %11:state, %11:state, %11:state
 //     %11:state, %12:x.gr64<sub_32bit> = x.MOVBE32rm [(#1)] %0:state, %1:x.gr64
@@ -60,28 +40,7 @@ func @read_be32 {
 // }
 // ```
 func @write_be32 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
     %1:i64 = g.iconst [3]
     %2:i32 = g.iconst [8]
@@ -111,6 +70,7 @@ func @write_be32 {
 }
 // ```output
 // func @write_be32 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.MOVBE32mr [(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
 //     x.RET64
@@ -119,28 +79,7 @@ func @write_be32 {
 // }
 // ```
 func @write_be16 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32<i16>[x.rsi]):
     %1:i64 = g.iconst [1]
     %2:i32<i16> = g.iconst [8]
@@ -158,6 +97,7 @@ func @write_be16 {
 }
 // ```output
 // func @write_be16 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.MOVBE16mr [(#2)] %0:state, %2:x.gr64<sub_16bit>, %1:x.gr64
 //     x.RET64
@@ -166,28 +106,7 @@ func @write_be16 {
 // }
 // ```
 func @read_le32 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
     %1:i32 = g.iconst [24]
     %2:i64 = g.iconst [3]
@@ -210,6 +129,7 @@ func @read_le32 {
 }
 // ```output
 // func @read_le32 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.state_join %11:state, %11:state, %11:state, %11:state
 //     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
@@ -219,28 +139,7 @@ func @read_le32 {
 // }
 // ```
 func @write_le32 {
-  context {
-    policy: {
-      features: [
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureMOVBE",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+movbe"
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %v:i32[x.rsi]):
     %1:i32 = g.iconst [24]
     %2:i64 = g.iconst [3]
@@ -269,6 +168,7 @@ func @write_le32 {
 }
 // ```output
 // func @write_le32 {
+//   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.MOV32mr [(#2)] %0:state, %2:x.gr64<sub_32bit>, %1:x.gr64
 //     x.RET64

@@ -14,11 +14,6 @@ data {
 }
 x = import x86
 func @clear_bits scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.gr64[x.rcx] = x.MOV64rr %2:x.gr64
     x.JMP_1
@@ -89,11 +84,6 @@ func @clear_bits scheduled registers_assigned frame_layouted frame_lowered {
 // }
 // ```
 func @sum_matching scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
     %11:x.vr128[x.xmm0] = x.V_SET0
@@ -165,11 +155,6 @@ func @sum_matching scheduled registers_assigned frame_layouted frame_lowered {
 // }
 // ```
 func @sieve scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
     %11:x.gr64<sub_32bit>[x.rcx], %12:x.eflags = x.MOV32r0
@@ -272,11 +257,6 @@ func @sieve scheduled registers_assigned frame_layouted frame_lowered {
 // ```
 g = import generic
 func @place scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.gr64 = g.arbitrary [x.gr64]
     %12:x.eflags = x.CMP32rr %2:x.gr64<sub_32bit>, %3:x.gr64<sub_32bit>

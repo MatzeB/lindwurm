@@ -10,11 +10,6 @@ g = import generic
 x = import x86
 // Nothing is returned: the pop takes rax.
 func @void_return scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
     %8:x.gr64[x.rsp], %9:x.eflags, %10:state = x.SUB64ri32 [8] %1:x.gr64, %0:state
     %11:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
@@ -43,11 +38,6 @@ func @void_return scheduled registers_assigned frame_layouted frame_lowered {
 // ```
 // eax holds the result, so the pop takes rcx.
 func @int_return scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64[x.rsp], %10:x.eflags, %11:state = x.SUB64ri32 [8] %2:x.gr64, %0:state
     %12:state, %13:x.rax = x.CALL64pcrel32 [@h@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %11:state
@@ -78,11 +68,6 @@ func @int_return scheduled registers_assigned frame_layouted frame_lowered {
 // ```
 // rax and rdx hold the result.
 func @pair_return scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
     %8:x.gr64[x.rsp], %9:x.eflags, %10:state = x.SUB64ri32 [8] %1:x.gr64, %0:state
     %11:state, %12:x.rax, %13:x.rdx = x.CALL64pcrel32 [@pair@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
@@ -113,11 +98,6 @@ func @pair_return scheduled registers_assigned frame_layouted frame_lowered {
 // ```
 // The result is in xmm0, which leaves rax free.
 func @fp_return scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64[x.rsp], %10:x.eflags, %11:state = x.SUB64ri32 [8] %2:x.gr64, %0:state
     %12:state, %13:x.xmm0 = x.CALL64pcrel32 [@fp@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.xmm0, %11:state
@@ -153,11 +133,6 @@ func @fp_return scheduled registers_assigned frame_layouted frame_lowered {
 // The argument of the tail call is spilled to the slot the push makes; the
 // pop must leave rdi alone.
 func @tail_call scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64[x.rsp], %10:x.eflags, %11:state = x.SUB64ri32 [8] %2:x.gr64, %0:state
     %12:state, %13:contents(stack) = x.MOV64mr [0(#2)] %11:state, %1:x.gr64, %9:x.gr64
@@ -194,11 +169,6 @@ func @tail_call scheduled registers_assigned frame_layouted frame_lowered {
 // their pushes leave rsp 8 bytes short of alignment: the slot push follows
 // them, and its pop comes before theirs.
 func @after_saves scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state, %10:x.rsp, %11:contents(stack) = x.PUSH64r %0:state, %2:x.rsp, %8:x.gr64
     %12:state, %13:x.rsp, %14:contents(stack.0) = x.PUSH64r %9:state, %10:x.rsp, %7:x.gr64

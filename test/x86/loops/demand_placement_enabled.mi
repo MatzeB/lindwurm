@@ -8,11 +8,6 @@ x = import x86
 // Two alternative demanded paths and two clean paths. A use before the join
 // prevents the computation from simply sinking into the join block.
 func @duplicate_join {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
     %12:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
     %13:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
@@ -93,11 +88,6 @@ func @duplicate_join {
 // The first demand is in a loop. Its copy belongs in the preheader, and the
 // loop exit must carry that definition to the later demand without repeating it.
 func @duplicate_loop {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
     %13:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %1:x.gr64, %1:x.gr64
     %14:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>

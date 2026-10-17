@@ -9,11 +9,6 @@ g = import generic
 x = import x86
 // Ack carries recursive results in RAX without a backedge copy. Keep the
 func @Ack scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>

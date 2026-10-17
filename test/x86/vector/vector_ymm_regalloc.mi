@@ -9,13 +9,7 @@ x = import x86
 // Guard pressure_v8f32: fmul <8 x float> %a0, %b0; preserve matching lanes
 // and value flow.
 func @pressure_v8f32 scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:state, %13:x.vr256 = x.VMOVUPSYrm [144(#1)] %0:state, %1:x.gr64
@@ -107,6 +101,7 @@ func @pressure_v8f32 scheduled {
 }
 // ```output
 // func @pressure_v8f32 scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state, %13:x.vr256[x.ymm0] = x.VMOVUPSYrm [144(#1)] %0:state, %1:x.gr64
@@ -265,13 +260,7 @@ func @pressure_v8f32 scheduled {
 // Guard call_v4i64: add <4 x i64> %a, %b; preserve matching lanes and value
 // flow.
 func @call_v4i64 scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:state, %13:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
@@ -293,6 +282,7 @@ func @call_v4i64 scheduled {
 }
 // ```output
 // func @call_v4i64 scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state, %13:x.vr256[x.ymm0] = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
@@ -326,13 +316,7 @@ func @call_v4i64 scheduled {
 // Guard splat_pressure: fmul float %f0, %f0; preserve matching lanes and
 // value flow.
 func @splat_pressure scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state, %12:x.vr128 = x.VMOVSSrm [76(#1)] %0:state, %2:x.gr64
     %13:x.vr128 = x.VMULSSrr %12:x.vr128, %12:x.vr128
@@ -436,6 +420,7 @@ func @splat_pressure scheduled {
 }
 // ```output
 // func @splat_pressure scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state, %13:x.vr128[x.xmm0] = x.VMOVSSrm [76(#1)] %0:state, %2:x.gr64

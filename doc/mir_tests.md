@@ -49,27 +49,30 @@ Use `--capture` when a dump needs facts the graph and target cannot recover.
 At pre-isel boundaries, the entry and exit signatures carry ABI registers and
 extensions; target conventions derive callee-saved registers, clobbers, and
 argument locations, so no ABI plan is serialized. The context omits defaults
-and version tags. It retains policy overrides (for example a non-default CPU
-or frame-pointer attribute; features only where they differ from those of
-the CPU names), definedness facts, and owned constant-pool data. It contains
-no LLVM function bodies.
+and version tags. It retains definedness facts, owned constant-pool data
+and, after selection, the exception table's personality and type infos. It
+contains no LLVM function bodies.
+
+The policy is no context entry: it follows from the function's
+`attributes` and `personality` entries (doc/mir_syntax.md), the triple, the
+module flags of the data, and the driver's options, which a test passes on
+its RUN line (`--early-tail-duplication=0`). A selected function's frame
+pointer follows from its code, as selection decided it.
 
 What the functions refer to in the module is not context but the module's
 data, in the file's `data` block (doc/mir_syntax.md): the function's own
 declaration with the signature the ABI reads, the declarations of callees
 with the ABI attributes call selection reads, the variables, the identified
 types and the module flags. A function whose declaration the data lacks
-gets one recovered from its entry and exit block arguments. Every MIR file the driver writes has
-it, a capture or not. A pool entry is named `const.<function>.` followed by
+gets one recovered from its entry and exit block arguments. Every MIR file
+the driver writes has it, a capture or not. A pool entry is named `const.<function>.` followed by
 its contents, with a suffix that steps around symbols of the module, so the
 data also holds the module's symbols with that prefix; no other symbol can
 change a pool name.
 
-For the three checked-in isel captures, the function context shrank from 20 to
-0 lines for `abs`, 20 to 6 for `load_gep`, and 34 to 6 for `call_extend`.
-The latter retains a frame-pointer policy override, and its data block the
-callee declaration; `load_gep` retains its target CPU and tuning override.
-`abs` needs no context.
+None of the three checked-in isel captures has a context any more:
+`call_extend` has a frame-pointer attribute and its data block the callee
+declaration, and `load_gep` a target CPU attribute.
 
 The RUN header is driver input, separate from the parsed function; plain MIR
 reprinting omits it. Running a pass discards its serialized snapshot so stale
@@ -267,8 +270,9 @@ Context values use one nested data syntax rather than escaped JSON blobs:
 
 ```text
   context {
-    policy: {
-      target_cpu: "core2",
+    exceptions: {
+      personality: "__gxx_personality_v0",
+      type_infos: ["_ZTIi"],
     },
   }
 ```
@@ -277,11 +281,11 @@ Objects preserve key order and print one key per line with trailing commas.
 Identifier keys are unquoted; other keys and all string values are quoted.
 Arrays stay inline when short, otherwise each item gets its own line. Values
 are objects, arrays, strings, integers, booleans and `null`; finite decimal
-numbers also represent policy thresholds. The parser accepts optional trailing
-commas and diagnoses malformed or duplicate keys with line numbers. LLVM
-signatures and constant-pool definitions remain string values in their
-original LLVM syntax. `policy`, `abi` and `defined_values` are actual
-objects or arrays, not quoted encodings.
+numbers are accepted too. The parser accepts optional trailing commas and
+diagnoses malformed or duplicate keys with line numbers. Constant-pool
+definitions remain string values in their original LLVM syntax.
+`exceptions` and `defined_values` are actual objects or arrays, not quoted
+encodings.
 
 Every complete MIR file begins with nonempty `target triple` and `target
 datalayout` declarations (after any comments). The pair applies to every
@@ -382,7 +386,7 @@ In `test/x86/vector/` (all new pass tests use `.mi`):
 | `cg.vector_ymm.t` | `vector_ymm` (isel), `vector_ymm_regalloc` (full-width spills) |
 | `cg.vzeroupper.t` | `vzeroupper` (insertion on assigned MIR) |
 
-Feature policy is explicit in captures, so SSE/AVX assertions require no host
+Target features are explicit in captures, so SSE/AVX assertions require no host
 CPU support. Wide legalization and instruction selection have separate guards
 for lane/piece order; allocation records 16-/32-byte spill objects and XMM/YMM
 overlap. The mask-graph test records its actual packed CMPPD/MOVMSK behavior,

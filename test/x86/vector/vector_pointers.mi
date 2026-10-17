@@ -12,11 +12,7 @@ x = import x86
 // Guard swap_loop: shufflevector <2 x ptr> %v, <2 x ptr> poison, <2 x i32>
 // <i32 1, i32 0>; preserve matching lanes and value flow.
 func @swap_loop {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi], %count:i32[x.rdx]):
     %1:i32 = g.iconst [0]
     %2:i32 = g.iconst [-1]
@@ -42,6 +38,7 @@ func @swap_loop {
 }
 // ```output
 // func @swap_loop {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state, %13:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
@@ -64,11 +61,7 @@ func @swap_loop {
 // Guard broadcast: insertelement <2 x ptr> poison, ptr %p, i32 0; preserve
 // matching lanes and value flow.
 func @broadcast {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %2:llvm<<2 x ptr>> = g.poison
@@ -83,6 +76,7 @@ func @broadcast {
 }
 // ```output
 // func @broadcast {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.MOVUPSmr [(#2)] %0:state, %11:x.vr128, %2:x.gr64
 //     %11:x.vr128 = x.SHUFPDrri [0] %12:x.vr128, %12:x.vr128
@@ -95,11 +89,7 @@ func @broadcast {
 // Guard replace: insertelement <2 x ptr> <ptr @first, ptr null>, ptr %p, i32
 // 1; preserve matching lanes and value flow.
 func @replace {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i32 = g.iconst [1]
     %2:llvm<<2 x ptr>> = g.insert_element %4, %5, %6
@@ -117,6 +107,7 @@ func @replace {
 }
 // ```output
 // func @replace {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.vr128 = x.PSRLDQri [8] %12:x.vr128
 //     %10:x.gr64 = x.MOVPQIto64rr %9:x.vr128
@@ -136,11 +127,7 @@ func @replace {
 // Guard single: insertelement <1 x ptr> <ptr null>, ptr %p, i32 0; preserve
 // matching lanes and value flow.
 func @single {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i32 = g.iconst [0]
     %2:llvm<<1 x ptr>> = g.insert_element %3, %4, %5
@@ -155,6 +142,7 @@ func @single {
 }
 // ```output
 // func @single {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = x.MOVPQIto64rr %11:x.vr128
 //     %10:x.vr128 = x.MOV64toPQIrr %1:x.gr64

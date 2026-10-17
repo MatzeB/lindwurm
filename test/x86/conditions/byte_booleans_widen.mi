@@ -6,11 +6,6 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 x = import x86
 // The boolean is also returned: the movzx stays.
 func @returned scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
     %11:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %10:x.eflags

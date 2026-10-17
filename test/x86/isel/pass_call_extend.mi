@@ -8,11 +8,7 @@ declare signext i8 @call_extend(i8 signext)
 g = import generic
 x = import x86
 func @call_extend {
-  context {
-    policy: {
-      frame_pointer_attribute: "ALL",
-    },
-  }
+  attributes "frame-pointer"="all"
   ^entry(%0:state, %x:i32<i8>[x.rdi,signext=32]):
     %callee:i64<ptr> = g.global [@callee]
     %result:i32<i8>[x.rax,signext=32], %1:state = g.call [function_type=llvm<"i8 (i8)">] %callee, %x:x.rdi, %0
@@ -24,6 +20,7 @@ func @call_extend {
 }
 // ```output
 // func @call_extend {
+//   attributes "frame-pointer"="all"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.ADD32rr %14:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>

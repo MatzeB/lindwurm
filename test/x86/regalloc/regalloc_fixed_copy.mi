@@ -14,9 +14,6 @@ x = import x86
 // Keep copied implicit dividend inputs distinct from divisor registers.
 func @init_array scheduled {
   context {
-    policy: {
-      frame_pointer: "NONE",
-    },
     constant_pool: "@const.init_array.f64.7ff8000000000000 = private unnamed_addr constant double 0x7FF8000000000000, align 8\n",
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):

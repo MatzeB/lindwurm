@@ -11,9 +11,6 @@ x = import x86
 // Clear the loop conversion destination before its partial write.
 func @convert_counter scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
   context {
-    policy: {
-      frame_pointer: "NONE",
-    },
     constant_pool: "@const.convert_counter.f64.3fe0000000000000 = private unnamed_addr constant double 5.000000e-01, align 8\n",
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
@@ -63,11 +60,6 @@ func @convert_counter scheduled registers_assigned frame_layouted frame_lowered 
 // A conversion right after a multiplication into the same register.
 // Clear the recently written independent conversion destination.
 func @convert_after_multiply scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.vr128[x.xmm1] = x.MOVAPSrr %1:x.vr128
     %11:x.vr128[x.xmm1] = x.MULSDrr %10:x.vr128, %1:x.vr128
@@ -93,11 +85,6 @@ func @convert_after_multiply scheduled registers_assigned frame_layouted frame_l
 // A square root of its own register depends on it anyway.
 // Preserve the square root true input dependence without clearing.
 func @square_root scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.vr128[x.xmm0] = x.SQRTSDr %1:x.vr128
     x.RET64
@@ -116,11 +103,6 @@ func @square_root scheduled registers_assigned frame_layouted frame_lowered bloc
 // At the start, registers no argument arrives in were written long ago.
 // Do not clear an independent destination with no recent write.
 func @convert_at_entry scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.vr128[x.xmm0] = x.CVTSI642SDrr %1:x.gr64
     x.RET64

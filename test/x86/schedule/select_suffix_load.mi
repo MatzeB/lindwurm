@@ -6,11 +6,7 @@ declare float @list_sum(ptr, i64, float) "target-cpu"="x86-64" "target-features"
 }
 g = import generic
 func @list_sum {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
     %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
     %2:llvm<i64> = g.constant [constant="i64 8"]
@@ -44,6 +40,7 @@ func @list_sum {
 }
 // ```output
 // func @list_sum {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
 //     %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
 //     %2:llvm<i64> = g.constant [constant="i64 8"]

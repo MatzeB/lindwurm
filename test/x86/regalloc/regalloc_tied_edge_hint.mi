@@ -6,29 +6,7 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 x = import x86
 // Teach the rotate the dying XOR/header operand register before assignment,
 func @tied_edge_hint scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      features: [
-        "FeatureBMI2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+bmi2"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
     x.JMP_1
     > ^loop %0, %1, %2, %5
@@ -51,6 +29,7 @@ func @tied_edge_hint scheduled {
 }
 // ```output
 // func @tied_edge_hint scheduled registers_assigned {
+//   attributes "target-features"="+bmi2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
 //     %13:x.gr64[x.rax] = x.MOV64rr %2:x.gr64
 //     x.JMP_1

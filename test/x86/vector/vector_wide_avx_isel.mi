@@ -20,12 +20,7 @@ x = import x86
 // Guard add_v8i32: add <8 x i32> %a, %b; preserve matching lanes and value
 // flow.
 func @add_v8i32 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %in2, %0
@@ -38,6 +33,7 @@ func @add_v8i32 {
 }
 // ```output
 // func @add_v8i32 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %14:x.vr256, %3:x.gr64
 //     %12:state = g.state_join %15:state, %13:state
@@ -51,12 +47,7 @@ func @add_v8i32 {
 // Guard mul_v4i64: mul <4 x i64> %a, %b; preserve matching lanes and value
 // flow.
 func @mul_v4i64 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<4 x i64>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<4 x i64>>, %2:state = g.load [align=1] %in2, %0
@@ -69,6 +60,7 @@ func @mul_v4i64 {
 }
 // ```output
 // func @mul_v4i64 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %20:x.vr256, %3:x.gr64
 //     %12:state = g.state_join %21:state, %23:state
@@ -90,12 +82,7 @@ func @mul_v4i64 {
 // Guard ashr_v32i8_3: ashr <32 x i8> %a, splat (i8 3); preserve matching
 // lanes and value flow.
 func @ashr_v32i8_3 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<32 x i8>> = g.constant [constant="<32 x i8> <i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3>"]
     %a:llvm<<32 x i8>>, %2:state = g.load [align=1] %in, %0
@@ -107,6 +94,7 @@ func @ashr_v32i8_3 {
 }
 // ```output
 // func @ashr_v32i8_3 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %21:state, %20:x.vr256, %3:x.gr64
 //     %12:x.vr256 = x.VPSRLWYri [3] %22:x.vr256
@@ -125,12 +113,7 @@ func @ashr_v32i8_3 {
 // Guard fneg_v8float: fneg <8 x float> %a; preserve matching lanes and value
 // flow.
 func @fneg_v8float {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
     %r:llvm<<8 x float>> = g.fneg %a
@@ -141,6 +124,7 @@ func @fneg_v8float {
 }
 // ```output
 // func @fneg_v8float {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %16:state, %15:x.vr256, %3:x.gr64
 //     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.fneg_v8float.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %14:state
@@ -155,12 +139,7 @@ func @fneg_v8float {
 // Guard sext_v16i8_i32: sext <16 x i8> %a to <16 x i32>; preserve matching
 // lanes and value flow.
 func @sext_v16i8_i32 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
     %2:llvm<<16 x i8>> = g.poison
@@ -181,6 +160,7 @@ func @sext_v16i8_i32 {
 }
 // ```output
 // func @sext_v16i8_i32 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [32(#2)] %16:state, %12:x.vr256, %3:x.gr64
 //     %12:x.vr256 = x.VPMOVSXBDYrr %13:x.vr128
@@ -196,12 +176,7 @@ func @sext_v16i8_i32 {
 // Guard trunc_v16i32_i16: trunc <16 x i32> %a to <16 x i16>; preserve
 // matching lanes and value flow.
 func @trunc_v16i32_i16 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
     %3:i64 = g.iconst [32]
@@ -219,6 +194,7 @@ func @trunc_v16i32_i16 {
 }
 // ```output
 // func @trunc_v16i32_i16 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %15:x.vr256, %3:x.gr64
 //     %12:state = g.state_join %24:state, %26:state
@@ -244,12 +220,7 @@ func @trunc_v16i32_i16 {
 // x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12...; preserve
 // matching lanes and value flow.
 func @deinterleave_v64i8 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
     %3:i64<ptr> = g.ptr_add %in, %25
@@ -281,6 +252,7 @@ func @deinterleave_v64i8 {
 }
 // ```output
 // func @deinterleave_v64i8 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSmr [16(#2)] %32:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.VPADDBrr %20:x.vr128, %27:x.vr128
@@ -321,12 +293,7 @@ func @deinterleave_v64i8 {
 // i32> <i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i...; preserve
 // matching lanes and value flow.
 func @reverse_v8i32 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:i64<ptr> = g.ptr_add %in, %11
     %2:llvm<<4 x i32>>, %3:state = g.load [align=1] %1, %0
@@ -346,6 +313,7 @@ func @reverse_v8i32 {
 }
 // ```output
 // func @reverse_v8i32 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSmr [16(#2)] %15:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.VPSHUFDri [27] %14:x.vr128
@@ -363,12 +331,7 @@ func @reverse_v8i32 {
 // <i32 0, i32 4, i32 1, i32 5, i32 2, i32 6, i32 3, i32 7>; preserve matching
 // lanes and value flow.
 func @interleave_v8i32 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %in2, %0
@@ -387,6 +350,7 @@ func @interleave_v8i32 {
 }
 // ```output
 // func @interleave_v8i32 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSmr [16(#2)] %17:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.VPUNPCKHDQrr %14:x.vr128, %16:x.vr128
@@ -403,12 +367,7 @@ func @interleave_v8i32 {
 // Guard reduce_add_v16i32: llvm.vector.reduce.add.v16i32; preserve matching
 // lanes and value flow.
 func @reduce_add_v16i32 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.add.v16i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v16i32]
     %1:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
@@ -426,6 +385,7 @@ func @reduce_add_v16i32 {
 }
 // ```output
 // func @reduce_add_v16i32 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOV32mr [(#2)] %19:state, %18:x.gr64<sub_32bit>, %3:x.gr64
 //     %12:x.vr128 = x.VEXTRACTI128rri [1] %21:x.vr256
@@ -446,12 +406,7 @@ func @reduce_add_v16i32 {
 // Guard loop_v8i32: mul <8 x i32> %v, splat (i32 7); preserve matching lanes
 // and value flow.
 func @loop_v8i32 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
     %2:i64 = g.iconst [0]
@@ -480,6 +435,7 @@ func @loop_v8i32 {
 }
 // ```output
 // func @loop_v8i32 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr256 = x.VMOVUPSYrm [@const.loop_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
 //     %13:state = g.arbitrary [state]
@@ -506,12 +462,7 @@ func @loop_v8i32 {
 // Guard zext_v16i8_i64: zext <16 x i8> %a to <16 x i64>; preserve matching
 // lanes and value flow.
 func @zext_v16i8_i64 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
     %2:llvm<<16 x i8>> = g.poison
@@ -582,6 +533,7 @@ func @zext_v16i8_i64 {
 }
 // ```output
 // func @zext_v16i8_i64 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSmr [112(#2)] %18:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.VPMOVZXWQrr %13:x.vr128
@@ -617,12 +569,7 @@ func @zext_v16i8_i64 {
 // Guard trunc_v32i32_i8: trunc <32 x i32> %a to <32 x i8>; preserve matching
 // lanes and value flow.
 func @trunc_v32i32_i8 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
     %3:i64 = g.iconst [32]
@@ -652,6 +599,7 @@ func @trunc_v32i32_i8 {
 }
 // ```output
 // func @trunc_v32i32_i8 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %15:x.vr256, %3:x.gr64
 //     %12:state = g.state_join %46:state, %48:state, %50:state, %52:state
@@ -700,12 +648,7 @@ func @trunc_v32i32_i8 {
 // Guard mul_v32i8: mul <32 x i8> %a, %b; preserve matching lanes and value
 // flow.
 func @mul_v32i8 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<32 x i8>>, %2:state = g.load [align=1] %in2, %0
@@ -718,6 +661,7 @@ func @mul_v32i8 {
 }
 // ```output
 // func @mul_v32i8 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %24:x.vr256, %3:x.gr64
 //     %12:state = g.state_join %25:state, %27:state
@@ -742,12 +686,7 @@ func @mul_v32i8 {
 // Guard lshr_lanes_v4i64: lshr <4 x i64> %a, <i64 32, i64 40, i64 48, i64
 // 56>; preserve matching lanes and value flow.
 func @lshr_lanes_v4i64 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 32, i64 40, i64 48, i64 56>"]
     %a:llvm<<4 x i64>>, %2:state = g.load [align=1] %in, %0
@@ -759,6 +698,7 @@ func @lshr_lanes_v4i64 {
 }
 // ```output
 // func @lshr_lanes_v4i64 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %16:state, %15:x.vr256, %3:x.gr64
 //     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.lshr_lanes_v4i64.v256.0000000000000038000000000000003000000000000000280000000000000020@RIPREL] %14:state
@@ -773,12 +713,7 @@ func @lshr_lanes_v4i64 {
 // Guard ashr_v4i64_13: ashr <4 x i64> %a, <i64 13, i64 13, i64 13, i64 13>;
 // preserve matching lanes and value flow.
 func @ashr_v4i64_13 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 13, i64 13, i64 13, i64 13>"]
     %a:llvm<<4 x i64>>, %2:state = g.load [align=1] %in, %0
@@ -790,6 +725,7 @@ func @ashr_v4i64_13 {
 }
 // ```output
 // func @ashr_v4i64_13 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %18:state, %17:x.vr256, %3:x.gr64
 //     %12:x.vr256 = x.VPSRLQYri [13] %19:x.vr256
@@ -806,12 +742,7 @@ func @ashr_v4i64_13 {
 // Guard zext_v3i8_i64: zext <3 x i8> %a to <3 x i64>; preserve matching lanes
 // and value flow.
 func @zext_v3i8_i64 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:i32<i8>, %2:state = g.load [align=1] %in, %0
     %3:i64 = g.iconst [1]
@@ -837,6 +768,7 @@ func @zext_v3i8_i64 {
 }
 // ```output
 // func @zext_v3i8_i64 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOV64mr [16(#2)] %14:state, %13:x.gr64, %3:x.gr64
 //     %12:state, %13:x.gr64<sub_32bit> = x.MOVZX32rm8 [2(#1)] %0:state, %1:x.gr64
@@ -853,12 +785,7 @@ func @zext_v3i8_i64 {
 // Guard fmuladd_v8float: llvm.fmuladd.v8f32; preserve matching lanes and
 // value flow.
 func @fmuladd_v8float {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
@@ -872,6 +799,7 @@ func @fmuladd_v8float {
 }
 // ```output
 // func @fmuladd_v8float {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %14:state, %13:x.vr256, %3:x.gr64
 //     %12:state, %13:x.vr256 = x.VFMADD132PSYm [(#3)] %0:state, %16:x.vr256, %16:x.vr256, %2:x.gr64

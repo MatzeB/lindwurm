@@ -6,7 +6,6 @@ target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 g = import generic
 x = import x86
 func @wrong_condition {
-  context { policy: { frame_pointer: "NONE", features: ["TuningMacroFusion"], } }
   ^entry(%s:state, %p:x.rdi, %k:x.rsi, %initial:x.rdx):
     x.JMP_1
     > ^loop %s, %initial
@@ -45,7 +44,7 @@ func @wrong_condition {
 // }
 // ```
 func @disabled_cpu {
-  context { policy: { frame_pointer: "NONE", features: [], } }
+  attributes "target-features"="-macrofusion"
   ^entry(%s:state, %p:x.rdi, %k:x.rsi, %initial:x.rdx):
     x.JMP_1
     > ^loop %s, %initial
@@ -65,6 +64,7 @@ func @disabled_cpu {
 }
 // ```output
 // func @disabled_cpu scheduled {
+//   attributes "target-features"="-macrofusion"
 //   ^entry(%s:state, %p:x.rdi, %k:x.rsi, %initial:x.rdx):
 //     x.JMP_1
 //     > ^loop %s, %initial
@@ -84,7 +84,6 @@ func @disabled_cpu {
 // }
 // ```
 func @dependent_result {
-  context { policy: { frame_pointer: "NONE", features: ["TuningMacroFusion"], } }
   ^entry(%s:state, %v:x.rdi):
     %next:x.gr64, %flags:x.eflags = x.SUB64ri32 [1] %v:x.gr64
     %used:x.gr64 = x.LEA64r [7(#0)] %next:x.gr64
@@ -117,7 +116,6 @@ func @dependent_result {
 // }
 // ```
 func @rip_memory_immediate {
-  context { policy: { frame_pointer: "NONE", features: ["TuningMacroFusion"], } }
   ^entry(%s:state, %p:x.rdi):
     %cs:state, %flags:x.eflags = x.CMP32mi [@external@RIPREL, 42] %s:state
     %ls:state, %v:x.gr64 = x.MOV64rm [(#1)] %cs:state, %p:x.gr64
@@ -150,7 +148,6 @@ func @rip_memory_immediate {
 // }
 // ```
 func @pressure_limit {
-  context { policy: { frame_pointer: "NONE", features: ["TuningMacroFusion"], } }
   ^entry(%s:state, %p:x.gr64, %k:x.gr64, %initial:x.gr64, %v0:x.gr64, %v1:x.gr64, %v2:x.gr64, %v3:x.gr64, %v4:x.gr64, %v5:x.gr64, %v6:x.gr64, %v7:x.gr64, %v8:x.gr64, %v9:x.gr64, %v10:x.gr64, %v11:x.gr64, %v12:x.gr64, %v13:x.gr64, %v14:x.gr64):
     x.JMP_1
     > ^loop %s, %initial

@@ -9,11 +9,6 @@ x = import x86
 // %b is only read by the addition: addsd from the slot.
 // Fold the single spilled value read into ADDSDrm.
 func @once scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:state, %11:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
@@ -40,11 +35,6 @@ func @once scheduled {
 // %b is read twice: reloaded once into a register.
 // Reload once for two register uses instead of folding either read.
 func @twice scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:state, %11:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state
@@ -74,34 +64,7 @@ func @twice scheduled {
 // The addend of a multiply-add, and a multiplicand through the `132` form.
 // Fold the two spill reads into matching 213/132 FMA memory forms.
 func @fma scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
@@ -113,6 +76,7 @@ func @fma scheduled {
 }
 // ```output
 // func @fma scheduled registers_assigned {
+//   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
 //     %11:state = x.VMOVUPSmr [stack] %10:state, %2:x.vr128
@@ -134,11 +98,6 @@ func @fma scheduled {
 // Bit 0 of a truncated boolean: `testb $1` reads the low byte of the slot.
 // Fold the last spill read into TEST8mi without another reload.
 func @bit scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %9:state

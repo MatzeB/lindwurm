@@ -5320,6 +5320,8 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         ctx.protected_addresses = protected_addresses(graph)
     ctx.function.name = ir_function.name
     ctx.function.declaration = ir_function.declaration
+    ctx.function.attributes = ir_function.attributes
+    ctx.function.personality = ir_function.personality
     ctx.previous_effect = previous_effects(graph)
     function = _select_function(ctx)
     function.exceptions = _isel_eh.function_exceptions(ir_function)

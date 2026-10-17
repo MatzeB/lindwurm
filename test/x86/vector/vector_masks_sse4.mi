@@ -15,12 +15,7 @@ x = import x86
 // Guard icmp_sgt_v2i64: and <2 x i64> %a, splat (i64 7); preserve matching
 // lanes and value flow.
 func @icmp_sgt_v2i64 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 7, i64 7>"]
     %a:llvm<<2 x i64>>, %2:state = g.load [align=1] %in, %0
@@ -42,6 +37,7 @@ func @icmp_sgt_v2i64 {
 }
 // ```output
 // func @icmp_sgt_v2i64 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %16:state, %18:state
@@ -61,12 +57,7 @@ func @icmp_sgt_v2i64 {
 // Guard icmp_ugt_v4i64: and <4 x i64> %a, splat (i64 7); preserve matching
 // lanes and value flow.
 func @icmp_ugt_v4i64 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<2 x i64>>, %2:state = g.load [align=1] %in, %0
     %3:i64<ptr> = g.ptr_add %in, %32
@@ -107,6 +98,7 @@ func @icmp_ugt_v4i64 {
 }
 // ```output
 // func @icmp_ugt_v4i64 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %29:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PBLENDVBrr0 %20:x.xmm0, %21:x.vr128, %23:x.vr128
@@ -144,12 +136,7 @@ func @icmp_ugt_v4i64 {
 // Guard fcmp_ueq_v4float: and <4 x i32> %ai, splat (i32 -1056964609);
 // preserve matching lanes and value flow.
 func @fcmp_ueq_v4float {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1056964609, i32 -1056964609, i32 -1056964609, i32 -1056964609>"]
     %ai:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
@@ -175,6 +162,7 @@ func @fcmp_ueq_v4float {
 }
 // ```output
 // func @fcmp_ueq_v4float {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %20:state, %17:state
@@ -195,12 +183,7 @@ func @fcmp_ueq_v4float {
 // Guard bits_v16i8: icmp sgt <16 x i8> %a, %b; preserve matching lanes and
 // value flow.
 func @bits_v16i8 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50, i8 50>"]
     %a:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
@@ -225,6 +208,7 @@ func @bits_v16i8 {
 }
 // ```output
 // func @bits_v16i8 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOV64mr [(#2)] %12:state, %15:x.gr64, %3:x.gr64
 //     %12:state = g.state_join %24:state, %26:state
@@ -247,12 +231,7 @@ func @bits_v16i8 {
 // Guard loop_mask_v8i32: icmp ugt <8 x i32> %v, splat (i32 3000000000);
 // preserve matching lanes and value flow.
 func @loop_mask_v8i32 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [32]
@@ -307,6 +286,7 @@ func @loop_mask_v8i32 {
 }
 // ```output
 // func @loop_mask_v8i32 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr128 = x.MOVUPSrm [@const.loop_mask_v8i32.v128.00000001000000010000000100000001@RIPREL] %13:state
 //     %13:state = g.arbitrary [state]
@@ -355,12 +335,7 @@ func @loop_mask_v8i32 {
 // Guard hex_v32i8: sext <32 x i8> %a to <32 x i32>; preserve matching lanes
 // and value flow.
 func @hex_v32i8 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
     %3:i64<ptr> = g.ptr_add %in, %267
@@ -636,6 +611,7 @@ func @hex_v32i8 {
 }
 // ```output
 // func @hex_v32i8 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %161:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PUNPCKLQDQrr %13:x.vr128, %14:x.vr128

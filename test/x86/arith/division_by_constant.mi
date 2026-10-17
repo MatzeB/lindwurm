@@ -196,28 +196,7 @@ func @udivx64_24 {
 // }
 // ```
 func @udiv64_bmi2_1000000000 {
-  context {
-    policy: {
-      features: [
-        "FeatureBMI2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+bmi2"
   ^entry(%0:state, %x:i64[x.rdi]):
     %1:i64 = g.iconst [1000000000]
     %2:state = g.arbitrary [state]
@@ -228,6 +207,7 @@ func @udiv64_bmi2_1000000000 {
 }
 // ```output
 // func @udiv64_bmi2_1000000000 {
+//   attributes "target-features"="+bmi2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64, %10:x.eflags = x.SHR64ri [9] %1:x.gr64
 //     %11:x.gr64 = x.MULX64Hrr %9:x.rdx, %12:x.gr64

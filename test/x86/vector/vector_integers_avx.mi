@@ -13,33 +13,7 @@ x = import x86
 // Guard sext8_32: sext <4 x i8> %v to <4 x i32>; preserve matching lanes and
 // value flow.
 func @sext8_32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [127]
@@ -69,6 +43,7 @@ func @sext8_32 {
 }
 // ```output
 // func @sext8_32 {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -100,33 +75,7 @@ func @sext8_32 {
 // Guard mul4: mul <4 x i32> %v, <i32 17, i32 4275878552, i32 65537, i32
 // 2271560481>; preserve matching lanes and value flow.
 func @mul4 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
     %1:i32 = g.iconst [-578940383]
     %2:i32 = g.iconst [3]
@@ -158,6 +107,7 @@ func @mul4 {
 }
 // ```output
 // func @mul4 {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -190,33 +140,7 @@ func @mul4 {
 // Guard add4i32: llvm.vector.reduce.add.v4i32; preserve matching lanes and
 // value flow.
 func @add4i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state):
     %1:i32 = g.iconst [78]
     %llvm.vector.reduce.add.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v4i32]
@@ -231,6 +155,7 @@ func @add4i32 {
 }
 // ```output
 // func @add4i32 {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [78] %15:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags

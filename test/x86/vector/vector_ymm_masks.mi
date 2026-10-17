@@ -9,12 +9,7 @@ declare i64 @first_clear(ptr) "target-cpu"="haswell"
 }
 g = import generic
 func @first_clear {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i1> = g.constant [constant="i1 true"]
     %llvm.experimental.cttz.elts.i64.v32i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v32i1]
@@ -29,6 +24,7 @@ func @first_clear {
 }
 // ```output
 // func @first_clear {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %llvm.experimental.cttz.elts.i64.v32i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v32i1]
 //     %1:llvm<i1> = g.constant [constant="i1 true"]

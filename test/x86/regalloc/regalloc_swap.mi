@@ -9,11 +9,6 @@ x = import x86
 // register left to break the cycle and swaps them with xchg.
 // swap_loop swaps two carried values with XCHG when thirteen other live
 func @swap_loop scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
     %11:x.gr64<sub_32bit> = x.MOV32ri [1]

@@ -20,35 +20,7 @@ g = import generic
 // Guard v2f64_fma: llvm.fmuladd.v2f64; preserve matching lanes and value
 // flow.
 func @v2f64_fma {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureAVX2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
     %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
@@ -63,6 +35,7 @@ func @v2f64_fma {
 }
 // ```output
 // func @v2f64_fma {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
 //     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
 //     %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
@@ -79,35 +52,7 @@ func @v2f64_fma {
 // Guard v4f64_fma: llvm.fmuladd.v4f64; preserve matching lanes and value
 // flow.
 func @v4f64_fma {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureAVX2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
     %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
@@ -122,6 +67,7 @@ func @v4f64_fma {
 }
 // ```output
 // func @v4f64_fma {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
 //     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
 //     %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
@@ -138,35 +84,7 @@ func @v4f64_fma {
 // Guard v8f32_fma: llvm.fmuladd.v8f32; preserve matching lanes and value
 // flow.
 func @v8f32_fma {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureAVX2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
     %x:llvm<<8 x float>>, %1:state = g.load [align=4] %a, %0
@@ -181,6 +99,7 @@ func @v8f32_fma {
 }
 // ```output
 // func @v8f32_fma {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
 //     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
 //     %x:llvm<<8 x float>>, %1:state = g.load [align=4] %a, %0
@@ -197,11 +116,7 @@ func @v8f32_fma {
 // Guard v2f64_nofma: llvm.fmuladd.v2f64; preserve matching lanes and value
 // flow.
 func @v2f64_nofma {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
     %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
@@ -216,6 +131,7 @@ func @v2f64_nofma {
 }
 // ```output
 // func @v2f64_nofma {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
 //     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
 //     %x:llvm<<2 x double>>, %1:state = g.load [align=8] %a, %0
@@ -232,11 +148,7 @@ func @v2f64_nofma {
 // Guard v4f64_nofma: llvm.fmuladd.v4f64; preserve matching lanes and value
 // flow.
 func @v4f64_nofma {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
     %x:llvm<<4 x double>>, %1:state = g.load [align=8] %a, %0
@@ -251,6 +163,7 @@ func @v4f64_nofma {
 }
 // ```output
 // func @v4f64_nofma {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
 //     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
 //     %1:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
@@ -285,11 +198,7 @@ func @v4f64_nofma {
 // Guard v8f32_nofma: llvm.fmuladd.v8f32; preserve matching lanes and value
 // flow.
 func @v8f32_nofma {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
     %x:llvm<<8 x float>>, %1:state = g.load [align=4] %a, %0
@@ -304,6 +213,7 @@ func @v8f32_nofma {
 }
 // ```output
 // func @v8f32_nofma {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
 //     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
 //     %1:llvm<<4 x float>>, %2:state = g.load [align=4] %a, %0
@@ -339,35 +249,7 @@ func @v8f32_nofma {
 // Guard v2f64_scalarized_fma: llvm.fmuladd.v2f64; preserve matching lanes and
 // value flow.
 func @v2f64_scalarized_fma {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureAVX2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>, %n:llvm<ptr>, %d:llvm<ptr>):
     %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 3, i64 7>"]
     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
@@ -386,6 +268,7 @@ func @v2f64_scalarized_fma {
 }
 // ```output
 // func @v2f64_scalarized_fma {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+avx2,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>, %n:llvm<ptr>, %d:llvm<ptr>):
 //     %1:llvm<i64> = g.constant [constant="i64 3"]
 //     %2:llvm<i64> = g.constant [constant="i64 7"]

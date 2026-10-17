@@ -45,11 +45,8 @@ x = import x86
 //   return best;
 // }
 func @best_pair scheduled {
+  attributes "target-cpu"="x86-64"
   context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "x86-64",
-    },
     constant_pool: "@const.best_pair.f32.cb189680 = private unnamed_addr constant float -1.000000e+07, align 4\n@const.best_pair.f32.c0000000 = private unnamed_addr constant float -2.000000e+00, align 4\n",
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
@@ -218,6 +215,7 @@ func @best_pair scheduled {
 }
 // ```output
 // func @best_pair scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
 //     %13:state = g.arbitrary [state]
 //     %14:state = g.frame_setup %0:state
@@ -481,11 +479,6 @@ func @best_pair scheduled {
 // %prev, read only after it, takes rbp from the caller's value instead of a
 // store on every round.
 func @prev_in_callee_saved scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state, %12:x.gr64 = x.MOV64rm [56(#1)] %0:state, %1:x.gr64
     %13:state, %14:x.gr64 = x.MOV64rm [48(#1)] %0:state, %1:x.gr64
@@ -594,11 +587,6 @@ func @prev_in_callee_saved scheduled {
 // Eleven invariants: every callee-saved register holds a value the loop
 // reads, so no live-in is dormant, and %prev stays in memory.
 func @all_registers_hot scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state, %12:x.gr64 = x.MOV64rm [80(#1)] %0:state, %1:x.gr64
     %13:state, %14:x.gr64 = x.MOV64rm [72(#1)] %0:state, %1:x.gr64
@@ -726,11 +714,6 @@ func @all_registers_hot scheduled {
 // A call in the loop: only callee-saved registers survive it, and the values
 // read on every round need all of them. Nothing dormant is left to trade.
 func @hot_across_call scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:state, %13:x.gr64 = x.MOV64rm [24(#1)] %0:state, %1:x.gr64

@@ -4,12 +4,7 @@ target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 g = import generic
 x = import x86
 func @list_sum {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
     %12:x.vr128 = x.V_SET0
@@ -52,6 +47,7 @@ func @list_sum {
 }
 // ```output
 // func @list_sum scheduled {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.vr128 = x.V_SET0
 //     %12:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
@@ -94,12 +90,7 @@ func @list_sum {
 // }
 // ```
 func @byte_flags {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.JMP_1
@@ -133,6 +124,7 @@ func @byte_flags {
 }
 // ```output
 // func @byte_flags scheduled {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     x.JMP_1

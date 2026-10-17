@@ -8,11 +8,6 @@ g = import generic
 x = import x86
 // Reload the outer invariant only on the exit path, after the exit branch;
 func @loop_exit_restore scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.gr64 = x.LEA64r [88(#0)] %1:x.gr64
     %12:x.gr64<sub_32bit> = x.MOV32ri [0]

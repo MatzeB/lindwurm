@@ -14,32 +14,8 @@ x = import x86
 // which vfnmadd absorbs: n-body's force loop scales by the negated mass.
 // -x * y + z is vfnmadd, and so is the negation inside a product.
 func @negated_factor {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   context {
-    policy: {
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
     constant_pool: "@const.negated_factor.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2], %w:llvm<double>[x.xmm3]):
@@ -56,6 +32,7 @@ func @negated_factor {
 }
 // ```output
 // func @negated_factor {
+//   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.xmm3, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
 //     %12:x.vr128 = x.VFNMADD213SDr %13:x.vr128, %2:x.vr128, %3:x.vr128
 //     %13:x.vr128 = x.VMULSDrr %4:x.vr128, %1:x.vr128
@@ -68,32 +45,8 @@ func @negated_factor {
 // The splat of a negation becomes the negation of the splat, and the product
 // with it a negated product: both vfnmadd, the scalar use too.
 func @negated_splat {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   context {
-    policy: {
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
     constant_pool: "@const.negated_splat.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
   }
   ^entry(%0:state, %v:i64<ptr>[x.rdi], %d:i64<ptr>[x.rsi], %m:llvm<double>[x.xmm0], %s:llvm<double>[x.xmm1], %out:i64<ptr>[x.rdx]):
@@ -128,6 +81,7 @@ func @negated_splat {
 }
 // ```output
 // func @negated_splat {
+//   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.xmm1, %5:x.rdx, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
 //     %13:state = x.VMOVSDmr [16(#2)] %16:state, %14:x.vr128, %5:x.gr64
 //     %14:x.vr128 = x.VFNMADD213SDr %15:x.vr128, %4:x.vr128, %3:x.vr128
@@ -146,32 +100,8 @@ func @negated_splat {
 // A negation that also goes elsewhere stays for that use; the product still
 // takes its own, which vfnmadd absorbs.
 func @other_use {
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   context {
-    policy: {
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
     constant_pool: "@const.other_use.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2], %out:i64<ptr>[x.rdi]):
@@ -193,6 +123,7 @@ func @other_use {
 }
 // ```output
 // func @other_use {
+//   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rdi, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
 //     %12:x.vr128 = x.VFNMADD213SDr %13:x.vr128, %2:x.vr128, %3:x.vr128
 //     %13:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128

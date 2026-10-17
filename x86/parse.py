@@ -487,6 +487,7 @@ def parse_context() -> ParseContext:
         parse_constraint=parse_constraint,
         parse_properties=parse_properties,
         parse_data=generic_parse.parse_data,
+        parse_llvm=generic_parse.parse_llvm,
         finish_operation=finish_operation,
         lookup_register=lookup_register,
         symbol_namespaces=SYMBOL_NAMESPACES,

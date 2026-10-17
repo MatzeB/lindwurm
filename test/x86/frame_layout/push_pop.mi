@@ -13,11 +13,6 @@ x = import x86
 // rsp is 16-byte aligned at the call without a SUB.
 // Three callee-save pushes fill the aligned frame without another adjustment.
 func @three scheduled registers_assigned frame_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:contents(stack) = x.MOV64mr [stack] %10:state, %9:x.gr64
@@ -95,11 +90,6 @@ func @three scheduled registers_assigned frame_layouted {
 // Two pushes leave rsp misaligned by 8, which a push of rax makes up.
 // Two saves need one extra alignment slot, released before the pops.
 func @two scheduled registers_assigned frame_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:state, %11:contents(stack) = x.MOV64mr [stack] %9:state, %8:x.gr64
@@ -171,11 +161,6 @@ func @two scheduled registers_assigned frame_layouted {
 // The pops go in front of the tail call's jump.
 // Restore all saved registers before the tail-call terminator.
 func @tail scheduled registers_assigned frame_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:contents(stack) = x.MOV64mr [stack] %10:state, %9:x.gr64
@@ -256,11 +241,6 @@ func @tail scheduled registers_assigned frame_layouted {
 // exit, and the pops on the edge back to the shared return.
 // Keep frame setup and restoration on the slow path only.
 func @wrapped scheduled registers_assigned frame_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:x.eflags = x.CMP64ri32 [2] %2:x.gr64
@@ -365,11 +345,6 @@ func @wrapped scheduled registers_assigned frame_layouted {
 // entry call can independently need a pushed register.
 // Keep localized callee-save stores/reloads instead of unconditional pushes.
 func @cold scheduled registers_assigned frame_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:contents(stack) = x.MOV64mr [stack] %10:state, %2:x.gr64
@@ -500,11 +475,6 @@ func @cold scheduled registers_assigned frame_layouted {
 // paths. Its localized callee saves must not become unconditional pushes.
 // Preserve saves on the calling path and restoration on both exits.
 func @half scheduled registers_assigned frame_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:state, %11:contents(stack) = x.MOV64mr [stack] %9:state, %1:x.gr64

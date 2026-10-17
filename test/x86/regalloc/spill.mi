@@ -17,11 +17,6 @@ x = import x86
 // one across an edge, or mixing two of them up, changes the result.
 // Twenty accumulators plus the counter exceed register capacity. Record
 func @main scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
     %8:x.gr64<sub_32bit> = x.MOV32ri [0]
     %9:x.gr64<sub_32bit> = x.MOV32ri [2]

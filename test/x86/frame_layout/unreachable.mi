@@ -51,17 +51,14 @@ func @checked {
 // Select a successor-free TRAP for the entire function, which has no unwind
 // tables.
 func @never {
-  context {
-    policy: {
-      unwind_table: false,
-    },
-  }
+  attributes nounwind
   ^entry(%0:state):
     g.unreachable %0
   ^exit(%1:state):
 }
 // ```output
 // func @never {
+//   attributes nounwind
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = x.TRAP %0:state
 //   ^exit(%9:state, %10:x.rsp, %11:x.rbx, %12:x.rbp, %13:x.r12, %14:x.r13, %15:x.r14, %16:x.r15):

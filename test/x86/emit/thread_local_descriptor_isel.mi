@@ -6,14 +6,13 @@
 // placement later merges the two calls for the module's block.
 target triple = "x86_64-unknown-fuchsia"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+!llvm.module.flags = !{!0}
+!0 = !{i32 8, !"PIC Level", i32 2}
+}
 g = import generic
 x = import x86
 func @gd_load {
-  context {
-    policy: {
-      shared_library: true,
-    },
-  }
   ^entry(%0:state):
     %1:i64<ptr> = x.thread_pointer [segment=true]
     %2:i64 = x.tls_descriptor [symbol="gd"]
@@ -35,11 +34,6 @@ func @gd_load {
 // }
 // ```
 func @gd_address {
-  context {
-    policy: {
-      shared_library: true,
-    },
-  }
   ^entry(%0:state):
     %1:i64<ptr> = x.thread_pointer [segment=true]
     %2:i64 = x.tls_descriptor [symbol="gd"]
@@ -61,11 +55,6 @@ func @gd_address {
 // }
 // ```
 func @ld_sum {
-  context {
-    policy: {
-      shared_library: true,
-    },
-  }
   ^entry(%0:state, %i:i64[x.rdi]):
     %1:i64 = g.iconst [0]
     %2:i64<ptr> = x.thread_pointer [segment=true]
@@ -108,11 +97,6 @@ func @ld_sum {
 // }
 // ```
 func @ld_address {
-  context {
-    policy: {
-      shared_library: true,
-    },
-  }
   ^entry(%0:state):
     %1:i64<ptr> = x.thread_pointer [segment=true]
     %2:i64 = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]

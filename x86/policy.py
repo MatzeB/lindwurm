@@ -10,10 +10,13 @@ such as the frame size, belong to the IR and analyses.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
+from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import MI_CLOBBERS
@@ -287,15 +290,80 @@ def _thread_pointer_segment(triple: bytes) -> bool:
     )
 
 
+# The function attributes the policy depends on: what MIR keeps of them.
+POLICY_ATTRIBUTES = frozenset(
+    {
+        "frame-pointer",
+        "target-cpu",
+        "tune-cpu",
+        "target-features",
+        "optsize",
+        "minsize",
+        "uwtable",
+        "nounwind",
+        "no-jump-tables",
+    }
+)
+
+
+def policy_attributes(function: Function) -> tuple[Attribute, ...]:
+    """The attributes of `function` that its policy depends on, from its
+    groups followed by those directly on it."""
+    return tuple(
+        attribute
+        for attribute in (
+            *(a for group in function.attribute_groups for a in group.attributes),
+            *function.attributes,
+        )
+        if attribute.name in POLICY_ATTRIBUTES
+    )
+
+
 def x86_policy(function: Function) -> X86Policy:
     """Resolve group attributes followed by attributes directly on the function.
 
-    Alignment follows LLVM: the tuning CPU's preference, and none at all in a
-    function optimized for size (MachineFunction::getPreferredAlignment(),
-    MachineBlockPlacement::alignBlocks()). Raises UnsupportedAttributeError for an
-    attribute that asks for code we do not generate (check_attributes()).
+    Raises UnsupportedAttributeError for an attribute that asks for code we
+    do not generate (check_attributes()).
     """
     check_attributes(function)
+    return policy_from_attributes(
+        policy_attributes(function),
+        name=function.name,
+        personality=function.personality is not None,
+        module=function._parent,
+    )
+
+
+def mir_policy(function: MIFunction) -> X86Policy:
+    """The policy of a MIR function, from what MIR holds: its attributes and
+    personality, the triple and the module flags of the module's data."""
+    module = function.module
+    data = module.data if module is not None else None
+    if data is None:
+        target = function.target
+        data = Module("mir", target_triple=target.triple.encode() if target else b"")
+    return policy_from_attributes(
+        function.attributes,
+        name=function.name,
+        personality=function.personality is not None,
+        module=data,
+    )
+
+
+def policy_from_attributes(
+    attributes: Iterable[Attribute],
+    *,
+    name: str,
+    personality: bool,
+    module: Module | None,
+) -> X86Policy:
+    """The policy of function `name` with `attributes`, a personality or not,
+    in `module`, whose triple and module flags count.
+
+    Alignment follows LLVM: the tuning CPU's preference, and none at all in a
+    function optimized for size (MachineFunction::getPreferredAlignment(),
+    MachineBlockPlacement::alignBlocks()).
+    """
     frame_pointer = FramePointerKind.NONE
     target_cpu = "generic"
     tune_cpu: str | None = None
@@ -304,10 +372,7 @@ def x86_policy(function: Function) -> X86Policy:
     jump_tables = True
     uwtable = False
     nounwind = False
-    for attribute in (
-        *(a for group in function.attribute_groups for a in group.attributes),
-        *function.attributes,
-    ):
+    for attribute in attributes:
         if attribute.name == "frame-pointer":
             try:
                 frame_pointer = FramePointerKind(attribute.argument)
@@ -315,8 +380,7 @@ def x86_policy(function: Function) -> X86Policy:
                     raise ValueError
             except ValueError:
                 raise UnsupportedAttributeError(
-                    f'@{function.name}: unsupported "frame-pointer"='
-                    f'"{attribute.argument}"'
+                    f'@{name}: unsupported "frame-pointer"="{attribute.argument}"'
                 ) from None
         elif attribute.name == "target-cpu" and isinstance(attribute.argument, str):
             target_cpu = attribute.argument
@@ -347,7 +411,6 @@ def x86_policy(function: Function) -> X86Policy:
     if optimize_for_size:
         function_alignment = loop_alignment = 1
     # A function made on its own, as by some unit tests, has no module.
-    module = function._parent
     triple = module.target_triple if module is not None else b""
     return X86Policy(
         object_format=recommended_object_format(triple),
@@ -358,7 +421,7 @@ def x86_policy(function: Function) -> X86Policy:
         tls_descriptors=_is_fuchsia(triple),
         rtlib_use_got=module is not None and bool(module.module_flag("RtLibUseGOT")),
         frame_pointer_attribute=frame_pointer,
-        unwind_table=uwtable or not nounwind or function.personality is not None,
+        unwind_table=uwtable or not nounwind or personality,
         # As X86ISelDAGToDAG and X86FixupLEAs: size wins over speed here.
         use_inc_dec=optimize_for_size or X86Feature.TuningSlowIncDec not in features,
         target_cpu=target_cpu,

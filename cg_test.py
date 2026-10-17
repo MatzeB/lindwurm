@@ -114,7 +114,7 @@ from x86.passes import (
     x86_schedule,
     x86_split_critical_edges,
 )
-from x86.policy import X86Policy, function_policy, x86_policy
+from x86.policy import POLICY_ATTRIBUTES, X86Policy, function_policy, x86_policy
 from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
@@ -367,6 +367,7 @@ def _stage_llvm2mir(state: StageContext) -> None:
         llvm2mir,
         state.llvm(),
         module=state.module,
+        kept_attributes=POLICY_ATTRIBUTES,
         parallel_loads=state.codegen.parallel_loads,
         constant_load_state=state.codegen.constant_load_state,
         pure_call_state=state.codegen.pure_call_state,
@@ -858,8 +859,7 @@ def write_stopped(
             ctx.capture_header = header
         elif ctx.capture_header != header:
             raise ValueError("captured functions require the same RUN options")
-        policy = value.policy if isinstance(value.policy, X86Policy) else state.policy
-        capture_context(value, policy)
+        capture_context(value)
     if isinstance(value, MIFunction):
         write_mir(state, value)
     else:

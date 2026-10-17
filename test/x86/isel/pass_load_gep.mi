@@ -7,12 +7,7 @@ declare i32 @load_gep(ptr, i64)
 g = import generic
 x = import x86
 func @load_gep {
-  context {
-    policy: {
-      target_cpu: "core2",
-      tune_cpu: "core2",
-    },
-  }
+  attributes "target-cpu"="core2"
   ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi]):
     %1:i64 = g.iconst [4]
     %2:i64 = g.mul %index, %1
@@ -24,6 +19,7 @@ func @load_gep {
 }
 // ```output
 // func @load_gep {
+//   attributes "target-cpu"="core2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %0:state, %1:x.gr64, %2:x.gr64
 //     x.RET64

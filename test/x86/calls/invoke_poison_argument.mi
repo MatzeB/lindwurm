@@ -13,11 +13,6 @@ x = import x86
 // sets rax and rdx. (It used to be carried around the loop in rdx, and the
 // allocator then replaced those operands with the carried value.)
 func @poison_argument scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:x.gr64 = g.arbitrary [x.gr64]

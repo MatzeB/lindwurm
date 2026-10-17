@@ -5,9 +5,6 @@ g = import generic
 x = import x86
 func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
   context {
-    policy: {
-      frame_pointer: "NONE",
-    },
     exceptions: {
       personality: "__gxx_personality_v0",
       type_infos: ["_ZTIc", "_ZTIi", "_ZTId", null],
@@ -86,9 +83,6 @@ func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layo
 // ```output
 // func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
 //   context {
-//     policy: {
-//       frame_pointer: "NONE",
-//     },
 //     exceptions: {
 //       personality: "__gxx_personality_v0",
 //       type_infos: ["_ZTIc", "_ZTIi", "_ZTId", null],

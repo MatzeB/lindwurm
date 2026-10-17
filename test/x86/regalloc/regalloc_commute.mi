@@ -14,11 +14,6 @@ x = import x86
 // are the tied two-address forms.
 // Commute tied multiplies onto dying sums; keep XMM0 live without copies.
 func @horner scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.xmm3, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
     %12:x.vr128 = x.MULSDrr %1:x.vr128, %4:x.vr128
     %13:x.vr128 = x.ADDSDrr %3:x.vr128, %12:x.vr128
@@ -45,11 +40,6 @@ func @horner scheduled {
 // The same for a 64-bit `and` whose first operand is used again.
 // Commute the AND onto dying RSI and retain the live RDI input for XOR.
 func @and_live_first scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.gr64, %12:x.eflags = x.AND64rr %1:x.gr64, %2:x.gr64
     %13:x.gr64, %14:x.eflags = x.XOR64rr %11:x.gr64, %1:x.gr64
@@ -73,13 +63,7 @@ func @and_live_first scheduled {
 // is read twice; `vfmadd231ss` ties it to the dying addend instead.
 // Use 231 to overwrite the dying sum while retaining the squared input.
 func @fma_square scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.vr128 = x.VADDSSrr %2:x.vr128, %3:x.vr128
     %12:x.vr128 = x.VFMADD213SSr %1:x.vr128, %1:x.vr128, %11:x.vr128
@@ -90,6 +74,7 @@ func @fma_square scheduled {
 }
 // ```output
 // func @fma_square scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.vr128[x.xmm1] = x.VADDSSrr %2:x.vr128, %3:x.vr128
 //     %12:x.vr128[x.xmm1] = x.VFMADD231SSr %11:x.vr128, %1:x.vr128, %1:x.vr128
@@ -105,13 +90,7 @@ func @fma_square scheduled {
 // dying partial sum, the other factor, keeps the opcode and needs none.
 // Use 213 for Horner terms while keeping the squared input and coefficients.
 func @horner_fma scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.xmm3, %5:x.xmm4, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
     %13:x.vr128 = x.VMULSDrr %1:x.vr128, %1:x.vr128
     %14:x.vr128 = x.VFMADD213SDr %13:x.vr128, %5:x.vr128, %4:x.vr128
@@ -127,6 +106,7 @@ func @horner_fma scheduled {
 }
 // ```output
 // func @horner_fma scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.xmm3, %5:x.xmm4, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
 //     %13:x.vr128[x.xmm0] = x.VMULSDrr %1:x.vr128, %1:x.vr128
 //     %14:x.vr128[x.xmm4] = x.VFMADD213SDr %5:x.vr128, %13:x.vr128, %4:x.vr128
@@ -146,13 +126,7 @@ g = import generic
 // The same for a packed multiply-add: `vfmadd231pd`.
 // Use packed 231 with the dying sum tied and squared lanes still live.
 func @fma_square_packed scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
     %13:state, %14:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
@@ -167,6 +141,7 @@ func @fma_square_packed scheduled {
 }
 // ```output
 // func @fma_square_packed scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr128[x.xmm0] = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     %13:state, %14:x.vr128[x.xmm1] = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64

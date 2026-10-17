@@ -9,11 +9,6 @@ g = import generic
 x = import x86
 // The hot loop does not spill callee saves for the rare twelve-value path.
 func @loop_cold_pressure scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.JMP_1

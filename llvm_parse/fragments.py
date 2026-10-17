@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from io import StringIO
 
+from llvm_ir.attributes import Attribute
 from llvm_ir.module import Module
 from llvm_ir.types import Type
 from llvm_ir.values import Value
@@ -40,6 +41,12 @@ class Fragments:
 
     def type(self, text: str) -> Type:
         result = self._begin(text)._parse_type()
+        self._finish()
+        return result
+
+    def attributes(self, text: str) -> tuple[Attribute, ...]:
+        """The attributes of a function header, without group references."""
+        result = self._begin(text)._parse_attributes(None, in_function_header=True)
         self._finish()
         return result
 

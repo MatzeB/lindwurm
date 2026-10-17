@@ -13,33 +13,7 @@ x = import x86
 // Guard swap_loop: shufflevector <2 x ptr> %v, <2 x ptr> poison, <2 x i32>
 // <i32 1, i32 0>; preserve matching lanes and value flow.
 func @swap_loop {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi], %count:i32[x.rdx]):
     %1:i32 = g.iconst [0]
     %2:i32 = g.iconst [-1]
@@ -65,6 +39,7 @@ func @swap_loop {
 }
 // ```output
 // func @swap_loop {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state, %13:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
@@ -87,33 +62,7 @@ func @swap_loop {
 // Guard broadcast: insertelement <2 x ptr> poison, ptr %p, i32 0; preserve
 // matching lanes and value flow.
 func @broadcast {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %2:llvm<<2 x ptr>> = g.poison
@@ -128,6 +77,7 @@ func @broadcast {
 }
 // ```output
 // func @broadcast {
+//   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.VMOVUPSmr [(#2)] %0:state, %11:x.vr128, %2:x.gr64
 //     %11:x.vr128 = x.VMOVDDUPrr %12:x.vr128

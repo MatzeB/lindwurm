@@ -111,6 +111,17 @@ def parse_data(parse: Parser, text: str, line: int) -> None:
     parse.module_state["llvm_fragments"] = fragments
 
 
+def parse_llvm(parse: Parser, kind: str, text: str) -> Any:
+    """LLVM text of a function entry: its attributes, or a constant."""
+    try:
+        if kind == "attributes":
+            return _fragments(parse).attributes(text)
+        assert kind == "constant", kind
+        return _fragments(parse).constant(text)
+    except ValueError as error:
+        raise parse.fail(str(error)) from error
+
+
 def _fragments(parse: Parser) -> Fragments:
     shared = parse.module_state.get("llvm_fragments")
     if shared is not None:

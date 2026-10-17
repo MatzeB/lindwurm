@@ -4,11 +4,6 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 g = import generic
 x = import x86
 func @mid_epilogue scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = g.arbitrary [x.gr64]
     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -40,11 +35,6 @@ func @mid_epilogue scheduled registers_assigned frame_layouted frame_lowered blo
 }
 // ```output
 // func @mid_epilogue scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-//   context {
-//     policy: {
-//       frame_pointer: "NONE",
-//     },
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = g.arbitrary [x.gr64]
 //     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -80,11 +70,6 @@ func @mid_epilogue scheduled registers_assigned frame_layouted frame_lowered blo
 // }
 // ```
 func @shrink_wrapped scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = g.arbitrary [x.gr64]
     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
@@ -109,11 +94,6 @@ func @shrink_wrapped scheduled registers_assigned frame_layouted frame_lowered b
 }
 // ```output
 // func @shrink_wrapped scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-//   context {
-//     policy: {
-//       frame_pointer: "NONE",
-//     },
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = g.arbitrary [x.gr64]
 //     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
@@ -140,11 +120,6 @@ func @shrink_wrapped scheduled registers_assigned frame_layouted frame_lowered b
 // }
 // ```
 func @vla scheduled registers_assigned frame_layouted frame_lowered blocks_layouted dynamic_stack {
-  context {
-    policy: {
-      frame_pointer: "ALL",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = g.arbitrary [x.gr64]
     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -169,11 +144,6 @@ func @vla scheduled registers_assigned frame_layouted frame_lowered blocks_layou
 }
 // ```output
 // func @vla scheduled registers_assigned frame_layouted frame_lowered blocks_layouted dynamic_stack {
-//   context {
-//     policy: {
-//       frame_pointer: "ALL",
-//     },
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = g.arbitrary [x.gr64]
 //     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -203,11 +173,6 @@ func @vla scheduled registers_assigned frame_layouted frame_lowered blocks_layou
 // }
 // ```
 func @pushes scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state, %11:x.rsp, %12:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %4:x.gr64
     %13:x.gr64[x.rsp], %14:x.eflags, %15:state = x.SUB64ri32 [16] %11:x.gr64, %10:state
@@ -240,11 +205,6 @@ func @pushes scheduled registers_assigned frame_layouted frame_lowered blocks_la
 }
 // ```output
 // func @pushes scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-//   context {
-//     policy: {
-//       frame_pointer: "NONE",
-//     },
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.rsp, %12:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %4:x.gr64
 //     // cfi_rows: .cfi_def_cfa_offset 16
@@ -282,11 +242,6 @@ func @pushes scheduled registers_assigned frame_layouted frame_lowered blocks_la
 // }
 // ```
 func @kept scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = g.arbitrary [x.gr64]
     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -316,11 +271,6 @@ func @kept scheduled registers_assigned frame_layouted frame_lowered blocks_layo
 }
 // ```output
 // func @kept scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-//   context {
-//     policy: {
-//       frame_pointer: "NONE",
-//     },
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = g.arbitrary [x.gr64]
 //     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -353,11 +303,6 @@ func @kept scheduled registers_assigned frame_layouted frame_lowered blocks_layo
 // }
 // ```
 func @forever scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = g.arbitrary [x.gr64]
     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -381,11 +326,6 @@ func @forever scheduled registers_assigned frame_layouted frame_lowered blocks_l
 }
 // ```output
 // func @forever scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-//   context {
-//     policy: {
-//       frame_pointer: "NONE",
-//     },
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = g.arbitrary [x.gr64]
 //     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -410,11 +350,6 @@ func @forever scheduled registers_assigned frame_layouted frame_lowered blocks_l
 // }
 // ```
 func @stack_pointer_in_rbp scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = g.arbitrary [x.gr64]
     %10:state = g.arbitrary [state]
@@ -478,11 +413,6 @@ func @stack_pointer_in_rbp scheduled registers_assigned frame_layouted frame_low
 }
 // ```output
 // func @stack_pointer_in_rbp scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-//   context {
-//     policy: {
-//       frame_pointer: "NONE",
-//     },
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = g.arbitrary [x.gr64]
 //     %10:state = g.arbitrary [state]
@@ -559,12 +489,7 @@ func @stack_pointer_in_rbp scheduled registers_assigned frame_layouted frame_low
 // }
 // ```
 func @no_tables scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      unwind_table: false,
-    },
-  }
+  attributes nounwind
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.gr64 = g.arbitrary [x.gr64]
     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
@@ -580,12 +505,7 @@ func @no_tables scheduled registers_assigned frame_layouted frame_lowered blocks
 }
 // ```output
 // func @no_tables scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-//   context {
-//     policy: {
-//       frame_pointer: "NONE",
-//       unwind_table: false,
-//     },
-//   }
+//   attributes nounwind
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = g.arbitrary [x.gr64]
 //     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64

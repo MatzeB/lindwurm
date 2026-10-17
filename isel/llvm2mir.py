@@ -14,6 +14,7 @@ successors gets LLVM's static probabilities of its edges
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from ir.ir import Block, Operation, OperationName, Value
@@ -429,9 +430,11 @@ def llvm2mir(
     no_code_intrinsic_state: bool = True,
     parallel_read_calls: bool = True,
     module: MIModule | None = None,
+    kept_attributes: Collection[str] | None = None,
 ) -> MIFunction:
     """Copy a defined LLVM function into unscheduled MIR with planned state,
-    added to `module` if one is given."""
+    added to `module` if one is given. Of the function attributes, MIR keeps
+    those named in `kept_attributes`, by default all."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
     for block in llvm_function.basic_blocks:
@@ -464,6 +467,17 @@ def llvm2mir(
     function = MIFunction(None)
     function.name = llvm_function.name
     function.declaration = llvm_function
+    function.attributes = tuple(
+        attribute
+        for attribute in (
+            *(a for group in llvm_function.attribute_groups for a in group.attributes),
+            *llvm_function.attributes,
+        )
+        if kept_attributes is None or attribute.name in kept_attributes
+    )
+    personality = llvm_function.personality
+    assert personality is None or isinstance(personality, Constant)
+    function.personality = personality
     if module is not None:
         module.add(function)
     blocks: dict[BasicBlock, Block] = {}

@@ -9,11 +9,6 @@ x = import x86
 // front of the comparison (x86/setcc.py), and a narrow load that its users
 // sign-extend loads sign-extended.
 func @shifted scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
     %11:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %10:x.eflags
@@ -36,11 +31,6 @@ func @shifted scheduled {
 // }
 // ```
 func @negated scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:x.eflags = x.CMP32ri [1] %1:x.gr64<sub_32bit>
     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
@@ -61,11 +51,6 @@ func @negated scheduled {
 // }
 // ```
 func @two scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.eflags = x.CMP32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
     %12:x.gr64<sub_8bit> = x.SETCCr [$x.less] %11:x.eflags
@@ -94,11 +79,6 @@ func @two scheduled {
 // }
 // ```
 func @in_loop scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.JMP_1
@@ -151,11 +131,6 @@ func @in_loop scheduled {
 // %limit is compared sign-extended in the loop and stored as it is: it
 // loads sign-extended once rather than being extended each iteration.
 func @count_below_wide scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state, %12:x.gr64<sub_32bit> = x.MOVSX32rm16 [(#1)] %0:state, %2:x.gr64
     %13:x.gr64<sub_32bit> = x.MOV32ri [0]

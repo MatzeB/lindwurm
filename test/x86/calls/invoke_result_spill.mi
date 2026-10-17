@@ -11,11 +11,6 @@ x = import x86
 // nothing behind it; the store goes at the top of the block that splitting
 // gives the edge to %loop, which has another predecessor.
 func @result_spill scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64 = g.arbitrary [x.gr64]
     %11:state = g.frame_setup %0:state

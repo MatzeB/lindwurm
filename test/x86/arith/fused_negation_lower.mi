@@ -16,33 +16,7 @@ g = import generic
 // which vfnmadd absorbs: n-body's force loop scales by the negated mass.
 // -x * y + z is vfnmadd, and so is the negation inside a product.
 func @negated_factor {
-  context {
-    policy: {
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %w:llvm<double>):
     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
     %n:llvm<double> = g.fneg %x
@@ -54,6 +28,7 @@ func @negated_factor {
 }
 // ```output
 // func @negated_factor {
+//   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %w:llvm<double>):
 //     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
 //     %1:llvm<double> = x.float_neg %p, %3
@@ -68,33 +43,7 @@ func @negated_factor {
 // The splat of a negation becomes the negation of the splat, and the product
 // with it a negated product: both vfnmadd, the scalar use too.
 func @negated_splat {
-  context {
-    policy: {
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %v:llvm<ptr>, %d:llvm<ptr>, %m:llvm<double>, %s:llvm<double>, %out:llvm<ptr>):
     %1:llvm<i64> = g.constant [constant="i64 16"]
     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
@@ -122,6 +71,7 @@ func @negated_splat {
 }
 // ```output
 // func @negated_splat {
+//   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %v:llvm<ptr>, %d:llvm<ptr>, %m:llvm<double>, %s:llvm<double>, %out:llvm<ptr>):
 //     %1:llvm<i64> = g.constant [constant="i64 16"]
 //     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
@@ -153,33 +103,7 @@ func @negated_splat {
 // A negation that also goes elsewhere stays for that use; the product still
 // takes its own, which vfnmadd absorbs.
 func @other_use {
-  context {
-    policy: {
-      features: [
-        "FeatureAVX",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFMA",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %out:llvm<ptr>):
     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
     %n:llvm<double> = g.fneg %x
@@ -192,6 +116,7 @@ func @other_use {
 }
 // ```output
 // func @other_use {
+//   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %out:llvm<ptr>):
 //     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
 //     %1:llvm<double> = x.float_neg %x, %5

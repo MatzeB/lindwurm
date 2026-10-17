@@ -10,12 +10,7 @@ x = import x86
 // Guard sdiv_v4i32_m7: sdiv <4 x i32> %a, splat (i32 -7); preserve matching
 // lanes and value flow.
 func @sdiv_v4i32_m7 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
     %a:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
@@ -27,6 +22,7 @@ func @sdiv_v4i32_m7 {
 }
 // ```output
 // func @sdiv_v4i32_m7 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %24:state, %23:x.vr128, %3:x.gr64
 //     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.sdiv_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d@RIPREL] %14:state

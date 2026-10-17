@@ -16,7 +16,11 @@ from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.parser import parse
 from mir.parse import ParseError
 from passes.run import PassRunContext, pass_name
+from x86.gen.features import X86Feature
+from x86.isel import x86_select_instructions
+from x86.isel.abi_phases import plan_x86_abi
 from x86.parse import parse_mir
+from x86.policy import function_policy
 
 HEADER = """target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
@@ -90,3 +94,63 @@ def test_driver_writes_data_before_the_functions_that_need_it() -> None:
             and isinstance(operation.properties.value, GlobalVariable)
         ]
         assert reparsed.data.symbols[payload.name] is payload
+
+
+def test_policy_follows_from_attributes_and_module_flags() -> None:
+    module = parse_mir(
+        StringIO(
+            'target triple = "x86_64-unknown-linux-gnu"\n'
+            'target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"\n'
+            "data {\n"
+            "declare i32 @pers(...)\n"
+            "!llvm.module.flags = !{!0}\n"
+            '!0 = !{i32 8, !"PIC Level", i32 2}\n'
+            "}\n"
+            "g = import generic\n"
+            "func @f {\n"
+            '  attributes "target-cpu"="haswell" nounwind\n'
+            "  personality ptr @pers\n"
+            "  ^entry(%0:state):\n"
+            "    g.return\n"
+            "    > ^exit %0\n"
+            "  ^exit(%1:state):\n"
+            "}\n"
+        )
+    )
+    (function,) = module.functions
+    policy = function_policy(function)
+    assert policy.target_cpu == "haswell"
+    assert X86Feature.FeatureAVX2 in policy.features
+    assert policy.shared_library
+    # nounwind, but the personality asks for a table.
+    assert policy.unwind_table
+    assert module.data is not None
+    assert function.personality is module.data.symbols["pers"]
+
+
+def test_capture_before_selection_keeps_the_personality() -> None:
+    module = parse(
+        StringIO(
+            "declare i32 @callee()\n"
+            "declare i32 @__gxx_personality_v0(...)\n"
+            "define void @f() personality ptr @__gxx_personality_v0 {\n"
+            "  invoke i32 @callee() to label %done unwind label %pad\n"
+            "done:\n  ret void\n"
+            "pad:\n"
+            "  %e = landingpad { ptr, i32 } cleanup\n"
+            "  resume { ptr, i32 } %e\n"
+            "}\n"
+        )
+    )
+    assert module is not None
+    out = StringIO()
+    stop = PassRunContext(stop_before=pass_name(x86_select_instructions))
+    cg_function(
+        CGContext(out, {}, capture=True, pass_context=stop), module.functions[2], 0
+    )
+    assert "personality ptr @__gxx_personality_v0" in out.getvalue()
+    (function,) = parse_mir(StringIO(out.getvalue())).functions
+    plan_x86_abi(function)
+    selected = x86_select_instructions(function, function_policy(function))
+    assert selected.exceptions is not None
+    assert selected.exceptions.personality == "__gxx_personality_v0"

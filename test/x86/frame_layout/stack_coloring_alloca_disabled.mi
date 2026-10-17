@@ -7,11 +7,6 @@ g = import generic
 x = import x86
 // Record offsets for two locals with disjoint contents lifetimes.
 func @direct_locals scheduled registers_assigned {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:contents(a) = x.MOV64mr [a] %0:state, %1:x.gr64, %10:state

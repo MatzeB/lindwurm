@@ -17,6 +17,9 @@ from typing import TextIO
 from ir.ir import Block, Operation, Type, Value, value_block
 from ir.names import format_name
 from ir.print import PrintContext, print_block, print_operation
+from llvm_print.print import print_attributes as llvm_print_attributes
+from llvm_print.print import print_context as llvm_print_context
+from llvm_print.print import print_type_and_value
 from target.registers import Register, RegisterClass
 
 from .data import format_data
@@ -284,6 +287,14 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
         if function.has_property(property):
             out.write(f" {keyword}")
     out.write(" {\n")
+    if function.attributes:
+        text = StringIO()
+        llvm_print_attributes(llvm_print_context(text), function.attributes)
+        out.write(f"  attributes {text.getvalue()}\n")
+    if function.personality is not None:
+        text = StringIO()
+        print_type_and_value(llvm_print_context(text), function.personality)
+        out.write(f"  personality {text.getvalue()}\n")
     if function.capture_metadata:
         out.write("  context " + format_data(function.capture_metadata, 2) + "\n")
     for block in function:

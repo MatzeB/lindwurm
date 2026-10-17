@@ -225,7 +225,6 @@ func @f {
   context {
     version: 1,
     source: "declare void @f() ; https://example.test/path",
-    policy: {}
   }
   ^entry:
     x.RET64

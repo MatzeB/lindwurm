@@ -14,11 +14,6 @@ x = import x86
 // which gets the stack pointer as a block argument.
 // fib stores displaced callee saves on the loop-entry path, leaving its
 func @fib scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:x.eflags = x.CMP64ri32 [2] %1:x.gr64

@@ -10,11 +10,7 @@ x = import x86
 // Guard signed_pair: sitofp <2 x i32> %a to <2 x double>; preserve matching
 // lanes and value flow.
 func @signed_pair {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
     %r:llvm<<2 x double>> = g.sitofp %a
@@ -25,6 +21,7 @@ func @signed_pair {
 }
 // ```output
 // func @signed_pair {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.MOVUPSmr [(#2)] %12:state, %11:x.vr128, %2:x.gr64
 //     %11:x.vr128 = x.CVTDQ2PDrr %13:x.vr128
@@ -37,11 +34,7 @@ func @signed_pair {
 // Guard unsigned_pair: uitofp nneg <2 x i32> %a to <2 x double>; preserve
 // matching lanes and value flow.
 func @unsigned_pair {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
     %r:llvm<<2 x double>> = g.uitofp [flags=("nneg")] %a
@@ -52,6 +45,7 @@ func @unsigned_pair {
 }
 // ```output
 // func @unsigned_pair {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.MOVUPSmr [(#2)] %12:state, %11:x.vr128, %2:x.gr64
 //     %11:x.vr128 = x.CVTDQ2PDrr %13:x.vr128
@@ -65,11 +59,7 @@ func @unsigned_pair {
 // Guard loop_pair: sitofp <2 x i32> %v to <2 x double>; preserve matching
 // lanes and value flow.
 func @loop_pair {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %out:i64<ptr>[x.rdi]):
     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 -3, i32 0>"]
     %2:i32 = g.iconst [6]
@@ -94,6 +84,7 @@ func @loop_pair {
 }
 // ```output
 // func @loop_pair {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64<sub_32bit> = x.MOV32ri [6]
 //     %10:state, %11:x.vr128 = x.MOVUPSrm [@const.loop_pair.v128.000000000000000000000000fffffffd@RIPREL] %12:state

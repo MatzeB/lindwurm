@@ -15,11 +15,6 @@ x = import x86
 // Follow the larger child down an implicit binary tree in %a, moving it up,
 // until a child would be at %n or beyond. Returns where the walk ended.
 func @sift {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.eflags = x.CMP64rr %12:x.gr64, %2:x.gr64
     %12:x.gr64 = x.LEA64r [2(#0,#1)] %3:x.gr64, %3:x.gr64
@@ -107,11 +102,6 @@ func @sift {
 // larger one was: one comparison selects both ways round, and once more.
 // All three cmovs read the same flags and convert together.
 func @sift_pair {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.eflags = x.CMP64rr %12:x.gr64, %2:x.gr64
     %12:x.gr64 = x.LEA64r [2(#0,#1)] %3:x.gr64, %3:x.gr64
@@ -216,11 +206,6 @@ func @sift_pair {
 // The running maximum depends on the previous one through the cmov: a
 // branch would gain nothing on that chain.
 func @maximum {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
     x.JMP_1
@@ -268,11 +253,6 @@ func @maximum {
 // ```
 // Outside of a loop, nothing is converted.
 func @larger_child {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.state_join %11:state, %14:state
     %11:state, %12:x.eflags = x.UCOMISDrm [8(#2,#3,8)] %0:state, %15:x.vr128, %1:x.gr64, %16:x.gr64
@@ -304,11 +284,6 @@ func @larger_child {
 // loop has them. Each comparison reads the minimum of the one before, so
 // the groups convert in that order, each behind the branch of the last.
 func @minimum_index {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64<sub_32bit> = x.MOV32ri [1]
     %11:state, %12:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64

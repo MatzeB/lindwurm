@@ -16,11 +16,6 @@ x = import x86
 // set where it returns and no copies for the join.
 // Preserve each decoded value/count and the return-join size limit.
 func @varint {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.eflags = x.TEST8rr %12:x.gr64<sub_8bit>, %12:x.gr64<sub_8bit>
     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
@@ -105,11 +100,6 @@ func @varint {
 // the return. Each returns itself.
 // Duplicate short return paths with their width-specific loads/stores.
 func @serial_get {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
     %12:x.gr64<sub_32bit> = x.MOV32ri [2]
@@ -268,11 +258,6 @@ func @serial_get {
 g = import generic
 // Preserve call results and duplicate eligible epilogue/return blocks.
 func @frame {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:x.eflags = x.CMP64rr %14:x.gr64, %16:x.gr64
@@ -319,11 +304,6 @@ func @frame {
 // ```
 // Duplicate the tail jump with each predecessor argument.
 func @tail_call_join {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
@@ -368,11 +348,6 @@ func @tail_call_join {
 // makes it too long.
 // Keep the shared call block: calls are ineligible for duplication.
 func @join_with_call {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>

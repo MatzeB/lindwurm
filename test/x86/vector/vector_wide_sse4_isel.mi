@@ -17,12 +17,7 @@ x = import x86
 // Guard mul_v8i32: mul <8 x i32> %a, %b; preserve matching lanes and value
 // flow.
 func @mul_v8i32 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
     %3:i64<ptr> = g.ptr_add %in, %14
@@ -45,6 +40,7 @@ func @mul_v8i32 {
 }
 // ```output
 // func @mul_v8i32 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %17:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PMULLDrr %14:x.vr128, %16:x.vr128
@@ -65,12 +61,7 @@ func @mul_v8i32 {
 // Guard sext_v16i8_i32: sext <16 x i8> %a to <16 x i32>; preserve matching
 // lanes and value flow.
 func @sext_v16i8_i32 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
     %2:llvm<<16 x i8>> = g.poison
@@ -105,6 +96,7 @@ func @sext_v16i8_i32 {
 }
 // ```output
 // func @sext_v16i8_i32 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [48(#2)] %16:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PMOVSXBDrr %13:x.vr128
@@ -126,12 +118,7 @@ func @sext_v16i8_i32 {
 // Guard zext_v8i32_i64: zext <8 x i32> %a to <8 x i64>; preserve matching
 // lanes and value flow.
 func @zext_v8i32_i64 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
     %3:i64<ptr> = g.ptr_add %in, %23
@@ -169,6 +156,7 @@ func @zext_v8i32_i64 {
 }
 // ```output
 // func @zext_v8i32_i64 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [48(#2)] %16:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PMOVZXDQrr %13:x.vr128
@@ -191,12 +179,7 @@ func @zext_v8i32_i64 {
 // Guard trunc_v16i32_i8: trunc <16 x i32> %a to <16 x i8>; preserve matching
 // lanes and value flow.
 func @trunc_v16i32_i8 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
     %3:i64 = g.iconst [16]
@@ -226,6 +209,7 @@ func @trunc_v16i32_i8 {
 }
 // ```output
 // func @trunc_v16i32_i8 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %40:state, %42:state, %44:state, %46:state
@@ -269,12 +253,7 @@ func @trunc_v16i32_i8 {
 // x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12...; preserve
 // matching lanes and value flow.
 func @deinterleave_v64i8 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
     %3:i64<ptr> = g.ptr_add %in, %25
@@ -306,6 +285,7 @@ func @deinterleave_v64i8 {
 }
 // ```output
 // func @deinterleave_v64i8 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %32:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PADDBrr %20:x.vr128, %27:x.vr128
@@ -345,12 +325,7 @@ func @deinterleave_v64i8 {
 // Guard ashr_v4i64_13: ashr <4 x i64> %a, <i64 13, i64 13, i64 13, i64 13>;
 // preserve matching lanes and value flow.
 func @ashr_v4i64_13 {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<2 x i64>>, %2:state = g.load [align=1] %in, %0
     %3:i64<ptr> = g.ptr_add %in, %11
@@ -370,6 +345,7 @@ func @ashr_v4i64_13 {
 }
 // ```output
 // func @ashr_v4i64_13 {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %20:state, %17:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PSRLQri [13] %19:x.vr128
@@ -393,12 +369,7 @@ func @ashr_v4i64_13 {
 // Guard fmuladd_v8float: llvm.fmuladd.v8f32; preserve matching lanes and
 // value flow.
 func @fmuladd_v8float {
-  context {
-    policy: {
-      target_cpu: "nehalem",
-      tune_cpu: "nehalem",
-    },
-  }
+  attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
     %1:llvm<<4 x float>>, %2:state = g.load [align=1] %in, %0
@@ -424,6 +395,7 @@ func @fmuladd_v8float {
 }
 // ```output
 // func @fmuladd_v8float {
+//   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %18:state, %13:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.MULPSrr %15:x.vr128, %17:x.vr128

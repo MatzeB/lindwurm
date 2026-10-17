@@ -8,11 +8,6 @@ g = import generic
 x = import x86
 // Keep the reset mask 128 live through the inner loop even though only the
 func @decode scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
     %13:state = g.frame_setup %0:state
     %14:x.gr64 = x.MOV64ri32 [-1]

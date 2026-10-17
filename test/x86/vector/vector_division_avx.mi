@@ -10,12 +10,7 @@ x = import x86
 // Guard udiv_v16i16_5: udiv <16 x i16> %a, splat (i16 5); preserve matching
 // lanes and value flow.
 func @udiv_v16i16_5 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<16 x i16>> = g.constant [constant="<16 x i16> <i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5, i16 5>"]
     %a:llvm<<16 x i16>>, %2:state = g.load [align=1] %in, %0
@@ -27,6 +22,7 @@ func @udiv_v16i16_5 {
 }
 // ```output
 // func @udiv_v16i16_5 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %17:state, %16:x.vr256, %3:x.gr64
 //     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.udiv_v16i16_5.v256.cccdcccdcccdcccdcccdcccdcccdcccdcccdcccdcccdcccdcccdcccdcccdcccd@RIPREL] %14:state
@@ -42,12 +38,7 @@ func @udiv_v16i16_5 {
 // Guard srem_v4i32_m7: srem <4 x i32> %a, splat (i32 -7); preserve matching
 // lanes and value flow.
 func @srem_v4i32_m7 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
     %a:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
@@ -59,6 +50,7 @@ func @srem_v4i32_m7 {
 }
 // ```output
 // func @srem_v4i32_m7 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSmr [(#2)] %27:state, %26:x.vr128, %3:x.gr64
 //     %12:state, %13:x.vr128 = x.VMOVUPSrm [@const.srem_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d@RIPREL] %14:state
@@ -84,12 +76,7 @@ func @srem_v4i32_m7 {
 // Guard srem_v8i32_120: srem <8 x i32> %a, splat (i32 120); preserve matching
 // lanes and value flow.
 func @srem_v8i32_120 {
-  context {
-    policy: {
-      target_cpu: "haswell",
-      tune_cpu: "haswell",
-    },
-  }
+  attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 120, i32 120, i32 120, i32 120, i32 120, i32 120, i32 120, i32 120>"]
     %a:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
@@ -101,6 +88,7 @@ func @srem_v8i32_120 {
 }
 // ```output
 // func @srem_v8i32_120 {
+//   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %28:state, %27:x.vr256, %3:x.gr64
 //     %12:state, %13:x.vr256 = x.VMOVUPSYrm [@const.srem_v8i32_120.v256.8888888988888889888888898888888988888889888888898888888988888889@RIPREL] %14:state

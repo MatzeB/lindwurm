@@ -10,11 +10,7 @@ declare i32 @quotient_signs(ptr, ptr) "target-cpu"="x86-64"
 }
 g = import generic
 func @quotient_signs {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
     %llvm.x86.sse2.pmovmskb.128:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
     %x:llvm<<16 x i8>>, %1:state = g.load [align=1] %a, %0
@@ -28,6 +24,7 @@ func @quotient_signs {
 }
 // ```output
 // func @quotient_signs {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
 //     %llvm.x86.sse2.pmovmskb.128:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
 //     %1:llvm<i8>, %2:state = g.load [align=1] %a, %0

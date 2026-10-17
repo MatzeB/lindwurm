@@ -32,11 +32,7 @@ x = import x86
 // Guard trunc64_32: trunc <2 x i64> %v to <2 x i32>; preserve matching lanes
 // and value flow.
 func @trunc64_32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
     %2:i32 = g.iconst [1]
@@ -57,6 +53,7 @@ func @trunc64_32 {
 }
 // ```output
 // func @trunc64_32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP32ri [4294967295] %16:x.gr64<sub_32bit>
@@ -79,11 +76,7 @@ func @trunc64_32 {
 // Guard trunc64_16: trunc <2 x i64> %v to <2 x i16>; preserve matching lanes
 // and value flow.
 func @trunc64_16 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [-32768]
     %2:i32 = g.iconst [1]
@@ -104,6 +97,7 @@ func @trunc64_16 {
 }
 // ```output
 // func @trunc64_16 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP16ri [65535] %16:x.gr64<sub_16bit>
@@ -128,11 +122,7 @@ func @trunc64_16 {
 // Guard trunc32_16: trunc <4 x i32> %v to <4 x i16>; preserve matching lanes
 // and value flow.
 func @trunc32_16 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32<i16> = g.iconst [7]
@@ -162,6 +152,7 @@ func @trunc32_16 {
 }
 // ```output
 // func @trunc32_16 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -195,11 +186,7 @@ func @trunc32_16 {
 // Guard trunc32_8: trunc <4 x i32> %v to <4 x i8>; preserve matching lanes
 // and value flow.
 func @trunc32_8 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32<i8> = g.iconst [7]
@@ -229,6 +216,7 @@ func @trunc32_8 {
 }
 // ```output
 // func @trunc32_8 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -268,11 +256,7 @@ func @trunc32_8 {
 // Guard trunc16_8: trunc <8 x i16> %v to <8 x i8>; preserve matching lanes
 // and value flow.
 func @trunc16_8 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [127]
     %2:i32 = g.iconst [7]
@@ -321,6 +305,7 @@ func @trunc16_8 {
 }
 // ```output
 // func @trunc16_8 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -381,11 +366,7 @@ func @trunc16_8 {
 // Guard zext8_16: zext <8 x i8> %v to <8 x i16>; preserve matching lanes and
 // value flow.
 func @zext8_16 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [126]
     %2:i32 = g.iconst [7]
@@ -435,6 +416,7 @@ func @zext8_16 {
 }
 // ```output
 // func @zext8_16 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -487,11 +469,7 @@ func @zext8_16 {
 // Guard sext8_16: sext <8 x i8> %v to <8 x i16>; preserve matching lanes and
 // value flow.
 func @sext8_16 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [126]
     %2:i32 = g.iconst [7]
@@ -541,6 +519,7 @@ func @sext8_16 {
 }
 // ```output
 // func @sext8_16 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -594,11 +573,7 @@ func @sext8_16 {
 // Guard zext8_32: zext <4 x i8> %v to <4 x i32>; preserve matching lanes and
 // value flow.
 func @zext8_32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [127]
@@ -628,6 +603,7 @@ func @zext8_32 {
 }
 // ```output
 // func @zext8_32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -665,11 +641,7 @@ func @zext8_32 {
 // Guard sext8_32: sext <4 x i8> %v to <4 x i32>; preserve matching lanes and
 // value flow.
 func @sext8_32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [127]
@@ -699,6 +671,7 @@ func @sext8_32 {
 }
 // ```output
 // func @sext8_32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -738,11 +711,7 @@ func @sext8_32 {
 // Guard zext16_32: zext <4 x i16> %v to <4 x i32>; preserve matching lanes
 // and value flow.
 func @zext16_32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [32767]
@@ -772,6 +741,7 @@ func @zext16_32 {
 }
 // ```output
 // func @zext16_32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -807,11 +777,7 @@ func @zext16_32 {
 // Guard sext16_32: sext <4 x i16> %v to <4 x i32>; preserve matching lanes
 // and value flow.
 func @sext16_32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [32767]
@@ -841,6 +807,7 @@ func @sext16_32 {
 }
 // ```output
 // func @sext16_32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -877,11 +844,7 @@ func @sext16_32 {
 // Guard zext16_64: zext <2 x i16> %v to <2 x i64>; preserve matching lanes
 // and value flow.
 func @zext16_64 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [32768]
     %2:i32 = g.iconst [1]
@@ -902,6 +865,7 @@ func @zext16_64 {
 }
 // ```output
 // func @zext16_64 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [65535] %16:x.gr64
@@ -927,11 +891,7 @@ func @zext16_64 {
 // Guard sext16_64: sext <2 x i16> %v to <2 x i64>; preserve matching lanes
 // and value flow.
 func @sext16_64 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-32768]
     %2:i32 = g.iconst [1]
@@ -952,6 +912,7 @@ func @sext16_64 {
 }
 // ```output
 // func @sext16_64 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [-1] %16:x.gr64
@@ -979,11 +940,7 @@ func @sext16_64 {
 // Guard zext32_64: zext <2 x i32> %v to <2 x i64>; preserve matching lanes
 // and value flow.
 func @zext32_64 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [2147483648]
     %2:i32 = g.iconst [1]
@@ -1004,6 +961,7 @@ func @zext32_64 {
 }
 // ```output
 // func @zext32_64 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64rr %16:x.gr64, %17:x.gr64
@@ -1029,11 +987,7 @@ func @zext32_64 {
 // Guard sext32_64: sext <2 x i32> %v to <2 x i64>; preserve matching lanes
 // and value flow.
 func @sext32_64 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-2147483648]
     %2:i32 = g.iconst [1]
@@ -1054,6 +1008,7 @@ func @sext32_64 {
 }
 // ```output
 // func @sext32_64 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [-1] %16:x.gr64
@@ -1078,11 +1033,7 @@ func @sext32_64 {
 // Guard mul1: mul <1 x i32> %v, <i32 17>; preserve matching lanes and value
 // flow.
 func @mul1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-17]
     %2:i32 = g.iconst [0]
@@ -1099,6 +1050,7 @@ func @mul1 {
 }
 // ```output
 // func @mul1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [4294967279] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -1122,11 +1074,7 @@ func @mul1 {
 // Guard mul2: mul <2 x i32> %v, <i32 17, i32 4275878552>; preserve matching
 // lanes and value flow.
 func @mul2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-19088744]
     %2:i32 = g.iconst [1]
@@ -1148,6 +1096,7 @@ func @mul2 {
 }
 // ```output
 // func @mul2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP32ri [4294967279] %16:x.gr64<sub_32bit>
@@ -1177,11 +1126,7 @@ func @mul2 {
 // Guard mul4: mul <4 x i32> %v, <i32 17, i32 4275878552, i32 65537, i32
 // 2271560481>; preserve matching lanes and value flow.
 func @mul4 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-578940383]
     %2:i32 = g.iconst [3]
@@ -1213,6 +1158,7 @@ func @mul4 {
 }
 // ```output
 // func @mul4 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1254,11 +1200,7 @@ func @mul4 {
 // Guard mul64x1: mul <1 x i64> %v, <i64 18364758544493064720>; preserve
 // matching lanes and value flow.
 func @mul64x1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [81985529216486896]
     %2:i32 = g.iconst [0]
@@ -1275,6 +1217,7 @@ func @mul64x1 {
 }
 // ```output
 // func @mul64x1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP64rr %11:x.gr64, %12:x.gr64
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -1300,11 +1243,7 @@ func @mul64x1 {
 // Guard mul64x2: mul <2 x i64> %v, <i64 18364758544493064720, i64
 // 9756277977086449272>; preserve matching lanes and value flow.
 func @mul64x2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [552400188023922296]
     %2:i32 = g.iconst [1]
@@ -1326,6 +1265,7 @@ func @mul64x2 {
 }
 // ```output
 // func @mul64x2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64rr %16:x.gr64, %17:x.gr64
@@ -1358,11 +1298,7 @@ func @mul64x2 {
 // Guard shl16_0: shl <8 x i16> %v, <i16 0, i16 0, i16 0, i16 0, i16 0, i16 0,
 // i16 0, i16 0>; preserve matching lanes and value flow.
 func @shl16_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [37]
     %2:i32 = g.iconst [7]
@@ -1414,6 +1350,7 @@ func @shl16_0 {
 }
 // ```output
 // func @shl16_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1465,11 +1402,7 @@ func @shl16_0 {
 // Guard shl16_1: shl <8 x i16> %v, <i16 1, i16 1, i16 1, i16 1, i16 1, i16 1,
 // i16 1, i16 1>; preserve matching lanes and value flow.
 func @shl16_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [74]
     %2:i32 = g.iconst [7]
@@ -1519,6 +1452,7 @@ func @shl16_1 {
 }
 // ```output
 // func @shl16_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1570,11 +1504,7 @@ func @shl16_1 {
 // Guard shl16_15: shl <8 x i16> %v, <i16 15, i16 15, i16 15, i16 15, i16 15,
 // i16 15, i16 15, i16 15>; preserve matching lanes and value flow.
 func @shl16_15 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [7]
     %2:i32 = g.iconst [6]
@@ -1620,6 +1550,7 @@ func @shl16_15 {
 }
 // ```output
 // func @shl16_15 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1671,11 +1602,7 @@ func @shl16_15 {
 // Guard lshr16_0: lshr <8 x i16> %v, <i16 0, i16 0, i16 0, i16 0, i16 0, i16
 // 0, i16 0, i16 0>; preserve matching lanes and value flow.
 func @lshr16_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [37]
     %2:i32 = g.iconst [7]
@@ -1727,6 +1654,7 @@ func @lshr16_0 {
 }
 // ```output
 // func @lshr16_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1778,11 +1706,7 @@ func @lshr16_0 {
 // Guard lshr16_1: lshr <8 x i16> %v, <i16 1, i16 1, i16 1, i16 1, i16 1, i16
 // 1, i16 1, i16 1>; preserve matching lanes and value flow.
 func @lshr16_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [18]
     %2:i32 = g.iconst [7]
@@ -1833,6 +1757,7 @@ func @lshr16_1 {
 }
 // ```output
 // func @lshr16_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1884,11 +1809,7 @@ func @lshr16_1 {
 // Guard lshr16_15: lshr <8 x i16> %v, <i16 15, i16 15, i16 15, i16 15, i16
 // 15, i16 15, i16 15, i16 15>; preserve matching lanes and value flow.
 func @lshr16_15 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [7]
     %2:i32 = g.iconst [6]
@@ -1934,6 +1855,7 @@ func @lshr16_15 {
 }
 // ```output
 // func @lshr16_15 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1985,11 +1907,7 @@ func @lshr16_15 {
 // Guard ashr16_0: ashr <8 x i16> %v, <i16 0, i16 0, i16 0, i16 0, i16 0, i16
 // 0, i16 0, i16 0>; preserve matching lanes and value flow.
 func @ashr16_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [37]
     %2:i32 = g.iconst [7]
@@ -2041,6 +1959,7 @@ func @ashr16_0 {
 }
 // ```output
 // func @ashr16_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2092,11 +2011,7 @@ func @ashr16_0 {
 // Guard ashr16_1: ashr <8 x i16> %v, <i16 1, i16 1, i16 1, i16 1, i16 1, i16
 // 1, i16 1, i16 1>; preserve matching lanes and value flow.
 func @ashr16_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [18]
     %2:i32 = g.iconst [7]
@@ -2147,6 +2062,7 @@ func @ashr16_1 {
 }
 // ```output
 // func @ashr16_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2198,11 +2114,7 @@ func @ashr16_1 {
 // Guard ashr16_15: ashr <8 x i16> %v, <i16 15, i16 15, i16 15, i16 15, i16
 // 15, i16 15, i16 15, i16 15>; preserve matching lanes and value flow.
 func @ashr16_15 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [7]
     %2:i32 = g.iconst [6]
@@ -2248,6 +2160,7 @@ func @ashr16_15 {
 }
 // ```output
 // func @ashr16_15 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2299,11 +2212,7 @@ func @ashr16_15 {
 // Guard shl32_0: shl <4 x i32> %v, <i32 0, i32 0, i32 0, i32 0>; preserve
 // matching lanes and value flow.
 func @shl32_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [2147483647]
@@ -2334,6 +2243,7 @@ func @shl32_0 {
 }
 // ```output
 // func @shl32_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2368,11 +2278,7 @@ func @shl32_0 {
 // Guard shl32_1: shl <4 x i32> %v, <i32 1, i32 1, i32 1, i32 1>; preserve
 // matching lanes and value flow.
 func @shl32_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [2]
@@ -2401,6 +2307,7 @@ func @shl32_1 {
 }
 // ```output
 // func @shl32_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2435,11 +2342,7 @@ func @shl32_1 {
 // Guard shl32_31: shl <4 x i32> %v, <i32 31, i32 31, i32 31, i32 31>;
 // preserve matching lanes and value flow.
 func @shl32_31 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [2]
@@ -2468,6 +2371,7 @@ func @shl32_31 {
 }
 // ```output
 // func @shl32_31 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2502,11 +2406,7 @@ func @shl32_31 {
 // Guard lshr32_0: lshr <4 x i32> %v, <i32 0, i32 0, i32 0, i32 0>; preserve
 // matching lanes and value flow.
 func @lshr32_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [2147483647]
@@ -2537,6 +2437,7 @@ func @lshr32_0 {
 }
 // ```output
 // func @lshr32_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2571,11 +2472,7 @@ func @lshr32_0 {
 // Guard lshr32_1: lshr <4 x i32> %v, <i32 1, i32 1, i32 1, i32 1>; preserve
 // matching lanes and value flow.
 func @lshr32_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [1073741823]
@@ -2606,6 +2503,7 @@ func @lshr32_1 {
 }
 // ```output
 // func @lshr32_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2640,11 +2538,7 @@ func @lshr32_1 {
 // Guard lshr32_31: lshr <4 x i32> %v, <i32 31, i32 31, i32 31, i32 31>;
 // preserve matching lanes and value flow.
 func @lshr32_31 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [2]
@@ -2672,6 +2566,7 @@ func @lshr32_31 {
 }
 // ```output
 // func @lshr32_31 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2706,11 +2601,7 @@ func @lshr32_31 {
 // Guard ashr32_0: ashr <4 x i32> %v, <i32 0, i32 0, i32 0, i32 0>; preserve
 // matching lanes and value flow.
 func @ashr32_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [2147483647]
@@ -2741,6 +2632,7 @@ func @ashr32_0 {
 }
 // ```output
 // func @ashr32_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2775,11 +2667,7 @@ func @ashr32_0 {
 // Guard ashr32_1: ashr <4 x i32> %v, <i32 1, i32 1, i32 1, i32 1>; preserve
 // matching lanes and value flow.
 func @ashr32_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [1073741823]
@@ -2810,6 +2698,7 @@ func @ashr32_1 {
 }
 // ```output
 // func @ashr32_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2844,11 +2733,7 @@ func @ashr32_1 {
 // Guard ashr32_31: ashr <4 x i32> %v, <i32 31, i32 31, i32 31, i32 31>;
 // preserve matching lanes and value flow.
 func @ashr32_31 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [3]
     %2:i32 = g.iconst [2]
@@ -2877,6 +2762,7 @@ func @ashr32_31 {
 }
 // ```output
 // func @ashr32_31 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -2911,11 +2797,7 @@ func @ashr32_31 {
 // Guard shl64_0: shl <2 x i64> %v, <i64 0, i64 0>; preserve matching lanes
 // and value flow.
 func @shl64_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-9223372036854775808]
     %2:i32 = g.iconst [1]
@@ -2937,6 +2819,7 @@ func @shl64_0 {
 }
 // ```output
 // func @shl64_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [-1] %16:x.gr64
@@ -2960,11 +2843,7 @@ func @shl64_0 {
 // Guard shl64_1: shl <2 x i64> %v, <i64 1, i64 1>; preserve matching lanes
 // and value flow.
 func @shl64_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i32 = g.iconst [1]
@@ -2986,6 +2865,7 @@ func @shl64_1 {
 }
 // ```output
 // func @shl64_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [-2] %16:x.gr64
@@ -3008,11 +2888,7 @@ func @shl64_1 {
 // Guard shl64_63: shl <2 x i64> %v, <i64 63, i64 63>; preserve matching lanes
 // and value flow.
 func @shl64_63 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i32 = g.iconst [1]
@@ -3034,6 +2910,7 @@ func @shl64_63 {
 }
 // ```output
 // func @shl64_63 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64rr %16:x.gr64, %17:x.gr64
@@ -3057,11 +2934,7 @@ func @shl64_63 {
 // Guard lshr64_0: lshr <2 x i64> %v, <i64 0, i64 0>; preserve matching lanes
 // and value flow.
 func @lshr64_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-9223372036854775808]
     %2:i32 = g.iconst [1]
@@ -3083,6 +2956,7 @@ func @lshr64_0 {
 }
 // ```output
 // func @lshr64_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [-1] %16:x.gr64
@@ -3106,11 +2980,7 @@ func @lshr64_0 {
 // Guard lshr64_1: lshr <2 x i64> %v, <i64 1, i64 1>; preserve matching lanes
 // and value flow.
 func @lshr64_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [4611686018427387904]
     %2:i32 = g.iconst [1]
@@ -3132,6 +3002,7 @@ func @lshr64_1 {
 }
 // ```output
 // func @lshr64_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64rr %16:x.gr64, %17:x.gr64
@@ -3156,11 +3027,7 @@ func @lshr64_1 {
 // Guard lshr64_63: lshr <2 x i64> %v, <i64 63, i64 63>; preserve matching
 // lanes and value flow.
 func @lshr64_63 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [1]
     %2:i64 = g.iconst [1]
@@ -3181,6 +3048,7 @@ func @lshr64_63 {
 }
 // ```output
 // func @lshr64_63 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [1] %16:x.gr64
@@ -3203,11 +3071,7 @@ func @lshr64_63 {
 // Guard add16i8: llvm.vector.reduce.add.v16i8; preserve matching lanes and
 // value flow.
 func @add16i8 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [24]
     %llvm.vector.reduce.add.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.add.v16i8]
@@ -3222,6 +3086,7 @@ func @add16i8 {
 }
 // ```output
 // func @add16i8 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP8ri [24] %19:x.gr64<sub_8bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3245,11 +3110,7 @@ func @add16i8 {
 // Guard xor16i8: llvm.vector.reduce.xor.v16i8; preserve matching lanes and
 // value flow.
 func @xor16i8 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [0]
     %llvm.vector.reduce.xor.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.xor.v16i8]
@@ -3264,6 +3125,7 @@ func @xor16i8 {
 }
 // ```output
 // func @xor16i8 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.TEST8rr %19:x.gr64<sub_8bit>, %19:x.gr64<sub_8bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3287,11 +3149,7 @@ func @xor16i8 {
 // Guard and16i8: llvm.vector.reduce.and.v16i8; preserve matching lanes and
 // value flow.
 func @and16i8 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [0]
     %llvm.vector.reduce.and.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.and.v16i8]
@@ -3306,6 +3164,7 @@ func @and16i8 {
 }
 // ```output
 // func @and16i8 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.TEST8rr %19:x.gr64<sub_8bit>, %19:x.gr64<sub_8bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3329,11 +3188,7 @@ func @and16i8 {
 // Guard or16i8: llvm.vector.reduce.or.v16i8; preserve matching lanes and
 // value flow.
 func @or16i8 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [-1]
     %llvm.vector.reduce.or.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.or.v16i8]
@@ -3348,6 +3203,7 @@ func @or16i8 {
 }
 // ```output
 // func @or16i8 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP8ri [255] %19:x.gr64<sub_8bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3371,11 +3227,7 @@ func @or16i8 {
 // Guard add8i16: llvm.vector.reduce.add.v8i16; preserve matching lanes and
 // value flow.
 func @add8i16 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [364]
     %llvm.vector.reduce.add.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.add.v8i16]
@@ -3390,6 +3242,7 @@ func @add8i16 {
 }
 // ```output
 // func @add8i16 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP16ri [364] %17:x.gr64<sub_16bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3411,11 +3264,7 @@ func @add8i16 {
 // Guard xor8i16: llvm.vector.reduce.xor.v8i16; preserve matching lanes and
 // value flow.
 func @xor8i16 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [80]
     %llvm.vector.reduce.xor.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.xor.v8i16]
@@ -3430,6 +3279,7 @@ func @xor8i16 {
 }
 // ```output
 // func @xor8i16 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP16ri [80] %17:x.gr64<sub_16bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3451,11 +3301,7 @@ func @xor8i16 {
 // Guard and8i16: llvm.vector.reduce.and.v8i16; preserve matching lanes and
 // value flow.
 func @and8i16 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [-32768]
     %llvm.vector.reduce.and.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.and.v8i16]
@@ -3470,6 +3316,7 @@ func @and8i16 {
 }
 // ```output
 // func @and8i16 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP16ri [32768] %17:x.gr64<sub_16bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3491,11 +3338,7 @@ func @and8i16 {
 // Guard or8i16: llvm.vector.reduce.or.v8i16; preserve matching lanes and
 // value flow.
 func @or8i16 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [-32641]
     %llvm.vector.reduce.or.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.or.v8i16]
@@ -3510,6 +3353,7 @@ func @or8i16 {
 }
 // ```output
 // func @or8i16 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP16ri [32895] %17:x.gr64<sub_16bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3531,11 +3375,7 @@ func @or8i16 {
 // Guard add4i32: llvm.vector.reduce.add.v4i32; preserve matching lanes and
 // value flow.
 func @add4i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [78]
     %llvm.vector.reduce.add.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v4i32]
@@ -3550,6 +3390,7 @@ func @add4i32 {
 }
 // ```output
 // func @add4i32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [78] %15:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3569,11 +3410,7 @@ func @add4i32 {
 // Guard xor4i32: llvm.vector.reduce.xor.v4i32; preserve matching lanes and
 // value flow.
 func @xor4i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [48]
     %llvm.vector.reduce.xor.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.xor.v4i32]
@@ -3588,6 +3425,7 @@ func @xor4i32 {
 }
 // ```output
 // func @xor4i32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [48] %15:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3607,11 +3445,7 @@ func @xor4i32 {
 // Guard and4i32: llvm.vector.reduce.and.v4i32; preserve matching lanes and
 // value flow.
 func @and4i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
     %llvm.vector.reduce.and.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.and.v4i32]
@@ -3626,6 +3460,7 @@ func @and4i32 {
 }
 // ```output
 // func @and4i32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [2147483648] %15:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3645,11 +3480,7 @@ func @and4i32 {
 // Guard or4i32: llvm.vector.reduce.or.v4i32; preserve matching lanes and
 // value flow.
 func @or4i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483585]
     %llvm.vector.reduce.or.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.or.v4i32]
@@ -3664,6 +3495,7 @@ func @or4i32 {
 }
 // ```output
 // func @or4i32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [2147483711] %15:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3683,11 +3515,7 @@ func @or4i32 {
 // Guard add2i64: llvm.vector.reduce.add.v2i64; preserve matching lanes and
 // value flow.
 func @add2i64 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [13]
     %llvm.vector.reduce.add.v2i64:i64<ptr> = g.global [@llvm.vector.reduce.add.v2i64]
@@ -3702,6 +3530,7 @@ func @add2i64 {
 }
 // ```output
 // func @add2i64 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP64ri32 [13] %13:x.gr64
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3719,11 +3548,7 @@ func @add2i64 {
 // Guard xor2i64: llvm.vector.reduce.xor.v2i64; preserve matching lanes and
 // value flow.
 func @xor2i64 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [13]
     %llvm.vector.reduce.xor.v2i64:i64<ptr> = g.global [@llvm.vector.reduce.xor.v2i64]
@@ -3738,6 +3563,7 @@ func @xor2i64 {
 }
 // ```output
 // func @xor2i64 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP64ri32 [13] %13:x.gr64
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3755,11 +3581,7 @@ func @xor2i64 {
 // Guard and2i64: llvm.vector.reduce.and.v2i64; preserve matching lanes and
 // value flow.
 func @and2i64 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-9223372036854775808]
     %llvm.vector.reduce.and.v2i64:i64<ptr> = g.global [@llvm.vector.reduce.and.v2i64]
@@ -3774,6 +3596,7 @@ func @and2i64 {
 }
 // ```output
 // func @and2i64 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP64rr %13:x.gr64, %14:x.gr64
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3792,11 +3615,7 @@ func @and2i64 {
 // Guard or2i64: llvm.vector.reduce.or.v2i64; preserve matching lanes and
 // value flow.
 func @or2i64 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-9223372036854775795]
     %llvm.vector.reduce.or.v2i64:i64<ptr> = g.global [@llvm.vector.reduce.or.v2i64]
@@ -3811,6 +3630,7 @@ func @or2i64 {
 }
 // ```output
 // func @or2i64 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP64rr %13:x.gr64, %14:x.gr64
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3829,11 +3649,7 @@ func @or2i64 {
 // Guard add1i32: llvm.vector.reduce.add.v1i32; preserve matching lanes and
 // value flow.
 func @add1i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
     %llvm.vector.reduce.add.v1i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v1i32]
@@ -3848,6 +3664,7 @@ func @add1i32 {
 }
 // ```output
 // func @add1i32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [2147483648] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3863,11 +3680,7 @@ func @add1i32 {
 // Guard xor1i32: llvm.vector.reduce.xor.v1i32; preserve matching lanes and
 // value flow.
 func @xor1i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
     %llvm.vector.reduce.xor.v1i32:i64<ptr> = g.global [@llvm.vector.reduce.xor.v1i32]
@@ -3882,6 +3695,7 @@ func @xor1i32 {
 }
 // ```output
 // func @xor1i32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [2147483648] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3897,11 +3711,7 @@ func @xor1i32 {
 // Guard and1i32: llvm.vector.reduce.and.v1i32; preserve matching lanes and
 // value flow.
 func @and1i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
     %llvm.vector.reduce.and.v1i32:i64<ptr> = g.global [@llvm.vector.reduce.and.v1i32]
@@ -3916,6 +3726,7 @@ func @and1i32 {
 }
 // ```output
 // func @and1i32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [2147483648] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3931,11 +3742,7 @@ func @and1i32 {
 // Guard or1i32: llvm.vector.reduce.or.v1i32; preserve matching lanes and
 // value flow.
 func @or1i32 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
     %llvm.vector.reduce.or.v1i32:i64<ptr> = g.global [@llvm.vector.reduce.or.v1i32]
@@ -3950,6 +3757,7 @@ func @or1i32 {
 }
 // ```output
 // func @or1i32 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [2147483648] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -3965,11 +3773,7 @@ func @or1i32 {
 // Guard udiv32_0: udiv <4 x i32> %v, <i32 1, i32 1000, i32 1100, i32 7>;
 // preserve matching lanes and value flow.
 func @udiv32_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [1763668]
     %2:i32 = g.iconst [1952257]
@@ -4009,6 +3813,7 @@ func @udiv32_0 {
 }
 // ```output
 // func @udiv32_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4046,11 +3851,7 @@ func @udiv32_0 {
 // Guard udiv32_1: udiv <4 x i32> %v, <i32 2147483648, i32 4294967295, i32 16,
 // i32 3>; preserve matching lanes and value flow.
 func @udiv32_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [4]
     %2:i32 = g.iconst [6172]
@@ -4090,6 +3891,7 @@ func @udiv32_1 {
 }
 // ```output
 // func @udiv32_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4127,11 +3929,7 @@ func @udiv32_1 {
 // Guard udiv32_2: udiv <4 x i32> %v, <i32 4294967295, i32 1, i32 1200, i32
 // 8>; preserve matching lanes and value flow.
 func @udiv32_2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [536870911]
     %2:i32 = g.iconst [1028]
@@ -4170,6 +3968,7 @@ func @udiv32_2 {
 }
 // ```output
 // func @udiv32_2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4205,11 +4004,7 @@ func @udiv32_2 {
 // Guard urem32_0: urem <4 x i32> %v, <i32 1, i32 1000, i32 1100, i32 7>;
 // preserve matching lanes and value flow.
 func @urem32_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [2]
     %2:i32 = g.iconst [948]
@@ -4249,6 +4044,7 @@ func @urem32_0 {
 }
 // ```output
 // func @urem32_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4293,11 +4089,7 @@ func @urem32_0 {
 // Guard urem32_1: urem <4 x i32> %v, <i32 2147483648, i32 4294967295, i32 16,
 // i32 3>; preserve matching lanes and value flow.
 func @urem32_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [1]
     %2:i32 = g.iconst [13]
@@ -4336,6 +4128,7 @@ func @urem32_1 {
 }
 // ```output
 // func @urem32_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4377,11 +4170,7 @@ func @urem32_1 {
 // Guard urem32_2: urem <4 x i32> %v, <i32 4294967295, i32 1, i32 1200, i32
 // 8>; preserve matching lanes and value flow.
 func @urem32_2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [7]
     %2:i32 = g.iconst [967]
@@ -4420,6 +4209,7 @@ func @urem32_2 {
 }
 // ```output
 // func @urem32_2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4460,11 +4250,7 @@ func @urem32_2 {
 // Guard sdiv32_0: sdiv <4 x i32> %v, <i32 1, i32 1000, i32 1100, i32 7>;
 // preserve matching lanes and value flow.
 func @sdiv32_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [1763668]
     %2:i32 = g.iconst [-1952257]
@@ -4503,6 +4289,7 @@ func @sdiv32_0 {
 }
 // ```output
 // func @sdiv32_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4549,11 +4336,7 @@ func @sdiv32_0 {
 // Guard sdiv32_1: sdiv <4 x i32> %v, <i32 -2147483648, i32 -1, i32 16, i32
 // 3>; preserve matching lanes and value flow.
 func @sdiv32_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [4]
     %2:i32 = g.iconst [6172]
@@ -4593,6 +4376,7 @@ func @sdiv32_1 {
 }
 // ```output
 // func @sdiv32_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4637,11 +4421,7 @@ func @sdiv32_1 {
 // Guard sdiv32_2: sdiv <4 x i32> %v, <i32 -1, i32 1, i32 1200, i32 8>;
 // preserve matching lanes and value flow.
 func @sdiv32_2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [1028]
     %2:i32 = g.iconst [0]
@@ -4679,6 +4459,7 @@ func @sdiv32_2 {
 }
 // ```output
 // func @sdiv32_2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4718,11 +4499,7 @@ func @sdiv32_2 {
 // Guard srem32_0: srem <4 x i32> %v, <i32 1, i32 1000, i32 1100, i32 7>;
 // preserve matching lanes and value flow.
 func @srem32_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [2]
     %2:i32 = g.iconst [-948]
@@ -4762,6 +4539,7 @@ func @srem32_0 {
 }
 // ```output
 // func @srem32_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4815,11 +4593,7 @@ func @srem32_0 {
 // Guard srem32_1: srem <4 x i32> %v, <i32 -2147483648, i32 -1, i32 16, i32
 // 3>; preserve matching lanes and value flow.
 func @srem32_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [1]
     %2:i32 = g.iconst [13]
@@ -4858,6 +4632,7 @@ func @srem32_1 {
 }
 // ```output
 // func @srem32_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4906,11 +4681,7 @@ func @srem32_1 {
 // Guard srem32_2: srem <4 x i32> %v, <i32 -1, i32 1, i32 1200, i32 8>;
 // preserve matching lanes and value flow.
 func @srem32_2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [967]
     %2:i32 = g.iconst [0]
@@ -4948,6 +4719,7 @@ func @srem32_2 {
 }
 // ```output
 // func @srem32_2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -4992,11 +4764,7 @@ func @srem32_2 {
 // Guard udiv64_0: udiv <2 x i64> %v, <i64 1, i64 1000>; preserve matching
 // lanes and value flow.
 func @udiv64_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [18446744073709551]
     %2:i64 = g.iconst [0]
@@ -5020,6 +4788,7 @@ func @udiv64_0 {
 }
 // ```output
 // func @udiv64_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %17:x.gr64, %17:x.gr64
@@ -5044,11 +4813,7 @@ func @udiv64_0 {
 // Guard udiv64_1: udiv <2 x i64> %v, <i64 9223372036854775808, i64
 // 18446744073709551615>; preserve matching lanes and value flow.
 func @udiv64_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [1]
@@ -5072,6 +4837,7 @@ func @udiv64_1 {
 }
 // ```output
 // func @udiv64_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [1] %19:x.gr64
@@ -5095,11 +4861,7 @@ func @udiv64_1 {
 // Guard udiv64_2: udiv <2 x i64> %v, <i64 18446744073709551615, i64 1>;
 // preserve matching lanes and value flow.
 func @udiv64_2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [-1]
@@ -5122,6 +4884,7 @@ func @udiv64_2 {
 }
 // ```output
 // func @udiv64_2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %23:x.gr64, %23:x.gr64
@@ -5144,11 +4907,7 @@ func @udiv64_2 {
 // Guard urem64_0: urem <2 x i64> %v, <i64 1, i64 1000>; preserve matching
 // lanes and value flow.
 func @urem64_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [615]
     %2:i64 = g.iconst [0]
@@ -5172,6 +4931,7 @@ func @urem64_0 {
 }
 // ```output
 // func @urem64_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %19:x.gr64, %19:x.gr64
@@ -5198,11 +4958,7 @@ func @urem64_0 {
 // Guard urem64_1: urem <2 x i64> %v, <i64 9223372036854775808, i64
 // 18446744073709551615>; preserve matching lanes and value flow.
 func @urem64_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [9223372036854775807]
     %2:i64 = g.iconst [-9223372036854775808]
@@ -5225,6 +4981,7 @@ func @urem64_1 {
 }
 // ```output
 // func @urem64_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64rr %20:x.gr64, %22:x.gr64
@@ -5253,11 +5010,7 @@ func @urem64_1 {
 // Guard urem64_2: urem <2 x i64> %v, <i64 18446744073709551615, i64 1>;
 // preserve matching lanes and value flow.
 func @urem64_2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [-1]
@@ -5280,6 +5033,7 @@ func @urem64_2 {
 }
 // ```output
 // func @urem64_2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %27:x.gr64, %27:x.gr64
@@ -5305,11 +5059,7 @@ func @urem64_2 {
 // Guard sdiv64_0: sdiv <2 x i64> %v, <i64 1, i64 1000>; preserve matching
 // lanes and value flow.
 func @sdiv64_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [1]
@@ -5332,6 +5082,7 @@ func @sdiv64_0 {
 }
 // ```output
 // func @sdiv64_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %17:x.gr64, %17:x.gr64
@@ -5356,11 +5107,7 @@ func @sdiv64_0 {
 // Guard sdiv64_1: sdiv <2 x i64> %v, <i64 -9223372036854775808, i64 -1>;
 // preserve matching lanes and value flow.
 func @sdiv64_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [9223372036854775807]
     %2:i64 = g.iconst [0]
@@ -5384,6 +5131,7 @@ func @sdiv64_1 {
 }
 // ```output
 // func @sdiv64_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %27:x.gr64, %27:x.gr64
@@ -5410,11 +5158,7 @@ func @sdiv64_1 {
 // Guard sdiv64_2: sdiv <2 x i64> %v, <i64 -1, i64 1>; preserve matching lanes
 // and value flow.
 func @sdiv64_2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [-1]
@@ -5437,6 +5181,7 @@ func @sdiv64_2 {
 }
 // ```output
 // func @sdiv64_2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %19:x.gr64, %19:x.gr64
@@ -5457,11 +5202,7 @@ func @sdiv64_2 {
 // Guard srem64_0: srem <2 x i64> %v, <i64 1, i64 1000>; preserve matching
 // lanes and value flow.
 func @srem64_0 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-1]
     %2:i64 = g.iconst [0]
@@ -5485,6 +5226,7 @@ func @srem64_0 {
 }
 // ```output
 // func @srem64_0 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %19:x.gr64, %19:x.gr64
@@ -5512,11 +5254,7 @@ func @srem64_0 {
 // Guard srem64_1: srem <2 x i64> %v, <i64 -9223372036854775808, i64 -1>;
 // preserve matching lanes and value flow.
 func @srem64_1 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [-9223372036854775808]
@@ -5539,6 +5277,7 @@ func @srem64_1 {
 }
 // ```output
 // func @srem64_1 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64ri32 [-1] %28:x.gr64
@@ -5566,11 +5305,7 @@ func @srem64_1 {
 // Guard srem64_2: srem <2 x i64> %v, <i64 -1, i64 1>; preserve matching lanes
 // and value flow.
 func @srem64_2 {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [-1]
@@ -5593,6 +5328,7 @@ func @srem64_2 {
 }
 // ```output
 // func @srem64_2 {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.TEST64rr %21:x.gr64, %21:x.gr64

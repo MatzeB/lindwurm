@@ -11,33 +11,8 @@ x = import x86
 // the calls and the return after it are clean then.
 // Guard before_loop: add i32 %i, 1; preserve matching lanes and value flow.
 func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
+  attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
   context {
-    policy: {
-      frame_pointer: "NONE",
-      features: [
-        "FeatureAVX",
-        "FeatureAVX2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
     constant_pool: "@const.before_loop.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32\n",
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
@@ -78,6 +53,7 @@ func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
 }
 // ```output
 // func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.gr64 = g.arbitrary [x.gr64]
 //     %11:state = g.arbitrary [state]
@@ -120,34 +96,7 @@ func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
 // Guard dirty_loop: add <8 x i32> %v, %v; preserve matching lanes and value
 // flow.
 func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      features: [
-        "FeatureAVX",
-        "FeatureAVX2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state, %11:x.rsp, %12:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
     %13:state, %14:x.rsp, %15:contents(stack.0) = x.PUSH64r %10:state, %11:x.rsp, %8:x.gr64
@@ -187,6 +136,7 @@ func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
 }
 // ```output
 // func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.rsp, %12:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
 //     %13:state, %14:x.rsp, %15:contents(stack.0) = x.PUSH64r %10:state, %11:x.rsp, %8:x.gr64
@@ -230,33 +180,8 @@ func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
 // into the inner loop.
 // Guard nested: add i32 %i, 1; preserve matching lanes and value flow.
 func @nested scheduled registers_assigned frame_layouted frame_lowered {
+  attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
   context {
-    policy: {
-      frame_pointer: "NONE",
-      features: [
-        "FeatureAVX",
-        "FeatureAVX2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
     constant_pool: "@const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32\n",
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
@@ -318,6 +243,7 @@ func @nested scheduled registers_assigned frame_layouted frame_lowered {
 }
 // ```output
 // func @nested scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.arbitrary [state]
 //     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64
@@ -382,34 +308,7 @@ func @nested scheduled registers_assigned frame_layouted frame_lowered {
 // (`_site()` checks that); the return after the reload needs one again.
 // Guard live_through: and i32 %i, 1; preserve matching lanes and value flow.
 func @live_through scheduled registers_assigned frame_layouted frame_lowered {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-      features: [
-        "FeatureAVX",
-        "FeatureAVX2",
-        "FeatureCMOV",
-        "FeatureCX8",
-        "FeatureFXSR",
-        "FeatureMMX",
-        "FeatureNOPL",
-        "FeatureSSE1",
-        "FeatureSSE2",
-        "FeatureSSE3",
-        "FeatureSSE41",
-        "FeatureSSE42",
-        "FeatureSSSE3",
-        "FeatureX86_64",
-        "FeatureX87",
-        "TuningFast15ByteNOP",
-        "TuningFastScalarFSQRT",
-        "TuningInsertVZEROUPPER",
-        "TuningMacroFusion",
-        "TuningSlow3OpsLEA",
-        "TuningSlowDivide64",
-      ],
-    },
-  }
+  attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %4:x.rsp, %10:x.gr64
     %14:state, %15:x.rsp, %16:contents(stack.0) = x.PUSH64r %11:state, %12:x.rsp, %9:x.gr64
@@ -465,6 +364,7 @@ func @live_through scheduled registers_assigned frame_layouted frame_lowered {
 }
 // ```output
 // func @live_through scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %4:x.rsp, %10:x.gr64
 //     %14:state, %15:x.rsp, %16:contents(stack.0) = x.PUSH64r %11:state, %12:x.rsp, %9:x.gr64

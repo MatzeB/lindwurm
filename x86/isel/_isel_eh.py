@@ -207,15 +207,14 @@ def landing_pad_actions(landing_pad: Operation) -> LandingPadActions:
 def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
     """The personality and type infos of a generic function with landing
     pads, numbered as `llvm.eh.typeid.for` was (exception_type_ids()); None
-    without a personality to name, as for MIR captured before selection,
-    whose context keeps only the function's declaration."""
+    without a personality to name."""
     if not any(
         operation.name is generic_ops.I_LandingPad
         for block in function
         for operation in block.operations
     ):
         return None
-    personality = g.function_declaration(function).personality
+    personality = function.personality
     if not isinstance(personality, GlobalValue):
         return None
     ids = exception_type_ids(function)

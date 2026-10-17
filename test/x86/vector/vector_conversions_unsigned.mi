@@ -8,11 +8,7 @@ x = import x86
 // Guard unsigned_pair: uitofp <2 x i32> %a to <2 x double>; preserve matching
 // lanes and value flow.
 func @unsigned_pair {
-  context {
-    policy: {
-      target_cpu: "x86-64",
-    },
-  }
+  attributes "target-cpu"="x86-64"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %a:llvm<<2 x i32>>, %1:state = g.load [align=1] %in, %0
     %r:llvm<<2 x double>> = g.uitofp %a
@@ -23,6 +19,7 @@ func @unsigned_pair {
 }
 // ```output
 // func @unsigned_pair {
+//   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.MOVUPSmr [(#2)] %19:state, %18:x.vr128, %2:x.gr64
 //     %11:x.vr128 = x.PSRLDri [31] %20:x.vr128

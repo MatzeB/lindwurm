@@ -8,11 +8,6 @@ g = import generic
 x = import x86
 // visit preserves pointer-derived values across calls and evictions; each
 func @visit scheduled {
-  context {
-    policy: {
-      frame_pointer: "NONE",
-    },
-  }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.frame_setup %0:state
     %10:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64

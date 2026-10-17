@@ -99,6 +99,10 @@ def _no_data(parse: Parser, _text: str, _line: int) -> None:
     raise parse.fail("this dialect has no module data")
 
 
+def _no_llvm(parse: Parser, _kind: str, _text: str) -> Any:
+    raise parse.fail("this dialect reads no LLVM text")
+
+
 def _no_register(_name: str) -> Register | None:
     return None
 
@@ -119,6 +123,9 @@ class ParseContext:
     # Reads the text of a `data { ... }` block, which starts on the given
     # line, into the module (doc/mir_self_contained.md).
     parse_data: Callable[[Parser, str, int], None] = _no_data
+    # Reads LLVM text of a kind of function entry: "attributes" for the
+    # attributes of the function, "constant" for its personality.
+    parse_llvm: Callable[[Parser, str, str], Any] = _no_llvm
     symbol_namespaces: Mapping[tuple[str, str], tuple[type[Enum], bool]] = field(
         default_factory=dict
     )
@@ -539,7 +546,23 @@ class Parser:
             raise self.fail("block labels must start on a new line")
         self.skip_newlines()
         while self.token is not RBRACE:
-            if self.maybe_name("context"):
+            if (
+                type(self.token) is Name
+                and self.token.text in ("attributes", "personality")
+                and not function.blocks
+            ):
+                # LLVM text up to the end of the line.
+                keyword = self.token.text
+                text = self.scanner.rest_of_line()
+                self.advance()
+                if keyword == "attributes":
+                    function.attributes = self.context.parse_llvm(self, keyword, text)
+                else:
+                    function.personality = self.context.parse_llvm(
+                        self, "constant", text
+                    )
+                self.end_of_line()
+            elif self.maybe_name("context"):
                 if function.blocks:
                     raise self.fail("function context must precede the first block")
                 data = parse_data(self)

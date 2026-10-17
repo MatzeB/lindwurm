@@ -18,6 +18,8 @@ from .data import DataValue
 from .target import MIRTarget
 
 if TYPE_CHECKING:
+    from llvm_ir.attributes import Attribute
+    from llvm_ir.constants import Constant
     from llvm_ir.function import Function
 
     from .exceptions import FunctionExceptions, LandingPadActions
@@ -164,6 +166,10 @@ class MIFunction(Region):
     # visibility, signature and calling convention, what references to it
     # need (doc/mir_self_contained.md).
     declaration: Function | None = field(init=False, default=None, repr=False)
+    # The function attributes that code generation reads, such as the target
+    # CPU, and the personality, a constant of the module's data or None.
+    attributes: tuple[Attribute, ...] = field(init=False, default=(), repr=False)
+    personality: Constant | None = field(init=False, default=None, repr=False)
     names: set[str] = field(init=False, default_factory=set)
     # Block labels and SSA names occupy separate namespaces in MIR text, but
     # their spellings are stored together in value_names.

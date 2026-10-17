@@ -65,6 +65,18 @@ spaces under labels. Edges use `> ^destination arguments`. Empty functions
 have no block labels or operations: `func @empty { }` (normally printed over
 multiple lines).
 
+Two entries before the first block carry what MIR keeps of the function's
+LLVM definition, each LLVM text up to the end of its line: `attributes`
+with the function attributes its policy reads (`POLICY_ATTRIBUTES`), and
+`personality` with its personality, a typed constant that names a global of
+the data. The policy follows from them, the triple and the module flags:
+
+```text
+func @f {
+  attributes "target-cpu"="haswell" "frame-pointer"="all" uwtable
+  personality ptr @__gxx_personality_v0
+```
+
 A context, when present, is a braced `context { ... }` entry before the first
 block. Its values use the structured data syntax documented in
 [Single-pass MIR tests](mir_tests.md). MIR comments start with `//` and run to

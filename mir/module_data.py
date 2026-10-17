@@ -67,6 +67,7 @@ def _function_references(function: MIFunction) -> Iterator[GlobalValue | str]:
                 yield from (name for name in clause.type_infos if name is not None)
         for operation in block:
             yield from _operation_references(operation)
+    yield from constant_globals(function.personality)
     if function.exceptions is not None:
         yield function.exceptions.personality
         yield from (name for name in function.exceptions.type_infos if name)
