@@ -210,8 +210,8 @@ sources, exit codes and diagnostics. The executable is
 The [LLVM 21.1.8 verifier](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/llvm/lib/IR/Verifier.cpp)
 contains the loop exit.
 
-**Rust status:** assumption-specific validation and typed fact APIs remain
-unimplemented; Rust currently accepts the malformed call too. The attribute
-catalogue/encoding groundwork does not fix this. When adding assumption schema
-checks, validate every bundle and retain this as a documented LLVM-oracle
-exception rather than using LLVM acceptance as proof of valid schemas.
+**Rust status:** native assumption queries, setters and verification now validate
+every bundle, including bundles following ignore/string attributes. Rust rejects
+both malformed-prefix examples. Native regressions exercise rejection and repair;
+`scripts/compare_llvm_assumptions.py` records the two LLVM acceptances as explicit
+oracle exceptions rather than treating acceptance as proof of valid schemas.

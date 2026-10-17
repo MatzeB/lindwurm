@@ -3956,6 +3956,54 @@ The schema inventory was compared with the official
 `scripts/compare_llvm_modern_attributes.py` compares source validity with opt and
 also verifies Rust's printed positive outputs using LLVM. Semantic placement
 diagnostics from LLVM's parser count as rejections; syntax failures/crashes do
-not. Typed assumption facts and assumption-specific validation remain open;
-this catalogue/encoding work is their prerequisite. LLVM-008 in llvm_bugs.md
-records an independently reproduced assumption-verifier caveat.
+not. Typed assumption facts and validation build on this catalogue, as described
+below. LLVM-008 in llvm_bugs.md records an independently reproduced
+assumption-verifier caveat.
+
+
+## Native assumption facts
+
+`declare_assume_intrinsic()` reuses or creates a usable `void(i1)` declaration,
+without inferring attributes. `assume_facts(call)` returns ordered, owned snapshots
+of linked `AssumeFact` values, or `None` for other instructions/callees.
+`set_assume_facts(call, facts)` replaces the facts through the checked native call
+transaction. Alignment, separate-storage, built-in attribute, recognized string
+attribute and ignored facts have typed variants; subjects and arguments remain
+ValueIds, retaining native identities, dynamic inputs and arbitrary integer widths.
+Duplicate facts and their order are preserved. Requery after graph edits.
+
+Alignment accepts a scalar pointer, integer alignment and optional integer offset;
+its integer inputs may be dynamic. Dereferenceable likewise accepts a scalar
+pointer and a potentially dynamic integer length. Other integer-encoded attribute
+facts require a defined foldable integer constant, including dereferenceable_or_null.
+These checks follow LLVM's assumption-specific schema, rather than applying
+ordinary parameter-attribute placement/type rules. They do not prove facts true:
+zero/non-power-of-two alignment and identical separate-storage pointers are not
+rejected on that basis. The general Attribute variant retains type/range tags as
+assumption facts rather than inventing ordinary attribute payloads for them.
+
+AssumeStringAttribute enumerates LLVM 21's fifteen recognized built-in string
+tags; arbitrary quoted function attributes do not automatically become valid
+assumption tags. The built-in AttributeKind catalogue includes four legacy kinds
+in addition to LLVM 21's catalogue, preserving existing language compatibility.
+Source parsing and printing use the same graph bundle representation as native
+construction; the typed API adds no parallel storage or source dependency.
+
+Fully resolved malformed facts, dependent constant edits and callee/name changes
+are checked before publication. Rejected edits and exact no-ops preserve values,
+operand slots, reverse uses and use-order hints. Successful replacement retains
+the call/condition/callee identities, attributes and metadata, reusing bundle
+slots by position and retiring excess slots. Staged missing links remain allowed
+by incremental validation; strict queries report BrokenLink for missing fact or
+callee links, and final verification rejects incomplete calls. The fact query
+does not inspect the truth or availability of the condition; the setter requires
+its existing link to be filled. Unused malformed llvm.assume prototypes remain
+accepted by module verification, matching LLVM; calls and the declaration helper
+require a usable prototype.
+
+Every fact is validated even after an ignore/string fact. This deliberately
+rejects the malformed later bundles accepted by LLVM-008. The repeatable oracle
+`scripts/compare_llvm_assumptions.py` reports those exceptions separately and
+verifies every successful Rust output with actual LLVM 21.1.8. These APIs do not
+provide an assumption cache, dominance-based fact inference or general intrinsic
+schema completeness.

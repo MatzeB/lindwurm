@@ -330,6 +330,7 @@ impl Module {
         {
             self.check_special_call_types(properties, callee)?;
         }
+        self.check_assume_call(id, view, true)?;
         Ok(())
     }
 

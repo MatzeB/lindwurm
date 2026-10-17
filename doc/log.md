@@ -8162,3 +8162,58 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   zero Rust failures and the same equivalent layout spelling difference:
   `/tmp/llparse_modern_attributes_python_lsr.log`. Full LLVM expressiveness,
   assumption APIs/validation and general strength-reduction parity remain open.
+
+## 2026-10-17 — Typed native assumption facts and checked edits
+
+- Added AssumeFact and AssumeStringAttribute with native Module::assume_facts,
+  set_assume_facts and declare_assume_intrinsic APIs. Typed snapshots preserve
+  subject/argument ValueIds, arbitrary integer widths, repeated facts and order.
+  Variants cover alignment/offset, separate storage, built-in attribute facts,
+  LLVM 21's fifteen recognized string tags and ignored facts. No parallel IR or
+  source decoding is used by the query/editor. The helper does not infer
+  intrinsic attributes, matching the existing noalias-scope helper policy.
+- Added assumption schemas to incremental operand/call/name checks, dependent
+  constant validation and final verification. Complete malformed edits fail
+  atomically; missing links remain stageable. Replacement preserves the original
+  call, condition and callee constructor root, attributes and metadata. Bundle
+  slots are reused/retired through the shared call transaction; exact no-ops and
+  rejected edits preserve arenas, links and active use-order hints.
+- LLVM 21's verifier has a dedicated dereferenceable case accepting dynamic
+  integer lengths, unlike dereferenceable_or_null and other integer-encoded
+  attribute facts. Corrected the initial constant-only restriction after the
+  external comparison exposed it. Alignment integers/offsets can also be
+  dynamic. The schema checks do not assert truth, power-of-two alignment or
+  normal parameter-attribute subject type rules that LLVM does not impose here.
+- Actual LLVM accepts unused malformed llvm.assume declarations. Final native
+  verification preserves this behavior, checking the prototype when called;
+  the declaration helper requires a usable void(i1) declaration. Calls resolve
+  through the existing native constant-identity query. Legacy attribute tags
+  remain supported by the frontend's older language compatibility catalogue.
+- Fixed Rust's acceptance of LLVM-008 malformed later facts: all bundles are
+  checked even following ignore or recognized string attributes. Updated
+  doc/llvm_bugs.md with the implemented rejection and native repair behavior.
+  No Python bug or new LLVM bug is asserted.
+- Seven native tests cover fact families, wide arguments, dynamic lengths, all
+  string variants, source-free construction, repeated ordering, no-op hints,
+  exact rollback, dependent constant edits, cross-function scope, callee/name
+  changes and malformed graph repair. Focused evidence:
+  /tmp/llparse_assumptions_native_corrected.log.
+- Added scripts/compare_llvm_assumptions.py. Actual LLVM 21.1.8 agrees on the
+  expected outcomes of all 178 cases, with the two documented LLVM-008
+  acceptances reported separately. Each successful Rust output is independently
+  verified by LLVM; negative cases require semantic diagnostics rather than
+  crashes or unsupported syntax. Evidence: /tmp/llparse_assumptions_llvm_final.log.
+- Exact DCE corpus replays preserve every per-file status/error/removal count:
+  Assembler 216/216 (128 removals), Transforms 350/350 (554), benchmark 250/250
+  (0). Reports: /tmp/llparse_assumptions_{assembler,transforms,bench}_after.json.
+  Python strength-reduction fixtures remain 18/19 with local names ignored,
+  zero Rust failures and the same equivalent layout spelling difference:
+  /tmp/llparse_assumptions_python_lsr.log. This chunk changes no solver logic.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_assumptions_clippy.log. Validation and main roundtrip/strength
+  examples were rebuilt; formatting and diff checks pass. General intrinsic
+  schemas, full LLVM expressiveness and the general strength-reduction solver
+  remain open; assumption facts do not supply dominance-based inference.
+- The final Nix full suite passes 1,239 tests across 166 targets, including both
+  doctests: /tmp/llparse_assumptions_full_tests.log. No test process remains
+  pending for this chunk.

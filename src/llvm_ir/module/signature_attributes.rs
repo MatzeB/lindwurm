@@ -32,6 +32,7 @@ impl Module {
         };
         if !self.defer_instruction_metadata_contracts {
             self.check_intrinsic_name_change(value, name)?;
+            self.check_assume_name_change(value, name)?;
         }
         if PreallocatedIntrinsic::from_name(name)
             != PreallocatedIntrinsic::from_name(self.value_name(value)?)

@@ -4,6 +4,7 @@ mod alias_scope_cloning;
 mod alias_scopes;
 mod alignment_queries;
 mod amdgpu_upgrade;
+mod assumptions;
 mod attribute_validation;
 mod block_cloning;
 mod block_erasure;
@@ -92,6 +93,7 @@ use super::{
 use crate::graph::dominance::DominatorTree;
 pub use alias_scopes::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
 pub use alignment_queries::AlignmentQueryError;
+pub use assumptions::{AssumeFact, AssumeStringAttribute};
 pub use block_cloning::{BlockClone, RegionClone};
 pub use call_immediates::ScalarConstantFold;
 pub use cfg_queries::ControlFlowGraph;
@@ -2223,6 +2225,7 @@ pub enum IrError {
     InvalidInAlloca,
     InvalidPreallocated,
     InvalidIntrinsicUse,
+    InvalidAssumption,
     InvalidSwitch,
     InvalidBlockAddress,
     DuplicateName,
@@ -7539,6 +7542,14 @@ impl Module {
                             },
                         )?;
                     }
+                    self.check_assume_call(
+                        owner,
+                        StorageContractView {
+                            operand: Some((id, value)),
+                            ..StorageContractView::default()
+                        },
+                        true,
+                    )?;
                 }
                 Ok(())
             }
@@ -9231,6 +9242,7 @@ impl Module {
         }
         self.verify_intrinsic_uses()?;
         self.verify_special_function_types()?;
+        self.verify_assumptions()?;
         Ok(())
     }
 }
