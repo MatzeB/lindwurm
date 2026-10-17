@@ -601,6 +601,24 @@ def _ymm_shuffle(
         and result_bits == 256
         and all(lane == i for i, lane in defined)
     ):
+        # Two narrowed YMM vectors concatenate as one two-input pack,
+        # instead of separately packing/permuting each into an XMM half.
+        first, second = g.defining_op(a), g.defining_op(b)
+        if (
+            typ == VectorType(IntegerType(16), 8)
+            and first is not None
+            and second is not None
+            and X86Feature.FeatureAVX2 in ctx.policy.features
+        ):
+            left, right = _signed_pack_source(first), _signed_pack_source(second)
+            if (
+                left is not None
+                and right is not None
+                and g.value_type(left) == VectorType(IntegerType(32), 8)
+                and g.value_type(right) == VectorType(IntegerType(32), 8)
+            ):
+                packed = _binary(ctx, block, ins.I_PACKSSDWrr, left, right)
+                return _pack_lane_order(block, packed)
         # The lower half in a zeroed register, then the upper one.
         insert = ins.I_VINSERTI128rri
         low = new_mi_operation(insert, block, insert.properties_type(src3=0))
@@ -849,13 +867,19 @@ def select_mask(ctx: X86ISel, compare: Operation) -> Value:
     return _not(ctx, block, mask) if negate else mask
 
 
-def _saturating_truncate(ctx: X86ISel, instruction: Operation) -> Value | None:
-    """Fold signed clamp-to-i16 followed by truncation to PACKSSDW.
+def _pack_lane_order(block: Block, packed: Value) -> Value:
+    """Restore sequential lanes after a half-local AVX2 narrowing pack."""
+    permute = new_mi_operation(
+        ins.I_VPERMQYri, block, ins.I_VPERMQYri.properties_type(src2=0xD8)
+    )
+    add_reg_op(permute, ins.I_VPERMQYri.OP_src1, packed)
+    return add_reg_res(permute, ins.I_VPERMQYri.RES_dst)
 
-    Both clamp orders and commuted constants are accepted. Only exact bounds
-    permit bypassing comparisons; tighter clamps remain, but prove packing
-    needs no sign-extension shifts. Wider bounds cannot use saturation.
-    """
+
+def _signed_pack_source(instruction: Operation) -> Value | None:
+    """The signed dwords that can replace this clamp/truncate with PACKSSDW."""
+    if instruction.name is not generic_ops.I_Trunc:
+        return None
     source = instruction.operands[0].value
     src, dst = g.value_type(source), g.value_type(instruction.results[0])
     if not (
@@ -874,18 +898,23 @@ def _saturating_truncate(ctx: X86ISel, instruction: Operation) -> Value | None:
         return None
     # Tighter bounds remain observable, but prove that packing needs no
     # truncate/sign-extension shifts.
-    packed_source = raw if (low, high) == (-32768, 32767) else source
+    return raw if (low, high) == (-32768, 32767) else source
+
+
+def _saturating_truncate(ctx: X86ISel, instruction: Operation) -> Value | None:
+    """Use a signed pack for an exact or tighter i16 clamp and truncation."""
+    packed_source = _signed_pack_source(instruction)
+    if packed_source is None:
+        return None
+    src = g.value_type(instruction.operands[0].value)
+    assert isinstance(src, VectorType)
     block = isel_parent(ctx, instruction)
     packed = _binary(ctx, block, ins.I_PACKSSDWrr, packed_source, packed_source)
     if vector_bits(src) != 256:
         return packed
     # PACK works separately in each 128-bit half: move the meaningful
     # qwords 0 and 2 together, then read the XMM low half without an extract.
-    permute = new_mi_operation(
-        ins.I_VPERMQYri, block, ins.I_VPERMQYri.properties_type(src2=0xD8)
-    )
-    add_reg_op(permute, ins.I_VPERMQYri.OP_src1, packed)
-    packed = add_reg_res(permute, ins.I_VPERMQYri.RES_dst)
+    packed = _pack_lane_order(block, packed)
     copy = new_mi_operation(ins.I_VMOVAPSrr, block)
     add_reg_op(copy, ins.I_VMOVAPSrr.OP_src, packed)
     _low_half(copy, 0)

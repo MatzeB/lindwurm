@@ -197,7 +197,10 @@ Implemented operations:
   A tighter clamp keeps its min/max but needs no truncation shifts before
   packing; wider or nonuniform bounds retain ordinary truncation. The
   AVX2 pack works in each 128-bit half, so VPERMQ joins qwords 0 and 2
-  before reading the narrowed XMM result. SSE2-only exact clamps may stay
+  before reading the narrowed XMM result. Concatenating two narrowed YMM
+  chunks instead uses one two-input pack and one permutation, keeping the
+  result in a YMM register and avoiding separate XMM halves and inserts.
+  SSE2-only exact clamps may stay
   packed without SSE4.1 min/max when their single-use chain is entirely
   covered by the pack and has a power-of-two lane count of at least two;
   escaping intermediates and other shapes retain scalar legalization.
