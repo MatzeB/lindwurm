@@ -969,6 +969,18 @@ def _multiply_dwords(ctx: X86ISel, block: Block, a: Value, b: Value) -> Value:
     return _binary(ctx, block, ins.I_PUNPCKLDQrr, even, odd)
 
 
+def _splat_lane(value: Value) -> int | None:
+    """The integer every lane of a constant vector holds."""
+    constant = g.payload(value) if g.matches(value, generic_ops.I_Constant) else None
+    if not isinstance(constant, ConstantVector):
+        return None
+    lanes = {
+        lane.value if isinstance(lane, ConstantInt) else None
+        for lane in constant.operands
+    }
+    return lanes.pop() if len(lanes) == 1 and None not in lanes else None
+
+
 def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
     a, b = g.data_inputs(instruction)
@@ -979,6 +991,24 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     if element_bits(typ) == 32:
         return _multiply_dwords(ctx, block, a, b)
     assert element_bits(typ) == 64
+    factor = _splat_lane(a)
+    if factor is not None:
+        a, b = b, a
+    else:
+        factor = _splat_lane(b)
+    if factor is not None and factor & ((1 << 64) - 1):
+        factor &= (1 << 64) - 1
+        if factor & (factor - 1) == 0:
+            # A GEP's stride: a shift.
+            return _unary(ctx, block, ins.I_PSLLQri, a, factor.bit_length() - 1)
+        if factor < 1 << 32:
+            # No high half: the low product and one cross product, as LLVM
+            # multiplies by such a constant.
+            even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)
+            high_a = _unary(ctx, block, ins.I_PSRLQri, a, 32)
+            cross = _binary(ctx, block, ins.I_PMULUDQrr, high_a, b)
+            cross = _unary(ctx, block, ins.I_PSLLQri, cross, 32)
+            return _binary(ctx, block, ins.I_PADDQrr, even, cross)
     # (a0 + a1*2^32)(b0 + b1*2^32) modulo 2^64 needs the low product plus
     # both cross products; the high-high term disappears.
     even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)

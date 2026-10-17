@@ -1164,24 +1164,21 @@ func @trunc_v4i64_i32 {
 //     @const.trunc_v4i64_i32.v256.0000000000000007000000000000000700000000000000070000000000000007 = private unnamed_addr constant <4 x i64> <i64 7, i64 7, i64 7, i64 7>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSmr [(#2)] %23:state, %14:x.vr128, %3:x.gr64
-//     %12:x.vr256 = x.VPSHUFDYri [136] %22:x.vr256
+//     %11:state = x.VMOVUPSmr [(#2)] %20:state, %14:x.vr128, %3:x.gr64
+//     %12:x.vr256 = x.VPSHUFDYri [136] %19:x.vr256
 //     %13:x.vr128 = x.VEXTRACTI128rri [1] %12:x.vr256
 //     %14:x.vr128 = x.VPUNPCKLQDQrr %12:x.vr256<sub_xmm>, %13:x.vr128
-//     %15:x.vr256 = x.VPMULUDQYrr %24:x.vr256, %26:x.vr256
-//     %16:x.vr256 = x.VPSRLQYri [32] %24:x.vr256
-//     %17:x.vr256 = x.VPSRLQYri [32] %26:x.vr256
-//     %18:x.vr256 = x.VPMULUDQYrr %24:x.vr256, %17:x.vr256
-//     %19:x.vr256 = x.VPMULUDQYrr %16:x.vr256, %26:x.vr256
-//     %20:x.vr256 = x.VPADDQYrr %18:x.vr256, %19:x.vr256
-//     %21:x.vr256 = x.VPSLLQYri [32] %20:x.vr256
-//     %22:x.vr256 = x.VPADDQYrr %15:x.vr256, %21:x.vr256
-//     %23:state, %24:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %25:state, %26:x.vr256 = x.VMOVUPSYrm [@const.trunc_v4i64_i32.v256.0000000000000007000000000000000700000000000000070000000000000007@RIPREL] %27:state
-//     %27:state = g.arbitrary [state]
+//     %15:x.vr256 = x.VPMULUDQYrr %21:x.vr256, %23:x.vr256
+//     %16:x.vr256 = x.VPSRLQYri [32] %21:x.vr256
+//     %17:x.vr256 = x.VPMULUDQYrr %16:x.vr256, %23:x.vr256
+//     %18:x.vr256 = x.VPSLLQYri [32] %17:x.vr256
+//     %19:x.vr256 = x.VPADDQYrr %15:x.vr256, %18:x.vr256
+//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [@const.trunc_v4i64_i32.v256.0000000000000007000000000000000700000000000000070000000000000007@RIPREL] %24:state
+//     %24:state = g.arbitrary [state]
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%28:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 // }
 // ```
 // Guard trunc_v8i32_i16: add <8 x i32> %a, splat (i32 1); preserve matching
