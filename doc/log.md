@@ -3401,3 +3401,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_gep_type_path_geps_comparison.log. No LLVM binary ran and no
   external checkout was changed. Further analysis APIs, intrinsic semantics,
   and broader IR coverage remain ongoing work.
+
+## 2026-10-16 — Opcode families and fixed linked operand counts
+
+- Added Opcode::ALL and enum-based queries for unary arithmetic, integer/
+  floating binary operators, casts, shifts, comparisons, call-like forms, and
+  commutative binary operators. Unknown tags remain unclassified even when
+  manually given a known spelling. Standard classifications were checked
+  against local LLVM Instruction.h; ptrtoaddr retains its existing primary
+  model cast behavior.
+- Added exhaustive fixed_operand_count metadata for supported fixed forms.
+  Counts describe linked graph operands, excluding aggregate index properties.
+  Variable forms, directives, reserved ptradd, and unknown opcodes return None;
+  they still require actual form/shape validation. ALL enumerates known enum
+  spellings rather than promising every spelling is a supported constructor.
+- Shared InstructionForm validation now uses the integer/floating binary and
+  cast classifiers instead of maintaining duplicate accepted-opcode lists.
+  Other property, type, and operand-count rules and error paths remain in the
+  existing validators. Classification does not select an instruction-data
+  variant or authorize flag changes, reassociation, or speculation.
+- Four tests cover spelling uniqueness and enum-tag behavior; boundaries between
+  arithmetic, comparisons, casts, loads, and aggregate operations; native
+  construction/verification/roundtrip of all 18 binary operators and 14 casts;
+  and fixed counts across arithmetic/aggregate/atomic/funclet/CFG fixtures.
+- All 141 targeted tests pass (four new plus 137 construction/rewrite/value-graph
+  tests), as do formatting, Clippy across all targets, example build, and diff
+  checks. The new fixture matches Python canonical roundtrip (1/1):
+  /tmp/llparse_opcode_queries_comparison.log. Other logs:
+  /tmp/llparse_opcode_queries_verified_tests.log,
+  /tmp/llparse_opcode_queries_clippy.log. The full Rust suite was not rerun for
+  this chunk. No LLVM binary ran and no external checkout was changed. Broader
+  native IR coverage, transformation APIs, and intrinsic semantics remain ongoing.

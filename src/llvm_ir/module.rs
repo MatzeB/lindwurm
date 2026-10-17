@@ -1300,23 +1300,7 @@ impl InstructionForm {
             (Opcode::InsertElement, 3) => Self::InsertElement,
             (Opcode::ShuffleVector, 3) => Self::ShuffleVector,
             (Opcode::Alloca, 0 | 1) => Self::Alloca,
-            (
-                Opcode::Trunc
-                | Opcode::ZExt
-                | Opcode::SExt
-                | Opcode::FPTrunc
-                | Opcode::FPExt
-                | Opcode::FPToUI
-                | Opcode::FPToSI
-                | Opcode::UIToFP
-                | Opcode::SIToFP
-                | Opcode::IntToPtr
-                | Opcode::PtrToInt
-                | Opcode::PtrToAddr
-                | Opcode::BitCast
-                | Opcode::AddrSpaceCast,
-                1,
-            ) => Self::Cast,
+            (_, 1) if opcode.is_cast() => Self::Cast,
             (Opcode::Unreachable, 0) => Self::Unreachable,
             (Opcode::GetElementPtr, count) if count >= 1 => Self::GetElementPtr,
             (Opcode::Load, 1) => Self::Load,
@@ -1334,25 +1318,8 @@ impl InstructionForm {
             (Opcode::CleanupPad, count) if count >= 1 => Self::CleanupPad,
             (Opcode::CatchRet, 2) => Self::CatchRet,
             (Opcode::CleanupRet, 1 | 2) => Self::CleanupRet,
-            (
-                Opcode::Add
-                | Opcode::Sub
-                | Opcode::Mul
-                | Opcode::UDiv
-                | Opcode::SDiv
-                | Opcode::URem
-                | Opcode::SRem
-                | Opcode::Shl
-                | Opcode::LShr
-                | Opcode::AShr
-                | Opcode::And
-                | Opcode::Or
-                | Opcode::Xor,
-                2,
-            ) => Self::IntegerBinary,
-            (Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem, 2) => {
-                Self::FloatingBinary
-            }
+            (_, 2) if opcode.is_integer_binary_operator() => Self::IntegerBinary,
+            (_, 2) if opcode.is_floating_binary_operator() => Self::FloatingBinary,
             (
                 Opcode::Ret
                 | Opcode::Br

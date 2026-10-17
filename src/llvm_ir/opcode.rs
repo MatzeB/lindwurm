@@ -10,6 +10,10 @@ macro_rules! opcodes {
         }
 
         impl Opcode {
+            /// Known enum spellings, including legacy source directives but
+            /// excluding the open-ended Unknown variant.
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
             pub fn as_str(&self) -> &str {
                 match self {
                     $(Self::$variant => $spelling,)+
@@ -102,6 +106,158 @@ opcodes! {
 }
 
 impl Opcode {
+    /// LLVM unary arithmetic operators; one-operand loads/casts are separate.
+    pub fn is_unary_operator(&self) -> bool {
+        matches!(self, Self::FNeg)
+    }
+
+    pub fn is_integer_binary_operator(&self) -> bool {
+        matches!(
+            self,
+            Self::Add
+                | Self::Sub
+                | Self::Mul
+                | Self::UDiv
+                | Self::SDiv
+                | Self::URem
+                | Self::SRem
+                | Self::Shl
+                | Self::LShr
+                | Self::AShr
+                | Self::And
+                | Self::Or
+                | Self::Xor
+        )
+    }
+
+    pub fn is_floating_binary_operator(&self) -> bool {
+        matches!(
+            self,
+            Self::FAdd | Self::FSub | Self::FMul | Self::FDiv | Self::FRem
+        )
+    }
+
+    pub fn is_binary_operator(&self) -> bool {
+        self.is_integer_binary_operator() || self.is_floating_binary_operator()
+    }
+
+    pub fn is_cast(&self) -> bool {
+        matches!(
+            self,
+            Self::Trunc
+                | Self::ZExt
+                | Self::SExt
+                | Self::FPTrunc
+                | Self::FPExt
+                | Self::FPToUI
+                | Self::FPToSI
+                | Self::UIToFP
+                | Self::SIToFP
+                | Self::PtrToInt
+                | Self::IntToPtr
+                | Self::BitCast
+                | Self::AddrSpaceCast
+                | Self::PtrToAddr
+        )
+    }
+
+    pub fn is_shift(&self) -> bool {
+        matches!(self, Self::Shl | Self::LShr | Self::AShr)
+    }
+
+    pub fn is_comparison(&self) -> bool {
+        matches!(self, Self::ICmp | Self::FCmp)
+    }
+
+    pub fn is_call_like(&self) -> bool {
+        matches!(self, Self::Call | Self::Invoke | Self::CallBr)
+    }
+
+    /// Commutative binary opcodes. This is not an associativity or speculation
+    /// guarantee, nor permission to discard instruction-specific flags.
+    pub fn is_commutative(&self) -> bool {
+        matches!(
+            self,
+            Self::Add | Self::FAdd | Self::Mul | Self::FMul | Self::And | Self::Or | Self::Xor
+        )
+    }
+
+    /// Number of linked operands for a supported fixed-arity instruction.
+    /// Indices stored in properties (extractvalue/insertvalue) are not operands.
+    /// None covers variable forms, source directives, and reserved/unknown ops;
+    /// it does not mean arbitrary counts are legal. InstructionForm validates
+    /// actual forms, properties, and types.
+    pub fn fixed_operand_count(&self) -> Option<usize> {
+        match self {
+            Self::Unreachable | Self::Fence => Some(0),
+            Self::Resume
+            | Self::FNeg
+            | Self::Load
+            | Self::Trunc
+            | Self::ZExt
+            | Self::SExt
+            | Self::FPTrunc
+            | Self::FPExt
+            | Self::FPToUI
+            | Self::FPToSI
+            | Self::UIToFP
+            | Self::SIToFP
+            | Self::PtrToInt
+            | Self::IntToPtr
+            | Self::BitCast
+            | Self::AddrSpaceCast
+            | Self::PtrToAddr
+            | Self::Freeze
+            | Self::VAArg
+            | Self::ExtractValue => Some(1),
+            Self::Add
+            | Self::FAdd
+            | Self::Sub
+            | Self::FSub
+            | Self::Mul
+            | Self::FMul
+            | Self::UDiv
+            | Self::SDiv
+            | Self::FDiv
+            | Self::URem
+            | Self::SRem
+            | Self::FRem
+            | Self::Shl
+            | Self::LShr
+            | Self::AShr
+            | Self::And
+            | Self::Or
+            | Self::Xor
+            | Self::Store
+            | Self::AtomicRmw
+            | Self::ICmp
+            | Self::FCmp
+            | Self::ExtractElement
+            | Self::InsertValue
+            | Self::CatchRet => Some(2),
+            Self::CmpXchg | Self::Select | Self::InsertElement | Self::ShuffleVector => Some(3),
+            Self::Ret
+            | Self::Br
+            | Self::Switch
+            | Self::IndirectBr
+            | Self::Invoke
+            | Self::CallBr
+            | Self::CleanupRet
+            | Self::CatchSwitch
+            | Self::Alloca
+            | Self::GetElementPtr
+            | Self::PtrAdd
+            | Self::Phi
+            | Self::Call
+            | Self::LandingPad
+            | Self::CatchPad
+            | Self::CleanupPad
+            | Self::UserListOrder
+            | Self::UserListOrderBB
+            | Self::Unknown(_) => None,
+        }
+    }
+
     pub fn is_terminator(&self) -> bool {
         matches!(
             self,

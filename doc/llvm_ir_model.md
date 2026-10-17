@@ -271,6 +271,23 @@ views additionally require initialized call properties. These accessors do not
 replace semantic verification. CFG queries and edits, switch/PHI printing,
 call destination lookup, and scalar GEP decomposition use these views.
 
+`Opcode` exposes enum-based arithmetic, cast, shift, comparison, call-like,
+and commutative classifications. `is_unary_operator` means LLVM unary
+arithmetic (`fneg`), rather than every instruction with one input;
+`is_binary_operator` covers integer/floating arithmetic, excluding comparisons,
+memory operations, and aggregate insertion. Integer and floating binary
+subclasses and casts also drive the shared `InstructionForm` classifier.
+`fixed_operand_count()` describes linked graph slots, excluding indices held in
+typed properties such as extractvalue/insertvalue paths. `None` means a variable
+form, source directive, or reserved/unknown opcode; it does not permit arbitrary
+counts. Ret/br/alloca and calls still need their form/property checks. The
+exhaustive fixed-count match requires an explicit choice when adding an opcode.
+`Opcode::ALL` enumerates known spellings, including source directives and the
+reserved ptradd spelling; it is not a list of supported native constructors.
+Unknown tags remain unclassified even if manually given a known spelling.
+These queries do not choose an instruction-data variant, infer types, establish
+speculation safety, authorize reassociation, or discard arithmetic flags.
+
 `Type::validate` checks structural type rules without a module: integer width
 and address-space limits, nonzero bounded vector counts, contained-type kinds,
 and function type structure. It returns a `TypeValidationError` describing the
