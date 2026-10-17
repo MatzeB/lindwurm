@@ -33,6 +33,85 @@ Debug names already live in the module name map rather than value identity.
   per-kind schemas. Deeper debug semantics and payload editing remain.
 - ThinLTO summary fields still contain generic semantic keywords.
 
+## Remaining work, prioritized
+
+The historical steps below describe what has already landed. Use this list for
+the remaining execution order; these are separate, committable work items.
+
+### P0 — Replace ThinLTO's generic semantic trees
+
+This is the remaining clear representation blocker: `SummaryValue::Keyword(String)`
+and `SummaryField::name: Option<String>` require consumers to understand source
+keywords. Summary validation currently checks lexical shape and broad top-level
+forms rather than each entry's semantic schema.
+
+1. Inventory the pinned LLVM reader's summary forms and our supported fixtures.
+   Define typed payloads for module/global-value/type-ID/compatible-vtable
+   entries, plus scalar flags and block counts. Use enums and typed records for
+   nested properties; merely replacing strings with interned strings is not enough.
+2. Migrate one family at a time, updating native construction, reader, printer
+   and validation together. Start with scalar entries and module records, then
+   global-value summaries, then type-ID and compatible-vtable records. Preserve
+   summary handles and forward/recursive reference resolution throughout.
+3. Delete the generic keyword/named-field representation once all supported
+   families have migrated. Unsupported semantic forms must produce explicit
+   errors, rather than survive as opaque source fragments.
+
+Done when no supported summary needs semantic string matching or a source parser
+to construct it. Verify native construction, wrong-kind references, invalid
+payloads, recursive references and verified print/reparse for each family.
+Record any corpus acceptance changes individually. This is the largest remaining
+textual-removal item, but ordinary scalar passes do not depend on it.
+
+### P1 — Make installed metadata payloads editable through native APIs
+
+The metadata kind/field/symbol strings have already been removed. This item is
+an API usability gap rather than another string representation conversion:
+installed payloads cannot currently be replaced through the construction APIs.
+
+Add checked payload/field replacement while retaining metadata identity.
+Changes must preserve reciprocal value uses, correctly reindex or retire sparse
+operand slots, and check final types, module ownership and local-value scope,
+including consumers reached through other metadata nodes. Preserve forward and
+cyclic construction. Rejected edits must leave the module unchanged.
+
+Done when a native client can edit both metadata references/scalars and typed
+value inputs, then verify and print/reparse the result without reconstructing
+source. Cover shared/cyclic nodes, uses/RAUW, rejected cross-function inputs,
+rollback and no-op edits. Keep this bounded; deeper debug semantics are separate.
+
+### P2 — Close and audit the reader/printer boundary
+
+Audit semantic construction, analyses and passes for source parsing, printed-text
+matching and format/parse bridges. The current pass search finds only generated
+debug-name formatting, which is legitimate string data. Keep that distinction.
+
+Small enum keyword lookup helpers are not an opaque IR representation. However,
+compound source codecs still deserve a final placement check: for example,
+`FpClassMask::from_str` currently decodes a numeric or whitespace-separated source
+form inside `llvm_ir`. Move such grammar to the reader when closing the strict
+boundary; retain native bitmask construction and queries in the IR.
+
+Done when the audit accounts for remaining strings and lexical helpers, and a
+native construction/edit/analysis example needs no reader/printer calls until
+explicit serialization. Then run the full suite, Clippy, relevant corpus replays
+and the existing pass comparisons. Compare semantic results where canonical
+spelling intentionally differs; retain the exact-output diff as evidence.
+
+## Explicitly outside this cleanup
+
+- Deeper debug referent-class rules, default/flag normalization and DIExpression
+  execution semantics. These improve validation/analysis but the existing typed
+  tags do not require source strings to use them.
+- Full modern LLVM syntax coverage, historical bitcode upgrades and intrinsic
+  schema completion.
+- Global symbol lifecycle conveniences and a general strength-reduction
+  formula/cost solver.
+
+Those tasks remain useful, but are not prerequisites for declaring textual
+representation removal complete. After P0–P2, return to pass work and improve
+semantic APIs against concrete needs.
+
 ## Ordered work
 
 ### 0. Finish the existing opcode cleanup
@@ -98,8 +177,9 @@ roundtrips. This removes another real semantic dependency on source spelling.
 
 Typed-tag/schema foundation implemented: 31 node kinds, 92 fields and 466 named
 symbols from the pinned LLVM sources, with checked native construction and
-reader/printer support. Remaining work includes referent-class constraints,
-semantic defaults/flags, expression semantics and installed-payload edits.
+reader/printer support. Installed-payload editing is P1 above. Referent-class
+constraints, semantic defaults/flags and expression semantics are subsequent
+semantic work, not remaining string representations.
 
 The requirement was to replace string kinds/field names in
 `MetadataNodeData::Specialized` and keyword lists in `MetadataValue::Keyword`.
@@ -133,8 +213,9 @@ for parsing/printing used by transformations and for generic keyword storage,
 classifying actual string data explicitly rather than banning all strings.
 Commit each completed item and record results in `doc/log.md`.
 
-Items 0–3 complete the immediate pass-facing cleanup. Items 4–5 finish the
-remaining generic semantic keyword representations across the supported model.
+Items 0–3 and the typed-tag portion of item 4 complete the immediate pass-facing
+representation cleanup. Item 5/P0 removes the remaining generic semantic keyword
+representation. P1 closes metadata editing and P2 checks the final boundary.
 Full LLVM syntax coverage, intrinsic upgrades/schema inference, symbol lifecycle
 APIs and the general strength-reduction formula/cost solver are separate goals;
 they should not expand this cleanup's completion criteria.

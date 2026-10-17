@@ -5179,3 +5179,20 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_debug_schema_current_targets.log and
   /tmp/llparse_debug_schema_traversal_clippy.log.
 
+## 2026-10-17 — Prioritize the remaining textual removal work
+
+- Re-audited the remaining representation and pass dependencies. ThinLTO still
+  has SummaryValue::Keyword(String) and optional string field names, with lexical
+  rather than per-family semantic validation. Production llvm_passes has no
+  reader/printer dependency or literal format/parse bridge; its remaining format!
+  constructs a debug name.
+- Updated doc/textual_removal_plan.md with three bounded priorities: typed
+  ThinLTO payloads, checked installed-metadata editing, then the final source
+  boundary audit and verification. The boundary audit includes compound codecs
+  such as FpClassMask::from_str, while distinguishing real string data and enum
+  keyword mappings from opaque semantic representations.
+- Separated deeper metadata validation, full LLVM coverage, intrinsic upgrades,
+  symbol lifecycle conveniences and the general LSR solver from this cleanup's
+  completion criteria. This is a documentation-only plan update; checked the
+  diff, with no code changes or test reruns.
+
