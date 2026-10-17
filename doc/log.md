@@ -3945,3 +3945,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   and /tmp/llparse_musttail_final_clippy.log. The four attribute failures are
   legacy hhvmcc/hhvm_ccc calling-convention spellings; the 3.7 failure is the
   old alias syntax combining pointee type and target without a comma.
+
+## 2026-10-16 — Legacy symbol syntax upgrades into linked IR
+
+- Added hhvmcc/hhvm_ccc as the canonical names for convention IDs 81/82,
+  matching local LLVM CallingConv.h/LLParser.cpp/AsmWriter.cpp. Numeric compact
+  and spaced forms share identity on functions and calls, including musttail.
+  Keyword-prefix lookalikes are still rejected.
+- The primary reader now accepts old alias syntax such as alias i32* @target.
+  It reads the typed pointer before upgrading it, stores the pointee as the
+  aliasee value type, and resolves the target through the ordinary linked
+  operand path. Address spaces, function/pointer-valued pointees, constant
+  expressions, forward references and trailing properties survive. Printing
+  emits modern explicit value-type/target syntax. Opaque-pointer aliases still
+  require the comma/value-type form; invalid legacy targets and mismatched
+  address spaces fail. Modern aliases retain the same representation.
+- Four new tests cover numeric convention identity, token boundaries, alias
+  value types, stable target slots and reverse uses under native RAUW,
+  constant-expression targets, properties, canonical roundtrips and malformed
+  input. All 148 targeted tests pass across legacy symbols, token boundaries,
+  value graph, byte properties, type identity and names:
+  /tmp/llparse_legacy_symbols_final_tests.log. Formatting, diff checks, example
+  build and Clippy across all targets pass: /tmp/llparse_legacy_symbols_build.log
+  and /tmp/llparse_legacy_symbols_clippy.log.
+- Replaying the exact prior musttail corpus improves verified stable roundtrips
+  from 95/100 to 100/100: /tmp/llparse_legacy_symbols_corpus.json. This resolves
+  all five observed legacy Bitcode compatibility failures (3.7, 3.9, 4.0, 5.0,
+  6.0), rather than omitting those inputs. No LLVM binary ran or external
+  checkout changed. Complete LLVM IR coverage remains active work.

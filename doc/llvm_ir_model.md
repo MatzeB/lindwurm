@@ -1087,6 +1087,12 @@ definitions, extensions, attachments, and inline edits preserve the old graph.
 Aliases and ifuncs are distinct tagged values. Each owns a checked pointer
 target operand, so target replacement and reverse-use queries work like they
 do for global initializers and instruction operands.
+Legacy `alias i32* @target` syntax is read before pointer upgrading: the
+pointee becomes the explicit aliasee value type and the target becomes a
+linked pointer operand. Address spaces, function pointees, pointer-valued
+storage, constant expressions and trailing symbol properties survive. Printing
+uses the modern `alias i32, ptr @target` form. A missing comma after an opaque
+pointer is rejected because that syntax does not specify the aliasee value type.
 `set_indirect_symbol_properties` edits alias/ifunc properties while retaining
 the value and target operand handles. Construction, editing, and verification
 share linkage and ifunc TLS checks; rejected edits preserve the old properties
@@ -1099,6 +1105,9 @@ Function headers carry typed placement and linkage properties, return and
 parameter attributes, attribute group links, and metadata links. Prefix,
 prologue, and personality constants are operands owned by the function.
 Function and call conventions share a numeric calling convention identity.
+Legacy `hhvmcc`/`hhvm_ccc` names retain IDs 81/82 and print canonically using
+those names, matching LLVM's reserved convention slots. Compact numeric forms
+and spaced forms resolve to the same IDs; keyword prefixes are not accepted.
 Function and call pointer address spaces follow the module data layout and
 are checked when linking calls. Symbolic address spaces resolve through an
 explicit type parsing context. Undeclared LLVM intrinsics acquire linked

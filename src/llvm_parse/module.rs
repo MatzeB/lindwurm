@@ -1815,7 +1815,6 @@ fn parse_indirect_symbol(
     graph: &Module,
 ) -> Result<Option<ParsedIndirectSymbol>, ParseError> {
     let spaces = module_address_spaces(graph, line)?;
-    let parse_type = |text: &str| parse_context_type(text, spaces, graph);
     let typed_value = |text: &str, line: usize| context_typed_value(text, line, spaces, graph);
     let Some(after) = text.strip_prefix('@') else {
         return Ok(None);
@@ -1867,46 +1866,76 @@ fn parse_indirect_symbol(
         body = tail.trim_start();
     }
     let fields = split_top_level(body, ',');
-    if fields.len() < 2 {
-        return Err(error(line, "missing indirect symbol target"));
-    }
     let first = fields[0].trim();
-    let (value_type, consumed) = parse_type(first).map_err(|err| error(line, err.to_string()))?;
-    if !first[consumed..].trim().is_empty() {
-        return Err(error(line, "invalid indirect symbol type"));
-    }
-    let target = fields[1].trim();
+    // Read the source type before pointer upgrading: pre-3.8 aliases spell
+    // the aliasee's type as the pointee of their single typed target operand.
+    let (source_type, consumed) = parse_source_type_with_address_spaces(first, spaces)
+        .map_err(|err| error(line, err.to_string()))?;
+    let legacy_target = first[consumed..].trim();
+    let (value_type, target, legacy_pointer, properties_start) = if !legacy_target.is_empty() {
+        let Type::TypedPointer {
+            pointee,
+            address_space,
+        } = source_type
+        else {
+            return Err(error(line, "legacy alias target requires a typed pointer"));
+        };
+        if kind != IndirectSymbolKind::Alias {
+            return Err(error(line, "missing indirect symbol target"));
+        }
+        let value_type = graph
+            .prepare_type(pointee.into_opaque_pointers())
+            .map_err(|err| error(line, format!("{err:?}")))?;
+        (
+            value_type,
+            legacy_target,
+            Some(Type::Pointer { address_space }),
+            1,
+        )
+    } else {
+        if fields.len() < 2 {
+            return Err(error(line, "missing indirect symbol target"));
+        }
+        let value_type = graph
+            .prepare_type(source_type.into_opaque_pointers())
+            .map_err(|err| error(line, format!("{err:?}")))?;
+        (value_type, fields[1].trim(), None, 2)
+    };
     let keyword_end = target
         .find(|ch: char| ch.is_whitespace() || ch == '(')
         .unwrap_or(target.len());
     let target_opcode = Opcode::from(&target[..keyword_end]);
-    let (target_type, target) = match target_opcode {
-        Opcode::BitCast | Opcode::AddrSpaceCast | Opcode::IntToPtr => {
-            let (_, ty) =
-                parse_constant_cast_parts(target[keyword_end..].trim_start(), line, spaces)?;
-            (ty, target.to_string())
-        }
-        Opcode::GetElementPtr => {
-            let (_, operands) = parse_gep_constant_parts(target, line, spaces)?;
-            let ty = operands[0].0.clone();
-            if operands
-                .iter()
-                .any(|(ty, _)| matches!(ty, Type::Vector { .. }))
-            {
-                return Err(error(
-                    line,
-                    "indirect symbol target must have scalar pointer type",
-                ));
+    let (target_type, target) = if let Some(pointer) = legacy_pointer {
+        (pointer, target.to_string())
+    } else {
+        match target_opcode {
+            Opcode::BitCast | Opcode::AddrSpaceCast | Opcode::IntToPtr => {
+                let (_, ty) =
+                    parse_constant_cast_parts(target[keyword_end..].trim_start(), line, spaces)?;
+                (ty, target.to_string())
             }
-            (ty, target.to_string())
+            Opcode::GetElementPtr => {
+                let (_, operands) = parse_gep_constant_parts(target, line, spaces)?;
+                let ty = operands[0].0.clone();
+                if operands
+                    .iter()
+                    .any(|(ty, _)| matches!(ty, Type::Vector { .. }))
+                {
+                    return Err(error(
+                        line,
+                        "indirect symbol target must have scalar pointer type",
+                    ));
+                }
+                (ty, target.to_string())
+            }
+            _ => typed_value(target, line)?,
         }
-        _ => typed_value(target, line)?,
     };
     if !matches!(target_type, Type::Pointer { .. }) {
         return Err(error(line, "indirect symbol target must have pointer type"));
     }
     let mut metadata = Vec::new();
-    for field in fields.into_iter().skip(2) {
+    for field in fields.into_iter().skip(properties_start) {
         let field = field.trim();
         if let Some(value) = field.strip_prefix("partition ") {
             properties.partition = Some(

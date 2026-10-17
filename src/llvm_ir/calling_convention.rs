@@ -33,6 +33,8 @@ const KEYWORDS: &[(&str, u16)] = &[
     ("x86_64_sysvcc", 78),
     ("win64cc", 79),
     ("x86_vectorcallcc", 80),
+    ("hhvmcc", 81),
+    ("hhvm_ccc", 82),
     ("x86_intrcc", 83),
     ("avr_intrcc", 84),
     ("avr_signalcc", 85),
