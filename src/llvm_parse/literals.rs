@@ -27,9 +27,12 @@ pub fn parse_integer_literal(text: &str) -> Option<IntegerValue> {
         return None;
     }
     let unsigned = BigUint::parse_bytes(hex.as_bytes(), 16)?;
+    // LLLexer truncates the token to its active bits before applying signedness.
+    // Leading zero digits do not add a sign bit: s0x080 is -128, s0x7f is -1.
+    let active_bits = unsigned.bits();
     let mut value = BigInt::from(unsigned);
-    if signed && hex.as_bytes()[0].to_ascii_lowercase() >= b'8' {
-        value -= BigInt::from(1_u8) << (hex.len() * 4);
+    if signed && active_bits != 0 {
+        value -= BigInt::from(1_u8) << active_bits;
     }
     Some(IntegerValue::from_bigint(&value))
 }

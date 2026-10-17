@@ -9,7 +9,13 @@ fn integer_readers_preserve_decimal_and_llvm_hexadecimal_grammars() {
         ("-00042", -42),
         ("u0xff", 255),
         ("s0xff", -1),
-        ("s0x080", 128),
+        ("s0x080", -128),
+        ("u0x080", 128),
+        ("s0x7f", -1),
+        ("s0x1", -1),
+        ("s0x0008", -8),
+        ("s0x0", 0),
+        ("s0x000", 0),
         ("u0x8000", 32768),
         ("s0x8000", -32768),
     ] {
@@ -31,6 +37,36 @@ fn integer_readers_preserve_decimal_and_llvm_hexadecimal_grammars() {
     let wide = llvm_parse::parse_integer_literal("u0x100000000000000000000000000000000").unwrap();
     assert_eq!(wide.as_bigint(), &(BigInt::from(1) << 128_u32));
     assert!(wide.to_usize().is_none());
+    let wide_signed =
+        llvm_parse::parse_integer_literal("s0x100000000000000000000000000000000").unwrap();
+    assert_eq!(wide_signed.as_bigint(), &-(BigInt::from(1) << 128_u32));
+}
+
+#[test]
+fn signed_hex_tokens_use_active_width_before_the_llvm_type_width() {
+    let mut module = Module::new();
+    let negative =
+        llvm_parse::add_literal_constant(&mut module, Type::Integer(16), "s0x0080").unwrap();
+    assert_eq!(
+        negative,
+        module
+            .add_integer_constant(Type::Integer(16), -128)
+            .unwrap()
+    );
+    let positive =
+        llvm_parse::add_literal_constant(&mut module, Type::Integer(16), "u0x0080").unwrap();
+    assert_ne!(negative, positive);
+    let source = "@s = constant i16 s0x0080\n@u = constant i16 u0x0080\n@small = constant i4 s0x0080\ndefine i32 @f() {\nentry:\n ret i32 s0x7f\n}\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    let printed = llvm_print::print_module(&module).unwrap();
+    assert!(printed.contains("@s = constant i16 -128"));
+    assert!(printed.contains("@u = constant i16 128"));
+    assert!(printed.contains("@small = constant i4 0"));
+    assert!(printed.contains("ret i32 -1"));
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&printed).unwrap()).unwrap(),
+        printed
+    );
 }
 
 #[test]

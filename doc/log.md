@@ -5313,3 +5313,19 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   also remain generic. Cross-record cloning consistency and deeper summary
   semantics are not claimed complete by these local schema checks.
 
+## 2026-10-17 — Correct signed hexadecimal token widths
+
+- Parameter-range source auditing exposed an existing Rust literal-reader bug:
+  s0x080 was decoded as positive 128 by counting leading hexadecimal digits.
+  LLVM's pinned LLLexer.cpp truncates tokens to their active bit width before
+  applying signedness, making s0x080 negative 128 and s0x7f negative 1.
+- Corrected the shared source codec and its old positive expectation. Added
+  coverage for leading zeros, zero, low/high active bits, arbitrarily wide
+  signed magnitudes, native constant interning, LLVM type truncation and verified
+  global/instruction roundtrips. The focused text-boundary/value-graph targets
+  pass: /tmp/llparse_signed_hex_tests.log. Formatting and diff checks pass.
+- Python Scanner was directly checked with six signed/unsigned examples at
+  the pinned Python revision and already agrees with LLVM. This was a Rust bug;
+  no new entry in doc/python_bugs.md is warranted. The remaining parameter
+  schema work continues separately.
+
