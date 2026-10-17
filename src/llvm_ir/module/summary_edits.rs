@@ -147,7 +147,10 @@ impl Module {
                                 )?;
                             }
                         }
-                        GlobalSummaryData::Alias { aliasee } => {
+                        GlobalSummaryData::Alias { aliasee: None } => {}
+                        GlobalSummaryData::Alias {
+                            aliasee: Some(aliasee),
+                        } => {
                             self.check_summary_target(
                                 aliasee.target,
                                 Some(SummaryKind::GlobalValue),

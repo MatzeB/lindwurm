@@ -175,7 +175,11 @@ pub(super) fn print(module: &Module, value: &GlobalValueSummary) -> Result<Strin
                     }
                 }
                 GlobalSummaryData::Alias { aliasee } => {
-                    write!(output, ", aliasee: {}", reference(module, *aliasee)?).unwrap();
+                    let aliasee = match aliasee {
+                        Some(reference_value) => reference(module, *reference_value)?,
+                        None => "null".into(),
+                    };
+                    write!(output, ", aliasee: {aliasee}").unwrap();
                 }
             }
             output.push(')');

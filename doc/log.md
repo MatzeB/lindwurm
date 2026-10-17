@@ -5419,3 +5419,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   This is the final full-suite gate for retiring the generic summary model;
   formatting and diff checks also pass.
 
+## 2026-10-17 — Omitted distributed alias targets
+
+- Changed native summary aliases to Option<SummaryReference>. None records the
+  omitted target-summary state emitted by LLVM's distributed-index writer as
+  aliasee: null. The reader/printer now preserve this state without allocating
+  an invented target or weakening required module/flag validation.
+- Some targets retain ownership, kind, same-module definition and forward-fill
+  checks. Native edits may install or clear a target while preserving alias
+  identity and item order. Clearing a relationship permits later target-kind
+  edits; rejected reinstallations leave the omitted state intact. An unresolved
+  Some target still prevents final verification, unlike explicit None.
+- Migrated existing alias construction tests and added three regressions for
+  native/source roundtrips, target lifecycle/atomic edits, malformed null forms,
+  wrong modules and preservation of present-target checks. Focused gates pass
+  151 tests across four targets: /tmp/llparse_distributed_alias_tests.log.
+  All-target Clippy with warnings denied and the roundtrip example build pass:
+  /tmp/llparse_distributed_alias_clippy.log and
+  /tmp/llparse_distributed_alias_build.log. Formatting and diff checks pass.
+- The previously failing /tmp/llparse_distributed_alias.ll now has a verified
+  stable roundtrip. Existing global-summary corpus replay remains 9/9:
+  /tmp/llparse_distributed_alias_corpus.json. The prior full-suite gate remains
+  recorded for the generic-tree retirement; this narrow follow-up uses the
+  focused runtime gates and all-target compilation/linting rather than claiming
+  a new full-suite run.
+- Updated LLVM-004's Rust status in doc/llvm_bugs.md. The pinned LLVM reader's
+  source discrepancy remains unchanged; no LLVM runtime comparison or new
+  Python bug is claimed. Checked metadata payload editing is next.
+

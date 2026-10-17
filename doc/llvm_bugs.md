@@ -74,8 +74,10 @@ emitting `aliasee: null`. The reader calls `parseGVReference`, which requires a
 summary ID and does not recognize null. This is source-derived behavior at the
 pinned revision, not an LLVM executable comparison.
 
-Rust currently has the same coverage gap: its native alias payload requires a
-reference and its reader rejects null. The direct Rust probe
-`/tmp/llparse_distributed_alias.ll` reports `expected summary reference`.
-Native representation and roundtrip support for this omitted-target state are
-the next summary coverage fix.
+Rust now stores alias targets as `Option<SummaryReference>` and accepts/prints
+null for the omitted-target state. It retains normal ownership, kind and
+same-module definition checks for present targets. The direct Rust reproducer
+`/tmp/llparse_distributed_alias.ll` originally reported `expected summary
+reference`; it now roundtrips. Native/source/checked-edit coverage is in
+`tests/llvm_global_summary.rs`'s distributed-alias tests. The pinned LLVM reader's
+source discrepancy remains; no LLVM runtime comparison was performed.

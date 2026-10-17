@@ -109,7 +109,10 @@ pub struct GlobalSummaryFlags {
 pub enum GlobalSummaryData {
     Function(FunctionSummary),
     Variable(VariableSummary),
-    Alias { aliasee: SummaryReference },
+    Alias {
+        /// Distributed indexes may omit the aliasee summary entirely.
+        aliasee: Option<SummaryReference>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1788,7 +1788,8 @@ GUID) and ordered `GlobalSummary` definitions. Each definition has a module
 summary handle, native `GlobalSummaryFlags` and `GlobalSummaryData` tagged as a
 function, variable or alias. Function bodies expose instruction counts, native
 function flags, calls and references. Variables expose flags, references and
-vtable-function/offset pairs. Alias bodies link to an aliasee. `SummaryReference`
+vtable-function/offset pairs. Alias bodies optionally link to an aliasee.
+`SummaryReference`
 keeps target identity and typed read/write access together. `SummaryCallProfile`
 distinguishes hotness from relative block frequency; contradictory nonzero
 profiles cannot be constructed as one edge. `SummaryCallFrequency` validates a
@@ -1801,8 +1802,8 @@ Native publication, edits and verification check module/global-value reference
 kinds and module ownership. Filling a reserved forward entry or changing a
 definition also checks its existing users before publication, so a later edit
 cannot silently change a callee into a scalar or a module into a global-value
-entry. Aliases require an aliasee definition from the same module path; this is
-checked again when an aliasee or module path changes. Checks permit unresolved
+entry. Present alias targets require an aliasee definition from the same module
+path; this is checked again when an aliasee or module path changes. Checks permit unresolved
 forward nodes during staging, require their definitions on final verification,
 and leave node allocation, numbering, item order and definitions unchanged on
 failure. Calls and references may be recursive without recursive validation.
@@ -1898,8 +1899,11 @@ discrepancy is recorded separately in `doc/llvm_bugs.md`.
 This completes the generic ThinLTO representation migration, not all summary
 consistency verification: cross-record cloning constraints, deeper type-ID
 lowering constraints and LLVM-wide semantics remain separate work. Distributed
-aliases with an omitted aliasee are also a specific open coverage gap: the native
-alias currently requires a target, while LLVM's writer can emit aliasee: null.
+aliases now support an optional native target, including the aliasee: null state
+emitted by LLVM's writer. None records unavailable target-summary data, with no
+invented summary handle. Setting a target validates ownership/kind/same-module definition
+checks; clearing one removes that relationship without changing alias identity
+or item order. Forward Some targets still require completion during verification.
 Names and explicit use-list formatting hints do not determine value identity.
 Changing an operand immediately changes printed IR through its live graph link.
 Unsupported source constructs produce diagnostics; there is no fallback module

@@ -108,7 +108,7 @@ fn native_global_summaries_link_forward_cycles_calls_aliases_and_vtables() {
             global(
                 origin,
                 GlobalSummaryData::Alias {
-                    aliasee: SummaryReference::new(variable),
+                    aliasee: Some(SummaryReference::new(variable)),
                 },
             ),
         )
@@ -278,7 +278,7 @@ fn aliases_require_a_definition_in_the_same_module_after_edits() {
             global(
                 first,
                 GlobalSummaryData::Alias {
-                    aliasee: SummaryReference::new(target),
+                    aliasee: Some(SummaryReference::new(target)),
                 },
             ),
         )
@@ -368,7 +368,9 @@ fn native_global_edges_reject_foreign_handles_without_allocating_entries() {
             }],
             ..Default::default()
         }),
-        GlobalSummaryData::Alias { aliasee: reference },
+        GlobalSummaryData::Alias {
+            aliasee: Some(reference),
+        },
     ] {
         assert_eq!(
             module.define_summary(7, global(origin, data)),
@@ -439,4 +441,164 @@ fn call_frequency_native_limits_and_source_storage_match_llvm() {
         printed
     );
     assert!(llvm_parse::parse_module(&source.replace("4294967295", "4294967296")).is_err());
+}
+
+#[test]
+fn distributed_aliases_retain_explicit_absence_without_inventing_a_target() {
+    let mut module = Module::new();
+    let origin = module
+        .define_summary(
+            0,
+            SummaryDefinition::Module {
+                path: b"distributed.bc".to_vec(),
+                hash: [0; 5],
+            },
+        )
+        .unwrap();
+    let alias = module
+        .define_summary(
+            1,
+            global(origin, GlobalSummaryData::Alias { aliasee: None }),
+        )
+        .unwrap();
+    module.verify().unwrap();
+    assert_eq!(module.summary_entries().count(), 2);
+    let Some(SummaryDefinition::GlobalValue(value)) =
+        &module.summary_entry(alias).unwrap().definition
+    else {
+        panic!()
+    };
+    assert_eq!(
+        value.summaries[0].data,
+        GlobalSummaryData::Alias { aliasee: None }
+    );
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(output.contains("alias: (module: ^0, flags: (linkage: external), aliasee: null)"));
+    let reparsed = llvm_parse::parse_module(&output).unwrap();
+    assert_eq!(reparsed.summary_entries().count(), 2);
+    assert_eq!(llvm_print::print_module(&reparsed).unwrap(), output);
+}
+
+#[test]
+fn alias_target_edits_distinguish_absent_from_unresolved_and_validate_present_targets() {
+    let mut module = Module::new();
+    let origin = module
+        .define_summary(
+            0,
+            SummaryDefinition::Module {
+                path: b"a".to_vec(),
+                hash: [0; 5],
+            },
+        )
+        .unwrap();
+    let alias = module
+        .define_summary(
+            1,
+            global(origin, GlobalSummaryData::Alias { aliasee: None }),
+        )
+        .unwrap();
+    let before = llvm_print::print_module(&module).unwrap();
+    let mut other = Module::new();
+    let foreign = other.summary_reference(0);
+    for (target, error) in [
+        (origin, IrError::InvalidSummary),
+        (foreign, IrError::ForeignHandle),
+    ] {
+        assert_eq!(
+            module.set_summary_definition(
+                alias,
+                global(
+                    origin,
+                    GlobalSummaryData::Alias {
+                        aliasee: Some(SummaryReference::new(target))
+                    }
+                )
+            ),
+            Err(error)
+        );
+        assert_eq!(llvm_print::print_module(&module).unwrap(), before);
+    }
+    let target = module.summary_reference(2);
+    let present = global(
+        origin,
+        GlobalSummaryData::Alias {
+            aliasee: Some(SummaryReference::new(target)),
+        },
+    );
+    module
+        .set_summary_definition(alias, present.clone())
+        .unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidSummary));
+    assert_eq!(
+        module.define_summary(2, SummaryDefinition::Flags(0)),
+        Err(IrError::InvalidSummary)
+    );
+    assert!(module.summary_entry(target).unwrap().definition.is_none());
+    module
+        .define_summary(
+            2,
+            global(
+                origin,
+                GlobalSummaryData::Variable(VariableSummary::default()),
+            ),
+        )
+        .unwrap();
+    module.verify().unwrap();
+    let items = module.items().to_vec();
+    let output = llvm_print::print_module(&module).unwrap();
+    assert!(output.contains("aliasee: ^2"));
+    assert_eq!(
+        module.set_summary_definition(target, SummaryDefinition::Flags(0)),
+        Err(IrError::InvalidSummary)
+    );
+    assert_eq!(llvm_print::print_module(&module).unwrap(), output);
+    module
+        .set_summary_definition(
+            alias,
+            global(origin, GlobalSummaryData::Alias { aliasee: None }),
+        )
+        .unwrap();
+    module
+        .set_summary_definition(target, SummaryDefinition::Flags(0))
+        .unwrap();
+    let absent = llvm_print::print_module(&module).unwrap();
+    assert_eq!(
+        module.set_summary_definition(alias, present),
+        Err(IrError::InvalidSummary)
+    );
+    assert_eq!(llvm_print::print_module(&module).unwrap(), absent);
+    assert_eq!(module.items(), items);
+    module.verify().unwrap();
+}
+
+#[test]
+fn null_alias_source_is_an_explicit_unqualified_omission_with_a_checked_module() {
+    let source = "^0 = module: (path: \"a\", hash: (0, 0, 0, 0, 0))\n^1 = gv: (name: \"a\", summaries: (alias: (module: ^0, flags: (linkage: external), aliasee: null)))\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    assert_eq!(module.summary_entries().count(), 2);
+    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
+    for invalid in [
+        "readonly null",
+        "writeonly null",
+        "null ^2",
+        "null extra",
+        "nil",
+    ] {
+        assert!(
+            llvm_parse::parse_module(
+                &source.replace("aliasee: null", &format!("aliasee: {invalid}"))
+            )
+            .is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(llvm_parse::parse_module(&source.replace("module: ^0", "module: ^1")).is_err());
+    assert!(
+        llvm_parse::parse_module(&source.replace(
+            "^0 = module: (path: \"a\", hash: (0, 0, 0, 0, 0))",
+            "^0 = flags: 0"
+        ))
+        .is_err()
+    );
+    assert!(llvm_parse::parse_module(&source.replace(", aliasee: null", "")).is_err());
 }

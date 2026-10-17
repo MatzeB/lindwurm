@@ -68,10 +68,9 @@ payloads, recursive references and verified print/reparse for each family.
 Record any corpus acceptance changes individually. This was the largest
 remaining textual-removal item; ordinary scalar passes did not depend on it.
 
-Coverage follow-up before P1: represent distributed aliases with an omitted
-aliasee. The pinned LLVM writer emits aliasee: null, which the native alias
-payload and reader currently reject. This is a separate LLVM expressiveness gap,
-not a remaining generic string representation; retain the P0 completion scope.
+Coverage follow-up completed: distributed aliases can now represent an omitted
+aliasee with an optional native target, accepting and printing aliasee: null.
+Present targets retain their existing link/definition checks. P1 is next.
 
 ### P1 — Make installed metadata payloads editable through native APIs
 

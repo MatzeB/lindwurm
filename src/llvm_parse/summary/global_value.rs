@@ -245,7 +245,11 @@ pub(super) fn parse(
                     return Err(error(line, "expected alias summary aliasee"));
                 };
                 GlobalSummaryData::Alias {
-                    aliasee: reference(graph, aliasee, line)?,
+                    aliasee: if *aliasee == "null" {
+                        None
+                    } else {
+                        Some(reference(graph, aliasee, line)?)
+                    },
                 }
             }
             _ => return Err(error(line, "unknown global summary kind")),
