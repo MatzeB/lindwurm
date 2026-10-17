@@ -16,6 +16,7 @@ mod cfg_edits;
 mod cfg_queries;
 mod cloning;
 mod comdats;
+mod constant_cloning;
 mod constant_erasure;
 mod constant_inputs;
 mod constant_queries;

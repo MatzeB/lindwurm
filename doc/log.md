@@ -7119,3 +7119,38 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   or corpus replay is claimed for these additive APIs; existing metadata clone
   regressions are included in the focused gate.
 - Formatting and diff checks pass.
+
+## 2026-10-17 — Selective constant graph remapping
+
+- Added clone_constants_with_values for transformations that need to retarget
+  symbols or blockaddresses inside shared constant-expression graphs. Iterative
+  postorder traversal rebuilds changed ancestors through existing typed builders,
+  preserving properties, result types, shared children and repeated roots.
+  Unchanged nodes retain identity and changed expressions use normal interning.
+- Explicit substitutions stop traversal and apply once, supporting identity
+  barriers, whole-subgraph replacements, chains and swaps. Every map entry,
+  including unused entries, requires owned live values of equal type. Globals,
+  functions and indirect symbols are leaves rather than traversed definitions.
+  Blockaddress function/block inputs can be mapped together across functions;
+  mapping only a block into another function is rejected.
+- Preflight checks complete reciprocal source links and source operand contracts.
+  Rejected rebuilding restores fresh arenas, exact old use lists and hint flags,
+  including uses of interned results outside the source graph. Only changed
+  operand-bearing nodes are rebuilt, so literal caches and names are untouched.
+  No folding, publication or changes to existing operand assignments are implicit.
+  Instruction/block copy callers can supply returned constants as explicit maps.
+- Six regressions cover native nested blockaddresses, published original/copy
+  global initializers with verified print/reparse, sharing/interning, simultaneous
+  substitutions, root barriers, global-definition boundaries, readonly errors,
+  a 1,024-node path and late invalid-GEP rollback with an active use-order hint.
+- Checked the pinned ValueMapper.cpp's explicit-map precedence, global-value
+  boundary and blockaddress function/block remapping. This API preserves types
+  and uses existing native constructors; LLVM's type remapper, lazy materializer
+  and broader constructor folding are separate capabilities. No LLVM runtime
+  differential comparison is claimed.
+- Focused Nix gates pass 70 tests across six targets:
+  /tmp/llparse_constant_cloning_final_focused.log. This additive API does not
+  change default parser/printer/pass paths; no fresh corpus or full-suite run is
+  claimed for this item.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_constant_cloning_clippy.log. Formatting and diff checks pass.

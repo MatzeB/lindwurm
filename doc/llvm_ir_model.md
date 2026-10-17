@@ -1003,6 +1003,36 @@ its type and properties. Existing users keep the original constant; an identical
 rebuild reuses an existing value. This supports function-local rewrites of
 constant graphs shared with global initializers or other functions.
 
+`clone_constants_with_values(roots, mapping)` extends rebuilding to a shared
+constant-expression DAG. An iterative postorder walk applies same-typed value
+substitutions, copies changed ancestors through the typed builders and retains
+unaffected identities. Repeated roots and shared children remain shared;
+structural interning may reuse expressions outside the source graph. Properties
+and result types survive, with ordinary constant operand/category checks.
+Globals, functions and indirect symbols are leaves: their definitions and
+initializers are not traversed. Blockaddress function and block inputs are
+remapped together when moving addresses between functions; changing only the
+block to another function is rejected.
+
+Explicit mappings apply once and stop descent, including identity mappings.
+This permits whole-subgraph replacement and simultaneous chains/swaps without
+rewriting replacement graphs. All map entries, including unused ones, require
+owned live values and equal types; duplicate identical entries are allowed and
+conflicts fail. Roots and returned roots must be constants or global symbols.
+Mapped locals are accepted only in roles allowed by rebuilt constants, such as
+blockaddress labels. Unmapped traversed source links must be complete and
+reciprocal. Cycles are rejected; ordinary constant DAGs use no recursive walk.
+
+No folding, source decoding, publication, or changes to existing operand
+assignments are implicit. Callers can supply returned roots as explicit constant
+replacements to instruction/block copying, or publish them as initializers.
+Errors restore fresh arenas, exact pre-existing use order (including reused
+expressions outside the source graph) and hint flags. Identity/unused mappings
+and interned results needing no new nodes preserve all state. Tests cover
+published nested blockaddresses with verified print/reparse, simultaneous and
+whole-root substitutions, global-definition boundaries, invalid maps, a
+1,024-node path, and late rollback with an active use-order hint.
+
 `decompose_gep` and `decompose_gep_constant` provide a read-only fixed-layout
 analysis for scalar GEPs. The result contains a base handle, DataLayout's index
 width, original index handles with byte strides, and a wrapped signed constant
