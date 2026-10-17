@@ -3798,3 +3798,30 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Intermediate prepared inputs are in /tmp/llparse_countdown_native_pipeline.
   No LLVM binary ran or external checkout changed. General strength-reduction
   formulas, other native subpass composition and broader IR coverage remain.
+
+## 2026-10-16 — Scaled-address composition with prepared and multiple loops
+
+- Reworked native scaled-address matching around each eligible recurrence,
+  reusing dedicated preheaders rather than requiring the function entry and
+  three-block function shape. Multiple loops, preheader computations and
+  arbitrary surrounding/exit code are supported. Each matching scale changes
+  in place; original instruction/result/operand identities and memory facts
+  survive. Nonmatching loops remain unchanged and the result reports any change.
+- Three new tests/fixtures cover sequential i32/i64 memory loops with live code
+  between/after them, mixed supported/unsupported scales, and an escaping load
+  through native preparation -> LCSSA -> GEP lowering -> scaled reduction ->
+  temporary-PHI cleanup. All 73 targeted tests pass:
+  /tmp/llparse_scaled_composition_final_tests.log. Formatting, diff checks,
+  example build and Clippy across all targets pass:
+  /tmp/llparse_scaled_composition_build.log and
+  /tmp/llparse_scaled_composition_clippy.log.
+- The scaled-address example accepts --prepare-header with --function to expose
+  that composed sequence. Added repeatable --rust-arg forwarding to the strength
+  comparison driver. Direct module-wide and per-function comparison each match
+  all seven cases (six width/load/store cases plus sequential loops):
+  /tmp/llparse_scaled_composition_python.log and
+  /tmp/llparse_scaled_composition_per_function.log. Prepared per-function runs
+  also match 7/7, including the branching escaping-load case:
+  /tmp/llparse_scaled_composition_prepared_python.log. Local names are normalized.
+  No LLVM binary ran or external checkout changed. General formula selection,
+  unified native pipeline traversal and broader IR coverage remain ongoing.

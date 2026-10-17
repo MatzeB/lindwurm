@@ -1,5 +1,5 @@
 //! Scaled-address strength reduction over prepared byte GEPs.
-use super::analyze_affine_recurrences;
+use super::{LinkedAffineRecurrence, analyze_affine_recurrences};
 use crate::llvm_ir::{
     FunctionId, IcmpPredicate, InstructionData, InstructionOperands, IntegerConstantFold,
     IntegerFlags, IrError, Module, Opcode, OperandId, Type, ValueId, ValueKind,
@@ -17,27 +17,30 @@ fn input(module: &Module, slot: OperandId) -> Result<ValueId, IrError> {
 /// equality is commuted to match the Python LSR form. Nonmatching loops are
 /// unchanged; both boundaries verify the module. This is an x86 LSR subpass.
 /// Rewriting the multiply retains dbg/annotation and drops its other metadata.
+/// Existing dedicated preheaders and surrounding code are preserved. Every
+/// eligible recurrence is considered; returns whether any loop was reduced.
 pub fn reduce_scaled_address_loop(
     module: &mut Module,
     function: FunctionId,
 ) -> Result<bool, IrError> {
     module.function(function)?;
     module.verify()?;
-    let blocks = module.function(function)?.blocks();
-    if blocks.len() != 3 {
-        return Ok(false);
-    }
-    let entry = blocks[0];
     let recurrences = analyze_affine_recurrences(module, function)?;
-    let [recurrence] = recurrences.as_slice() else {
-        return Ok(false);
-    };
+    let mut changed = false;
+    for recurrence in &recurrences {
+        changed |= reduce_recurrence(module, function, recurrence)?;
+    }
+    module.verify()?;
+    Ok(changed)
+}
+
+fn reduce_recurrence(
+    module: &mut Module,
+    function: FunctionId,
+    recurrence: &LinkedAffineRecurrence,
+) -> Result<bool, IrError> {
     let header = recurrence.header;
-    if recurrence.preheader != entry
-        || recurrence.latch != header
-        || recurrence.step.to_bigint() != 1.into()
-        || module.block(entry)?.instructions().len() != 1
-    {
+    if recurrence.latch != header || recurrence.step.to_bigint() != 1.into() {
         return Ok(false);
     }
     if module.value(recurrence.start)?.kind != ValueKind::Constant
@@ -128,27 +131,14 @@ pub fn reduce_scaled_address_loop(
     let stop_value = stop_instruction.result.ok_or(IrError::BrokenLink)?;
     let Some(crate::llvm_ir::BranchOperands::Conditional {
         condition,
-        true_destination,
         false_destination,
+        ..
     }) = module.instruction(branch)?.branch_operands()
     else {
         return Ok(false);
     };
-    let ValueKind::Block(exit) = module.value(input(module, true_destination)?)?.kind else {
-        return Ok(false);
-    };
-    if exit == entry
-        || exit == header
-        || input(module, condition)? != stop_value
+    if input(module, condition)? != stop_value
         || input(module, false_destination)? != module.block(header)?.value
-    {
-        return Ok(false);
-    }
-    let [ret] = *module.block(exit)?.instructions() else {
-        return Ok(false);
-    };
-    if module.instruction(ret)?.opcode != Opcode::Ret
-        || !module.instruction(ret)?.operands().is_empty()
     {
         return Ok(false);
     }
@@ -160,6 +150,5 @@ pub fn reduce_scaled_address_loop(
         &[index, amount],
     )?;
     module.swap_comparison_operands(stop)?;
-    module.verify()?;
     Ok(true)
 }

@@ -2,8 +2,8 @@ use llparse::llvm_ir::{
     DataLayout, FunctionId, InstructionData, IntegerFlags, IrError, Module, Opcode,
 };
 use llparse::llvm_passes::{
-    X86_DEFAULT_DATA_LAYOUT, lower_scalar_geps, reduce_scaled_address_loop,
-    x86_strength_reduce_with_layout,
+    X86_DEFAULT_DATA_LAYOUT, form_lcssa, lower_scalar_geps, reduce_scaled_address_loop,
+    remove_trivial_phis, simplify_loop, x86_strength_reduce_with_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -204,4 +204,108 @@ fn foreign_function_is_rejected_before_mutation() {
         Err(IrError::ForeignHandle)
     );
     assert_eq!(llvm_print::print_module(&module).unwrap(), before);
+}
+
+#[test]
+fn prepared_branching_loads_compose_with_lcssa_and_phi_cleanup() {
+    let mut module = llvm_parse::parse_module(include_str!(
+        "fixtures/strength_reduce_branching_scaled_load.ll"
+    ))
+    .unwrap();
+    let f = function(&module);
+    let header = module.function(f).unwrap().blocks()[2];
+    assert_eq!(
+        simplify_loop(&mut module, header).unwrap().unwrap().len(),
+        1
+    );
+    let order = module.function(f).unwrap().blocks().to_vec();
+    let added = form_lcssa(&mut module, header).unwrap().unwrap();
+    assert_eq!(added.len(), 1);
+    lower_scalar_geps(
+        &mut module,
+        f,
+        &DataLayout::new(X86_DEFAULT_DATA_LAYOUT).unwrap(),
+    )
+    .unwrap();
+    let body = module.block(header).unwrap().instructions().to_vec();
+    let load = body[3];
+    let result = module.instruction(load).unwrap().result;
+    assert!(reduce_scaled_address_loop(&mut module, f).unwrap());
+    assert_eq!(remove_trivial_phis(&mut module, &added).unwrap(), 1);
+    assert_eq!(module.function(f).unwrap().blocks(), order);
+    assert_eq!(module.instruction(load).unwrap().result, result);
+    assert_eq!(module.instruction(body[1]).unwrap().opcode, Opcode::Shl);
+    module.verify().unwrap();
+    let output = llvm_print::print_module(&module).unwrap();
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
+        output
+    );
+    assert!(!reduce_scaled_address_loop(&mut module, f).unwrap());
+}
+
+#[test]
+fn every_eligible_scaled_loop_is_reduced_with_surrounding_code_unchanged() {
+    let mut module = prepare(include_str!(
+        "fixtures/strength_reduce_sequential_scaled_addresses.ll"
+    ));
+    let f = function(&module);
+    let blocks = module.function(f).unwrap().blocks().to_vec();
+    let outside: Vec<_> = [blocks[0], blocks[2], blocks[4]]
+        .into_iter()
+        .flat_map(|b| module.block(b).unwrap().instructions().iter().copied())
+        .map(|id| {
+            (
+                id,
+                module.instruction(id).unwrap().data().clone(),
+                module
+                    .instruction(id)
+                    .unwrap()
+                    .operands()
+                    .iter()
+                    .map(|&slot| (slot, module.operand(slot).unwrap().value))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert!(reduce_scaled_address_loop(&mut module, f).unwrap());
+    for header in [blocks[1], blocks[3]] {
+        assert_eq!(
+            module
+                .instruction(module.block(header).unwrap().instructions()[1])
+                .unwrap()
+                .opcode,
+            Opcode::Shl
+        );
+    }
+    assert_eq!(module.function(f).unwrap().blocks(), blocks);
+    for (id, data, inputs) in outside {
+        assert_eq!(module.instruction(id).unwrap().data(), &data);
+        for (slot, value) in inputs {
+            assert_eq!(module.operand(slot).unwrap().value, value);
+        }
+    }
+    assert!(!reduce_scaled_address_loop(&mut module, f).unwrap());
+    module.verify().unwrap();
+}
+
+#[test]
+fn an_unsupported_scale_does_not_prevent_other_loops_from_being_reduced() {
+    let source = llvm_print::print_module(&prepare(include_str!(
+        "fixtures/strength_reduce_sequential_scaled_addresses.ll"
+    )))
+    .unwrap()
+    .replace("mul i64 %i1, 4", "mul i64 %i1, 3");
+    let mut module = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&module);
+    let blocks = module.function(f).unwrap().blocks().to_vec();
+    let first_scale = module.block(blocks[1]).unwrap().instructions()[1];
+    let second_scale = module.block(blocks[3]).unwrap().instructions()[1];
+    assert!(reduce_scaled_address_loop(&mut module, f).unwrap());
+    assert_eq!(module.instruction(first_scale).unwrap().opcode, Opcode::Mul);
+    assert_eq!(
+        module.instruction(second_scale).unwrap().opcode,
+        Opcode::Shl
+    );
+    module.verify().unwrap();
 }

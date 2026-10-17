@@ -22,6 +22,7 @@ def main() -> int:
     options.add_argument("--replay", type=Path, help="Use paths from a corpus probe JSON report")
     options.add_argument("--stage", choices=("strength", "geps"), default="strength")
     options.add_argument("--per-function", action="store_true")
+    options.add_argument("--rust-arg", action="append", default=[], help="Forward an extra binary argument; repeat and use --rust-arg=--flag for options")
     options.add_argument(
         "--ignore-local-names", action="store_true",
         help="Compare numbered local values/blocks, allowing passes to retain different debug names",
@@ -118,7 +119,7 @@ def main() -> int:
                 print(f"PYTHON ERROR {label}: {error}")
                 continue
             binary = args.rust_binary or (Path(__file__).resolve().parent.parent / "target/debug/examples" / ("scalar_gep_preparation" if args.stage == "geps" else "x86_strength_reduce"))
-            command = [str(binary)]
+            command = [str(binary), *args.rust_arg]
             if selected is not None:
                 command += ["--function", selected]
             command.append(str(path))

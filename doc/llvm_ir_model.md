@@ -7,9 +7,9 @@ current properties and operand links. Core types use plain names: `Module`,
 Rust import aliases can distinguish them from Machine IR types in one file.
 
 The earlier source-retaining model lives under `llvm_ir::syntax`, with explicit
-`llvm_parse::syntax` and `llvm_print::syntax` entry points. Strength reduction
-and most supporting loop passes still use this model until their migration to
-handles is complete. Native scalar GEP lowering, DCE, recurrence analysis,
+`llvm_parse::syntax` and `llvm_print::syntax` entry points. Legacy strength
+reduction entry points still use this model while pipeline migration continues.
+Native scalar GEP lowering, DCE, recurrence analysis,
 loop preparation, LCSSA, countdown and scaled-address subpasses operate directly
 on the graph.
 Changes to syntax
@@ -1255,9 +1255,16 @@ the Python LSR form. All instruction, result and operand identities survive;
 the GEP and memory operation keep their properties and attachments. The
 multiply loses no-wrap facts and uses the standard rewrite metadata policy.
 Block layout, debug names, index width and pointer address space do not select
-the pattern. Other shapes are unchanged. The `scaled_address_reduction`
-example explicitly composes GEP preparation with this subpass; it does not
-claim to run the complete x86 strength-reduction pipeline.
+the pattern. Matching considers every eligible recurrence independently of the
+function's total block count or entry identity. Existing dedicated preheaders,
+their computations, unrelated blocks and arbitrary exit code are preserved.
+The result reports whether any loop changed; nonmatching loops remain intact.
+The `scaled_address_reduction` example composes GEP preparation and this subpass.
+With `--function NAME --prepare-header HEADER`, it first prepares that loop and
+constructs LCSSA, then lowers GEPs, reduces scaled addresses and cleans up only
+the returned temporary exit PHIs. The comparison driver accepts repeated
+`--rust-arg` options to forward these binary arguments. This sequence covers the
+migrated subpasses, not the complete x86 strength-reduction formula solver.
 
 `llvm_passes::form_lcssa(module, header)` constructs loop-closed SSA for the
 selected reachable natural loop. It returns the added exit PHI handles, or
