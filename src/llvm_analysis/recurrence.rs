@@ -11,6 +11,8 @@ use num_bigint::BigInt;
 use num_traits::Zero;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
+mod analysis;
+pub use analysis::{Expression, LoopRecurrences};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecurrenceError {
@@ -18,6 +20,7 @@ pub enum RecurrenceError {
     Layout(LayoutError),
     Type(TypeQueryError),
     InvalidWidth(u32),
+    InvalidLoop(crate::llvm_ir::BlockId),
     WidthMismatch { left: u32, right: u32 },
     ForeignExpression,
     InvalidExtension { from: u32, to: u32 },

@@ -1,0 +1,639 @@
+//! Iterative value description with provisional header-PHI evaluation.
+use super::*;
+use crate::llvm_ir::{
+    BlockId, Constant, FunctionId, InstructionId, IntegerConstantFold, LoopInfo, Opcode, OperandId,
+    ValueKind,
+};
+use num_traits::ToPrimitive;
+use std::collections::HashSet;
+
+/// `base + start + iteration * step`, modulo the scalar width. A pointer
+/// base is separate from its integer offset. No termination/no-wrap is implied.
+/// describe_any may retain opaque current-iteration terms in the start/step;
+/// describe filters those out using has_variant_terms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Expression {
+    pub ty: Type,
+    pub start: Linear,
+    pub step: Linear,
+    pub base: Option<ValueId>,
+}
+impl Expression {
+    /// No modeled progression; opaque terms may still vary within the loop.
+    /// Use LoopRecurrences::is_loop_invariant for a proven invariant.
+    pub fn has_zero_step(&self) -> bool {
+        self.step.is_zero()
+    }
+    pub fn is_constant(&self) -> bool {
+        self.base.is_none() && self.has_zero_step() && self.start.is_constant()
+    }
+}
+
+/// Shared native expressions and per-loop caches. The immutable module borrow
+/// makes cached graph descriptions valid until this analysis is consumed.
+/// Unsupported arithmetic remains an opaque value; describe filters opaque
+/// terms defined within the loop, while describe_any retains them explicitly.
+pub struct LoopRecurrences<'m> {
+    expressions: RecurrenceExpressions<'m>,
+    loops: LoopInfo<'m>,
+    cache: HashMap<(BlockId, ValueId), Option<Expression>>,
+}
+impl<'m> LoopRecurrences<'m> {
+    pub fn new(
+        module: &'m Module,
+        function: FunctionId,
+        layout: &'m DataLayout,
+    ) -> Result<Self, RecurrenceError> {
+        Ok(Self {
+            expressions: RecurrenceExpressions::new(module, layout),
+            loops: module.loop_info(function)?,
+            cache: HashMap::new(),
+        })
+    }
+    /// Extend the shared algebra without changing cached descriptions or IR.
+    pub fn expressions_mut(&mut self) -> &mut RecurrenceExpressions<'m> {
+        &mut self.expressions
+    }
+    pub fn expressions(&self) -> &RecurrenceExpressions<'m> {
+        &self.expressions
+    }
+    pub fn into_data(self) -> ExpressionData {
+        self.expressions.into_data()
+    }
+    fn check_header(&self, header: BlockId) -> Result<(), RecurrenceError> {
+        if self.loops.loop_for_header(header)?.is_none() {
+            return Err(RecurrenceError::InvalidLoop(header));
+        }
+        Ok(())
+    }
+    fn local(&self, header: BlockId, value: ValueId) -> Result<bool, RecurrenceError> {
+        if self
+            .expressions
+            .module
+            .value_function(value)?
+            .is_some_and(|function| function != self.loops.function())
+        {
+            return Err(IrError::CrossFunction.into());
+        }
+        Ok(match self.expressions.module.value(value)?.kind {
+            ValueKind::Instruction(id) => self
+                .loops
+                .loop_for_header(header)?
+                .unwrap()
+                .contains(self.expressions.module.instruction(id)?.parent),
+            _ => false,
+        })
+    }
+    fn linear_varies(&self, header: BlockId, form: &Linear) -> Result<bool, RecurrenceError> {
+        self.expressions.check(form)?;
+        let mut pending: Vec<_> = form.terms.iter().map(|(term, _)| *term).collect();
+        let mut seen = HashSet::new();
+        let mut varies = false;
+        while let Some(term) = pending.pop() {
+            if !seen.insert(term) {
+                continue;
+            }
+            match self.expressions.term(term)? {
+                Term::Value(value) if self.local(header, *value)? => varies = true,
+                Term::Value(_) => {}
+                Term::Extended { value, .. } => {
+                    pending.extend(value.terms.iter().map(|(term, _)| *term))
+                }
+            }
+        }
+        Ok(varies)
+    }
+    /// Whether opaque terms depend on values defined within this loop.
+    /// A modeled nonzero step alone does not count as such a term.
+    pub fn has_variant_terms(
+        &self,
+        header: BlockId,
+        expression: &Expression,
+    ) -> Result<bool, RecurrenceError> {
+        self.check_header(header)?;
+        self.expressions.check(&expression.start)?;
+        self.expressions.check(&expression.step)?;
+        let base_varies = match expression.base {
+            Some(base) => self.local(header, base)?,
+            None => false,
+        };
+        let start_varies = self.linear_varies(header, &expression.start)?;
+        let step_varies = self.linear_varies(header, &expression.step)?;
+        Ok(base_varies || start_varies || step_varies)
+    }
+    /// True only when the step is zero and no opaque term varies in the loop.
+    pub fn is_loop_invariant(
+        &self,
+        header: BlockId,
+        expression: &Expression,
+    ) -> Result<bool, RecurrenceError> {
+        let variant = self.has_variant_terms(header, expression)?;
+        Ok(expression.has_zero_step() && !variant)
+    }
+    /// Describe an integer/pointer value using loop-invariant terms. Unsupported
+    /// loop-local values return None; describe_any retains their opaque terms.
+    pub fn describe(
+        &mut self,
+        header: BlockId,
+        value: ValueId,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        let result = self.describe_any(header, value)?;
+        match result {
+            Some(result) if !self.has_variant_terms(header, &result)? => Ok(Some(result)),
+            _ => Ok(None),
+        }
+    }
+    fn opaque(&mut self, value: ValueId) -> Result<Option<Expression>, RecurrenceError> {
+        let Some(bits) = self.expressions.value_bits(value)? else {
+            return Ok(None);
+        };
+        let ty = self.expressions.module.value(value)?.ty.clone();
+        let pointer = matches!(
+            self.expressions.module.resolve_type(&ty)?,
+            Type::Pointer { .. } | Type::TypedPointer { .. }
+        );
+        Ok(Some(Expression {
+            ty,
+            start: if pointer {
+                self.expressions.constant(bits, 0)?
+            } else {
+                self.expressions.unknown(value)?.unwrap()
+            },
+            step: self.expressions.constant(bits, 0)?,
+            base: pointer.then_some(value),
+        }))
+    }
+    fn input(&self, slot: OperandId) -> Result<ValueId, RecurrenceError> {
+        Ok(self
+            .expressions
+            .module
+            .operand(slot)?
+            .value
+            .ok_or(IrError::BrokenLink)?)
+    }
+    fn constant_integer(&self, value: ValueId) -> Result<Option<BigInt>, RecurrenceError> {
+        if self.expressions.module.value(value)?.kind != ValueKind::Constant
+            || !matches!(
+                self.expressions
+                    .module
+                    .resolve_type(&self.expressions.module.value(value)?.ty)?,
+                Type::Integer(_) | Type::Byte(_)
+            )
+        {
+            return Ok(None);
+        }
+        Ok(
+            match self.expressions.module.fold_integer_constant(value)? {
+                IntegerConstantFold::Value(integer) => Some(integer.to_bigint()),
+                _ => None,
+            },
+        )
+    }
+    fn combine(
+        &self,
+        ty: Type,
+        a: &Expression,
+        b: &Expression,
+        factor: i32,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        let mut base = a.base;
+        if let Some(other) = b.base {
+            if factor == -1 && a.base == Some(other) {
+                base = None;
+            } else if factor != 1 || a.base.is_some() {
+                return Ok(None);
+            } else {
+                base = Some(other);
+            }
+        }
+        Ok(Some(Expression {
+            ty,
+            start: self.expressions.add(&a.start, &b.start, factor)?,
+            step: self.expressions.add(&a.step, &b.step, factor)?,
+            base,
+        }))
+    }
+    fn scaled(
+        &self,
+        ty: Type,
+        a: &Expression,
+        factor: BigInt,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        if a.base.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(Expression {
+            ty,
+            start: self.expressions.scale(&a.start, factor.clone())?,
+            step: self.expressions.scale(&a.step, factor)?,
+            base: None,
+        }))
+    }
+    fn structural(
+        &mut self,
+        value: ValueId,
+        id: InstructionId,
+        inputs: &[Option<Expression>],
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        let instruction = self.expressions.module.instruction(id)?;
+        let ty = self.expressions.module.value(value)?.ty.clone();
+        let bits = self.expressions.value_bits(value)?.unwrap();
+        let Some(a) = inputs.first().and_then(Option::as_ref) else {
+            return Ok(None);
+        };
+        match instruction.opcode {
+            Opcode::Trunc => Ok(Some(Expression {
+                ty,
+                start: self.expressions.truncate(&a.start, bits)?,
+                step: self.expressions.truncate(&a.step, bits)?,
+                base: None,
+            })),
+            Opcode::SExt | Opcode::ZExt if a.has_zero_step() && a.base.is_none() => {
+                Ok(Some(Expression {
+                    ty,
+                    start: self.expressions.extend(
+                        &a.start,
+                        instruction.opcode == Opcode::SExt,
+                        bits,
+                    )?,
+                    step: self.expressions.constant(bits, 0)?,
+                    base: None,
+                }))
+            }
+            Opcode::PtrToInt => {
+                let mut start = a.start.clone();
+                if let Some(base) = a.base {
+                    let base = self.expressions.unknown(base)?.unwrap();
+                    start = self.expressions.add(&start, &base, 1)?;
+                }
+                let start = if bits <= start.bits {
+                    self.expressions.truncate(&start, bits)?
+                } else if a.has_zero_step() {
+                    self.expressions.extend(&start, false, bits)?
+                } else {
+                    return Ok(None);
+                };
+                Ok(Some(Expression {
+                    ty,
+                    start,
+                    step: if bits <= a.step.bits {
+                        self.expressions.truncate(&a.step, bits)?
+                    } else {
+                        self.expressions.constant(bits, 0)?
+                    },
+                    base: None,
+                }))
+            }
+            _ => {
+                let Some(b) = inputs.get(1).and_then(Option::as_ref) else {
+                    return Ok(None);
+                };
+                match instruction.opcode {
+                    Opcode::Add | Opcode::Sub | Opcode::Or | Opcode::GetElementPtr => self.combine(
+                        ty,
+                        a,
+                        b,
+                        if instruction.opcode == Opcode::Sub {
+                            -1
+                        } else {
+                            1
+                        },
+                    ),
+                    Opcode::Mul if a.is_constant() => {
+                        self.scaled(ty, b, a.start.constant.to_bigint())
+                    }
+                    Opcode::Mul if b.is_constant() => {
+                        self.scaled(ty, a, b.start.constant.to_bigint())
+                    }
+                    Opcode::Shl if b.is_constant() => {
+                        let Some(shift) = b
+                            .start
+                            .constant
+                            .as_bigint()
+                            .to_u32()
+                            .filter(|&shift| shift < bits)
+                        else {
+                            return Ok(None);
+                        };
+                        self.scaled(ty, a, BigInt::from(1) << shift)
+                    }
+                    Opcode::Xor
+                        if b.is_constant() && b.start.constant.to_bigint() == BigInt::from(-1) =>
+                    {
+                        let minus_one = Expression {
+                            ty: ty.clone(),
+                            start: self.expressions.constant(bits, -1)?,
+                            step: self.expressions.constant(bits, 0)?,
+                            base: None,
+                        };
+                        self.combine(ty, &minus_one, a, -1)
+                    }
+                    _ => Ok(None),
+                }
+            }
+        }
+    }
+    fn dependencies(&self, id: InstructionId) -> Result<Option<Vec<ValueId>>, RecurrenceError> {
+        let instruction = self.expressions.module.instruction(id)?;
+        let modeled = match instruction.opcode {
+            Opcode::Add
+            | Opcode::Sub
+            | Opcode::Mul
+            | Opcode::Shl
+            | Opcode::Xor
+            | Opcode::Trunc
+            | Opcode::SExt
+            | Opcode::ZExt => true,
+            Opcode::PtrToInt => {
+                let slot = *instruction
+                    .operands()
+                    .first()
+                    .ok_or(IrError::InvalidOperandCount)?;
+                let value = self.input(slot)?;
+                let ty = self
+                    .expressions
+                    .module
+                    .resolve_type(&self.expressions.module.value(value)?.ty)?;
+                !self.expressions.layout.is_non_integral_pointer_type(ty)
+            }
+            Opcode::Or => instruction
+                .integer_flags()
+                .is_some_and(|flags| flags.disjoint),
+            Opcode::GetElementPtr => {
+                if instruction.operands().len() != 2
+                    || !instruction.gep_properties().is_some_and(|properties| {
+                        properties.source_element_type == Type::Integer(8)
+                    })
+                {
+                    return Ok(None);
+                }
+                let base = self.input(instruction.operands()[0])?;
+                let index = self.input(instruction.operands()[1])?;
+                let ty = self
+                    .expressions
+                    .module
+                    .resolve_type(&self.expressions.module.value(base)?.ty)?;
+                let space = match ty {
+                    Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
+                        *address_space
+                    }
+                    _ => return Ok(None),
+                };
+                self.expressions.value_bits(base)? == self.expressions.value_bits(index)?
+                    && self.expressions.layout.index_size_bits(space)?
+                        == self.expressions.layout.pointer_size_bits(space)?
+            }
+            _ => false,
+        };
+        if !modeled {
+            return Ok(None);
+        }
+        instruction
+            .operands()
+            .iter()
+            .map(|&slot| self.input(slot))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
+    }
+    /// Iterative evaluation keeps long instruction chains off the Rust stack.
+    /// PHI-dependent intermediates are never cached before that PHI resolves.
+    pub fn describe_any(
+        &mut self,
+        header: BlockId,
+        value: ValueId,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        self.check_header(header)?;
+        if self
+            .expressions
+            .module
+            .value_function(value)?
+            .is_some_and(|function| function != self.loops.function())
+        {
+            return Err(IrError::CrossFunction.into());
+        }
+        let mut events = vec![Event::Enter(value)];
+        let mut results = Vec::<Option<Expression>>::new();
+        let mut visiting = HashSet::new();
+        let mut pending_phis = HashSet::new();
+        let mut active_phis = 0_usize;
+        while let Some(event) = events.pop() {
+            match event {
+                Event::Enter(value) => {
+                    if let Some(result) = self.cache.get(&(header, value)) {
+                        results.push(result.clone());
+                        continue;
+                    }
+                    if pending_phis.contains(&value) || visiting.contains(&(value, active_phis)) {
+                        results.push(self.opaque(value)?);
+                        continue;
+                    }
+                    let Some(bits) = self.expressions.value_bits(value)? else {
+                        results.push(None);
+                        continue;
+                    };
+                    let node = self.expressions.module.value(value)?;
+                    if node.kind == ValueKind::Constant {
+                        let number = if matches!(node.constant, Some(Constant::Null)) {
+                            Some(BigInt::zero())
+                        } else if matches!(node.ty, Type::Integer(_) | Type::Byte(_)) {
+                            self.constant_integer(value)?
+                        } else {
+                            None
+                        };
+                        if let Some(number) = number {
+                            results.push(Some(Expression {
+                                ty: node.ty.clone(),
+                                start: self.expressions.constant(bits, number)?,
+                                step: self.expressions.constant(bits, 0)?,
+                                base: None,
+                            }));
+                            continue;
+                        }
+                    }
+                    let ValueKind::Instruction(id) = node.kind else {
+                        results.push(self.opaque(value)?);
+                        continue;
+                    };
+                    visiting.insert((value, active_phis));
+                    let instruction = self.expressions.module.instruction(id)?;
+                    let is_phi = instruction.opcode == Opcode::Phi;
+                    events.push(Event::Leave(value, active_phis, is_phi));
+                    if is_phi {
+                        pending_phis.insert(value);
+                    }
+                    if instruction.opcode == Opcode::Phi {
+                        let mut entries = vec![];
+                        let mut backs = vec![];
+                        for incoming in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
+                            let input = self.input(incoming.value)?;
+                            let ValueKind::Block(block) = self
+                                .expressions
+                                .module
+                                .value(self.input(incoming.predecessor)?)?
+                                .kind
+                            else {
+                                return Err(IrError::InvalidPhi.into());
+                            };
+                            if self.loops.loop_for_header(header)?.unwrap().contains(block) {
+                                backs.push(input);
+                            } else {
+                                entries.push(input);
+                            }
+                        }
+                        if instruction.parent == header && !entries.is_empty() && !backs.is_empty()
+                        {
+                            let first = entries[0];
+                            let mut agree = true;
+                            for &other in &entries[1..] {
+                                if other != first
+                                    && self
+                                        .constant_integer(other)?
+                                        .zip(self.constant_integer(first)?)
+                                        .is_none_or(|(a, b)| a != b)
+                                {
+                                    agree = false;
+                                }
+                            }
+                            if agree {
+                                events.push(Event::StartPhi(value, backs));
+                                events.push(Event::Enter(first));
+                                continue;
+                            }
+                        } else if self.loops.loop_for_header(instruction.parent)?.is_none() {
+                            let incoming: Vec<_> = instruction
+                                .phi_incomings()
+                                .unwrap()
+                                .map(|incoming| self.input(incoming.value))
+                                .collect::<Result<Vec<_>, _>>()?
+                                .into_iter()
+                                .filter(|&input| input != value)
+                                .collect();
+                            if !incoming.is_empty() {
+                                active_phis += 1;
+                                events.push(Event::MergePhi(value, incoming.len()));
+                                events.extend(incoming.into_iter().rev().map(Event::Enter));
+                                continue;
+                            }
+                        }
+                        events.push(Event::Finish(value, None));
+                    } else if let Some(inputs) = self.dependencies(id)? {
+                        events.push(Event::Structural(value, id, inputs.len()));
+                        events.extend(inputs.into_iter().rev().map(Event::Enter));
+                    } else {
+                        events.push(Event::Finish(value, None));
+                    }
+                }
+                Event::StartPhi(value, backs) => {
+                    let start = results.pop().unwrap();
+                    if let Some(start) = start.filter(Expression::has_zero_step) {
+                        active_phis += 1;
+                        events.push(Event::HeaderPhi(value, start, backs.len()));
+                        events.extend(backs.into_iter().rev().map(Event::Enter));
+                    } else {
+                        events.push(Event::Finish(value, None));
+                    }
+                }
+                Event::HeaderPhi(value, start, count) => {
+                    let updates = results.split_off(results.len() - count);
+                    let itself = self.opaque(value)?.unwrap();
+                    let mut step: Option<Linear> = None;
+                    let mut valid = true;
+                    for update in updates {
+                        let Some(difference) = update
+                            .map(|update| self.combine(start.ty.clone(), &update, &itself, -1))
+                            .transpose()?
+                            .flatten()
+                        else {
+                            valid = false;
+                            break;
+                        };
+                        if !difference.has_zero_step()
+                            || difference.base.is_some()
+                            || self.linear_varies(header, &difference.start)?
+                            || step.as_ref().is_some_and(|step| step != &difference.start)
+                        {
+                            valid = false;
+                            break;
+                        }
+                        step = Some(difference.start);
+                    }
+                    active_phis -= 1;
+                    let result = if valid {
+                        step.map(|step| Expression { step, ..start })
+                    } else {
+                        None
+                    };
+                    events.push(Event::Finish(value, result));
+                }
+                Event::MergePhi(value, count) => {
+                    let incoming = results.split_off(results.len() - count);
+                    let first = incoming[0].clone();
+                    let valid = incoming.iter().all(|input| input == &first)
+                        && first
+                            .as_ref()
+                            .is_some_and(|expression| !self.mentions(expression, value));
+                    active_phis -= 1;
+                    events.push(Event::Finish(value, if valid { first } else { None }));
+                }
+                Event::Structural(value, id, count) => {
+                    let inputs = results.split_off(results.len() - count);
+                    let result = self.structural(value, id, &inputs)?;
+                    events.push(Event::Finish(value, result));
+                }
+                Event::Leave(value, depth, is_phi) => {
+                    visiting.remove(&(value, depth));
+                    if is_phi {
+                        pending_phis.remove(&value);
+                    }
+                }
+                Event::Finish(value, result) => {
+                    let result = match result {
+                        Some(result) => Some(result),
+                        None => self.opaque(value)?,
+                    };
+                    if active_phis == 0 {
+                        self.cache.insert((header, value), result.clone());
+                    }
+                    results.push(result);
+                }
+            }
+        }
+        Ok(results.pop().unwrap())
+    }
+    fn mentions(&self, expression: &Expression, wanted: ValueId) -> bool {
+        if expression.base == Some(wanted) {
+            return true;
+        }
+        let mut pending: Vec<_> = expression
+            .start
+            .terms
+            .iter()
+            .chain(&expression.step.terms)
+            .map(|(term, _)| *term)
+            .collect();
+        let mut seen = HashSet::new();
+        while let Some(term) = pending.pop() {
+            if !seen.insert(term) {
+                continue;
+            }
+            match self.expressions.term(term).expect("owned expression") {
+                Term::Value(value) if *value == wanted => return true,
+                Term::Value(_) => {}
+                Term::Extended { value, .. } => {
+                    pending.extend(value.terms.iter().map(|(term, _)| *term))
+                }
+            }
+        }
+        false
+    }
+}
+
+enum Event {
+    Enter(ValueId),
+    Leave(ValueId, usize, bool),
+    Structural(ValueId, InstructionId, usize),
+    StartPhi(ValueId, Vec<ValueId>),
+    HeaderPhi(ValueId, Expression, usize),
+    MergePhi(ValueId, usize),
+    Finish(ValueId, Option<Expression>),
+}

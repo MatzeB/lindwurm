@@ -8313,3 +8313,68 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   were not rerun because this new analysis module is not wired into execution.
   No Python or LLVM bug was found by this algebra comparison. Next is native
   per-loop expression description and PHI recurrence discovery using these forms.
+
+## 2026-10-17 — Native per-loop value descriptions and PHI recurrences
+
+- Added LoopRecurrences and Expression over the native algebra/value graph.
+  Descriptions retain type, modular start/step and a separate pointer base.
+  describe filters unmodeled loop-local terms; describe_any preserves them.
+  has_zero_step, has_variant_terms and is_loop_invariant make the distinction
+  explicit instead of implying that every opaque zero-step expression is an
+  invariant. Shared context/data handoff supports later formula search/expansion.
+- Added native description of add/sub/disjoint-or, constant mul/shl, complement,
+  truncation, invariant extensions, ptrtoint and scalar byte GEPs where pointer,
+  index and offset widths agree. Derived arithmetic outside the loop is opened
+  as well. Header PHIs support symbolic strides, updates spanning instructions,
+  multiple agreeing entries/backedges and zero-step recurrences. Equivalent
+  nonheader PHIs merge; conflicting or unsupported dependencies remain opaque.
+- Evaluation uses an explicit event stack. PHI-dependent intermediates are not
+  cached before resolution. Distinct provisional-PHI depths allow an update to
+  be queried before its PHI without prematurely caching an opaque cycle; the
+  initial native implementation's query-order bug was fixed and covered in
+  reverse-order comparisons. Ownership/function scope, invalid headers and
+  missing links retain typed errors. Queries leave IR, names and uses unchanged.
+- Added four LLVM-verified fixtures and 56 generated Python descriptions, with
+  source/input hashes and a reference revision manifest. All descriptions agree
+  in both forward/reverse query order (112 observations), including pointer
+  bases/differences, symbolic steps, multi-entry/latch cases, zero-step PHIs,
+  extensions, opaque local loads and nonheader merges. The normal cargo tests
+  need neither Python nor LLVM; generate_loop_recurrence_expectations.py --check
+  reproduces the committed reference data.
+- The native 8,192-instruction update test is stack safe and checks both update
+  and PHI facts, starting with the update. Actual LLVM 21.1.8 verifies the same
+  graph shape, while Python raises RecursionError at its default limit 1000.
+  Recorded PY-008 in doc/python_bugs.md and evidence in
+  /tmp/llparse_loop_recurrence_python_depth.json. No Python source was edited.
+- Added the recurrence_descriptions example and updated the port roadmap. This
+  is analysis-port progress, with no transformation/output coverage change.
+  General products, quotient/mask/min-max terms, guarded extensions, shifted PHIs
+  and enclosing recurrence terms remain open before the full use/formula/solver
+  and native expansion port. Broader IR audits remain deferred to solver needs.
+- Frozen validation passes 22 focused tests across four targets:
+  /tmp/llparse_loop_recurrences_frozen_final_tests.log. All-target Clippy with
+  warnings denied passes: /tmp/llparse_loop_recurrences_frozen_final_clippy.log.
+  Formatting/diff checks and both expectation generators' --check pass. Main
+  and validation description examples were rebuilt. The generator's live-binary
+  mode also matches Python on all 56 values:
+  /tmp/llparse_loop_recurrences_live_comparison.log. The example identifies
+  function/header/value to distinguish multiple functions in one input.
+  Full-suite and broad transformation corpus runs were not repeated because
+  this analysis is not yet connected to the transformation pipeline.
+- A final target-semantics check found PY-009: Python describes subtraction of
+  two distinct ptrtoint operations on a non-integral pointer as constant zero.
+  LLVM's contract explicitly allows those conversions to differ. The reproducer
+  verifies under actual LLVM 21.1.8; evidence and the reference observation are
+  in /tmp/llparse_nonintegral_recurrence_audit.json. Recorded the invalid analysis
+  fact without claiming an observed end-to-end miscompilation.
+- Native description now leaves non-integral ptrtoint instructions opaque using
+  the supplied DataLayout. Distinct local conversions cannot cancel as a shared
+  integer pointer term; repeated use of the same integer SSA result still can.
+  Added a native positive/negative regression. The updated focused gate passes
+  23 tests across four targets: /tmp/llparse_loop_recurrences_nonintegral_tests.log.
+- Final non-integral-aware all-target Clippy passes:
+  /tmp/llparse_loop_recurrences_nonintegral_clippy.log. Rebuilt main/validation
+  examples and reran the live Python comparison: all 56 ordinary descriptions
+  still match (/tmp/llparse_loop_recurrences_verified_live.log). Formatting/diff
+  checks pass. PY-009 is an intentional separately tested semantic difference,
+  not a hidden mismatch or a reason to weaken the native pointer guard.

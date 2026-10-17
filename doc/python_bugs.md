@@ -220,6 +220,81 @@ module, computes its loop/dominator tree, calls form_lcssa, prints before/after
 modules and checks both with LLVM. Evidence is retained in
 `/tmp/llparse_swift_error_lcssa_reference.log` and its named before/after files.
 
+## PY-008: Deep in-loop recurrence arithmetic raises RecursionError
+
+**Reproduced:** 2026-10-17, Python llparse at the reference revision above,
+with the interpreter's default recursion limit of 1000.
+**Affected:** llvm_analysis/recurrence.py, Recurrences._describe/_structural/
+_arithmetic while describing a long update chain inside a loop.
+
+An i64 header PHI starts at zero and its backedge value is computed by 8,192
+successive additions of one. LLVM 21.1.8 verifies the input without diagnostics.
+Asking Python to describe the last update raises RecursionError rather than
+returning its recurrence or a deliberate unsupported result. The iterative
+warm-up applies to instructions outside the loop, leaving this in-loop path
+recursive. The expected update is `{8192,+,8192}`; its PHI is `{0,+,8192}`.
+
+Generate the loop with this body (entry branches to loop):
+
+```python
+length = 8192
+body = [f"%iv = phi i64 [0, %entry], [%v{length - 1}, %loop]"]
+for index in range(length):
+    operand = "iv" if index == 0 else f"v{index - 1}"
+    body.append(f"%v{index} = add i64 %{operand}, 1")
+body.append("br label %loop")
+```
+
+Parse it, construct LoopRecurrences(function_loops(function)), take the analysis
+for loop.header and call describe on the final v8191 instruction. Local evidence
+is /tmp/llparse_loop_recurrence_python_depth.json, including the LLVM result,
+recursion limit, input SHA-256 and traceback. The generated source is
+/tmp/llparse_loop_recurrence_long.ll. No Python source was changed.
+
+**Rust status:** the explicit event stack handles this chain even when the
+update is queried before its PHI. The native regression checks both descriptions
+in tests/llvm_loop_recurrences.rs. This is a reference robustness failure, not
+evidence of an incorrect successful Python transformation.
+
+## PY-009: Recurrence analysis equates distinct non-integral pointer casts
+
+**Reproduced:** 2026-10-17 against the reference revision above.
+**Affected:** llvm_analysis/recurrence.py, Recurrences._structural's PtrToInt
+case. It turns a pointer base into an ordinary shared integer term without
+consulting the module's non-integral address-space properties.
+
+```llvm
+target datalayout = "e-p:64:64-p1:64:64-ni:1"
+define i64 @f(ptr addrspace(1) %base, i1 %choose) {
+entry:
+  br label %loop
+loop:
+  %a = ptrtoint ptr addrspace(1) %base to i64
+  %b = ptrtoint ptr addrspace(1) %base to i64
+  %difference = sub i64 %a, %b
+  br i1 %choose, label %loop, label %exit
+exit:
+  ret i64 %difference
+}
+```
+
+LLVM 21.1.8 verifies this input. Python describe(difference) reports constant
+zero. That equality is not valid for the address-space contract: the pointer's
+integer representation may depend on environmental state, and two distinct
+casts need not agree. The [LLVM non-integral pointer specification](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/llvm/docs/LangRef.rst#non-integral-pointer-type)
+explicitly discusses this subtraction. This observation concerns an invalid
+analysis fact; an end-to-end machine-code miscompilation was not demonstrated.
+
+Evidence: /tmp/llparse_nonintegral_recurrence_audit.json records the complete
+input, successful LLVM verification and Python's zero start/step and constant
+classification. Source also resides in /tmp/llparse_nonintegral_recurrence.ll.
+
+**Rust status:** the new analysis leaves non-integral pointer casts opaque,
+using the supplied native DataLayout. Distinct loop-local conversions remain
+distinct variant terms. Subtracting an integer SSA result from itself still
+cancels, as it should. A native regression covers both cases. No Python source
+was modified, and this difference is not forced to match the reference.
+
 ## Reproduce PY-001 through PY-004
 
 Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.

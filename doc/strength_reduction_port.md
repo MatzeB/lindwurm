@@ -31,14 +31,21 @@ case. Those numbers do not establish general strength-reduction parity.
    widening beyond them, signed boundaries, cancellation and quotient failures.
    This is the initial scalar algebra, not the complete Python term catalogue.
 
-2. **Per-loop expression analysis — next.**
-   Add Expression (type, start, step, pointer base), invariant/variant queries,
-   memoization and provisional PHI handling. Describe native add/sub, constant
-   mul/shl, truncation and pointer arithmetic first, including symbolic strides
-   and updates expressed through several instructions. Then complete invariant
-   products, quotients/masks, min/max, guarded/no-wrap extensions and enclosing
-   loop recurrence terms. Compare descriptions with Python before rewriting IR;
-   unknown expressions must remain explicit rather than becoming false facts.
+2. **Per-loop expression analysis — started.**
+   LoopRecurrences now describes Expression (type, start, step, pointer base),
+   with shared algebra, per-loop caches and iterative provisional-PHI evaluation.
+   It handles symbolic strides, multi-instruction updates, agreeing multiple
+   entries/backedges, equivalent nonheader merges, add/sub/disjoint-or,
+   constant mul/shl, truncation, invariant extensions, ptrtoint and scalar byte
+   GEPs with matching pointer/index widths. describe_any retains opaque terms;
+   describe filters loop-local opaque terms. has_zero_step, has_variant_terms and
+   is_loop_invariant distinguish modeled progress from unmodeled local values.
+   The 56 Python reference descriptions are checked in both query orders;
+   native 8,192-instruction update evaluation is stack safe (Python PY-008).
+   Next complete invariant products, quotients/masks, min/max, guarded/no-wrap
+   extensions, shifted PHIs and enclosing-loop recurrence terms. General GEPs
+   still belong to preparation; unmatched expressions stay opaque rather than
+   becoming false affine facts. The new analysis is not wired into pass execution.
 
 3. **Interesting uses and exit preparation.**
    Port collect_uses and typed use/fixup categories with precise OperandIds and
@@ -82,3 +89,24 @@ need neither Python nor LLVM. Native tests also independently evaluate modular
 arithmetic/extensions, check context ownership and layout, build/drop 8,192
 nested extension terms and exercise the owned handoff to mutable IR clients.
 No solver/output coverage improvement is claimed by this algebra-only chunk.
+
+
+## Inspecting value descriptions
+
+Build and run `recurrence_descriptions FILE.ll` to inspect named scalar values
+for each loop. Output identifies the function/header/value and shows variant-term status,
+pointer base, start and step;
+names are used only for this diagnostic output. Term order in comparison output
+is normalized by diagnostic names rather than arena allocation IDs.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example recurrence_descriptions
+../llparse_rusty_protocol_target/debug/examples/recurrence_descriptions tests/fixtures/recurrence_expressions.ll
+~/dev/llparse/.venv/bin/python scripts/generate_loop_recurrence_expectations.py --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/recurrence_descriptions
+```
+
+The generated loop-description fixture/manifest records Python source hashes,
+input hashes and the reference revision. The Python reference lowers scalar GEPs
+before description; native byte GEP description covers those fixture addresses
+directly. Non-integral pointer conversions remain opaque: equating distinct
+casts would violate LLVM semantics (Python PY-009). Existing transformation algorithms and their output coverage are unchanged.

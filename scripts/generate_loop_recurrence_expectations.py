@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Record native-value recurrence descriptions from the pinned Python reference."""
+from __future__ import annotations
+
+import argparse
+import difflib
+import hashlib
+import json
+import subprocess
+import sys
+from io import StringIO
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = ["recurrence_expressions.ll", "recurrence_merges.ll", "recurrence_invariants.ll", "recurrence_entries.ll"]
+
+
+def generate(python_root: Path):
+    sys.path.insert(0, str(python_root))
+    from llvm_analysis.loops import function_loops
+    from llvm_analysis.recurrence import Extended, LoopRecurrences, type_bits
+    from llvm_ir.values import Value
+    from llvm_ir.data_layout import DataLayout
+    from llvm_parse.parser import parse
+    from isel.preparation import lower_geps
+    from x86.emit_data import DEFAULT_DATA_LAYOUT
+
+    lines = []
+    hashes = {}
+    for fixture in FIXTURES:
+        source = (ROOT / "tests/fixtures" / fixture).read_text()
+        hashes[fixture] = hashlib.sha256(source.encode()).hexdigest()
+        module = parse(StringIO(source))
+        for function in module.functions:
+            if not function.basic_blocks:
+                continue
+            original_names = {value.name for value in function.arguments}
+            original_names.update(instruction.name for block in function for instruction in block if instruction.name is not None)
+            lower_geps(function, DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT), scalar_only=True)
+            loops = function_loops(function)
+            manager = LoopRecurrences(loops)
+
+            def encode(form):
+                def term(value):
+                    if isinstance(value, Value):
+                        return value.name
+                    assert isinstance(value, Extended), value
+                    original = value.value
+                    if isinstance(original, Value):
+                        original = manager.linear(type_bits(original.type), 0, [(original, 1)])
+                    return f"{'s' if value.signed else 'u'}{value.bits}({encode(original)})"
+                terms = sorted(f"{term(value)}={coefficient}" for value, coefficient in form.terms)
+                return f"{form.bits}:{form.constant}:" + ";".join(terms)
+
+            values = [*function.arguments, *(instruction for block in function for instruction in block)]
+            for loop in loops:
+                analysis = manager.of(loop.header)
+                for value in values:
+                    if value.name is None or value.name not in original_names:
+                        continue
+                    expression = analysis.describe_any(value)
+                    if expression is None:
+                        continue
+                    base = expression.base.name if expression.base is not None else "-"
+                    lines.append("\t".join([fixture, function.name, loop.header.name, value.name, str(analysis.varies(expression)).lower(), base, encode(expression.start), encode(expression.step)]))
+    text = "\n".join(lines) + "\n"
+    sources = ["llvm_analysis/recurrence.py", "llvm_analysis/loops.py", "isel/preparation.py"]
+    manifest = {
+        "python_revision": subprocess.check_output(["git", "-C", str(python_root), "rev-parse", "HEAD"], text=True).strip(),
+        "inputs": {name: hashlib.sha256((python_root / name).read_bytes()).hexdigest() for name in sources},
+        "fixtures": hashes,
+        "descriptions": len(lines),
+        "output_sha256": hashlib.sha256(text.encode()).hexdigest(),
+    }
+    return text, json.dumps(manifest, indent=2) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--rust-binary", type=Path, help="Also compare live native diagnostic output")
+    args = parser.parse_args()
+    outputs = generate(args.python_root.resolve())
+    paths = [ROOT / "tests/fixtures/python_loop_recurrences.tsv", ROOT / "tests/fixtures/python_loop_recurrences.json"]
+    for path, content in zip(paths, outputs):
+        if args.check:
+            if path.read_text() != content:
+                raise SystemExit(f"out of date: {path}")
+        else:
+            path.write_text(content)
+    if args.rust_binary:
+        binary = args.rust_binary.resolve(strict=True)
+        for fixture in FIXTURES:
+            expected = "\n".join("\t".join(row.split("\t")[1:]) for row in outputs[0].splitlines() if row.split("\t")[0] == fixture) + "\n"
+            result = subprocess.run([str(binary), str(ROOT / "tests/fixtures" / fixture)], capture_output=True, text=True, timeout=30)
+            if result.returncode or result.stderr or result.stdout != expected:
+                difference = "".join(difflib.unified_diff(expected.splitlines(True), result.stdout.splitlines(True), fromfile="Python", tofile="Rust"))
+                raise SystemExit(f"native description mismatch: {fixture}\n{result.stderr}\n{difference}")
+        print(f"live native descriptions match Python on {len(outputs[0].splitlines())} values")
+    print("loop recurrence expectations are current" if args.check else "generated loop recurrence expectations")
+
+
+if __name__ == "__main__":
+    main()

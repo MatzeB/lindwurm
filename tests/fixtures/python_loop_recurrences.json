@@ -1,0 +1,16 @@
+{
+  "python_revision": "25e56113b6db2ba06884855ef1eb7b9d163d6f68",
+  "inputs": {
+    "llvm_analysis/recurrence.py": "32b6df0fbcd87a788dc8b853d09adc79aae78b3c8580a58522e304f12fea41ea",
+    "llvm_analysis/loops.py": "97c91bce31e8a590ec2886b32e2e65c1755fe5d7ebc59c1090a4ee17edad07b7",
+    "isel/preparation.py": "d3bde8ff0ecea3e15c89bd314b892b9ccf7ff8427f03ffc818285f4ff133e41c"
+  },
+  "fixtures": {
+    "recurrence_expressions.ll": "1e0734a3ec65a37976e59bd92333a4ab515df53e819efc0fe7c77f61c0e1785b",
+    "recurrence_merges.ll": "6cc43be76facf81c1e44273473a34e2cdaf86da760d02c6db2ae6f07296edbbf",
+    "recurrence_invariants.ll": "ec3d2bfcc254f2409a03511c4be9bb48a4e5d117bf5e5a2e5b1219a07e03b3b1",
+    "recurrence_entries.ll": "f15e53133bda467f902ef801d87db7161d61a070a9c3a3f844aefbd94af94bbb"
+  },
+  "descriptions": 56,
+  "output_sha256": "b25b0d52098babbc259918f59db65471bd961e8f8087dca59fa236141c63b348"
+}

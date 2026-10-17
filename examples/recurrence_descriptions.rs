@@ -1,0 +1,90 @@
+//! Inspect native per-loop expressions without running a transformation.
+use llparse::llvm_analysis::recurrence::{Linear, LoopRecurrences, RecurrenceExpressions, Term};
+use llparse::llvm_ir::{DataLayout, Module};
+use llparse::llvm_parse;
+fn linear(context: &RecurrenceExpressions<'_>, module: &Module, value: &Linear) -> String {
+    let mut terms: Vec<_> = value
+        .terms()
+        .iter()
+        .map(|(term, coefficient)| {
+            let name = match context.term(*term).unwrap() {
+                Term::Value(value) => module.name(*value).unwrap().unwrap_or("?").to_string(),
+                Term::Extended {
+                    value,
+                    signed,
+                    bits,
+                } => format!(
+                    "{}{bits}({})",
+                    if *signed { "s" } else { "u" },
+                    linear(context, module, value)
+                ),
+            };
+            format!("{name}={coefficient}")
+        })
+        .collect();
+    terms.sort();
+    format!("{}:{}:{}", value.bits(), value.constant(), terms.join(";"))
+}
+fn main() -> Result<(), String> {
+    let path = std::env::args()
+        .nth(1)
+        .ok_or("usage: recurrence_descriptions FILE.ll")?;
+    let source = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let module = llvm_parse::parse_module(&source).map_err(|error| format!("{error:?}"))?;
+    let layout = DataLayout::for_module_with_default(
+        &module,
+        llparse::llvm_passes::x86_default_data_layout(),
+    );
+    for (function, data) in module.functions().filter(|(_, data)| !data.declaration) {
+        let function_name = module.name(data.value).unwrap().unwrap_or("?");
+        let info = module
+            .loop_info(function)
+            .map_err(|error| format!("{error:?}"))?;
+        let mut analysis = LoopRecurrences::new(&module, function, &layout)
+            .map_err(|error| format!("{error:?}"))?;
+        let values: Vec<_> = data
+            .arguments()
+            .iter()
+            .copied()
+            .chain(data.blocks().iter().flat_map(|&block| {
+                module
+                    .block(block)
+                    .unwrap()
+                    .instructions()
+                    .iter()
+                    .filter_map(|&id| module.instruction(id).unwrap().result)
+            }))
+            .collect();
+        for natural in info.loops() {
+            let header = natural.header();
+            let header_name = module
+                .name(module.block(header).unwrap().value)
+                .unwrap()
+                .unwrap_or("?");
+            for &value in &values {
+                let Some(name) = module.name(value).unwrap() else {
+                    continue;
+                };
+                let Some(expression) = analysis
+                    .describe_any(header, value)
+                    .map_err(|error| format!("{error:?}"))?
+                else {
+                    continue;
+                };
+                let base = expression
+                    .base
+                    .and_then(|value| module.name(value).unwrap())
+                    .unwrap_or("-");
+                println!(
+                    "{function_name}\t{header_name}\t{name}\t{}\t{base}\t{}\t{}",
+                    analysis
+                        .has_variant_terms(header, &expression)
+                        .map_err(|error| format!("{error:?}"))?,
+                    linear(analysis.expressions(), &module, &expression.start),
+                    linear(analysis.expressions(), &module, &expression.step)
+                );
+            }
+        }
+    }
+    Ok(())
+}
