@@ -6,6 +6,8 @@ enum StripKind {
     Casts,
     CastsAndAliases,
     SameRepresentation,
+    InBounds,
+    InBoundsConstantIndices,
 }
 
 impl Module {
@@ -36,6 +38,23 @@ impl Module {
         self.strip_pointer_casts_impl(value, StripKind::SameRepresentation)
     }
 
+    /// Find a base by stripping pointer casts, inbounds GEPs (including dynamic
+    /// offsets), and calls' returned arguments. Unlike strip_pointer_casts,
+    /// even a zero-index GEP stops the walk unless it is inbounds. Aliases,
+    /// PHIs, selects and integer-pointer conversions remain endpoints. This
+    /// does not prove equal addresses, object identity or dereferenceability.
+    /// Cycles, handles and required unfilled links follow strip_pointer_casts.
+    pub fn strip_inbounds_offsets(&self, value: ValueId) -> Result<ValueId, IrError> {
+        self.strip_pointer_casts_impl(value, StripKind::InBounds)
+    }
+
+    /// Like strip_inbounds_offsets, requiring concrete integer constant GEP
+    /// indices. Undef, poison, symbolic integers and SSA indices stop the walk.
+    /// Native foldable integer expressions count as concrete constants.
+    pub fn strip_inbounds_constant_offsets(&self, value: ValueId) -> Result<ValueId, IrError> {
+        self.strip_pointer_casts_impl(value, StripKind::InBoundsConstantIndices)
+    }
+
     fn strip_pointer_casts_impl(
         &self,
         mut value: ValueId,
@@ -61,9 +80,12 @@ impl Module {
                     Constant::Cast { opcode, operand } if strip_cast(*opcode, kind) => {
                         self.linked_pointer_input(*operand)?
                     }
-                    Constant::GetElementPtr { operands, .. } => {
+                    Constant::GetElementPtr {
+                        properties,
+                        operands,
+                    } => {
                         let (&base, indices) = operands.split_first().ok_or(IrError::BrokenLink)?;
-                        if !self.pointer_indices_are_zero(indices)? {
+                        if !self.strip_gep_indices(indices, Some(properties.inbounds), kind)? {
                             return Ok(value);
                         }
                         self.linked_pointer_input(base)?
@@ -79,7 +101,13 @@ impl Module {
                         self.linked_pointer_input(input)?
                     } else if instruction.opcode == Opcode::GetElementPtr {
                         let operands = instruction.gep_operands().ok_or(IrError::BrokenLink)?;
-                        if !self.pointer_indices_are_zero(operands.indices)? {
+                        if !self.strip_gep_indices(
+                            operands.indices,
+                            instruction
+                                .gep_properties()
+                                .map(|properties| properties.inbounds),
+                            kind,
+                        )? {
                             return Ok(value);
                         }
                         self.linked_pointer_input(operands.base)?
@@ -115,6 +143,40 @@ impl Module {
             }
         }
         Ok(true)
+    }
+
+    fn strip_gep_indices(
+        &self,
+        indices: &[OperandId],
+        inbounds: Option<bool>,
+        kind: StripKind,
+    ) -> Result<bool, IrError> {
+        match kind {
+            StripKind::InBounds => inbounds.ok_or(IrError::BrokenLink),
+            StripKind::InBoundsConstantIndices => {
+                if !inbounds.ok_or(IrError::BrokenLink)? {
+                    return Ok(false);
+                }
+                for &slot in indices {
+                    let value = self.linked_pointer_input(slot)?;
+                    let bound = self.value(value)?;
+                    if bound.kind != ValueKind::Constant
+                        || !matches!(
+                            self.attribute_type(&bound.ty)?,
+                            Some(Type::Integer(_) | Type::Byte(_))
+                        )
+                        || !matches!(
+                            self.fold_integer_constant(value)?,
+                            IntegerConstantFold::Value(_)
+                        )
+                    {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            _ => self.pointer_indices_are_zero(indices),
+        }
     }
 }
 

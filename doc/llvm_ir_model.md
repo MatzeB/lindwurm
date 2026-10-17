@@ -1091,6 +1091,15 @@ casts and aliases. IFuncs, integer-pointer conversions, nonzero/dynamic GEPs,
 PHIs, selects and freezes remain endpoints. Nonpointer values (including pointer
 vectors) return themselves. These queries identify values without proving
 provenance, dereferenceability, noninterposability or arbitrary offset equality.
+`strip_inbounds_offsets(value)` instead removes all inbounds GEPs, including
+nonzero/dynamic offsets; `strip_inbounds_constant_offsets` requires concrete
+integer constant indices. Both retain even an all-zero GEP when it lacks
+inbounds. Casts and returned-call arguments are traversed as above; aliases
+remain endpoints. Native foldable integer expressions qualify as concrete
+indices, while undef, poison and symbolic integers stop the constant-only walk.
+The unrestricted walk needs only a GEP's flag and base link, not the index
+links; the constant-only walk requires the indices it examines. Neither query
+computes offsets or proves equal addresses, provenance or dereferenceability.
 They allocate no IR objects, preserve links/names/use-list state, observe native
 edits immediately and stop cycles at the first repeated value. Unfilled
 traversed links report BrokenLink; foreign/stale handles retain checked errors.

@@ -7540,3 +7540,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The rebuilt Rust binary agrees with Nix LLVM 21.1.8 on all 26 acceptance
   cases: /tmp/llparse_swift_combined_llvm_comparison.log. Formatting and diff
   checks pass. The broader LLVM expressiveness goal remains open.
+
+## 2026-10-17 — Inbounds pointer walks for native provenance queries
+
+- Audited LLVM's inalloca call check: it follows stripInBoundsOffsets to a
+  backing alloca, requiring a different walk from zero-offset pointer identity.
+  Added Module::strip_inbounds_offsets and strip_inbounds_constant_offsets as
+  complete native queries sharing the existing iterative pointer walker.
+- Both modes require inbounds, retaining even zero-index non-inbounds GEPs.
+  The unrestricted mode follows dynamic/undef/poison indices without reading
+  unneeded index links. Constant-only mode requires concrete integer indices,
+  including native foldable expressions; symbolic/undef/poison indices stop it.
+  Casts and returned-call arguments are followed; aliases and other producers
+  remain endpoints. Neither query computes offsets or proves equal addresses.
+- Three new tests cover instruction and constant forms, negative/dynamic
+  indices, zero-GEP barriers, returned-call chains, casts, alias boundaries,
+  folded constants, required/unneeded staged links, cycles, native edits and
+  foreign handles. Queries preserve complete native state and stable output.
+- Independently invoked both actual helpers in Nix LLVM 21.1.8's dylib for the
+  13 instruction cases: all 26 results agree. The temporary local probe passes
+  a no-op function_ref callback using that version's C++ ABI; this is not a
+  portable C API or an exact pinned-checkout executable comparison. Evidence:
+  /tmp/llparse_inbounds_pointer_reference.py and its .log file.
+- Focused Nix gates pass 11 tests across the new/existing pointer-walk targets:
+  /tmp/llparse_inbounds_pointer_focused.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_inbounds_pointer_clippy.log. No fresh full-suite
+  or corpus replay is claimed for this additive query API.
+- Native inalloca call-provenance enforcement is the next consumer; it is not
+  claimed complete by these queries. The broader LLVM IR goal remains open.
