@@ -1450,6 +1450,8 @@ impl Instruction {
     /// Conservative removal eligibility when the result has no semantic uses.
     /// Calls, synchronization, volatile memory, exception pads, and control
     /// flow require preservation. Ordinary unused loads may be removed.
+    /// Module::instruction_is_removable_if_unused additionally uses linked
+    /// call contracts and memory ordering to make a contextual decision.
     pub fn is_removable_if_unused(&self) -> bool {
         match self.opcode {
             Opcode::FNeg

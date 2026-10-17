@@ -1817,8 +1817,8 @@ stronger atomic accesses include both directions. Fences, atomic RMW/cmpxchg,
 va_arg and catchpad/catchret conservatively include both;
 calls use the combined effects above. These access results do not establish
 removability, speculatability, or the absence of unwinding, nontermination,
-control-flow, or synchronization effects. Existing DCE removal rules remain
-conservative for calls and synchronization.
+control-flow, or synchronization effects. Contextual removal also checks the
+control guarantees below.
 
 `Module::call_behavior(instruction)` exposes independent `CallBehavior`
 promises: `no_unwind`, `will_return`, and `no_return`. Call-site and directly
@@ -1844,8 +1844,25 @@ may permit escape, and cleanup landingpads distinguish `CleanupOnly` from
 `IncludeSearch` (phase-one search can skip cleanup). Cleanup pads themselves
 also distinguish those modes. Other funclet destinations retain local invoke
 handling. Non-EH unwind destinations accepted during staged construction are
-conservative. These queries supply facts for analyses;
-the existing DCE policy continues to preserve calls and exception machinery.
+conservative. These queries supply facts for analyses and contextual DCE.
+
+`instruction_may_have_side_effects(instruction)` combines potential memory
+writes (including ordering/volatile dependencies), unwinding and lack of a
+willreturn guarantee. An inline assembly sideeffect flag is preserved even
+alongside restrictive call-site memory attributes. A false result does not
+authorize moving or speculating the instruction and does not remove structural
+requirements.
+`instruction_is_removable_if_unused(instruction)` additionally retains
+terminators, EH pads, token producers and calls with metadata arguments
+(including historical debug intrinsics). Otherwise it uses the combined effect
+query. It assumes no semantic uses remain; it does not perform liveness analysis.
+The opcode/property-only Instruction::is_removable_if_unused remains available
+as a conservative local query. The Module query reads current linked callee
+attributes and permits unused calls proven to return, not unwind and not write
+memory, as well as ordinary/unordered loads. No intrinsic or library-call
+semantics are inferred; unknown call contracts, ordered/volatile memory, stores,
+fences, VAArg and atomic RMW/cmpxchg remain conservative roots. Foreign/stale
+handles and traversed unfilled callees report checked errors.
 
 Inline assembly is a tagged value with a function type and structured flags.
 Its only valid instruction use is the callee slot of call, invoke or callbr;
@@ -2149,8 +2166,12 @@ The primary pass API (`llvm_passes::eliminate_dead_code` and its module-wide
 variant) provides dead-code elimination over operand handles. It follows live
 inputs and metadata, retains
 effectful and structural instructions, removes dead SSA cycles, and replaces
-debug-only references to dead results with undef. Removal eligibility is a
-typed opcode/property query; calls are retained conservatively. Module-wide
+debug-only references to dead results with undef. Removal eligibility uses
+Module::instruction_is_removable_if_unused and native memory/control contracts.
+Unused proven calls can disappear along with their newly dead input trees;
+unknown calls, EH structure and debug/control calls remain conservative roots.
+Ordinary and unordered atomic loads may be removed; ordered/volatile loads stay.
+Module-wide
 execution verifies the module once at each pass boundary.
 
 `llvm_passes::analyze_affine_recurrences(module, function)` recognizes

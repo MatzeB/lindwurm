@@ -5904,3 +5904,70 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   twenty-two failures. Reports: /tmp/llparse_pointer_queries_{assembler,transforms,
   bench,mixed}.json. The five positive LLVM ifunc assembler fixtures still pass
   verified stable Rust roundtrips: /tmp/llparse_pointer_queries_ifunc.json.
+
+## 2026-10-17 — Contextual instruction effects and DCE eligibility
+
+- Added instruction_may_have_side_effects, combining native memory writes,
+  ordering/volatile dependencies, possible unwinding and lack of a willreturn
+  guarantee. Explicit inline-assembly sideeffects remain observable even when
+  call-site memory attributes are restrictive. This query does not establish
+  speculation safety or satisfy structural requirements.
+- Added instruction_is_removable_if_unused. It retains terminators, EH pads,
+  token producers and metadata-argument calls (including historical debug
+  intrinsics), then uses the combined memory/control effects. Native linked
+  callee attributes and call-site restrictions supply contracts; unknown calls
+  remain roots. No intrinsic/libcall semantics are inferred. The existing local
+  Instruction query remains conservative; the Module query is contextual and
+  assumes that the client has established no semantic uses remain.
+- DCE now uses the Module query. It can remove unused calls proven to return,
+  not unwind and not write memory, along with newly dead input trees. Ordinary
+  and unordered atomic loads may disappear; ordered/volatile memory, stores,
+  fences, VAArg, atomic RMW/cmpxchg, EH machinery and debug/control calls stay.
+  Live pure-call results remain live; debug-only results become undef using the
+  existing linked metadata/debug replacement path. No source strings are used
+  for semantic construction, effect inspection or transformation.
+- The original reproducer retained an unused memory(none)/nounwind/willreturn
+  call and its input add, returning zero removals instead of two:
+  /tmp/llparse_removal_queries_before.log. Seven new regressions cover contract
+  combinations, indirect/alias call-site restrictions, bundles, ordering, assembly,
+  EH/debug/control retention, live/debug-only results, native construction,
+  attribute edits and checked foreign/stale/unfilled handles.
+- Semantics were checked against local LLVM lib/IR/Instruction.cpp's
+  mayHaveSideEffects, willReturn and memory queries, and lib/Transforms/Utils/Local.cpp's
+  wouldInstructionBeTriviallyDead structural/effect checks. The Rust query is
+  deliberately conservative for metadata-argument calls, token producers and
+  explicitly effectful assembly; it does not implement LLVM's intrinsic or
+  target-library special cases. No LLVM runtime comparison or Python bug is
+  claimed.
+- Focused runtime gates cover 42 distinct tests across six targets: removal
+  queries, value passes, control effects, memory queries, convergence and inline
+  assembly uses. Evidence: /tmp/llparse_removal_queries_focused.log and
+  /tmp/llparse_removal_queries_native.log (the latter adds the final native
+  construction/edit regression). All-target Clippy with warnings denied,
+  formatting, diff checks and both roundtrip/strength-reduction example builds
+  pass: /tmp/llparse_removal_queries_{clippy,build}.log.
+- All four saved corpus selections retain identical per-file acceptance after
+  DCE plus verified print/reparse: Assembler 216/216, Transforms 350/350,
+  benchmark 250/250 and mixed LLVM 328/350 with the same twenty-two failures.
+  DCE removes 128, 554, 0 and 690 instructions respectively (1,372 total).
+  Reports: /tmp/llparse_removal_queries_{assembler,transforms,bench,mixed}.json.
+  The Python strength-reduction fixture comparison remains 18/19 after ignoring
+  local names; the sole difference is equivalent e-i64:64 versus canonical
+  i64:64 layout spelling, with zero Rust failures or Python unsupported cases:
+  /tmp/llparse_removal_queries_python_lsr.log.
+- The full run exposed three failures sharing value_graph_byte_properties.ll:
+  its ifunc resolver was only declared, contrary to the resolver definition
+  contract added earlier. Commit 4dea6b7 gives it a pointer-returning definition
+  without changing the byte-property assertions or symbol order. The repaired
+  fixture passes verified stable printing exactly equal to source; all four
+  llvm_byte_properties tests pass in
+  /tmp/llparse_removal_queries_fixture_repair.log.
+- Complete-suite coverage is 916 tests across 120 targets, including both
+  doctests. The --no-fail-fast run completed with 913 passes and exactly the
+  three old-fixture failures in llvm_byte_properties (exit 101); every other
+  target passed. The corrected target's four tests all pass on rerun, covering
+  the final state without repeating unaffected targets. Evidence:
+  /tmp/llparse_removal_queries_full.log and
+  /tmp/llparse_removal_queries_fixture_repair.log. This records the initial
+  failure and successful repair explicitly rather than claiming a single green
+  full-suite invocation.

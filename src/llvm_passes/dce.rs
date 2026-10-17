@@ -13,7 +13,8 @@ enum Reference {
 }
 
 /// Remove dead pure instructions, including dead SSA cycles, in one function.
-/// Calls and effectful/structural instructions are conservative liveness roots.
+/// Effectful/structural instructions and calls without sufficient native
+/// memory/control guarantees are conservative liveness roots.
 /// Debug-record-only references to removed values become undef. Live instruction
 /// and function attachments are followed conservatively, including metadata
 /// cycles. The input and completed output undergo module verification.
@@ -50,7 +51,7 @@ fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result
     for &block in data.blocks() {
         for &id in module.block(block)?.instructions() {
             instructions.push(id);
-            if !module.instruction(id)?.is_removable_if_unused() {
+            if !module.instruction_is_removable_if_unused(id)? {
                 work.push(Reference::Instruction(id));
             }
         }

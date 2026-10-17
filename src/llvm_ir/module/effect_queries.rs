@@ -37,6 +37,58 @@ pub enum UnwindMode {
 }
 
 impl Module {
+    /// Whether execution can write memory (including ordering/volatile effects),
+    /// unwind or fail to return. Inline assembly's explicit sideeffect flag is
+    /// also preserved. This does not imply speculation safety or removability:
+    /// terminators, EH pads and debug-like metadata calls need separate handling.
+    pub fn instruction_may_have_side_effects(&self, id: InstructionId) -> Result<bool, IrError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode.is_call_like() {
+            let operands = instruction.call_operands().ok_or(IrError::InvalidCall)?;
+            let callee = self
+                .operand(operands.callee)?
+                .value
+                .ok_or(IrError::BrokenLink)?;
+            if let ValueKind::InlineAsm(assembly) = self.value(callee)?.kind
+                && self.inline_asm(assembly)?.properties.side_effects
+            {
+                return Ok(true);
+            }
+        }
+        Ok(self.instruction_memory_access(id)?.may_write()
+            || self.instruction_may_unwind(id, UnwindMode::CleanupOnly)?
+            || !self.instruction_will_return(id)?)
+    }
+
+    /// Contextual removal eligibility assuming no semantic uses remain. Uses
+    /// native memory/control contracts rather than opcode alone. Terminators,
+    /// EH pads, token producers and calls with metadata arguments are
+    /// conservatively retained; these include control/debug intrinsics. No
+    /// intrinsic/libcall semantics are inferred. This does not authorize moving
+    /// or speculating it.
+    pub fn instruction_is_removable_if_unused(&self, id: InstructionId) -> Result<bool, IrError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode.is_terminator()
+            || matches!(
+                instruction.opcode,
+                Opcode::LandingPad | Opcode::CatchPad | Opcode::CleanupPad
+            )
+        {
+            return Ok(false);
+        }
+        if let Some(result) = instruction.result
+            && self.value(result)?.ty == Type::Token
+        {
+            return Ok(false);
+        }
+        if let Some(properties) = instruction.call_properties()
+            && properties.argument_types.contains(&Type::Metadata)
+        {
+            return Ok(false);
+        }
+        Ok(!self.instruction_may_have_side_effects(id)?)
+    }
+
     /// Combine control promises from the call site and directly called
     /// function, including referenced groups and one constant bitcast.
     /// Aliases and indirect calls provide no inferred callee promises. No
