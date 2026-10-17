@@ -35,6 +35,66 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-17: shared search masks and the remaining profile gaps
+
+**Change:** shared-mask promotion (`f8edb85`); baseline `a8ffea8`.
+`_lane_bound_masks()` now excludes a mask only if every reader is lane
+bound. A cold `cttz.elts` expansion no longer scalarizes the packed compare
+and mask bitcast in `s332`'s hot search loop. The lane-only case keeps its
+scalar compares and selects.
+
+The two llvm-test-suite programs used identical input IR before and after,
+`clang -O3 -march=native` and the suite's settings (80000 iterations), with
+llc 21.1.8 as the reference. All configurations passed the suite's output
+checks. Callgrind ran at low priority on CPUs 4–15; no perf timing was taken
+with concurrent work. The state is `~/bench_state_codex3_cttz`.
+
+| Program | Before Ir | After Ir | Change | llc Ir |
+|---|---:|---:|---:|---:|
+| TSVC/Searching-flt | 21,255,991,963 | 6,536,951,957 | −69.25% | 4,289,338,150 |
+| TSVC/Searching-dbl | 27,770,513,423 | 15,610,913,432 | −43.79% | 9,848,354,749 |
+
+Exclusive `s332` Ir falls from 19,843,920,039 to 5,124,880,033 for float,
+and from 23,042,800,031 to 10,883,200,032 for double. The hot loops fall
+from 62 to 16 instructions and from 36 to 17, respectively; llc uses 9 in
+each. The remaining packing uses two 128-bit sign-bit extractions, rather
+than one YMM extraction. This change does not introduce a direct
+`movmsk`/`cttz` expansion for the cold first-set-lane calculation.
+
+### Follow-up of the original profiles
+
+Read-only inspection of the original `330b077` profiles in
+`~/llparse_bench_state/claude2/work/run-beywi_7f` resolves the programs left
+unexamined in the inventory below. These counts describe that original
+backend, not additional changes in the shared-mask patch.
+
+| Program / function | llpc own Ir | llc own Ir | Evidence / remaining work |
+|---|---:|---:|---|
+| Expansion-dbl / `s253` | 2,712,460,194 | 332,952,682 | Scalar masked loads/stores and FMA versus `vmaskmovpd` and packed FMA |
+| Expansion-dbl / `s254` | 1,398,216,035 | 832,404,123 | XMM extract/unpack/insert versus `vperm2f128` and `vshufpd` |
+| InductionVariable-dbl / `s124` | 2,639,203,835 | 546,220,042 | Mask-bit extraction and per-lane branches versus `vmaskmovpd` and `vblendvpd` |
+| InductionVariable-dbl / `s128` | 3,057,710,035 | 2,002,328,444 | Cross-half shuffles and high-half stores; llc uses `vperm2f128`, packed unpack and `vmovhpd` |
+| JM/lencod / `SetupFastFullPelSearch` | 14,476,073,644 | unavailable | Scalar table gathers and spilled indices/results; reference `27_me_fullfast.s` uses `vpgatherdd` |
+| JM/lencod / `computeBiPredSAD1` | 4,783,789,609 | unavailable | Scalar table loads and repacking versus `vpgatherdd` in `25_me_distortion.s` |
+| SmallPT / `radiance` | 18,830,633,205 | 14,391,723,360 | Hot `sqrt` library calls and register spills versus guarded hardware square roots |
+
+The lencod reference has no completed callgrind profile because Valgrind
+cannot execute some of its GFNI/VNNI instructions; the assembly comparison
+does not establish an exact per-function instruction delta. The TSVC and
+lencod findings fall under the existing masked-memory, gather and shuffle
+items.
+
+SmallPT's `radiance` executes 4,909,135,798 instructions mentioning RSP with
+llpc, versus 1,815,535,929 with llc. Around `sqrt`, llpc saves live registers
+and calls `sqrt@PLT`; llc tests the input and executes `vsqrtsd`, with the
+library call on a cold negative/unordered-input path that never executes
+in this profile. The IR contains both `sqrt` calls and `llvm.sqrt.f64`;
+only the latter currently selects the hardware instruction directly. An
+errno-preserving guarded libcall expansion before ABI materialization is a
+separate optimization. Other spill, FMA and predicate choices also differ;
+the entire function's instruction gap is not attributed to square roots
+without measuring such a change.
+
 ## 2026-10-17: where llc executes fewer instructions
 
 Backend: `330b077017f71ec24ad1f53b4382a79aba6b008a` (the code of `5a1318a`).

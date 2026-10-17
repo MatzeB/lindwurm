@@ -563,11 +563,6 @@ time a change before keeping it.
    IDCT). Select `pminsd`/`pmaxsd` and the rest; match clamp-to-i16 plus
    trunc as `packssdw` (+ `vpermq`) like LLVM's saturating-truncation
    combine (not in the list above).
-4. **Mask legality around `cttz.elts`** (~3.4e10; TSVC Searching s332, 62
-   against 9). `_lane_bound_masks()` keeps the whole `<8 x i1>` mask
-   unpromoted because a cold `cttz.elts` select reads it; exclude a mask
-   only if all readers are lane bound, or expand `cttz.elts` of a promoted
-   mask as `movmsk` + `tzcnt`.
 5. **Vector multiply idioms and load folding** (~1.6e10): `pmaddwd` match
    (`Mixer::p` 59 against 11), `pmuldq` narrowing of sign-extended qword
    multiplies (gsm), `_multiply_dwords()` returns `PMULLDrr` before
@@ -608,7 +603,10 @@ time a change before keeping it.
     time. Expand a call to `sqrt` (not `llvm.sqrt`) the same way, so the
     libcall sits on a cold path and the registers stay live on the hot one.
 
-Not examined yet: JM/lencod, TSVC Expansion-dbl and InductionVariable-dbl.
+Follow-up profiling maps JM/lencod to gathers, TSVC Expansion-dbl and
+InductionVariable-dbl to masked memory and cross-half shuffles, and SmallPT
+to `sqrt` libcall expansion. See doc/benchmark_log.md, "2026-10-17: shared
+search masks and the remaining profile gaps".
 
 ## Smaller items
 
