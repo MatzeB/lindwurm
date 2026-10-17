@@ -6931,3 +6931,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   or corpus replay is claimed for this item.
 - Formatting and diff checks pass. All-target Clippy with warnings denied
   passes: /tmp/llparse_alias_scope_cloning_clippy.log.
+
+## 2026-10-17 — Native branch weights and profile-aware successor swaps
+
+- Added branch_weights and instruction_branch_weights, returning ordered native
+  integer constant handles without narrowing unsigned bit patterns or widths.
+  Queries distinguish other named profile families, reject known malformed
+  shapes/types/opcode counts and report unfinished graph inputs as BrokenLink.
+- Added add_branch_weights_metadata and set_instruction_branch_weights for
+  source-free construction/replacement. Reciprocal metadata value uses remain
+  explicit. Changed weights get fresh tuples, preserving old shared consumers;
+  unrelated attachments retain order/identity. Removing recognized branch
+  weights can repair bad counts/placement while retaining other profile families.
+  Equal handle lists and absent removals preserve exact state.
+- Added swap_branch_successors for conditional branches. It exchanges existing
+  destination values and corresponding weights while retaining the condition,
+  instruction/operand IDs and PHIs. Predecessor multiplicities do not change,
+  including parallel edges. Differing weights swap even for equal destinations;
+  equal destinations and symmetric weights are exact no-ops. The caller proves
+  that the behavior change is appropriate or complements the condition separately.
+- Checked local Verifier.cpp::visitProfMetadata, ProfDataUtils.cpp, MDBuilder.cpp,
+  Instruction.cpp::swapProfMetadata and Instructions.cpp::swapSuccessors. Count
+  rules include select/call/invoke/callbr and the pinned verifier's allowance for
+  unconditional branch weights and arbitrary integer widths. The expected-string
+  form is outside this pinned schema. No LLVM executable comparison is claimed.
+- Six public tests cover every supported opcode/count family, native construction,
+  wide/zero weights, shared roots, parallel PHIs, forward completion/repair,
+  other profiles, malformed schemas, errors, no-ops and verified print/reparse.
+  A library test forces the final branch-operand transaction to fail after new
+  profile slots/uses are installed, checking complete rollback and active hints.
+- Focused Nix gates pass 79 tests across seven targets:
+  /tmp/llparse_profile_weights_focused.log. These additive APIs leave default
+  parser/printer/verifier and generic metadata-edit coverage unchanged. Whole
+  profile-family validation remains open; no fresh whole-suite or corpus replay
+  is claimed for this item.
+- Formatting and diff checks pass. All-target Clippy with warnings denied
+  passes: /tmp/llparse_profile_weights_clippy.log.

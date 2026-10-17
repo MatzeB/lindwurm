@@ -3147,3 +3147,56 @@ identities, simultaneous swaps, native cross-function construction, empty lists,
 foreign/pending inputs, readonly failures and verified print/reparse. An internal
 test forces failure at the final operand transaction to verify full rollback
 after staging fresh attachments and wrappers while use-list hints are active.
+
+## Branch weights and successor swaps
+
+`branch_weights(node)` decodes a completed branch_weights profile tuple into
+ordered integer constant ValueIds. `instruction_branch_weights(instruction)`
+also validates the opcode's weight count. Both return None for other named
+profile families; absent instruction profiles also return None. Known malformed
+schemas report InvalidBranchWeights and unfinished nodes/value links report
+BrokenLink. Queries do not mutate state. Counts remain unsigned bit patterns at
+the linked constants' native widths; no i32 narrowing or probability normalization
+is applied. Foldable integer constant expressions are accepted like other native
+constant queries; symbolic, poison, undef, vectors and nonintegers are rejected.
+
+`add_branch_weights_metadata(weights)` builds a nonempty tuple from existing
+integer constant handles, with reciprocal metadata operand uses. Repeats and
+integer widths are preserved. `set_instruction_branch_weights(id, Some(weights))`
+replaces that instruction's prof attachment with a fresh weight tuple, leaving
+other consumers of the old tuple intact. Equal handle lists retain the old node
+and all state. None removes a recognized branch_weights record, including a bad
+count on an unsupported opcode, but retains other named profile families.
+Unclassifiable malformed/pending roots still report errors. Other attachments
+retain order and identity. All inputs and unused supplied weights are checked;
+errors restore fresh nodes/slots, reciprocal uses and hint flags.
+
+Weight counts follow the pinned Verifier.cpp::visitProfMetadata: branch, switch,
+indirectbr and callbr use successor counts; select uses two; call uses one; invoke
+uses one execution count or two normal/unwind weights. This includes a weight on
+an unconditional branch, which that verifier permits despite the prose guide's
+conditional-only wording. Any integer constant width is accepted by that verifier;
+MDBuilder's usual native construction uses i32. The optional expected-string
+form is outside this pinned profile schema and is not interpreted by these APIs.
+Generic metadata can still carry other/version-specific forms.
+
+`swap_branch_successors(id)` exchanges conditional true/false destinations and
+the corresponding two weights, leaving the condition unchanged. The caller
+chooses when this behavior change is valid or complements the condition
+separately. PHI incoming occurrences need no repair because predecessor
+multiplicities stay identical, including parallel edges. Instruction IDs, operand
+slots and unrelated metadata survive; shared old profiles are never rewritten.
+Other named profiles are retained. Equal destinations still require a profile
+swap if weights differ, while equal destinations and symmetric weights are an
+exact no-op. Known malformed weights are rejected before changing the branch.
+Fresh profile construction precedes one atomic operand swap; no fallible work
+follows successful operand assignment.
+
+These additive APIs do not change default verifier, generic metadata mutation,
+parser or printer contracts. Clients refresh weight snapshots after generic
+graph edits; whole-profile-family verification remains separate work. References
+are local Verifier.cpp, ProfDataUtils.cpp, MDBuilder.cpp, Instruction.cpp and
+Instructions.cpp. Tests cover native construction, all supported opcode forms,
+wide/zero weights, forward completion/repair, shared roots, parallel PHIs,
+malformed forms, no-ops, readonly errors and verified print/reparse. A forced
+late operand failure checks complete rollback with an active use-list hint.

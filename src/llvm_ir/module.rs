@@ -51,6 +51,7 @@ mod pointer_metadata;
 mod pointer_queries;
 mod poison_flags;
 mod predecessor_splitting;
+mod profile_weights;
 mod range_metadata;
 mod return_edits;
 mod rewrites;
@@ -2210,6 +2211,7 @@ pub enum IrError {
     InvalidAliasScope,
     InvalidNoAliasScopeDeclaration,
     InvalidNoAliasScopeDomination,
+    InvalidBranchWeights,
 }
 
 impl std::fmt::Display for IrError {
