@@ -3505,3 +3505,33 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   The two pre-existing attribute/GCOV metadata failures remain. No LLVM binary
   ran and no external checkout was changed. Other metadata-owner edit APIs,
   recursive remapping, bulk graph cloning, and broader IR coverage remain ongoing.
+
+## 2026-10-16 — Native recurrence analysis and simple countdown migration
+
+- Moved the first loop strength-reduction case onto the primary graph. New
+  analyze_affine_recurrences uses CFG/dominance, PHI operand roles, producer
+  handles and constant folding without instruction text or name lookups.
+  Results preserve start/update identities and represent width-normalized
+  arbitrary-precision steps. Commuted add, sub, folded constants and odd/wide
+  integer types work. This is modular evolution, not a no-wrap/termination proof.
+- Added reduce_simple_countdown for the three-block count-up/distance pattern.
+  It edits the original PHI/update/comparison, redirects subtraction users and
+  erases that subtraction. Surviving instruction/result/block identities and
+  call properties are retained. Extra induction uses, arithmetic flags,
+  attachments on changed instructions, and other loop shapes skip without
+  mutation. Both boundaries verify the module. The simple_countdown example
+  exposes this native subpass; the complete legacy x86 pipeline remains intact.
+- Nine new tests cover recurrence parity on existing LSR fixtures, arbitrary
+  widths, modular subtraction, name removal, symbolic/poison/undef strides,
+  foreign handles, unlinked updates, unreachable loops, non-latch updates,
+  surviving identities, repeat-run no-ops, roundtrips and conservative skips.
+  All nine plus the existing 24 pass tests pass (33 total):
+  /tmp/llparse_linked_strength_final_tests.log. Formatting, diff checks and
+  Clippy across all targets pass: /tmp/llparse_linked_strength_final_clippy.log.
+- Direct comparison of native output with Python strength reduction matches
+  all four applicable countdown fixtures after normalizing local debug names:
+  /tmp/llparse_linked_countdown_python.log. Rust tests additionally compare
+  normalized output against the legacy Rust pass. No LLVM binary ran, no full
+  corpus replay was needed for these opt-in pass additions, and no external
+  checkout changed. Other countdown shapes, LCSSA/loop preparation and scaled
+  address rewrites still need migration; broad IR coverage remains ongoing.

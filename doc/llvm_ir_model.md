@@ -8,8 +8,10 @@ Rust import aliases can distinguish them from Machine IR types in one file.
 
 The earlier source-retaining model lives under `llvm_ir::syntax`, with explicit
 `llvm_parse::syntax` and `llvm_print::syntax` entry points. Strength reduction
-and its supporting passes still use this model until their migration to handles
-is complete. Changes to syntax fields still require text rewrites there;
+and most supporting loop passes still use this model until their migration to
+handles is complete. Native scalar GEP lowering, DCE, recurrence analysis and
+the simple countdown subpass operate directly on the graph. Changes to syntax
+fields still require text rewrites there;
 transformations on the primary model update operand links and properties.
 
 The primary reader assembles lexical continuations before linking values. Calls,
@@ -1184,6 +1186,26 @@ effectful and structural instructions, removes dead SSA cycles, and replaces
 debug-only references to dead results with undef. Removal eligibility is a
 typed opcode/property query; calls are retained conservatively. Module-wide
 execution verifies the module once at each pass boundary.
+
+`llvm_passes::analyze_affine_recurrences(module, function)` recognizes
+constant-stride integer PHIs using CFG, dominance, typed operands and constant
+folding. Its results hold block/instruction/value handles, not names. Arbitrary
+integer widths, commuted addition and subtraction are supported; the signed
+step is normalized to the integer width. Results describe modular evolution,
+not no-wrap facts or termination, and must be recomputed after loop edits.
+Unreachable/irreducible cycles, multiple latches, non-dedicated preheaders and
+updates outside the latch are excluded from this simple analysis.
+
+`llvm_passes::reduce_simple_countdown(module, function)` uses that analysis to
+rewrite the three-block count-up/distance loop directly in the graph. It
+changes PHI inputs, the update and comparison, redirects distance uses, and
+erases the redundant subtraction. Surviving handles, names, calls, blocks and
+branches remain intact. Unsupported shapes return `false` without mutation;
+extra induction uses, arithmetic flags and metadata on changed instructions
+currently prevent the rewrite. Both pass boundaries verify the module. The
+`simple_countdown` example exercises this subpass. The full x86 strength
+reduction pipeline still uses the syntax model pending migration of its other
+loop shapes and preparation stages.
 
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for
