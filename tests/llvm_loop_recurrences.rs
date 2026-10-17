@@ -45,29 +45,46 @@ fn value(module: &Module, function: FunctionId, name: &str) -> ValueId {
         .find(|&v| module.name(v).unwrap() == Some(name))
         .unwrap()
 }
+fn render_term(
+    context: &RecurrenceExpressions<'_>,
+    module: &Module,
+    id: llparse::llvm_analysis::recurrence::TermId,
+) -> String {
+    use llparse::llvm_analysis::recurrence::Factor;
+    match context.term(id).unwrap() {
+        Term::Value(value) => module.name(*value).unwrap().unwrap_or("?").to_string(),
+        Term::Extended {
+            value,
+            signed,
+            bits,
+        } => format!(
+            "{}{bits}({})",
+            if *signed { "s" } else { "u" },
+            linear(context, module, value)
+        ),
+        Term::Product { bits, factors } => {
+            let mut factors: Vec<_> = factors
+                .iter()
+                .map(|factor| match factor {
+                    Factor::Term(term) => render_term(context, module, *term),
+                    Factor::Sum(value) => format!("l({})", linear(context, module, value)),
+                })
+                .collect();
+            factors.sort();
+            format!("p{bits}({})", factors.join(","))
+        }
+    }
+}
 fn linear(context: &RecurrenceExpressions<'_>, module: &Module, form: &Linear) -> String {
     let mut terms: Vec<_> = form
         .terms()
         .iter()
-        .map(|(id, coefficient)| {
-            let term = match context.term(*id).unwrap() {
-                Term::Value(value) => module.name(*value).unwrap().unwrap().to_string(),
-                Term::Extended {
-                    value,
-                    signed,
-                    bits,
-                } => format!(
-                    "{}{bits}({})",
-                    if *signed { "s" } else { "u" },
-                    linear(context, module, value)
-                ),
-            };
-            format!("{term}={coefficient}")
-        })
+        .map(|(term, coefficient)| format!("{}={coefficient}", render_term(context, module, *term)))
         .collect();
     terms.sort();
     format!("{}:{}:{}", form.bits(), form.constant(), terms.join(";"))
 }
+
 fn describe(
     context: &LoopRecurrences<'_>,
     module: &Module,
@@ -89,6 +106,10 @@ fn describe(
 #[test]
 fn symbolic_pointer_and_merged_recurrences_match_python_in_forward_and_reverse_query_order() {
     let cases = [
+        (
+            "recurrence_products.ll",
+            include_str!("fixtures/recurrence_products.ll"),
+        ),
         (
             "recurrence_entries.ll",
             include_str!("fixtures/recurrence_entries.ll"),

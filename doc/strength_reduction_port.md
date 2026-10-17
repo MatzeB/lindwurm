@@ -27,22 +27,25 @@ case. Those numbers do not establish general strength-reduction parity.
    context-owned arena with stable ordering and checked context ownership.
    The context borrows the module during analysis and can move its ExpressionData
    out for expansion after releasing the borrow. Native pointer widths follow the
-   target layout. The 588 pinned Python expectations cover widths 1–257 and
+   target layout. The 924 pinned Python expectations cover widths 1–257 and
    widening beyond them, signed boundaries, cancellation and quotient failures.
-   This is the initial scalar algebra, not the complete Python term catalogue.
+   Invariant products now flatten nested products, retain sums as factors and
+   extract common factors. The remaining term catalogue includes quotients,
+   min/max and enclosing recurrences. Algebra operations can intern terms during
+   canonicalization and therefore take a mutable expression context.
 
 2. **Per-loop expression analysis — started.**
    LoopRecurrences now describes Expression (type, start, step, pointer base),
    with shared algebra, per-loop caches and iterative provisional-PHI evaluation.
    It handles symbolic strides, multi-instruction updates, agreeing multiple
    entries/backedges, equivalent nonheader merges, add/sub/disjoint-or,
-   constant mul/shl, truncation, invariant extensions, ptrtoint and scalar byte
+   constant/invariant mul, shl, truncation, invariant extensions, ptrtoint and scalar byte
    GEPs with matching pointer/index widths. describe_any retains opaque terms;
    describe filters loop-local opaque terms. has_zero_step, has_variant_terms and
    is_loop_invariant distinguish modeled progress from unmodeled local values.
-   The 56 Python reference descriptions are checked in both query orders;
+   The 76 Python reference descriptions are checked in both query orders;
    native 8,192-instruction update evaluation is stack safe (Python PY-008).
-   Next complete invariant products, quotients/masks, min/max, guarded/no-wrap
+   Next complete quotients/masks, min/max, guarded/no-wrap
    extensions, shifted PHIs and enclosing-loop recurrence terms. General GEPs
    still belong to preparation; unmatched expressions stay opaque rather than
    becoming false affine facts. The new analysis is not wired into pass execution.
@@ -110,3 +113,21 @@ input hashes and the reference revision. The Python reference lowers scalar GEPs
 before description; native byte GEP description covers those fixture addresses
 directly. Non-integral pointer conversions remain opaque: equating distinct
 casts would violate LLVM semantics (Python PY-009). Existing transformation algorithms and their output coverage are unchanged.
+
+
+## Product normalization
+
+`multiply` scales by constants, flattens nested products and preserves nonconstant
+sums as factors. Addition/linear construction extracts common atomic factors,
+including `x + x*y` and `x*y + x*z`. Truncated wider terms stay wrapped in forms
+of the right width. Product factor ordering uses the shared context ranks and
+complexity categories. Rank comparisons do not deliberately reproduce Python's
+unused subproduct allocations (PY-010); reference comparisons check canonical
+factor grouping and coefficients, with diagnostic factor ordering normalized.
+
+Per-loop multiplication accepts at most one modeled progressing operand, and
+its other factor must have no loop-local variant terms. Products of two counters
+and counters multiplied by a varying load remain opaque. Products inside an
+otherwise zero-step expression retain variant terms, which the strict describe
+query filters. This supplies runtime-invariant scales and symbolic product
+strides without claiming quadratic recurrences or general solver completion.

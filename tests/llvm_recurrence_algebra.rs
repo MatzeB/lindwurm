@@ -18,28 +18,46 @@ fn arguments(module: &mut Module) -> Vec<ValueId> {
         })
         .collect()
 }
+fn render_term(
+    context: &RecurrenceExpressions<'_>,
+    module: &Module,
+    id: llparse::llvm_analysis::recurrence::TermId,
+) -> String {
+    use llparse::llvm_analysis::recurrence::Factor;
+    match context.term(id).unwrap() {
+        Term::Value(value) => module.name(*value).unwrap().unwrap_or("?").to_string(),
+        Term::Extended {
+            value,
+            signed,
+            bits,
+        } => format!(
+            "{}{bits}({})",
+            if *signed { "s" } else { "u" },
+            encode(context, module, value)
+        ),
+        Term::Product { bits, factors } => {
+            let mut factors: Vec<_> = factors
+                .iter()
+                .map(|factor| match factor {
+                    Factor::Term(term) => render_term(context, module, *term),
+                    Factor::Sum(value) => format!("l({})", encode(context, module, value)),
+                })
+                .collect();
+            factors.sort();
+            format!("p{bits}({})", factors.join(","))
+        }
+    }
+}
 fn encode(context: &RecurrenceExpressions<'_>, module: &Module, form: &Linear) -> String {
     let terms: Vec<_> = form
         .terms()
         .iter()
-        .map(|(term, coefficient)| {
-            let term = match context.term(*term).unwrap() {
-                Term::Value(value) => module.name(*value).unwrap().unwrap().to_string(),
-                Term::Extended {
-                    value,
-                    signed,
-                    bits,
-                } => format!(
-                    "{}{bits}({})",
-                    if *signed { "s" } else { "u" },
-                    encode(context, module, value)
-                ),
-            };
-            format!("{term}={coefficient}")
-        })
+        .map(|(term, coefficient)| format!("{}={coefficient}", render_term(context, module, *term)))
         .collect();
+
     format!("{}:{}:{}", form.bits(), form.constant(), terms.join(";"))
 }
+
 fn wrap(value: BigInt, bits: u32) -> BigInt {
     let modulus = BigInt::from(1) << bits;
     let unsigned = value & (&modulus - 1);
@@ -49,30 +67,49 @@ fn wrap(value: BigInt, bits: u32) -> BigInt {
         unsigned
     }
 }
+fn evaluate_term(
+    context: &RecurrenceExpressions<'_>,
+    id: llparse::llvm_analysis::recurrence::TermId,
+    values: &[(ValueId, BigInt)],
+) -> BigInt {
+    use llparse::llvm_analysis::recurrence::Factor;
+    match context.term(id).unwrap() {
+        Term::Value(value) => values.iter().find(|(id, _)| id == value).unwrap().1.clone(),
+        Term::Extended { value, signed, .. } => {
+            let mut result = evaluate(context, value, values);
+            if !signed && result < BigInt::zero() {
+                result += BigInt::from(1) << value.bits();
+            }
+            result
+        }
+        Term::Product { bits, factors } => wrap(
+            factors.iter().fold(BigInt::from(1), |product, factor| {
+                product
+                    * match factor {
+                        Factor::Term(term) => evaluate_term(context, *term, values),
+                        Factor::Sum(value) => evaluate(context, value, values),
+                    }
+            }),
+            *bits,
+        ),
+    }
+}
 fn evaluate(
     context: &RecurrenceExpressions<'_>,
     form: &Linear,
     values: &[(ValueId, BigInt)],
 ) -> BigInt {
-    let mut sum = form.constant().to_bigint();
-    for (id, coefficient) in form.terms() {
-        let value = match context.term(*id).unwrap() {
-            Term::Value(value) => values.iter().find(|(id, _)| id == value).unwrap().1.clone(),
-            Term::Extended { value, signed, .. } => {
-                let mut result = evaluate(context, value, values);
-                if !signed && result < BigInt::zero() {
-                    result += BigInt::from(1) << value.bits();
-                }
-                result
-            }
-        };
-        sum += coefficient.to_bigint() * value;
-    }
+    let sum = form
+        .terms()
+        .iter()
+        .fold(form.constant().to_bigint(), |sum, (term, coefficient)| {
+            sum + coefficient.to_bigint() * evaluate_term(context, *term, values)
+        });
     wrap(sum, form.bits())
 }
 
 #[test]
-fn canonical_algebra_matches_588_pinned_python_results() {
+fn canonical_algebra_matches_924_pinned_python_results() {
     let mut module = Module::new();
     let args = arguments(&mut module);
     let before = format!("{module:?}");
@@ -122,6 +159,22 @@ fn canonical_algebra_matches_588_pinned_python_results() {
                 "add" => context.add(&a, &b, integer(3)).unwrap(),
                 "scale" => context.scale(&a, integer(3)).unwrap(),
                 "truncate" => context.truncate(&a, destination).unwrap(),
+                "product" => context.multiply(&a, &b).unwrap(),
+                "common" => {
+                    let product = context.multiply(&a, &b).unwrap();
+                    context.add(&a, &product, 1).unwrap()
+                }
+                "shared" => {
+                    let one = context.constant(bits, 1).unwrap();
+                    let next = context.add(&b, &one, 1).unwrap();
+                    let p = context.multiply(&a, &b).unwrap();
+                    let q = context.multiply(&a, &next).unwrap();
+                    context.add(&p, &q, 1).unwrap()
+                }
+                "product_truncate" => {
+                    let product = context.multiply(&a, &b).unwrap();
+                    context.truncate(&product, destination).unwrap()
+                }
                 "sext" | "zext" => context.extend(&a, row[0] == "sext", destination).unwrap(),
                 _ => panic!("unknown fixture operation"),
             };
@@ -130,7 +183,7 @@ fn canonical_algebra_matches_588_pinned_python_results() {
         assert_eq!(actual, row[12], "fixture case {count}: {line}");
         count += 1;
     }
-    assert_eq!(count, 588);
+    assert_eq!(count, 924);
     assert_eq!(format!("{module:?}"), before);
 }
 
@@ -198,9 +251,8 @@ fn normalization_interning_and_ownership_checks_preserve_context_state() {
         )
         .unwrap();
     assert!(zero.is_zero());
-    let sum = context
-        .add(&a, &context.constant(257, 1).unwrap(), 1)
-        .unwrap();
+    let one = context.constant(257, 1).unwrap();
+    let sum = context.add(&a, &one, 1).unwrap();
     let extension = context.extend(&sum, true, 258).unwrap();
     let count = context.term_count();
     assert_eq!(context.extend(&sum, true, 258).unwrap(), extension);
@@ -308,10 +360,127 @@ fn owned_expression_data_releases_module_borrows_for_native_expansion() {
         data.term(value.terms()[0].0).unwrap(),
         &Term::Value(args[0])
     );
-    let other = RecurrenceExpressions::new(&module, &layout);
+    let mut other = RecurrenceExpressions::new(&module, &layout);
     let other_root = other.constant(258, 1).unwrap();
     assert!(!data.owns(&other_root));
     let other_term = other.into_data();
     assert_eq!(other_term.term(extension), Err(E::ForeignExpression));
     assert_eq!(other_term.term_bits(extension), Err(E::ForeignExpression));
+}
+
+#[test]
+fn products_share_canonical_factors_without_distributing_sums_and_evaluate_modularly() {
+    use llparse::llvm_analysis::recurrence::Factor;
+    let mut module = Module::new();
+    let f = module
+        .add_function_signature("products", Type::Void, false, true)
+        .unwrap();
+    let values: Vec<_> = ["x", "y", "z"]
+        .into_iter()
+        .map(|name| {
+            module
+                .add_argument(f, Type::Integer(8), Some(name.into()))
+                .unwrap()
+        })
+        .collect();
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let x = context.unknown(values[0]).unwrap().unwrap();
+    let y = context.unknown(values[1]).unwrap().unwrap();
+    let z = context.unknown(values[2]).unwrap().unwrap();
+    let xy = context.multiply(&x, &y).unwrap();
+    assert_eq!(context.multiply(&y, &x).unwrap(), xy);
+    let yz = context.multiply(&y, &z).unwrap();
+    let xyz = context.multiply(&xy, &z).unwrap();
+    assert_eq!(context.multiply(&x, &yz).unwrap(), xyz);
+    let xz = context.multiply(&x, &z).unwrap();
+    let shared = context.add(&xy, &xz, 1).unwrap();
+    let sum = context.add(&y, &z, 1).unwrap();
+    assert_eq!(shared, context.multiply(&x, &sum).unwrap());
+    assert_eq!(
+        shared,
+        context
+            .linear(
+                8,
+                BigInt::zero(),
+                [
+                    (xy.terms()[0].0, BigInt::from(1)),
+                    (xz.terms()[0].0, BigInt::from(1))
+                ]
+            )
+            .unwrap()
+    );
+    let one = context.constant(8, 1).unwrap();
+    let y_plus_one = context.add(&y, &one, 1).unwrap();
+    let common = context.add(&x, &xy, 1).unwrap();
+    assert_eq!(common, context.multiply(&x, &y_plus_one).unwrap());
+    let x_plus_one = context.add(&x, &one, 1).unwrap();
+    let grouped = context.multiply(&x_plus_one, &sum).unwrap();
+    let Term::Product { factors, .. } = context.term(grouped.terms()[0].0).unwrap() else {
+        panic!()
+    };
+    assert_eq!(factors.len(), 2);
+    assert!(
+        factors
+            .iter()
+            .all(|factor| matches!(factor, Factor::Sum(_)))
+    );
+    let count = context.term_count();
+    assert_eq!(context.scale(&grouped, 1).unwrap(), grouped);
+    assert_eq!(context.term_count(), count);
+    for input in 0..256 {
+        let b = input * 17 + 13;
+        let c = input ^ 93;
+        let environment = [
+            (values[0], input.into()),
+            (values[1], b.into()),
+            (values[2], c.into()),
+        ];
+        for (form, expected) in [
+            (&xy, input * b),
+            (&xyz, input * b * c),
+            (&shared, input * (b + c)),
+            (&common, input * (b + 1)),
+            (&grouped, (input + 1) * (b + c)),
+        ] {
+            assert_eq!(
+                evaluate(&context, form, &environment),
+                wrap(BigInt::from(expected), 8)
+            );
+        }
+    }
+    let other = RecurrenceExpressions::new(&module, &layout);
+    let foreign = other.into_data();
+    assert_eq!(foreign.term(xy.terms()[0].0), Err(E::ForeignExpression));
+}
+
+#[test]
+fn a_long_product_stays_flat_and_does_not_enumerate_unused_subproducts() {
+    let mut module = Module::new();
+    let f = module
+        .add_function_signature("many", Type::Void, false, true)
+        .unwrap();
+    let values: Vec<_> = (0..16)
+        .map(|_| module.add_argument(f, Type::Integer(257), None).unwrap())
+        .collect();
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let mut product = context.unknown(values[0]).unwrap().unwrap();
+    for &value in &values[1..] {
+        let next = context.unknown(value).unwrap().unwrap();
+        product = context.multiply(&product, &next).unwrap();
+    }
+    let Term::Product { factors, .. } = context.term(product.terms()[0].0).unwrap() else {
+        panic!()
+    };
+    assert_eq!(factors.len(), 16);
+    assert!(context.term_count() < 100);
+    let environment: Vec<_> = values
+        .into_iter()
+        .map(|value| (value, BigInt::from(2)))
+        .collect();
+    assert_eq!(
+        evaluate(&context, &product, &environment),
+        BigInt::from(65536)
+    );
 }

@@ -2,29 +2,46 @@
 use llparse::llvm_analysis::recurrence::{Linear, LoopRecurrences, RecurrenceExpressions, Term};
 use llparse::llvm_ir::{DataLayout, Module};
 use llparse::llvm_parse;
-fn linear(context: &RecurrenceExpressions<'_>, module: &Module, value: &Linear) -> String {
-    let mut terms: Vec<_> = value
+fn render_term(
+    context: &RecurrenceExpressions<'_>,
+    module: &Module,
+    id: llparse::llvm_analysis::recurrence::TermId,
+) -> String {
+    use llparse::llvm_analysis::recurrence::Factor;
+    match context.term(id).unwrap() {
+        Term::Value(value) => module.name(*value).unwrap().unwrap_or("?").to_string(),
+        Term::Extended {
+            value,
+            signed,
+            bits,
+        } => format!(
+            "{}{bits}({})",
+            if *signed { "s" } else { "u" },
+            linear(context, module, value)
+        ),
+        Term::Product { bits, factors } => {
+            let mut factors: Vec<_> = factors
+                .iter()
+                .map(|factor| match factor {
+                    Factor::Term(term) => render_term(context, module, *term),
+                    Factor::Sum(value) => format!("l({})", linear(context, module, value)),
+                })
+                .collect();
+            factors.sort();
+            format!("p{bits}({})", factors.join(","))
+        }
+    }
+}
+fn linear(context: &RecurrenceExpressions<'_>, module: &Module, form: &Linear) -> String {
+    let mut terms: Vec<_> = form
         .terms()
         .iter()
-        .map(|(term, coefficient)| {
-            let name = match context.term(*term).unwrap() {
-                Term::Value(value) => module.name(*value).unwrap().unwrap_or("?").to_string(),
-                Term::Extended {
-                    value,
-                    signed,
-                    bits,
-                } => format!(
-                    "{}{bits}({})",
-                    if *signed { "s" } else { "u" },
-                    linear(context, module, value)
-                ),
-            };
-            format!("{name}={coefficient}")
-        })
+        .map(|(term, coefficient)| format!("{}={coefficient}", render_term(context, module, *term)))
         .collect();
     terms.sort();
-    format!("{}:{}:{}", value.bits(), value.constant(), terms.join(";"))
+    format!("{}:{}:{}", form.bits(), form.constant(), terms.join(";"))
 }
+
 fn main() -> Result<(), String> {
     let path = std::env::args()
         .nth(1)

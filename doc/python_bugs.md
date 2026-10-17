@@ -295,6 +295,42 @@ distinct variant terms. Subtracting an integer SSA result from itself still
 cancels, as it should. A native regression covers both cases. No Python source
 was modified, and this difference is not forced to match the reference.
 
+## PY-010: Single-product normalization recursively explores unused subproducts
+
+**Reproduced:** 2026-10-17 against the reference revision above.
+**Affected:** llvm_analysis/recurrence.py, LoopRecurrences._factorize/_without.
+
+Building one product of sixteen independent i64 argument terms exceeds a local
+three-second subprocess limit; the four-factor control completes successfully.
+The reproducer performs only algebra construction, with no loop traversal or
+transformation. The issue is structural: _factorize computes the product with
+one factor removed *before* finding whether there is another summand to combine.
+_without constructs another normalized single-product form, recursively entering
+_factorize again. A lone product has no other summand, so this recursive subset
+exploration cannot produce a useful common-factor rewrite.
+
+Minimal algebra setup after parsing sixteen i64 arguments into `arguments`:
+
+```python
+manager = LoopRecurrences([])
+forms = [manager.linear(64, 0, [(value, 1)]) for value in arguments]
+product = forms[0]
+for form in forms[1:]:
+    product = manager.multiply(product, form)
+```
+
+The complete child program, successful control and bounded timeout observation
+are in /tmp/llparse_product_subexpressions_python.json. A timeout establishes
+this resource problem under the recorded bound, not that the operation can never
+finish or that its eventual mathematical result is wrong.
+
+**Rust status:** normalization returns immediately for fewer than two summands
+and finds a common-factor partner before constructing remainder products.
+The sixteen-factor regression retains one flat product, bounds the arena size
+and independently evaluates it. Native term ranks stay deterministic but do not
+reproduce allocations of unused reference subproducts. No Python source was
+modified.
+
 ## Reproduce PY-001 through PY-004
 
 Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.

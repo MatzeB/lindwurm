@@ -96,6 +96,16 @@ impl<'m> LoopRecurrences<'m> {
             match self.expressions.term(term)? {
                 Term::Value(value) if self.local(header, *value)? => varies = true,
                 Term::Value(_) => {}
+                Term::Product { factors, .. } => {
+                    for factor in factors {
+                        match factor {
+                            Factor::Term(term) => pending.push(*term),
+                            Factor::Sum(value) => {
+                                pending.extend(value.terms.iter().map(|(term, _)| *term))
+                            }
+                        }
+                    }
+                }
                 Term::Extended { value, .. } => {
                     pending.extend(value.terms.iter().map(|(term, _)| *term))
                 }
@@ -190,7 +200,7 @@ impl<'m> LoopRecurrences<'m> {
         )
     }
     fn combine(
-        &self,
+        &mut self,
         ty: Type,
         a: &Expression,
         b: &Expression,
@@ -214,7 +224,7 @@ impl<'m> LoopRecurrences<'m> {
         }))
     }
     fn scaled(
-        &self,
+        &mut self,
         ty: Type,
         a: &Expression,
         factor: BigInt,
@@ -231,6 +241,7 @@ impl<'m> LoopRecurrences<'m> {
     }
     fn structural(
         &mut self,
+        header: BlockId,
         value: ValueId,
         id: InstructionId,
         inputs: &[Option<Expression>],
@@ -304,6 +315,29 @@ impl<'m> LoopRecurrences<'m> {
                     }
                     Opcode::Mul if b.is_constant() => {
                         self.scaled(ty, a, b.start.constant.to_bigint())
+                    }
+                    Opcode::Mul => {
+                        if a.base.is_some() || b.base.is_some() {
+                            return Ok(None);
+                        }
+                        let (invariant, recurrence) =
+                            if a.has_zero_step() { (a, b) } else { (b, a) };
+                        if !invariant.has_zero_step()
+                            || !recurrence.has_zero_step()
+                                && self.linear_varies(header, &invariant.start)?
+                        {
+                            return Ok(None);
+                        }
+                        Ok(Some(Expression {
+                            ty,
+                            start: self
+                                .expressions
+                                .multiply(&recurrence.start, &invariant.start)?,
+                            step: self
+                                .expressions
+                                .multiply(&recurrence.step, &invariant.start)?,
+                            base: None,
+                        }))
                     }
                     Opcode::Shl if b.is_constant() => {
                         let Some(shift) = b
@@ -577,7 +611,7 @@ impl<'m> LoopRecurrences<'m> {
                 }
                 Event::Structural(value, id, count) => {
                     let inputs = results.split_off(results.len() - count);
-                    let result = self.structural(value, id, &inputs)?;
+                    let result = self.structural(header, value, id, &inputs)?;
                     events.push(Event::Finish(value, result));
                 }
                 Event::Leave(value, depth, is_phi) => {
@@ -619,6 +653,16 @@ impl<'m> LoopRecurrences<'m> {
             match self.expressions.term(term).expect("owned expression") {
                 Term::Value(value) if *value == wanted => return true,
                 Term::Value(_) => {}
+                Term::Product { factors, .. } => {
+                    for factor in factors {
+                        match factor {
+                            Factor::Term(term) => pending.push(*term),
+                            Factor::Sum(value) => {
+                                pending.extend(value.terms.iter().map(|(term, _)| *term))
+                            }
+                        }
+                    }
+                }
                 Term::Extended { value, .. } => {
                     pending.extend(value.terms.iter().map(|(term, _)| *term))
                 }

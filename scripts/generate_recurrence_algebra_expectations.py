@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def generate(python_root: Path):
     sys.path.insert(0, str(python_root))
-    from llvm_analysis.recurrence import Extended, LoopRecurrences, type_bits
+    from llvm_analysis.recurrence import Extended, Product, Linear, LoopRecurrences, type_bits
     from llvm_ir.values import Value
     from llvm_parse.parser import parse
     from isel.lsr_formula import linear_quotient
@@ -31,6 +31,9 @@ def generate(python_root: Path):
         def term(value):
             if isinstance(value, Value):
                 return value.name
+            if isinstance(value, Product):
+                factors = sorted(f"l({encode(factor)})" if isinstance(factor, Linear) else term(factor) for factor in value.factors)
+                return f"p{value.bits}(" + ",".join(factors) + ")"
             assert isinstance(value, Extended), value
             original = value.value
             if isinstance(original, Value):
@@ -58,13 +61,19 @@ def generate(python_root: Path):
         for av, bv, factor in samples:
             a = manager.linear(bits, av[0], zip(arguments, av[1:]))
             b = manager.linear(bits, bv[0], zip(arguments, bv[1:]))
-            for op in ["linear", "add", "scale", "truncate", "sext", "zext", "quotient"]:
-                destination = max(1, bits // 2) if op == "truncate" else bits * 2 + 1
+            for op in ["linear", "add", "scale", "truncate", "sext", "zext", "quotient", "product", "common", "shared", "product_truncate"]:
+                destination = max(1, bits // 2) if op in ("truncate", "product_truncate") else bits * 2 + 1
                 if op == "linear": result = a
                 elif op == "add": result = manager.add(a, b, factor)
                 elif op == "scale": result = manager.scale(a, factor)
                 elif op == "truncate": result = manager.linear(destination, a.constant, a.terms)
                 elif op in ("sext", "zext"): result = manager.extend_linear(a, op == "sext", destination)
+                elif op == "product": result = manager.multiply(a, b)
+                elif op == "common": result = manager.add(a, manager.multiply(a, b))
+                elif op == "shared": result = manager.add(manager.multiply(a, b), manager.multiply(a, manager.add(b, manager.linear(bits, 1))))
+                elif op == "product_truncate":
+                    product = manager.multiply(a, b)
+                    result = manager.linear(destination, product.constant, product.terms)
                 else: result = linear_quotient(a, b)
                 expected = ("none" if result is None else str(result)) if op == "quotient" else encode(result)
                 lines.append("\t".join(map(str, [op, bits, destination, factor, *av, *bv, expected])))

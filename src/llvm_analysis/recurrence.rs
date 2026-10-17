@@ -9,7 +9,7 @@ use crate::llvm_ir::{
 };
 use num_bigint::BigInt;
 use num_traits::Zero;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 mod analysis;
 pub use analysis::{Expression, LoopRecurrences};
@@ -63,12 +63,23 @@ pub struct TermId {
     index: usize,
 }
 
+/// A product factor. A sum stays whole instead of distributing multiplication.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Factor {
+    Term(TermId),
+    Sum(Linear),
+}
+
 /// Interned terms needed by the first recurrence-algebra slice. Extensions
 /// retain the *whole* source form and its width; extending a truncated value
 /// must not accidentally recover the original wider value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Term {
     Value(ValueId),
+    Product {
+        bits: u32,
+        factors: Vec<Factor>,
+    },
     Extended {
         value: Linear,
         signed: bool,
@@ -141,6 +152,7 @@ pub struct RecurrenceExpressions<'m> {
     layout: &'m DataLayout,
     data: ExpressionData,
     interned: HashMap<Term, TermId>,
+    ranks: HashMap<Factor, usize>,
 }
 impl<'m> RecurrenceExpressions<'m> {
     pub fn new(module: &'m Module, layout: &'m DataLayout) -> Self {
@@ -159,6 +171,7 @@ impl<'m> RecurrenceExpressions<'m> {
                 widths: vec![],
             },
             interned: HashMap::new(),
+            ranks: HashMap::new(),
         }
     }
     /// Consume the context, releasing its module/layout borrows and moving the
@@ -228,7 +241,11 @@ impl<'m> RecurrenceExpressions<'m> {
         self.linear(bits, BigInt::zero(), [(term, BigInt::from(1))])
             .map(Some)
     }
-    pub fn constant(&self, bits: u32, value: impl Into<BigInt>) -> Result<Linear, RecurrenceError> {
+    pub fn constant(
+        &mut self,
+        bits: u32,
+        value: impl Into<BigInt>,
+    ) -> Result<Linear, RecurrenceError> {
         self.linear(bits, value.into(), [])
     }
     /// Canonicalize coefficients in context order. Duplicate terms combine
@@ -236,13 +253,14 @@ impl<'m> RecurrenceExpressions<'m> {
     /// are checked even for terms whose coefficients eventually vanish.
     /// Narrower terms require an explicit extension, never an implicit cast.
     pub fn linear(
-        &self,
+        &mut self,
         bits: u32,
         constant: BigInt,
         terms: impl IntoIterator<Item = (TermId, BigInt)>,
     ) -> Result<Linear, RecurrenceError> {
         Self::width(bits)?;
-        let mut combined = BTreeMap::<TermId, BigInt>::new();
+        let mut combined: Vec<(TermId, BigInt)> = Vec::new();
+        let mut indices = HashMap::new();
         for (term, factor) in terms {
             self.term(term)?;
             let term_bits = self.data.widths[term.index];
@@ -252,15 +270,30 @@ impl<'m> RecurrenceExpressions<'m> {
                     to: bits,
                 });
             }
-            *combined.entry(term).or_default() += factor;
+            let index = *indices.entry(term).or_insert_with(|| {
+                combined.push((term, BigInt::zero()));
+                combined.len() - 1
+            });
+            combined[index].1 += factor;
         }
-        let terms = combined
+        let combined = self.factorize(bits, combined)?;
+        let mut terms: Vec<_> = combined
             .into_iter()
             .filter_map(|(term, coefficient)| {
                 let coefficient = Self::normalized(coefficient, bits);
                 (!coefficient.is_zero()).then_some((term, coefficient))
             })
             .collect();
+        let mut ranked: Vec<_> = terms
+            .drain(..)
+            .map(|(term, coefficient)| (self.rank(Factor::Term(term)), term, coefficient))
+            .collect();
+        ranked.sort_by_key(|(rank, _, _)| *rank);
+        terms.extend(
+            ranked
+                .into_iter()
+                .map(|(_, term, coefficient)| (term, coefficient)),
+        );
         Ok(Linear {
             owner: self.data.owner,
             bits,
@@ -270,7 +303,7 @@ impl<'m> RecurrenceExpressions<'m> {
     }
     /// `left + factor * right`, with exactly matching modular widths.
     pub fn add(
-        &self,
+        &mut self,
         left: &Linear,
         right: &Linear,
         factor: impl Into<BigInt>,
@@ -299,12 +332,15 @@ impl<'m> RecurrenceExpressions<'m> {
         )
     }
     pub fn scale(
-        &self,
+        &mut self,
         value: &Linear,
         factor: impl Into<BigInt>,
     ) -> Result<Linear, RecurrenceError> {
         self.check(value)?;
         let factor = factor.into();
+        if factor == BigInt::from(1) {
+            return Ok(value.clone());
+        }
         self.linear(
             value.bits,
             value.constant.to_bigint() * &factor,
@@ -314,6 +350,170 @@ impl<'m> RecurrenceExpressions<'m> {
                 .map(|(term, coefficient)| (*term, coefficient.to_bigint() * &factor)),
         )
     }
+    fn rank(&mut self, factor: Factor) -> usize {
+        let next = self.ranks.len();
+        *self.ranks.entry(factor).or_insert(next)
+    }
+    fn factors(&mut self, value: &Linear) -> Result<(BigInt, Vec<Factor>), RecurrenceError> {
+        if !value.constant.is_zero() || value.terms.len() != 1 {
+            return Ok((BigInt::from(1), vec![Factor::Sum(value.clone())]));
+        }
+        let (term, coefficient) = &value.terms[0];
+        if let Term::Product { bits, factors } = self.term(*term)?
+            && *bits == value.bits
+        {
+            return Ok((coefficient.to_bigint(), factors.clone()));
+        }
+        let factor = if self.data.term_bits(*term)? != value.bits
+            || matches!(self.term(*term)?, Term::Product { .. })
+        {
+            Factor::Sum(self.linear(value.bits, BigInt::zero(), [(*term, BigInt::from(1))])?)
+        } else {
+            Factor::Term(*term)
+        };
+        Ok((coefficient.to_bigint(), vec![factor]))
+    }
+    /// Multiplication keeps nonconstant sums as factors and flattens products;
+    /// only a constant distributes into a sum, as in Python's SCEV-like algebra.
+    pub fn multiply(&mut self, a: &Linear, b: &Linear) -> Result<Linear, RecurrenceError> {
+        self.check(a)?;
+        self.check(b)?;
+        if a.bits != b.bits {
+            return Err(RecurrenceError::WidthMismatch {
+                left: a.bits,
+                right: b.bits,
+            });
+        }
+        if a.is_constant() {
+            return self.scale(b, a.constant.to_bigint());
+        }
+        if b.is_constant() {
+            return self.scale(a, b.constant.to_bigint());
+        }
+        let (ac, mut factors) = self.factors(a)?;
+        let (bc, rest) = self.factors(b)?;
+        factors.extend(rest);
+        let mut ordered = Vec::with_capacity(factors.len());
+        for factor in factors {
+            let complexity = match &factor {
+                Factor::Sum(_) => 1,
+                Factor::Term(term) if matches!(self.term(*term)?, Term::Extended { .. }) => 0,
+                _ => 4,
+            };
+            let rank = self.rank(factor.clone());
+            ordered.push((complexity, rank, factor));
+        }
+        ordered.sort_by_key(|(complexity, rank, _)| (*complexity, *rank));
+        let term = self.intern(
+            Term::Product {
+                bits: a.bits,
+                factors: ordered.into_iter().map(|(_, _, factor)| factor).collect(),
+            },
+            a.bits,
+        );
+        self.linear(a.bits, BigInt::zero(), [(term, ac * bc)])
+    }
+    fn without(
+        &mut self,
+        bits: u32,
+        factors: &[Factor],
+        common: &Factor,
+    ) -> Result<Linear, RecurrenceError> {
+        let mut rest = factors.to_vec();
+        rest.remove(
+            rest.iter()
+                .position(|factor| factor == common)
+                .expect("existing product factor"),
+        );
+        match rest.as_slice() {
+            [Factor::Sum(value)] => Ok(value.clone()),
+            [Factor::Term(term)] => self.linear(bits, BigInt::zero(), [(*term, BigInt::from(1))]),
+            _ => {
+                let term = self.intern(
+                    Term::Product {
+                        bits,
+                        factors: rest,
+                    },
+                    bits,
+                );
+                self.linear(bits, BigInt::zero(), [(term, BigInt::from(1))])
+            }
+        }
+    }
+    fn factorize(
+        &mut self,
+        bits: u32,
+        mut terms: Vec<(TermId, BigInt)>,
+    ) -> Result<Vec<(TermId, BigInt)>, RecurrenceError> {
+        loop {
+            terms.retain(|(_, coefficient)| !Self::normalized(coefficient.clone(), bits).is_zero());
+            if terms.len() < 2 {
+                return Ok(terms);
+            }
+            let products: Vec<_> = terms
+                .iter()
+                .filter_map(|(term, coefficient)| match &self.data.terms[term.index] {
+                    Term::Product {
+                        bits: width,
+                        factors,
+                    } if *width == bits => Some((*term, coefficient.clone(), factors.clone())),
+                    _ => None,
+                })
+                .collect();
+            let mut rewrite = None;
+            'products: for (product, coefficient, factors) in &products {
+                for common in factors {
+                    let Factor::Term(common_term) = common else {
+                        continue;
+                    };
+                    let other = if !matches!(self.term(*common_term)?, Term::Product { .. }) {
+                        terms
+                            .iter()
+                            .find(|(term, _)| term == common_term)
+                            .map(|(_, coefficient)| (*common_term, coefficient.clone(), None))
+                    } else {
+                        None
+                    };
+                    let other = other.or_else(|| {
+                        products
+                            .iter()
+                            .find(|(term, _, factors)| term != product && factors.contains(common))
+                            .map(|(term, coefficient, factors)| {
+                                (*term, coefficient.clone(), Some(factors.clone()))
+                            })
+                    });
+                    let Some((other, other_coefficient, other_factors)) = other else {
+                        continue;
+                    };
+                    let rest = self.without(bits, factors, common)?;
+                    let other_rest = match other_factors {
+                        Some(factors) => self.without(bits, &factors, common)?,
+                        None => self.constant(bits, 1)?,
+                    };
+                    let left = self.scale(&rest, coefficient.clone())?;
+                    let right = self.scale(&other_rest, other_coefficient)?;
+                    let inner = self.add(&left, &right, 1)?;
+                    rewrite = Some((*product, other, *common_term, inner));
+                    break 'products;
+                }
+            }
+            let Some((product, other, common, inner)) = rewrite else {
+                return Ok(terms);
+            };
+            terms.retain(|(term, _)| *term != product && *term != other);
+            let single = self.linear(bits, BigInt::zero(), [(common, BigInt::from(1))])?;
+            let result = self.multiply(&single, &inner)?;
+            for (term, coefficient) in result.terms {
+                if let Some((_, previous)) = terms.iter_mut().find(|(current, _)| *current == term)
+                {
+                    *previous += coefficient.to_bigint();
+                } else {
+                    terms.push((term, coefficient.to_bigint()));
+                }
+            }
+        }
+    }
+
     /// Python LSR's exact signed stride quotient. This recognizes identical
     /// forms (including zero/zero as identity), constants, or proportional
     /// single-term strides. It does not infer a quotient for general sums.
@@ -351,7 +551,7 @@ impl<'m> RecurrenceExpressions<'m> {
     }
 
     /// Keep low bits of the *whole* form; wider native terms retain identity.
-    pub fn truncate(&self, value: &Linear, bits: u32) -> Result<Linear, RecurrenceError> {
+    pub fn truncate(&mut self, value: &Linear, bits: u32) -> Result<Linear, RecurrenceError> {
         self.check(value)?;
         Self::width(bits)?;
         if bits > value.bits {

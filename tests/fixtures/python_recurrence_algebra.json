@@ -4,6 +4,6 @@
     "llvm_analysis/recurrence.py": "32b6df0fbcd87a788dc8b853d09adc79aae78b3c8580a58522e304f12fea41ea",
     "isel/lsr_formula.py": "6e6940a90a5e0ab39e42c35fccff413895f9cbe99668495e77a64f7e20a337d1"
   },
-  "cases": 588,
-  "output_sha256": "2974c02163c6219c0131e89135372731574ff4b928b8cddef5f78348520a78e5"
+  "cases": 924,
+  "output_sha256": "7bcc41b74e8a1dca044259c0c20841ad069892e31b8f78a74de6b6024550f5bb"
 }

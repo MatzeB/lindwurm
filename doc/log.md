@@ -8378,3 +8378,48 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   still match (/tmp/llparse_loop_recurrences_verified_live.log). Formatting/diff
   checks pass. PY-009 is an intentional separately tested semantic difference,
   not a hidden mismatch or a reason to weaken the native pointer guard.
+
+## 2026-10-17 — Invariant products and common-factor recurrence normalization
+
+- Added Product terms and typed Term/Sum factors to the shared native algebra.
+  Multiplication flattens same-width products, extracts scalar coefficients and
+  keeps nonconstant sums grouped. Narrowed wider terms remain explicit sum
+  factors, preserving truncation semantics. Common-factor normalization handles
+  x + x*y and x*y + x*z, including wrapped coefficients and cancellation.
+- Shared factor/term ranks provide stable complexity/rank ordering. Linear/add/
+  scale/truncate constructors can now intern newly canonicalized expressions and
+  take mutable contexts. Scaling by one is an exact no-op. Width/ownership
+  checks still precede changes for rejected operations, and ExpressionData retains
+  the existing owned handoff. Terms contain arena IDs rather than owned trees.
+- Loop descriptions now multiply a progressing expression by a runtime-invariant
+  factor, including symbolic product starts/steps. Products of two progressing
+  counters or of a counter and a varying local value remain opaque. Product
+  walkers inspect both atomic/sum factors for local variation, ownership/scope
+  and unresolved PHI references. Zero-step products with opaque local terms are
+  retained by describe_any and excluded by describe.
+- Expanded pinned Python algebra expectations from 588 to 924 cases and loop
+  descriptions from 56 to 76. All match, including both loop query orders.
+  Added an LLVM-verified invariant-product fixture and native independent modular
+  evaluations, commutative/associative product identity, common-factor sharing,
+  grouped sums, retained widths and long flat-product construction tests.
+- The initial direct port reproduced Python's redundant single-product subset
+  exploration. Native normalization now returns early when there cannot be two
+  summands to combine and finds a partner before constructing remainder products.
+  A sixteen-factor product stays flat with bounded arena growth. Confirmed and
+  recorded PY-010 with a successful four-factor Python control and a bounded
+  sixteen-factor timeout: /tmp/llparse_product_subexpressions_python.json.
+  Mathematical reference outputs are not asserted wrong; native ranks do not
+  intentionally reproduce unused reference allocation side effects.
+- Focused algebra/loop/old recurrence/native pipeline gates pass 25 tests across
+  four targets: /tmp/llparse_products_flat_tests.log. This includes 924 reference
+  algebra observations and 152 loop-description comparisons. No transformation
+  pipeline behavior changed. Quotient/mask/min-max and enclosing recurrence
+  terms, guarded extensions and the general formula/cost/expansion port remain
+  open. No Python source was modified.
+- Frozen all-target Clippy with warnings denied passes:
+  /tmp/llparse_products_frozen_clippy.log. Formatting/diff checks and both pinned
+  expectation generators' --check pass. The new fixture verifies with actual
+  LLVM 21.1.8. Main/validation description examples were rebuilt and live Python
+  comparison matches all 76 values: /tmp/llparse_products_live.log. Full-suite
+  and broad transformation-output replays were not repeated because the new
+  analysis still is not connected to transformation execution.
