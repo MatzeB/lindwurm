@@ -18,8 +18,12 @@ fn ordinary(bundle: &str) -> String {
 }
 
 fn rejected(source: &str) {
+    rejected_with_error(source, IrError::InvalidCall);
+}
+
+fn rejected_with_error(source: &str, expected: IrError) {
     let module = llvm_parse::parse_module_unverified(source).unwrap();
-    assert_eq!(module.verify(), Err(IrError::InvalidCall), "{source}");
+    assert_eq!(module.verify(), Err(expected), "{source}");
     assert!(llvm_parse::parse_module(source).is_err());
     assert!(llvm_print::print_module(&module).is_err());
 }
@@ -132,7 +136,10 @@ entry:
     stable(source);
     // Intrinsic schema validation is separate; a spoofed name with a non-token
     // return must not satisfy this bundle's producer contract.
-    rejected(&source.replace("token", "i32"));
+    rejected_with_error(
+        &source.replace("token", "i32"),
+        IrError::InvalidPreallocated,
+    );
     rejected(&source.replace(
         "%setup = call token @llvm.call.preallocated.setup",
         "%setup = call token @other",

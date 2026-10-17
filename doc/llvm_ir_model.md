@@ -3681,7 +3681,24 @@ Rejected edits preserve exact old links, reverse uses and active hints. Missing
 setup/callee/bundle links remain available for staged construction and are
 checked when filled and during final verification.
 
-These checks cover consuming calls and their frame relation. General intrinsic
-schema validation, standalone setup uses, preallocated.arg index/attribute
-contracts and teardown-token rules remain separate coverage work. No stack
-lifetime or target ABI lowering proof is implied.
+The setup, argument and teardown intrinsics have bounded internal classification
+and checked nonvariadic signatures. They must be declarations used through
+ordinary call instructions. Setup counts must be concrete i32 literals even
+without a consuming call; unused zero/negative counts remain representable.
+Argument indices must be concrete, nonnegative signed i32 values below the
+corresponding setup count. Argument and teardown token inputs require that
+setup's actual result. Ordinary instruction uses of setup tokens must occupy
+the designated intrinsic input or frame bundle; metadata/debug wrappers are
+separate from LLVM instruction users.
+
+An argument-materialization call requires a call-site `preallocated` attribute,
+including one provided by its attribute groups. The declaration's attribute
+does not satisfy this requirement. Staged construction supports unresolved
+groups and missing links, and group definitions validate their proposed contents
+before publication. Complete creation/rewrite APIs retain their existing
+requirement for resolved groups. Index/count/token/callee/name/property changes,
+RAUW and clones preserve these contracts or reject with exact rollback.
+
+General intrinsic schemas and address-use restrictions remain broader coverage
+work. These structural checks do not prove stack nesting, path-dependent
+lifetime, correspondence of allocated argument types, or target ABI lowering.

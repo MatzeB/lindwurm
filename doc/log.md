@@ -7655,10 +7655,11 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Assembler 216/216 (128 removals), Transforms 350/350 (554), benchmark 250/250
   (0). Reports: /tmp/llparse_preallocated_{assembler,transforms,bench}_after.json.
 - All-target Clippy with warnings denied, formatting, Python script syntax
-  and diff checks pass: /tmp/llparse_preallocated_final_clippy.log. A fresh
-  full-suite gate started after commit fe718480 and after the earlier run
-  finished: /tmp/llparse_preallocated_full_tests.log. No full-suite pass for
-  this state is claimed while that gate is running.
+  and diff checks pass: /tmp/llparse_preallocated_final_clippy.log. The fresh
+  full-suite gate for that Rust state passes 1,181 tests across 156 targets,
+  including doctests: /tmp/llparse_preallocated_full_tests.log. It started after
+  fe718480 and completed while subsequent Rust edits/builds were isolated in
+  a separate worktree and target directory, preserving this gate's state.
 - General preallocation intrinsic schemas, standalone setup uses,
   preallocated.arg index/attribute rules and teardown-token rules remain open.
   These are subsequent protocol checks, rather than claims made by this chunk.
@@ -7707,3 +7708,51 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   structural verifier checks. The LangRef describes additional runtime/UB
   conditions not established by these probes. No new Python or LLVM bug is
   asserted by this audit. The broad LLVM IR goal remains active.
+
+## 2026-10-17 — Native preallocation intrinsic protocol checks
+
+- Implemented the fourteen independently reproduced gaps through a bounded
+  Setup/Argument/Teardown classifier. These nonoverloaded intrinsic declarations
+  and calls now validate return/parameter signatures, nonvariadic shape and
+  ordinary-call opcode. Standalone setup counts require literal i32 constants.
+  Argument indices require literal, nonnegative signed i32 values below their
+  corresponding setup count. Argument and teardown tokens must be actual setup
+  results. Ordinary IR setup-token uses must occupy the designated intrinsic
+  input or frame bundle; metadata/debug wrappers are not ordinary LLVM users.
+- Argument materialization requires the call-site preallocated type attribute,
+  including referenced groups. Declaration attributes are deliberately not
+  inherited for this rule. Candidate group contents validate before publication;
+  forward groups and missing links remain supported by staged APIs. Complete
+  creation/rewrites continue requiring resolved groups, as their existing API
+  regressions require. Reused the shared setup-count/schema query in frame
+  validation, removing the duplicate producer-name/signature implementation.
+- Integer-index edits join the existing count/token/callee/property/name/use
+  checks. Setup edits validate standalone argument users even without a consuming
+  call. Failures preserve exact snapshots and active hints. Selective RAUW,
+  staged index/count repair, group-definition rollback, argument materialization
+  clones and whole-block frame clones have native regressions.
+- Seven new tests include entirely native forward-group construction and source
+  negatives with independently valid use links. One old bundle regression now
+  expects InvalidPreallocated for a malformed intrinsic declaration; unrelated
+  bundle failures retain their exact InvalidCall expectation. Focused Nix gates
+  pass 57 tests across eight targets:
+  /tmp/llparse_preallocated_protocol_final_focused.log. All-target Clippy with
+  warnings denied passes: /tmp/llparse_preallocated_protocol_clippy.log.
+- Expanded the repeatable comparison with the complete protocol fixture,
+  reader-folded count/index constants and forbidden setup invoke. All 42 cases
+  agree with Nix LLVM 21.1.8:
+  /tmp/llparse_preallocated_protocol_final_llvm_comparison.log. The prior optional
+  protocol mode's fourteen Rust/LLVM mismatches are all closed. The complete
+  positive fixture also verifies directly with LLVM opt.
+- Used /Users/matze/dev/llparse_rusty_protocol and a separate target directory
+  while the main worktree's full gate ran. The protocol sources are now frozen
+  for the complete Nix gate, which passes 1,188 tests across 157 targets,
+  including doctests: /tmp/llparse_preallocated_protocol_full_tests.log.
+- Exact corpus replays preserve all per-file statuses, errors and DCE counts:
+  Assembler 216/216 with 128 removals, Transforms 350/350 with 554 removals,
+  benchmark 250/250 with none. Reports:
+  /tmp/llparse_preallocated_protocol_{assembler,transforms,bench}_after.json.
+  Formatting, Python comparison-script syntax and diff checks pass.
+- Runtime nesting/lifetime/type-correspondence proofs and general intrinsic
+  schemas/address-use rules remain open. No new Python or LLVM bug is asserted;
+  the broader LLVM IR goal stays active.

@@ -4,7 +4,7 @@ use super::*;
 type GroupReplacement<'a> = Option<(AttributeGroupId, &'a [Attribute])>;
 
 impl Module {
-    fn effective_attributes<'a>(
+    pub(super) fn effective_attributes<'a>(
         &'a self,
         attributes: &'a [Attribute],
         groups: &[AttributeGroupId],
@@ -356,11 +356,30 @@ impl Module {
                 }
             }
         }
-        for instruction in self.instructions.iter().flatten() {
+        for (slot, instruction) in
+            self.instructions
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, instruction)| {
+                    instruction.as_ref().map(|instruction| (slot, instruction))
+                })
+        {
             if let Some(properties) = instruction.call_properties()
                 && replacement.is_none_or(|(id, _)| properties.attribute_groups.contains(&id))
             {
                 self.check_call_attributes(properties, replacement)?;
+                if replacement.is_some() && !self.defer_instruction_metadata_contracts {
+                    self.check_preallocated_instruction(
+                        InstructionId {
+                            module: self.id,
+                            slot,
+                        },
+                        StorageContractView {
+                            group: replacement,
+                            ..StorageContractView::default()
+                        },
+                    )?;
+                }
             }
         }
         Ok(())

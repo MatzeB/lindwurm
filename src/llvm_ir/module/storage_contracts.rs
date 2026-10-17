@@ -11,6 +11,7 @@ pub(super) struct StorageContractView<'a> {
     pub call: Option<(InstructionId, &'a CallProperties)>,
     pub parameter: Option<(FunctionId, usize, &'a [Attribute])>,
     pub name: Option<(ValueId, Option<&'a ValueName>)>,
+    pub group: Option<(AttributeGroupId, &'a [Attribute])>,
 }
 
 impl StorageContractView<'_> {

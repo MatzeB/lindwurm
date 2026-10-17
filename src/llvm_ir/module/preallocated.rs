@@ -1,6 +1,5 @@
 //! Call-frame contracts connecting preallocated parameters and setup bundles.
 use super::*;
-use crate::llvm_ir::ValueName;
 
 impl Module {
     pub(super) fn check_preallocated_call(
@@ -9,6 +8,7 @@ impl Module {
         view: StorageContractView<'_>,
         allow_pending: bool,
     ) -> Result<(), IrError> {
+        self.check_preallocated_protocol(id, view, allow_pending)?;
         let instruction = self.instruction(id)?;
         if !instruction.opcode.is_call_like() {
             return Ok(());
@@ -68,57 +68,8 @@ impl Module {
                 Err(IrError::BrokenLink)
             };
         };
-        let ValueKind::Instruction(setup) = self.value(token)?.kind else {
-            return Err(IrError::InvalidPreallocated);
-        };
-        let producer = self.instruction(setup)?;
-        if producer.opcode != Opcode::Call || self.value(token)?.ty != Type::Token {
-            return Err(IrError::InvalidPreallocated);
-        }
-        let Some(setup_properties) = view.call(self, setup)? else {
-            return if allow_pending {
-                Ok(())
-            } else {
-                Err(IrError::InvalidCall)
-            };
-        };
-        if setup_properties.return_type != Type::Token
-            || setup_properties.argument_types != [Type::Integer(32)]
-        {
-            return Err(IrError::InvalidPreallocated);
-        }
-        let Some(target) = view.input(
-            self,
-            *producer.operands.first().ok_or(IrError::InvalidCall)?,
-        )?
-        else {
-            return if allow_pending {
-                Ok(())
-            } else {
-                Err(IrError::BrokenLink)
-            };
-        };
-        let Some(function) = self.called_function_for_signature(setup_properties, target)? else {
-            return Err(IrError::InvalidPreallocated);
-        };
-        if view
-            .name(self, self.function(function)?.value)?
-            .and_then(ValueName::as_bytes)
-            != Some(b"llvm.call.preallocated.setup")
-        {
-            return Err(IrError::InvalidPreallocated);
-        }
-        let Some(size) =
-            view.input(self, *producer.operands.get(1).ok_or(IrError::InvalidCall)?)?
-        else {
-            return if allow_pending {
-                Ok(())
-            } else {
-                Err(IrError::BrokenLink)
-            };
-        };
-        let Some(Constant::Integer(size)) = &self.value(size)?.constant else {
-            return Err(IrError::InvalidPreallocated);
+        let Some(size) = self.preallocated_setup_count(token, view, allow_pending)? else {
+            return Ok(());
         };
         // An unfilled callee may later supply inherited parameter attributes.
         if !(allow_pending && callee.is_none()) && (count == 0 || size.to_usize() != Some(count)) {

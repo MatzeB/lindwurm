@@ -2,8 +2,7 @@
 """Compare preallocated call/frame acceptance with LLVM opt.
 
 Build examples/llvm_roundtrip first. The default cases exercise call/bundle
-relations. --protocol also includes outstanding intrinsic protocol checks;
-until those are implemented, it deliberately exposes Rust/LLVM differences.
+relations. --protocol also checks setup/argument/teardown intrinsic structure.
 Neither mode checks target code generation or dynamic stack lifetime.
 """
 from __future__ import annotations
@@ -56,7 +55,7 @@ define void @f(ptr %p, ptr %fn) {{
     return result
 
 
-def protocol_cases() -> list[tuple[str, str, bool]]:
+def protocol_cases(root: Path) -> list[tuple[str, str, bool]]:
     header = """declare token @llvm.call.preallocated.setup(i32)
 declare ptr @llvm.call.preallocated.arg(token, i32)
 declare void @llvm.call.preallocated.teardown(token)
@@ -92,6 +91,10 @@ declare void @ordinary()
     result.append(("declared-attribute", declared + "define void @f() {\n" + setup + argument.format(index=0) + "\n ret void\n}\n", False))
     result.append(("ordinary-group-attribute", header + "define void @f() { call void @ordinary() #0\n ret void }\n" + group, False))
     result.append(("unused-wrong-setup-prototype", "declare token @llvm.call.preallocated.setup(i64)\ndefine void @f() { %s = call token @llvm.call.preallocated.setup(i64 1)\n ret void }\n", False))
+    fixture = (root / "tests/fixtures/preallocated_protocol.ll").read_text()
+    result.append(("protocol-fixture", fixture, True))
+    result.append(("folded-protocol-literals", fixture.replace("setup(i32 2)", "setup(i32 trunc (i64 2 to i32))").replace("arg(token %setup, i32 0)", "arg(token %setup, i32 trunc (i64 0 to i32))"), True))
+    result.append(("invoke-setup", "declare token @llvm.call.preallocated.setup(i32)\ndeclare i32 @personality(...)\ndefine void @f() personality ptr @personality {\n %s = invoke token @llvm.call.preallocated.setup(i32 0) to label %normal unwind label %exception\nnormal: ret void\nexception: %lp = landingpad {ptr,i32} cleanup\n resume {ptr,i32} %lp\n}\n", False))
     return result
 
 
@@ -99,14 +102,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--opt", default="opt")
     parser.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/llvm_roundtrip"))
-    parser.add_argument("--protocol", action="store_true", help="Include the outstanding setup/arg/teardown protocol checks")
+    parser.add_argument("--protocol", action="store_true", help="Include setup/arg/teardown intrinsic structural checks")
     args = parser.parse_args()
     binary = args.rust_binary.resolve(strict=True)
     root = Path(__file__).resolve().parent.parent
     failures = 0
     inputs = cases(root)
     if args.protocol:
-        inputs.extend(protocol_cases())
+        inputs.extend(protocol_cases(root))
     with tempfile.TemporaryDirectory(prefix="llparse-preallocated-") as directory:
         for name, source, expected in inputs:
             path = Path(directory) / f"{name}.ll"

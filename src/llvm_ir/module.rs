@@ -59,6 +59,7 @@ mod pointer_metadata;
 mod pointer_queries;
 mod poison_flags;
 mod preallocated;
+mod preallocated_protocol;
 mod predecessor_splitting;
 mod profile_weights;
 mod range_metadata;
@@ -7481,6 +7482,9 @@ impl Module {
                     self.read_noalias_scope_declaration(instruction, true, Some((id, value)))?;
                     if operand.index == 0
                         || candidate.ty == Type::Token
+                        || self
+                            .preallocated_call_kind(owner, StorageContractView::default())?
+                            .is_some()
                         || instruction
                             .result
                             .is_some_and(|result| self.values[result.slot].ty == Type::Token)
@@ -9026,6 +9030,7 @@ impl Module {
         self.check_ifunc_resolvers(false)?;
         self.check_aliases()?;
         for (function_id, function) in self.functions() {
+            self.verify_preallocated_function(function_id, StorageContractView::default())?;
             if !self
                 .resolve_type(&function.return_type)
                 .map_err(|_| IrError::InvalidType)?
