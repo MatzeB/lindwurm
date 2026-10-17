@@ -1391,28 +1391,34 @@ def perf_stat(
     """Counters of `repeat` runs, and the largest share of time that another
     hardware thread of the pinned core was busy during one of them, which
     slows the benchmark down. Each run is its own `perf stat`, so each gets
-    the whole input; `perf stat -r` would share one stdin."""
+    the whole input; `perf stat -r` would share one stdin. perf writes its
+    counts to a file of their own: a program's stderr that does not end in
+    a newline (PolyBench's array dump) would run into the first of them."""
     names = [f"{pmu}/{event}/u" if pmu else f"{event}:u" for event in events]
-    command = ["perf", "stat", "-x", ",", "-e", ",".join(names)]
-    if cpu is not None:
-        command += ["taskset", "-c", str(cpu)]
-    command += [str(exe), *benchmark.args]
-    others = siblings(cpu) if cpu is not None else []
-    runs: list[dict[str, float]] = []
-    disturbed = 0.0
-    for _ in range(repeat):
-        before = cpu_ticks(others)
-        result = run_with_input(benchmark, command, capture=False)
-        after = cpu_ticks(others)
-        # /proc/stat counts 10 ms ticks: a run shorter than a few of them
-        # says nothing either way.
-        if after[1] - before[1] >= MIN_TICKS * max(len(others), 1):
-            share = (after[0] - before[0]) / (after[1] - before[1])
-            disturbed = max(disturbed, share)
-        counters = parse_perf(result.stderr, events, names)
-        if not counters:
-            return [], disturbed
-        runs.append(counters)
+    with tempfile.TemporaryDirectory() as scratch:
+        counts = Path(scratch) / "perf.csv"
+        command = ["perf", "stat", "-x", ",", "-o", str(counts)]
+        command += ["-e", ",".join(names)]
+        if cpu is not None:
+            command += ["taskset", "-c", str(cpu)]
+        command += [str(exe), *benchmark.args]
+        others = siblings(cpu) if cpu is not None else []
+        runs: list[dict[str, float]] = []
+        disturbed = 0.0
+        for _ in range(repeat):
+            before = cpu_ticks(others)
+            run_with_input(benchmark, command, capture=False)
+            after = cpu_ticks(others)
+            # /proc/stat counts 10 ms ticks: a run shorter than a few of them
+            # says nothing either way.
+            if after[1] - before[1] >= MIN_TICKS * max(len(others), 1):
+                share = (after[0] - before[0]) / (after[1] - before[1])
+                disturbed = max(disturbed, share)
+            output = counts.read_text() if counts.exists() else ""
+            counters = parse_perf(output, events, names)
+            if not counters:
+                return [], disturbed
+            runs.append(counters)
     return runs, disturbed
 
 

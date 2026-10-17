@@ -62,6 +62,29 @@ def test_perf_csv_is_read_by_event() -> None:
     }
 
 
+def test_perf_counts_apart_from_program_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PolyBench dumps its arrays to stderr without a final newline.
+    def run(
+        _benchmark: bench.Benchmark, command: list[str], **_options: object
+    ) -> subprocess.CompletedProcess[str]:
+        out = Path(command[command.index("-o") + 1])
+        out.write_text(
+            "3591234567,,cpu_core/cycles/u,1000,100.00,,\n"
+            "7100000,,cpu_core/branch-misses/u,1000,100.00,,\n",
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(command, 0, "", "0.25 0.5 0.75")
+
+    monkeypatch.setattr(bench, "run_with_input", run)
+    benchmark = bench.Benchmark("input", tmp_path / "x.ll")
+    runs, _ = bench.perf_stat(
+        benchmark, tmp_path / "x", ("cycles", "branch-misses"), "cpu_core", None, 2
+    )
+    assert runs == [{"cycles": 3591234567.0, "branch-misses": 7100000.0}] * 2
+
+
 def test_static_counts(tmp_path: Path) -> None:
     asm = tmp_path / "x.s"
     asm.write_text(
