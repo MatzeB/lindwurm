@@ -22,6 +22,7 @@ mod predecessor_splitting;
 mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;
+mod tail_calls;
 mod type_aliases;
 mod type_binding;
 mod type_queries;
@@ -6386,7 +6387,8 @@ impl Module {
             .value
             .ok_or(IrError::BrokenLink)?;
         self.check_call_target(callee, properties)?;
-        self.verify_immediate_call_arguments(instruction)
+        self.verify_immediate_call_arguments(instruction)?;
+        self.verify_musttail_call(instruction)
     }
 
     fn check_call_properties(

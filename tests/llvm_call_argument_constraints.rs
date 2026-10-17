@@ -202,3 +202,62 @@ fn invoke_callbr_and_bundles_use_only_ordinary_argument_positions() {
         }
     }
 }
+
+#[test]
+fn declaration_attributes_require_an_exact_call_site_prototype() {
+    let source = "declare i32 @llvm.abs.i32(i32, i1 immarg)\n\
+        define void @f(i64 %x, i1 %flag) {\nentry:\n\
+        %a = call i32 @llvm.abs.i32(i32 1, i1 true)\n\
+        %b = call i32 @llvm.abs.i32(i64 %x, i1 %flag)\n\
+        ret void\n}\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    let ids = calls(&module);
+    assert!(module.called_function(ids[0]).unwrap().is_some());
+    assert_eq!(module.called_function(ids[1]), Ok(None));
+    assert!(
+        !module
+            .call_argument_has_attribute(ids[1], 1, AttributeKind::ImmArg)
+            .unwrap()
+    );
+    let explicit = source.replace(
+        "@llvm.abs.i32(i64 %x, i1 %flag)",
+        "@llvm.abs.i32(i64 %x, i1 immarg %flag)",
+    );
+    assert_eq!(
+        llvm_parse::parse_module_unverified(&explicit)
+            .unwrap()
+            .verify(),
+        Err(IrError::InvalidAttribute)
+    );
+}
+
+#[test]
+fn operand_bundles_weaken_inherited_memory_promises_but_preserve_explicit_ones() {
+    for (bundle, readable, writable) in [
+        ("", false, false),
+        ("[ \"deopt\"(ptr %p) ]", true, false),
+        ("[ \"custom\"(ptr %p) ]", true, true),
+    ] {
+        for (spelling, kind, inherited) in [
+            ("readnone", AttributeKind::ReadNone, !readable && !writable),
+            ("readonly", AttributeKind::ReadOnly, !writable),
+            ("writeonly", AttributeKind::WriteOnly, !readable),
+        ] {
+            let source = format!(
+                "declare void @g(ptr {spelling})\ndefine void @f(ptr %p) {{\nentry:\ncall void @g(ptr %p) {bundle}\ncall void @g(ptr {spelling} %p) {bundle}\nret void\n}}\n"
+            );
+            let module = llvm_parse::parse_module(&source).unwrap();
+            let ids = calls(&module);
+            assert_eq!(
+                module.call_argument_has_attribute(ids[0], 0, kind),
+                Ok(inherited),
+                "{source}"
+            );
+            assert_eq!(
+                module.call_argument_has_attribute(ids[1], 0, kind),
+                Ok(true),
+                "{source}"
+            );
+        }
+    }
+}

@@ -1037,18 +1037,38 @@ Intrinsic-specific placement and remaining dependency/conflict checks are
 still incomplete.
 
 `Module::call_argument_has_attribute(call, index, kind)` queries ordinary
-argument attributes from both the call site and a direct function declaration.
+argument attributes from both the call site and a direct function declaration
+with an identical call-site prototype. `Module::called_function(call)` exposes
+that function identity; signature mismatches, aliases, inline assembly and
+indirect targets return `None`, following LLVM's getCalledFunction semantics.
 Indirect calls and aliases contribute only call-site attributes. It uses linked
 callee identity and enum attribute kinds; it does not infer intrinsic attributes
 from names. Bundle inputs and successor operands are excluded, and invalid
 indices, foreign handles, non-calls and unlinked callees report errors.
+Inherited readnone/readonly/writeonly promises account for reading/clobbering
+operand bundles; explicit call-site promises still apply. Deopt/funclet bundles
+may read, unknown bundles may read/write, ptrauth/kcfi bundles add no access,
+and llvm.assume bundles describe facts rather than extra memory access.
 Call verification enforces explicit/inherited `immarg` constraints for call,
 invoke and callbr: arguments must be scalar integer/boolean/floating literals
 (including scalar zero initializers). Undef, poison, symbolic expressions,
 vectors and dynamic values fail. A call-site `immarg` must also exist on the
 direct declaration. Native edits may stage a violation; module verification
-and the verified parser/printer recheck it. This does not yet identify all LLVM
-intrinsics or check that `immarg` declarations belong to registered intrinsics.
+and the verified parser/printer recheck it. Intrinsic declaration placement and
+intrinsic-specific signature checks are still incomplete.
+
+`musttail` verification checks the caller against the call-site prototype,
+including return-type congruence, varargs and calling convention. Ordinary
+conventions require matching fixed parameter types/counts and ABI attributes;
+attribute payloads are compared as unordered sets, with alignment affecting
+the ABI only alongside byval/byref. A matching direct llvm.* function gets
+LLVM's parameter-prototype exception. Tailcc/swifttailcc instead allow differing
+parameters but prohibit varargs and inalloca/inreg/swifterror/preallocated/byref
+ABI attributes on either side. Inline assembly is rejected. The call must be
+followed by a return, optionally through a bitcast of its result; the return
+must use that result (or undef/poison). Debug records do not interrupt this
+instruction sequence. Native edits may stage an invalid sequence/signature,
+and verification catches it before verified printing or pass execution.
 
 `AllocationSize` indices are checked against scalar integer parameters. Call
 checks use the call's fixed signature, independently of the callee declaration;

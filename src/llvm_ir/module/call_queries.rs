@@ -2,10 +2,52 @@
 use super::*;
 
 impl Module {
+    /// The direct function only when its prototype equals the call-site
+    /// prototype, following LLVM CallBase::getCalledFunction. Opaque-pointer
+    /// calls may legally use a different signature; those, aliases, inline
+    /// assembly and indirect calls return None. Unlinked callees are errors.
+    pub fn called_function(&self, call: InstructionId) -> Result<Option<FunctionId>, IrError> {
+        self.called_function_for_instruction(self.instruction(call)?)
+    }
+
+    pub(super) fn called_function_for_instruction(
+        &self,
+        instruction: &Instruction,
+    ) -> Result<Option<FunctionId>, IrError> {
+        let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
+        let operands = instruction.call_operands().ok_or(IrError::InvalidCall)?;
+        let callee = self
+            .operand(operands.callee)?
+            .value
+            .ok_or(IrError::BrokenLink)?;
+        let ValueKind::Function(function) = self.value(callee)?.kind else {
+            return Ok(None);
+        };
+        let target = self.function(function)?;
+        let (parameters, variadic) = match &properties.function_type {
+            Some(Type::Function {
+                parameters,
+                variadic,
+                ..
+            }) => (parameters.as_slice(), *variadic),
+            _ => (properties.argument_types.as_slice(), false),
+        };
+        Ok((target.return_type == properties.return_type
+            && target.variadic == variadic
+            && self
+                .function_parameter_types(function)?
+                .into_iter()
+                .eq(parameters.iter()))
+        .then_some(function))
+    }
+
     /// Whether an ordinary call argument has this attribute at the call site
-    /// or on its direct function declaration. Bundle inputs and destinations
-    /// are not arguments. Aliases and indirect callees contribute no attributes;
-    /// no intrinsic-name inference is performed. Unlinked callees are errors.
+    /// or on its direct function declaration with a matching prototype. Bundle
+    /// inputs and destinations are not arguments. Aliases and indirect callees
+    /// contribute no attributes; intrinsic attributes are not inferred from
+    /// names. Operand bundles can weaken inherited readnone/readonly/writeonly
+    /// promises, while explicit call-site promises survive. Unlinked callees
+    /// are errors.
     pub fn call_argument_has_attribute(
         &self,
         call: InstructionId,
@@ -18,27 +60,57 @@ impl Module {
             .argument_attributes
             .get(index)
             .ok_or(IrError::InvalidHandle)?;
-        let callee_slot = instruction
-            .call_operands()
-            .ok_or(IrError::InvalidCall)?
-            .callee;
-        let callee = self
-            .operand(callee_slot)?
-            .value
-            .ok_or(IrError::BrokenLink)?;
-        Ok(attributes
+        let callee = self.called_function_for_instruction(instruction)?;
+        if attributes
             .iter()
             .any(|attribute| attribute.kind() == Some(kind))
-            || self.direct_callee_argument_has_attribute(callee, index, kind)?)
+        {
+            return Ok(true);
+        }
+        if !self.direct_callee_argument_has_attribute(callee, index, kind)? {
+            return Ok(false);
+        }
+        if !matches!(
+            kind,
+            AttributeKind::ReadNone | AttributeKind::ReadOnly | AttributeKind::WriteOnly
+        ) {
+            return Ok(true);
+        }
+        let assume = match callee {
+            Some(function) => {
+                self.value_name(self.function(function)?.value)?
+                    .and_then(crate::llvm_ir::ValueName::as_bytes)
+                    == Some(b"llvm.assume".as_slice())
+            }
+            None => false,
+        };
+        let reading = !assume
+            && properties
+                .operand_bundles
+                .iter()
+                .any(|bundle| !matches!(bundle.tag.as_slice(), b"ptrauth" | b"kcfi"));
+        let clobbering = !assume
+            && properties.operand_bundles.iter().any(|bundle| {
+                !matches!(
+                    bundle.tag.as_slice(),
+                    b"ptrauth" | b"kcfi" | b"deopt" | b"funclet"
+                )
+            });
+        Ok(match kind {
+            AttributeKind::ReadNone => !reading && !clobbering,
+            AttributeKind::ReadOnly => !clobbering,
+            AttributeKind::WriteOnly => !reading,
+            _ => true,
+        })
     }
 
     fn direct_callee_argument_has_attribute(
         &self,
-        callee: ValueId,
+        callee: Option<FunctionId>,
         index: usize,
         kind: AttributeKind,
     ) -> Result<bool, IrError> {
-        let ValueKind::Function(function) = self.value(callee)?.kind else {
+        let Some(function) = callee else {
             return Ok(false);
         };
         Ok(self
@@ -57,10 +129,7 @@ impl Module {
     ) -> Result<(), IrError> {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         let operands = instruction.call_operands().ok_or(IrError::InvalidCall)?;
-        let callee = self
-            .operand(operands.callee)?
-            .value
-            .ok_or(IrError::BrokenLink)?;
+        let callee = self.called_function_for_instruction(instruction)?;
         for (index, &slot) in operands.arguments.iter().enumerate() {
             let inherited =
                 self.direct_callee_argument_has_attribute(callee, index, AttributeKind::ImmArg)?;

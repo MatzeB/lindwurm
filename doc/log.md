@@ -3909,3 +3909,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   inline assembly and checks rejection of a call-site-only immarg; all five
   focused tests pass after that fixture refinement:
   /tmp/llparse_call_constraints_tests.log. Formatting and diff checks pass.
+
+## 2026-10-16 — Musttail contracts and precise direct-call argument queries
+
+- Module verification now enforces LLVM's musttail caller/call-site contract:
+  congruent return types, matching varargs/calling convention, fixed prototype
+  and ABI-attribute agreement for ordinary conventions, the direct llvm.*
+  prototype exception, and tailcc/swifttailcc's relaxed parameters with restricted
+  ABI attributes/no varargs. ABI payloads compare independently of source order;
+  align matters only with byval/byref. Inline assembly is rejected. Linked
+  instruction order requires call -> optional result bitcast -> return of the
+  result or undef/poison. Existing stable handles/uses remain unchanged.
+- Added Module::called_function, matching LLVM's exact call-site/declaration
+  prototype query. Signature-mismatched opaque-pointer calls remain legal but
+  do not inherit parameter attributes or receive the intrinsic musttail
+  exception. Fixed the prior argument query/immarg verifier accordingly.
+  Inherited readnone/readonly/writeonly also respect reading/clobbering bundles;
+  explicit call-site promises survive, matching CallBase::paramHasAttr.
+- Implementation follows local LLVM lib/IR/Verifier.cpp::verifyMustTailCall,
+  include/llvm/IR/InstrTypes.h::getCalledFunction, Function.h::isIntrinsic,
+  and lib/IR/Instructions.cpp's argument/bundle queries. No LLVM binary ran or
+  external checkout changed. General intrinsic signature/attribute verification
+  and the previously documented broader IR gaps remain active work.
+- Five new musttail tests and two additional argument-query tests exercise
+  positive/negative sequences, native edits, ABI payloads, calling conventions,
+  varargs, opaque-pointer signature mismatches and operand bundles. All 138
+  focused tests pass: /tmp/llparse_musttail_tests.log. A deterministic 100-file
+  positive LLVM sample containing musttail has 95 stable verified roundtrips:
+  /tmp/llparse_musttail_final_corpus.json. The five failures are legacy Bitcode
+  compatibility inputs (3.9/4.0/5.0/6.0 unknown attributes, 3.7 indirect-symbol
+  target syntax); none reports a musttail verification failure.
+- Final full tests/doctests pass, 598 passed with zero failures/ignored:
+  /tmp/llparse_musttail_final_full_tests.log. Formatting, diff checks, example
+  build and Clippy across all targets pass: /tmp/llparse_musttail_final_build.log
+  and /tmp/llparse_musttail_final_clippy.log. The four attribute failures are
+  legacy hhvmcc/hhvm_ccc calling-convention spellings; the 3.7 failure is the
+  old alias syntax combining pointee type and target without a comma.
