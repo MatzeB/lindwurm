@@ -6600,3 +6600,30 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   change parser/printer behavior; no new whole-suite or corpus run is claimed.
 - All-target Clippy with warnings denied passes:
   /tmp/llparse_debug_argument_lists_clippy.log. Formatting and diff checks pass.
+
+## 2026-10-17 — Native poison-generating flag queries and removal
+
+- Added Instruction::has_poison_generating_flags and
+  Module::drop_poison_generating_flags. Analyses and transformations can inspect
+  and weaken explicit instruction promises without matching opcode spellings,
+  rebuilding instructions, or duplicating property-layout knowledge.
+- Covers integer nuw/nsw/exact/disjoint; cast nuw/nsw/nneg/nonnull; icmp
+  samesign; GEP inbounds/nusw/nuw; and fast-math nnan/ninf on every native
+  fast-math payload. Other fast-math permissions, identities, operand slots,
+  reverse uses, metadata and non-flag properties survive. No-op/error paths
+  preserve state; real changes conservatively discard use-list hints.
+- Checked the pinned local Instruction.cpp/Operator.cpp and current upstream
+  versions (sources linked in llvm_ir_model.md). Modern upstream also handles
+  intrinsic boolean controls contextually. This API explicitly covers flags;
+  intrinsic operands, call attributes and metadata contracts remain separate.
+  Removing flags alone does not prove speculation or movement safe.
+- Native arithmetic construction tests cover every flagged integer opcode.
+  Source-to-native edit/verified print/reparse tests exercise sixteen modern
+  cast/GEP/comparison/fast-math operations, retaining attachments and other
+  permissions. No-op hints and foreign/erased handle errors preserve snapshots.
+- Focused Nix tests pass 143 tests across poison flags, comparison edits,
+  instruction rewrites and the complete value-graph target:
+  /tmp/llparse_poison_flags_focused.log. This is an additive native API; no
+  new whole-suite or corpus run is claimed.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_poison_flags_clippy.log. Formatting and diff checks pass.

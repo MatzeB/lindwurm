@@ -42,6 +42,7 @@ mod operand_views;
 mod parameter_edits;
 mod phi_edits;
 mod pointer_queries;
+mod poison_flags;
 mod predecessor_splitting;
 mod return_edits;
 mod rewrites;

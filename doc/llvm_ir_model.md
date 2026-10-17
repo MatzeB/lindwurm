@@ -2820,3 +2820,30 @@ Clients must update those expressions when changing argument order or count.
 The PHI cleanup regressions use the constructor to hold local-value metadata
 uses through a transformation; real debug-record tests check replacement and
 editing through verified printing/reparsing.
+
+## Poison-generating instruction flags
+
+`Instruction::has_poison_generating_flags()` identifies explicit poison promises
+from typed properties: integer nuw/nsw/exact/disjoint, cast nuw/nsw/nneg/nonnull,
+icmp samesign, GEP inbounds/nusw/nuw, and fast-math nnan/ninf. Fast-math handling
+includes arithmetic, comparisons, casts, PHIs, selects and all call forms.
+Unfilled optional properties contribute no flags; this is a structural query,
+not a verification or safety proof.
+
+`Module::drop_poison_generating_flags(id)` removes those promises and reports
+whether anything changed. Result and operand handles, links, names, order and
+metadata attachments survive. Reassoc/nsz/arcp/contract/afn permissions survive.
+No-op and invalid-handle errors preserve all state; real edits conservatively
+invalidate use-list hints. The operation uses native properties and does not
+print/parse or rebuild instructions, so CFG/PHI/call identities remain intact.
+
+The classification follows LLVM's Instruction/Operator flag helpers, extended
+to modern flags already supported by this IR. Reference implementations:
+[Instruction.cpp](https://github.com/llvm/llvm-project/blob/main/llvm/lib/IR/Instruction.cpp)
+and [Operator.cpp](https://github.com/llvm/llvm-project/blob/main/llvm/lib/IR/Operator.cpp),
+inspected on 2026-10-17, alongside the local pinned checkout. Unlike the current
+upstream contextual helper, this API is limited to explicit instruction flags:
+it does not inspect or change intrinsic boolean control arguments. Nor does it
+remove poison-generating metadata or call attributes. A caller must separately
+handle those contracts and prove movement/speculation safety; division by zero,
+memory faults, operand poison and side effects remain possible.
