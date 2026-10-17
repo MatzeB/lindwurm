@@ -5587,3 +5587,43 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_symbol_erasure_{assembler,transforms,bench,mixed}.json. This closes
   the checked global-symbol erasure gap; broader LLVM coverage and deeper
   semantics remain open, and the broad IR goal remains active.
+## 2026-10-17 — Native global initializer and definition transitions
+
+- Added set_global_initializer to promote declarations, replace initializers and
+  demote definitions while preserving global/value identity, name, incoming uses,
+  item position, alignment, mutability, attributes and metadata. Existing slots
+  are reused while present; demotion retires the slot and later promotion uses
+  a fresh slot. Staged unfilled slots can be filled or retired.
+- Added set_global_properties_and_initializer for joint final-state validation.
+  An external declaration can become an internal definition, and an internal
+  definition can become an external declaration, without an invalid intermediate
+  state. Existing property validation is shared. Address space and value type
+  remain fixed; full LLVM linkage/attribute/builtin-global verification is still
+  separate work rather than an implied guarantee of this API.
+- Both APIs check ownership, types, global-constant value kinds, slot roles and
+  reciprocal links before mutation. Failed and identical edits retain state,
+  reverse-use order and hints. Success updates only changed links, retains input
+  constants and invalidates installed use-list directives.
+- Fixed the shared ordinary global operand checker to reject nonconstant value
+  kinds such as InlineAsm. It previously checked only scope/type and could accept
+  a native pointer-valued assembly object. Pinned LLVM source has InlineAsm as a
+  Value subclass (include/llvm/IR/InlineAsm.h:34), and GlobalVariable initializer
+  accessors/setInitializer take Constants (include/llvm/IR/GlobalVariable.h and
+  lib/IR/Globals.cpp:459). This is a Rust validation gap; no Python bug or LLVM
+  runtime comparison is claimed.
+- Six integration tests cover full declaration/definition/initializer lifecycles,
+  stable users and slots, joint linkage edits, foreign/local/wrong-type/address-
+  space failures, staged/stale handles, assembly rejection and hint/no-op behavior.
+  An internal corruption regression checks owner/index/absent/duplicate/spurious
+  reverse links and exact failed-edit state preservation. Focused gates pass
+  151 tests across four targets: /tmp/llparse_global_edits_complete_focused.log.
+  All-target Clippy with warnings denied and the roundtrip example build pass:
+  /tmp/llparse_global_edits_clippy.log and /tmp/llparse_global_edits_build.log.
+- Final native/lib tests pass 17/17 after lint-only changes:
+  /tmp/llparse_global_edits_final_tests.log. Four corpus replays retain identical
+  per-file acceptance: Assembler 216/216, Transforms 350/350, benchmark 250/250,
+  mixed LLVM 328/350 with the same twenty-two failures. Reports:
+  /tmp/llparse_global_edits_{assembler,transforms,bench,mixed}.json. Formatting and
+  diff checks pass. The prior complete 853-test suite remains recorded under
+  symbol erasure; this bounded follow-up uses focused runtime tests, all-target
+  linting and corpus replay rather than claiming another full-suite run.

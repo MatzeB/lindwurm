@@ -20,6 +20,7 @@ mod declaration_erasure;
 mod dominance_queries;
 mod effect_queries;
 mod gep_queries;
+mod global_edits;
 mod integer_folding;
 mod intrinsic_upgrade;
 mod loop_queries;
@@ -7215,17 +7216,11 @@ impl Module {
                 Ok(())
             }
             OperandOwner::Global(owner) => {
-                if self.value_function(value)?.is_some() {
-                    return Err(IrError::CrossFunction);
-                }
                 let global = self.global(owner)?;
                 if global.initializer != Some(id) {
                     return Err(IrError::BrokenLink);
                 }
-                if candidate.ty != global.value_type {
-                    return Err(IrError::TypeMismatch);
-                }
-                Ok(())
+                self.check_global_initializer_value(&global.value_type, value)
             }
             OperandOwner::Function(owner) => {
                 if self.value_function(value)?.is_some() {

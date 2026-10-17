@@ -288,6 +288,31 @@ edits preserve names, items, links and use-list directives; successful edits
 invalidate installed directives and clear scopes owned by erased functions.
 Unfinished module-level directives without targets remain staged.
 
+`set_global_initializer(global, Some(value))` promotes a declaration or replaces
+an existing initializer without replacing the global/value handles, its symbol
+name or item position. Existing slots are reused, including staged unfilled
+slots. `None` demotes to a declaration and retires the initializer slot; later
+promotion gets a fresh slot. Alignment, mutability, attributes and metadata stay
+attached to the same object, and incoming users retain their operand links.
+
+`set_global_properties_and_initializer(global, properties, initializer)` checks
+linkage and initializer against the final state as one transaction. This permits
+promoting an external declaration to an internal definition and demoting an
+internal definition to an external declaration without exposing an invalid
+intermediate configuration. Address space and value type remain fixed; changes
+to the former require replacing the pointer value, as with set_global_properties.
+The existing property checker is shared; this API does not complete LLVM-wide
+global linkage/attribute/intrinsic verification.
+
+Initializers accept constant values and global/function/alias/ifunc addresses of
+the declared value type. Local values, foreign handles and nonconstant value
+kinds such as inline assembly are rejected. The same initializer-kind check
+applies to ordinary operand assignment and verification. Preflight also checks
+slot ownership/index and reciprocal links. Failed edits and no-ops preserve
+state and hints; successful edits update reverse uses without reordering retained
+links and invalidate installed use-list directives. Ordinary old input constants
+are retained for explicit later cleanup.
+
 `erase_blocks(blocks)` removes a checked set of non-entry blocks, including
 their instructions and debug records; `erase_block(block)` handles one block.
 Repeated IDs are ignored, and batch erasure returns the distinct block count.
