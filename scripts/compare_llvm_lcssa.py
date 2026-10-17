@@ -16,13 +16,14 @@ def main() -> int:
     options.add_argument("paths", nargs="+", type=Path)
     options.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
     options.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/form_lcssa"))
+    options.add_argument("--cleanup", action="store_true", help="Remove the added trivial exit PHIs after constructing LCSSA")
     args = options.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     from graph.dominance import compute_dominator_tree
     from llvm_analysis.loops import function_loops
     from llvm_parse.parser import parse
     from llvm_print.print import print_context, print_module
-    from isel.loop_simplify import form_lcssa
+    from isel.loop_simplify import form_lcssa, remove_trivial_phis
 
     def normalized(module):
         for function in module.functions:
@@ -69,8 +70,11 @@ def main() -> int:
                         occupied.add(name)
                         return name
                     result = form_lcssa(loop, tree, fresh)
+                    if args.cleanup and result is not None:
+                        remove_trivial_phis(result)
                     expected = normalized(module) if result is not None else None
-                rust = subprocess.run([str(args.rust_binary), str(path), function_name, header_name], capture_output=True, text=True)
+                command = [str(args.rust_binary)] + (["--cleanup"] if args.cleanup else [])
+                rust = subprocess.run(command + [str(path), function_name, header_name], capture_output=True, text=True)
                 if expected is None and rust.returncode and "loop is unsupported or requires general SSA reconstruction" in rust.stderr:
                     counts["declined"] += 1
                 elif rust.returncode:

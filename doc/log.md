@@ -3680,3 +3680,26 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_invoke_lcssa_python.log and
   /tmp/llparse_invoke_lcssa_llvm_sample.log. No LLVM binary ran or external
   checkout changed. The broader IR and pipeline migration goal remains active.
+
+## 2026-10-16 — Native cleanup of selected temporary PHIs
+
+- Added remove_trivial_phis(module, phis) for the cleanup after loop rewrites.
+  PHIs with one distinct non-self incoming value are replaced through every
+  graph use and erased. A worklist revisits selected PHI users to a fixed point;
+  roots are deduplicated and PHIs outside the explicit set remain intact.
+  Empty/all-self PHIs stay unchanged. All candidate handles/kinds are checked
+  before mutation and the module is verified at both boundaries.
+- Six tests cover reverse-order cascading folds, duplicate roots, selection
+  scope, self inputs, metadata operand replacement, empty/all-self/nontrivial
+  no-ops, LCSSA construction/cleanup restoring original IR, and foreign/non-PHI
+  candidate errors leaving valid candidates untouched. All 66 targeted tests
+  pass: /tmp/llparse_phi_cleanup_final_tests.log. Formatting, diff checks,
+  example build and Clippy across all targets pass:
+  /tmp/llparse_phi_cleanup_build.log and /tmp/llparse_phi_cleanup_clippy.log.
+- Added --cleanup to the native LCSSA example and comparison driver. Construction
+  followed by cleanup matches Python on all four focused fixtures and five
+  named LLVM sample loops (9 total): /tmp/llparse_phi_cleanup_python.log and
+  /tmp/llparse_phi_cleanup_llvm_sample.log. The default construction-only mode
+  still matches all four fixtures: /tmp/llparse_phi_cleanup_lcssa_regression.log.
+  No LLVM binary ran or external checkout changed. Full native pipeline
+  composition and broader IR coverage remain ongoing.

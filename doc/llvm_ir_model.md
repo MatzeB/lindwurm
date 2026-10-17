@@ -1257,6 +1257,16 @@ metadata results currently decline. The `form_lcssa` example selects
 a function/header for this subpass; `scripts/compare_llvm_lcssa.py` compares
 each named natural loop independently with Python, ignoring local debug names.
 
+`llvm_passes::remove_trivial_phis(module, phis)` cleans an explicit set of
+temporary PHIs after loop rewrites. A PHI with one distinct non-self incoming
+value is replaced through every ordinary/metadata/debug use and erased. Selected
+PHI users are revisited until stable; PHIs outside the set retain their handles
+even if their inputs become equal. Empty/all-self PHIs remain. All candidates
+are validated before mutation, duplicates are deduplicated, and both boundaries
+verify the module. Use this after transformations finish relying on temporary
+LCSSA boundaries. The `form_lcssa` example and differential driver accept
+`--cleanup` to exercise construction followed by this cleanup step.
+
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for
 globals, constants, arguments, and blocks, so the first slice follows that

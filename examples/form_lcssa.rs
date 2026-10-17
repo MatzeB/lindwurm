@@ -2,8 +2,10 @@
 use llparse::{llvm_parse, llvm_passes, llvm_print};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [path, function_name, header_name] = args.as_slice() else {
-        return Err("usage: form_lcssa input.ll FUNCTION HEADER".into());
+    let (cleanup, path, function_name, header_name) = match args.as_slice() {
+        [path, function, header] => (false, path, function, header),
+        [flag, path, function, header] if flag == "--cleanup" => (true, path, function, header),
+        _ => return Err("usage: form_lcssa [--cleanup] input.ll FUNCTION HEADER".into()),
     };
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(path)?)?;
     let function = module
@@ -20,8 +22,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             module.name(module.block(b).unwrap().value).ok().flatten() == Some(header_name.as_str())
         })
         .ok_or("loop header not found")?;
-    llvm_passes::form_lcssa(&mut module, header)?
+    let added = llvm_passes::form_lcssa(&mut module, header)?
         .ok_or("loop is unsupported or requires general SSA reconstruction")?;
+    if cleanup {
+        llvm_passes::remove_trivial_phis(&mut module, &added)?;
+    }
     print!("{}", llvm_print::print_module(&module)?);
     Ok(())
 }
