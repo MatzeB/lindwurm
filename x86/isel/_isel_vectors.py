@@ -59,7 +59,7 @@ from ..operands import (
     add_state_res,
 )
 from ._isel_address import AddressMatch, match_address
-from .integer_minmax import minmax_opcode
+from .integer_minmax import clamp_bounds, minmax_opcode
 from .legalize import vector_pool_entry
 
 
@@ -849,6 +849,49 @@ def select_mask(ctx: X86ISel, compare: Operation) -> Value:
     return _not(ctx, block, mask) if negate else mask
 
 
+def _saturating_truncate(ctx: X86ISel, instruction: Operation) -> Value | None:
+    """Fold signed clamp-to-i16 followed by truncation to PACKSSDW.
+
+    Both clamp orders and commuted constants are accepted. Only exact bounds
+    permit bypassing comparisons; tighter clamps remain, but prove packing
+    needs no sign-extension shifts. Wider bounds cannot use saturation.
+    """
+    source = instruction.operands[0].value
+    src, dst = g.value_type(source), g.value_type(instruction.results[0])
+    if not (
+        isinstance(src, VectorType)
+        and isinstance(dst, VectorType)
+        and src.element_type == IntegerType(32)
+        and dst.element_type == IntegerType(16)
+        and src.num_elements == dst.num_elements
+    ):
+        return None
+    clamp = clamp_bounds(source)
+    if clamp is None:
+        return None
+    raw, low, high = clamp
+    if not -32768 <= low <= high <= 32767:
+        return None
+    # Tighter bounds remain observable, but prove that packing needs no
+    # truncate/sign-extension shifts.
+    packed_source = raw if (low, high) == (-32768, 32767) else source
+    block = isel_parent(ctx, instruction)
+    packed = _binary(ctx, block, ins.I_PACKSSDWrr, packed_source, packed_source)
+    if vector_bits(src) != 256:
+        return packed
+    # PACK works separately in each 128-bit half: move the meaningful
+    # qwords 0 and 2 together, then read the XMM low half without an extract.
+    permute = new_mi_operation(
+        ins.I_VPERMQYri, block, ins.I_VPERMQYri.properties_type(src2=0xD8)
+    )
+    add_reg_op(permute, ins.I_VPERMQYri.OP_src1, packed)
+    packed = add_reg_res(permute, ins.I_VPERMQYri.RES_dst)
+    copy = new_mi_operation(ins.I_VMOVAPSrr, block)
+    add_reg_op(copy, ins.I_VMOVAPSrr.OP_src, packed)
+    _low_half(copy, 0)
+    return add_reg_res(copy, ins.I_VMOVAPSrr.RES_dst)
+
+
 def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     source = instruction.operands[0].value
     typ, source_type = (g.value_type(instruction.results[0]), g.value_type(source))
@@ -871,6 +914,10 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         raise ValueError("Unsupported X86 vector integer cast")
     width, target_width = element_bits(source_type), element_bits(typ)
     block = isel_parent(ctx, instruction)
+    if instruction.name is generic_ops.I_Trunc:
+        saturated = _saturating_truncate(ctx, instruction)
+        if saturated is not None:
+            return saturated
     result: Value = source
     if vector_bits(source_type) == 256 and width > target_width:
         # The first halving in each half of the YMM register, then the two

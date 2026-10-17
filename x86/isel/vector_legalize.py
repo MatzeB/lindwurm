@@ -33,7 +33,7 @@ from llvm_ir.types import (
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
-from x86.isel.integer_minmax import minmax_opcode
+from x86.isel.integer_minmax import folded_saturation_only, minmax_opcode
 from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
 
@@ -90,7 +90,7 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
     ):
         return bool(features & (X86Feature.FeatureGFNI | X86Feature.FeatureSSSE3))
     if isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType):
-        return (
+        return folded_saturation_only(operation) or (
             minmax_opcode(
                 name.removeprefix("llvm.").split(".")[0],
                 typ.element_type.bits,

@@ -169,6 +169,15 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         # Vector legalization has already unrolled unsupported min/max;
         # supported forms survive to packed instruction selection.
         if isinstance(typ, VectorType):
+            # These intrinsics are pure. Remove their conservative call
+            # state so a saturating pack can cover an otherwise unsupported
+            # clamp without selection visiting its unused intermediate calls.
+            if any(result.type is type_state for result in operation.results):
+                replacement = emit_before(
+                    operation, ops.I_Call, typ, g.data_inputs(operation)
+                )
+                replace_pure(operation, replacement)
+                return True
             return False
         if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
             raise ValueError(f"Unsupported integer min/max width: {typ.bits}")

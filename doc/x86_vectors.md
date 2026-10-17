@@ -192,6 +192,16 @@ Implemented operations:
   making signed saturation packs exact. Qword-to-dword truncation gathers the
   low halves with PSHUFD. Extensions unpack with zero or replicated sign
   bits, or with SSE4.1 are one PMOVSX/PMOVZX to any wider lane.
+- A signed i32 clamp to `[-32768, 32767]` followed by i16 truncation
+  becomes PACKSSDW, in either clamp order and with commuted splat bounds.
+  A tighter clamp keeps its min/max but needs no truncation shifts before
+  packing; wider or nonuniform bounds retain ordinary truncation. The
+  AVX2 pack works in each 128-bit half, so VPERMQ joins qwords 0 and 2
+  before reading the narrowed XMM result. SSE2-only exact clamps may stay
+  packed without SSE4.1 min/max when their single-use chain is entirely
+  covered by the pack; escaping intermediates retain scalar legalization.
+  Pure vector min/max calls shed their conservative state chain before
+  selection, allowing the covered comparisons to disappear.
 - Shifts by a constant splat count: left/logical-right for 16/32/64-bit lanes,
   arithmetic-right for 16/32-bit lanes. Bytes shift as words, the bits that
   cross into a byte masked off; an arithmetic shift of bytes shifts
