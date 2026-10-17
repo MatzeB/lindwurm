@@ -2574,3 +2574,36 @@ checked callers and primary paths but missed that tracked file. Tracked-file
 and directory scans now accompany caller and Cargo target checks; no syntax
 model sources remain. This corrects the source cleanup without changing the
 already retired API surface.
+
+## Global definition and initializer guarantees
+
+Native symbol queries accept a `ValueId` for a function, global variable, alias
+or ifunc. `global_value_linkage` and `global_value_is_dso_local` expose linkage
+and explicit/implicit locality; they perform no target-dependent inference.
+`global_value_is_interposable` combines arbitrary-replacement linkage with the
+typed module `SemanticInterposition` flag. Weak/linkonce/common/extern-weak
+linkage remains interposable even for a DSO-local symbol.
+
+`global_value_is_definition_exact` excludes interposable symbols, ODR and
+available-externally variants, and function definitions carrying `nobuiltin`
+(including attributes supplied by a group). `global_value_has_exact_definition`
+additionally requires a definition. Declaration queries describe the native
+builder's stored definition intent; unfinished bodies/targets are allowed
+during construction, and clients must verify before analyzing executable IR.
+
+`global_value_is_declaration_for_linker` includes available-externally
+definitions. `global_value_is_strong_definition_for_linker` additionally
+excludes weak-for-linker linkage; it does not incorporate dynamic interposition
+or `nobuiltin`, so IPO should prefer the exact-definition query. Linkage also
+provides `is_interposable`, `is_discardable_if_unused` and `is_weak_for_linker`.
+
+`global_has_definitive_initializer` permits reasoning about a global's initial
+value when it has a filled initializer, is not interposable and is not
+externally initialized. It does not imply immutability after initialization.
+`global_has_unique_initializer` permits modifying an initializer that will reach
+the final executable: a strong linker definition without externally-initialized
+storage. An ODR definition may have a definitive initializer without a unique
+one. Both queries report `BrokenLink` for an unfilled initializer slot rather
+than offering an unusable guarantee. Queries preserve the graph and use order;
+non-global, retired and foreign handles return errors. Malformed flags propagate
+errors when the query depends on them, with independent answers short-circuited.

@@ -6228,3 +6228,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   verified print/reparse: Assembler 216/216 (128 removed), Transforms 350/350
   (554), benchmark 250/250 (0), mixed LLVM 328/350 (690), with the same twenty-two
   failures. Reports: /tmp/llparse_module_flags_{assembler,transforms,bench,mixed}.json.
+
+## 2026-10-17 — Native global-definition and initializer guarantees
+
+- Added module queries for global-value linkage, explicit/implicit DSO locality,
+  declaration state, linker declaration/strong-definition state, interposability
+  and exact definitions. Functions, global variables, aliases and ifuncs share
+  the same native ValueId entry points; wrong-kind, retired and foreign handles
+  return errors. No parser/printer or source spelling is used by these queries.
+- Interposability combines arbitrary-replacement linkage and the typed module
+  SemanticInterposition flag. Explicit/implicit locality does not remove weak,
+  linkonce, common or extern-weak interposability. Exactness additionally excludes
+  ODR/available-externally variants and nobuiltin function definitions, including
+  group-supplied attributes. Linker classifications remain separate from IPO
+  guarantees and do not incorporate dynamic interposition or nobuiltin.
+- Global initializer queries distinguish a definitive initial value from a
+  unique initializer whose edits reach the executable. Both reject unfilled
+  initializer slots and exclude externally-initialized storage; ODR definitions
+  can be definitive without being unique. Native declaration queries describe
+  stored construction intent, so clients must verify unfinished definitions
+  before analyzing executable IR.
+- Linkage exposes bounded interposable, discardable-if-unused and weak-for-linker
+  classifications. Rules were checked against local LLVM GlobalValue.h,
+  GlobalVariable.h and Globals.cpp (including mayBeDerefined/isNobuiltinFnDef).
+  This is a source comparison; no LLVM runtime or new Python bug is claimed.
+- Seven public regressions cover all linkage classes, visibility/locality,
+  module-flag changes, externally-initialized globals, initializer lifecycle,
+  native staged definitions, inline/group nobuiltin, alias/ifunc classification,
+  invalid handles, malformed flag propagation, unchanged graph snapshots and
+  verified print/reparse. This is an additive query layer; existing passes,
+  parser, printer and verification behavior are unchanged.
+- Verification passes 55 tests across six targets: library, global queries,
+  global edits, function definitions, ifunc resolvers and module flags.
+  Evidence: /tmp/llparse_global_queries_focused.log. All-target Clippy with
+  warnings denied passes (/tmp/llparse_global_queries_clippy.log); formatting
+  and diff checks pass. No new full-suite or corpus replay is claimed for
+  these additive APIs; the public regressions verify print/reparse directly.

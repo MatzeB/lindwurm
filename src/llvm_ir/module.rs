@@ -23,6 +23,7 @@ mod effect_queries;
 mod function_definitions;
 mod gep_queries;
 mod global_edits;
+mod global_queries;
 mod indirect_queries;
 mod integer_folding;
 mod intrinsic_upgrade;
