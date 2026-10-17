@@ -2190,7 +2190,9 @@ fn resolve_constant(
         .materialize_scalar_constant(original)
         .map_err(|err| error(line, format!("{err:?}")))?;
     if result != original {
-        graph.prune_parsed_constant_temporary(original);
+        graph
+            .prune_parsed_constant_temporary(original)
+            .map_err(|err| error(line, format!("{err:?}")))?;
     }
     Ok(result)
 }

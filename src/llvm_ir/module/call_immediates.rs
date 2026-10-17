@@ -41,7 +41,7 @@ impl Module {
     /// Retire unused construction temporaries while the parser owns the entire
     /// fresh context. Native materialization intentionally retains old handles.
     /// Immutable operand-free constants stay interned even without users.
-    pub(crate) fn prune_parsed_constant_temporary(&mut self, root: ValueId) {
+    pub(crate) fn prune_parsed_constant_temporary(&mut self, root: ValueId) -> Result<(), IrError> {
         let mut pending = vec![root];
         while let Some(id) = pending.pop() {
             let value = &self.values[id.slot];
@@ -54,19 +54,15 @@ impl Module {
             if constant.operands().is_empty() {
                 continue;
             }
-            let operands = constant.operands().to_vec();
-            for slot in operands {
-                if let Some(input) = self.operands[slot.slot].take().and_then(|o| o.value) {
-                    self.values[input.slot]
-                        .uses
-                        .retain(|&use_id| use_id != slot);
-                    pending.push(input);
-                }
-            }
-            self.values[id.slot].kind = ValueKind::Erased;
-            self.values[id.slot].constant = None;
-            self.names.remove(&id);
+            let inputs = constant
+                .operands()
+                .iter()
+                .map(|&slot| self.operand(slot).map(|o| o.value))
+                .collect::<Result<Vec<_>, _>>()?;
+            self.erase_constant(id)?;
+            pending.extend(inputs.into_iter().flatten());
         }
+        Ok(())
     }
     /// Materialize supported constant-expression folds at this call's declared
     /// immarg arguments. Existing literal, dynamic, symbolic, poison, undef and

@@ -60,6 +60,18 @@ function identity. Use explicit complete intrinsic names where the shorthand's
 simple suffix would be ambiguous; general intrinsic-specific mangling remains
 separate work.
 
+Legacy intrinsic upgrading remains a verified-reader gap. LLVM's reader calls
+UpgradeCallsToIntrinsic before verification; the Rust reader currently retains
+old call prototypes and attributes. For example, LLVM's Bitcode/amdgcn-atomic.ll
+and Bitcode/upgrade-memory-intrinsics.ll roundtrip through the native unverified
+reader/printer, but fail native verification until their obsolete intrinsic
+forms are lowered. Python accepts the original text. Preserving those old forms
+is not sufficient for verified parsing: a future compatibility conversion must
+run before the current immarg/type/attribute checks, following LLVM's
+lib/IR/AutoUpgrade.cpp. Historical .ll descriptions used only to build or document
+.bc fixtures need separate classification from tests that actually read the
+text; a positive RUN annotation alone does not establish current text validity.
+
 ## Ownership and identity
 
 An editable module owns arenas for functions, blocks, instructions, values,
@@ -1522,6 +1534,36 @@ slots of matching direct calls, retaining native graph nodes and unrelated
 ordinary arguments, operand bundles and destination slots. Its edits are
 transactional and no-ops keep hints. Verification still requires scalar literals
 for these arguments: symbolic, unsupported, undef and poison forms fail.
+`erase_constants(&[values])` retires an explicit set of constant nodes and their
+input slots, provided every use belongs to another selected constant. Duplicate
+IDs are ignored; it returns the distinct count. `erase_constant(value)` handles
+one unused node. Non-constant values and outside executable, global, function,
+metadata or debug users prevent erasure. All checks precede mutation, including
+reciprocal-use checks; staged unfilled input slots can be torn down. Surviving
+inputs retain their identity and relative use order even if now unused. Erased
+handles become invalid and are never recycled. Explicit deletion also removes
+immutable literal cache entries. If type-alias binding has left equivalent
+stable handles, deleting the cache representative selects the first surviving
+equivalent handle in allocation order; deleting a non-representative leaves the
+cache untouched. Otherwise recreating the same literal gets a fresh handle.
+Unrelated cached values retain identity. Actual edits discard use-list
+hints, including hints targeting a retired node; failure and empty sets preserve
+hints, names, links, caches and arenas. Repeated input slots are grouped by value
+for reverse-use checks and unlinking rather than repeatedly scanning one list.
+
+`remove_dead_constant_users(value)` discovers transitive constant users and
+removes the portion that feeds no outside owner. Its root may be any value,
+including a block label; the root itself survives. Live shared dependencies are
+retained by iterative liveness propagation through constant inputs. Input
+constants outside the discovered user graph and unrelated context nodes survive.
+Metadata and debug-wrapper references pin a graph even when not printed; no
+metadata salvage or replacement is implicit. Callers repair those references
+explicitly. This can remove unused blockaddress graphs after retargeting their
+printed users, allowing checked block erasure to proceed. Cleanup is iterative
+and uses the same checked batch erasure, preserving state on failure and hints
+on no-ops. Parser-only temporary pruning now reuses this checked retirement,
+while retaining its existing policy of keeping operand-free interned literals.
+
 LLVM source attribute-group references without a definition become resolved
 empty groups at parse completion and print without dangling references. Native
 reserved groups remain unresolved until explicitly defined; verification rejects

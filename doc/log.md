@@ -4453,3 +4453,55 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   This slice adds read-only traversal APIs; existing parser/printer and editing
   semantics remain covered by the focused checks above. Broader LLVM coverage
   and transformation usability remain active work.
+
+## 2026-10-16 — Checked constant erasure and dead constant-user cleanup
+
+- Added erase_constant and erase_constants for explicit retirement of selected
+  constant values and owned input slots. A selected graph may refer internally
+  to other selected nodes, but any outside user blocks the entire edit. All
+  handle, owner/index and reciprocal-use checks precede mutation. Duplicate IDs
+  are ignored, staged unfilled inputs may be torn down, and input dependencies
+  outside the selected set survive. Handles become tombstones and names are
+  removed; empty edits and failures preserve caches, links, order and use hints.
+- Literal erasure removes its cache representation. Review found that forward
+  type-alias binding can leave equivalent literals with distinct stable handles:
+  erasing a non-representative preserves the existing cache, and erasing its
+  representative selects the first surviving equivalent in allocation order.
+  With no survivor, later interning allocates a fresh handle. Composite-only
+  erasure requires no arena scan for this fallback. Batched reverse-use checks
+  and filtering group repeated inputs rather than scanning per operand.
+- Added iterative remove_dead_constant_users for the transitive constant-user
+  graph of any value, including block labels. Outside executable/symbol/metadata/
+  debug users pin their graphs; liveness propagates through shared dependencies.
+  The queried root, unrelated constants and outside input dependencies survive.
+  No metadata salvage/replacement is implicit. Removing otherwise unused
+  blockaddress graphs now allows the caller to perform checked block erasure.
+- Parser construction-temporary cleanup reuses the checked teardown while
+  preserving its policy of retaining operand-free interned literals. Nine
+  integration tests cover selected groups, all main literal families and empty
+  composites, cache re-interning and alias duplicates, failures/no-ops/hints,
+  shared live/dead users, metadata wrappers, block deletion, staged inputs,
+  repeated 1024-input aggregates and a 512-node user chain. An internal test
+  injects late missing/duplicate reciprocal uses and checks complete rollback
+  for both APIs, including a selected cached literal before the broken node.
+- The full Nix suite passed 705 tests across 108 targets:
+  /tmp/llparse_constant_erasure_full.log. After the cache/alias edge-case fix,
+  final library, erasure, alias and constructor checks passed all 31 tests:
+  /tmp/llparse_constant_erasure_final_targeted.log. Final Clippy across all targets
+  with warnings denied passes: /tmp/llparse_constant_erasure_final_clippy.log.
+- A new deterministic LLVM Transforms sample passed 350/350 before and after
+  parser integration; the final replay is /tmp/llparse_constant_erasure_transforms.json.
+  A separate Bitcode/Verifier/Other sample passed 334/350:
+  /tmp/llparse_ir_next_audit.json. Most failures are historical .ll descriptions
+  of prebuilt .bc inputs, including obsolete grammar and a duplicate function.
+  Two actual text-reader fixtures expose pending intrinsic upgrades:
+  Bitcode/amdgcn-atomic.ll and Bitcode/upgrade-memory-intrinsics.ll. Both roundtrip
+  in native unverified mode and parse in Python, but verified Rust rejects the
+  obsolete forms. LLVM's LLParser::validateEndOfModule calls
+  UpgradeCallsToIntrinsic before verification; that compatibility conversion is
+  still missing here. Python comparison: /tmp/llparse_ir_legacy_upgrade_python.log.
+  These are Rust compatibility gaps, not newly confirmed Python bugs. The LLVM
+  constructor opcode review matches current Constants.cpp/LLParser.cpp supported
+  sets; obsolete select/zext/etc. expressions in .bc reference sources are not
+  evidence for adding invalid modern constant-expression nodes. General LLVM
+  IR coverage, compatibility conversion and pass usability remain active work.
