@@ -86,6 +86,55 @@ impl DominanceInfo<'_> {
         self.tree.as_ref()
     }
 
+    /// Whether a value can be an incoming PHI value on one existing successor
+    /// occurrence. Indices follow CFG successor order, including parallel edges.
+    /// An invoke result exists on its normal edge even when that edge does not
+    /// dominate the destination; it does not exist on the unwind edge. Callbr
+    /// results exist on all outgoing edges. Unreachable source edges permit
+    /// local self/forward references, as ordinary PHI-use queries do. This checks
+    /// availability, not the value's type or the legality of inserting a PHI.
+    pub fn value_available_on_edge(
+        &self,
+        value: ValueId,
+        source: BlockId,
+        successor_index: usize,
+    ) -> Result<bool, IrError> {
+        let candidate = self.module.value(value)?;
+        if self.module.block(source)?.parent != self.function
+            || self
+                .module
+                .value_function(value)?
+                .is_some_and(|f| f != self.function)
+        {
+            return Err(IrError::CrossFunction);
+        }
+        if successor_index >= self.module.successors(source)?.len() {
+            return Err(IrError::InvalidEdgeSelection);
+        }
+        let tree = self.tree.as_ref().ok_or(IrError::InvalidDominanceUse)?;
+        if !tree.is_reachable(source) {
+            return Ok(true);
+        }
+        let ValueKind::Instruction(producer_id) = candidate.kind else {
+            return Ok(true);
+        };
+        let producer = self.module.instruction(producer_id)?;
+        if !tree.is_reachable(producer.parent) {
+            return Ok(false);
+        }
+        if producer.opcode == Opcode::Invoke {
+            if producer.parent == source {
+                return Ok(successor_index == 0);
+            }
+            let &(normal, dominates_normal) = self
+                .invoke_edges
+                .get(&producer_id)
+                .ok_or(IrError::InvalidCall)?;
+            return Ok(dominates_normal && tree.dominates(normal, source));
+        }
+        Ok(tree.dominates(producer.parent, source))
+    }
+
     /// Check whether a candidate value is available at an instruction operand.
     /// The slot need not be filled; this query does not check type compatibility.
     /// PHI operands use the end of their incoming predecessor (including label

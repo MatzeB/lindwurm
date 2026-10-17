@@ -3654,3 +3654,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Python pass, not LLVM opt. No LLVM binary ran or external checkout changed.
   General SSA reconstruction and full strength-reduction pipeline migration
   remain, along with the broader IR objective.
+
+## 2026-10-16 — Edge availability and invoke results in native LCSSA
+
+- Added DominanceInfo::value_available_on_edge(value, source, successor_index)
+  to check proposed PHI inputs before constructing a PHI. It distinguishes
+  successor occurrences, invoke normal/unwind paths, callbr's outgoing edges,
+  bypass paths and unreachable sources. A result may exist on an invoke's
+  normal edge without dominating the destination. Queries enforce ownership,
+  function scope and edge existence independently of value types/PHI placement.
+- Native LCSSA now uses one dominance view and validates every actual incoming
+  edge for each proposed exit PHI. Removed the blanket invoke-result decline;
+  a normal exit can receive an invoke result through its new PHI. All checks
+  still precede mutation. Token/metadata values, non-dedicated exits and uses
+  needing general SSA reconstruction retain the explicit unsupported result.
+- Added an invoke/retry-loop fixture and its LCSSA regression. Extended edge
+  query tests with normal/unwind availability, destination bypasses, callbr
+  parallel edges, dead definitions/edges, invalid indices, scope/ownership
+  errors and the existing 64 generated CFGs' edge-removal oracle. All 60
+  targeted tests pass: /tmp/llparse_invoke_lcssa_final_tests.log. Formatting,
+  diff checks, example build and Clippy across all targets pass:
+  /tmp/llparse_invoke_lcssa_build.log and /tmp/llparse_invoke_lcssa_clippy.log.
+- Python comparison matches all four focused fixtures and five named LLVM
+  sample loops, including invoke-dest.ll, with no mismatches or errors:
+  /tmp/llparse_invoke_lcssa_python.log and
+  /tmp/llparse_invoke_lcssa_llvm_sample.log. No LLVM binary ran or external
+  checkout changed. The broader IR and pipeline migration goal remains active.

@@ -198,3 +198,27 @@ fn foreign_headers_are_rejected_and_non_loop_headers_decline() {
     assert_eq!(form_lcssa(&mut module, entry).unwrap(), None);
     assert_eq!(stable(&module), before);
 }
+
+#[test]
+fn invoke_results_close_through_phis_on_the_normal_exit_edge() {
+    let mut module =
+        llvm_parse::parse_module(include_str!("fixtures/lcssa_invoke_result.ll")).unwrap();
+    let header = block(&module, "loop");
+    let exit = block(&module, "exit");
+    let invoke = module.block(header).unwrap().instructions()[0];
+    let original = module.instruction(invoke).unwrap().result.unwrap();
+    let ret = module.block(exit).unwrap().instructions()[0];
+    let ret_slot = module.instruction(ret).unwrap().operands()[0];
+    let added = form_lcssa(&mut module, header).unwrap().unwrap();
+    assert_eq!(added.len(), 1);
+    let phi = module.instruction(added[0]).unwrap();
+    let pair = phi.phi_incomings().unwrap().next().unwrap();
+    assert_eq!(module.operand(pair.value).unwrap().value, Some(original));
+    assert_eq!(
+        module.operand(pair.predecessor).unwrap().value,
+        Some(module.block(header).unwrap().value)
+    );
+    assert_eq!(module.operand(ret_slot).unwrap().value, phi.result);
+    assert_eq!(form_lcssa(&mut module, header).unwrap(), Some(vec![]));
+    stable(&module);
+}

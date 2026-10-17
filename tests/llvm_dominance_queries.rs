@@ -23,6 +23,9 @@ fn callbr_results_are_available_on_default_and_indirect_edges_and_after_edge_spl
     let cfg = module.control_flow_graph(function).unwrap();
     let info = cfg.dominance_info().unwrap();
     assert_eq!(info.function(), function);
+    assert!(info.value_available_on_edge(result, entry, 0).unwrap());
+    assert!(info.value_available_on_edge(result, entry, 1).unwrap());
+    assert!(info.value_available_on_edge(result, indirect, 0).unwrap());
     assert!(info.value_dominates_use(result, slots[0]).unwrap());
     assert!(info.value_dominates_use(result, slots[1]).unwrap());
     let call_target = module.instruction(callbr).unwrap().operands()[0];
@@ -43,6 +46,16 @@ fn callbr_results_are_available_on_default_and_indirect_edges_and_after_edge_spl
 fn callbr_parallel_edges_can_both_feed_their_successor_phi() {
     let module = llvm_parse::parse_module("define i32 @f() {\nentry:\n %r = callbr i32 asm \"\", \"=r,!i\"() to label %join [label %join]\njoin:\n %p = phi i32 [ %r, %entry ], [ %r, %entry ]\n ret i32 %p\n}\n").unwrap();
     stable(&module);
+    let (function, f) = module.functions().next().unwrap();
+    let entry = f.blocks()[0];
+    let result = module
+        .instruction(module.block(entry).unwrap().instructions()[0])
+        .unwrap()
+        .result
+        .unwrap();
+    let info = module.dominance_info(function).unwrap();
+    assert!(info.value_available_on_edge(result, entry, 0).unwrap());
+    assert!(info.value_available_on_edge(result, entry, 1).unwrap());
 }
 
 #[test]
@@ -74,6 +87,23 @@ fn invoke_normal_edge_checks_allow_dominated_backedges_and_ignore_dead_predecess
     for &slot in module.instruction(phi).unwrap().operands() {
         assert!(info.value_dominates_use(result, slot).unwrap());
     }
+    assert!(
+        info.value_available_on_edge(result, f.blocks()[0], 0)
+            .unwrap()
+    );
+    assert!(
+        !info
+            .value_available_on_edge(result, f.blocks()[0], 1)
+            .unwrap()
+    );
+    assert!(
+        info.value_available_on_edge(result, f.blocks()[1], 0)
+            .unwrap()
+    );
+    assert!(
+        info.value_available_on_edge(result, f.blocks()[1], 1)
+            .unwrap()
+    );
     let resume = module.block(f.blocks()[3]).unwrap().instructions()[1];
     assert!(
         !info
@@ -93,6 +123,80 @@ fn invoke_normal_edge_checks_allow_dominated_backedges_and_ignore_dead_predecess
             .message
             .contains("NonDominatingUse")
     );
+}
+
+#[test]
+fn edge_availability_distinguishes_invoke_paths_bypasses_dead_edges_and_scope_errors() {
+    let source = "declare i32 @callee()\ndeclare i32 @personality(...)\ndefine i32 @f(i1 %condition) personality ptr @personality {\nentry:\n br i1 %condition, label %invoke, label %bypass\ninvoke:\n %result = invoke i32 @callee() to label %normal unwind label %unwind\nbypass:\n br label %normal\nnormal:\n %merged = phi i32 [%result, %invoke], [0, %bypass], [0, %dead]\n br label %exit\nexit:\n ret i32 %merged\nunwind:\n %exception = landingpad {ptr, i32} cleanup\n resume {ptr, i32} %exception\ndead:\n %deadvalue = add i32 1, 2\n br label %normal\n}\ndefine i32 @other(i32 %x) {\notherentry:\n ret i32 %x\n}\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    let (function, f) = module
+        .functions()
+        .find(|(_, f)| module.name(f.value).unwrap() == Some("f"))
+        .unwrap();
+    let [entry, invoke, bypass, normal, exit, _unwind, dead] =
+        <[_; 7]>::try_from(f.blocks()).unwrap();
+    let result = module
+        .instruction(module.block(invoke).unwrap().instructions()[0])
+        .unwrap()
+        .result
+        .unwrap();
+    let merged = module
+        .instruction(module.block(normal).unwrap().instructions()[0])
+        .unwrap()
+        .result
+        .unwrap();
+    let dead_value = module
+        .instruction(module.block(dead).unwrap().instructions()[0])
+        .unwrap()
+        .result
+        .unwrap();
+    let (_, other) = module
+        .functions()
+        .find(|(_, f)| module.name(f.value).unwrap() == Some("other"))
+        .unwrap();
+    let mut foreign = Module::new();
+    let foreign_value = foreign
+        .add_literal_constant(Type::Integer(32), "0")
+        .unwrap();
+    let foreign_function = foreign.add_function("foreign");
+    let foreign_block = foreign.append_block(foreign_function, None).unwrap();
+    let info = module.dominance_info(function).unwrap();
+    assert!(info.value_available_on_edge(result, invoke, 0).unwrap());
+    assert!(!info.value_available_on_edge(result, invoke, 1).unwrap());
+    assert!(!info.value_available_on_edge(result, bypass, 0).unwrap());
+    // The result is available on the invoke edge but is unavailable after a
+    // normal destination that can be reached through the bypass.
+    assert!(!info.value_available_on_edge(result, normal, 0).unwrap());
+    assert!(info.value_available_on_edge(merged, normal, 0).unwrap());
+    assert!(!info.value_available_on_edge(result, entry, 0).unwrap());
+    assert!(!info.value_available_on_edge(dead_value, normal, 0).unwrap());
+    assert!(info.value_available_on_edge(result, dead, 0).unwrap());
+    assert!(info.value_available_on_edge(dead_value, dead, 0).unwrap());
+    assert_eq!(
+        info.value_available_on_edge(result, invoke, 2),
+        Err(IrError::InvalidEdgeSelection)
+    );
+    assert_eq!(
+        info.value_available_on_edge(result, exit, 0),
+        Err(IrError::InvalidEdgeSelection)
+    );
+    assert_eq!(
+        info.value_available_on_edge(other.arguments()[0], invoke, 0),
+        Err(IrError::CrossFunction)
+    );
+    assert_eq!(
+        info.value_available_on_edge(result, other.blocks()[0], 0),
+        Err(IrError::CrossFunction)
+    );
+    assert_eq!(
+        info.value_available_on_edge(foreign_value, invoke, 0),
+        Err(IrError::ForeignHandle)
+    );
+    assert_eq!(
+        info.value_available_on_edge(result, foreign_block, 0),
+        Err(IrError::ForeignHandle)
+    );
+    stable(&module);
 }
 
 #[test]
@@ -253,6 +357,21 @@ fn cached_invoke_edge_queries_agree_with_edge_removal_across_generated_cfgs() {
                 expected,
                 "seed {seed}, block {block:?}"
             );
+            for edge in 0..cfg.successors(block).unwrap().len() {
+                let expected_edge = if !tree.is_reachable(block) {
+                    true
+                } else if block == blocks[1] {
+                    edge == 0
+                } else {
+                    expected
+                };
+                assert_eq!(
+                    info.value_available_on_edge(result.unwrap(), block, edge)
+                        .unwrap(),
+                    expected_edge,
+                    "seed {seed}, block {block:?}, edge {edge}"
+                );
+            }
         }
     }
 }

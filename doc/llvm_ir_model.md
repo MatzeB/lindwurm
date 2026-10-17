@@ -211,6 +211,15 @@ separate operand-assignment check. PHIs use their incoming predecessor; label
 slots denote the same incoming-edge location. Non-instruction operand owners
 return `InvalidDominanceUse`; foreign/cross-function handles are rejected.
 
+`value_available_on_edge(candidate, source, successor_index)` checks a proposed
+PHI input before any PHI exists. Successor indices distinguish parallel edges.
+An invoke's result is available on its own normal edge, even when a bypass
+prevents it from dominating the destination, and unavailable on its unwind
+edge. Further edges require the normal edge to dominate their source. Callbr
+results are available on every outgoing edge. Missing edges and foreign or
+cross-function handles are rejected; unreachable source edges allow local
+self/forward references. Type and PHI-placement checks remain separate.
+
 Unreachable uses permit self/forward references; unreachable definitions cannot
 feed reachable uses. `invoke` results exist only along their normal edge;
 `callbr` results are available along all outgoing edges and use ordinary
@@ -1241,8 +1250,10 @@ PHI uses are evaluated on incoming edges, so existing exit PHIs already close
 those uses; other escaping uses are redirected through new exit PHIs. The
 whole plan is checked before mutation, preserving original instructions,
 results, operand slots and CFG links. Unreachable uses, metadata and debug
-records are left alone. Exits with outside predecessors and escaping token,
-metadata or invoke results currently decline. The `form_lcssa` example selects
+records are left alone. The planner checks each incoming edge's value
+availability, supporting invoke results at normal exits while preventing their
+use on unwind edges. Exits with outside predecessors and escaping token or
+metadata results currently decline. The `form_lcssa` example selects
 a function/header for this subpass; `scripts/compare_llvm_lcssa.py` compares
 each named natural loop independently with Python, ignoring local debug names.
 

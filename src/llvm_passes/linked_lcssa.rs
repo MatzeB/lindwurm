@@ -22,7 +22,7 @@ struct ExitPlan {
 ///
 /// Returns the added exit PHIs, or None without mutation if the header is not a
 /// natural loop or a use needs more general SSA reconstruction. Escaping token,
-/// metadata and invoke results currently also decline. Plans are checked before
+/// and metadata results currently also decline. Plans are checked before
 /// mutation. Input and completed output undergo module verification.
 pub fn form_lcssa(
     module: &mut Module,
@@ -46,7 +46,8 @@ pub fn form_lcssa(
         return Ok(None);
     };
     let members: HashSet<_> = loops.nodes_in(id).into_iter().collect();
-    let tree = cfg.dominator_tree().unwrap();
+    let dominance = cfg.dominance_info()?;
+    let tree = dominance.dominator_tree().unwrap();
     if members.iter().any(|&block| !tree.dominates(header, block)) {
         return Ok(None);
     }
@@ -93,9 +94,7 @@ pub fn form_lcssa(
                 if members.contains(&use_block) || !tree.is_reachable(use_block) {
                     continue;
                 }
-                if matches!(module.value(value)?.ty, Type::Token | Type::Metadata)
-                    || instruction.opcode == Opcode::Invoke
-                {
+                if matches!(module.value(value)?.ty, Type::Token | Type::Metadata) {
                     return Ok(None);
                 }
                 let Some(exit) = exits
@@ -115,6 +114,15 @@ pub fn form_lcssa(
                 if let Some(plan) = plans[first_plan..].iter_mut().find(|p| p.exit == exit) {
                     plan.uses.push(use_.operand);
                 } else {
+                    for &predecessor in cfg.predecessors(exit)? {
+                        for (edge, &target) in cfg.successors(predecessor)?.iter().enumerate() {
+                            if target == exit
+                                && !dominance.value_available_on_edge(value, predecessor, edge)?
+                            {
+                                return Ok(None);
+                            }
+                        }
+                    }
                     plans.push(ExitPlan {
                         value,
                         exit,
