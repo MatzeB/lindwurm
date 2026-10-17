@@ -1202,15 +1202,23 @@ directly in the graph. It discovers blocks through recurrence and terminator
 links, so non-entry block layout does not affect matching. It
 changes PHI inputs, the update and comparison, redirects distance uses, and
 erases the redundant subtraction. Surviving handles, names, calls, blocks and
-branches remain intact. Unsupported shapes return `false` without mutation;
+branches remain intact. A conditional entry can bypass either loop shape
+through a separate void-return block. The pass checks the entire pattern before
+splitting its loop-entry edge, repairs the PHI through `split_edge`, and places
+the new unnamed preheader immediately before the header. The bypass path and
+original block order are retained. The limit is identified from the subtraction
+operand, so additional function arguments do not depend on names or positions.
+The public recurrence query continues to require a dedicated preheader; the
+countdown planner uses an internal mode to recognize the outside predecessor
+before splitting. Unsupported shapes return `false` without mutation;
 extra induction uses, arithmetic flags and metadata on changed instructions
 currently prevent the rewrite. Both pass boundaries verify the module. The
 `simple_countdown` example exercises this subpass and accepts an optional
 `--function NAME` selection. Differential checks can pass
 `--ignore-local-names` to `scripts/compare_x86_strength_reduce.py` to compare
 numbered values/blocks rather than the two passes' debug naming choices.
-The full x86 strength reduction pipeline still uses the syntax model pending migration of its other
-loop shapes and preparation stages.
+The full x86 strength reduction pipeline still uses the syntax model pending
+migration of its other loop shapes and preparation stages.
 
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for

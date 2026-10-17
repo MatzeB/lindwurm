@@ -3561,3 +3561,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   and /tmp/llparse_two_block_native_clippy.log. No external checkout changed
   and no LLVM binary ran. Branching-entry preparation, LCSSA and scaled-address
   cases remain on the legacy pipeline; the broader IR goal remains active.
+
+## 2026-10-16 — Native branching-entry countdowns and preheader repair
+
+- Extended the native countdown planner to recognize the unique outside
+  predecessor before it is a dedicated preheader. This internal recurrence
+  mode shares the typed analysis; the public query still requires a dedicated
+  preheader. The limit is taken from the subtraction operand and checked as a
+  function argument, allowing additional arguments without name/position rules.
+- A conditional entry may bypass a self-loop or separate-latch loop through a
+  distinct void-return block. All shape, flags, metadata and use checks precede
+  mutation. Only a matching loop gets its entry edge split; split_edge repairs
+  the PHI and the unnamed preheader is placed before the header. Original
+  blocks/instructions/results and bypass semantics remain intact apart from
+  the planned subtraction removal and countdown operation/input changes.
+- Added a branching separate-latch fixture and four tests covering both loop
+  shapes, PHI repair, both entry-edge orders, reversed non-entry layouts,
+  unnamed local values, legacy output parity, survivor identities, repeat-run
+  no-ops and unsupported loops remaining unchanged without speculative blocks.
+  All 40 targeted tests pass (11 countdown, 5 recurrence, 24 existing passes):
+  /tmp/llparse_branching_native_final_tests.log. Formatting, diff checks,
+  example build and Clippy across all targets pass:
+  /tmp/llparse_branching_native_build.log and
+  /tmp/llparse_branching_native_clippy.log.
+- The native example matches Python on all seven applicable fixtures after
+  local-name normalization, both module-wide and per-function (7/7 each):
+  /tmp/llparse_branching_native_python.log and
+  /tmp/llparse_branching_native_per_function.log. The new separate-latch case
+  was checked directly against Python; the old Rust branching rewrite handles
+  only the shared header/latch case. No LLVM binary ran or external checkout
+  changed. General loop preparation/LCSSA, scaled addresses and migration of
+  the complete x86 pipeline remain; the broad IR objective is still active.

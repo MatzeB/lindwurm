@@ -4,6 +4,9 @@ use llparse::{llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("fixtures/strength_reduce_countdown.ll");
 const TWO_BLOCK: &str = include_str!("fixtures/strength_reduce_two_block_countdown.ll");
+const BRANCHING: &str = include_str!("fixtures/strength_reduce_branching_countdown.ll");
+const BRANCHING_TWO_BLOCK: &str =
+    include_str!("fixtures/strength_reduce_branching_two_block_countdown.ll");
 fn function(module: &Module) -> FunctionId {
     module
         .functions()
@@ -106,7 +109,6 @@ fn unsupported_shapes_flags_metadata_and_extra_uses_are_unchanged() {
             "call void @g(i64 %d)\n call void @g(i64 %i)",
         ),
         SOURCE.replace("add i64 %i, 1", "add i64 %i, 1, !custom !{}"),
-        include_str!("fixtures/strength_reduce_branching_countdown.ll").into(),
     ];
     for source in sources {
         let mut module = llvm_parse::parse_module(&source).unwrap();
@@ -227,5 +229,158 @@ fn separate_latch_with_extra_counter_uses_is_unchanged() {
         let printed = llvm_print::print_module(&module).unwrap();
         assert!(!reduce_simple_countdown(&mut module, f).unwrap());
         assert_eq!(llvm_print::print_module(&module).unwrap(), printed);
+    }
+}
+
+#[test]
+fn branching_entry_splits_only_the_loop_edge_and_repairs_the_phi() {
+    for source in [BRANCHING, BRANCHING_TWO_BLOCK] {
+        let mut module = llvm_parse::parse_module(source).unwrap();
+        let f = function(&module);
+        let original = module.function(f).unwrap().blocks().to_vec();
+        let (entry, bypass, header) = (original[0], original[1], original[2]);
+        let entry_branch = module.block(entry).unwrap().instructions()[0];
+        let entry_data = module.instruction(entry_branch).unwrap().data().clone();
+        let header_body = module.block(header).unwrap().instructions().to_vec();
+        let phi = header_body[0];
+        let distance = header_body[1];
+        let before: Vec<_> = original
+            .iter()
+            .flat_map(|&b| module.block(b).unwrap().instructions().iter().copied())
+            .filter(|&id| id != distance)
+            .map(|id| (id, module.instruction(id).unwrap().result))
+            .collect();
+        // Public analysis continues to require a dedicated preheader.
+        assert!(
+            llparse::llvm_passes::analyze_affine_recurrences(&module, f)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(reduce_simple_countdown(&mut module, f).unwrap());
+        let blocks = module.function(f).unwrap().blocks();
+        assert_eq!(blocks.len(), original.len() + 1);
+        let preheader = *blocks.iter().find(|b| !original.contains(b)).unwrap();
+        assert_eq!(
+            blocks
+                .iter()
+                .copied()
+                .filter(|&b| b != preheader)
+                .collect::<Vec<_>>(),
+            original
+        );
+        assert_eq!(module.successors(entry).unwrap(), [bypass, preheader]);
+        assert_eq!(module.successors(preheader).unwrap(), [header]);
+        assert_eq!(
+            module.instruction(entry_branch).unwrap().data(),
+            &entry_data
+        );
+        assert_eq!(module.block(bypass).unwrap().instructions().len(), 1);
+        let incoming: Vec<_> = module
+            .instruction(phi)
+            .unwrap()
+            .phi_incomings()
+            .unwrap()
+            .collect();
+        assert_eq!(
+            module.operand(incoming[1].predecessor).unwrap().value,
+            Some(module.block(preheader).unwrap().value)
+        );
+        assert_eq!(
+            module.operand(incoming[1].value).unwrap().value,
+            Some(module.function(f).unwrap().arguments()[1])
+        );
+        for (id, result) in before {
+            assert_eq!(module.instruction(id).unwrap().result, result);
+        }
+        let printed = llvm_print::print_module(&module).unwrap();
+        assert_eq!(
+            llvm_print::print_module(&llvm_parse::parse_module(&printed).unwrap()).unwrap(),
+            printed
+        );
+        assert!(!reduce_simple_countdown(&mut module, f).unwrap());
+        assert_eq!(llvm_print::print_module(&module).unwrap(), printed);
+    }
+}
+
+#[test]
+fn branching_entry_rewrite_matches_legacy_output() {
+    let mut module = llvm_parse::parse_module(BRANCHING).unwrap();
+    let f = function(&module);
+    assert!(reduce_simple_countdown(&mut module, f).unwrap());
+    let mut legacy = llvm_parse::syntax::parse(BRANCHING).unwrap();
+    let function = legacy
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            llparse::llvm_ir::syntax::Item::Function(f) if f.name == "f" => Some(f),
+            _ => None,
+        })
+        .unwrap();
+    assert!(x86_strength_reduce(function).unwrap());
+    let expected = llvm_parse::parse_module(&llvm_print::syntax::print_module(&legacy)).unwrap();
+    assert_eq!(without_local_names(module), without_local_names(expected));
+}
+
+#[test]
+fn unsupported_branching_loops_do_not_get_a_speculative_preheader() {
+    for source in [
+        BRANCHING.replace("add i64 %i, 1", "add nsw i64 %i, 1"),
+        BRANCHING.replace("add i64 %i, 1", "add i64 %i, 2"),
+        BRANCHING.replace("call void @g(i64 %d)", "call void @g(i64 %i)"),
+        BRANCHING.replace(
+            "call void @g(i64 %d)",
+            "call void @g(i64 %d)\n call void @g(i64 %i)",
+        ),
+        BRANCHING.replace("icmp eq", "icmp ne"),
+        BRANCHING.replace("add i64 %i, 1", "add i64 %i, 1, !custom !{}"),
+        BRANCHING.replace(
+            "done:\n  ret void",
+            "done:\n call void @g(i64 %n)\n ret void",
+        ),
+    ] {
+        let mut module = llvm_parse::parse_module(&source).unwrap();
+        let f = function(&module);
+        let blocks = module.function(f).unwrap().blocks().to_vec();
+        let printed = llvm_print::print_module(&module).unwrap();
+        assert!(!reduce_simple_countdown(&mut module, f).unwrap());
+        assert_eq!(module.function(f).unwrap().blocks(), blocks);
+        assert_eq!(llvm_print::print_module(&module).unwrap(), printed);
+    }
+}
+
+#[test]
+fn branching_entry_accepts_either_edge_order_and_unnamed_values() {
+    for source in [BRANCHING, BRANCHING_TWO_BLOCK] {
+        let source = source
+            .replace(
+                "br i1 %skip, label %done, label %loop",
+                "br i1 %skip, label %loop, label %done",
+            )
+            .replace(
+                "br i1 %skip, label %done, label %header",
+                "br i1 %skip, label %header, label %done",
+            );
+        let mut module = llvm_parse::parse_module(&source).unwrap();
+        let f = function(&module);
+        let original = module.function(f).unwrap().blocks().to_vec();
+        module
+            .set_block_order(
+                f,
+                &original
+                    .iter()
+                    .copied()
+                    .take(1)
+                    .chain(original[1..].iter().rev().copied())
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+        let input = without_local_names(module);
+        let mut module = llvm_parse::parse_module(&input).unwrap();
+        let f = function(&module);
+        let entry = module.function(f).unwrap().blocks()[0];
+        let bypass = module.successors(entry).unwrap()[1];
+        assert!(reduce_simple_countdown(&mut module, f).unwrap());
+        assert_eq!(module.successors(entry).unwrap()[1], bypass);
+        module.verify().unwrap();
     }
 }

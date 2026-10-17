@@ -35,6 +35,17 @@ pub fn analyze_affine_recurrences(
     module: &Module,
     function: FunctionId,
 ) -> Result<Vec<LinkedAffineRecurrence>, IrError> {
+    analyze_affine_recurrences_impl(module, function, true)
+}
+
+// The countdown planner can accept a unique outside predecessor before it
+// becomes a dedicated preheader. The public analysis retains its stricter
+// contract; in this internal mode `preheader` denotes that predecessor.
+pub(super) fn analyze_affine_recurrences_impl(
+    module: &Module,
+    function: FunctionId,
+    require_preheader: bool,
+) -> Result<Vec<LinkedAffineRecurrence>, IrError> {
     let cfg = module.control_flow_graph(function)?;
     let Some(entry) = cfg.entry() else {
         return Ok(Vec::new());
@@ -69,7 +80,7 @@ pub fn analyze_affine_recurrences(
         }
         let latch = *inside.iter().next().unwrap();
         let preheader = *outside.iter().next().unwrap();
-        if cfg.successors(preheader)? != [header] {
+        if require_preheader && cfg.successors(preheader)? != [header] {
             continue;
         }
         for &phi in module.block(header)?.instructions() {
