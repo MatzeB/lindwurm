@@ -118,9 +118,9 @@ fn direct_argument_changes_and_callee_previews_use_the_proposed_call_graph() {
     );
     assert_eq!(format!("{module:?}"), before);
     // Use a temporary graph-construction target while testing callee edits;
-    // remove that ordinary metadata declaration before checking final LLVM IR.
+    // remove that test intrinsic declaration before checking final LLVM IR.
     let temporary = module
-        .add_function_signature("temporary", Type::Void, false, true)
+        .add_function_signature("llvm.test.temporary", Type::Void, false, true)
         .unwrap();
     module
         .add_argument(temporary, Type::Metadata, None)

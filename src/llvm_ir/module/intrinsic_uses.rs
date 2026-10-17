@@ -331,6 +331,13 @@ impl Module {
                 self.check_intrinsic_operand_use(slot, value, view, true)?;
             }
         }
+        if self.instruction(id)?.opcode.is_call_like()
+            && let Some(properties) = view.call(self, id)?
+            && let Some(&slot) = self.instruction(id)?.operands().first()
+            && let Some(callee) = view.input(self, slot)?
+        {
+            self.check_special_call_types(properties, callee)?;
+        }
         Ok(())
     }
 

@@ -3861,3 +3861,42 @@ Lengauer–Tarjan dominator engine on the augmented reverse graph. The
 `scripts/compare_llvm_post_dominators.py` comparison decodes actual opt trees,
 including versions that omit an explicit virtual root for a single exit, and
 checks named fixtures and generated CFGs.
+
+## Special types at function and call boundaries
+
+Generic types still express intrinsic prototypes, including metadata/token/AMX
+parameters and token/AMX results. Function and call boundaries enforce LLVM's
+additional placement rules after constructor identities recover direct callees:
+
+| Boundary | `metadata` | `token` | `x86_amx` |
+| --- | --- | --- | --- |
+| Function parameter | Intrinsic namespace only | Intrinsic namespace only | Intrinsic namespace only |
+| Function result | Invalid return type | Intrinsic namespace only | Intrinsic namespace only |
+| Nonintrinsic call's fixed parameter | Forbidden | Forbidden | Allowed |
+| Variadic call argument | Allowed | Allowed | Allowed |
+| Indirect/mismatched-prototype call result | Invalid return type | Forbidden | Forbidden |
+
+Intrinsic namespace membership includes unknown `llvm.*` names; this does not
+validate a complete intrinsic catalog. The fixed parameter list comes from the
+call's explicit function type, or all argument types when no separate function
+type is provided. Variadic arguments are deliberately separate: even ordinary
+and indirect variadic calls may carry these types, as LLVM's verifier permits.
+An AMX fixed parameter on an opaque indirect/mismatched call is also permitted;
+this does not make an ordinary AMX function declaration valid.
+
+Native function construction, argument insertion, return edits and namespace
+renames/clearing check function placement before publication. Function placement
+errors report `InvalidType`; invalid call boundaries report `InvalidCall`.
+Call property/callee changes, complete construction/rewrites and dependent
+constant edits validate proposed call types through the checked instruction
+path, preserving exact graph state on rejection. Joint call edits can move
+arguments from fixed to variadic positions without an invalid intermediate.
+Generic schema checks retain the existing more specific preallocation and
+statepoint diagnostic precedence.
+
+Staged callee slots and incomplete nested constructor links may still be filled
+later. Final verification independently checks installed function and call
+signatures. The unverified reader retains invalid graphs for inspection and
+repair. `scripts/compare_llvm_special_function_types.py` verifies acceptance
+against actual opt, rejecting syntax errors/crashes as oracle failures and
+checking semantic Rust errors for negative cases.

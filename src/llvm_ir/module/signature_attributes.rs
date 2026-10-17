@@ -27,9 +27,9 @@ impl Module {
         name: Option<&super::super::ValueName>,
     ) -> Result<(), IrError> {
         let data = self.value(value)?;
-        if !matches!(data.kind, ValueKind::Function(_)) {
+        let ValueKind::Function(function) = data.kind else {
             return Ok(());
-        }
+        };
         if !self.defer_instruction_metadata_contracts {
             self.check_intrinsic_name_change(value, name)?;
         }
@@ -45,7 +45,11 @@ impl Module {
         }
         let statepoint = is_statepoint_name(name);
         if statepoint == is_statepoint_name(self.value_name(value)?) {
-            return Ok(());
+            return if self.defer_instruction_metadata_contracts {
+                Ok(())
+            } else {
+                self.check_special_function_name(function, name)
+            };
         }
         let function_value = value;
         let mut pending = vec![value];
@@ -68,6 +72,9 @@ impl Module {
                     self.check_call_signature_attributes(properties, Some(statepoint))?;
                 }
             }
+        }
+        if !self.defer_instruction_metadata_contracts {
+            self.check_special_function_name(function, name)?;
         }
         Ok(())
     }

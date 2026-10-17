@@ -69,6 +69,7 @@ mod return_edits;
 mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;
+mod special_function_types;
 mod ssa_repair;
 mod storage_contracts;
 mod summary_edits;
@@ -3777,6 +3778,9 @@ impl Module {
         if !return_type.is_valid_return_type() {
             return Err(IrError::InvalidType);
         }
+        if !self.defer_instruction_metadata_contracts {
+            self.check_special_function_signature(Some(&name), &return_type, &[])?;
+        }
         let id = FunctionId {
             module: self.id,
             slot: self.functions.len(),
@@ -5017,6 +5021,16 @@ impl Module {
                 &parameters,
                 &attributes,
                 SignatureAttributeContext::Function,
+            )?;
+        }
+        if !self.defer_instruction_metadata_contracts {
+            let data = self.function(function)?;
+            let mut parameters = self.function_parameter_types(function)?;
+            parameters.push(&ty);
+            self.check_special_function_signature(
+                self.value_name(data.value)?,
+                &data.return_type,
+                &parameters,
             )?;
         }
         let value = self.add_value(ty, name, ValueKind::Argument { function, index });
@@ -7499,15 +7513,6 @@ impl Module {
                         true,
                     )?;
                     self.read_noalias_scope_declaration(instruction, true, Some((id, value)))?;
-                    if operand.index == 0 {
-                        self.check_intrinsic_instruction(
-                            owner,
-                            StorageContractView {
-                                operand: Some((id, value)),
-                                ..StorageContractView::default()
-                            },
-                        )?;
-                    }
                     if operand.index == 0
                         || candidate.ty == Type::Token
                         || self
@@ -7518,6 +7523,15 @@ impl Module {
                             .is_some_and(|result| self.values[result.slot].ty == Type::Token)
                     {
                         self.check_preallocated_instruction(
+                            owner,
+                            StorageContractView {
+                                operand: Some((id, value)),
+                                ..StorageContractView::default()
+                            },
+                        )?;
+                    }
+                    if operand.index == 0 {
+                        self.check_intrinsic_instruction(
                             owner,
                             StorageContractView {
                                 operand: Some((id, value)),
@@ -9216,6 +9230,7 @@ impl Module {
             self.verify_convergence(&cfg)?;
         }
         self.verify_intrinsic_uses()?;
+        self.verify_special_function_types()?;
         Ok(())
     }
 }

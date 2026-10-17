@@ -52,7 +52,13 @@ fn returned_uses_lossless_type_compatibility_and_nominal_identity() {
         ("x86_amx", "<vscale x 128 x i64>", false),
         ("{ i32 }", "{ i32 }", true),
     ] {
-        let text = format!("declare {result} @f({argument} returned)\n");
+        // AMX function signatures require the reserved intrinsic namespace.
+        let name = if result == "x86_amx" {
+            "llvm.test.returned"
+        } else {
+            "f"
+        };
+        let text = format!("declare {result} @{name}({argument} returned)\n");
         assert_eq!(llvm_parse::parse(&text).is_ok(), valid, "{text}");
     }
     let mut module =

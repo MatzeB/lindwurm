@@ -8018,3 +8018,54 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   This adds an explicit analysis without changing existing parser/printer/pass
   paths. Full LLVM expressiveness and the general strength-reduction solver
   remain open; no broader corpus or Python parity claim is made by this item.
+
+## 2026-10-17 — Intrinsic-only types and fixed/variadic call boundaries
+
+- The boundary audit found missing semantic restrictions on metadata, token
+  and x86_amx. An independent 32-case LLVM 21.1.8/Rust probe found sixteen Rust
+  overacceptances (correcting an initial commentary miscount):
+  `/tmp/llparse_special_types_audit.json`. Local Verifier.cpp::visitFunction and
+  visitCallBase establish the function/call distinctions, independently of a
+  complete intrinsic catalog.
+- Ordinary functions cannot take metadata/token/AMX parameters or return
+  token/AMX. Nonintrinsic calls cannot have fixed metadata/token parameters;
+  indirect or mismatched-prototype calls cannot return token/AMX. Preserved
+  LLVM's accepted exceptions rather than banning the types globally: variadic
+  positions may carry all three, including on ordinary/indirect calls, and
+  AMX fixed parameters are permitted on opaque indirect/mismatched calls.
+  Generic Type::Function construction remains capable of intrinsic prototypes.
+- Added native constructor/argument/return/name preflight, checked call-context
+  validation and independent final verification. Proposed property/callee
+  states and dependent constant edits use shared constructor identity queries;
+  failed edits/complete construction retain exact graph/arena state. Joint
+  fixed-to-variadic edits work without an invalid intermediate. Missing callee
+  links remain stageable and invalid graphs remain readable unverified.
+- Preserved more specific protocol diagnostics: preallocation/frame checks run
+  before the new generic call check, and statepoint rename constraints run before
+  generic namespace/type placement. Updated older controls that had ordinary
+  metadata consumers/token producers or ordinary AMX prototypes to use valid
+  test intrinsic declarations, preserving metadata retirement, producer/schema
+  rejection, namespace rollback and lossless-return compatibility coverage.
+- Added six tests for native function and call creation, return/name/callee edits,
+  rollback, generic type construction, namespace clearing, dependent constant
+  roots, staged links, unverified sources and joint variadic edits. The new
+  complete fixture also covers actual produced token/AMX values and metadata
+  passed through ordinary/indirect variadic calls. Focused evidence:
+  `/tmp/llparse_special_types_focused_frozen.log`.
+- Added repeatable scripts/compare_llvm_special_function_types.py; actual LLVM
+  21.1.8 agrees on all 36 cases, including folded intrinsic callees:
+  `/tmp/llparse_special_types_llvm_final.log`. Syntax errors and crashes do not
+  count as successful negative checks. No Python/LLVM bug is asserted.
+- Final Nix suite passes 1,225 tests across 163 targets including both doctests:
+  `/tmp/llparse_special_types_full_tests.log`. All-target Clippy with warnings
+  denied passes: `/tmp/llparse_special_types_clippy.log`. Formatting, diff checks
+  and both roundtrip/strength-reduction example builds pass; main-target
+  binaries were rebuilt too.
+- Exact corpus replays preserve every per-file status/error/DCE count: Assembler
+  216/216 (128 removals), Transforms 350/350 (554), benchmark 250/250 (0).
+  Reports: `/tmp/llparse_special_types_{assembler,transforms,bench}_after.json`.
+  Python strength-reduction fixtures retain 18/19 matches with local names
+  ignored, zero Rust failures and the same equivalent layout spelling difference:
+  `/tmp/llparse_special_types_python_lsr.log`. Full LLVM expressiveness,
+  intrinsic-catalog completeness and the general strength-reduction solver
+  remain open.

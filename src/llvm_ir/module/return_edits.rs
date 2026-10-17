@@ -49,6 +49,13 @@ impl Module {
             &return_type,
         )?;
         let parameters = self.function_parameter_types(function)?;
+        if !self.defer_instruction_metadata_contracts {
+            self.check_special_function_signature(
+                self.value_name(original.value)?,
+                &return_type,
+                &parameters,
+            )?;
+        }
         let attributes: Vec<_> = original
             .argument_attributes
             .iter()

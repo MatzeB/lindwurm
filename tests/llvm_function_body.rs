@@ -235,7 +235,7 @@ fn properties_and_handle_failures_preserve_complete_bodies() {
 
 #[test]
 fn local_result_wrappers_retire_while_argument_only_scopes_survive() {
-    let mut module = llvm_parse::parse_module("declare void @consume(metadata)\ndefine void @f(i32 %x) {\nentry:\n %sum = add i32 %x, 1\n call void @consume(metadata i32 %sum)\n ret void\n}\n").unwrap();
+    let mut module = llvm_parse::parse_module("declare void @llvm.test.consume(metadata)\ndefine void @f(i32 %x) {\nentry:\n %sum = add i32 %x, 1\n call void @llvm.test.consume(metadata i32 %sum)\n ret void\n}\n").unwrap();
     let f = function(&module, "f");
     let arg = module.function(f).unwrap().arguments()[0];
     let block = module.function(f).unwrap().blocks()[0];

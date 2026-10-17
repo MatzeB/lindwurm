@@ -196,7 +196,7 @@ fn outside_metadata_and_calls_reject_without_mutating_any_selected_function() {
     for extra in [
         "!0 = !{ptr @target}\n",
         "define void @caller() {\nentry:\n call void @target()\n ret void\n}\n",
-        "declare void @consume(metadata)\ndefine void @caller() {\nentry:\n call void @consume(metadata ptr @target)\n ret void\n}\n",
+        "declare void @llvm.test.consume(metadata)\ndefine void @caller() {\nentry:\n call void @llvm.test.consume(metadata ptr @target)\n ret void\n}\n",
     ] {
         let mut module = llvm_parse::parse_module(&format!(
             "declare void @first()\ndefine void @target() {{\nentry:\n ret void\n}}\n{extra}"

@@ -124,7 +124,7 @@ exit:
     ));
     rejected(&ordinary(r#""funclet"(ptr %fp)"#));
     let source = r#"declare token @llvm.call.preallocated.setup(i32)
-declare token @other(i32)
+declare token @llvm.test.other(i32)
 declare void @g(ptr preallocated(i32))
 define void @f(ptr %p) {
 entry:
@@ -142,7 +142,7 @@ entry:
     );
     rejected(&source.replace(
         "%setup = call token @llvm.call.preallocated.setup",
-        "%setup = call token @other",
+        "%setup = call token @llvm.test.other",
     ));
     rejected(&source.replace(
         r#""preallocated"(token %setup)"#,
@@ -224,7 +224,7 @@ fn staged_bundle_edits_are_checked_at_verified_boundaries() {
 #[test]
 fn convergence_bundles_require_one_control_intrinsic_token() {
     let source = r#"declare token @llvm.experimental.convergence.anchor() convergent
- declare token @other()
+ declare token @llvm.test.other()
  declare void @g() convergent
  define void @f() convergent {
  entry:
@@ -236,7 +236,7 @@ fn convergence_bundles_require_one_control_intrinsic_token() {
     stable(source);
     rejected(&source.replace(
         "%token = call token @llvm.experimental.convergence.anchor()",
-        "%token = call token @other()",
+        "%token = call token @llvm.test.other()",
     ));
     rejected(&source.replace(
         r#""convergencectrl"(token %token)"#,
