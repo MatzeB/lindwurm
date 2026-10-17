@@ -2171,6 +2171,7 @@ pub enum IrError {
     NonDominatingUse,
     InvalidDominanceUse,
     InvalidSsaDefinition,
+    InvalidLcssa,
     InvalidGep,
     InvalidAggregateIndex,
     InvalidShuffleMask,

@@ -33,7 +33,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("loop preparation requires unsupported edge handling")?;
     }
     let added = llvm_passes::form_lcssa(&mut module, header)?
-        .ok_or("loop is unsupported or requires general SSA reconstruction")?;
+        .ok_or("loop requires unsupported value or edge handling")?;
     if cleanup {
         llvm_passes::remove_trivial_phis(&mut module, &added)?;
     }

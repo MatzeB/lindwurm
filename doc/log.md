@@ -4039,3 +4039,54 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   The focused SSA checks also pass independently:
   /tmp/llparse_ssa_repair_final_targeted_tests.log. Complete LLVM IR coverage
   and transformation usability remain active work.
+
+## 2026-10-16 — Native LCSSA downstream reconstruction and form verification
+
+- Expanded form_lcssa to construct exit boundaries and invoke native SSA repair
+  for downstream merges/cycles and outside inputs of non-dedicated exit PHIs.
+  Existing instruction/result/operand identities and CFG links survive. The
+  direct dedicated-exit path retains Python-compatible output; exit-local uses
+  explicitly read the new boundary rather than an end-definition input. All
+  boundary/reconstruction PHIs are returned as cleanup candidates. Unavailable
+  unrelated exits are skipped; invoke loop-edge availability is checked.
+- Added borrowed LoopInfo::is_lcssa_form with scope checks, incoming-edge PHI
+  semantics and unreachable-use exclusion. Tokens are ignored, following LLVM
+  LoopInfo.cpp/isLCSSAForm's default IgnoreTokens convention; they cannot be
+  merged through PHIs. The pass now verifies this postcondition in addition to
+  ordinary SSA, reporting InvalidLcssa on a failed closure check. It closes the
+  selected loop without recursively closing new values in other loops.
+- Seven new tests cover ordinary downstream merges, early exit uses, parallel
+  pairs, non-dedicated and dead predecessor inputs, cycles, conditional values,
+  invoke results, tokens and form-query ownership. Tests check actual closure
+  and roundtrips, idempotence before cleanup and cleanup of temporary merges.
+  Pipeline tests now expect prepared/reconstructed outcomes for these cases and
+  count transient edits on repeated construction/cleanup. All 44 focused tests
+  pass: /tmp/llparse_lcssa_general_final_tests.log.
+- Comparison driver --allow-extensions reports native success on Python-declined
+  cases separately. Prepared focused cases and their cleanup each have 6
+  matches, 1 agreed preparation decline and 1 native extension, no errors or
+  mismatches: /tmp/llparse_lcssa_general_python.log and
+  /tmp/llparse_lcssa_general_cleanup_python.log. Direct parallel-edge LCSSA
+  matches 1/1: /tmp/llparse_lcssa_general_parallel_direct.log. Preparation retains
+  the previously documented LLVM edge-occurrence rules that differ from Python.
+- A reproducible 20-file LLVM LCSSA sample checks 41 named-loop cases:
+  38 matches, 2 native extensions, 1 reference mismatch, zero errors:
+  /tmp/llparse_lcssa_general_llvm_sample.log. After cleanup it has 39 matches,
+  2 extensions and no mismatches/errors:
+  /tmp/llparse_lcssa_general_llvm_cleanup_sample.log. Paths are recorded in
+  /tmp/llparse_lcssa_general_llvm_selection.json. Every successful native LCSSA
+  run checks the selected loop's actual closure before optional cleanup.
+- Two Python gaps are confirmed independently: it leaves a next-value use on
+  an outside predecessor edge unclosed in a non-dedicated exit
+  (/tmp/llparse_lcssa_python_closure_check.log and
+  /tmp/llparse_lcssa_general_non_dedicated_reference.log), and inserts an illegal
+  phi token for LLVM's mixed-catch.ll. The latter input explicitly checks that
+  catch2 has no PHI; Rust follows that check and local LLVM's token convention.
+  Native output keeps dead predecessor inputs unchanged, preserving this
+  project's unreachable-use policy. No LLVM binary ran or external checkout
+  changed. Formatting, example builds, Python script compilation and Clippy
+  pass: /tmp/llparse_lcssa_general_build.log and
+  /tmp/llparse_lcssa_general_final_clippy.log.
+- Full Rust tests and doctests pass, 625 passed with zero failures/ignored:
+  /tmp/llparse_lcssa_general_full_tests.log. Complete LLVM IR coverage and
+  transformation usability remain active work.

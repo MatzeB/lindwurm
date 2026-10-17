@@ -287,8 +287,8 @@ let phis = module.repair_ssa_uses(
 module.verify()?;
 ```
 
-This is a graph editing utility; native LCSSA's more restrictive planner has
-not yet been migrated to use it for general downstream merges.
+Native LCSSA uses this helper for downstream merges and outside predecessor
+inputs after constructing explicit exit boundaries.
 
 ### Natural loops
 
@@ -311,6 +311,13 @@ remain staged.
 The module borrow prevents mutation while this view is live. Collect header
 handles and rebuild the analysis after edits. Recurrence analysis, loop
 preparation and LCSSA share these queries and their cached dominance data.
+`is_lcssa_form(header)` returns `Some(true/false)` for a natural loop or `None`
+for a non-loop header, with the same ownership checks as loop lookup. Ordinary
+reachable instruction uses must stay in the loop; PHI values are read on their
+predecessor edges. Metadata/debug references and unreachable uses are ignored.
+Token results are excluded, following LLVM's default LCSSA convention, because
+they cannot be merged through PHIs. This checks form separately from type,
+PHI-edge multiplicity and SSA dominance verification.
 
 ### Named operand roles
 
@@ -1390,19 +1397,26 @@ the returned temporary exit PHIs. The comparison driver accepts repeated
 migrated subpasses, not the complete x86 strength-reduction formula solver.
 
 `llvm_passes::form_lcssa(module, header)` constructs loop-closed SSA for the
-selected reachable natural loop. It returns the added exit PHI handles, or
-`None` without mutation when more general SSA reconstruction is needed. It
-handles multi-block loops, multiple dedicated exits and repeated CFG edges.
-PHI uses are evaluated on incoming edges, so existing exit PHIs already close
-those uses; other escaping uses are redirected through new exit PHIs. The
-whole plan is checked before mutation, preserving original instructions,
-results, operand slots and CFG links. Unreachable uses, metadata and debug
-records are left alone. The planner checks each incoming edge's value
-availability, supporting invoke results at normal exits while preventing their
-use on unwind edges. Exits with outside predecessors and escaping token or
-metadata results currently decline. The `form_lcssa` example selects
-a function/header for this subpass; `scripts/compare_llvm_lcssa.py` compares
-each named natural loop independently with Python, ignoring local debug names.
+selected reachable natural loop. It returns all added boundary/reconstruction
+PHIs as cleanup candidates, or `None` without mutation for unsupported cases.
+It handles multi-block loops, multiple exits, downstream merges/cycles,
+non-dedicated exits and repeated CFG edges. PHI uses occur on incoming edges,
+so existing loop-edge exit PHIs already close those uses. A direct path retains
+Python's output where dedicated exits dominate all uses. Otherwise it creates
+exit boundaries and uses native SSA repair for downstream uses and reachable
+outside inputs of non-dedicated exit PHIs. Exit-local ordinary uses read the
+boundary PHI directly, rather than the helper's value before an end definition.
+All decline checks precede mutation; original handles and CFG links survive.
+Unreachable uses, metadata and debug records are left alone. Token results are
+ignored, matching LLVM; escaping metadata results remain unsupported.
+Loop-edge availability permits invoke normal results and excludes unwind-edge
+inputs. Results need not dominate unrelated exits where they are unavailable.
+The pass verifies both SSA and the selected loop's LCSSA property before success
+(`InvalidLcssa` reports a failed closure postcondition). It does not recursively
+close newly introduced values in other loops. The `form_lcssa` example selects
+a function/header; `scripts/compare_llvm_lcssa.py` compares named natural loops
+with Python, ignoring local names. `--allow-extensions` reports native success
+on Python-declined cases separately from matches; mismatches remain visible.
 
 `llvm_passes::simplify_loop(module, header)` prepares a reachable natural loop
 with a single-edge, hoistable preheader, one backedge and dedicated exits. It

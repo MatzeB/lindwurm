@@ -103,6 +103,53 @@ impl LoopInfo<'_> {
             .get(&block)
             .map(|header| &self.loops[self.headers[header]]))
     }
+
+    /// Whether a natural loop's ordinary reachable result uses are closed by
+    /// exit PHIs. PHI value uses occur in their incoming predecessor blocks;
+    /// metadata/debug references and unreachable uses do not require closure.
+    /// Tokens are excluded, following LLVM's default isLCSSAForm convention.
+    /// None means the block is not a natural-loop header. This is a form query,
+    /// separate from type, PHI multiplicity and SSA dominance verification.
+    pub fn is_lcssa_form(&self, header: BlockId) -> Result<Option<bool>, IrError> {
+        let Some(natural) = self.loop_for_header(header)? else {
+            return Ok(None);
+        };
+        let module = self.cfg.module;
+        let tree = self.dominance.dominator_tree().unwrap();
+        for &block in natural.blocks() {
+            for &id in module.block(block)?.instructions() {
+                let Some(value) = module.instruction(id)?.result else {
+                    continue;
+                };
+                if module.value(value)?.ty == Type::Token {
+                    continue;
+                }
+                for use_ in module.value_uses(value)? {
+                    let OperandOwner::Instruction(user) = use_.owner else {
+                        continue;
+                    };
+                    let user = module.instruction(user)?;
+                    let location = if user.opcode == Opcode::Phi {
+                        let slot = *user
+                            .operands()
+                            .get(use_.index | 1)
+                            .ok_or(IrError::InvalidPhi)?;
+                        let predecessor = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
+                        let ValueKind::Block(block) = module.value(predecessor)?.kind else {
+                            return Err(IrError::InvalidPhi);
+                        };
+                        block
+                    } else {
+                        user.parent
+                    };
+                    if tree.is_reachable(location) && !natural.contains(location) {
+                        return Ok(Some(false));
+                    }
+                }
+            }
+        }
+        Ok(Some(true))
+    }
 }
 
 impl Module {

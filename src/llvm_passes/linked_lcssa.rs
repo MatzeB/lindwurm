@@ -1,27 +1,61 @@
-//! Loop-closed SSA construction using value uses and dominance.
+//! Loop-closed SSA construction using linked uses and general SSA repair.
 use crate::llvm_ir::{
     BlockId, FastMathFlags, InstructionData, InstructionId, IrError, Module, Opcode, OperandId,
     OperandOwner, Type, ValueId, ValueKind,
 };
+use std::collections::{HashMap, HashSet};
 
 struct ExitPlan {
-    value: ValueId,
     exit: BlockId,
     predecessors: Vec<BlockId>,
     uses: Vec<OperandId>,
 }
 
-/// Put the reachable natural loop identified by `header` into loop-closed SSA.
-/// Each ordinary escaping use must be dominated by a loop exit that is itself
-/// dominated by the producer. PHI uses occur on their incoming edges; existing
-/// exit PHIs already close those uses. Selected exits must have only loop
-/// predecessors. Unreachable uses, metadata and debug
-/// records are left alone. Original handles and CFG remain unchanged.
+enum ValuePlan {
+    Direct {
+        value: ValueId,
+        exits: Vec<ExitPlan>,
+    },
+    Reconstruct {
+        value: ValueId,
+        exits: Vec<ExitPlan>,
+        uses: Vec<(OperandId, BlockId)>,
+    },
+}
+
+fn exit_phi(
+    module: &mut Module,
+    value: ValueId,
+    exit: &ExitPlan,
+) -> Result<InstructionId, IrError> {
+    let anchor = module.block(exit.exit)?.instructions()[0];
+    let mut operands = Vec::new();
+    for &predecessor in &exit.predecessors {
+        operands.extend([value, module.block(predecessor)?.value]);
+    }
+    module.insert_instruction_with_operands_before(
+        anchor,
+        Opcode::Phi,
+        Some((module.value(value)?.ty.clone(), None)),
+        InstructionData::Phi(FastMathFlags::default()),
+        &operands,
+    )
+}
+
+/// Close ordinary reachable uses of the selected natural loop's results.
+/// PHI uses occur on predecessor edges; existing loop-edge exit PHIs already
+/// close those uses. Metadata/debug and unreachable uses are left alone.
 ///
-/// Returns the added exit PHIs, or None without mutation if the header is not a
-/// natural loop or a use needs more general SSA reconstruction. Escaping token,
-/// and metadata results currently also decline. Plans are checked before
-/// mutation. Input and completed output undergo module verification.
+/// Dedicated exits dominating uses retain the Python-compatible direct path.
+/// Other cases construct exit boundaries and use native SSA reconstruction for
+/// downstream merges and outside predecessors of non-dedicated exits. All
+/// added exit and reconstruction PHIs are returned as cleanup candidates.
+/// Original handles and CFG remain unchanged. This establishes LCSSA for the
+/// selected loop; it does not recursively close newly introduced values in
+/// other loops. Tokens are excluded, as required by LLVM's LCSSA convention.
+/// Metadata and unavailable boundary values may decline.
+/// None means no edits; all decline checks precede mutation. The input and
+/// completed output undergo module verification.
 pub fn form_lcssa(
     module: &mut Module,
     header: BlockId,
@@ -36,14 +70,18 @@ pub fn form_lcssa(
     let dominance = loops.dominance_info();
     let tree = dominance.dominator_tree().unwrap();
     let exits = natural.exit_blocks();
-    let mut plans: Vec<ExitPlan> = Vec::new();
+    let members: HashSet<_> = natural.blocks().iter().copied().collect();
+    let reachable: HashSet<_> = tree.preorder.iter().copied().collect();
+    let mut plans = Vec::new();
     for &block in natural.blocks() {
         for &id in module.block(block)?.instructions() {
-            let instruction = module.instruction(id)?;
-            let Some(value) = instruction.result else {
+            let Some(value) = module.instruction(id)?.result else {
                 continue;
             };
-            let first_plan = plans.len();
+            if module.value(value)?.ty == Type::Token {
+                continue;
+            }
+            let mut uses = Vec::new();
             for use_ in module.value_uses(value)? {
                 let OperandOwner::Instruction(user) = use_.owner else {
                     continue;
@@ -62,72 +100,155 @@ pub fn form_lcssa(
                 } else {
                     user.parent
                 };
-                if natural.contains(use_block) || !tree.is_reachable(use_block) {
+                if !natural.contains(use_block) && tree.is_reachable(use_block) {
+                    uses.push((use_.operand, use_block));
+                }
+            }
+            if uses.is_empty() {
+                continue;
+            }
+            if module.value(value)?.ty == Type::Metadata {
+                return Ok(None);
+            }
+            // Only loop-edge inputs need the original result. Outside inputs
+            // will be rewritten through exit definitions and SSA repair.
+            let mut boundaries = Vec::new();
+            for &exit in exits {
+                if !tree.dominates(block, exit) {
                     continue;
                 }
-                if matches!(module.value(value)?.ty, Type::Token | Type::Metadata) {
-                    return Ok(None);
-                }
-                let Some(exit) = exits
-                    .iter()
-                    .copied()
-                    .find(|&exit| tree.dominates(block, exit) && tree.dominates(exit, use_block))
-                else {
-                    return Ok(None);
-                };
-                if cfg
-                    .predecessors(exit)?
-                    .iter()
-                    .any(|&block| !natural.contains(block))
-                {
-                    return Ok(None);
-                }
-                if let Some(plan) = plans[first_plan..].iter_mut().find(|p| p.exit == exit) {
-                    plan.uses.push(use_.operand);
-                } else {
-                    for &predecessor in cfg.predecessors(exit)? {
-                        for (edge, &target) in cfg.successors(predecessor)?.iter().enumerate() {
-                            if target == exit
-                                && !dominance.value_available_on_edge(value, predecessor, edge)?
-                            {
-                                return Ok(None);
-                            }
+                let mut available = true;
+                for &source in cfg.predecessors(exit)? {
+                    if !natural.contains(source) {
+                        continue;
+                    }
+                    for (edge, &target) in cfg.successors(source)?.iter().enumerate() {
+                        if target == exit
+                            && !dominance.value_available_on_edge(value, source, edge)?
+                        {
+                            available = false;
                         }
                     }
-                    plans.push(ExitPlan {
-                        value,
+                }
+                if available {
+                    boundaries.push(exit);
+                }
+            }
+            let mut direct: Vec<ExitPlan> = Vec::new();
+            let mut complete = true;
+            for &(slot, use_block) in &uses {
+                let exit = boundaries.iter().copied().find(|&exit| {
+                    tree.dominates(exit, use_block)
+                        && cfg
+                            .predecessors(exit)
+                            .unwrap()
+                            .iter()
+                            .all(|&b| natural.contains(b))
+                });
+                let Some(exit) = exit else {
+                    complete = false;
+                    break;
+                };
+                if let Some(plan) = direct.iter_mut().find(|plan| plan.exit == exit) {
+                    plan.uses.push(slot);
+                } else {
+                    direct.push(ExitPlan {
                         exit,
                         predecessors: cfg.predecessors(exit)?.to_vec(),
-                        uses: vec![use_.operand],
+                        uses: vec![slot],
                     });
                 }
+            }
+            if complete {
+                plans.push(ValuePlan::Direct {
+                    value,
+                    exits: direct,
+                });
+            } else {
+                if boundaries.is_empty() {
+                    return Ok(None);
+                }
+                let exits = boundaries
+                    .into_iter()
+                    .map(|exit| {
+                        Ok(ExitPlan {
+                            exit,
+                            predecessors: cfg.predecessors(exit)?.to_vec(),
+                            uses: Vec::new(),
+                        })
+                    })
+                    .collect::<Result<Vec<_>, IrError>>()?;
+                plans.push(ValuePlan::Reconstruct { value, exits, uses });
             }
         }
     }
     let mut added = Vec::new();
     for plan in plans {
-        let anchor = module.block(plan.exit)?.instructions()[0];
-        let mut operands = Vec::new();
-        for predecessor in plan.predecessors {
-            operands.extend([plan.value, module.block(predecessor)?.value]);
+        match plan {
+            ValuePlan::Direct { value, exits } => {
+                for exit in exits {
+                    let phi = exit_phi(module, value, &exit)?;
+                    let replacement = module.instruction(phi)?.result.unwrap();
+                    module.set_operands(
+                        &exit
+                            .uses
+                            .into_iter()
+                            .map(|slot| (slot, replacement))
+                            .collect::<Vec<_>>(),
+                    )?;
+                    added.push(phi);
+                }
+            }
+            ValuePlan::Reconstruct {
+                value,
+                exits,
+                mut uses,
+            } => {
+                let ty = module.value(value)?.ty.clone();
+                let mut definitions = Vec::new();
+                let mut by_exit = HashMap::new();
+                for exit in exits {
+                    let phi = exit_phi(module, value, &exit)?;
+                    let result = module.instruction(phi)?.result.unwrap();
+                    definitions.push((exit.exit, result));
+                    by_exit.insert(exit.exit, result);
+                    for incoming in module.instruction(phi)?.phi_incomings().unwrap() {
+                        let predecessor = module.operand(incoming.predecessor)?.value.unwrap();
+                        let ValueKind::Block(block) = module.value(predecessor)?.kind else {
+                            unreachable!()
+                        };
+                        if !members.contains(&block) && reachable.contains(&block) {
+                            uses.push((incoming.value, block));
+                        }
+                    }
+                    added.push(phi);
+                }
+                let mut direct = Vec::new();
+                let mut reconstruct = Vec::new();
+                for (slot, block) in uses {
+                    if let Some(&value) = by_exit.get(&block) {
+                        direct.push((slot, value));
+                    } else {
+                        reconstruct.push(slot);
+                    }
+                }
+                // Exit-local ordinary uses must read the boundary PHI itself,
+                // rather than the helper's value before its end definition.
+                module.set_operands(&direct)?;
+                if !reconstruct.is_empty() {
+                    added.extend(module.repair_ssa_uses(
+                        function,
+                        ty,
+                        &definitions,
+                        &reconstruct,
+                    )?);
+                }
+            }
         }
-        let phi = module.insert_instruction_with_operands_before(
-            anchor,
-            Opcode::Phi,
-            Some((module.value(plan.value)?.ty.clone(), None)),
-            InstructionData::Phi(FastMathFlags::default()),
-            &operands,
-        )?;
-        let replacement = module.instruction(phi)?.result.unwrap();
-        module.set_operands(
-            &plan
-                .uses
-                .into_iter()
-                .map(|slot| (slot, replacement))
-                .collect::<Vec<_>>(),
-        )?;
-        added.push(phi);
     }
     module.verify()?;
+    if module.loop_info(function)?.is_lcssa_form(header)? != Some(true) {
+        return Err(IrError::InvalidLcssa);
+    }
     Ok(Some(added))
 }

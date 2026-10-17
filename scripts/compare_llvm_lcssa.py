@@ -18,6 +18,7 @@ def main() -> int:
     options.add_argument("--rust-binary", type=Path, default=Path("target/debug/examples/form_lcssa"))
     options.add_argument("--cleanup", action="store_true", help="Remove the added trivial exit PHIs after constructing LCSSA")
     options.add_argument("--simplify", action="store_true", help="Prepare the selected loop before constructing LCSSA")
+    options.add_argument("--allow-extensions", action="store_true", help="Report native success on Python-declined cases separately")
     args = options.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     from graph.dominance import compute_dominator_tree
@@ -39,7 +40,7 @@ def main() -> int:
         return output.getvalue()
 
     files = sorted({file for path in args.paths for file in (path.rglob("*.ll") if path.is_dir() else [path])})
-    counts = dict(matched=0, declined=0, mismatched=0, errors=0)
+    counts = dict(matched=0, declined=0, extended=0, mismatched=0, errors=0)
     for path in files:
         try:
             source = path.read_text()
@@ -80,14 +81,18 @@ def main() -> int:
                 command = [str(args.rust_binary)] + (["--simplify"] if args.simplify else []) + (["--cleanup"] if args.cleanup else [])
                 rust = subprocess.run(command + [str(path), function_name, header_name], capture_output=True, text=True)
                 if expected is None and rust.returncode and any(message in rust.stderr for message in (
-                    "loop is unsupported or requires general SSA reconstruction", "loop preparation requires unsupported edge handling"
+                    "loop is unsupported or requires general SSA reconstruction", "loop preparation requires unsupported edge handling",
+                    "loop requires unsupported value or edge handling",
                 )):
                     counts["declined"] += 1
                 elif rust.returncode:
                     raise RuntimeError(rust.stderr.strip())
                 else:
                     actual = normalized(parse(StringIO(rust.stdout)))
-                    if actual == expected:
+                    if expected is None and args.allow_extensions:
+                        counts["extended"] += 1
+                        print(f"NATIVE EXTENSION {label}")
+                    elif actual == expected:
                         counts["matched"] += 1
                     else:
                         counts["mismatched"] += 1
