@@ -20,6 +20,7 @@ mod dominance_queries;
 mod effect_queries;
 mod gep_queries;
 mod integer_folding;
+mod intrinsic_upgrade;
 mod loop_queries;
 mod memory_queries;
 mod metadata_edits;

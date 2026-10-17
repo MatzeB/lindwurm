@@ -60,17 +60,42 @@ function identity. Use explicit complete intrinsic names where the shorthand's
 simple suffix would be ambiguous; general intrinsic-specific mangling remains
 separate work.
 
-Legacy intrinsic upgrading remains a verified-reader gap. LLVM's reader calls
-UpgradeCallsToIntrinsic before verification; the Rust reader currently retains
-old call prototypes and attributes. For example, LLVM's Bitcode/amdgcn-atomic.ll
-and Bitcode/upgrade-memory-intrinsics.ll roundtrip through the native unverified
-reader/printer, but fail native verification until their obsolete intrinsic
-forms are lowered. Python accepts the original text. Preserving those old forms
-is not sufficient for verified parsing: a future compatibility conversion must
-run before the current immarg/type/attribute checks, following LLVM's
-lib/IR/AutoUpgrade.cpp. Historical .ll descriptions used only to build or document
-.bc fixtures need separate classification from tests that actually read the
-text; a positive RUN annotation alone does not establish current text validity.
+The reader upgrades legacy five-argument llvm.memcpy.*, llvm.memmove.* and
+llvm.memset.* declarations/calls into their canonical four-argument overloads
+before final verification, in both reader modes. A bounded internal kind tags
+the three families; matching uses their byte-valued symbol names and typed
+parameter lists. The discarded alignment becomes destination/source pointer
+attributes, with zero removing prior alignment. Integer constants are read as
+unsigned at their actual width, including the i32 sign-bit alignment. Other
+parameter attributes shift with their arguments, and the removed parameter's
+attributes disappear. Foldable alignment expressions use ordinary constructor
+materialization; invalid/nonconstant alignments do not bypass checks.
+
+Old declarations are renamed before target lookup, so a canonical overload can
+be created or an existing compatible declaration reused. Obsolete declaration
+and parameter handles are retired through checked erasure. Canonical modern
+memory declarations also receive the known generated parameter/function
+attributes, including volatility immarg, pointer access/capture/noalias flags
+and memory effects. General intrinsic attribute/schema inference remains
+unfinished. New declarations use the module program address space; upgraded
+calls use the replacement callee's actual address space and fixed prototype.
+The conversion follows LLVM's new-call defaults for C convention and no tail
+marker, while retaining native instruction identity, metadata, bundles and CFG
+destination slots. Deleted function references in metadata become null;
+metadata-as-value wrappers retain identity and use an empty metadata node,
+following LLVM's metadata deletion canonicalization. This avoids retaining
+facts about an obsolete signature. Failure discards the fresh reader-owned
+module; the internal operation does not expose a partial module as a public
+transformation API.
+
+LLVM's Bitcode/upgrade-memory-intrinsics.ll now roundtrips through verified
+native parsing. Bitcode/amdgcn-atomic.ll still needs its separate legacy atomic
+upgrade. Other intrinsic upgrades and general remangling remain pending.
+Historical .ll descriptions used only to build/document .bc fixtures need
+separate classification from tests that actually read the text: a positive RUN
+annotation alone does not establish current text validity. Source references:
+lib/IR/AutoUpgrade.cpp, lib/IR/Function.cpp, lib/IR/Module.cpp,
+lib/IR/Metadata.cpp, include/llvm/IR/Intrinsics.td and IntrinsicInst.h.
 
 ## Ownership and identity
 

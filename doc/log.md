@@ -4553,3 +4553,65 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   slice; the broader LLVM IR goal remains active.
 - Full Nix suite: all 714 tests across 109 targets pass:
   /tmp/llparse_declaration_erasure_full.log. Formatting and diff checks pass.
+
+## 2026-10-16 — Native reader upgrade for legacy memory intrinsics
+
+- Added a reader-owned native conversion for five-parameter memcpy/memmove/
+  memset intrinsics. The internal family tag is bounded; recognition uses
+  symbol bytes and structured parameter types. The canonical overload uses
+  destination/source address spaces and the length type. All obsolete names
+  are freed before canonical lookup, supporting typed-pointer old names and
+  reuse of an existing compatible modern declaration. Old declaration and
+  parameter handles are retired with the checked erasure API.
+- Removed alignment argument 3 and its attributes, retaining ordinary parameter
+  attributes 0/1/2/4. Its unsigned literal value replaces pointer alignment
+  attributes: zero removes earlier alignments, a nonzero value must be a valid
+  power of two, and sign-bit i32 constants retain their unsigned meaning.
+  Actual constant widths are respected for mismatching old call prototypes too;
+  oversized/negative-wide/nonconstant values do not escape verification.
+  Supported constant expressions fold through the normal constructor machinery.
+- Refreshes the known plain memory-intrinsic declarations with attributes from
+  Intrinsics.td/IntrinsicEmitter: nocallback/nofree/nounwind/willreturn, argmem
+  effects, pointer nocapture/access flags, memcpy noalias and volatility immarg.
+  Existing canonical four-parameter declarations get the same refresh. General
+  intrinsic schema/default-attribute generation remains separate work.
+- Uses the native call editor, retaining instruction identity, bundle slots,
+  metadata and invoke destinations. C convention and no tail marker follow
+  LLVM's new-call defaults; explicit prototypes become the canonical fixed
+  signature. New declarations use the module program address space and calls
+  use the replacement callee's actual space. LLVM metadata deletion rules clear
+  references to retired function symbols; metadata value wrappers keep their
+  handles and use an empty node. Typed metadata fields become null, avoiding
+  facts that refer to an obsolete function signature.
+- Conversion runs after source use-order binding and before final verification
+  in both reader modes. It owns a fresh context: an error discards the module,
+  so a partial rewrite cannot escape the parser. It is not a public pass with
+  an implied module-wide rollback contract. Generic declaration erasure still
+  conservatively protects metadata users; this compatibility operation performs
+  its explicit metadata repair before retirement.
+- Ten integration tests and an internal identity/hint test cover all three
+  families, zero/nonzero/large/invalid alignments, retained/dropped attributes,
+  typed-pointer names and canonical collisions, defaults on modern declarations,
+  invoke edges, metadata/bundles, calling convention/tail/prototype changes,
+  program address spaces, weak metadata deletion, staged unverified parsing,
+  untouched sibling intrinsics and repeated upgrade no-ops. A tracked fixture
+  captures the old signatures. Full suite and final focused results are below.
+- LLVM's Bitcode/upgrade-memory-intrinsics.ll now passes verified parse/print/
+  reparse. The deterministic Transforms and Assembler replays pass 350/350 and
+  216/216: /tmp/llparse_memory_upgrade_transforms.json and
+  /tmp/llparse_memory_upgrade_assembler.json. The mixed Bitcode/Verifier/Other
+  replay improves from 334/350 to 335/350: /tmp/llparse_memory_upgrade_bitcode.json.
+  Remaining failures include historical .bc reference text and the separate
+  AMDGPU atomic upgrade, which is still pending.
+- Python parses the original and upgraded memory fixture; the comparison has
+  one expected canonicalization mismatch and no parse/reparse errors:
+  /tmp/llparse_memory_upgrade_python.log. Python preserves the old signature
+  spelling; that is not a newly confirmed Python bug. LLVM source references:
+  AutoUpgrade.cpp, Function.cpp, Module.cpp, Metadata.cpp, IntrinsicInst.h,
+  Intrinsics.td and IntrinsicEmitter.cpp. No LLVM executables were used.
+- All 725 full-suite tests across 110 targets pass:
+  /tmp/llparse_memory_upgrade_full.log. Final focused library, upgrade, call
+  constraint, attribute and implicit-declaration checks pass all 42 tests:
+  /tmp/llparse_memory_upgrade_final_targeted.log. Formatting, diff checks and
+  Clippy across all targets with warnings denied pass:
+  /tmp/llparse_memory_upgrade_clippy.log. Broader LLVM IR support remains active.

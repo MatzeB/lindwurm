@@ -5235,6 +5235,9 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
             .set_use_list_target(id, target)
             .map_err(|err| error(line, format!("{err:?}")))?;
     }
+    graph
+        .upgrade_legacy_memory_intrinsics()
+        .map_err(|err| error(1, format!("{err:?}")))?;
     if verify {
         graph
             .bind_type_names()
