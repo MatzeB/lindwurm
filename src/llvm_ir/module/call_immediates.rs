@@ -7,7 +7,9 @@ impl Module {
     /// Materialize a supported scalar integer or floating constant fold.
     /// Returns the original handle for unsupported/symbolic forms. Supported
     /// integer folds may refine undef or poison, following LLVM constructors.
-    /// The original graph and its uses remain intact; callers choose which uses
+    /// Same-type bitcasts return their input for all supported types, including
+    /// global/function pointers and vectors. The original graph and its uses
+    /// remain intact; callers choose which uses
     /// to replace. Literal replacements share the module's constant cache.
     pub fn materialize_scalar_constant(&mut self, root: ValueId) -> Result<ValueId, IrError> {
         let value = self.value(root)?;
@@ -15,6 +17,18 @@ impl Module {
             return Err(IrError::InvalidConstant);
         }
         let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+        // LLVM's bitcast constructor returns its input for identical types,
+        // including global/function pointers and vector values.
+        if let Constant::Cast {
+            opcode: Opcode::BitCast,
+            operand,
+        } = constant
+        {
+            let input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+            if self.value(input)?.ty == value.ty {
+                return Ok(input);
+            }
+        }
         if constant.operands().is_empty() && !matches!(constant, Constant::ZeroInitializer) {
             return Ok(root);
         }
@@ -41,9 +55,18 @@ impl Module {
     /// Retire unused construction temporaries while the parser owns the entire
     /// fresh context. Native materialization intentionally retains old handles.
     /// Immutable operand-free constants stay interned even without users.
-    pub(crate) fn prune_parsed_constant_temporary(&mut self, root: ValueId) -> Result<(), IrError> {
+    pub(crate) fn prune_parsed_constant_temporary(
+        &mut self,
+        root: ValueId,
+        result: ValueId,
+    ) -> Result<(), IrError> {
         let mut pending = vec![root];
         while let Some(id) = pending.pop() {
+            // A constructor identity can return an operandful input before its
+            // eventual user has been linked. Its graph is the result, not trash.
+            if id == result {
+                continue;
+            }
             let value = &self.values[id.slot];
             if value.kind != ValueKind::Constant || !value.uses.is_empty() {
                 continue;

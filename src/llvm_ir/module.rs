@@ -1,4 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
+mod amdgpu_upgrade;
 mod attribute_validation;
 mod block_erasure;
 mod block_order;

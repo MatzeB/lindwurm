@@ -88,9 +88,28 @@ facts about an obsolete signature. Failure discards the fresh reader-owned
 module; the internal operation does not expose a partial module as a public
 transformation API.
 
-LLVM's Bitcode/upgrade-memory-intrinsics.ll now roundtrips through verified
-native parsing. Bitcode/amdgcn-atomic.ll still needs its separate legacy atomic
-upgrade. Other intrinsic upgrades and general remangling remain pending.
+The reader also upgrades obsolete llvm.amdgcn.atomic.inc.* and .dec.* calls
+into native atomicrmw uinc_wrap/udec_wrap instructions. The operation, ordering,
+volatility, alignment and sync scope use structured IR properties. Ordering
+codes follow LLVM's AutoUpgrade.cpp; invalid, unordered, non-atomic and dynamic
+inputs become seq_cst. The obsolete scope operand is ignored in favor of agent;
+volatility is false only for an integer zero. Default alignment is the stored
+value's size, independent of ABI alignment overrides. Instruction/result identity
+and pointer/value operand slots survive conversion; old call-only operands and
+attributes disappear. Debug and annotation attachments survive, while other
+call-specific metadata facts are dropped. Malformed calls and invoke/callbr
+forms are rejected instead of replacing a terminator with an ordinary atomic.
+Retired declaration metadata uses the shared weak-reference repair above.
+
+Same-type constant bitcasts normalize to their input, including function/global
+pointers and vector or symbolic integer expressions. Parser temporary cleanup
+protects the returned input graph until its eventual user is linked; native
+materialization retains the original constant and lets callers choose its uses.
+This also exposes direct callees hidden behind no-op constant pointer casts.
+
+LLVM's Bitcode/upgrade-memory-intrinsics.ll and Bitcode/amdgcn-atomic.ll now
+roundtrip through verified native parsing. Other intrinsic upgrades and general
+remangling remain pending.
 Historical .ll descriptions used only to build/document .bc fixtures need
 separate classification from tests that actually read the text: a positive RUN
 annotation alone does not establish current text validity. Source references:

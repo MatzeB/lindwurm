@@ -4615,3 +4615,50 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_memory_upgrade_final_targeted.log. Formatting, diff checks and
   Clippy across all targets with warnings denied pass:
   /tmp/llparse_memory_upgrade_clippy.log. Broader LLVM IR support remains active.
+
+## 2026-10-16 — Native legacy AMDGPU atomics and constructor identities
+
+- Converts obsolete llvm.amdgcn.atomic.inc/dec calls into structured atomicrmw
+  uinc_wrap/udec_wrap instructions in both reader modes before verification.
+  The conversion uses a bounded family enum and native opcode/properties;
+  target instruction and register descriptions are unnecessary. LLVM reference:
+  lib/IR/AutoUpgrade.cpp, upgradeAMDGCNIntrinsicCall, and IRBuilder.h.
+- Matches LLVM's ordering code mapping and conservative defaults: invalid,
+  unordered, non-atomic or dynamic order becomes seq_cst; scope becomes agent
+  regardless of the obsolete scope operand; nonconstant volatility becomes true.
+  Integer codes respect unsigned source width. Alignment uses stored value size,
+  including layouts whose ABI alignment differs. Malformed shapes, bundles with
+  extra input operands and invoke/callbr forms are rejected rather than producing
+  broken control flow. Fresh-reader failures discard the context.
+- Preserves SSA instruction/result identity and the original pointer/value slots;
+  retires obsolete call operands and declarations. Retains debug/annotation
+  attachments and drops unrelated call metadata. Memory and AMDGPU conversions
+  now share declaration retirement and weak metadata repair.
+- Same-type constant bitcasts return their input, exposing direct callees hidden
+  behind no-op pointer casts. Native folding retains the original graph. Parser
+  temporary cleanup protects operandful returned inputs until the actual user
+  is linked, including vectors and symbolic integer expressions.
+- Nine regression tests cover the two atomic operations, integer widths/address
+  spaces, ordering codes and fallbacks, volatility, layout overrides, metadata,
+  result users, DCE effects, malformed calls, both reader modes, unused
+  declarations, no-op callee casts and operandful constructor result lifetime.
+- LLVM's Bitcode/amdgcn-atomic.ll now passes verified parse/print/reparse.
+  Deterministic replays pass Assembler 216/216 and Transforms 350/350; mixed
+  Bitcode/Verifier/Other improves from 335/350 to 336/350, with that fixture the
+  only changed result. Reports: /tmp/llparse_amdgpu_upgrade_assembler.json,
+  /tmp/llparse_amdgpu_upgrade_transforms.json and
+  /tmp/llparse_amdgpu_upgrade_bitcode.json. Historical .bc fixture descriptions
+  remain separately classified; this does not establish complete LLVM support.
+- Python parses both original and upgraded forms; its preserved obsolete calls
+  produce one expected comparison mismatch, with no parse/reparse failures:
+  /tmp/llparse_amdgpu_upgrade_python.log. No new confirmed Python bug was found.
+  Existing confirmed issues remain in doc/python_bugs.md. No LLVM executable
+  was used and external source checkouts were not modified.
+- All 736 tests across 98 targets pass. The first full run exposed one
+  old alias test expecting a preserved same-type pointer bitcast; updated it to
+  assert direct target identity and canonical alias printing. Successful targets
+  from /tmp/llparse_amdgpu_upgrade_full.log were retained; the corrected and
+  remaining targets pass in /tmp/llparse_amdgpu_upgrade_remaining.log. Documentation
+  tests pass in /tmp/llparse_amdgpu_upgrade_docs.log. Clippy across all targets
+  with warnings denied, formatting and diff checks pass. The broader IR goal
+  remains active, including intrinsic schemas and general symbol lifecycle APIs.

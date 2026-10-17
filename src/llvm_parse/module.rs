@@ -2191,7 +2191,7 @@ fn resolve_constant(
         .map_err(|err| error(line, format!("{err:?}")))?;
     if result != original {
         graph
-            .prune_parsed_constant_temporary(original)
+            .prune_parsed_constant_temporary(original, result)
             .map_err(|err| error(line, format!("{err:?}")))?;
     }
     Ok(result)
@@ -5237,6 +5237,9 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
     }
     graph
         .upgrade_legacy_memory_intrinsics()
+        .map_err(|err| error(1, format!("{err:?}")))?;
+    graph
+        .upgrade_legacy_amdgpu_atomics()
         .map_err(|err| error(1, format!("{err:?}")))?;
     if verify {
         graph

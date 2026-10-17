@@ -265,64 +265,72 @@ impl Module {
                 self.set_call_properties_and_operands(call, properties, &values)?;
                 upgraded += 1;
             }
-            self.remove_dead_constant_users(old_value)?;
-            // LLVM deletion nulls weak metadata references to the old function.
-            // Keep the native wrapper identities, but retire their old value
-            // input slots; metadata-as-value canonicalizes null to an empty node.
-            let uses = self.value(old_value)?.uses().to_vec();
-            for &slot in &uses {
-                let operand = *self.operand(slot)?;
-                if operand.value != Some(old_value) {
-                    return Err(IrError::BrokenLink);
-                }
-                match operand.owner {
-                    OperandOwner::Metadata(id) => {
-                        let data = self.metadata_nodes[id.slot]
-                            .data
-                            .as_mut()
-                            .ok_or(IrError::InvalidMetadata)?;
-                        let field = match data {
-                            MetadataNodeData::Tuple { operands, .. } => {
-                                &mut operands[operand.index]
-                            }
-                            MetadataNodeData::Specialized { fields, .. } => {
-                                &mut fields[operand.index].1
-                            }
-                        };
-                        if !matches!(field, MetadataValue::TypedValue { operand: actual, .. } if *actual == slot)
-                        {
-                            return Err(IrError::BrokenLink);
-                        }
-                        *field = MetadataValue::Null;
-                    }
-                    OperandOwner::MetadataAsValue(id) => {
-                        let empty = self.add_inline_metadata(
-                            false,
-                            MetadataNodeData::Tuple {
-                                operands: Vec::new(),
-                                bare: false,
-                            },
-                        )?;
-                        let wrapper = self.metadata_values[id.slot]
-                            .as_mut()
-                            .ok_or(IrError::InvalidHandle)?;
-                        if !matches!(wrapper.data, MetadataAsValueData::Value { operand: actual, .. } if actual == slot)
-                        {
-                            return Err(IrError::BrokenLink);
-                        }
-                        wrapper.data = MetadataAsValueData::Node(empty);
-                        if wrapper.scope == Some(old) {
-                            wrapper.scope = None;
-                        }
-                    }
-                    _ => return Err(IrError::InvalidCall),
-                }
-                self.operands[slot.slot] = None;
-            }
-            self.values[old_value.slot].uses.clear();
-            self.erase_function_declaration(old)?;
+            self.retire_upgraded_intrinsic_declaration(old)?;
         }
         Ok(upgraded)
+    }
+    /// Complete reader compatibility conversion after all executable users
+    /// have been rewritten. Metadata references follow LLVM deletion rules.
+    pub(super) fn retire_upgraded_intrinsic_declaration(
+        &mut self,
+        old: FunctionId,
+    ) -> Result<(), IrError> {
+        let old_value = self.function(old)?.value;
+        self.remove_dead_constant_users(old_value)?;
+        // LLVM deletion nulls weak metadata references to the old function.
+        // Keep the native wrapper identities, but retire their old value
+        // input slots; metadata-as-value canonicalizes null to an empty node.
+        let uses = self.value(old_value)?.uses().to_vec();
+        for &slot in &uses {
+            let operand = *self.operand(slot)?;
+            if operand.value != Some(old_value) {
+                return Err(IrError::BrokenLink);
+            }
+            match operand.owner {
+                OperandOwner::Metadata(id) => {
+                    let data = self.metadata_nodes[id.slot]
+                        .data
+                        .as_mut()
+                        .ok_or(IrError::InvalidMetadata)?;
+                    let field = match data {
+                        MetadataNodeData::Tuple { operands, .. } => &mut operands[operand.index],
+                        MetadataNodeData::Specialized { fields, .. } => {
+                            &mut fields[operand.index].1
+                        }
+                    };
+                    if !matches!(field, MetadataValue::TypedValue { operand: actual, .. } if *actual == slot)
+                    {
+                        return Err(IrError::BrokenLink);
+                    }
+                    *field = MetadataValue::Null;
+                }
+                OperandOwner::MetadataAsValue(id) => {
+                    let empty = self.add_inline_metadata(
+                        false,
+                        MetadataNodeData::Tuple {
+                            operands: Vec::new(),
+                            bare: false,
+                        },
+                    )?;
+                    let wrapper = self.metadata_values[id.slot]
+                        .as_mut()
+                        .ok_or(IrError::InvalidHandle)?;
+                    if !matches!(wrapper.data, MetadataAsValueData::Value { operand: actual, .. } if actual == slot)
+                    {
+                        return Err(IrError::BrokenLink);
+                    }
+                    wrapper.data = MetadataAsValueData::Node(empty);
+                    if wrapper.scope == Some(old) {
+                        wrapper.scope = None;
+                    }
+                }
+                _ => return Err(IrError::InvalidCall),
+            }
+            self.operands[slot.slot] = None;
+        }
+        self.values[old_value.slot].uses.clear();
+        self.erase_function_declaration(old)?;
+        Ok(())
     }
 }
 

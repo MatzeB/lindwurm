@@ -1,4 +1,4 @@
-use llparse::llvm_ir::{CallingConvention, Constant, IndirectSymbolKind, Opcode, Type, ValueKind};
+use llparse::llvm_ir::{CallingConvention, Constant, IndirectSymbolKind, Type, ValueKind};
 use llparse::{llvm_parse, llvm_print};
 
 fn stable(module: &llparse::llvm_ir::Module) -> String {
@@ -110,22 +110,16 @@ fn legacy_alias_constant_expressions_and_trailing_properties_become_graph_data()
         Some(b"part".as_slice())
     );
     let target = module.operand(aliases[0].target).unwrap().value.unwrap();
-    assert!(matches!(
-        module.value(target).unwrap().constant,
-        Some(Constant::Cast {
-            opcode: Opcode::BitCast,
-            ..
-        })
-    ));
+    // Both old pointer spellings normalize to the same opaque pointer type.
+    // LLVM's constructor therefore returns the target directly.
+    assert_eq!(Some(target), module.named_global(b"g"));
     let target = module.operand(aliases[1].target).unwrap().value.unwrap();
     assert!(matches!(
         module.value(target).unwrap().constant,
         Some(Constant::GetElementPtr { .. })
     ));
     assert_eq!(aliases[2].value_type, Type::Pointer { address_space: 0 });
-    assert!(
-        stable(&module).contains("@cast = alias i8, bitcast (ptr @g to ptr), partition \"part\"")
-    );
+    assert!(stable(&module).contains("@cast = alias i8, ptr @g, partition \"part\""));
 }
 
 #[test]
