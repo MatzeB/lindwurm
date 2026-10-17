@@ -1,17 +1,22 @@
 # Self-contained MIR
 
-MIR should say everything the backend needs to know about a function. After
-`llvm2mir` no LLVM function is reachable from MIR or from the pass driver:
-neither the function being compiled, nor the functions it calls, nor its
-personality, nor any of its instructions. Whatever a later pass, selection
-or the emitter reads is a property of MIR, printed and parsed in `.mi`
-files. A capture then runs exactly as the in-memory pipeline does, which
-makes it a test that MIR can express what the backend needs.
+MIR should say everything the backend needs to know about the functions it
+generates code for. After `llvm2mir` no LLVM function definition is
+reachable from MIR or from the pass driver: neither its blocks nor its
+instructions, its function attributes, its metadata or its personality
+reference. Whatever a later pass, selection or the emitter reads about such
+a function is a property of MIR, printed and parsed in `.mi` files. A
+capture then runs exactly as the in-memory pipeline does, which makes it a
+test that MIR can express what the backend needs.
 
-The LLVM module stays as data, and that part is allowed: a pass or the emitter
-may read global variables and their initializers in it, and add data such
-as constant-pool entries. Types (`llvm_ir/types.py`) and constants that
-mention no global are plain values and stay in MIR as they are.
+Everything else in the compilation unit stays in the LLVM module and is
+data: global variables and their initializers, aliases, comdats, identified
+types, module flags, and the declarations of the symbols the code is
+linked against: external functions, intrinsics, personality routines. A
+pass or the emitter may read these, and add data such as constant-pool
+entries. A function defined in MIR keeps a declaration there as well, the
+symbol that data and calls refer to. Types (`llvm_ir/types.py`) and
+constants are plain values and stay in MIR as they are.
 
 This document records what is linked today, what the data model replaces
 it with, how the cut is enforced, and the steps that get there.
@@ -107,90 +112,128 @@ printer writes.
 
 ## Data model
 
-The rule: `llvm2mir` copies every fact out of the LLVM function into MIR,
-and from then on passes read only MIR. Facts that are worth having only
-until selection, such as argument attributes or the personality, are MIR
-properties just the same. The split above only says how long a property
-has to survive selection: `x86_select_instructions` copies the (b) facts
-onto the function it builds, and drops the (a) ones.
+The rule: `llvm2mir` copies every fact about a defined function out of LLVM
+into MIR, and from then on passes read only MIR and the module's data. The
+split above says only how long a property has to survive selection:
+`x86_select_instructions` carries the (b) facts over to the function it
+builds and drops the (a) ones.
+
+### MIModule
+
+`MIModule` (`mir/mimodule.py`) is one compilation unit:
+
+- `target: MIRTarget`, the triple and data layout of the file header.
+- `data`: an LLVM `Module` holding no function definitions. It contains the
+  global variables, aliases, ifuncs, comdats, identified types and module
+  flags, and a declaration for every function that a variable, a call or
+  another function's constant refers to.
+- `functions`: the `MIFunction`s that code is generated for, in module
+  order. Each one names its declaration in `data`.
+
+`llvm2mir` gets the module and the LLVM definition. The driver makes the
+`MIModule` once, keeps the module as its `data`, and has each definition
+transferred and then stripped (see Enforcement). A `.mi` file is one
+`MIModule`, and `parse_file()`/`print_file()` read and write one;
+`MIFunction.module` leads back to it. Passes reach the data layout as
+`function.module.target`, in place of the driver's `state.layout`.
+
+The text puts the data in the LLVM syntax that `llvm_print` writes, in a
+`data` block after the header and before the functions. That needs no syntax
+of our own, and the LLVM parser reads it back as it is:
+
+```text
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "..."
+data {
+%struct.S = type { i32, ptr }
+@table = internal constant [2 x ptr] [ptr @f, ptr @g]
+@tls = external thread_local(initialexec) global i32
+declare internal fastcc signext i8 @f(ptr byval(%struct.S) align 8, ...)
+declare void @g()
+declare i32 @__gxx_personality_v0(...)
+!llvm.module.flags = !{!0}
+!0 = !{i32 8, !"PIC Level", i32 2}
+}
+g = import generic
+x = import x86
+func @f {
+  ...
+}
+```
+
+The block ends at a `}` alone at the start of a line, which `llvm_print`
+never writes. A declaration for a function defined in MIR keeps its linkage, so
+`declare internal` appears. LLVM rejects that, and so the `.mi` reader
+accepts it inside `data` only. Capture writes only the data its functions
+refer to, closed over initializers, so a single-function test does not carry
+a whole module. The driver writes the block before the first function, which
+it can do because compiling adds nothing to the module: pool entries belong
+to their function.
 
 ### Function properties
 
-`MIFunction` gets:
+The declaration in `data` holds what a reference to the function needs. That
+is its name and linkage, visibility, DLL storage, dso_local, unnamed_addr,
+section, comdat and alignment, and its signature: the function type with
+varargs, parameter and return attributes, and the calling convention. MIR
+reads these from the declaration as module data and does not copy them:
 
-- `symbol: SymbolAttributes`. Linkage, visibility, DLL storage class,
-  dso_local, unnamed_addr, alignment, section and comdat: the
-  `DEFAULT_GLOBAL_ATTRIBUTES` that `g.global` already prints, plus the last
-  three. The emitter reads linkage and visibility from it instead of from
-  driver arguments, and could start honoring section, comdat and alignment.
-- `signature: FunctionSignature`. The LLVM `FunctionType` (varargs
-  included), argument and return attributes, and the calling convention.
-  These are LLVM types and attribute values, not links. `plan_x86_abi`,
-  entry-argument setup, `va_start` and tail calls read it.
-  `source_signature`, `ABIPlan.source`, `source_function()` and
-  `_synthetic_source` are removed.
-- `personality: str | None`. The symbol name, set by `llvm2mir`. Selection
-  builds `exceptions` from it, which closes the TODO about captures before
+- The emitter takes the function's name, linkage and visibility from it,
+  instead of from driver arguments, and could honor section, comdat and
+  alignment.
+- `plan_x86_abi`, entry-argument setup, `va_start` and tail calls read the
+  signature from it.
+- `source_signature`, `ABIPlan.source`, `source_function()` and
+  `_synthetic_source` go away.
+
+What belongs to the definition becomes MIR:
+
+- `attributes`: the function attributes that matter to code generation,
+  `frame-pointer`, `target-cpu`, `tune-cpu`, `target-features`,
+  `optsize`/`minsize`, `uwtable`, `nounwind` and `no-jump-tables`, as LLVM
+  attribute values. `check_attributes()` runs on the LLVM function before
+  the transfer, as now. Attributes it lists as safe to ignore are dropped.
+- `personality`: a reference to its declaration in `data`. Selection builds
+  `exceptions` from it, which closes the TODO about captures before
   selection losing the personality.
-- `policy`. Computed by the driver from the LLVM function before
-  `llvm2mir` and stored on the MIR function by it. Passes read
-  `function.policy`, not `state.policy`. It prints as a diff against the
-  default policy of the file's triple, not against a policy computed from a
-  stub LLVM function, so restoring needs no LLVM function.
-- `target: MIRTarget`. Set by `llvm2mir`. Passes take the `DataLayout` from
-  it, replacing `state.layout`.
+- `policy`: not printed. `x86_policy()` derives it from MIR alone: the
+  function's `attributes` and `personality`, the triple, and the module
+  flags in `data`. The driver's options (`configured_policy()`) apply on
+  top, and `decide_frame_pointer()` decides the rest from the selected code,
+  as it already does. That leaves one derivation path, and replaces the
+  diff in captures against a policy computed from a stub LLVM function,
+  with its special case for overridden features.
 
-Syntax: symbol attributes go in brackets after the name, spelled as on
-`g.global` with defaults omitted. The other properties are entries before
-the first block, as `context` is today:
+It prints as entries before the first block, the attributes in LLVM syntax:
 
 ```text
-func @f [linkage=internal, unnamed_addr=global] {
-  signature fastcc signext i8 (ptr byval(%struct.S) align 8, i32 noundef, ...)
+func @f {
+  attributes "frame-pointer"="all" "target-cpu"="core2"
   personality @__gxx_personality_v0
-  policy { target_cpu: "core2" }
 ^entry(...):
 ```
 
-`signature` is written in LLVM's syntax for a function type with parameter
-attributes, and parsed with the LLVM parser's fragment support, as typed
-constants already are.
-
 ### Symbols
 
-Every global that a function refers to gets one `Symbol` per function: a
-MIR object, not an LLVM one. It holds the name and whether it is a function
-or a variable, its symbol attributes, its TLS mode and address space. For a
-function it also holds the declaration's argument and return attributes and
-its linkage, which selection and `select_probabilities` read. `g.global`
-and `g.thread_local` payloads become these `Symbol`s. `llvm2mir` copies
-constants that mention globals, putting the `Symbol` in place of each
-`GlobalValue` operand, so a symbol nested in a constant keeps its
-attributes. The `Symbol`s are what identity-keyed CSE and same-base tests
-compare.
+A `g.global` or `g.thread_local` payload, and a global inside a constant,
+is the module's own `GlobalValue` in `data`. On parsing, names resolve
+against the `data` block, so a global nested in a constant has the same
+object and the same TLS mode, linkage and dso_local as in the pipeline. A
+function referenced directly and inside a constant is a single object again.
+The attributes that `g.global` prints today repeat what `data` says, and
+are dropped. The `declarations` context goes away: callee declarations are
+in `data`.
 
-The table survives selection as `MIFunction.symbols`. x86 operands keep
-their name strings, and the emitter spells each name from its symbol's
-linkage. That replaces `x86_symbol_names()` over the LLVM module for
-functions, and runtime routines made during lowering get symbols of their
-own.
-
-It prints once per function, before the blocks:
-
-```text
-  symbols {
-    @g [dso_local=true]
-    @tls [tls=initialexec]
-    @memcpy [function, arguments=(noundef, noundef, noundef)]
-    @.str [linkage=private, unnamed_addr=global]
-  }
-```
-
-`g.global` then prints only the name. The `declarations` context goes away.
+x86 operands keep their name strings. The emitter spells each name from the
+linkage of its global in `data`, as `x86_symbol_names()` does now. Runtime
+routines that lowering calls (`libcalls`, `lower_generic`) stay detached
+external declarations, and are not added to `data`, so compiling leaves the
+module as it was. A name that `data` does not declare reads back as such an
+external declaration, as the parser does today.
 
 ### Instruction fields
 
-`llvm2mir` copies the fields of each instruction into the operation's
+`llvm2mir` copies each instruction's fields into the operation's
 `GenericAttributes`, keeping only values that differ from the defaults.
 That is a snapshot, not a link. The fields are those the printer writes
 today: `flags`, `align`, `ordering`, `volatile`, call attributes, GEP flags,
@@ -208,113 +251,79 @@ becomes an attribute:
 
 `!dbg` copies are dropped until debug information is emitted.
 
-### Global data
-
-Variables, their initializers and comdats stay in the LLVM module. Passes
-reach them through an explicit data handle, a `DataModule` holding the
-LLVM `Module`, which looks variables up by symbol name. This is the
-allowed link. `lower_memops` reads constant initializers through it, and
-pool naming checks names against it.
-
-A `.mi` file carries the data its functions read in a file-level `data`
-block: the identified struct types and the global variables whose contents
-a pass reads, all in LLVM syntax. In practice these are the variables with
-definitive constant initializers that a copy reads. Capture writes it, and
-the parser builds a `DataModule` from it. That block replaces the `types`
-and `reserved_symbols` context entries.
+### What stays per function
 
 The constant pool stays as it is: detached LLVM `GlobalVariable`s that
-legalization creates, owned by the function and emitted beside it. It
-moves out of the context into a `constant_pool { ... }` entry of its own,
-in LLVM syntax.
-
-With the signature, the personality, the policy, the symbols and the data
-in place, the capture context has nothing left except `defined_values`,
-which becomes a first-class entry too, and the context goes away.
+legalization creates, owned by the function and emitted beside it. It moves
+out of the context into a `constant_pool { ... }` entry of its own, in LLVM
+syntax. Pool names step around the symbols of `data`, so `reserved_symbols`
+goes away. `defined_values` becomes an entry of its own too. With that, the
+capture context has nothing left, and it goes away.
 
 ## Enforcement
 
-- `llvm2mir` takes the LLVM function, the data handle and the policy, and
-  returns a complete `MIFunction`. After it, `StageContext.source` becomes
-  a sentinel that raises on any access. Only `x86_strength_reduce`, which
-  works on LLVM IR, comes before it.
-- The driver then strips the definition from the module. The blocks,
-  metadata, function attributes, attribute groups, personality, and prefix
-  and prologue data go, so the function is left as a declaration. Whatever
-  still reaches it finds nothing to read, so there is no stale answer.
-  The `Function` object itself stays, for three reasons:
-  - global initializers, aliases and the constants of other functions refer
-    to it by identity;
-  - the data emitter spells its name;
-  - functions transferred later that call it read what a caller reads of a
-    callee: type, calling convention, parameter and return attributes,
-    linkage and dso_local.
-
-  A new kind of global ("this symbol is defined in MIR") would make every
-  `isinstance(..., Function)` fail loudly. But it would have to carry those
-  caller facts all the same, which makes it a declaration under another
-  name, and every check of a callee's kind would have to learn about it.
-  Where the driver needs to know which functions it defines (the function
-  numbers for local labels), it keeps its own list instead of asking for
-  blocks.
-- Stripping catches reads through the function, but not instructions that
-  MIR still holds through an origin link: Python keeps those alive with
-  their fields. The verifier rule below catches those.
-- `MIFunction.source_signature`, `ABIPlan.source` and `source_function()`
-  no longer exist, and `plan_x86_abi` takes no LLVM function.
-- A verifier rule, enabled in tests, walks every operation's properties and
-  the function's fields, and rejects LLVM `Function`, `BasicBlock`,
-  `Argument` and `Instruction` objects, along with any constant that has a
-  `GlobalValue` operand.
+- `llvm2mir` takes the LLVM definition and the `MIModule`, and returns a
+  complete `MIFunction`. The driver then strips the definition in `data` to
+  a declaration. Blocks, metadata, function attributes and attribute groups,
+  personality, and prefix and prologue data all go. Whatever still reaches
+  the function finds nothing to read, rather than a stale answer. The
+  `Function` object stays as the declaration, because initializers,
+  aliases, calls and constants refer to it by identity.
+- `StageContext.source` goes away, and only `x86_strength_reduce`, which
+  works on LLVM IR, runs before the transfer. `MIFunction.source_signature`,
+  `ABIPlan.source` and `source_function()` no longer exist, and
+  `plan_x86_abi` takes no LLVM function.
+- Stripping catches reads through the function. It does not catch an
+  instruction that MIR still holds through an origin link, since Python
+  keeps such an object alive with its fields. A verifier rule, enabled in
+  tests, catches those: it walks operation properties and function fields
+  and rejects LLVM `Instruction`, `BasicBlock` and `Argument` objects, and
+  `Function`s that have blocks.
 - A test compiles every `.ll` input under `test/` (as
-  `test_mir_roundtrip.py` collects them) twice: once directly, and once
-  printed after `llvm2mir`, parsed back and continued. The two assemblies
-  must be identical. A driver option `--reparse-after=PASS` does the
-  reparse, so `scripts/bench.py` can check whole programs the same way.
-- `cg_mir` loses its synthetic LLVM function and learns to emit assembly
-  from a `.mi` file. The function's name, linkage and visibility come from
-  MIR, and symbol spellings from its symbols.
+  `test_mir_roundtrip.py` collects them) twice: once directly, and once with
+  the `MIModule` printed after `llvm2mir`, parsed back and continued. The
+  two assemblies must be identical. A driver option `--reparse-after=PASS`
+  does the reparse, so `scripts/bench.py` can check whole programs the same
+  way.
+- `cg_mir` loses its synthetic LLVM function and emits assembly from a
+  `.mi` file, data included. That is the same path as for `.ll` input
+  after the transfer.
 
 ## Migration
 
-Each step keeps the suite green. Each adds a `.mi` test that parses and
-reprints the new properties (`--run-pass=`), and, where a pass reads them,
-a single-pass `.mi` test showing that reading. Captures checked into
-`test/` are regenerated in the step that changes their context.
+Each step keeps the suite green and adds a `.mi` test that parses and
+reprints what it introduces (`--run-pass=`). Where a pass reads the new
+data, a single-pass `.mi` test shows that reading. Captures checked into
+`test/` are regenerated in the step that changes them, and
+`doc/mir_syntax.md` and `doc/mir_tests.md` follow each step.
 
-1. **Target and data layout.** `llvm2mir` sets `MIFunction.target`. Passes
-   take their `DataLayout` from the function, and the `state.layout`
-   argument goes away after `llvm2mir`.
-2. **Function symbol attributes.** Add `MIFunction.symbol` and print it in
-   the header. The emitter takes name, linkage and visibility from MIR.
-3. **Signature.** Add `MIFunction.signature`, printed as `signature`.
-   `plan_x86_abi` reads it, and so do selection's entry arguments,
-   `va_start`, tail calls and the `g.attr(entry_arg, "attributes")` path.
-   `source_signature`, `ABIPlan.source`, `source_function()` and
-   `_synthetic_source` are removed. Varargs and attributes now survive
-   captures taken after materialization.
-4. **Policy and personality.** `llvm2mir` stores the policy and the
-   personality. Passes read `function.policy`. `policy` becomes a
-   first-class entry, diffed against the triple's default.
-5. **Symbols.** Add the `Symbol` class, `MIFunction.symbols` and the
-   `symbols` entry. `g.global`/`g.thread_local` payloads and globals in
-   constants become symbols. Callee declaration facts move into them, and
-   the `declarations` context is retired. The emitter spells symbols from
-   the table, and the table survives selection. If it turns out large, this
-   splits into callees first, then variables and nested constants.
-6. **Data module.** Add the `DataModule` handle and the file-level `data`
-   block. `lower_memops` and pool naming use the handle. `types` and
-   `reserved_symbols` leave the context, and the constant pool and
-   `defined_values` become entries of their own.
-7. **Instruction snapshots.** `llvm2mir` copies instruction fields, and the
-   interpreted metadata becomes attributes. Derived operations set their
-   flags explicitly. The fall-through in `g.attr()`, `LLVMSource.value` and
-   `GeneratedSource.origin` go away, and `_known_defined` and `_rewrite_gep`
-   keep only their MIR paths. Code can change here where today's
-   fall-through gave an operation flags the printer never showed. Such a
-   change is a fix, and each one gets checked.
-8. **Enforcement.** The `StageContext.source` sentinel, stripping the
-   definition after `llvm2mir`, the verifier rule,
-   `--reparse-after`, the whole-input reparse test, and `.mi` to assembly
-   in `cg_mir`. `doc/mir_syntax.md` and `doc/mir_tests.md` are updated in
-   each step as its syntax lands.
+1. **MIModule.** Add the class, holding the target and the functions, with
+   `MIFunction.module`. `parse_file()`, `print_file()`, `cg_test.py` and
+   `cg_mir` work on it. Passes take the data layout from
+   `function.module.target`, and `state.layout` goes away after `llvm2mir`.
+2. **Data.** `MIModule.data`, the `data` block, and capture writing what its
+   functions refer to. Payloads and nested globals resolve against it. The
+   `declarations`, `types` and `reserved_symbols` context entries, and the
+   attributes `g.global` repeats, go away.
+3. **The function's declaration.** Each `MIFunction` names its declaration.
+   The emitter takes name, linkage and visibility from it, and the ABI and
+   selection read the signature from it. `source_signature`,
+   `ABIPlan.source`, `source_function()` and `_synthetic_source` go away,
+   and varargs and parameter attributes now survive captures taken after
+   materialization.
+4. **Attributes, personality, policy.** `llvm2mir` copies the attributes and
+   the personality. `x86_policy()` works from MIR and the module, passes
+   read `function.policy`, and the `policy` and `exceptions` context entries
+   go away. Selection still sets `exceptions`.
+5. **Instruction snapshots.** `llvm2mir` copies instruction fields, and the
+   metadata a pass interprets becomes attributes. Derived operations set
+   their flags explicitly. The fall-through in `g.attr()`, `LLVMSource.value`
+   and `GeneratedSource.origin` go away, and `_known_defined` and
+   `_rewrite_gep` keep only their MIR paths. Code can change here, where
+   today's fall-through gave an operation flags that the printer never
+   showed. Such changes are fixes, and each one is checked.
+6. **The rest of the context.** The constant pool and `defined_values`
+   become entries of their own, and `context` goes away.
+7. **Enforcement.** Stripping the definition after `llvm2mir`, the verifier
+   rule, `--reparse-after`, the reparse test over every input, and `.mi` to
+   assembly in `cg_mir`.

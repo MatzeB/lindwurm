@@ -45,7 +45,7 @@ shaped the way they are, and what is left:
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_tests.md` | Standalone MIR captures, unified pass driver, literal output tests and updates |
 | `doc/mir_syntax.md` | Complete MIR text grammar, dialect imports, and operation spellings |
-| `doc/mir_self_contained.md` | MIR without the LLVM function after `llvm2mir`: what still reads LLVM, the function properties, symbols and data that replace it, enforcement, the migration |
+| `doc/mir_self_contained.md` | MIR without LLVM function definitions after `llvm2mir`: what still reads LLVM, `MIModule` with the module's data in LLVM syntax, function properties, enforcement, the migration |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
 | `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and interference-based coloring |
 | `doc/x86_stack_coloring.md` | Stack access modeling, frame offset sharing, callee-save exclusions, and coloring switches |
