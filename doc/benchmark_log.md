@@ -54,6 +54,23 @@ with concurrent work. The state is `~/bench_state_codex3_cttz`.
 | TSVC/Searching-flt | 21,255,991,963 | 6,536,951,957 | −69.25% | 4,289,338,150 |
 | TSVC/Searching-dbl | 27,770,513,423 | 15,610,913,432 | −43.79% | 9,848,354,749 |
 
+The quiet-window perf check used four offsets and three repetitions per
+offset, taking each offset's median and then their mean. Float ran on
+P-core CPU 4 and double on P-core CPU 6, with no callgrind or test jobs
+running. Before and after used the same core for each program.
+
+| Program | Before cycles | After cycles | Change |
+|---|---:|---:|---:|
+| TSVC/Searching-flt | 6,190,770,181 | 1,403,151,724 | −77.33% |
+| TSVC/Searching-dbl | 7,439,694,027 | 3,438,750,099 | −53.78% |
+
+The final samples had no disturbed warning: sibling activity was
+1.19%/2.44% before/after for float and 1.00%/1.06% for double. Two initial
+CPU-6 after-float attempts were flagged at 9.5% and 48% and discarded;
+both float configurations were then measured on CPU 4, with the harness
+pinned to E-cores. Offset spreads were about 1% before/2% after for float,
+and under 1% before/2% after for double. Changes below 2–3% would be noise.
+
 Exclusive `s332` Ir falls from 19,843,920,039 to 5,124,880,033 for float,
 and from 23,042,800,031 to 10,883,200,032 for double. The hot loops fall
 from 62 to 16 instructions and from 36 to 17, respectively; llc uses 9 in
