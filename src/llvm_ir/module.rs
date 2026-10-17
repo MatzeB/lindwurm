@@ -6164,7 +6164,6 @@ impl Module {
             || properties
                 .alignment
                 .is_some_and(|align| !valid_alignment(align))
-            || properties.inalloca && properties.swifterror
             || matches!(
                 properties.allocated_type,
                 Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. }
@@ -8441,7 +8440,6 @@ impl Module {
                 if properties
                     .alignment
                     .is_some_and(|align| !valid_alignment(align))
-                    || properties.inalloca && properties.swifterror
                     || matches!(
                         properties.allocated_type,
                         Type::Void

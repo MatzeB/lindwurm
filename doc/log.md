@@ -7519,3 +7519,24 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_swift_error_full_tests.log. Formatting and diff checks pass.
   General LLVM expressiveness and the general strength-reduction solver remain
   open; this adds native contract enforcement and fixes one unsupported stage.
+
+## 2026-10-17 — Permit combined inalloca/swifterror allocation markers
+
+- The Swift audit independently confirmed that LLVM 21.1.8 accepts an alloca
+  carrying both allocation markers. Rust's old setter and final-data checks
+  rejected this combination with InvalidAlloca; the pre-fix observation is
+  /tmp/llparse_swift_error_both_flags_rust_before.log.
+- Removed that mutual exclusion. Both flags remain independently represented;
+  shared Swift pointer/count/use checks still apply. A native regression covers
+  complete construction, toggling inalloca through the setter, rejected integer
+  storage with exact rollback, tag classification and verified stable output.
+- Expanded the LLVM comparison with valid combined markers plus invalid
+  integer-storage and array-count controls. This is a compatibility correction,
+  not a weakening of the new Swift storage contracts.
+- Focused Nix gates pass 141 tests across three targets:
+  /tmp/llparse_swift_combined_focused.log. All-target Clippy with warnings denied
+  passes: /tmp/llparse_swift_combined_clippy.log. The full suite above precedes
+  this bounded follow-up; no additional full-suite run is claimed.
+- The rebuilt Rust binary agrees with Nix LLVM 21.1.8 on all 26 acceptance
+  cases: /tmp/llparse_swift_combined_llvm_comparison.log. Formatting and diff
+  checks pass. The broader LLVM expressiveness goal remains open.

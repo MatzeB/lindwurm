@@ -55,6 +55,67 @@ fn native_tags_load_store_and_call_inheritance_roundtrip() {
 }
 
 #[test]
+fn inalloca_and_swifterror_markers_can_coexist_without_weakening_shape_checks() {
+    let mut module = Module::new();
+    let function = module.add_function("f");
+    let block = module.append_block(function, None).unwrap();
+    let ptr = Type::Pointer { address_space: 0 };
+    let properties = AllocaProperties {
+        allocated_type: ptr.clone(),
+        inalloca: true,
+        swifterror: true,
+        alignment: None,
+        address_space: 0,
+    };
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let instruction = module
+        .append_instruction_with_operands(
+            block,
+            Opcode::Alloca,
+            Some((ptr.clone(), Some("combined".into()))),
+            InstructionData::Alloca(Some(properties.clone())),
+            &[one],
+        )
+        .unwrap();
+    let value = module.instruction(instruction).unwrap().result.unwrap();
+    assert_eq!(module.is_swift_error_value(value), Ok(true));
+    let mut invalid = properties.clone();
+    invalid.allocated_type = Type::Integer(64);
+    let before = format!("{module:?}");
+    assert_eq!(
+        module.append_instruction_with_operands(
+            block,
+            Opcode::Alloca,
+            Some((ptr, None)),
+            InstructionData::Alloca(Some(invalid.clone())),
+            &[one]
+        ),
+        Err(IrError::InvalidAlloca)
+    );
+    assert_eq!(format!("{module:?}"), before);
+    assert_eq!(
+        module.set_alloca_properties(instruction, invalid),
+        Err(IrError::InvalidAlloca)
+    );
+    assert_eq!(format!("{module:?}"), before);
+    let mut single = properties.clone();
+    single.inalloca = false;
+    module.set_alloca_properties(instruction, single).unwrap();
+    module
+        .set_alloca_properties(instruction, properties)
+        .unwrap();
+    module
+        .append_instruction_with_operands(block, Opcode::Ret, None, InstructionData::Plain, &[])
+        .unwrap();
+    assert!(
+        llvm_print::print_module(&module)
+            .unwrap()
+            .contains("alloca inalloca swifterror ptr")
+    );
+    stable(&module);
+}
+
+#[test]
 fn invalid_swift_allocas_and_escaping_uses_are_rejected() {
     for operation in [
         "%e = alloca swifterror i64",

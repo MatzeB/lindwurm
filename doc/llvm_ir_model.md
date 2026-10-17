@@ -1945,7 +1945,9 @@ the reader checks full signatures after construction.
 `Module::is_swift_error_value` classifies installed argument attributes and
 alloca flags without matching source text. Verification enforces LLVM's
 swifterror storage rules: an alloca stores a pointer and has an omitted or
-literal-one count; ordinary users are loads, stores, calls or invokes. A store
+literal-one count; ordinary users are loads, stores, calls or invokes. An alloca
+may carry both `inalloca` and `swifterror` allocation markers; the allocation
+markers are independent. A store
 must address the swifterror value (including LLVM's permitted self-store).
 Call arguments using such storage need an explicit or matching direct-callee
 swifterror attribute; fixed swifterror call arguments must originate from a
