@@ -971,6 +971,43 @@ No-ops retain all hints. Real edits discard use-list directives conservatively.
 Dominance, function-wide convergence and CFG/EH validity still require final
 module verification after the caller finishes the transformation.
 
+### Function parameter edits
+
+`Module::set_function_parameters(function, arguments, variadic)` selects or
+reorders existing argument ValueIds and changes the variadic flag. The supplied
+list contains distinct current arguments of that function. Surviving values,
+types, names, uses and parameter attributes keep their identities; their
+`ValueKind::Argument` indices and the function's ordered list change together.
+Omitted arguments must have no uses, including metadata/debug links, and are
+retired with their names removed. Replacing those uses with an appropriate
+same-typed value is a separate explicit operation. The result maps each old
+parameter index to its optional new index for call-site repair. New argument
+values are constructed with `add_argument`.
+
+`allocsize` indices follow argument identity. Removing a referenced parameter
+drops that attribute; reordering retained parameters remaps its indices. Shared
+attribute groups with changed contents are cloned for this function, preserving
+other users, ordering and repeated references. Unchanged group handles remain.
+Position-sensitive attributes such as sret/inalloca are checked against the
+planned signature before any argument or group is changed. Rejected edits
+allocate no groups or values and preserve names, indices, body and hints.
+Identical arguments/variadicness are a no-op; real changes discard use hints.
+
+The function value, return type, body, calling convention, metadata and remaining
+properties stay intact. The caller repairs call-site signatures/arguments and
+ABI-dependent metadata. Opaque-pointer calls can remain verifiable with the old
+call-site prototype while `called_function` returns None for the changed target;
+verification alone does not prove ABI compatibility. Call-site repair can use
+`set_call_properties_and_operands`, retaining terminators/results/CFG links.
+
+`set_function_metadata(function, attachments)` replaces the full ordered
+attachment list, allowing repeated kinds such as multiple `!type` attachments.
+It checks node ownership and local-value scope before mutation; identical lists
+retain formatting hints and failed checks preserve the old list. Detaching
+metadata does not destroy context-owned nodes or their value operands. This
+setter permits explicit repair/removal of signature-dependent attachments after
+parameter edits; their semantic payloads remain the caller's responsibility.
+
 ## Parsing and printing
 
 Keep the present source-retaining syntax reader available during migration for

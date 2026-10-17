@@ -64,4 +64,30 @@ impl Module {
         }
         Ok(())
     }
+
+    /// Replace a function's full ordered attachment list. Functions may carry
+    /// repeated kinds (for example !type); order and multiplicity are retained.
+    /// Nodes must be owned and have compatible local-value scope. This can
+    /// repair signature-dependent metadata after parameter edits. Identical
+    /// lists preserve formatting hints; failures leave the old list intact.
+    pub fn set_function_metadata(
+        &mut self,
+        function: FunctionId,
+        metadata: Vec<MetadataAttachment>,
+    ) -> Result<(), IrError> {
+        self.function(function)?;
+        for attachment in &metadata {
+            if attachment.kind.is_empty() {
+                return Err(IrError::InvalidMetadata);
+            }
+            self.metadata_node(attachment.node)?;
+            self.check_metadata_attachment_scope(attachment.node, Some(function))?;
+        }
+        if self.function(function)?.metadata == metadata {
+            return Ok(());
+        }
+        self.discard_use_list_orders();
+        self.functions[function.slot].metadata = metadata;
+        Ok(())
+    }
 }

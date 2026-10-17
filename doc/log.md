@@ -4321,3 +4321,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   contention during concurrent startup, then successfully ran the checks; the
   flake did not need changes. General LLVM IR and transformation coverage
   remain active work.
+
+## 2026-10-16 — Checked function parameter removal, ordering and metadata edits
+
+- Added set_function_parameters for selecting/reordering existing argument
+  values and changing variadicness. Surviving handles/types/names/uses and
+  parameter attributes retain identity; Argument indices change with the ordered
+  signature. Omitted arguments require no ordinary/metadata/debug uses and are
+  retired with their names removed. Returns old-index to optional new-index for
+  caller repair. Function value, return type, body and remaining properties
+  remain intact. An end-to-end unused-parameter test repairs the caller using
+  the new atomic call editor, retaining body/result/operand identities.
+- Allocsize indices follow argument identity; removing a referenced parameter
+  drops the attribute. Changed shared groups are copied for only this function;
+  unchanged groups and all other users stay intact, including repeated group
+  references. Group copies preserve ordered attributes and group positions.
+  Multi-parameter/position/type constraints preflight before any mutation.
+  Planned fresh group numbers avoid collisions with existing/reserved numbers.
+  No-ops preserve hints; real edits invalidate directives conservatively.
+- Added set_function_metadata with ordered full-list replacement, repeated
+  function metadata kinds, scope/ownership checks, failure preservation and no-op
+  hint retention. Parameter editing preserves metadata; callers can explicitly
+  repair ABI-dependent attachments. Opaque-pointer call verification does not
+  prove ABI compatibility after signature changes, so caller repair is explicit.
+- Eight integration tests cover unused removal and caller repair, live argument
+  reordering with attributes/metadata uses, allocsize remapping/drop and shared
+  group isolation, debug/metadata-use protection and RAUW before removal,
+  no-op/variadic/empty signatures, ownership/list errors, repeated function !type
+  kinds/scope checks, and unnamed slot renumbering through linked users. An
+  internal test proves a late inalloca position failure does not allocate planned
+  group copies or change arenas, tags, lists, group maps or printed output.
+- All 46 focused library, parameter, metadata, call edit/constraint and signature
+  attribute tests pass: /tmp/llparse_parameter_edits_targeted.log. Formatting,
+  diff checks and Clippy across all targets pass:
+  /tmp/llparse_parameter_edits_clippy.log. Existing complete LLVM IR and
+  transformation usability goals remain active; function/call ABI semantics and
+  signature-dependent metadata still require pass-specific proofs/repair.

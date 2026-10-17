@@ -21,6 +21,7 @@ mod loop_queries;
 mod memory_queries;
 mod metadata_edits;
 mod operand_views;
+mod parameter_edits;
 mod phi_edits;
 mod predecessor_splitting;
 mod rewrites;
@@ -2213,6 +2214,7 @@ pub enum IrError {
     InvalidAttribute,
     InvalidIndirectSymbol,
     InvalidFunctionProperties,
+    InvalidArgumentList,
     InvalidAtomic,
     InvalidException,
     InvalidDebugRecord,
