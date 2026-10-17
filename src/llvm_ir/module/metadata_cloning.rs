@@ -32,6 +32,40 @@ impl Module {
         roots: &[MetadataId],
         mapping: &[(ValueId, ValueId)],
     ) -> Result<Vec<MetadataId>, IrError> {
+        self.clone_metadata_with_overrides(roots, mapping, &[])
+    }
+
+    // Block copies supply fresh, already checked assignment IDs. Explicit node
+    // replacements are complete substitutions; do not descend into old roots.
+    pub(super) fn clone_metadata_with_overrides(
+        &mut self,
+        roots: &[MetadataId],
+        mapping: &[(ValueId, ValueId)],
+        overrides: &[(MetadataId, MetadataId)],
+    ) -> Result<Vec<MetadataId>, IrError> {
+        let mut replacements = HashMap::new();
+        for &(old, new) in overrides {
+            let old_data = self
+                .metadata_node(old)?
+                .data
+                .as_ref()
+                .ok_or(IrError::BrokenLink)?;
+            let new_data = self
+                .metadata_node(new)?
+                .data
+                .as_ref()
+                .ok_or(IrError::BrokenLink)?;
+            if old_data.class() != new_data.class() {
+                return Err(IrError::InvalidMetadata);
+            }
+            if replacements
+                .insert(old, new)
+                .is_some_and(|previous| previous != new)
+            {
+                return Err(IrError::ConflictingMetadataAssignment);
+            }
+        }
+        replacements.retain(|old, new| old != new);
         let mut mapped = HashMap::new();
         for &(old, new) in mapping {
             if self.value(old)?.ty != self.value(new)?.ty {
@@ -53,6 +87,9 @@ impl Module {
             if !visited.insert(original) {
                 continue;
             }
+            if replacements.contains_key(&original) {
+                continue;
+            }
             let node = self.metadata_node(original)?;
             let data = node.data.as_ref().ok_or(IrError::BrokenLink)?;
             data.validate_types()?;
@@ -65,6 +102,9 @@ impl Module {
                 match field {
                     MetadataValue::Node(child) => {
                         parents.entry(*child).or_default().push(original);
+                        if replacements.contains_key(child) {
+                            affected.insert(original);
+                        }
                         queue.push_back(*child);
                     }
                     MetadataValue::TypedValue { ty, operand } => {
@@ -130,7 +170,10 @@ impl Module {
             }
         }
         if affected.is_empty() {
-            return Ok(roots.to_vec());
+            return Ok(roots
+                .iter()
+                .map(|root| replacements.get(root).copied().unwrap_or(*root))
+                .collect());
         }
         let mut uses = HashMap::new();
         for plan in plans
@@ -167,7 +210,11 @@ impl Module {
                 for (index, field) in plan.data.values_mut().enumerate() {
                     match field {
                         MetadataValue::Node(child) => {
-                            *child = clones.get(child).copied().unwrap_or(*child);
+                            *child = replacements
+                                .get(child)
+                                .or_else(|| clones.get(child))
+                                .copied()
+                                .unwrap_or(*child);
                         }
                         MetadataValue::TypedValue { operand, .. } => {
                             let value = *inputs.next().unwrap();
@@ -200,7 +247,13 @@ impl Module {
             }
             Ok(roots
                 .iter()
-                .map(|root| clones.get(root).copied().unwrap_or(*root))
+                .map(|root| {
+                    replacements
+                        .get(root)
+                        .or_else(|| clones.get(root))
+                        .copied()
+                        .unwrap_or(*root)
+                })
                 .collect())
         })();
         if result.is_err() {

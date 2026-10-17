@@ -3314,8 +3314,9 @@ Identity/unused maps preserve all state when no installed input changes.
 Unchanged siblings, original numbering, named roots and shared source consumers
 remain untouched. The remapper does not copy metadata-as-value wrappers or
 debug records, infer inline scopes, or refresh unchanged alias/loop identities.
-These operations are prerequisites or caller responsibilities for a future
-complete block-cloning utility, not an implemented block clone.
+The block-copy API below orchestrates instruction results, records and wrappers
+on top of this remapper. Inline scopes and alias/loop identities remain explicit
+caller decisions.
 
 Shared metadata reachability checks now use iterative depth-first traversal too,
 preserving field/error order, forward-leaf handling and the original seen-set
@@ -3329,3 +3330,54 @@ print/reparse. An independent path oracle checks 4,096 four-node cloning cases;
 another checks reachability and visited sets across 65,536 graph/start/target/
 previsited combinations. A forced late scope failure proves rollback after
 fresh list slots and uses have been installed, with an active use-order hint.
+
+## Basic-block cloning
+
+`clone_block_to_end(source, destination, name, mapping)` appends a fresh block to
+a function definition. It preserves typed instruction properties, result debug
+names, metadata attachments and the exact mixed instruction/debug-record order.
+All instruction definitions are allocated before installing operands, supporting
+self-referential PHIs, backedges and debug records that precede their definitions.
+The source must have complete, reciprocal operand links and metadata payloads;
+the destination may be under construction but cannot be a declaration.
+
+`BlockClone` exposes the new block and old/new instruction, debug-record, value
+and assignment-ID pairs. Instruction pairs include void instructions. Value
+pairs contain the block first, then instruction results in source order, then
+changed automatically remapped metadata wrappers in first-use mixed-layout
+order. Explicit caller mappings and unchanged wrappers are omitted. Assignment
+IDs follow metadata discovery order. These maps support later CFG wiring and
+successor-PHI repair without consulting names or printed text.
+
+Caller maps apply once to external inputs and require live, same-typed values,
+even for unused entries. Identical duplicate entries are allowed; conflicting
+entries and attempts to override owned source block/result values fail.
+Cross-function copies need mappings for every external local value or label.
+Constants retain shared internal graphs; map complete constant roots when needed.
+Explicit metadata-wrapper mappings take precedence over automatic remapping.
+
+Attachments and wrapper roots share one selective metadata remap, preserving
+shared paths and cycles. Every reachable DIAssignID receives a fresh distinct
+identity, consistently substituted through copied stores, records and metadata
+containers. Other unaffected roots remain shared. Value-as-metadata and
+DIArgList wrappers follow copied definitions and external value mappings.
+Explicit function bindings move to the destination; globally bound wrappers
+remain global unless their remapped contents become local. Source wrappers,
+metadata and publication roots are unchanged.
+
+This is a staged duplication operation. The caller establishes that duplication
+is semantically valid, connects incoming edges, repairs PHIs in the copied block
+and external successors, and restores dominance and EH/convergence placement.
+Debug inline scopes and alias/loop identity adaptation also require caller
+decisions; existing alias-scope cloning APIs can provide the latter's alias
+portion. Local instruction contracts, types and metadata scopes are checked.
+The operation does not perform region cloning, inlining or CFG repair itself.
+
+Errors restore fresh arena lengths, destination layout, exact pre-existing use
+lists and use-order hint flags. Names are installed only after fallible checks,
+preserving the existing name map on rejected edits. Tests exercise native
+self-loops, cross-function forward debug uses, assignment tracking with a full
+debug descriptor fixture, external PHI repair, landingpads, callbr exit mappings,
+global-to-local argument lists and late failure after allocating copied objects.
+Successful examples pass native verification and stable print/reparse checks;
+these checks do not establish LLVM runtime or full inlining equivalence.

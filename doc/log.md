@@ -7085,3 +7085,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The roundtrip example builds and all-target Clippy with warnings denied passes:
   /tmp/llparse_metadata_cloning_clippy.log.
 - Formatting and diff checks pass.
+
+## 2026-10-17 — Native staged basic-block cloning
+
+- Added clone_block_to_end and BlockClone maps for blocks, instruction results,
+  instructions (including void), debug records, changed metadata wrappers and
+  fresh assignment IDs. Copies preserve typed properties, names and mixed
+  layout. Reserving all definitions before operand installation supports self
+  PHIs, backedges and forward debug uses without textual reconstruction.
+- External maps apply once with same-type/ownership checks, including unused
+  entries. Owned definitions cannot be overridden. Cross-function copies reject
+  unmapped external locals. Constants' internal graphs remain shared.
+- Selectively remapped attachments and wrappers share metadata copies. Fresh
+  DIAssignIDs propagate through metadata containers and copied store/record
+  consumers. Wrapper scope follows the destination and remapped contents,
+  including globally bound constant-only DIArgLists becoming local. Existing
+  source objects and publication roots remain untouched.
+- Copies are staged: callers prove duplication valid, wire incoming CFG edges,
+  repair copied/external PHIs and restore dominance, EH and convergence rules.
+  Inline debug scopes and alias/loop identity choices remain caller decisions.
+  This API is not a complete region-cloning or inlining implementation.
+- Preflight checks complete source links; rejected edits restore fresh arenas,
+  destination layout, exact old use lists and hints. Debug names are installed
+  only after fallible validation, preserving the existing name map on errors.
+- Nine new regressions cover native self-loops, cross-function debug records,
+  assignment tracking with compile-unit/subprogram/variable/location metadata,
+  external successor-PHI repair, late rollback, invalid maps/targets, wrapper
+  scope transitions, landingpads and callbr. Successful cases pass native
+  verification and stable print/reparse; no LLVM runtime comparison is claimed.
+- Focused Nix gates pass 73 tests across seven targets:
+  /tmp/llparse_block_cloning_final_focused.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_block_cloning_final_clippy.log. No fresh whole-suite
+  or corpus replay is claimed for these additive APIs; existing metadata clone
+  regressions are included in the focused gate.
+- Formatting and diff checks pass.

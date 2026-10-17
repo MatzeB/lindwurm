@@ -4,6 +4,7 @@ mod alias_scope_cloning;
 mod alias_scopes;
 mod amdgpu_upgrade;
 mod attribute_validation;
+mod block_cloning;
 mod block_erasure;
 mod block_merging;
 mod block_order;
@@ -76,6 +77,7 @@ use super::{
 };
 use crate::graph::dominance::DominatorTree;
 pub use alias_scopes::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
+pub use block_cloning::BlockClone;
 pub use call_immediates::ScalarConstantFold;
 pub use cfg_queries::ControlFlowGraph;
 pub use constant_queries::ArrayConstantForm;
