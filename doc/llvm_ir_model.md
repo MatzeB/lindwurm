@@ -1813,11 +1813,35 @@ The printer emits flags and optional properties canonically, preserving referenc
 order, summary order, target handles and actual string bytes. This does not
 attempt to reproduce LLVM index merging or its reference-list sorting policy.
 
-Function `TypeIdInfo`, `Parameters`, `Allocations` and `Callsites` extensions still
-carry generic field trees, as do top-level `TypeId` and `CompatibleVTable`
-payloads. Their integers, strings, keywords, tuples and linked references retain
-ownership/basic-shape checks while semantic schema migration remains open.
-Parameter offset source ranges are still unsupported by the generic reader.
+Function summaries have direct native `type_id_info`, `allocations` and
+`callsites` fields. Rare type-ID information uses an optional box containing
+`FunctionTypeIdInfo`: type tests, ordinary virtual calls and constant virtual
+calls, with separate assume/checked-load categories. `SummaryTypeId` distinguishes
+a raw GUID from a linked summary, while `SummaryVirtualFunction` adds its offset
+and `SummaryConstVirtualCall` adds unsigned constant arguments. `type_ids()`
+iterates every identity in semantic field order, including repeated targets.
+Linked identities must refer to type-ID or compatible-vtable summaries; forward
+publication and edits recheck these constraints. Raw GUIDs need no definition.
+Repeated source lists concatenate into their semantic categories. An empty
+native info object is semantically absent and prints without a typeIdInfo field.
+
+`SummaryAllocation` has version classifications and memory-profile contexts;
+`SummaryMemoryProfile` stores its allocation kind and actual 64-bit stack IDs.
+The four allocation classifications supported by LLVM text have bounded tags.
+`SummaryCallsite` stores an optional callee, 32-bit clone numbers and stack IDs.
+Null callees retain their profile data, as needed by distributed indexes. Lists
+required inside these records must be nonempty; callees must link to global-value
+summaries. Typed edits validate before changing any installed payload. Integer
+decoding follows the LLVM reader's unsigned rules, including u64 saturation and
+u32 clone overflow errors. Stack-ID order and repeated IDs are preserved; no
+external index table is needed to interpret the native data.
+
+Function `parameters` and top-level `TypeId`/`CompatibleVTable` payloads still
+carry generic field trees. They retain ownership/basic-shape checks while their
+semantic schema migration remains open. Parameter offset source ranges are still
+unsupported by the generic reader. This is not complete summary consistency
+verification; cross-record cloning constraints and deeper type-ID semantics
+remain separate work.
 Names and explicit use-list formatting hints do not determine value identity.
 Changing an operand immediately changes printed IR through its live graph link.
 Unsupported source constructs produce diagnostics; there is no fallback module

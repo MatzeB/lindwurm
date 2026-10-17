@@ -35,7 +35,8 @@ Debug names already live in the module name map rather than value identity.
   The module/flags/block-count families now have native payloads in a tagged
   SummaryDefinition enum. Global-value identity, common properties, function
   flags/calls/references, variable bodies and aliases are now native too.
-  Generic trees remain in four nested function-extension families, type-ID
+  Function type-ID information, allocation profiles and callsites now also have
+  native fields. Generic trees remain in function parameters, type-ID
   and compatible-vtable entries.
 
 ## Remaining work, prioritized
@@ -51,9 +52,9 @@ keywords in the remaining generic families. Their validation currently checks
 lexical shape and broad forms rather than each family's semantic schema.
 Module records, scalar flags and block counts have migrated, with native
 construction/editing and strict module-hash checks. Global-value records have
-native common/function-edge/variable/alias schemas and checked reference kinds;
-their four nested function-extension schemas remain. Scalar source overflow
-follows LLVM's saturating u64 reader.
+native common/function-edge/variable/alias schemas and checked reference kinds,
+plus nested type-ID and memory-profile schemas. Parameter offset schemas remain.
+Scalar source overflow follows LLVM's saturating u64 reader.
 
 1. Inventory the pinned LLVM reader's summary forms and our supported fixtures.
    Define typed payloads for module/global-value/type-ID/compatible-vtable
@@ -62,9 +63,9 @@ follows LLVM's saturating u64 reader.
 2. Migrate one family at a time, updating native construction, reader, printer
    and validation together. Start with scalar entries and module records, then
    global-value summaries (common properties, calls, variables and aliases done;
-   nested type-ID/parameter/memory-profile schemas remain), then type-ID and
-   compatible-vtable records. Preserve
-   summary handles and forward/recursive reference resolution throughout.
+   nested type-ID/memory-profile data done; parameter offset schemas remain),
+   then type-ID and compatible-vtable records. Preserve summary handles and
+   forward/recursive reference resolution throughout.
 3. Delete the generic keyword/named-field representation once all supported
    families have migrated. Unsupported semantic forms must produce explicit
    errors, rather than survive as opaque source fragments.
@@ -210,8 +211,9 @@ ordinary scalar passes do not need to wait for it.
 
 Summary references and entry kinds are already linked/typed. Module, flags,
 block-count and the common/edge/variable/alias global-value payloads are native.
-`SummaryValue::Keyword` and named field trees remain in four function-extension
-families and the type-ID/compatible-vtable payloads. Replace those
+Nested function type-ID/memory-profile data is native as well.
+`SummaryValue::Keyword` and named field trees remain in function parameters
+and the type-ID/compatible-vtable payloads. Replace those
 semantic keywords/fields with typed payloads per summary kind and validate their
 shapes. Retain actual byte strings and summary handles.
 

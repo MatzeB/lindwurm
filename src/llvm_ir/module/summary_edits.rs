@@ -1,6 +1,6 @@
 //! Checked ThinLTO summary publication and editing.
 use super::*;
-use crate::llvm_ir::{FunctionSummaryExtension, GlobalSummaryData, SummaryField, SummaryKind};
+use crate::llvm_ir::{GlobalSummaryData, SummaryField, SummaryKind, SummaryTypeId};
 
 impl Module {
     pub fn summary_entry(&self, id: SummaryId) -> Result<&SummaryEntry, IrError> {
@@ -122,17 +122,56 @@ impl Module {
                                     replacement,
                                 )?;
                             }
-                            for extension in &function.extensions {
-                                let (FunctionSummaryExtension::TypeIdInfo(fields)
-                                | FunctionSummaryExtension::Parameters(fields)
-                                | FunctionSummaryExtension::Allocations(fields)
-                                | FunctionSummaryExtension::Callsites(fields)) = extension;
-                                self.check_summary_fields(
-                                    fields,
-                                    require_definitions,
-                                    replacement,
-                                )?;
+                            if let Some(info) = &function.type_id_info {
+                                for id in info.type_ids() {
+                                    if let SummaryTypeId::Reference(target) = id {
+                                        match self.summary_target(target, replacement)? {
+                                            Some(definition)
+                                                if !matches!(
+                                                    definition.kind(),
+                                                    SummaryKind::TypeId
+                                                        | SummaryKind::CompatibleVTable
+                                                ) =>
+                                            {
+                                                return Err(IrError::InvalidSummary);
+                                            }
+                                            None if require_definitions => {
+                                                return Err(IrError::InvalidSummary);
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
                             }
+                            for allocation in &function.allocations {
+                                if allocation.versions.is_empty()
+                                    || allocation.contexts.is_empty()
+                                    || allocation
+                                        .contexts
+                                        .iter()
+                                        .any(|context| context.stack_ids.is_empty())
+                                {
+                                    return Err(IrError::InvalidSummary);
+                                }
+                            }
+                            for callsite in &function.callsites {
+                                if callsite.clones.is_empty() || callsite.stack_ids.is_empty() {
+                                    return Err(IrError::InvalidSummary);
+                                }
+                                if let Some(callee) = callsite.callee {
+                                    self.check_summary_target(
+                                        callee.target,
+                                        Some(SummaryKind::GlobalValue),
+                                        require_definitions,
+                                        replacement,
+                                    )?;
+                                }
+                            }
+                            self.check_summary_fields(
+                                &function.parameters,
+                                require_definitions,
+                                replacement,
+                            )?;
                         }
                         GlobalSummaryData::Variable(variable) => {
                             for reference in variable.references.iter().chain(

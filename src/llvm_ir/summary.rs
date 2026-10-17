@@ -1,5 +1,10 @@
 //! Structured ThinLTO summary entries and numbered cross references.
+mod function;
 use super::{IntegerValue, Linkage, SummaryId, Visibility};
+pub use function::{
+    FunctionTypeIdInfo, SummaryAllocation, SummaryAllocationKind, SummaryCallsite,
+    SummaryConstVirtualCall, SummaryMemoryProfile, SummaryTypeId, SummaryVirtualFunction,
+};
 use std::str::FromStr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,8 +143,12 @@ pub struct FunctionSummary {
     pub flags: FunctionSummaryFlags,
     pub calls: Vec<SummaryCall>,
     pub references: Vec<SummaryReference>,
-    /// Nested families awaiting their own semantic schema migration.
-    pub extensions: Vec<FunctionSummaryExtension>,
+    /// Rare, larger type-ID data is allocated only when needed.
+    pub type_id_info: Option<Box<FunctionTypeIdInfo>>,
+    pub allocations: Vec<SummaryAllocation>,
+    pub callsites: Vec<SummaryCallsite>,
+    /// Parameter offset ranges await their semantic schema migration.
+    pub parameters: Vec<SummaryField>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -154,14 +163,6 @@ pub struct FunctionSummaryFlags {
     pub may_throw: bool,
     pub has_unknown_call: bool,
     pub must_be_unreachable: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FunctionSummaryExtension {
-    TypeIdInfo(Vec<SummaryField>),
-    Parameters(Vec<SummaryField>),
-    Allocations(Vec<SummaryField>),
-    Callsites(Vec<SummaryField>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

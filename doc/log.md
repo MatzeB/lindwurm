@@ -5274,3 +5274,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   also remain generic. Those semantic schemas and their deeper reference rules
   are the next migration work, not completed by this commit.
 
+## 2026-10-17 — Native function type-ID and memory-profile schemas
+
+- Replaced the function extension vector with direct semantic fields. Optional
+  FunctionTypeIdInfo distinguishes raw GUIDs from linked SummaryTypeId identities
+  and exposes all five LLVM type-test/virtual-call categories. Virtual functions
+  carry a type identity and offset; constant virtual calls add unsigned arguments.
+  type_ids() visits every identity without decoding fields or losing repeats.
+- Added native allocation/version/context and callsite records. Allocation kinds
+  use four bounded tags; memory profiles store actual u64 stack IDs, and callsites
+  store optional callees plus u32 clone numbers. Nullable distributed-index
+  callsites keep their profile data. Required nested lists are checked before
+  publication; source unsigned decoding matches LLParser.cpp, including saturated
+  u64 values and rejected u32 overflows. Source duplicate lists concatenate into
+  semantic categories; printing canonicalizes their order and preserves contents.
+- Native verification and publication now check every type-ID reference against
+  type-ID or compatible-vtable entry kinds, and every callsite target against
+  global-value kinds. Existing incoming checks apply when filling forward nodes
+  or editing targets. Foreign handles, wrong kinds and incomplete profile records
+  fail before changing allocations, items or installed data.
+- Added seven tests for native construction without source field trees, all
+  type-ID positions, forward/cyclic links, raw GUID/offset/argument limits,
+  nullable callsites, memory-profile lists, failed edits, source schemas and
+  semantic normalization. Fixed two new test-fixture expectations during the
+  initial run: one missing closing parenthesis and the diagnostic location of a
+  forward target whose wrong kind becomes known at its definition. Final focused
+  suite: 145 tests across four targets in /tmp/llparse_nested_summary_final_tests.log.
+  All-target check and Clippy with warnings denied pass:
+  /tmp/llparse_nested_summary_check.log and /tmp/llparse_nested_summary_clippy.log.
+  The roundtrip example rebuild, formatting and diff checks also pass.
+- Verified corpus stability remains 9/9 global-summary cases, including LLVM's
+  complete type-ID and memprof Assembler fixtures, and 12/12 previous summary
+  cases. Reports: /tmp/llparse_nested_summary_global_corpus.json and
+  /tmp/llparse_nested_summary_prior_corpus.json. No transformation logic changed
+  and no new Python bug was found.
+- Function parameter accesses still use a generic field list and do not yet
+  support source offset ranges. Top-level type-ID/compatible-vtable payloads
+  also remain generic. Cross-record cloning consistency and deeper summary
+  semantics are not claimed complete by these local schema checks.
+

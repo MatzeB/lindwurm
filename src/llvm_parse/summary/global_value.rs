@@ -1,10 +1,11 @@
 //! Source grammar for common global-value properties and native summary edges.
+mod nested;
 use super::{parse_summary_value, tuple, unsigned};
 use crate::llvm_ir::{
-    FunctionSummary, FunctionSummaryExtension, FunctionSummaryFlags, GlobalSummary,
-    GlobalSummaryData, GlobalSummaryFlags, GlobalValueIdentity, GlobalValueSummary, Module,
-    SummaryAccess, SummaryCall, SummaryCallFrequency, SummaryCallHotness, SummaryCallProfile,
-    SummaryReference, SummaryVTableFunction, SummaryValue, VariableSummary, Visibility,
+    FunctionSummary, FunctionSummaryFlags, GlobalSummary, GlobalSummaryData, GlobalSummaryFlags,
+    GlobalValueIdentity, GlobalValueSummary, Module, SummaryAccess, SummaryCall,
+    SummaryCallFrequency, SummaryCallHotness, SummaryCallProfile, SummaryReference,
+    SummaryVTableFunction, SummaryValue, VariableSummary, Visibility,
 };
 use crate::llvm_parse::{ParseError, decode_llvm_bytes, error};
 
@@ -198,17 +199,21 @@ fn function(
             "funcFlags" => function_flags(&mut result.flags, value, line)?,
             "calls" => result.calls.extend(calls(graph, value, line)?),
             "refs" => result.references.extend(references(graph, value, line)?),
-            "typeIdInfo" | "params" | "allocs" | "callsites" => {
+            "typeIdInfo" => nested::type_id_info(
+                result.type_id_info.get_or_insert_with(Default::default),
+                graph,
+                value,
+                line,
+            )?,
+            "allocs" => result.allocations.extend(nested::allocations(value, line)?),
+            "callsites" => result
+                .callsites
+                .extend(nested::callsites(graph, value, line)?),
+            "params" => {
                 let SummaryValue::Tuple(fields) = parse_summary_value(graph, value, line)? else {
-                    return Err(error(line, "expected nested function summary tuple"));
+                    return Err(error(line, "expected parameter summary tuple"));
                 };
-                result.extensions.push(match name {
-                    "typeIdInfo" => FunctionSummaryExtension::TypeIdInfo(fields),
-                    "params" => FunctionSummaryExtension::Parameters(fields),
-                    "allocs" => FunctionSummaryExtension::Allocations(fields),
-                    "callsites" => FunctionSummaryExtension::Callsites(fields),
-                    _ => unreachable!(),
-                });
+                result.parameters.extend(fields);
             }
             _ => return Err(error(line, "unknown function summary field")),
         }

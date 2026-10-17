@@ -1,7 +1,8 @@
+mod nested;
 use crate::llvm_ir::{
-    FunctionSummaryExtension, FunctionSummaryFlags, GlobalSummaryData, GlobalSummaryFlags,
-    GlobalValueIdentity, GlobalValueSummary, IrError, Module, SummaryCallHotness,
-    SummaryCallProfile, SummaryReference, Visibility,
+    FunctionSummaryFlags, GlobalSummaryData, GlobalSummaryFlags, GlobalValueIdentity,
+    GlobalValueSummary, IrError, Module, SummaryCallHotness, SummaryCallProfile, SummaryReference,
+    Visibility,
 };
 use crate::llvm_print::format_llvm_bytes;
 use std::fmt::Write;
@@ -121,17 +122,12 @@ pub(super) fn print(module: &Module, value: &GlobalValueSummary) -> Result<Strin
                         }
                         output.push(')');
                     }
-                    for extension in &function.extensions {
-                        let (name, fields) = match extension {
-                            FunctionSummaryExtension::TypeIdInfo(fields) => ("typeIdInfo", fields),
-                            FunctionSummaryExtension::Parameters(fields) => ("params", fields),
-                            FunctionSummaryExtension::Allocations(fields) => ("allocs", fields),
-                            FunctionSummaryExtension::Callsites(fields) => ("callsites", fields),
-                        };
+                    nested::print(module, function, &mut output)?;
+                    if !function.parameters.is_empty() {
                         write!(
                             output,
-                            ", {name}: {}",
-                            super::print_summary_fields(module, fields)?
+                            ", params: {}",
+                            super::print_summary_fields(module, &function.parameters)?
                         )
                         .unwrap();
                     }
