@@ -38,13 +38,6 @@ class Fragments:
         if parser._errors or parser._scanner.had_error() or parser._t is not eos:
             raise ValueError("invalid LLVM fragment or trailing tokens")
 
-    def definitions(self, text: str) -> None:
-        """Seed named types from a standalone capture's type declarations."""
-        parser = self._begin(text)
-        if parser.parse() is None:
-            raise ValueError("invalid LLVM type definitions")
-        self._finish()
-
     def type(self, text: str) -> Type:
         result = self._begin(text)._parse_type()
         self._finish()
@@ -73,3 +66,23 @@ def module_fragments(text: str) -> tuple[Module, Fragments]:
     if module is None:
         raise ValueError("; ".join(str(error) for error in parser._errors))
     return module, Fragments(parser)
+
+
+def continue_module(fragments: Fragments, text: str) -> None:
+    """Read more of the module that `fragments` resolve against. Raises
+    ValueError with the parser's messages."""
+    parser = fragments.parser
+    # What fragments referred to without the module defining it stays a
+    # stand-in, rather than an error of this part.
+    unresolved = dict(parser._unresolved_globals)
+    parser._unresolved_globals.clear()
+    scanner = Scanner(StringIO(text))
+    scanner.begin()
+    parser._scanner = scanner
+    parser._errors.clear()
+    parser.begin()
+    module = parser.parse()
+    for key, placeholder in unresolved.items():
+        parser._unresolved_globals.setdefault(key, placeholder)
+    if module is None:
+        raise ValueError("; ".join(str(error) for error in parser._errors))

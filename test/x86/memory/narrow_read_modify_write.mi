@@ -6,6 +6,9 @@
 // increment_byte_positive keeps the value in a register and tests it.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @change16(ptr)
+}
 g = import generic
 x = import x86
 func @decrement_word_zero {
@@ -104,9 +107,6 @@ func @xor_byte_sign {
 // g = import generic
 // ```
 func @decrement_word_call {
-  context {
-    declarations: "declare void @change16(ptr)",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:i32<i16>[x.rsi]):
     %1:i32 = g.iconst [0]
     %2:i32 = g.iconst [1]

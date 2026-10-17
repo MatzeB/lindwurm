@@ -48,6 +48,7 @@ from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from llvm_ir.types import FunctionType, PointerType, typ_void
 from llvm_parse.parser import parse
+from llvm_print.print import DataPrinter
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
@@ -167,6 +168,8 @@ class CGContext:
     capture: bool = False
     capture_header: str | None = field(default=None, init=False)
     output_target: MIRTarget | None = field(default=None, init=False)
+    # What the data blocks written so far held.
+    data_printer: DataPrinter | None = field(default=None, init=False, repr=False)
     # The MIR module of the LLVM module being compiled, made on first use.
     mir_module: MIModule | None = field(default=None, init=False, repr=False)
     mir_module_source: Module | None = field(default=None, init=False, repr=False)
@@ -710,7 +713,8 @@ def _mir_module(ctx: CGContext, llvm_module: Module) -> MIModule:
     """The MIR module for the functions of `llvm_module`."""
     if ctx.mir_module is None or ctx.mir_module_source is not llvm_module:
         ctx.mir_module = MIModule(
-            effective_target(llvm_module.target_triple, llvm_module.data_layout)
+            effective_target(llvm_module.target_triple, llvm_module.data_layout),
+            data=llvm_module,
         )
         ctx.mir_module_source = llvm_module
     return ctx.mir_module
@@ -780,11 +784,18 @@ def write_mir(state: StageContext, function: MIFunction) -> None:
     out = print_context(ctx.asm_out)
     if ctx.output_target is None:
         print_target(out, target)
-        # The data that every function of the module needs comes first.
-        out.write(data_block(state.module))
         ctx.output_target = target
     elif target != ctx.output_target:
         raise ValueError("MIR output functions must share a target")
+    # Functions are written as they are done, so the data a function needs
+    # comes in a block before it, past what earlier blocks held. The first
+    # one holds what every function of the module in hand needs.
+    data = state.module.data
+    if data is not None:
+        if ctx.data_printer is None or ctx.data_printer.module is not data:
+            ctx.data_printer = DataPrinter(data)
+            out.write(data_block(state.module, printer=ctx.data_printer))
+        out.write(data_block(state.module, [function], ctx.data_printer))
     # Functions are written as they are done, so a dialect is imported where
     # one first needs it.
     used = function_dialects(function)

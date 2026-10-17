@@ -1604,74 +1604,108 @@ def _module_flag_nodes(module: Module) -> list[MDNode]:
     return sorted(nodes, key=lambda node: node.number or 0)
 
 
+@dataclass(slots=True)
+class DataPrinter:
+    """Prints the data of `module` in parts: each holds what its globals need
+    that no earlier part held, and the parts read back as one module (doc/
+    mir_self_contained.md).
+
+    The first part has module asm, the identified struct types and the
+    module flags. Every part has the comdats and attribute groups its
+    globals use and those globals in module order: functions as the symbols
+    of print_function(symbol_only=True), the others without metadata
+    attachments, which nothing reads from data. The target lines are the
+    caller's to write.
+    """
+
+    module: Module
+    printed: set[GlobalValue] = field(init=False, default_factory=set)
+    # Comdats and groups compare by value, so they are kept by identity.
+    printed_comdats: set[object] = field(init=False, default_factory=set)
+    printed_groups: set[object] = field(init=False, default_factory=set)
+    started: bool = field(init=False, default=False)
+    global_numbers: dict[GlobalValue, int] = field(init=False, default_factory=dict)
+
+    def print(self, out: TextIO, globals_: Collection[GlobalValue]) -> None:
+        module = self.module
+        ctx = _PrintContext(out)
+        ctx.address_spaces = default_address_spaces(module.data_layout)
+        ctx.global_numbers = self.global_numbers
+        for struct_type in module.struct_types:
+            if struct_type.name is None:
+                ctx.type_numbers[struct_type] = len(ctx.type_numbers)
+        selected = [
+            g for g in module.globals if g in globals_ and g not in self.printed
+        ]
+        self.printed.update(selected)
+        for global_value in selected:
+            if not global_value.name:
+                self.global_numbers[global_value] = len(self.global_numbers)
+        first = not self.started
+        self.started = True
+        if first:
+            out.writelines(
+                f"module asm {format_string(asm)}\n" for asm in module.module_asm
+            )
+            for struct_type in module.struct_types:
+                print_struct_type_name(ctx, struct_type)
+                out.write(" = type ")
+                if struct_type.opaque:
+                    out.write("opaque")
+                else:
+                    print_struct_body(ctx, struct_type)
+                out.write("\n")
+        comdats = {
+            identity_key(g.comdat)
+            for g in selected
+            if isinstance(g, GlobalObject) and g.comdat
+        }
+        for comdat in module.comdats.values():
+            key = identity_key(comdat)
+            if key in comdats and key not in self.printed_comdats:
+                self.printed_comdats.add(key)
+                assert comdat.selection_kind is not None
+                print_comdat_name(ctx, comdat)
+                out.write(f" = comdat {comdat.selection_kind.value}\n")
+        groups: set[object] = set()
+        for global_value in selected:
+            if isinstance(global_value, Function):
+                print_function(ctx, global_value, symbol_only=True)
+                if not global_value.basic_blocks:
+                    groups.update(map(identity_key, global_value.attribute_groups))
+            elif isinstance(global_value, GlobalVariable):
+                print_global_variable(ctx, global_value, attachments=False)
+                groups.update(map(identity_key, global_value.attribute_groups))
+            elif isinstance(global_value, (GlobalAlias, GlobalIFunc)):
+                print_alias_or_ifunc(ctx, global_value, attachments=False)
+        for group in module.attribute_groups.values():
+            key = identity_key(group)
+            if key in groups and key not in self.printed_groups and group.attributes:
+                self.printed_groups.add(key)
+                print_attribute_group(ctx, group)
+        if not first:
+            return
+        for named in module.named_metadata:
+            if named.name != "llvm.module.flags":
+                continue
+            out.write(f"!{format_metadata_name(named.name)} = !{{")
+            for index, node in enumerate(named.operands):
+                if index:
+                    out.write(", ")
+                print_metadata_node_or_reference(ctx, node)
+            out.write("}\n")
+        for node in _module_flag_nodes(module):
+            out.write(f"!{node.number} = ")
+            print_metadata_node(ctx, node)
+            out.write("\n")
+
+
 def print_module_data(
     out: TextIO, module: Module, globals_: Collection[GlobalValue]
 ) -> None:
     """Print the part of `module` that `globals_` make up, as a module of its
-    own would hold it (doc/mir_self_contained.md).
-
-    That is module asm, the identified struct types, the comdats and
-    attribute groups the globals use, the globals in module order, and the
-    module flags. Functions print as the symbols of print_function(
-    symbol_only=True). Metadata attachments, which nothing reads from data,
-    are left out, and so are the target lines, which the caller writes.
-    """
-    ctx = _PrintContext(out)
-    ctx.address_spaces = default_address_spaces(module.data_layout)
-    selected = [g for g in module.globals if g in globals_]
-    for global_value in selected:
-        if not global_value.name:
-            ctx.global_numbers[global_value] = len(ctx.global_numbers)
-    for struct_type in module.struct_types:
-        if struct_type.name is None:
-            ctx.type_numbers[struct_type] = len(ctx.type_numbers)
-    out.writelines(f"module asm {format_string(asm)}\n" for asm in module.module_asm)
-    for struct_type in module.struct_types:
-        print_struct_type_name(ctx, struct_type)
-        out.write(" = type ")
-        if struct_type.opaque:
-            out.write("opaque")
-        else:
-            print_struct_body(ctx, struct_type)
-        out.write("\n")
-    # Comdats and groups compare by value, so they are found by identity.
-    comdats = {
-        identity_key(g.comdat)
-        for g in selected
-        if isinstance(g, GlobalObject) and g.comdat
-    }
-    for comdat in module.comdats.values():
-        if identity_key(comdat) in comdats:
-            assert comdat.selection_kind is not None
-            print_comdat_name(ctx, comdat)
-            out.write(f" = comdat {comdat.selection_kind.value}\n")
-    groups: set[object] = set()
-    for global_value in selected:
-        if isinstance(global_value, Function):
-            print_function(ctx, global_value, symbol_only=True)
-            if not global_value.basic_blocks:
-                groups.update(map(identity_key, global_value.attribute_groups))
-        elif isinstance(global_value, GlobalVariable):
-            print_global_variable(ctx, global_value, attachments=False)
-            groups.update(map(identity_key, global_value.attribute_groups))
-        elif isinstance(global_value, (GlobalAlias, GlobalIFunc)):
-            print_alias_or_ifunc(ctx, global_value, attachments=False)
-    for group in module.attribute_groups.values():
-        if identity_key(group) in groups and group.attributes:
-            print_attribute_group(ctx, group)
-    for named in module.named_metadata:
-        if named.name != "llvm.module.flags":
-            continue
-        out.write(f"!{format_metadata_name(named.name)} = !{{")
-        for index, node in enumerate(named.operands):
-            if index:
-                out.write(", ")
-            print_metadata_node_or_reference(ctx, node)
-        out.write("}\n")
-    for node in _module_flag_nodes(module):
-        out.write(f"!{node.number} = ")
-        print_metadata_node(ctx, node)
-        out.write("\n")
+    own would hold it: DataPrinter's first and only part."""
+    DataPrinter(module).print(out, globals_)
 
 
 def _function_context(function: Function, out: TextIO) -> _PrintContext:

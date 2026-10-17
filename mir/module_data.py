@@ -5,6 +5,8 @@ The roots are the globals that operation properties refer to
 (`ReferencesSymbols`, by object or by name), the personality and type infos
 of exception tables and landing pads, and the symbols a constant-pool name
 has to step around. `data_closure()` adds what their data refers to in turn.
+A file may have several data blocks, each before the first function that
+needs what it holds, as the driver writes them; they make up one module.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from ir.ir import Operation
 from llvm_ir.constants import Constant
 from llvm_ir.globals import GlobalValue
 from llvm_ir.module import Module
-from llvm_print.print import data_closure, print_module_data
+from llvm_print.print import DataPrinter, data_closure
 
 from .mifunction import MIBlockProperties, MIFunction
 from .mimodule import MIModule
@@ -75,13 +77,16 @@ def _pool_symbols(data: Module, function_name: str) -> Iterator[GlobalValue]:
     return (symbol for name, symbol in data.symbols.items() if name.startswith(prefix))
 
 
-def referenced_globals(module: MIModule) -> set[GlobalValue]:
-    """The globals of the module's data that its functions need."""
+def referenced_globals(
+    module: MIModule, functions: Iterable[MIFunction] | None = None
+) -> set[GlobalValue]:
+    """The globals of the module's data that `functions`, by default all of
+    the module's, need."""
     data = module.data
     if data is None:
         return set()
     roots: list[GlobalValue] = []
-    for function in module.functions:
+    for function in module.functions if functions is None else functions:
         for reference in _function_references(function):
             symbol = (
                 data.symbols.get(reference) if isinstance(reference, str) else reference
@@ -92,12 +97,21 @@ def referenced_globals(module: MIModule) -> set[GlobalValue]:
     return data_closure(roots)
 
 
-def data_block(module: MIModule) -> str:
-    """The `data { ... }` block for the module's functions, or nothing when
-    the module has no data they could need."""
+def data_block(
+    module: MIModule,
+    functions: Iterable[MIFunction] | None = None,
+    printer: DataPrinter | None = None,
+) -> str:
+    """The `data { ... }` block for `functions`, by default all of the
+    module's, or nothing when they need no data. A file written function by
+    function passes the same `printer` each time, so that each block holds
+    only what no earlier one did."""
     data = module.data
     if data is None:
         return ""
+    if printer is None:
+        printer = DataPrinter(data)
+    assert printer.module is data
     text = StringIO()
-    print_module_data(text, data, referenced_globals(module))
+    printer.print(text, referenced_globals(module, functions))
     return f"data {{\n{text.getvalue()}}}\n" if text.getvalue() else ""

@@ -7,6 +7,13 @@
 // and XMM0 blend masks, and AVX2 selects YMM where the graph permits it.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @llvm.vector.reduce.and.v8i1(<8 x i1>)
+declare i32 @llvm.x86.sse.movmsk.ps(<4 x float>)
+declare i32 @llvm.x86.sse2.pmovmskb.128(<16 x i8>)
+declare i1 @llvm.vector.reduce.xor.v32i1(<32 x i1>)
+declare i32 @llvm.ctpop.i32(i32)
+}
 g = import generic
 x = import x86
 // Guard icmp_eq_v8i32: and <8 x i32> %a, splat (i32 7); preserve matching
@@ -1367,7 +1374,6 @@ func @reduce_and_v8i32 {
       target_cpu: "haswell",
       tune_cpu: "haswell",
     },
-    declarations: "declare i1 @llvm.vector.reduce.and.v8i1(<8 x i1>)\ndeclare i32 @llvm.x86.sse.movmsk.ps(<4 x float>)",
   }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.and.v8i1:i64<ptr> = g.global [@llvm.vector.reduce.and.v8i1]
@@ -1456,7 +1462,6 @@ func @bits_v32i8 {
       target_cpu: "haswell",
       tune_cpu: "haswell",
     },
-    declarations: "declare i32 @llvm.x86.sse2.pmovmskb.128(<16 x i8>)",
   }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
@@ -1539,7 +1544,6 @@ func @reduce_xor_v32i8 {
       target_cpu: "haswell",
       tune_cpu: "haswell",
     },
-    declarations: "declare i1 @llvm.vector.reduce.xor.v32i1(<32 x i1>)\ndeclare i32 @llvm.x86.sse2.pmovmskb.128(<16 x i8>)\ndeclare i32 @llvm.ctpop.i32(i32)",
   }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.xor.v32i1:i64<ptr> = g.global [@llvm.vector.reduce.xor.v32i1]

@@ -3,6 +3,11 @@
 // reduce as a tree of halves (step 10 of doc/vector_legalization.md).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @llvm.vector.reduce.mul.v4i32(<4 x i32>)
+declare i32 @llvm.vector.reduce.mul.v8i32(<8 x i32>)
+declare i16 @llvm.vector.reduce.mul.v8i16(<8 x i16>)
+}
 g = import generic
 func @product_v4i32 {
   context {
@@ -11,7 +16,6 @@ func @product_v4i32 {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",
     },
-    declarations: "declare i32 @llvm.vector.reduce.mul.v4i32(<4 x i32>)",
   }
   ^entry(%0:state, %p:llvm<ptr>):
     %llvm.vector.reduce.mul.v4i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v4i32]
@@ -48,7 +52,6 @@ func @product_v8i32 {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",
     },
-    declarations: "declare i32 @llvm.vector.reduce.mul.v8i32(<8 x i32>)",
   }
   ^entry(%0:state, %p:llvm<ptr>):
     %llvm.vector.reduce.mul.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i32]
@@ -86,7 +89,6 @@ func @product_v8i32 {
 func @product_v8i16 {
   context {
     source: "declare i16 @product_v8i16(ptr)",
-    declarations: "declare i16 @llvm.vector.reduce.mul.v8i16(<8 x i16>)",
   }
   ^entry(%0:state, %p:llvm<ptr>):
     %llvm.vector.reduce.mul.v8i16:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i16]

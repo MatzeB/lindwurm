@@ -4,12 +4,15 @@
 // the byte selector, tests the 253/254 range, and keeps distinct 128/100 leaves.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @c()
+declare void @b()
+declare void @a()
+declare void @d()
+}
 g = import generic
 x = import x86
 func @masks {
-  context {
-    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
-  }
   ^entry(%0:state, %state:i32[x.rdi]):
     %c:i64<ptr> = g.global [@c]
     %b:i64<ptr> = g.global [@b]
@@ -116,9 +119,6 @@ func @masks {
 // }
 // ```
 func @tree {
-  context {
-    declarations: "declare void @d()\ndeclare void @c()\ndeclare void @b()\ndeclare void @a()",
-  }
   ^entry(%0:state, %x:i32[x.rdi]):
     %d:i64<ptr> = g.global [@d]
     %c:i64<ptr> = g.global [@c]
@@ -295,9 +295,6 @@ func @tree {
 // }
 // ```
 func @narrow {
-  context {
-    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
-  }
   ^entry(%0:state, %x:i32<i8>[x.rdi]):
     %c:i64<ptr> = g.global [@c]
     %b:i64<ptr> = g.global [@b]

@@ -5,6 +5,9 @@
 // doc/vector_legalization.md).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @llvm.experimental.cttz.elts.i64.v4i1(<4 x i1>, i1)
+}
 g = import generic
 func @extract_v4i32 {
   context {
@@ -147,7 +150,6 @@ func @insert_v8i16 {
 func @first_above {
   context {
     source: "declare double @first_above(ptr, double)",
-    declarations: "declare i64 @llvm.experimental.cttz.elts.i64.v4i1(<4 x i1>, i1)",
   }
   ^entry(%0:state, %p:llvm<ptr>, %limit:llvm<double>):
     %1:llvm<i1> = g.constant [constant="i1 false"]

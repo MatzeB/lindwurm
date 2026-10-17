@@ -5,14 +5,16 @@
 // Landing-pad/resume state remains explicit; assembly integration stays in .t.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @destroy(ptr)
+declare i32 @may_throw(i32)
+declare void @_Unwind_Resume(ptr)
+}
 g = import generic
 x = import x86
 // Two invokes share a cleanup landing pad; a value lives across both calls
 // into the landing pad, and a phi tells which call threw.
 func @cleanup {
-  context {
-    declarations: "declare void @destroy(ptr)\ndeclare i32 @may_throw(i32)\ndeclare void @_Unwind_Resume(ptr)",
-  }
   ^entry(%0:state, %object:i64<ptr>[x.rdi], %x:i32[x.rsi]):
     %1:i32 = g.iconst [2]
     %2:i32 = g.iconst [1]
@@ -74,9 +76,6 @@ func @cleanup {
 // The normal destination has another predecessor: the result only feeds a
 // phi on the invoke's edge.
 func @shared_normal {
-  context {
-    declarations: "declare i32 @may_throw(i32)\ndeclare void @_Unwind_Resume(ptr)",
-  }
   ^entry(%0:state, %c:i32<i1>[x.rdi], %x:i32[x.rsi]):
     %1:llvm<{ ptr, i32 }> = g.undef
     %2:i32 = g.iconst [0]

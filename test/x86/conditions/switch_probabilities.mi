@@ -5,11 +5,16 @@
 // case is tested first with 90%, then 5 of the remaining 10, then 1 of 5.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @d()
+declare void @c()
+declare void @b()
+declare void @a()
+}
 g = import generic
 func @weighted_switch {
   context {
     source: "declare void @weighted_switch(i32)",
-    declarations: "declare void @d()\ndeclare void @c()\ndeclare void @b()\ndeclare void @a()",
   }
   ^entry(%0:state, %x:llvm<i32>):
     %d:llvm<ptr> = g.global [@d]

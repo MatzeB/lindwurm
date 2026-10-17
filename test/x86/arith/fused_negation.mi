@@ -4,6 +4,10 @@
 // the negation is a sign flip (XORPS).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.fmuladd.f64(double, double, double)
+declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)
+}
 g = import generic
 x = import x86
 // With FMA, negations move out into multiply-add factors (isel/negation.py),
@@ -36,7 +40,6 @@ func @negated_factor {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
     constant_pool: "@const.negated_factor.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2], %w:llvm<double>[x.xmm3]):
@@ -91,7 +94,6 @@ func @negated_splat {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare double @llvm.fmuladd.f64(double, double, double)\ndeclare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
     constant_pool: "@const.negated_splat.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
   }
   ^entry(%0:state, %v:i64<ptr>[x.rdi], %d:i64<ptr>[x.rsi], %m:llvm<double>[x.xmm0], %s:llvm<double>[x.xmm1], %out:i64<ptr>[x.rdx]):
@@ -170,7 +172,6 @@ func @other_use {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
     constant_pool: "@const.other_use.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2], %out:i64<ptr>[x.rdi]):
@@ -207,7 +208,6 @@ func @other_use {
 // Without FMA nothing absorbs it: the negation stays a sign flip.
 func @no_fma {
   context {
-    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
     constant_pool: "@const.no_fma.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2]):

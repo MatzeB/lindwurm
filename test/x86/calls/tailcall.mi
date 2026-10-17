@@ -6,12 +6,18 @@
 // updates both recursive arguments. Final frame/permutation guards stay in .t.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @record(i64, i64, i64, i64, i64, i64)
+declare i64 @integer_sink(i64)
+declare i8 @byte_sink(i8)
+declare ptr @pointer_sink(ptr)
+declare i64 @variadic_sink(i64, ...)
+declare void @touch()
+declare void @byval_sink(ptr byval(i64))
+}
 g = import generic
 x = import x86
 func @tail_void {
-  context {
-    declarations: "declare void @record(i64, i64, i64, i64, i64, i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:i64 = g.iconst [1]
     %record:i64<ptr> = g.global [@record]
@@ -31,9 +37,6 @@ func @tail_void {
 // }
 // ```
 func @tail_integer {
-  context {
-    declarations: "declare i64 @integer_sink(i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi]):
     %integer_sink:i64<ptr> = g.global [@integer_sink]
     %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a:x.rdi, %0
@@ -51,9 +54,6 @@ func @tail_integer {
 // }
 // ```
 func @tail_byte {
-  context {
-    declarations: "declare i8 @byte_sink(i8)",
-  }
   ^entry(%0:state, %a:i32<i8>[x.rdi]):
     %byte_sink:i64<ptr> = g.global [@byte_sink]
     %r:i32<i8>[x.rax], %1:state = g.call [function_type=llvm<"i8 (i8)">] %byte_sink, %a:x.rdi, %0
@@ -71,9 +71,6 @@ func @tail_byte {
 // }
 // ```
 func @tail_pointer {
-  context {
-    declarations: "declare ptr @pointer_sink(ptr)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi]):
     %pointer_sink:i64<ptr> = g.global [@pointer_sink]
     %r:i64<ptr>[x.rax], %1:state = g.call [function_type=llvm<"ptr (ptr)">] %pointer_sink, %a:x.rdi, %0
@@ -91,9 +88,6 @@ func @tail_pointer {
 // }
 // ```
 func @tail_swap {
-  context {
-    declarations: "declare void @record(i64, i64, i64, i64, i64, i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi], %c:i64[x.rdx], %d:i64[x.rcx], %e:i64[x.r8], %f:i64[x.r9]):
     %record:i64<ptr> = g.global [@record]
     %1:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64)">] %record, %f:x.rdi, %e:x.rsi, %d:x.rdx, %c:x.rcx, %b:x.r8, %a:x.r9, %0
@@ -111,9 +105,6 @@ func @tail_swap {
 // }
 // ```
 func @tail_variadic {
-  context {
-    declarations: "declare i64 @variadic_sink(i64, ...)",
-  }
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
     %variadic_sink:i64<ptr> = g.global [@variadic_sink]
     %r:i64, %1:state = g.call [function_type=llvm<"i64 (i64, ...)">] %variadic_sink, %b, %a, %0
@@ -132,9 +123,6 @@ func @tail_variadic {
 // }
 // ```
 func @tail_after_call {
-  context {
-    declarations: "declare i64 @variadic_sink(i64, ...)\ndeclare void @touch()",
-  }
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi], %c:i64[x.rdx], %d:i64[x.rcx], %e:i64[x.r8], %f:i64[x.r9]):
     %variadic_sink:i64<ptr> = g.global [@variadic_sink]
     %touch:i64<ptr> = g.global [@touch]
@@ -166,9 +154,6 @@ func @tail_after_call {
 // }
 // ```
 func @ordinary_modified {
-  context {
-    declarations: "declare i64 @integer_sink(i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:i64 = g.iconst [1]
     %integer_sink:i64<ptr> = g.global [@integer_sink]
@@ -190,9 +175,6 @@ func @ordinary_modified {
 // }
 // ```
 func @ordinary_different {
-  context {
-    declarations: "declare i64 @integer_sink(i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:i64 = g.iconst [42]
     %integer_sink:i64<ptr> = g.global [@integer_sink]
@@ -213,9 +195,6 @@ func @ordinary_different {
 // }
 // ```
 func @ordinary_store {
-  context {
-    declarations: "declare i64 @integer_sink(i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi], %p:i64<ptr>[x.rsi]):
     %integer_sink:i64<ptr> = g.global [@integer_sink]
     %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a:x.rdi, %0
@@ -236,9 +215,6 @@ func @ordinary_store {
 // }
 // ```
 func @ordinary_load {
-  context {
-    declarations: "declare i64 @integer_sink(i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi], %p:i64<ptr>[x.rsi]):
     %integer_sink:i64<ptr> = g.global [@integer_sink]
     %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a:x.rdi, %0
@@ -259,9 +235,6 @@ func @ordinary_load {
 // }
 // ```
 func @ordinary_alloca {
-  context {
-    declarations: "declare void @touch()",
-  }
   ^entry(%0:state):
     %touch:i64<ptr> = g.global [@touch]
     %1:i32 = g.iconst [1]
@@ -282,9 +255,6 @@ func @ordinary_alloca {
 // }
 // ```
 func @ordinary_byval {
-  context {
-    declarations: "declare void @byval_sink(ptr byval(i64))",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %byval_sink:i64<ptr> = g.global [@byval_sink]
     %1:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<i64>, is_string=false))), function_type=llvm<"void (ptr)">] %byval_sink, %p, %0

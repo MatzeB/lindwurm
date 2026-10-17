@@ -6,11 +6,15 @@
 // alignment. A gather of every lane stays for vector legalization.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
+declare <2 x double> @llvm.masked.gather.v2f64.v2p0(<2 x ptr>, i32, <2 x i1>, <2 x double>)
+declare void @llvm.masked.scatter.v2i64.v2p0(<2 x i64>, <2 x ptr>, i32, <2 x i1>)
+}
 g = import generic
 func @gather_where {
   context {
     source: "declare void @gather_where(ptr, ptr, ptr)",
-    declarations: "declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)",
   }
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
@@ -112,7 +116,6 @@ func @gather_where {
 func @gather_even {
   context {
     source: "declare void @gather_even(ptr, ptr, ptr)",
-    declarations: "declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)",
   }
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
@@ -162,7 +165,6 @@ func @gather_even {
 func @gather_all {
   context {
     source: "declare void @gather_all(ptr, ptr, ptr)",
-    declarations: "declare <2 x double> @llvm.masked.gather.v2f64.v2p0(<2 x ptr>, i32, <2 x i1>, <2 x double>)",
   }
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<2 x double>> = g.poison
@@ -207,7 +209,6 @@ func @gather_all {
 func @scatter_nonzero {
   context {
     source: "declare void @scatter_nonzero(ptr, ptr, ptr)",
-    declarations: "declare void @llvm.masked.scatter.v2i64.v2p0(<2 x i64>, <2 x ptr>, i32, <2 x i1>)",
   }
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %value:llvm<ptr>):
     %1:llvm<i32> = g.constant [constant="i32 8"]

@@ -307,10 +307,11 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
      symbol outside it. `mir/module_data.py` collects what the functions
      refer to through `ReferencesSymbols`, which generic payloads and x86
      addresses implement.
-   - The driver gives its module the LLVM module as data and writes the
-     data block for the functions it compiles.
-   - The `declarations`, `types` and `reserved_symbols` context entries go
-     away, and the tests that have them move them into data blocks.
+   - (done) The driver gives its module the LLVM module as data and
+     writes, before each function, a data block with what that function
+     needs past the earlier blocks.
+   - (done) The `declarations`, `types` and `reserved_symbols` context
+     entries are gone, and the tests that had them hold data blocks.
 3. **The function's declaration.** Each `MIFunction` names its declaration.
    The emitter takes name, linkage and visibility from it, and the ABI and
    selection read the signature from it. `source_signature`,

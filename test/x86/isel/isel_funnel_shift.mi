@@ -4,12 +4,15 @@
 // rotates use one input while funnel shifts retain both inputs.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @llvm.fshl.i32(i32, i32, i32)
+declare i64 @llvm.fshl.i64(i64, i64, i64)
+declare i32 @llvm.fshr.i32(i32, i32, i32)
+declare i64 @llvm.fshr.i64(i64, i64, i64)
+}
 g = import generic
 x = import x86
 func @_fshl32 {
-  context {
-    declarations: "declare i32 @llvm.fshl.i32(i32, i32, i32)",
-  }
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %count:i32[x.rdx]):
     %llvm.fshl.i32:i64<ptr> = g.global [@llvm.fshl.i32]
     %res:i32, %1:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %llvm.fshl.i32, %a, %b, %count, %0
@@ -27,9 +30,6 @@ func @_fshl32 {
 // }
 // ```
 func @_fshl64_7 {
-  context {
-    declarations: "declare i64 @llvm.fshl.i64(i64, i64, i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
     %1:i64 = g.iconst [7]
     %llvm.fshl.i64:i64<ptr> = g.global [@llvm.fshl.i64]
@@ -48,9 +48,6 @@ func @_fshl64_7 {
 // }
 // ```
 func @_fshr32 {
-  context {
-    declarations: "declare i32 @llvm.fshr.i32(i32, i32, i32)",
-  }
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %count:i32[x.rdx]):
     %llvm.fshr.i32:i64<ptr> = g.global [@llvm.fshr.i32]
     %res:i32, %1:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %llvm.fshr.i32, %a, %b, %count, %0
@@ -68,9 +65,6 @@ func @_fshr32 {
 // }
 // ```
 func @_fshr64_7 {
-  context {
-    declarations: "declare i64 @llvm.fshr.i64(i64, i64, i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
     %1:i64 = g.iconst [7]
     %llvm.fshr.i64:i64<ptr> = g.global [@llvm.fshr.i64]
@@ -89,9 +83,6 @@ func @_fshr64_7 {
 // }
 // ```
 func @_rotl32 {
-  context {
-    declarations: "declare i32 @llvm.fshl.i32(i32, i32, i32)",
-  }
   ^entry(%0:state, %a:i32[x.rdi], %count:i32[x.rsi]):
     %llvm.fshl.i32:i64<ptr> = g.global [@llvm.fshl.i32]
     %res:i32, %1:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %llvm.fshl.i32, %a, %a, %count, %0
@@ -109,9 +100,6 @@ func @_rotl32 {
 // }
 // ```
 func @_rotl64_7 {
-  context {
-    declarations: "declare i64 @llvm.fshl.i64(i64, i64, i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:i64 = g.iconst [7]
     %llvm.fshl.i64:i64<ptr> = g.global [@llvm.fshl.i64]
@@ -130,9 +118,6 @@ func @_rotl64_7 {
 // }
 // ```
 func @_rotr32 {
-  context {
-    declarations: "declare i32 @llvm.fshr.i32(i32, i32, i32)",
-  }
   ^entry(%0:state, %a:i32[x.rdi], %count:i32[x.rsi]):
     %llvm.fshr.i32:i64<ptr> = g.global [@llvm.fshr.i32]
     %res:i32, %1:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %llvm.fshr.i32, %a, %a, %count, %0
@@ -150,9 +135,6 @@ func @_rotr32 {
 // }
 // ```
 func @_rotr64_7 {
-  context {
-    declarations: "declare i64 @llvm.fshr.i64(i64, i64, i64)",
-  }
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:i64 = g.iconst [7]
     %llvm.fshr.i64:i64<ptr> = g.global [@llvm.fshr.i64]

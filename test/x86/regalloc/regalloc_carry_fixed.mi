@@ -4,6 +4,9 @@
 // copies may use the full copy class rather than a fixed singleton class.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+%struct.buffer = type { ptr, ptr, i32 }
+}
 g = import generic
 x = import x86
 // Preserve fixed incoming values through the nested invariant joins.
@@ -12,7 +15,6 @@ func @pass scheduled {
     policy: {
       frame_pointer: "NONE",
     },
-    types: "%struct.buffer = type { ptr, ptr, i32 }\n",
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
     %13:state = g.arbitrary [state]

@@ -4,6 +4,9 @@
 // result itself.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare signext i8 @byte_at(ptr, i64)
+}
 g = import generic
 // Values of which only the low bits are read, and narrow results.
 // Returned as a signext i8, which the x86-64 ABI does not extend outside
@@ -33,7 +36,6 @@ func @byte_at {
 func @widened {
   context {
     source: "declare i32 @widened(ptr, i64)",
-    declarations: "declare signext i8 @byte_at(ptr, i64)",
   }
   ^entry(%0:state, %p:i64<ptr>, %i:i64):
     %byte_at:i64<ptr> = g.global [@byte_at]

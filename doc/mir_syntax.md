@@ -28,9 +28,12 @@ A dialect operation, register, or symbolic constant requires its dialect to be
 imported. Unknown dialects, duplicate aliases, undeclared aliases, and old
 unqualified spellings are errors with source line numbers.
 
-A file is one module (`MIModule`), and the module's data comes between the
-target declarations and the imports, when there is any: a `data {` line,
-LLVM text, and a line holding only `}`. The LLVM text holds what a module
+A file is one module (`MIModule`), and the module's data comes after the
+target declarations, when there is any: a `data {` line, LLVM text, and a
+line holding only `}`. A file written function by function, as the driver
+writes one, may have more such blocks before later functions, each holding
+what that function needs past the earlier ones; together they are one
+module. The LLVM text holds what a module
 would hold without its function definitions: module asm, identified types,
 comdats, global variables with their initializers, aliases, declarations
 of the functions the code refers to, attribute groups and module flags,

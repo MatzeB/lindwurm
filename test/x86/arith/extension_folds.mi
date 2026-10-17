@@ -4,6 +4,11 @@
 // selectors load extended as their range checks need.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @c()
+declare void @b()
+declare void @a()
+}
 g = import generic
 x = import x86
 // Extensions that take their loads and fold into each other, and switch
@@ -72,9 +77,6 @@ func @truncated_extension {
 // Two clusters are compared one after another, as equalities and a range
 // check: the selector zero-extends, as the load does by itself.
 func @tag {
-  context {
-    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %c:i64<ptr> = g.global [@c]
     %b:i64<ptr> = g.global [@b]
@@ -158,9 +160,6 @@ func @tag {
 // ```
 // A run from negative to non-negative values needs the sign extension.
 func @around_zero {
-  context {
-    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %c:i64<ptr> = g.global [@c]
     %b:i64<ptr> = g.global [@b]

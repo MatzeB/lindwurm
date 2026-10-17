@@ -5,6 +5,15 @@
 // without losing lanes. Uneven shapes keep their scalar fallback.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @llvm.vector.reduce.add.v8i32(<8 x i32>)
+declare i8 @llvm.vector.reduce.xor.v32i8(<32 x i8>)
+declare i64 @llvm.vector.reduce.and.v4i64(<4 x i64>)
+declare i16 @llvm.vector.reduce.or.v16i16(<16 x i16>)
+declare i32 @llvm.vector.reduce.add.v16i32(<16 x i32>)
+declare i8 @llvm.vector.reduce.add.v32i8(<32 x i8>)
+declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
+}
 g = import generic
 // Wide vector operations, split into 128-bit pieces by the x86 vector
 // legalization; vector_wide_check.ll runs them against llc's results.
@@ -1841,7 +1850,6 @@ func @extract_v8i32 {
 func @reduce_add_v8i32 {
   context {
     source: "declare void @reduce_add_v8i32(ptr, ptr, ptr)",
-    declarations: "declare i32 @llvm.vector.reduce.add.v8i32(<8 x i32>)",
   }
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
     %llvm.vector.reduce.add.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
@@ -1875,7 +1883,6 @@ func @reduce_add_v8i32 {
 func @reduce_xor_v32i8 {
   context {
     source: "declare void @reduce_xor_v32i8(ptr, ptr, ptr)",
-    declarations: "declare i8 @llvm.vector.reduce.xor.v32i8(<32 x i8>)",
   }
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
     %llvm.vector.reduce.xor.v32i8:llvm<ptr> = g.global [@llvm.vector.reduce.xor.v32i8]
@@ -1909,7 +1916,6 @@ func @reduce_xor_v32i8 {
 func @reduce_and_v4i64 {
   context {
     source: "declare void @reduce_and_v4i64(ptr, ptr, ptr)",
-    declarations: "declare i64 @llvm.vector.reduce.and.v4i64(<4 x i64>)",
   }
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
     %llvm.vector.reduce.and.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.and.v4i64]
@@ -1943,7 +1949,6 @@ func @reduce_and_v4i64 {
 func @reduce_or_v16i16 {
   context {
     source: "declare void @reduce_or_v16i16(ptr, ptr, ptr)",
-    declarations: "declare i16 @llvm.vector.reduce.or.v16i16(<16 x i16>)",
   }
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
     %llvm.vector.reduce.or.v16i16:llvm<ptr> = g.global [@llvm.vector.reduce.or.v16i16]
@@ -1977,7 +1982,6 @@ func @reduce_or_v16i16 {
 func @reduce_add_v16i32 {
   context {
     source: "declare void @reduce_add_v16i32(ptr, ptr, ptr)",
-    declarations: "declare i32 @llvm.vector.reduce.add.v16i32(<16 x i32>)",
   }
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
     %llvm.vector.reduce.add.v16i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v16i32]
@@ -2019,7 +2023,6 @@ func @reduce_add_v16i32 {
 func @reduce_add_v32i8 {
   context {
     source: "declare void @reduce_add_v32i8(ptr, ptr, ptr)",
-    declarations: "declare i8 @llvm.vector.reduce.add.v32i8(<32 x i8>)",
   }
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
     %llvm.vector.reduce.add.v32i8:llvm<ptr> = g.global [@llvm.vector.reduce.add.v32i8]
@@ -4111,7 +4114,6 @@ func @zext_v3i8_i64 {
 func @fmuladd_v8float {
   context {
     source: "declare void @fmuladd_v8float(ptr, ptr, ptr)",
-    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)",
   }
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]

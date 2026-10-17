@@ -4,13 +4,14 @@
 // Dynamic stack addresses remain tied to the allocated RSP version.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(ptr)
+declare void @use2(ptr, ptr)
+}
 g = import generic
 x = import x86
 // Align the dynamic size and restore the incoming stack pointer at return.
 func @vla {
-  context {
-    declarations: "declare void @use(ptr)",
-  }
   ^entry(%0:state, %n:i32[x.rdi]):
     %use:i64<ptr> = g.global [@use]
     %z:i64 = g.zext %n
@@ -45,9 +46,6 @@ func @vla {
 // ```
 // Merge the conditional allocation state/RSP and restore it at return.
 func @branches {
-  context {
-    declarations: "declare void @use(ptr)",
-  }
   ^entry(%0:state, %c:i32<i1>[x.rdi], %n:i64[x.rsi]):
     %use:i64<ptr> = g.global [@use]
     %1:i32 = g.iconst [1]
@@ -108,9 +106,6 @@ func @branches {
 // ```
 // Keep both aligned allocations live and pass their distinct addresses.
 func @two {
-  context {
-    declarations: "declare void @use2(ptr, ptr)",
-  }
   ^entry(%0:state, %n:i64[x.rdi]):
     %use2:i64<ptr> = g.global [@use2]
     %1:i64 = g.mul [name="alloca.size.0"] %n, %10

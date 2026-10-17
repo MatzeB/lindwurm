@@ -5,6 +5,9 @@
 // of the same constant getelementptr are the same address.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @f()
+}
 g = import generic
 func @inc_global {
   ^entry(%0:state):
@@ -147,9 +150,6 @@ func @value_used {
 // }
 // ```
 func @call_between {
-  context {
-    declarations: "declare void @f()",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i32 = g.iconst [5]
     %f:i64<ptr> = g.global [@f]

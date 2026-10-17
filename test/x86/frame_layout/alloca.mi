@@ -5,6 +5,14 @@
 // and loads the matching value on both return paths.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @check_two_slots(ptr, ptr)
+declare void @llvm.lifetime.end.p0(i64, ptr)
+declare void @fill_array(ptr)
+declare void @llvm.lifetime.start.p0(i64, ptr)
+declare void @fill_record(ptr)
+declare void @fill_packed_record(ptr)
+}
 g = import generic
 x = import x86
 // Store/reload the same named scalar slot.
@@ -34,9 +42,6 @@ func @stack_scalar {
 // ```
 // Pass two distinct simultaneously live slot addresses.
 func @stack_distinct {
-  context {
-    declarations: "declare i64 @check_two_slots(ptr, ptr)",
-  }
   ^entry(%0:state):
     %check_two_slots:i64<ptr> = g.global [@check_two_slots]
     %1:i64 = g.iconst [29]
@@ -71,9 +76,6 @@ func @stack_distinct {
 // ```
 // Preserve array alignment and element displacement 24.
 func @stack_array {
-  context {
-    declarations: "declare void @llvm.lifetime.end.p0(i64, ptr)\ndeclare void @fill_array(ptr)\ndeclare void @llvm.lifetime.start.p0(i64, ptr)",
-  }
   ^entry(%0:state, %value:i64[x.rdi]):
     %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
     %fill_array:i64<ptr> = g.global [@fill_array]
@@ -116,9 +118,6 @@ func @stack_array {
 // ```
 // Use the unpacked record field offset 8.
 func @stack_record {
-  context {
-    declarations: "declare void @fill_record(ptr)",
-  }
   ^entry(%0:state):
     %1:i64 = g.iconst [8]
     %fill_record:i64<ptr> = g.global [@fill_record]
@@ -149,9 +148,6 @@ func @stack_record {
 // ```
 // Use the packed record field offset 1.
 func @stack_packed_record {
-  context {
-    declarations: "declare void @fill_packed_record(ptr)",
-  }
   ^entry(%0:state):
     %1:i64 = g.iconst [1]
     %fill_packed_record:i64<ptr> = g.global [@fill_packed_record]
@@ -234,9 +230,6 @@ func @stack_zero_alignment {
 // ```
 // Erase lifetime markers and their otherwise-unused slot.
 func @stack_markers_only {
-  context {
-    declarations: "declare void @llvm.lifetime.end.p0(i64, ptr)\ndeclare void @llvm.lifetime.start.p0(i64, ptr)",
-  }
   ^entry(%0:state):
     %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
     %1:i64 = g.iconst [-1]
@@ -259,9 +252,6 @@ func @stack_markers_only {
 // ```
 // Read the same stored contents on both branch return paths.
 func @stack_branch {
-  context {
-    declarations: "declare void @llvm.lifetime.end.p0(i64, ptr)\ndeclare void @llvm.lifetime.start.p0(i64, ptr)",
-  }
   ^entry(%0:state, %value:i64[x.rdi]):
     %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
     %1:i64 = g.iconst [0]

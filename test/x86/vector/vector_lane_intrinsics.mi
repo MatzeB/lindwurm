@@ -5,14 +5,33 @@
 // processes both pieces and stores each at its original offset.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)
+declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)
+declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
+declare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)
+declare <8 x i32> @llvm.smax.v8i32(<8 x i32>, <8 x i32>)
+declare i32 @llvm.smax.i32(i32, i32)
+declare <8 x i32> @llvm.umax.v8i32(<8 x i32>, <8 x i32>)
+declare i32 @llvm.umax.i32(i32, i32)
+declare <4 x i64> @llvm.umin.v4i64(<4 x i64>, <4 x i64>)
+declare i64 @llvm.umin.i64(i64, i64)
+declare <4 x i32> @llvm.smin.v4i32(<4 x i32>, <4 x i32>)
+declare i32 @llvm.smin.i32(i32, i32)
+declare <4 x i32> @llvm.bitreverse.v4i32(<4 x i32>)
+declare i32 @llvm.bitreverse.i32(i32)
+declare <8 x i32> @llvm.abs.v8i32(<8 x i32>, i1)
+declare i32 @llvm.abs.i32(i32, i1)
+declare <4 x double> @llvm.sqrt.v4f64(<4 x double>)
+declare <2 x double> @llvm.sqrt.v2f64(<2 x double>)
+declare i32 @llvm.vector.reduce.smax.v8i32(<8 x i32>)
+declare i64 @llvm.vector.reduce.umin.v4i64(<4 x i64>)
+}
 g = import generic
 x = import x86
 // Guard fmuladd_v4f64: llvm.fmuladd.v4f64; preserve matching lanes and value
 // flow.
 func @fmuladd_v4f64 {
-  context {
-    declarations: "declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)\ndeclare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
     %llvm.fmuladd.v4f64:i64<ptr> = g.global [@llvm.fmuladd.v4f64]
     %1:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
@@ -67,9 +86,6 @@ func @fmuladd_v4f64 {
 // Guard fmuladd_v8f32: llvm.fmuladd.v8f32; preserve matching lanes and value
 // flow.
 func @fmuladd_v8f32 {
-  context {
-    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)\ndeclare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx]):
     %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
     %1:llvm<<4 x float>>, %2:state = g.load [align=4] %a, %0
@@ -125,9 +141,6 @@ func @fmuladd_v8f32 {
 // Guard fmuladd_v2f64_scalarized: llvm.fmuladd.v2f64; preserve matching lanes
 // and value flow.
 func @fmuladd_v2f64_scalarized {
-  context {
-    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %out:i64<ptr>[x.rcx], %n:i64<ptr>[x.r8], %d:i64<ptr>[x.r9]):
     %1:i64 = g.iconst [3]
     %2:i64 = g.iconst [7]
@@ -182,9 +195,6 @@ func @fmuladd_v2f64_scalarized {
 // ```
 // Guard smax_v8i32: llvm.smax.v8i32; preserve matching lanes and value flow.
 func @smax_v8i32 {
-  context {
-    declarations: "declare <8 x i32> @llvm.smax.v8i32(<8 x i32>, <8 x i32>)\ndeclare i32 @llvm.smax.i32(i32, i32)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.smax.v8i32:i64<ptr> = g.global [@llvm.smax.v8i32]
     %1:i32, %2:state = g.load [align=4] %a, %0
@@ -339,9 +349,6 @@ func @smax_v8i32 {
 // ```
 // Guard umax_v8i32: llvm.umax.v8i32; preserve matching lanes and value flow.
 func @umax_v8i32 {
-  context {
-    declarations: "declare <8 x i32> @llvm.umax.v8i32(<8 x i32>, <8 x i32>)\ndeclare i32 @llvm.umax.i32(i32, i32)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.umax.v8i32:i64<ptr> = g.global [@llvm.umax.v8i32]
     %1:i32, %2:state = g.load [align=4] %a, %0
@@ -496,9 +503,6 @@ func @umax_v8i32 {
 // ```
 // Guard umin_v4i64: llvm.umin.v4i64; preserve matching lanes and value flow.
 func @umin_v4i64 {
-  context {
-    declarations: "declare <4 x i64> @llvm.umin.v4i64(<4 x i64>, <4 x i64>)\ndeclare i64 @llvm.umin.i64(i64, i64)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.umin.v4i64:i64<ptr> = g.global [@llvm.umin.v4i64]
     %1:i64, %2:state = g.load [align=8] %a, %0
@@ -587,9 +591,6 @@ func @umin_v4i64 {
 // Guard smin_v4i32_constant: llvm.smin.v4i32; preserve matching lanes and
 // value flow.
 func @smin_v4i32_constant {
-  context {
-    declarations: "declare <4 x i32> @llvm.smin.v4i32(<4 x i32>, <4 x i32>)\ndeclare i32 @llvm.smin.i32(i32, i32)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %1:i32 = g.iconst [0]
     %2:i32 = g.iconst [-5]
@@ -666,9 +667,6 @@ func @smin_v4i32_constant {
 // Guard bitreverse_v4i32: llvm.bitreverse.v4i32; preserve matching lanes and
 // value flow.
 func @bitreverse_v4i32 {
-  context {
-    declarations: "declare <4 x i32> @llvm.bitreverse.v4i32(<4 x i32>)\ndeclare i32 @llvm.bitreverse.i32(i32)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %llvm.bitreverse.v4i32:i64<ptr> = g.global [@llvm.bitreverse.v4i32]
     %1:i32, %2:state = g.load [align=4] %a, %0
@@ -785,9 +783,6 @@ func @bitreverse_v4i32 {
 // A scalar operand, the i1 of abs, goes to every lane as it is.
 // Guard abs_v8i32: llvm.abs.v8i32; preserve matching lanes and value flow.
 func @abs_v8i32 {
-  context {
-    declarations: "declare <8 x i32> @llvm.abs.v8i32(<8 x i32>, i1)\ndeclare i32 @llvm.abs.i32(i32, i1)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %1:i32<i1> = g.iconst [0]
     %llvm.abs.v8i32:i64<ptr> = g.global [@llvm.abs.v8i32]
@@ -932,9 +927,6 @@ func @abs_v8i32 {
 // ```
 // Guard sqrt_v4f64: llvm.sqrt.v4f64; preserve matching lanes and value flow.
 func @sqrt_v4f64 {
-  context {
-    declarations: "declare <4 x double> @llvm.sqrt.v4f64(<4 x double>)\ndeclare <2 x double> @llvm.sqrt.v2f64(<2 x double>)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %out:i64<ptr>[x.rsi]):
     %llvm.sqrt.v4f64:i64<ptr> = g.global [@llvm.sqrt.v4f64]
     %1:llvm<<2 x double>>, %2:state = g.load [align=8] %a, %0
@@ -972,9 +964,6 @@ func @sqrt_v4f64 {
 // Guard reduce_smax_v8i32: llvm.vector.reduce.smax.v8i32; preserve matching
 // lanes and value flow.
 func @reduce_smax_v8i32 {
-  context {
-    declarations: "declare i32 @llvm.vector.reduce.smax.v8i32(<8 x i32>)\ndeclare i32 @llvm.smax.i32(i32, i32)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi]):
     %llvm.vector.reduce.smax.v8i32:i64<ptr> = g.global [@llvm.vector.reduce.smax.v8i32]
     %1:i32, %2:state = g.load [align=4] %a, %0
@@ -1073,9 +1062,6 @@ func @reduce_smax_v8i32 {
 // Guard reduce_umin_v4i64: llvm.vector.reduce.umin.v4i64; preserve matching
 // lanes and value flow.
 func @reduce_umin_v4i64 {
-  context {
-    declarations: "declare i64 @llvm.vector.reduce.umin.v4i64(<4 x i64>)\ndeclare i64 @llvm.umin.i64(i64, i64)",
-  }
   ^entry(%0:state, %a:i64<ptr>[x.rdi]):
     %llvm.vector.reduce.umin.v4i64:i64<ptr> = g.global [@llvm.vector.reduce.umin.v4i64]
     %1:i64, %2:state = g.load [align=8] %a, %0

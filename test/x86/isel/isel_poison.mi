@@ -7,15 +7,15 @@
 // address, without requiring one particular poison value at the ABI boundary.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @_callee(i32, i64, ptr)
+}
 g = import generic
 x = import x86
 // `poison` and `undef` operands: any value is a correct one, and zero is what
 // they get. Optimized code has them mostly as arguments nobody reads and as phi
 // inputs of paths that do not use the value.
 func @_poison_argument {
-  context {
-    declarations: "declare i32 @_callee(i32, i64, ptr)",
-  }
   ^entry(%0:state, %a:i32[x.rdi]):
     %1:i64<ptr> = g.arbitrary [state]
     %2:i64 = g.arbitrary [state]

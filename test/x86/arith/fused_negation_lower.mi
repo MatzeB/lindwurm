@@ -3,6 +3,10 @@
 // where FNMADD can absorb them; without FMA the negation stays.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.fmuladd.f64(double, double, double)
+declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)
+}
 g = import generic
 // With FMA, negations move out into multiply-add factors (isel/negation.py),
 // which vfnmadd absorbs: n-body's force loop scales by the negated mass.
@@ -35,7 +39,6 @@ func @negated_factor {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
   }
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %w:llvm<double>):
     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
@@ -89,7 +92,6 @@ func @negated_splat {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare double @llvm.fmuladd.f64(double, double, double)\ndeclare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
   }
   ^entry(%0:state, %v:llvm<ptr>, %d:llvm<ptr>, %m:llvm<double>, %s:llvm<double>, %out:llvm<ptr>):
     %1:llvm<i64> = g.constant [constant="i64 16"]
@@ -176,7 +178,6 @@ func @other_use {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
   }
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>, %out:llvm<ptr>):
     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
@@ -208,7 +209,6 @@ func @other_use {
 func @no_fma {
   context {
     source: "declare double @no_fma(double, double, double)",
-    declarations: "declare double @llvm.fmuladd.f64(double, double, double)",
   }
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>):
     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]

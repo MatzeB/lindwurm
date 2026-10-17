@@ -13,12 +13,8 @@ from enum import Enum
 from io import StringIO
 from typing import Any
 
-from isel import generic_ops as ops
-from isel import matchers as g
 from isel.generic_ops import (
-    DEFAULT_GLOBAL_ATTRIBUTES,
     LegalizedScalarType,
-    LLVMSource,
     LLVMValueType,
 )
 from llvm_ir.attributes import Attribute
@@ -253,40 +249,14 @@ def capture_context(
 ) -> None:
     """Attach a fresh context immediately before writing a captured function."""
     prepare_value_names(function)
-    declarations: dict[str, str] = {}
-    for block in function:
-        for operation in block:
-            if operation.name is ops.I_Global and operation.results:
-                target = g.payload(operation.results[0])
-                if isinstance(target, Function) and target.name != source.name:
-                    declarations[target.name] = _declaration(target)
+    # The declarations of callees, the identified types and the symbols that
+    # pool names step around are in the module's data, written beside it.
     metadata: dict[str, DataValue] = {}
     if include_source:
         metadata["source"] = _declaration(source)
     policy_data = _policy_data(policy, source)
     if policy_data:
         metadata["policy"] = policy_data
-    if source.parent.struct_types:
-        out = StringIO()
-        context = print_context(out)
-        for typ in source.parent.struct_types:
-            print_struct_type_name(context, typ)
-            out.write(" = type ")
-            if typ.opaque:
-                out.write("opaque")
-            else:
-                print_struct_body(context, typ)
-            out.write("\n")
-        metadata["types"] = out.getvalue()
-    if declarations:
-        metadata["declarations"] = "\n".join(declarations.values())
-    # Pool naming steps around symbols of the module namespace, including
-    # unused globals, but only those with its prefix can be in the way. Only
-    # their names are needed, not initializers or other function bodies.
-    prefix = pool_name_prefix(source.name)
-    reserved = [name for name in source.parent.symbols if name.startswith(prefix)]
-    if reserved:
-        metadata["reserved_symbols"] = list[DataValue](sorted(reserved))
     if function.defined_values:
         metadata["defined_values"] = list[DataValue](
             sorted(str(v) for v in function.defined_values)
@@ -306,6 +276,22 @@ def capture_context(
     function.capture_metadata = metadata
 
 
+def _struct_types(data: Module) -> str:
+    """The definitions of the identified types of `data`, which the source
+    declaration and the pool may name."""
+    out = StringIO()
+    context = print_context(out)
+    for typ in data.struct_types:
+        print_struct_type_name(context, typ)
+        out.write(" = type ")
+        if typ.opaque:
+            out.write("opaque")
+        else:
+            print_struct_body(context, typ)
+        out.write("\n")
+    return out.getvalue()
+
+
 def restore_context(function: MIFunction) -> None:
     """Restore target facts after the parser has resolved SSA references."""
     metadata = function.capture_metadata
@@ -316,14 +302,14 @@ def restore_context(function: MIFunction) -> None:
     if not metadata and not _has_generic_mir(function):
         function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
         return
+    data = function.module.data if function.module is not None else None
     try:
         module = parse(
             StringIO(
                 "\n".join(
                     (
-                        data_string(metadata, "types"),
+                        "" if data is None else _struct_types(data),
                         data_string(metadata, "source"),
-                        data_string(metadata, "declarations"),
                         data_string(metadata, "constant_pool"),
                     )
                 )
@@ -359,24 +345,15 @@ def restore_context(function: MIFunction) -> None:
             values[name] for name in _list(metadata, "defined_values")
         }
         function.exceptions = _read_exceptions(metadata.get("exceptions"))
-        for block in function:
-            for operation in block:
-                if operation.name is ops.I_Global and operation.results:
-                    target = g.payload(operation.results[0])
-                    name = getattr(target, "name", None)
-                    if name in module.symbols:
-                        resolved = module.symbols[name]
-                        # The declaration supplies signature facts; the MIR global
-                        # payload retains visibility, linkage and relocation facts.
-                        for key in DEFAULT_GLOBAL_ATTRIBUTES:
-                            setattr(resolved, key, getattr(target, key))
-                        operation.properties = LLVMSource(resolved)
         # MIR-owned constants are not source-module symbols. Keep the same
         # namespace that pool interning saw before the capture.
         for constant in function.constant_pool:
             assert isinstance(constant, GlobalVariable)
             module.symbols.pop(constant.name, None)
-        for name in _list(metadata, "reserved_symbols"):
+        # Pool names step around the symbols of the data with their prefix.
+        prefix = pool_name_prefix(function.name)
+        symbols = data.symbols if data is not None else {}
+        for name in [name for name in symbols if name.startswith(prefix)]:
             module.symbols.setdefault(
                 name,
                 GlobalValue(

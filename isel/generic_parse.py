@@ -42,8 +42,7 @@ from llvm_ir.instructions import (
     OperandBundle,
 )
 from llvm_ir.thread_local import ThreadLocalMode
-from llvm_parse.fragments import Fragments, module_fragments
-from mir.data import data_string
+from llvm_parse.fragments import Fragments, continue_module, module_fragments
 from mir.mioperation import FixedRegisterResult
 from mir.parse import Parser
 from mir.scan import (
@@ -89,8 +88,16 @@ _FLAGS = {name: flag for flag, name in FLAG_KEYWORDS.items()}
 
 
 def parse_data(parse: Parser, text: str, line: int) -> None:
-    """Read the LLVM text of a `data` block into the module, and resolve the
-    payloads of all its functions against it."""
+    """Read the LLVM text of a `data` block into the module, after what
+    earlier blocks held, and resolve the payloads of the functions after it
+    against the module."""
+    shared = parse.module_state.get("llvm_fragments")
+    if isinstance(shared, Fragments):
+        try:
+            continue_module(shared, text)
+        except ValueError as error:
+            raise parse.fail(f"in the data block from line {line}: {error}") from error
+        return
     target = parse.module.target
     header = (
         f"target datalayout = {format_string(target.data_layout.encode())}\n"
@@ -112,12 +119,6 @@ def _fragments(parse: Parser) -> Fragments:
     context = parse.dialect_state.get("llvm_fragments")
     if context is None:
         context = Fragments()
-        definitions = data_string(parse.function.capture_metadata, "types")
-        if definitions is not None:
-            try:
-                context.definitions(definitions)
-            except ValueError as error:
-                raise parse.fail(str(error)) from error
         parse.dialect_state["llvm_fragments"] = context
     assert isinstance(context, Fragments)
     return context

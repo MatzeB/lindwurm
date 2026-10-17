@@ -6,6 +6,9 @@
 // needs the value in a register.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @clobber()
+}
 g = import generic
 x = import x86
 // `--*p == 0`.
@@ -135,9 +138,6 @@ func @increment_is_positive {
 // ```
 // The call clobbers the flags between the update and the branch.
 func @decrement_then_call {
-  context {
-    declarations: "declare void @clobber()",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i32 = g.iconst [0]
     %2:i32 = g.iconst [1]

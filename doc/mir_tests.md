@@ -51,20 +51,25 @@ extensions; target conventions derive callee-saved registers, clobbers, and
 argument locations, so no ABI plan is serialized. The context omits defaults,
 version tags, and the original function declaration when the signature can be
 recovered from block arguments. It retains policy overrides (for example a
-non-default CPU or frame-pointer attribute), called-function declarations
-whose ABI attributes affect call selection, identified type definitions,
-definedness facts, and owned constant-pool data. A pool entry is named
-`const.<function>.` followed by its contents, with a suffix that steps around
-symbols of the source module, so `reserved_symbols` lists the source symbols
-with that prefix, by name only; no other symbol can change a pool name, and
-the list is usually absent. It contains no LLVM function bodies. Source
-declarations remain in captures before ABI materialization, where later passes
-still need them.
+non-default CPU or frame-pointer attribute), definedness facts, and owned
+constant-pool data. It contains no LLVM function bodies. Source declarations
+remain in captures before ABI materialization, where later passes still
+need them.
+
+What the functions refer to in the module is not context but the module's
+data, in the file's `data` block (doc/mir_syntax.md): the declarations of
+callees with the ABI attributes call selection reads, the variables, the
+identified types and the module flags. Every MIR file the driver writes has
+it, a capture or not. A pool entry is named `const.<function>.` followed by
+its contents, with a suffix that steps around symbols of the module, so the
+data also holds the module's symbols with that prefix; no other symbol can
+change a pool name.
 
 For the three checked-in isel captures, the function context shrank from 20 to
 0 lines for `abs`, 20 to 6 for `load_gep`, and 34 to 6 for `call_extend`.
-The latter retains a frame-pointer policy override and the callee declaration;
-`load_gep` retains its target CPU and tuning override. `abs` needs no context.
+The latter retains a frame-pointer policy override, and its data block the
+callee declaration; `load_gep` retains its target CPU and tuning override.
+`abs` needs no context.
 
 The RUN header is driver input, separate from the parsed function; plain MIR
 reprinting omits it. Running a pass discards its serialized snapshot so stale
@@ -274,9 +279,9 @@ Arrays stay inline when short, otherwise each item gets its own line. Values
 are objects, arrays, strings, integers, booleans and `null`; finite decimal
 numbers also represent policy thresholds. The parser accepts optional trailing
 commas and diagnoses malformed or duplicate keys with line numbers. LLVM
-signatures, declarations, types and constant-pool definitions remain string
-values in their original LLVM syntax. `policy`, `abi`, `defined_values` and
-`reserved_symbols` are actual objects or arrays, not quoted encodings.
+signatures and constant-pool definitions remain string values in their
+original LLVM syntax. `policy`, `abi` and `defined_values` are actual
+objects or arrays, not quoted encodings.
 
 Every complete MIR file begins with nonempty `target triple` and `target
 datalayout` declarations (after any comments). The pair applies to every

@@ -6,6 +6,9 @@
 // the address.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @_identity(i32)
+}
 g = import generic
 x = import x86
 func @_mul32_reg {
@@ -374,9 +377,6 @@ func @_mul8_imm {
 // ```
 // A value used twice is multiplied once, and the result survives a call.
 func @_mul_shared {
-  context {
-    declarations: "declare i32 @_identity(i32)",
-  }
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi]):
     %_identity:i64<ptr> = g.global [@_identity]
     %m:i32 = g.mul %a, %b

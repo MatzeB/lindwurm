@@ -3,12 +3,13 @@
 // register beyond the use itself.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @sink(i64, i32, double)
+declare i32 @use(i32)
+}
 g = import generic
 x = import x86
 func @unread_arguments {
-  context {
-    declarations: "declare void @sink(i64, i32, double)",
-  }
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:llvm<double> = g.poison
     %2:i32 = g.arbitrary [state]
@@ -30,9 +31,6 @@ func @unread_arguments {
 // }
 // ```
 func @undef_on_an_edge {
-  context {
-    declarations: "declare i32 @use(i32)",
-  }
   ^entry(%0:state, %c:i32<i1>[x.rdi], %x:i32[x.rsi]):
     %1:i32 = g.arbitrary [state]
     %use:i64<ptr> = g.global [@use]
@@ -68,9 +66,6 @@ func @undef_on_an_edge {
 // }
 // ```
 func @frozen {
-  context {
-    declarations: "declare i32 @use(i32)",
-  }
   ^entry(%0:state):
     %use:i64<ptr> = g.global [@use]
     %1:i32 = g.arbitrary [state]

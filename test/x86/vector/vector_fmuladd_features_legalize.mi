@@ -4,6 +4,11 @@
 // in original lane order and unsupported graphs lower to scalar calls.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)
+declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)
+declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
+}
 g = import generic
 // Guard v2f64_fma: llvm.fmuladd.v2f64; preserve matching lanes and value
 // flow.
@@ -37,7 +42,6 @@ func @v2f64_fma {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
@@ -98,7 +102,6 @@ func @v4f64_fma {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
@@ -159,7 +162,6 @@ func @v8f32_fma {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
@@ -196,7 +198,6 @@ func @v2f64_nofma {
     policy: {
       target_cpu: "x86-64",
     },
-    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
@@ -233,7 +234,6 @@ func @v4f64_nofma {
     policy: {
       target_cpu: "x86-64",
     },
-    declarations: "declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
@@ -288,7 +288,6 @@ func @v8f32_nofma {
     policy: {
       target_cpu: "x86-64",
     },
-    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>):
     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
@@ -368,7 +367,6 @@ func @v2f64_scalarized_fma {
         "TuningSlowDivide64",
       ],
     },
-    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %o:llvm<ptr>, %n:llvm<ptr>, %d:llvm<ptr>):
     %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 3, i64 7>"]

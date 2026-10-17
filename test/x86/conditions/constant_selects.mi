@@ -5,6 +5,11 @@
 // in its false arm. Constants and complete value flow pin the chosen arms.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @llvm.umax.i64(i64, i64)
+declare i32 @llvm.smax.i32(i32, i32)
+declare i32 @llvm.smin.i32(i32, i32)
+}
 g = import generic
 // Selects between two integer constants, which the generic rewrite turns
 // into arithmetic on the condition (isel/constant_selects.py): signed and
@@ -1182,7 +1187,6 @@ func @narrow {
 func @at_least_one {
   context {
     source: "declare i64 @at_least_one(i64)",
-    declarations: "declare i64 @llvm.umax.i64(i64, i64)",
   }
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 1"]
@@ -1215,7 +1219,6 @@ func @at_least_one {
 func @not_negative {
   context {
     source: "declare i32 @not_negative(i32)",
-    declarations: "declare i32 @llvm.smax.i32(i32, i32)",
   }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 0"]
@@ -1247,7 +1250,6 @@ func @not_negative {
 func @not_positive {
   context {
     source: "declare i32 @not_positive(i32)",
-    declarations: "declare i32 @llvm.smin.i32(i32, i32)",
   }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 0"]

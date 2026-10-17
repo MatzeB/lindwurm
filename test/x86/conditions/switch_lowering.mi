@@ -4,11 +4,16 @@
 // bit patterns and groups 253/254 into one bounded range.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @c()
+declare void @b()
+declare void @a()
+declare void @d()
+}
 g = import generic
 func @masks {
   context {
     source: "declare void @masks(i32)",
-    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
   }
   ^entry(%0:state, %state:llvm<i32>):
     %c:llvm<ptr> = g.global [@c]
@@ -113,7 +118,6 @@ func @masks {
 func @tree {
   context {
     source: "declare void @tree(i32)",
-    declarations: "declare void @d()\ndeclare void @c()\ndeclare void @b()\ndeclare void @a()",
   }
   ^entry(%0:state, %x:llvm<i32>):
     %d:llvm<ptr> = g.global [@d]
@@ -252,7 +256,6 @@ func @tree {
 func @narrow {
   context {
     source: "declare void @narrow(i8)",
-    declarations: "declare void @c()\ndeclare void @b()\ndeclare void @a()",
   }
   ^entry(%0:state, %x:llvm<i8>):
     %c:llvm<ptr> = g.global [@c]

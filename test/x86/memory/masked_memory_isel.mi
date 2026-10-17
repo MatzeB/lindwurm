@@ -3,13 +3,13 @@
 // zero: UCOMISD and JBE also skip the lane for a NaN key.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x double> @llvm.masked.load.v4f64.p0(ptr, i32, <4 x i1>, <4 x double>)
+}
 g = import generic
 x = import x86
 // Doubles, with the mask from the values themselves.
 func @load_positive_v4f64 {
-  context {
-    declarations: "declare <4 x double> @llvm.masked.load.v4f64.p0(ptr, i32, <4 x i1>, <4 x double>)",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %keys:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.masked.load.v4f64.p0:i64<ptr> = g.global [@llvm.masked.load.v4f64.p0]
     %1:llvm<double>, %2:state = g.load [align=8] %keys, %0

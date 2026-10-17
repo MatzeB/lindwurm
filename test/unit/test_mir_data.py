@@ -7,11 +7,15 @@ from io import StringIO
 
 import pytest
 
+from cg_test import CGContext, cg_function
 from isel.generic_ops import LLVMSource
+from isel.llvm2mir import llvm2mir
 from llvm_ir.constants import Constant
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.thread_local import ThreadLocalMode
+from llvm_parse.parser import parse
 from mir.parse import ParseError
+from passes.run import PassRunContext, pass_name
 from x86.parse import parse_mir
 
 HEADER = """target triple = "x86_64-unknown-linux-gnu"
@@ -54,3 +58,35 @@ def test_data_globals_take_no_attributes() -> None:
             "  %a:ptr = g.global [@counter, dso_local=true]\n"
             "  g.return\n  > ^exit %0\n^exit(%1:state):\n}\n"
         )
+
+
+def test_driver_writes_data_before_the_functions_that_need_it() -> None:
+    module = parse(
+        StringIO(
+            "@a = global i32 1\n@b = global i32 2\n"
+            "define ptr @f() { ret ptr @a }\n"
+            "define ptr @g() { ret ptr @b }\n"
+        )
+    )
+    assert module is not None
+    out = StringIO()
+    context = CGContext(
+        out, {}, pass_context=PassRunContext(stop_after=pass_name(llvm2mir))
+    )
+    for number, function in enumerate(module.functions):
+        cg_function(context, function, number)
+    text = out.getvalue()
+    assert text.count("data {") == 2
+    assert text.index("@a = global") < text.index("func @f")
+    assert text.index("func @f") < text.index("@b = global") < text.index("func @g")
+    reparsed = parse_mir(StringIO(text))
+    assert reparsed.data is not None
+    assert {"a", "b"} <= reparsed.data.symbols.keys()
+    for function in reparsed.functions:
+        (payload,) = [
+            operation.properties.value
+            for operation in function.entry()
+            if isinstance(operation.properties, LLVMSource)
+            and isinstance(operation.properties.value, GlobalVariable)
+        ]
+        assert reparsed.data.symbols[payload.name] is payload

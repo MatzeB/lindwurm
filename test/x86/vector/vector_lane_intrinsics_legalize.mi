@@ -4,13 +4,26 @@
 // in original lane order and unsupported graphs lower to scalar calls.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)
+declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
+declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)
+declare <8 x i32> @llvm.smax.v8i32(<8 x i32>, <8 x i32>)
+declare <8 x i32> @llvm.umax.v8i32(<8 x i32>, <8 x i32>)
+declare <4 x i64> @llvm.umin.v4i64(<4 x i64>, <4 x i64>)
+declare <4 x i32> @llvm.smin.v4i32(<4 x i32>, <4 x i32>)
+declare <4 x i32> @llvm.bitreverse.v4i32(<4 x i32>)
+declare <8 x i32> @llvm.abs.v8i32(<8 x i32>, i1)
+declare <4 x double> @llvm.sqrt.v4f64(<4 x double>)
+declare i32 @llvm.vector.reduce.smax.v8i32(<8 x i32>)
+declare i64 @llvm.vector.reduce.umin.v4i64(<4 x i64>)
+}
 g = import generic
 // Guard fmuladd_v4f64: llvm.fmuladd.v4f64; preserve matching lanes and value
 // flow.
 func @fmuladd_v4f64 {
   context {
     source: "declare void @fmuladd_v4f64(ptr, ptr, ptr, ptr)",
-    declarations: "declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>):
     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
@@ -62,7 +75,6 @@ func @fmuladd_v4f64 {
 func @fmuladd_v8f32 {
   context {
     source: "declare void @fmuladd_v8f32(ptr, ptr, ptr, ptr)",
-    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>):
     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
@@ -115,7 +127,6 @@ func @fmuladd_v8f32 {
 func @fmuladd_v2f64_scalarized {
   context {
     source: "declare void @fmuladd_v2f64_scalarized(ptr, ptr, ptr, ptr, ptr, ptr)",
-    declarations: "declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>, %n:llvm<ptr>, %d:llvm<ptr>):
     %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 3, i64 7>"]
@@ -165,7 +176,6 @@ func @fmuladd_v2f64_scalarized {
 func @smax_v8i32 {
   context {
     source: "declare void @smax_v8i32(ptr, ptr, ptr)",
-    declarations: "declare <8 x i32> @llvm.smax.v8i32(<8 x i32>, <8 x i32>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
     %llvm.smax.v8i32:llvm<ptr> = g.global [@llvm.smax.v8i32]
@@ -276,7 +286,6 @@ func @smax_v8i32 {
 func @umax_v8i32 {
   context {
     source: "declare void @umax_v8i32(ptr, ptr, ptr)",
-    declarations: "declare <8 x i32> @llvm.umax.v8i32(<8 x i32>, <8 x i32>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
     %llvm.umax.v8i32:llvm<ptr> = g.global [@llvm.umax.v8i32]
@@ -387,7 +396,6 @@ func @umax_v8i32 {
 func @umin_v4i64 {
   context {
     source: "declare void @umin_v4i64(ptr, ptr, ptr)",
-    declarations: "declare <4 x i64> @llvm.umin.v4i64(<4 x i64>, <4 x i64>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
     %llvm.umin.v4i64:llvm<ptr> = g.global [@llvm.umin.v4i64]
@@ -456,7 +464,6 @@ func @umin_v4i64 {
 func @smin_v4i32_constant {
   context {
     source: "declare void @smin_v4i32_constant(ptr, ptr)",
-    declarations: "declare <4 x i32> @llvm.smin.v4i32(<4 x i32>, <4 x i32>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 -5, i32 100, i32 7>"]
@@ -515,7 +522,6 @@ func @smin_v4i32_constant {
 func @bitreverse_v4i32 {
   context {
     source: "declare void @bitreverse_v4i32(ptr, ptr)",
-    declarations: "declare <4 x i32> @llvm.bitreverse.v4i32(<4 x i32>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
     %llvm.bitreverse.v4i32:llvm<ptr> = g.global [@llvm.bitreverse.v4i32]
@@ -569,7 +575,6 @@ func @bitreverse_v4i32 {
 func @abs_v8i32 {
   context {
     source: "declare void @abs_v8i32(ptr, ptr)",
-    declarations: "declare <8 x i32> @llvm.abs.v8i32(<8 x i32>, i1)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<i1> = g.constant [constant="i1 false"]
@@ -656,7 +661,6 @@ func @abs_v8i32 {
 func @sqrt_v4f64 {
   context {
     source: "declare void @sqrt_v4f64(ptr, ptr)",
-    declarations: "declare <4 x double> @llvm.sqrt.v4f64(<4 x double>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
     %llvm.sqrt.v4f64:llvm<ptr> = g.global [@llvm.sqrt.v4f64]
@@ -695,7 +699,6 @@ func @sqrt_v4f64 {
 func @reduce_smax_v8i32 {
   context {
     source: "declare i32 @reduce_smax_v8i32(ptr)",
-    declarations: "declare i32 @llvm.vector.reduce.smax.v8i32(<8 x i32>)",
   }
   ^entry(%0:state, %a:llvm<ptr>):
     %llvm.vector.reduce.smax.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.smax.v8i32]
@@ -756,7 +759,6 @@ func @reduce_smax_v8i32 {
 func @reduce_umin_v4i64 {
   context {
     source: "declare i64 @reduce_umin_v4i64(ptr)",
-    declarations: "declare i64 @llvm.vector.reduce.umin.v4i64(<4 x i64>)",
   }
   ^entry(%0:state, %a:llvm<ptr>):
     %llvm.vector.reduce.umin.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.umin.v4i64]

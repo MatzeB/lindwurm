@@ -4,11 +4,15 @@
 // make_dparser tests with movmsk, a division, a sine in a packed chain.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @llvm.vector.reduce.or.v4i1(<4 x i1>)
+declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
+declare <4 x float> @llvm.sin.v4f32(<4 x float>)
+}
 g = import generic
 func @gather_any {
   context {
     source: "declare i32 @gather_any(ptr)",
-    declarations: "declare i1 @llvm.vector.reduce.or.v4i1(<4 x i1>)\ndeclare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)",
   }
   ^entry(%0:state, %pointers:llvm<ptr>):
     %llvm.vector.reduce.or.v4i1:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i1]
@@ -174,7 +178,6 @@ func @divide_add {
 func @sine {
   context {
     source: "declare void @sine(ptr, ptr, ptr)",
-    declarations: "declare <4 x float> @llvm.sin.v4f32(<4 x float>)",
   }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
     %llvm.sin.v4f32:llvm<ptr> = g.global [@llvm.sin.v4f32]

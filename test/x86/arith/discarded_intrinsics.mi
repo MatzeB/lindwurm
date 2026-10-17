@@ -3,12 +3,15 @@
 // nothing; the compare that only feeds llvm.assume is not computed either.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @llvm.var.annotation.p0.p0(ptr, ptr, ptr, i32, ptr)
+declare void @llvm.sideeffect()
+declare void @llvm.experimental.noalias.scope.decl(metadata)
+declare void @llvm.assume(i1)
+}
 g = import generic
 x = import x86
 func @facts {
-  context {
-    declarations: "declare void @llvm.var.annotation.p0.p0(ptr, ptr, ptr, i32, ptr)\ndeclare void @llvm.sideeffect()\ndeclare void @llvm.experimental.noalias.scope.decl(metadata)\ndeclare void @llvm.assume(i1)",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %n:i32[x.rsi]):
     %1:i64<ptr> = g.iconst [0]
     %2:i32 = g.iconst [1]

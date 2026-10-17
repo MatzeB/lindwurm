@@ -378,7 +378,21 @@ class Parser:
         self.skip_newlines()
         module = MIModule(self._parse_target())
         self.module = module
-        if self.maybe_name("data"):
+        while self.token is not EOS:
+            # A dump written function by function imports a dialect, and
+            # adds data, where a function first needs it.
+            while isinstance(self.token, Name) and self.token.text != "func":
+                self._parse_data()
+                self._parse_imports()
+            if self.token is EOS:
+                break
+            module.add(self._parse_function())
+            self.skip_newlines()
+        return module
+
+    def _parse_data(self) -> None:
+        """A `data { ... }` block of the module's data in LLVM syntax."""
+        while self.maybe_name("data"):
             if self.token is not LBRACE:
                 raise self.fail("expected '{' after 'data'")
             line = self.scanner.token_line + 1
@@ -389,20 +403,12 @@ class Parser:
             self.advance()
             self.end_of_line()
             self.skip_newlines()
-        self._parse_imports()
-        while self.token is not EOS:
-            # A dump written function by function imports a dialect where a
-            # function first needs it.
-            self._parse_imports()
-            module.add(self._parse_function())
-            self.skip_newlines()
-        return module
 
     def _parse_imports(self) -> None:
         """Read file-scoped aliases: after the target declarations, or between
         functions, ahead of the first use."""
         dialects = self.context.dialect_operations
-        while isinstance(self.token, Name) and self.token.text != "func":
+        while isinstance(self.token, Name) and self.token.text not in ("func", "data"):
             alias = self.expect_name("a dialect alias")
             self.expect(EQUAL)
             if not self.maybe_name("import"):

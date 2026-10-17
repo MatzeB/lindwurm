@@ -8,13 +8,14 @@
 // the shell test.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @abort()
+declare i32 @next(i32)
+}
 g = import generic
 x = import x86
 // Keep the abort call before a successor-free TRAP.
 func @checked {
-  context {
-    declarations: "declare void @abort()",
-  }
   ^entry(%0:state, %a:i32[x.rdi]):
     %abort:i64<ptr> = g.global [@abort]
     %1:i32 = g.iconst [0]
@@ -68,9 +69,6 @@ func @never {
 // ```
 // Keep the trapping path free of return-edge callee-save operands.
 func @pressure {
-  context {
-    declarations: "declare void @abort()\ndeclare i32 @next(i32)",
-  }
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %c:i32[x.rdx]):
     %abort:i64<ptr> = g.global [@abort]
     %1:i32 = g.iconst [0]

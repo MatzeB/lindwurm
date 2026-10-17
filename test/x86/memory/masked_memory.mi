@@ -7,13 +7,18 @@
 // store_inner touches only bytes 4..27.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i32> @llvm.masked.load.v8i32.p0(ptr, i32, <8 x i1>, <8 x i32>)
+declare void @llvm.masked.store.v8i32.p0(<8 x i32>, ptr, i32, <8 x i1>)
+declare <4 x double> @llvm.masked.load.v4f64.p0(ptr, i32, <4 x i1>, <4 x double>)
+declare <4 x i32> @llvm.masked.load.v4i32.p0(ptr, i32, <4 x i1>, <4 x i32>)
+}
 g = import generic
 // The lanes below %n, as a vectorized loop's remainder reads them; the others
 // take the pass-through value.
 func @load_first_v8i32 {
   context {
     source: "declare void @load_first_v8i32(ptr, i32, ptr)",
-    declarations: "declare <8 x i32> @llvm.masked.load.v8i32.p0(ptr, i32, <8 x i1>, <8 x i32>)",
   }
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>, %out:llvm<ptr>):
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -2, i32 -3, i32 -4, i32 -5, i32 -6, i32 -7, i32 -8>"]
@@ -183,7 +188,6 @@ func @load_first_v8i32 {
 func @store_first_v8i32 {
   context {
     source: "declare void @store_first_v8i32(ptr, i32, ptr)",
-    declarations: "declare void @llvm.masked.store.v8i32.p0(<8 x i32>, ptr, i32, <8 x i1>)",
   }
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>, %in:llvm<ptr>):
     %1:llvm<i32> = g.constant [constant="i32 4"]
@@ -343,7 +347,6 @@ func @store_first_v8i32 {
 func @load_positive_v4f64 {
   context {
     source: "declare void @load_positive_v4f64(ptr, ptr, ptr)",
-    declarations: "declare <4 x double> @llvm.masked.load.v4f64.p0(ptr, i32, <4 x i1>, <4 x double>)",
   }
   ^entry(%0:state, %p:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
@@ -440,7 +443,6 @@ func @load_positive_v4f64 {
 func @store_inner_v8i32 {
   context {
     source: "declare void @store_inner_v8i32(ptr)",
-    declarations: "declare void @llvm.masked.store.v8i32.p0(<8 x i32>, ptr, i32, <8 x i1>)",
   }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 false>"]
@@ -492,7 +494,6 @@ func @store_inner_v8i32 {
 func @load_all_v4i32 {
   context {
     source: "declare void @load_all_v4i32(ptr, ptr)",
-    declarations: "declare <4 x i32> @llvm.masked.load.v4i32.p0(ptr, i32, <4 x i1>, <4 x i32>)",
   }
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.poison

@@ -3,6 +3,9 @@
   $ cg_test.py --stop-after=x86.isel.x86_select_instructions ${TESTDIR}/miprint.ll
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+  data {
+  declare i32 @bar(i64)
+  }
   g = import generic
   x = import x86
   func @miprint {
@@ -25,6 +28,9 @@ Generic MIR preserves types, operation attributes and block exits as well.
   $ cat generic.mi
   target triple = "x86_64-unknown-linux-gnu"
   target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+  data {
+  declare i32 @bar(i64)
+  }
   g = import generic
   func @miprint {
     ^entry(%0:state, %base:llvm<ptr>, %i:llvm<i64>):

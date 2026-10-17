@@ -1,11 +1,13 @@
 // RUN: --run-pass=isel.infinite_loops.end_infinite_loops
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @g(i64)
+}
 g = import generic
 func @forever {
   context {
     source: "declare void @forever(i64)",
-    declarations: "declare i64 @g(i64)",
   }
   ^entry(%0:state, %a:llvm<i64>):
     %g:llvm<ptr> = g.global [@g]
@@ -36,7 +38,6 @@ func @forever {
 func @branchy {
   context {
     source: "declare void @branchy(i64)",
-    declarations: "declare i64 @g(i64)",
   }
   ^entry(%0:state, %a:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 1"]
@@ -102,7 +103,6 @@ func @branchy {
 func @conditional_only {
   context {
     source: "declare void @conditional_only(i64)",
-    declarations: "declare i64 @g(i64)",
   }
   ^entry(%0:state, %a:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 1"]

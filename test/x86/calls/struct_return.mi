@@ -5,12 +5,13 @@
 // receives each member on its normal invoke edge before selecting the field.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { double, double } @__muldc3(double, double, double, double)
+declare { ptr, ptr } @pair(ptr)
+}
 g = import generic
 x = import x86
 func @complex_square {
-  context {
-    declarations: "declare { double, double } @__muldc3(double, double, double, double)",
-  }
   ^entry(%0:state, %re:llvm<double>[x.xmm0], %im:llvm<double>[x.xmm1]):
     %__muldc3:i64<ptr> = g.global [@__muldc3]
     %c:llvm<{ double, double }>, %1:state = g.call [function_type=llvm<"{ double, double } (double, double, double, double)">] %__muldc3, %re, %im, %re, %im, %0
@@ -114,9 +115,6 @@ func @constant {
 // }
 // ```
 func @forward {
-  context {
-    declarations: "declare { ptr, ptr } @pair(ptr)",
-  }
   ^entry(%0:state, %p:i64<ptr>):
     %pair:i64<ptr> = g.global [@pair]
     %r:llvm<{ ptr, ptr }>, %1:state = g.call [function_type=llvm<"{ ptr, ptr } (ptr)">, tail_kind=$g.tail_call.tail] %pair, %p, %0
@@ -134,9 +132,6 @@ func @forward {
 // }
 // ```
 func @invoke_pair {
-  context {
-    declarations: "declare { ptr, ptr } @pair(ptr)",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %1:i64<ptr> = g.iconst [0]
     %pair:i64<ptr> = g.global [@pair]

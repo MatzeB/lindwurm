@@ -6,6 +6,9 @@
 // a byte multiplies by the constant's 8-bit value.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare signext i8 @byte_at(ptr, i64)
+}
 g = import generic
 x = import x86
 // Values of which only the low bits are read, and narrow results.
@@ -31,9 +34,6 @@ func @byte_at {
 // ```
 // The caller extends a signext i8 result itself.
 func @widened {
-  context {
-    declarations: "declare signext i8 @byte_at(ptr, i64)",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %i:i64[x.rsi]):
     %byte_at:i64<ptr> = g.global [@byte_at]
     %v:i32<i8>[x.rax], %1:state = g.call [function_type=llvm<"i8 (ptr, i64)">, return_attributes=(Attribute(name="signext", argument=null, is_string=false))] %byte_at, %p:x.rdi, %i:x.rsi, %0

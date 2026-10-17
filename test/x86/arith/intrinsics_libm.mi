@@ -3,11 +3,15 @@
 // llvm.floor.f64 becomes floor, llvm.floor.f32 floorf, llvm.pow.f64 pow.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.floor.f64(double)
+declare float @llvm.floor.f32(float)
+declare double @llvm.pow.f64(double, double)
+}
 g = import generic
 func @call_floor {
   context {
     source: "declare double @call_floor(double)",
-    declarations: "declare double @llvm.floor.f64(double)",
   }
   ^entry(%0:state, %x:llvm<double>):
     %llvm.floor.f64:llvm<ptr> = g.global [@llvm.floor.f64]
@@ -30,7 +34,6 @@ func @call_floor {
 func @call_floorf {
   context {
     source: "declare float @call_floorf(float)",
-    declarations: "declare float @llvm.floor.f32(float)",
   }
   ^entry(%0:state, %x:llvm<float>):
     %llvm.floor.f32:llvm<ptr> = g.global [@llvm.floor.f32]
@@ -53,7 +56,6 @@ func @call_floorf {
 func @call_pow {
   context {
     source: "declare double @call_pow(double, double)",
-    declarations: "declare double @llvm.pow.f64(double, double)",
   }
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
     %llvm.pow.f64:llvm<ptr> = g.global [@llvm.pow.f64]

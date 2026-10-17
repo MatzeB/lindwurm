@@ -5,14 +5,32 @@
 // with masks. The libm calls are intrinsics_libm.mi.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @llvm.ctlz.i64(i64, i1)
+declare i32 @llvm.ctlz.i32(i32, i1)
+declare i16 @llvm.ctlz.i16(i16, i1)
+declare i8 @llvm.ctlz.i8(i8, i1)
+declare i64 @llvm.cttz.i64(i64, i1)
+declare i16 @llvm.cttz.i16(i16, i1)
+declare i8 @llvm.cttz.i8(i8, i1)
+declare i16 @llvm.bswap.i16(i16)
+declare i64 @llvm.bswap.i64(i64)
+declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
+declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)
+declare { i8, i1 } @llvm.uadd.with.overflow.i8(i8, i8)
+declare void @llvm.trap()
+declare void @llvm.invariant.end.p0(ptr, i64, ptr)
+declare ptr @llvm.invariant.start.p0(i64, ptr)
+declare i8 @llvm.bitreverse.i8(i8)
+declare i16 @llvm.bitreverse.i16(i16)
+declare i32 @llvm.bitreverse.i32(i32)
+declare i64 @llvm.bitreverse.i64(i64)
+}
 g = import generic
 x = import x86
 // Intrinsics that are one or two instructions on baseline x86-64, or a libm
 // call: x86/isel/_isel_intrinsics.py. The functions ending in p have zero as poison.
 func @clz64 {
-  context {
-    declarations: "declare i64 @llvm.ctlz.i64(i64, i1)",
-  }
   ^entry(%0:state, %x:i64[x.rdi]):
     %1:i32<i1> = g.iconst [0]
     %llvm.ctlz.i64:i64<ptr> = g.global [@llvm.ctlz.i64]
@@ -34,9 +52,6 @@ func @clz64 {
 // g = import generic
 // ```
 func @clz64p {
-  context {
-    declarations: "declare i64 @llvm.ctlz.i64(i64, i1)",
-  }
   ^entry(%0:state, %x:i64[x.rdi]):
     %1:i32<i1> = g.iconst [1]
     %llvm.ctlz.i64:i64<ptr> = g.global [@llvm.ctlz.i64]
@@ -57,9 +72,6 @@ func @clz64p {
 // }
 // ```
 func @clz32 {
-  context {
-    declarations: "declare i32 @llvm.ctlz.i32(i32, i1)",
-  }
   ^entry(%0:state, %x:i32[x.rdi]):
     %1:i32<i1> = g.iconst [0]
     %llvm.ctlz.i32:i64<ptr> = g.global [@llvm.ctlz.i32]
@@ -80,9 +92,6 @@ func @clz32 {
 // }
 // ```
 func @clz16 {
-  context {
-    declarations: "declare i16 @llvm.ctlz.i16(i16, i1)",
-  }
   ^entry(%0:state, %x:i32<i16>[x.rdi]):
     %1:i32<i1> = g.iconst [0]
     %llvm.ctlz.i16:i64<ptr> = g.global [@llvm.ctlz.i16]
@@ -103,9 +112,6 @@ func @clz16 {
 // }
 // ```
 func @clz8 {
-  context {
-    declarations: "declare i8 @llvm.ctlz.i8(i8, i1)",
-  }
   ^entry(%0:state, %x:i32<i8>[x.rdi]):
     %1:i32<i1> = g.iconst [0]
     %llvm.ctlz.i8:i64<ptr> = g.global [@llvm.ctlz.i8]
@@ -127,9 +133,6 @@ func @clz8 {
 // }
 // ```
 func @clz8p {
-  context {
-    declarations: "declare i8 @llvm.ctlz.i8(i8, i1)",
-  }
   ^entry(%0:state, %x:i32<i8>[x.rdi]):
     %1:i32<i1> = g.iconst [1]
     %llvm.ctlz.i8:i64<ptr> = g.global [@llvm.ctlz.i8]
@@ -151,9 +154,6 @@ func @clz8p {
 // }
 // ```
 func @ctz64 {
-  context {
-    declarations: "declare i64 @llvm.cttz.i64(i64, i1)",
-  }
   ^entry(%0:state, %x:i64[x.rdi]):
     %1:i32<i1> = g.iconst [0]
     %llvm.cttz.i64:i64<ptr> = g.global [@llvm.cttz.i64]
@@ -173,9 +173,6 @@ func @ctz64 {
 // }
 // ```
 func @ctz64p {
-  context {
-    declarations: "declare i64 @llvm.cttz.i64(i64, i1)",
-  }
   ^entry(%0:state, %x:i64[x.rdi]):
     %1:i32<i1> = g.iconst [1]
     %llvm.cttz.i64:i64<ptr> = g.global [@llvm.cttz.i64]
@@ -195,9 +192,6 @@ func @ctz64p {
 // }
 // ```
 func @ctz16 {
-  context {
-    declarations: "declare i16 @llvm.cttz.i16(i16, i1)",
-  }
   ^entry(%0:state, %x:i32<i16>[x.rdi]):
     %1:i32<i1> = g.iconst [0]
     %llvm.cttz.i16:i64<ptr> = g.global [@llvm.cttz.i16]
@@ -218,9 +212,6 @@ func @ctz16 {
 // }
 // ```
 func @ctz8 {
-  context {
-    declarations: "declare i8 @llvm.cttz.i8(i8, i1)",
-  }
   ^entry(%0:state, %x:i32<i8>[x.rdi]):
     %1:i32<i1> = g.iconst [0]
     %llvm.cttz.i8:i64<ptr> = g.global [@llvm.cttz.i8]
@@ -241,9 +232,6 @@ func @ctz8 {
 // }
 // ```
 func @bswap16 {
-  context {
-    declarations: "declare i16 @llvm.bswap.i16(i16)",
-  }
   ^entry(%0:state, %x:i32<i16>[x.rdi]):
     %llvm.bswap.i16:i64<ptr> = g.global [@llvm.bswap.i16]
     %1:i32<i16> = g.bswap %x
@@ -261,9 +249,6 @@ func @bswap16 {
 // }
 // ```
 func @bswap64 {
-  context {
-    declarations: "declare i64 @llvm.bswap.i64(i64)",
-  }
   ^entry(%0:state, %x:i64[x.rdi]):
     %llvm.bswap.i64:i64<ptr> = g.global [@llvm.bswap.i64]
     %1:i64 = g.bswap %x
@@ -281,9 +266,6 @@ func @bswap64 {
 // }
 // ```
 func @umulo2 {
-  context {
-    declarations: "declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)",
-  }
   ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi], %p:i64<ptr>[x.rdx]):
     %llvm.umul.with.overflow.i64:i64<ptr> = g.global [@llvm.umul.with.overflow.i64]
     %r:llvm<{ i64, i1 }>, %1:state = g.call [function_type=llvm<"{ i64, i1 } (i64, i64)">] %llvm.umul.with.overflow.i64, %x, %y, %0
@@ -307,9 +289,6 @@ func @umulo2 {
 // }
 // ```
 func @smulo32 {
-  context {
-    declarations: "declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)",
-  }
   ^entry(%0:state, %x:i32[x.rdi], %y:i32[x.rsi], %p:i64<ptr>[x.rdx]):
     %llvm.smul.with.overflow.i32:i64<ptr> = g.global [@llvm.smul.with.overflow.i32]
     %r:llvm<{ i32, i1 }>, %1:state = g.call [function_type=llvm<"{ i32, i1 } (i32, i32)">] %llvm.smul.with.overflow.i32, %x, %y, %0
@@ -333,9 +312,6 @@ func @smulo32 {
 // }
 // ```
 func @uaddo8 {
-  context {
-    declarations: "declare { i8, i1 } @llvm.uadd.with.overflow.i8(i8, i8)",
-  }
   ^entry(%0:state, %x:i32<i8>[x.rdi], %y:i32<i8>[x.rsi], %p:i64<ptr>[x.rdx]):
     %llvm.uadd.with.overflow.i8:i64<ptr> = g.global [@llvm.uadd.with.overflow.i8]
     %r:llvm<{ i8, i1 }>, %1:state = g.call [function_type=llvm<"{ i8, i1 } (i8, i8)">] %llvm.uadd.with.overflow.i8, %x, %y, %0
@@ -359,9 +335,6 @@ func @uaddo8 {
 // }
 // ```
 func @trap {
-  context {
-    declarations: "declare void @llvm.trap()",
-  }
   ^entry(%0:state):
     %llvm.trap:i64<ptr> = g.global [@llvm.trap]
     %1:state = g.call [function_type=llvm<"void ()">] %llvm.trap, %0
@@ -376,9 +349,6 @@ func @trap {
 // }
 // ```
 func @inv {
-  context {
-    declarations: "declare void @llvm.invariant.end.p0(ptr, i64, ptr)\ndeclare ptr @llvm.invariant.start.p0(i64, ptr)",
-  }
   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
     %llvm.invariant.end.p0:i64<ptr> = g.global [@llvm.invariant.end.p0]
     %1:i64 = g.iconst [4]
@@ -402,9 +372,6 @@ func @inv {
 // ```
 // bitreverse: bswap, then nibbles, pairs of bits and bits swapped with masks.
 func @bitreverse8 {
-  context {
-    declarations: "declare i8 @llvm.bitreverse.i8(i8)",
-  }
   ^entry(%0:state, %x:i32<i8>[x.rdi]):
     %llvm.bitreverse.i8:i64<ptr> = g.global [@llvm.bitreverse.i8]
     %r:i32<i8>, %1:state = g.call [function_type=llvm<"i8 (i8)">] %llvm.bitreverse.i8, %x, %0
@@ -436,9 +403,6 @@ func @bitreverse8 {
 // }
 // ```
 func @bitreverse16 {
-  context {
-    declarations: "declare i16 @llvm.bitreverse.i16(i16)",
-  }
   ^entry(%0:state, %x:i32<i16>[x.rdi]):
     %llvm.bitreverse.i16:i64<ptr> = g.global [@llvm.bitreverse.i16]
     %r:i32<i16>, %1:state = g.call [function_type=llvm<"i16 (i16)">] %llvm.bitreverse.i16, %x, %0
@@ -471,9 +435,6 @@ func @bitreverse16 {
 // }
 // ```
 func @bitreverse32 {
-  context {
-    declarations: "declare i32 @llvm.bitreverse.i32(i32)",
-  }
   ^entry(%0:state, %x:i32[x.rdi]):
     %llvm.bitreverse.i32:i64<ptr> = g.global [@llvm.bitreverse.i32]
     %r:i32, %1:state = g.call [function_type=llvm<"i32 (i32)">] %llvm.bitreverse.i32, %x, %0
@@ -506,9 +467,6 @@ func @bitreverse32 {
 // }
 // ```
 func @bitreverse64 {
-  context {
-    declarations: "declare i64 @llvm.bitreverse.i64(i64)",
-  }
   ^entry(%0:state, %x:i64[x.rdi]):
     %llvm.bitreverse.i64:i64<ptr> = g.global [@llvm.bitreverse.i64]
     %r:i64, %1:state = g.call [function_type=llvm<"i64 (i64)">] %llvm.bitreverse.i64, %x, %0

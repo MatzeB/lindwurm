@@ -8,6 +8,21 @@
 // shuffles; AVX2 uses YMM pieces and FMA contracts to one rounding step.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @llvm.vector.reduce.add.v8i32(<8 x i32>)
+declare i32 @llvm.vector.reduce.add.v4i32(<4 x i32>)
+declare i8 @llvm.vector.reduce.xor.v32i8(<32 x i8>)
+declare i8 @llvm.vector.reduce.xor.v16i8(<16 x i8>)
+declare i64 @llvm.vector.reduce.and.v4i64(<4 x i64>)
+declare i64 @llvm.vector.reduce.and.v2i64(<2 x i64>)
+declare i16 @llvm.vector.reduce.or.v16i16(<16 x i16>)
+declare i16 @llvm.vector.reduce.or.v8i16(<8 x i16>)
+declare i32 @llvm.vector.reduce.add.v16i32(<16 x i32>)
+declare i8 @llvm.vector.reduce.add.v32i8(<32 x i8>)
+declare i8 @llvm.vector.reduce.add.v16i8(<16 x i8>)
+declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
+declare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)
+}
 g = import generic
 x = import x86
 // Wide vector operations, split into 128-bit pieces by the x86 vector
@@ -2383,9 +2398,6 @@ func @extract_v8i32 {
 // Guard reduce_add_v8i32: llvm.vector.reduce.add.v8i32; preserve matching
 // lanes and value flow.
 func @reduce_add_v8i32 {
-  context {
-    declarations: "declare i32 @llvm.vector.reduce.add.v8i32(<8 x i32>)\ndeclare i32 @llvm.vector.reduce.add.v4i32(<4 x i32>)",
-  }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.add.v8i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
@@ -2422,9 +2434,6 @@ func @reduce_add_v8i32 {
 // Guard reduce_xor_v32i8: llvm.vector.reduce.xor.v32i8; preserve matching
 // lanes and value flow.
 func @reduce_xor_v32i8 {
-  context {
-    declarations: "declare i8 @llvm.vector.reduce.xor.v32i8(<32 x i8>)\ndeclare i8 @llvm.vector.reduce.xor.v16i8(<16 x i8>)",
-  }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.xor.v32i8:i64<ptr> = g.global [@llvm.vector.reduce.xor.v32i8]
     %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
@@ -2465,9 +2474,6 @@ func @reduce_xor_v32i8 {
 // Guard reduce_and_v4i64: llvm.vector.reduce.and.v4i64; preserve matching
 // lanes and value flow.
 func @reduce_and_v4i64 {
-  context {
-    declarations: "declare i64 @llvm.vector.reduce.and.v4i64(<4 x i64>)\ndeclare i64 @llvm.vector.reduce.and.v2i64(<2 x i64>)",
-  }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.and.v4i64:i64<ptr> = g.global [@llvm.vector.reduce.and.v4i64]
     %1:llvm<<2 x i64>>, %2:state = g.load [align=1] %in, %0
@@ -2502,9 +2508,6 @@ func @reduce_and_v4i64 {
 // Guard reduce_or_v16i16: llvm.vector.reduce.or.v16i16; preserve matching
 // lanes and value flow.
 func @reduce_or_v16i16 {
-  context {
-    declarations: "declare i16 @llvm.vector.reduce.or.v16i16(<16 x i16>)\ndeclare i16 @llvm.vector.reduce.or.v8i16(<8 x i16>)",
-  }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.or.v16i16:i64<ptr> = g.global [@llvm.vector.reduce.or.v16i16]
     %1:llvm<<8 x i16>>, %2:state = g.load [align=1] %in, %0
@@ -2543,9 +2546,6 @@ func @reduce_or_v16i16 {
 // Guard reduce_add_v16i32: llvm.vector.reduce.add.v16i32; preserve matching
 // lanes and value flow.
 func @reduce_add_v16i32 {
-  context {
-    declarations: "declare i32 @llvm.vector.reduce.add.v16i32(<16 x i32>)\ndeclare i32 @llvm.vector.reduce.add.v4i32(<4 x i32>)",
-  }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.add.v16i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v16i32]
     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
@@ -2594,9 +2594,6 @@ func @reduce_add_v16i32 {
 // Guard reduce_add_v32i8: llvm.vector.reduce.add.v32i8; preserve matching
 // lanes and value flow.
 func @reduce_add_v32i8 {
-  context {
-    declarations: "declare i8 @llvm.vector.reduce.add.v32i8(<32 x i8>)\ndeclare i8 @llvm.vector.reduce.add.v16i8(<16 x i8>)",
-  }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.vector.reduce.add.v32i8:i64<ptr> = g.global [@llvm.vector.reduce.add.v32i8]
     %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
@@ -4782,9 +4779,6 @@ func @zext_v3i8_i64 {
 // Guard fmuladd_v8float: llvm.fmuladd.v8f32; preserve matching lanes and
 // value flow.
 func @fmuladd_v8float {
-  context {
-    declarations: "declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)\ndeclare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)",
-  }
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
     %1:llvm<<4 x float>>, %2:state = g.load [align=1] %in, %0
