@@ -107,6 +107,21 @@ reverse uses, while protecting external executable and debug uses. Cleared
 inputs are an intermediate state and must be filled or their owners erased
 before semantic verification.
 
+`set_phi_incomings(phi, &[(value, predecessor), ...])` replaces a PHI's complete
+ordered input list atomically, including changes in its length. Result identity,
+position, name, fast-math flags, and metadata stay intact. Operand handles survive
+by position; extra slots are added or retired, and retired handles are not
+recycled. Failure preserves links, use ordering, metadata, and formatting hints;
+an identical list is a no-op. Types and function scopes are checked, and repeated
+predecessors must carry identical values. Empty lists and self/forward references
+support staged construction. The operation does not alter terminators or infer
+CFG edges: passes repair edge multiplicity, PHI placement, and dominance before
+module verification. An empty PHI is complete only in a predecessor-free block.
+The existing `append_phi_incoming` and `remove_phi_incoming` remain available
+for incremental edits; complete replacement can also fill previously unfilled
+operand slots. This uses the same link/shape transaction as ordinary instruction
+rewrites, while keeping the PHI's operation and caller-managed properties.
+
 `erase_blocks(blocks)` removes a checked set of non-entry blocks, including
 their instructions and debug records; `erase_block(block)` handles one block.
 Repeated IDs are ignored, and batch erasure returns the distinct block count.

@@ -3288,3 +3288,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_block_erasure_comparison.log. No external checkout was changed
   and no LLVM binary ran. Automatic unreachable-region cleanup, further CFG
   editing, intrinsic semantics, and broader IR coverage remain ongoing work.
+
+## 2026-10-16 — Atomic replacement of complete PHI incoming lists
+
+- Added set_phi_incomings for ordered (value, predecessor) pairs. It preserves
+  result identity/name, instruction position, fast-math flags, and all metadata.
+  Operand handles survive by position; resizing adds or retires slots without
+  recycling retired handles. Identical lists retain use ordering and active
+  formatting hints. Invalid types, scopes, handles, and inconsistent values for
+  repeated predecessors fail before edits.
+- Extracted the existing instruction link/shape transaction for reuse by the
+  PHI setter. General rewrite_instruction retains its form restrictions and
+  existing metadata policy, while a PHI input edit keeps caller-managed flags
+  and metadata. The shared transaction retains failure rollback and no-op
+  behavior. Existing incremental PHI APIs are unchanged.
+- CFG multiplicity, placement, and dominance remain the transformation's job.
+  Empty lists, self/forward references, and previously unfilled operand slots
+  support staged construction. Empty PHIs remain complete only without incoming
+  CFG edges, matching local LLVM LLParser/Verifier behavior and existing tests.
+- Five tests cover parallel inputs, metadata/flag/result/slot identity, no-op
+  directives, type/scope/foreign-handle rejection, resize/retirement/re-growth,
+  native branch/switch repair after PHI resizing, empty/self-referencing loops,
+  and filling staged slots. General rewrite and construction regression tests
+  also exercise the extracted shared transaction and its original policies.
+- All 142 targeted tests pass (five new plus 137 existing construction/rewrite/
+  value-graph tests), as do formatting, Clippy across all targets, and diff
+  checks. The new fixture matches Python canonical roundtrip (1/1):
+  /tmp/llparse_phi_edits_comparison.log. Other logs:
+  /tmp/llparse_phi_edits_verified_tests.log,
+  /tmp/llparse_phi_edits_final_focused.log,
+  /tmp/llparse_phi_edits_final_clippy.log. The full Rust suite was not rerun for
+  this chunk. No external checkout was changed and no LLVM binary ran. Broader
+  CFG/analysis support, intrinsic semantics, and IR coverage remain ongoing.

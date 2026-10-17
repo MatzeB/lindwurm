@@ -12,6 +12,7 @@ mod gep_queries;
 mod integer_folding;
 mod memory_queries;
 mod operand_views;
+mod phi_edits;
 mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;

@@ -123,14 +123,33 @@ impl Module {
         if !rewritable(self.instruction_form(id)?) || !rewritable(new_form) {
             return Err(IrError::InvalidInstructionRewrite);
         }
-        for &value in values {
-            self.value(value)?;
-        }
         let data = self.prepare_instruction_data(data)?;
         if std::mem::discriminant(&data)
             != std::mem::discriminant(&Self::default_instruction_data(&opcode))
         {
             return Err(IrError::InvalidInstructionData);
+        }
+        if self.replace_instruction_state(id, opcode, data, values)? {
+            self.instructions[id.slot]
+                .as_mut()
+                .unwrap()
+                .metadata
+                .retain(|attachment| matches!(attachment.kind.as_bytes(), b"dbg" | b"annotation"));
+        }
+        Ok(())
+    }
+
+    /// Shared transactional link/shape replacement. Callers decide which forms
+    /// can change and which metadata remains valid for their operation.
+    pub(super) fn replace_instruction_state(
+        &mut self,
+        id: InstructionId,
+        opcode: Opcode,
+        data: InstructionData,
+        values: &[ValueId],
+    ) -> Result<bool, IrError> {
+        for &value in values {
+            self.value(value)?;
         }
         let original = self.instruction(id)?;
         let old_slots = original.operands.clone();
@@ -145,7 +164,7 @@ impl Module {
                 .map(|(_, operand)| operand.value)
                 .eq(values.iter().copied().map(Some))
         {
-            return self.check_linked_instruction(id);
+            return self.check_linked_instruction(id).map(|()| false);
         }
         let mut original_uses = HashMap::new();
         for value in old_operands
@@ -203,11 +222,6 @@ impl Module {
             return Err(error);
         }
         self.discard_use_list_orders();
-        self.instructions[id.slot]
-            .as_mut()
-            .unwrap()
-            .metadata
-            .retain(|attachment| matches!(attachment.kind.as_bytes(), b"dbg" | b"annotation"));
-        Ok(())
+        Ok(true)
     }
 }
