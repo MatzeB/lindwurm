@@ -135,7 +135,7 @@ impl Module {
             self.append_cfg_operand(plan.instruction, label);
         }
         self.append_cfg_operand(switch, value);
-        self.append_cfg_operand(switch, self.blocks[destination.slot].value);
+        self.append_cfg_operand(switch, self.block(destination)?.value);
         self.drop_switch_weights(switch);
         Ok(case_index)
     }

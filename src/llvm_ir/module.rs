@@ -1,5 +1,6 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 mod attribute_validation;
+mod block_erasure;
 mod cfg_edits;
 mod cfg_queries;
 mod comdats;
@@ -2250,7 +2251,7 @@ pub struct Module {
     use_list_orders: Vec<UseListOrder>,
     summaries: Vec<SummaryEntry>,
     summary_numbers: HashMap<u64, SummaryId>,
-    blocks: Vec<Block>,
+    blocks: Vec<Option<Block>>,
     instructions: Vec<Option<Instruction>>,
     values: Vec<Value>,
     literal_constants: HashMap<(Type, LiteralConstantKey), ValueId>,
@@ -3492,7 +3493,10 @@ impl Module {
 
     pub fn block(&self, id: BlockId) -> Result<&Block, IrError> {
         self.check(id.module)?;
-        self.blocks.get(id.slot).ok_or(IrError::InvalidHandle)
+        self.blocks
+            .get(id.slot)
+            .and_then(Option::as_ref)
+            .ok_or(IrError::InvalidHandle)
     }
 
     pub fn debug_record(&self, id: DebugRecordId) -> Result<&DebugRecord, IrError> {
@@ -3558,6 +3562,8 @@ impl Module {
             operands,
         }));
         self.blocks[block.slot]
+            .as_mut()
+            .unwrap()
             .items
             .insert(position, BlockItem::DebugRecord(id));
         Ok(id)
@@ -3579,6 +3585,8 @@ impl Module {
             }
         }
         self.blocks[parent.slot]
+            .as_mut()
+            .unwrap()
             .items
             .retain(|item| *item != BlockItem::DebugRecord(id));
         self.debug_records[id.slot] = None;
@@ -4931,12 +4939,12 @@ impl Module {
             slot: self.blocks.len(),
         };
         let value = self.add_value(Type::Label, name.clone(), ValueKind::Block(id));
-        self.blocks.push(Block {
+        self.blocks.push(Some(Block {
             parent: function,
             value,
             instructions: Vec::new(),
             items: Vec::new(),
-        });
+        }));
         self.functions[function.slot].blocks.push(id);
         Ok(id)
     }
@@ -5038,9 +5046,17 @@ impl Module {
             }
         }
         self.discard_use_list_orders();
-        self.blocks[source.slot].instructions.remove(source_index);
-        self.blocks[source.slot].items.remove(source_item);
-        let block = &mut self.blocks[target.slot];
+        self.blocks[source.slot]
+            .as_mut()
+            .unwrap()
+            .instructions
+            .remove(source_index);
+        self.blocks[source.slot]
+            .as_mut()
+            .unwrap()
+            .items
+            .remove(source_item);
+        let block = self.blocks[target.slot].as_mut().unwrap();
         let index = anchor.map_or(block.instructions.len(), |anchor| {
             block
                 .instructions
@@ -5164,8 +5180,16 @@ impl Module {
         self.functions[function.slot]
             .blocks
             .insert(block_index + 1, target);
-        let instructions = self.blocks[source.slot].instructions.split_off(index);
-        let items = self.blocks[source.slot].items.split_off(item_index);
+        let instructions = self.blocks[source.slot]
+            .as_mut()
+            .unwrap()
+            .instructions
+            .split_off(index);
+        let items = self.blocks[source.slot]
+            .as_mut()
+            .unwrap()
+            .items
+            .split_off(item_index);
         for &id in &instructions {
             self.instructions[id.slot].as_mut().unwrap().parent = target;
         }
@@ -5174,8 +5198,8 @@ impl Module {
                 self.debug_records[id.slot].as_mut().unwrap().parent = target;
             }
         }
-        self.blocks[target.slot].instructions = instructions;
-        self.blocks[target.slot].items = items;
+        self.blocks[target.slot].as_mut().unwrap().instructions = instructions;
+        self.blocks[target.slot].as_mut().unwrap().items = items;
         let branch = self.append_instruction(source, Opcode::Br, None, 1)?;
         let target_value = self.block(target)?.value;
         self.set_operand(self.instruction(branch)?.operands[0], target_value)?;
@@ -5359,18 +5383,19 @@ impl Module {
             data,
             metadata: Vec::new(),
         }));
-        self.blocks[block.slot].instructions.insert(position, id);
-        let item_position = self.blocks[block.slot]
+        let block = self.blocks[block.slot].as_mut().unwrap();
+        block.instructions.insert(position, id);
+        let item_position = block
             .instructions
             .get(position + 1)
             .and_then(|next| {
-                self.blocks[block.slot]
+                block
                     .items
                     .iter()
                     .position(|item| *item == BlockItem::Instruction(*next))
             })
-            .unwrap_or(self.blocks[block.slot].items.len());
-        self.blocks[block.slot]
+            .unwrap_or(block.items.len());
+        block
             .items
             .insert(item_position, BlockItem::Instruction(id));
         Ok(id)
@@ -7951,9 +7976,13 @@ impl Module {
             self.names.remove(&result);
         }
         self.blocks[block.slot]
+            .as_mut()
+            .unwrap()
             .instructions
             .retain(|&instruction| instruction != id);
         self.blocks[block.slot]
+            .as_mut()
+            .unwrap()
             .items
             .retain(|item| *item != BlockItem::Instruction(id));
         self.instructions[id.slot] = None;
@@ -8006,6 +8035,9 @@ impl Module {
         }
         let mut record_items = HashSet::new();
         for (slot, block) in self.blocks.iter().enumerate() {
+            let Some(block) = block else {
+                continue;
+            };
             let id = BlockId {
                 module: self.id,
                 slot,

@@ -106,6 +106,27 @@ set and erases it. This permits dead SSA cycles without leaving dangling
 reverse uses, while protecting external executable and debug uses. Cleared
 inputs are an intermediate state and must be filled or their owners erased
 before semantic verification.
+
+`erase_blocks(blocks)` removes a checked set of non-entry blocks, including
+their instructions and debug records; `erase_block(block)` handles one block.
+Repeated IDs are ignored, and batch erasure returns the distinct block count.
+The block arena leaves tombstones, so surviving handles and function block
+order remain stable and later insertions never revive erased handles. Erasure
+also invalidates block labels, instruction results, operand slots, and debug
+record handles, and removes their names. Empty blocks under construction can
+be discarded through the same API.
+All checks precede mutation. Block-label and instruction-result uses must be
+owned by instructions/debug records in the selected set, allowing internal
+CFG and SSA cycles. An outside CFG edge, PHI predecessor/value, blockaddress,
+metadata, or debug-wrapper reference prevents deletion with `LiveUses`.
+Wrappers are independent graph objects even if a selected record is their
+only consumer; the caller must repair their value references first. The entry
+block is protected with `InvalidEntryBlock`; the API does not turn a definition
+into a declaration or choose a new entry. A pass can repair outgoing PHIs with
+the existing edge helpers before erasing a dead region. Successful deletion
+does not imply that an arbitrary selected region was semantically removable;
+the transformation still proves that condition.
+
 The current verifier checks both sides of every link, ownership, opcode
 operand counts and types, phi/predecessor consistency, and SSA dominance for
 reachable uses. Reachable same-block uses require the definition to come first;

@@ -3255,3 +3255,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   the full Rust suite was not rerun. No external checkout was changed and no
   LLVM binary ran. Broader IR/intrinsic coverage and analysis support remain
   ongoing work.
+
+## 2026-10-16 — Stable block tombstones and checked batch erasure
+
+- Converted the private block arena to optional slots, matching instruction
+  tombstones. Block access rejects erased handles; allocation never reuses old
+  slots. Construction rollback, instruction movement/insertion, block splitting,
+  edge editing, debug-record teardown, and link verification handle live slots
+  explicitly. Function block order remains a separate list of live handles.
+- Added erase_blocks and erase_block for non-entry blocks. Preflight validates
+  handles, entry protection, selected inputs, and outside uses of labels/results
+  before changing state. Instructions and records in the set may refer to each
+  other, allowing CFG/SSA cycles. Teardown removes their operand links, names,
+  debug records, values, and function-list entries. Batch IDs deduplicate and
+  the result counts distinct blocks, including batches spanning functions.
+- Outside CFG/PHI, blockaddress, metadata, and debug-wrapper uses reject deletion
+  with LiveUses. Independent wrappers must have their value references repaired
+  even when their only consumer is a selected record. This low-level operation
+  neither invents replacements for outside uses nor chooses a new entry; entry
+  blocks are rejected. The existing edge helpers can repair surviving PHIs
+  before a dead region is erased. Callers still prove removal is appropriate.
+- Six regression tests cover cyclic block/SSA teardown, debug records,
+  surviving/stale handles, names and fresh allocations, block/edge splitting
+  after tombstones, empty staged blocks, multi-function batches, duplicate IDs,
+  foreign/stale handles, entry/outside-use rejection with unchanged roundtrips,
+  external instruction/debug-wrapper/blockaddress references, and PHI repair
+  followed by successful deletion.
+- Full Rust tests, including the six new erasure tests and doctests, pass:
+  /tmp/llparse_block_erasure_full.log. Formatting, Clippy across all targets,
+  and diff checks also pass: /tmp/llparse_block_erasure_clippy.log. The new
+  fixture matches Python canonical roundtrip (1/1):
+  /tmp/llparse_block_erasure_comparison.log. No external checkout was changed
+  and no LLVM binary ran. Automatic unreachable-region cleanup, further CFG
+  editing, intrinsic semantics, and broader IR coverage remain ongoing work.

@@ -83,8 +83,14 @@ impl Module {
             if let Some(result) = self.instructions[id.slot].as_ref().unwrap().result {
                 self.names.remove(&result);
             }
-            self.blocks[block.slot].instructions.remove(position);
             self.blocks[block.slot]
+                .as_mut()
+                .unwrap()
+                .instructions
+                .remove(position);
+            self.blocks[block.slot]
+                .as_mut()
+                .unwrap()
                 .items
                 .retain(|item| *item != BlockItem::Instruction(id));
             self.instructions.truncate(instruction_count);
