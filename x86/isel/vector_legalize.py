@@ -836,13 +836,13 @@ def _is_mask_vector(value: Value) -> bool:
 def _lane_bound_masks(
     function: MIFunction, layout: DataLayout, vectors: X86VectorLegalization
 ) -> set[Value]:
-    """The masks read by an operation whose data results go only to
-    operations that unroll and read no mask: a select under the mask, an
-    extension of it. Their readers go lane by lane then, where a select or
-    a `cmov` per lane beats an integer blend per lane, so the masks stay
-    `<N x i1>`, as `llvm.experimental.cttz.elts` expands to a select whose
-    unsigned maximum is taken lane by lane."""
+    """Keep a mask scalar only when all its readers feed operations that
+    unroll and read no mask. A select or extension with only such users
+    costs less lane by lane, as the select for `cttz.elts` does. Another
+    reader, such as a bitcast testing whether any lane matches, needs the
+    packed compare even when the first-set-lane reader is cold."""
     excluded: set[Value] = set()
+    lane_bound: set[Operation] = set()
     for block in function:
         for operation in block:
             masks = [v for v in g.data_inputs(operation) if _is_mask_vector(v)]
@@ -860,5 +860,12 @@ def _lane_bound_masks(
                     for reader in readers
                 )
             ):
+                lane_bound.add(operation)
                 excluded.update(masks)
-    return excluded
+    return {
+        mask
+        for mask in excluded
+        if all(
+            isinstance(use, OpOperand) and use.owner in lane_bound for use in mask.uses
+        )
+    }

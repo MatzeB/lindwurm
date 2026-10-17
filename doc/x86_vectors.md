@@ -470,9 +470,12 @@ result type:
 Masks that are only extracted lane by lane, as masked loads and stores
 expanded into branches read theirs, stay `<N x i1>`: a scalar compare per
 lane is cheaper than a packed one and a shift and move per lane, unless
-another mask of their graph becomes integer lanes. Masks whose selects and
-extensions feed only operations that unroll stay `<N x i1>` too
-(`_lane_bound_masks()`): a select per lane beats an integer blend per lane.
+another mask of their graph becomes integer lanes. Masks whose every reader
+is a select or extension feeding only operations that unroll stay `<N x i1>`
+too (`_lane_bound_masks()`): a select per lane beats an integer blend per
+lane. A shared mask with a packed reader still promotes: a cold `cttz.elts`
+expansion must not scalarize the compare and bitcast used to test for a match
+in a hot search loop (`cttz_shared_mask.mi`).
 Each group is decided on its own (doc/vector_legalization.md, step 8).
 With SSE4.1 selection makes a blend one `pblendvb`, whose mask goes in XMM0,
 and with AVX one `vpblendvb`, where it sees that the mask's lanes are all

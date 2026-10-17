@@ -349,11 +349,14 @@ code shows in the existing captures and is checked there.
    rules stay, as cost decisions rather than graph decisions: a group of
    compares whose lanes are only extracted is promoted only beside
    another promoted group of its graph, whose compares take the same
-   vectors (test/x86/vector/vector_mask_graphs.mi), and a mask whose data
-   readers feed only operations that unroll stays `<N x i1>`
+   vectors (test/x86/vector/vector_mask_graphs.mi), and a mask whose every
+   reader feeds only operations that unroll stays `<N x i1>`
    (`_lane_bound_masks()`), where a select or `cmov` per lane beats an
    integer blend per lane: `llvm.experimental.cttz.elts` expands to a
    select whose unsigned maximum goes lane by lane (cttz_elts_asm.mi).
+   A shared mask read by a packed operation, such as a bitcast testing for
+   any set lane, still promotes even when another reader goes lane by lane
+   (cttz_shared_mask.mi).
    Lanes of other integer widths (`<4 x i24>`) still go lane by lane, as
    scalar legalization then promotes each one; the benchmark IR has none,
    and lanes over 64 bits scalarize as before.
