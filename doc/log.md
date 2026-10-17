@@ -4744,3 +4744,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full textual removal still requires replacing historical comparison oracles
   and retiring the compatibility IR/parser/printer and layout adapters. General
   recurrence/formula selection and the x86 cost solver remain unported.
+
+## 2026-10-16 — Separate native lexical utilities and migrate foundational tests
+
+- Extracted model-independent lexical scanning into llvm_parse/lexical.rs:
+  comments, quotes, delimiter depth/matching, top-level splitting and body
+  boundaries. The native reader imports these directly. Moved the historical
+  module/constant parsers into llvm_parse/syntax, leaving the primary module
+  with native entry points, diagnostics and explicit compatibility exports.
+  Lexical helper implementations are unchanged apart from location/visibility.
+- Migrated all fourteen tests in tests/llvm.rs from syntax-model assertions to
+  native graph queries and verified canonical roundtrips, retaining the original
+  type/layout, aggregate rejection, CFG, instruction/result, attribute, multiline
+  assembly/metadata and source-boundary cases. Type-name namespace layout and
+  recursive preferred-alignment diagnostics also use native module snapshots.
+  The latter uses unverified native construction so its invalid recursive body
+  can reach the layout diagnostic intentionally.
+- Tests now check decoded assembly/metadata bytes rather than retained source
+  spelling. Numeric argument slots are printer-assigned, while byval type links
+  remain identified native types. Unknown opcodes are rejected instead of
+  accepted as opaque text. ModuleID comments are not stored as semantic data.
+  The exception-handling test supplies a required personality for verification.
+- An old CFG expectation rejected two textual returns after one label. LLVM's
+  AsmParser/LLParser.cpp parses a new implicit block after a terminator, as the
+  native reader already does. The migrated test checks two implicit blocks and
+  separately proves that two terminators constructed in one native block fail
+  verification. This is a legacy Rust test/model discrepancy, not a confirmed
+  Python bug. No new Python bug was recorded.
+- All 177 focused tests pass: /tmp/llparse_lexical_final_targeted.log covers
+  foundational/native graph, type names, preferred alignment, instruction
+  continuations and historical pass regressions. Clippy across all targets with
+  warnings denied, formatting and diff checks pass:
+  /tmp/llparse_lexical_clippy.log and /tmp/llparse_lexical_fmt_check.log.
+- Deterministic verified parse/print/reparse replays retain Assembler 216/216,
+  Transforms 350/350 and mixed Bitcode/Verifier/Other 336/350. The mixed sample's
+  per-file pass/fail classifications are identical to the preceding baseline:
+  /tmp/llparse_lexical_assembler.json, /tmp/llparse_lexical_transforms.json and
+  /tmp/llparse_lexical_mixed.json. Historical fixture descriptions remain outside
+  current accepted text coverage; no LLVM executables were used.
+- Remaining test dependencies on syntax IR are five files rather than eight:
+  the countdown/address/recurrence/LCSSA differential comparisons and the legacy
+  pass tests. Next is replacement of these historical oracles and migration of
+  their assertions, then deletion of compatibility passes/model/parser/printer,
+  syntax layout adapters and llvm_syntax_roundtrip. Textual retirement and the
+  broader LLVM IR goal remain incomplete.

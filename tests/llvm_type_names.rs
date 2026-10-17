@@ -46,19 +46,14 @@ entry:
     let output = stable(&module);
     assert!(output.contains("%0 = type { i8 }"));
     assert!(output.contains("%\"0\" = type { i64 }"));
-    // The compatibility reader/layout keep the namespace tags too.
-    let syntax = llvm_parse::syntax::parse(source).unwrap();
-    let syntax_layout = DataLayout::for_syntax_module(&syntax).unwrap();
+    // Layout also resolves unbound named references with their namespace tags.
     assert_eq!(
-        syntax_layout
+        layout
             .alloc_size(&Type::Named(TypeName::Number(0)))
             .unwrap(),
         1
     );
-    assert_eq!(
-        syntax_layout.alloc_size(&Type::Named("0".into())).unwrap(),
-        8
-    );
+    assert_eq!(layout.alloc_size(&Type::Named("0".into())).unwrap(), 8);
     module.rename_named_type(numbered, "Renamed").unwrap();
     assert_eq!(module.named_type_ref(numbered).unwrap(), a);
     assert_eq!(module.named_type_id("0"), Some(named));

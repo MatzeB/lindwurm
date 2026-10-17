@@ -1,5 +1,6 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
-use super::{ParseError, closing_delimiter, error, split_top_level, strip_comment};
+use super::lexical::{closing_delimiter, split_top_level, strip_comment};
+use super::{ParseError, error};
 use crate::llvm_ir::{
     AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, AttributeKind, CallProperties, CallingConvention, CastFlags,
@@ -4269,8 +4270,9 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
         if text.is_empty() {
             continue;
         }
-        let label =
-            text.ends_with(':') && !super::quote_open(&text) && super::delimiter_depth(&text) == 0;
+        let label = text.ends_with(':')
+            && !super::lexical::quote_open(&text)
+            && super::lexical::delimiter_depth(&text) == 0;
         let definition = !label && strip_keyword(&text, "define").is_some();
         let declaration = !label && strip_keyword(&text, "declare").is_some();
         let attribute_group = !label && strip_keyword(&text, "attributes").is_some();
@@ -4278,13 +4280,13 @@ fn value_source_statements(input: &str) -> Result<Vec<(usize, String)>, ParseErr
             || text.starts_with('@') && split_top_level(&text, '=').len() > 1
             || !label && matches!(keyword_prefix(&text).0, "global" | "constant");
         loop {
-            let quoted = super::quote_open(&text);
+            let quoted = super::lexical::quote_open(&text);
             let incomplete = if definition {
-                !super::header_has_body_start(&text)
-                    && super::split_inline_function(&text).is_none()
+                !super::lexical::header_has_body_start(&text)
+                    && super::lexical::split_inline_function(&text).is_none()
             } else {
                 text != "}"
-                    && (super::delimiter_depth(&text) > 0
+                    && (super::lexical::delimiter_depth(&text) > 0
                         || quoted
                         || text.ends_with(',')
                         || text.ends_with('=')

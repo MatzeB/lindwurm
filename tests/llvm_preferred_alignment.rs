@@ -187,7 +187,7 @@ fn named_type_snapshots_and_layout_failures_match_abi_query_contracts() {
     }
     assert!(layout.pointer_abi_alignment(1 << 24).is_err());
     assert!(layout.pointer_preferred_alignment(1 << 24).is_err());
-    let cycle = llvm_parse::syntax::parse("%S = type { %S }\n").unwrap();
-    let cycle = DataLayout::for_syntax_module(&cycle).unwrap();
+    let cycle = llvm_parse::parse_module_unverified("%S = type { %S }\n").unwrap();
+    let cycle = DataLayout::for_module(&cycle).unwrap();
     assert!(cycle.preferred_alignment(&ty("%S")).is_err());
 }

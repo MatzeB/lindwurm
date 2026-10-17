@@ -1847,3 +1847,30 @@ own tests still exist, so this is not complete textual-model removal. Remaining
 retirement work includes replacing historical differential oracles and removing
 the compatibility model and its reader/printer. General LSR solver completion
 is independent of this API migration.
+
+### Textual model retirement: shared reader and foundational tests
+
+The native reader now imports temporary lexical helpers from
+llvm_parse/lexical.rs. They scan comments, quotes, delimiters, top-level fields
+and function body boundaries without constructing syntax-model values. The
+historical module/constant readers live in llvm_parse/syntax instead of the
+primary reader module; the remaining compatibility aliases can disappear with
+its last pass callers. Helper behavior is preserved by this extraction.
+
+All fourteen foundational tests in tests/llvm.rs now use native modules, operand
+handles and semantic constant/metadata/assembly data. Type-name namespace and
+recursive layout diagnostics also use native modules. Numeric assembly slots
+are derived by the printer rather than asserted as stored argument names.
+Multiple textual terminators can start implicit blocks, matching LLVM's
+AsmParser/LLParser.cpp; constructing multiple terminators in one native block
+still fails verification. Unknown opcodes are rejected instead of retained as
+opaque instruction text. Multiline strings are checked by their decoded bytes
+and canonical roundtrip, and exception-handling input includes its required
+personality. ModuleID comments are not semantic module data.
+
+Remaining test dependencies on syntax IR are now five files: the four linked
+pass differential comparisons (countdown, scaled address, recurrence and LCSSA)
+and tests/llvm_passes.rs. Replacing those historical oracles/legacy assertions
+is the next removal step. The compatibility IR/parser/printer, layout adapters
+and llvm_syntax_roundtrip example still need deletion after those replacements;
+this extraction alone does not complete textual removal.
