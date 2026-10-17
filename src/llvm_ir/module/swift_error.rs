@@ -1,67 +1,6 @@
 //! Swift error storage contracts for checked edits and final verification.
 use super::*;
 
-/// Read a proposed local edit without publishing properties or use links.
-#[derive(Clone, Copy, Default)]
-pub(super) struct SwiftErrorView<'a> {
-    pub operand: Option<(OperandId, ValueId)>,
-    pub alloca: Option<(InstructionId, &'a AllocaProperties)>,
-    pub call: Option<(InstructionId, &'a CallProperties)>,
-    pub parameter: Option<(FunctionId, usize, &'a [Attribute])>,
-}
-
-impl SwiftErrorView<'_> {
-    fn input(&self, module: &Module, slot: OperandId) -> Result<Option<ValueId>, IrError> {
-        if let Some((changed, value)) = self.operand
-            && changed == slot
-        {
-            return Ok(Some(value));
-        }
-        Ok(module.operand(slot)?.value)
-    }
-
-    fn parameter<'a>(
-        &'a self,
-        module: &'a Module,
-        function: FunctionId,
-        index: usize,
-    ) -> Result<Option<&'a [Attribute]>, IrError> {
-        if let Some((changed, argument, attributes)) = self.parameter
-            && changed == function
-            && argument == index
-        {
-            return Ok(Some(attributes));
-        }
-        Ok(module.function(function)?.argument_attributes(index))
-    }
-
-    fn alloca<'a>(
-        &'a self,
-        module: &'a Module,
-        id: InstructionId,
-    ) -> Result<Option<&'a AllocaProperties>, IrError> {
-        if let Some((changed, properties)) = self.alloca
-            && changed == id
-        {
-            return Ok(Some(properties));
-        }
-        Ok(module.instruction(id)?.alloca_properties())
-    }
-
-    fn call<'a>(
-        &'a self,
-        module: &'a Module,
-        id: InstructionId,
-    ) -> Result<Option<&'a CallProperties>, IrError> {
-        if let Some((changed, properties)) = self.call
-            && changed == id
-        {
-            return Ok(Some(properties));
-        }
-        Ok(module.instruction(id)?.call_properties())
-    }
-}
-
 fn marked(attributes: &[Attribute]) -> bool {
     attributes
         .iter()
@@ -74,10 +13,14 @@ impl Module {
     /// false. This inspects installed flags, not full validity; verify the IR
     /// before relying on the contract's restrictions on uses.
     pub fn is_swift_error_value(&self, value: ValueId) -> Result<bool, IrError> {
-        self.swift_error_value(value, SwiftErrorView::default())
+        self.swift_error_value(value, StorageContractView::default())
     }
 
-    fn swift_error_value(&self, value: ValueId, view: SwiftErrorView<'_>) -> Result<bool, IrError> {
+    fn swift_error_value(
+        &self,
+        value: ValueId,
+        view: StorageContractView<'_>,
+    ) -> Result<bool, IrError> {
         Ok(match self.value(value)?.kind {
             ValueKind::Argument { function, index } => marked(
                 view.parameter(self, function, index)?
@@ -98,7 +41,7 @@ impl Module {
         id: InstructionId,
         properties: &CallProperties,
         index: usize,
-        view: SwiftErrorView<'_>,
+        view: StorageContractView<'_>,
     ) -> Result<Option<bool>, IrError> {
         if properties
             .argument_attributes
@@ -129,7 +72,7 @@ impl Module {
     fn check_swift_error_alloca(
         &self,
         id: InstructionId,
-        view: SwiftErrorView<'_>,
+        view: StorageContractView<'_>,
         allow_pending: bool,
     ) -> Result<(), IrError> {
         let Some(properties) = view.alloca(self, id)? else {
@@ -174,7 +117,7 @@ impl Module {
         &self,
         slot: OperandId,
         value: ValueId,
-        mut view: SwiftErrorView<'_>,
+        mut view: StorageContractView<'_>,
         allow_pending: bool,
     ) -> Result<(), IrError> {
         view.operand = Some((slot, value));
@@ -263,7 +206,7 @@ impl Module {
         properties: &CallProperties,
         index: usize,
         value: ValueId,
-        view: SwiftErrorView<'_>,
+        view: StorageContractView<'_>,
         allow_pending: bool,
     ) -> Result<(), IrError> {
         let swift = self.swift_error_value(value, view)?;
@@ -286,7 +229,7 @@ impl Module {
     pub(super) fn check_swift_error_instruction(
         &self,
         id: InstructionId,
-        view: SwiftErrorView<'_>,
+        view: StorageContractView<'_>,
         allow_pending: bool,
     ) -> Result<(), IrError> {
         let instruction = self.instruction(id)?;
@@ -304,7 +247,7 @@ impl Module {
     pub(super) fn check_swift_error_users(
         &self,
         value: ValueId,
-        view: SwiftErrorView<'_>,
+        view: StorageContractView<'_>,
     ) -> Result<(), IrError> {
         for &slot in self.value(value)?.uses() {
             self.check_swift_error_operand(slot, value, view, true)?;

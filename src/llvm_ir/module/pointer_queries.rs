@@ -57,8 +57,25 @@ impl Module {
 
     fn strip_pointer_casts_impl(
         &self,
+        value: ValueId,
+        kind: StripKind,
+    ) -> Result<ValueId, IrError> {
+        self.strip_pointer_casts_with_view(value, kind, StorageContractView::default())
+    }
+
+    pub(super) fn strip_inbounds_offsets_with_view(
+        &self,
+        value: ValueId,
+        view: StorageContractView<'_>,
+    ) -> Result<ValueId, IrError> {
+        self.strip_pointer_casts_with_view(value, StripKind::InBounds, view)
+    }
+
+    fn strip_pointer_casts_with_view(
+        &self,
         mut value: ValueId,
         kind: StripKind,
+        view: StorageContractView<'_>,
     ) -> Result<ValueId, IrError> {
         let mut seen = HashSet::new();
         loop {
@@ -78,7 +95,7 @@ impl Module {
                 }
                 ValueKind::Constant => match data.constant.as_ref().ok_or(IrError::BrokenLink)? {
                     Constant::Cast { opcode, operand } if strip_cast(*opcode, kind) => {
-                        self.linked_pointer_input(*operand)?
+                        view.input(self, *operand)?.ok_or(IrError::BrokenLink)?
                     }
                     Constant::GetElementPtr {
                         properties,
@@ -88,7 +105,7 @@ impl Module {
                         if !self.strip_gep_indices(indices, Some(properties.inbounds), kind)? {
                             return Ok(value);
                         }
-                        self.linked_pointer_input(base)?
+                        view.input(self, base)?.ok_or(IrError::BrokenLink)?
                     }
                     _ => return Ok(value),
                 },
@@ -98,24 +115,23 @@ impl Module {
                         let &[input] = instruction.operands() else {
                             return Err(IrError::InvalidOperandCount);
                         };
-                        self.linked_pointer_input(input)?
+                        view.input(self, input)?.ok_or(IrError::BrokenLink)?
                     } else if instruction.opcode == Opcode::GetElementPtr {
                         let operands = instruction.gep_operands().ok_or(IrError::BrokenLink)?;
                         if !self.strip_gep_indices(
                             operands.indices,
-                            instruction
-                                .gep_properties()
-                                .map(|properties| properties.inbounds),
+                            view.gep(self, id)?.map(|properties| properties.inbounds),
                             kind,
                         )? {
                             return Ok(value);
                         }
-                        self.linked_pointer_input(operands.base)?
+                        view.input(self, operands.base)?
+                            .ok_or(IrError::BrokenLink)?
                     } else if matches!(
                         instruction.opcode,
                         Opcode::Call | Opcode::Invoke | Opcode::CallBr
                     ) {
-                        let Some(argument) = self.call_returned_argument(id)? else {
+                        let Some(argument) = view.returned_argument(self, id)? else {
                             return Ok(value);
                         };
                         argument

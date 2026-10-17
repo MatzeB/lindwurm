@@ -73,7 +73,8 @@ impl Module {
         self.verify_instruction_sizedness(instruction)?;
         self.verify_instruction_data(instruction, true)?;
         if !self.defer_instruction_metadata_contracts {
-            self.check_swift_error_instruction(id, SwiftErrorView::default(), true)?;
+            self.check_swift_error_instruction(id, StorageContractView::default(), true)?;
+            self.check_inalloca_call(id, StorageContractView::default(), true)?;
         }
         for &slot in instruction.operands() {
             self.check_operand_assignment(
@@ -97,6 +98,9 @@ impl Module {
         }
         if let Some(result) = instruction.result {
             self.check_dependent_value_uses(std::iter::once(result))?;
+            if !self.defer_instruction_metadata_contracts && self.is_storage_pointer(result)? {
+                self.check_inalloca_users(result, StorageContractView::default())?;
+            }
         }
         Ok(())
     }

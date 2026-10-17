@@ -3637,3 +3637,25 @@ active hints, invalid/empty selections and a natively constructed 1,024-block
 chain. Completed examples pass native verification and stable print/reparse.
 The API copies block contents; it does not copy function attributes, prototypes,
 personality or function metadata, or establish full inlining equivalence.
+
+### Inalloca call provenance
+
+Verification checks a last actual call argument marked `inalloca`, including
+attributes inherited from a matching direct callee. The shared native pointer
+walk follows casts, inbounds GEPs (including dynamic offsets), and returned-call
+arguments. A discovered alloca must carry the independent `inalloca` marker.
+Other roots remain unknown and accepted; even zero-offset non-inbounds GEPs
+stop this walk. This is conservative provenance checking, not a proof of stack
+ordering, allocation lifetime or target ABI lowering legality.
+
+Checked allocation/GEP/call property edits, parameter attribute edits, operand
+replacement, RAUW and instruction rewrites recheck affected consumers through
+pointer-producing users. Candidate property views or transactional final links
+ensure validation sees the proposed state. A rejected change preserves links,
+reverse uses and use-list hints. Missing links remain available for staged
+construction; final verification requires complete links.
+
+The checked last-actual-argument index also handles variadic frames and calls
+with no fixed parameters safely. LLVM 21.1.8 instead indexes the last fixed
+parameter; the resulting wrong rejection, missed check and crash are recorded
+as LLVM-007 in doc/llvm_bugs.md.

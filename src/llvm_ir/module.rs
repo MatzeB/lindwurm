@@ -35,6 +35,7 @@ mod function_queries;
 mod gep_queries;
 mod global_edits;
 mod global_queries;
+mod inalloca;
 mod indirect_queries;
 mod integer_folding;
 mod intrinsic_upgrade;
@@ -65,6 +66,7 @@ mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;
 mod ssa_repair;
+mod storage_contracts;
 mod summary_edits;
 mod swift_error;
 mod symbol_erasure;
@@ -117,7 +119,7 @@ pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use swift_error::SwiftErrorView;
+use storage_contracts::StorageContractView;
 pub use type_queries::{TypeQueryError, TypeSizeKind};
 pub use use_queries::ValueUse;
 
@@ -2212,6 +2214,7 @@ pub enum IrError {
     InvalidShuffleMask,
     InvalidAlloca,
     InvalidSwiftError,
+    InvalidInAlloca,
     InvalidSwitch,
     InvalidBlockAddress,
     DuplicateName,
@@ -3108,14 +3111,28 @@ impl Module {
         )?;
         self.check_function_signature_attributes(function, Some((index, &attributes)))?;
         if !self.defer_instruction_metadata_contracts {
-            let view = SwiftErrorView {
+            let view = StorageContractView {
                 parameter: Some((function, index, &attributes)),
-                ..SwiftErrorView::default()
+                ..StorageContractView::default()
             };
             self.check_swift_error_users(argument, view)?;
             // A declaration's parameter attributes also constrain matching
             // direct call sites which inherit the changed attribute.
             self.check_swift_error_users(data.value, view)?;
+            let affects_provenance = [AttributeKind::InAlloca, AttributeKind::Returned]
+                .into_iter()
+                .any(|kind| {
+                    data.argument_attributes(index)
+                        .unwrap()
+                        .iter()
+                        .any(|attribute| attribute.kind() == Some(kind))
+                        != attributes
+                            .iter()
+                            .any(|attribute| attribute.kind() == Some(kind))
+                });
+            if affects_provenance {
+                self.check_inalloca_users(data.value, view)?;
+            }
         }
         let entry = self.functions[function.slot]
             .as_mut()
@@ -6051,6 +6068,17 @@ impl Module {
             self.verify_gep_source_type(&properties.source_element_type)?;
             self.check_gep_path_values(&properties, &values[1..])?;
         }
+        if !self.defer_instruction_metadata_contracts
+            && let Some(result) = instruction.result
+        {
+            self.check_inalloca_users(
+                result,
+                StorageContractView {
+                    gep: Some((id, &properties)),
+                    ..StorageContractView::default()
+                },
+            )?;
+        }
         self.instructions[id.slot]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
@@ -6186,12 +6214,13 @@ impl Module {
             return Err(IrError::TypeMismatch);
         }
         if !self.defer_instruction_metadata_contracts {
-            let view = SwiftErrorView {
+            let view = StorageContractView {
                 alloca: Some((id, &properties)),
-                ..SwiftErrorView::default()
+                ..StorageContractView::default()
             };
             self.check_swift_error_instruction(id, view, true)?;
             self.check_swift_error_users(result, view)?;
+            self.check_inalloca_users(result, view)?;
         }
         self.instructions[id.slot]
             .as_mut()
@@ -6487,12 +6516,22 @@ impl Module {
         if !self.defer_instruction_metadata_contracts {
             self.check_swift_error_instruction(
                 id,
-                SwiftErrorView {
+                StorageContractView {
                     call: Some((id, &properties)),
-                    ..SwiftErrorView::default()
+                    ..StorageContractView::default()
                 },
                 true,
             )?;
+            let view = StorageContractView {
+                call: Some((id, &properties)),
+                ..StorageContractView::default()
+            };
+            self.check_inalloca_call(id, view, true)?;
+            if let Some(result) = instruction.result
+                && self.is_storage_pointer(result)?
+            {
+                self.check_inalloca_users(result, view)?;
+            }
         }
         self.instructions[id.slot]
             .as_mut()
@@ -7419,7 +7458,12 @@ impl Module {
                 }
                 self.check_operand_type(id, value)?;
                 if !self.defer_instruction_metadata_contracts {
-                    self.check_swift_error_operand(id, value, SwiftErrorView::default(), true)?;
+                    self.check_swift_error_operand(
+                        id,
+                        value,
+                        StorageContractView::default(),
+                        true,
+                    )?;
                     self.read_noalias_scope_declaration(instruction, true, Some((id, value)))?;
                 }
                 Ok(())
@@ -7760,6 +7804,13 @@ impl Module {
 
     pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), IrError> {
         let old = *self.operand(id)?;
+        if old.value != Some(value)
+            && !self.defer_instruction_metadata_contracts
+            && matches!(old.owner, OperandOwner::Instruction(_))
+            && self.is_storage_pointer(value)?
+        {
+            return self.set_operands(&[(id, value)]);
+        }
         if old.value != Some(value) && matches!(old.owner, OperandOwner::IndirectSymbol(_)) {
             return self.set_operands(&[(id, value)]);
         }
@@ -7841,8 +7892,23 @@ impl Module {
             self.values[value.slot].uses.push(slot);
         }
         let validation = (|| {
+            let mut instructions = HashSet::new();
             for &(slot, value) in &normalized {
                 self.check_operand_assignment(slot, value)?;
+                if !self.defer_instruction_metadata_contracts
+                    && self.is_storage_pointer(value)?
+                    && let OperandOwner::Instruction(id) = self.operand(slot)?.owner
+                {
+                    instructions.insert(id);
+                }
+            }
+            for id in instructions {
+                self.check_inalloca_call(id, StorageContractView::default(), true)?;
+                if let Some(result) = self.instruction(id)?.result
+                    && self.is_storage_pointer(result)?
+                {
+                    self.check_inalloca_users(result, StorageContractView::default())?;
+                }
             }
             self.check_dependent_value_uses(dependent_roots)
         })();
@@ -9013,7 +9079,8 @@ impl Module {
                     let form = self.instruction_form(id)?;
                     self.verify_instruction_sizedness(instruction)?;
                     self.verify_instruction_data(instruction, false)?;
-                    self.check_swift_error_instruction(id, SwiftErrorView::default(), false)?;
+                    self.check_swift_error_instruction(id, StorageContractView::default(), false)?;
+                    self.check_inalloca_call(id, StorageContractView::default(), false)?;
                     if instruction.parent != block_id
                         || (instruction.opcode.is_terminator()
                             && index + 1 != block.instructions().len())

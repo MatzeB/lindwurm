@@ -7568,3 +7568,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   or corpus replay is claimed for this additive query API.
 - Native inalloca call-provenance enforcement is the next consumer; it is not
   claimed complete by these queries. The broader LLVM IR goal remains open.
+
+## 2026-10-17 — Checked inalloca provenance and transitive pointer edits
+
+- Added conservative call-provenance validation through native inbounds pointer
+  walks. A discoverable backing alloca must carry inalloca; unknown roots and
+  non-inbounds GEP boundaries remain accepted. Fixed callee attributes are
+  inherited only for a matching direct signature; explicit call attributes
+  apply to indirect and variadic calls as well.
+- Extracted the Swift candidate-property view into shared StorageContractView.
+  Inalloca checks read proposed alloca/GEP/call properties and direct parameter
+  attributes, including returned-argument propagation. Property setters reject
+  invalid transitive consumers before publishing changes. Pointer operand
+  assignments use transactional final links; batched changes, RAUW and native
+  rewrites roll back exact reverse-use ordering and active use-list hints.
+- Six native/source regressions cover complete creation, staged links,
+  transitive casts/inbounds GEPs/returned calls, unknown-root boundaries,
+  callee/attribute edits, rejected property-only joint GEP edits, successful
+  simultaneous base/flag edits and exact failed-edit snapshots. Final verify
+  rejects independently parsed invalid graphs even when their links are valid.
+- Reproduced LLVM-007 in Nix LLVM 21.1.8: the verifier checks the last fixed
+  parameter instead of the marked last actual argument. This causes wrong
+  rejection, missed provenance and a SIGBUS with zero fixed parameters. Rust
+  safely checks the actual marked argument; variadic native regressions and a
+  checked-in valid fixture cover this intentional discrepancy. The pinned LLVM
+  source has the same expression; no executable checkout-version claim is made.
+- The repeatable scripts/compare_llvm_inalloca.py matrix agrees with LLVM 21.1.8
+  on all 24 ordinary acceptance cases, including inherited and indirect
+  attributes, dynamic inbounds walks, zero-offset barriers and invoke:
+  /tmp/llparse_inalloca_llvm_comparison.log. The known crashing variadic case is
+  documented separately. The positive provenance fixture also verifies in LLVM.
+- Focused Nix gates pass 54 tests across eight targets; the final six-test
+  provenance target also passes after adding the property-only joint-edit
+  rollback and checked-in variadic fixture assertions. Evidence:
+  /tmp/llparse_inalloca_focused.log and
+  /tmp/llparse_inalloca_final_target.log. All-target Clippy with warnings denied,
+  formatting and diff checks pass:
+  /tmp/llparse_inalloca_final_clippy.log.
+- Exact corpus replays preserve every per-file status/error/removal count:
+  Assembler 216/216 with 128 DCE removals, Transforms 350/350 with 554 removals,
+  benchmark 250/250 with no removals. Reports:
+  /tmp/llparse_inalloca_{assembler,transforms,bench}_after.json.
+- The full Nix suite is running in /tmp/llparse_inalloca_full_tests.log; focused
+  and corpus results above are complete, but no full-suite pass is claimed yet.
+- This does not claim stack-order/lifetime/target-lowering validation, complete
+  LLVM expressiveness, or additional general strength-reduction solver coverage.
+  No new Python bug is asserted by this work.

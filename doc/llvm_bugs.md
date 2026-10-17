@@ -144,3 +144,39 @@ Local evidence: `/tmp/llparse_swift_error_lcssa_reference.py` and
 `/tmp/llparse_swift_error_lcssa_reference.log`, including separate verifier
 checks of Python's before/after modules. Core dumps were disabled for the
 LLVM pass invocation in this local probe.
+
+## LLVM-007: inalloca provenance checks index the wrong variadic argument
+
+**Executable reproduction:** Nix LLVM 21.1.8 opt on macOS, 2026-10-17.
+The pinned checkout contains the same indexing expression, but has not been
+rebuilt to establish its current runtime behavior.
+
+CallBase::hasInAllocaArgument checks the last actual argument. Verifier.cpp's
+visitCallBase then retrieves argument `FTy->getNumParams() - 1`, the last fixed
+parameter, to check the backing alloca. These indices differ for variadic calls.
+
+On [inalloca_variadic.ll](../tests/fixtures/inalloca_variadic.ll),
+`opt -passes=verify -disable-output` incorrectly rejects the ordinary `%prefix`
+allocation, although the marked last argument `%frame` is an inalloca alloca.
+Conversely, replacing the prefix with a function argument and removing the
+frame's allocation marker passes LLVM verification: it inspects the unknown
+prefix rather than the invalid frame.
+
+With no fixed parameters, the index underflows and LLVM 21.1.8 terminates with
+SIGBUS (exit -10 from Python subprocess on this machine):
+
+```llvm
+declare void @take(...)
+define void @f(ptr %p) {
+  call void (...) @take(ptr inalloca(i8) %p)
+  ret void
+}
+```
+
+Core dumps were disabled for the local crash probe. Evidence:
+`/tmp/llparse_inalloca_initial_reference.log` and
+`/tmp/llparse_inalloca_variadic_reference.log`. Rust checks the actual marked
+last argument and handles zero-fixed-parameter calls safely. Native regressions
+cover marked/unmarked frames and unknown roots for these variadic forms.
+The repeatable `scripts/compare_llvm_inalloca.py` matrix covers ordinary
+provenance cases separately, avoiding the known LLVM crash.
