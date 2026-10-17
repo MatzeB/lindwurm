@@ -32,6 +32,7 @@ pub use cfg_queries::ControlFlowGraph;
 pub use constant_queries::ArrayConstantForm;
 pub use dominance_queries::DominanceInfo;
 pub use effect_queries::{CallBehavior, UnwindMode};
+pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
 use num_bigint::{BigInt, BigUint};
 pub use operand_views::{
@@ -7145,20 +7146,7 @@ impl Module {
         properties: &GepProperties,
         indices: &[ValueId],
     ) -> Result<(), IrError> {
-        let mut current = self.resolve_named_type(&properties.source_element_type)?;
-        for &index in indices.iter().skip(1) {
-            self.value(index)?;
-            current = match current {
-                Type::Array { element, .. } | Type::Vector { element, .. } => element,
-                Type::Struct { fields, .. } => {
-                    let index = self.gep_struct_index(index)?;
-                    fields.get(index).ok_or(IrError::InvalidGep)?
-                }
-                _ => return Err(IrError::InvalidGep),
-            };
-            current = self.resolve_named_type(current)?;
-        }
-        Ok(())
+        self.walk_gep_types(&properties.source_element_type, indices, |_, _, _, _| {})
     }
 
     fn verify_gep_path(

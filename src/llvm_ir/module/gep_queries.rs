@@ -1,10 +1,137 @@
 //! GEP struct selectors shared by operand validation and layout analysis.
 use super::integer_folding::IntegerFolder;
-use super::{IntegerConstantFold, IrError, Module, Type, ValueId};
+use super::{
+    Constant, InstructionId, IntegerConstantFold, IrError, Module, Opcode, Type, ValueId,
+    gep_integer_shape,
+};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 
+/// The role of one GEP index. Pointer is the first index, stepping over whole
+/// source elements; Array/Vector descend into sequential elements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GepIndexKind {
+    Pointer,
+    Array,
+    Vector,
+    StructField(usize),
+}
+
+/// An owned type-path snapshot. Types retain identified-struct handles rather
+/// than expanding nominal identity into structural copies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GepTypeStep {
+    pub index: ValueId,
+    pub kind: GepIndexKind,
+    pub container_type: Type,
+    pub result_type: Type,
+}
+
 impl Module {
+    /// Walk a GEP's indices without needing a base pointer or a data layout.
+    /// The first index steps over source elements, including for structs.
+    /// Sequential indices may be negative, dynamic, or outside static bounds;
+    /// struct indices must fold to an in-range uniform i32 field selector.
+    /// Vector indices must agree in lane count and scalability. Result types
+    /// are element types, not scalar/vector pointer shapes. Sizedness, base
+    /// address space, and inbounds proofs belong to other GEP checks/analyses.
+    pub fn gep_type_path(
+        &self,
+        source: &Type,
+        indices: &[ValueId],
+    ) -> Result<Vec<GepTypeStep>, IrError> {
+        source.validate().map_err(|_| IrError::InvalidType)?;
+        let source = self.bind_type(source)?;
+        let mut path = Vec::with_capacity(indices.len());
+        self.walk_gep_types(&source, indices, |index, kind, container, result| {
+            path.push(GepTypeStep {
+                index,
+                kind,
+                container_type: container.clone(),
+                result_type: result.clone(),
+            });
+        })?;
+        Ok(path)
+    }
+
+    /// Current linked GEP instruction path. The base pointer need not be filled
+    /// for a type-only query; every index and source-type property must exist.
+    pub fn instruction_gep_type_path(
+        &self,
+        id: InstructionId,
+    ) -> Result<Vec<GepTypeStep>, IrError> {
+        let instruction = self.instruction(id)?;
+        if instruction.opcode != Opcode::GetElementPtr {
+            return Err(IrError::InvalidGep);
+        }
+        let properties = instruction.gep_properties().ok_or(IrError::InvalidGep)?;
+        let operands = instruction.gep_operands().ok_or(IrError::InvalidGep)?;
+        let indices = operands
+            .indices
+            .iter()
+            .map(|&slot| self.operand(slot)?.value.ok_or(IrError::BrokenLink))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.gep_type_path(&properties.source_element_type, &indices)
+    }
+
+    /// Current linked GEP constant-expression path.
+    pub fn constant_gep_type_path(&self, value: ValueId) -> Result<Vec<GepTypeStep>, IrError> {
+        let Some(Constant::GetElementPtr {
+            properties,
+            operands,
+        }) = &self.value(value)?.constant
+        else {
+            return Err(IrError::InvalidGep);
+        };
+        let (_, indices) = operands.split_first().ok_or(IrError::InvalidGep)?;
+        let indices = indices
+            .iter()
+            .map(|&slot| self.operand(slot)?.value.ok_or(IrError::BrokenLink))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.gep_type_path(&properties.source_element_type, &indices)
+    }
+
+    pub(super) fn walk_gep_types(
+        &self,
+        source: &Type,
+        indices: &[ValueId],
+        mut visit: impl FnMut(ValueId, GepIndexKind, &Type, &Type),
+    ) -> Result<(), IrError> {
+        let mut current = source;
+        self.resolve_named_type(current)?;
+        let mut vector_shape = None;
+        for (position, &index) in indices.iter().enumerate() {
+            if let Some(shape) =
+                gep_integer_shape(&self.value(index)?.ty).ok_or(IrError::TypeMismatch)?
+            {
+                if vector_shape.is_some_and(|previous| previous != shape) {
+                    return Err(IrError::TypeMismatch);
+                }
+                vector_shape = Some(shape);
+            }
+            let (kind, result) = if position == 0 {
+                (GepIndexKind::Pointer, current)
+            } else {
+                match self.resolve_named_type(current)? {
+                    Type::Array { element, .. } => (GepIndexKind::Array, element.as_ref()),
+                    Type::Vector { element, .. } => (GepIndexKind::Vector, element.as_ref()),
+                    Type::Struct { fields, .. } => {
+                        let field = self.gep_struct_index(index)?;
+                        (
+                            GepIndexKind::StructField(field),
+                            fields.get(field).ok_or(IrError::InvalidGep)?,
+                        )
+                    }
+                    _ => return Err(IrError::InvalidGep),
+                }
+            };
+            self.resolve_named_type(result)?;
+            visit(index, kind, current, result);
+            current = result;
+        }
+        Ok(())
+    }
+
     /// Decode a scalar i32 or a uniform fixed vector of i32 struct selectors.
     /// Supported constant expressions fold before comparison. The result uses
     /// the unsigned i32 bit pattern; the caller checks the struct field bound.

@@ -3361,3 +3361,43 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   attribute/GCOV metadata failures remain. No LLVM binary ran and no external
   checkout was changed. Further CFG/analysis work, intrinsic semantics, and
   broader IR coverage remain ongoing.
+
+## 2026-10-16 — Shared GEP type paths for validation and analyses
+
+- Added gep_type_path(source, indices), instruction_gep_type_path, and
+  constant_gep_type_path. Owned GepTypeStep records include index handles,
+  container/result element types, and typed Pointer/Array/Vector/StructField
+  roles. The first index advances across whole source elements. Nominal struct
+  identities remain module handles, including after type renaming.
+- GEP validation now uses the same borrowed walk without allocating path records
+  or cloning type trees. Public snapshots are collected only when requested.
+  The walk validates integer index shapes and uses the existing integer folder
+  for bounded uniform i32 struct fields; sequential negative/dynamic/out-of-range
+  indices remain valid type paths. Scalar/vector pointer result shapes, source
+  sizedness, address spaces, inbounds proofs, and byte offsets remain separate
+  checks/analyses rather than being inferred from element types.
+- Instruction queries read current source properties and linked indices without
+  requiring a filled base pointer. Missing indices, wrong kinds, invalid paths,
+  and foreign value/instruction/type handles report errors. Requerying reflects
+  operand edits; old records retain original index/type identities and do not
+  freeze mutable named-type definitions. Queries do not rewrite names/constants.
+- Five tests cover nested pointer/array/struct/vector paths in instructions and
+  constants, empty paths, nominal identity/renaming, native index edits and
+  rollback, folded vector struct selectors, vector-shape mismatches, scalable
+  vector elements, sequential bounds/negative indices, invalid fields/index
+  kinds, staged operands, and foreign handles. Expected step behavior was checked
+  against local LLVM GetElementPtrTypeIterator.h and existing validated GEP
+  semantics. The new scalar fixture matches Python canonical roundtrip (1/1):
+  /tmp/llparse_gep_type_path_comparison.log.
+- The full Rust suite passed for the shared validator walk:
+  /tmp/llparse_gep_type_path_full.log. Final focused tests also pass after
+  preserving ForeignHandle for a source type from another module:
+  /tmp/llparse_gep_type_path_final_focused.log. Formatting, Clippy across all
+  targets, example builds, and diff checks pass:
+  /tmp/llparse_gep_type_path_final_clippy.log. The rebuilt final roundtrip
+  binary again matches the new fixture (1/1):
+  /tmp/llparse_gep_type_path_final_comparison.log. All 250 sampled scalar GEP
+  transformations match Python with no unsupported or mismatched cases:
+  /tmp/llparse_gep_type_path_geps_comparison.log. No LLVM binary ran and no
+  external checkout was changed. Further analysis APIs, intrinsic semantics,
+  and broader IR coverage remain ongoing work.

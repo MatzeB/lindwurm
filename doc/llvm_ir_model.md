@@ -573,6 +573,27 @@ SSA values, undef, poison, and unevaluated constants retain their original
 handles as terms. Vector results, scalable layouts, and bit-addressed vector
 elements have explicit errors.
 
+`Module::gep_type_path(source_type, indices)` exposes an owned type-path
+snapshot without a base pointer or DataLayout. `instruction_gep_type_path(id)`
+and `constant_gep_type_path(value)` read current linked GEP operands directly.
+Each `GepTypeStep` contains its index handle, container/result element types,
+and a `GepIndexKind`: the first `Pointer` step advances over whole source
+elements; later `Array`/`Vector` steps descend into elements and `StructField(n)`
+selects a validated field. Named structs retain nominal type handles, including
+across debug-name changes. Types describe indexed elements, independently of
+the GEP result's scalar/vector pointer shape.
+Sequential indices can be dynamic, negative, or outside static array bounds.
+Struct indices require the existing folded uniform i32 rule, and vector index
+shapes must agree. The shared walk supplies GEP validation without allocating
+snapshot records or cloning type trees on the validation path. Public snapshots
+do not mutate constants or names; new queries reflect operand edits, while old
+records retain their original indices. Instruction type-only queries allow an
+unfilled base but require all indices and source properties. Snapshots retain
+type identities rather than freezing module type definitions; requery after
+type-body edits. These queries do not prove source sizedness, base/result
+address-space compatibility, inbounds, or byte offsets; those remain separate
+validation/layout responsibilities.
+
 `Module::gep_struct_index(value)` decodes a scalar i32 constant or a uniform
 fixed vector of i32 constants. Scalar lane expressions and whole-vector
 arithmetic, casts, insertions, and shuffles use the integer folder. It returns
