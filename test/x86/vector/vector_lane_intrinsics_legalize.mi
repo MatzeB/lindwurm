@@ -78,6 +78,9 @@ func @fmuladd_v4f64 {
 //     > ^exit %28
 //   ^exit(%33:state):
 // }
+// data {
+// declare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)
+// }
 // ```
 // Guard fmuladd_v8f32: llvm.fmuladd.v8f32; preserve matching lanes and value
 // flow.
@@ -173,6 +176,9 @@ func @fmuladd_v2f64_scalarized {
 //     g.return
 //     > ^exit %21
 //   ^exit(%24:state):
+// }
+// data {
+// declare i32 @llvm.smax.i32(i32, i32)
 // }
 // ```
 // Guard smax_v8i32: llvm.smax.v8i32; preserve matching lanes and value flow.
@@ -281,6 +287,9 @@ func @smax_v8i32 {
 //     > ^exit %106
 //   ^exit(%110:state):
 // }
+// data {
+// declare i32 @llvm.umax.i32(i32, i32)
+// }
 // ```
 // Guard umax_v8i32: llvm.umax.v8i32; preserve matching lanes and value flow.
 func @umax_v8i32 {
@@ -388,6 +397,9 @@ func @umax_v8i32 {
 //     > ^exit %106
 //   ^exit(%110:state):
 // }
+// data {
+// declare i64 @llvm.umin.i64(i64, i64)
+// }
 // ```
 // Guard umin_v4i64: llvm.umin.v4i64; preserve matching lanes and value flow.
 func @umin_v4i64 {
@@ -451,6 +463,9 @@ func @umin_v4i64 {
 //     > ^exit %50
 //   ^exit(%54:state):
 // }
+// data {
+// declare i32 @llvm.smin.i32(i32, i32)
+// }
 // ```
 // The second operand is a constant vector: each lane gets its own constant.
 // Guard smin_v4i32_constant: llvm.smin.v4i32; preserve matching lanes and
@@ -507,6 +522,9 @@ func @smin_v4i32_constant {
 //     > ^exit %40
 //   ^exit(%42:state):
 // }
+// data {
+// declare i32 @llvm.bitreverse.i32(i32)
+// }
 // ```
 // Guard bitreverse_v4i32: llvm.bitreverse.v4i32; preserve matching lanes and
 // value flow.
@@ -556,6 +574,9 @@ func @bitreverse_v4i32 {
 //     g.return
 //     > ^exit %36
 //   ^exit(%38:state):
+// }
+// data {
+// declare i32 @llvm.abs.i32(i32, i1)
 // }
 // ```
 // A scalar operand, the i1 of abs, goes to every lane as it is.
@@ -640,6 +661,9 @@ func @abs_v8i32 {
 //     g.return
 //     > ^exit %77
 //   ^exit(%79:state):
+// }
+// data {
+// declare <2 x double> @llvm.sqrt.v2f64(<2 x double>)
 // }
 // ```
 // Guard sqrt_v4f64: llvm.sqrt.v4f64; preserve matching lanes and value flow.

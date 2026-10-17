@@ -1221,8 +1221,9 @@ def print_function(
     out: _PrintContext, function: Function, *, symbol_only: bool = False
 ) -> None:
     """Print `function`. With `symbol_only`, print only what a reference to
-    it needs: a declaration without metadata, and for a definition without
-    its function attributes, prefix, prologue and personality either."""
+    it needs, as a declaration has it: no metadata, and for a definition no
+    prefix, prologue and personality either. Its attributes stay, as
+    callers read them."""
     is_declaration = not function.basic_blocks or symbol_only
     definition = bool(function.basic_blocks)
     function_type = cast(FunctionType, function.value_type)
@@ -1275,12 +1276,11 @@ def print_function(
     assert isinstance(function_pointer_type, PointerType)
     if function_pointer_type.address_space_id != out.address_spaces.program:
         out.write(f" addrspace({function_pointer_type.address_space_id})")
-    if not (symbol_only and definition):
-        if function.attributes:
-            out.write(" ")
-            print_attributes(out, function.attributes)
-        for group in function.attribute_groups:
-            out.write(f" #{group.number}")
+    if function.attributes:
+        out.write(" ")
+        print_attributes(out, function.attributes)
+    for group in function.attribute_groups:
+        out.write(f" #{group.number}")
     if function.section is not None:
         out.write(f" section {format_string(function.section)}")
     if function.partition is not None:
@@ -1671,8 +1671,7 @@ class DataPrinter:
         for global_value in selected:
             if isinstance(global_value, Function):
                 print_function(ctx, global_value, symbol_only=True)
-                if not global_value.basic_blocks:
-                    groups.update(map(identity_key, global_value.attribute_groups))
+                groups.update(map(identity_key, global_value.attribute_groups))
             elif isinstance(global_value, GlobalVariable):
                 print_global_variable(ctx, global_value, attachments=False)
                 groups.update(map(identity_key, global_value.attribute_groups))

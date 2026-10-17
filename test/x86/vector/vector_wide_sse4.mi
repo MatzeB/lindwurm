@@ -286,6 +286,9 @@ func @ashr_v4i64_13 {
 //     > ^exit %14
 //   ^exit(%16:state):
 // }
+// data {
+// declare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)
+// }
 // ```
 // Guard fmuladd_v8float: llvm.fmuladd.v8f32; preserve matching lanes and
 // value flow.

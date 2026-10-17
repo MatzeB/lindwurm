@@ -602,6 +602,9 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
                 raise parse.fail("unknown generic instruction flag")
             bits |= _FLAGS[flag]
         values["flags"] = bits
+    if name in (ops.I_UndefValue, ops.I_PoisonValue) and not values:
+        # As llvm2mir makes them: nothing to say beyond the type.
+        return None
     probabilities = values.pop("probabilities", None)
     properties = GenericAttributes(attributes=values, kind=name)
     if probabilities is not None:

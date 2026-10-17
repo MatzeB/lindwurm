@@ -99,6 +99,9 @@ func @addresses {
 //     > ^exit %6
 //   ^exit(%7:state):
 // }
+// data {
+// declare float @llvm.sin.f32(float)
+// }
 // ```
 func @sine_pair {
   ^entry(%0:state, %v:llvm<<2 x float>>, %f:llvm<float>):

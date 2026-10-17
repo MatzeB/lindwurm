@@ -194,6 +194,9 @@ func @v4f64_nofma {
 //     > ^exit %28
 //   ^exit(%33:state):
 // }
+// data {
+// declare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)
+// }
 // ```
 // Guard v8f32_nofma: llvm.fmuladd.v8f32; preserve matching lanes and value
 // flow.

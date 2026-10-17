@@ -28,6 +28,7 @@ from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
 from isel.rewrite import (
     as_value,
+    declare_function,
     emit,
     emit_before,
     input_state,
@@ -53,7 +54,6 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep
 from llvm_ir.instructions import TailCallKind
-from llvm_ir.linkage import Linkage
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -101,12 +101,7 @@ def _emit_runtime_call(
     function_type = FunctionType(
         typ, tuple(g.value_type(g.result_value(v)) for v in arguments), False
     )
-    target = Function(
-        type=PointerType(0),
-        name=name,
-        linkage=Linkage.EXTERNAL,
-        value_type=function_type,
-    )
+    target = declare_function(anchor, name, function_type)
     return emit_before(
         anchor,
         ops.I_Call,

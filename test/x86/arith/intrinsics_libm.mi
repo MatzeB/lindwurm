@@ -30,6 +30,9 @@ func @call_floor {
 //     > ^exit %2, %1
 //   ^exit(%4:state, %5:llvm<double>):
 // }
+// data {
+// declare float @floorf(float)
+// }
 // ```
 func @call_floorf {
   ^entry(%0:state, %x:llvm<float>):
@@ -48,6 +51,9 @@ func @call_floorf {
 //     g.return
 //     > ^exit %2, %1
 //   ^exit(%4:state, %5:llvm<float>):
+// }
+// data {
+// declare double @pow(double, double)
 // }
 // ```
 func @call_pow {

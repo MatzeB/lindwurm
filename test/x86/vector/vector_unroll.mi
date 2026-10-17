@@ -171,6 +171,9 @@ func @divide_add {
 //     > ^exit %64
 //   ^exit(%69:state):
 // }
+// data {
+// declare float @llvm.sin.f32(float)
+// }
 // ```
 func @sine {
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):

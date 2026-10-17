@@ -8,13 +8,16 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
-from isel.generic_ops import LLVMSource
+from isel.generic_ops import I_Add, LLVMSource
 from isel.llvm2mir import llvm2mir
 from llvm_ir.constants import Constant
+from llvm_ir.function import Function
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.thread_local import ThreadLocalMode
+from llvm_ir.transform import strip_definition
 from llvm_parse.parser import parse
 from mir.parse import ParseError
+from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext, pass_name
 from x86.gen.features import X86Feature
 from x86.isel import x86_select_instructions
@@ -154,3 +157,37 @@ def test_capture_before_selection_keeps_the_personality() -> None:
     selected = x86_select_instructions(function, function_policy(function))
     assert selected.exceptions is not None
     assert selected.exceptions.personality == "__gxx_personality_v0"
+
+
+def test_verifier_rejects_parts_of_llvm_functions() -> None:
+    module = parse(
+        StringIO("define i32 @f(i32 %x) {\n  %y = add i32 %x, 1\n  ret i32 %y\n}\n")
+    )
+    assert module is not None
+    llvm_function = module.functions[0]
+    function = llvm2mir(llvm_function)
+    check = MIVerifyContext()
+    check_function(check, function)
+    assert not check.errors
+    add = next(op for op in function.entry() if op.name is I_Add)
+    add.properties = LLVMSource(llvm_function.basic_blocks[0].instructions[0])
+    check_function(check, function)
+    assert any("part of an LLVM function" in error for error in check.errors)
+
+
+def test_strip_definition_leaves_a_declaration() -> None:
+    module = parse(
+        StringIO(
+            "declare i32 @p(...)\n"
+            "define i32 @f(i32 %x) nounwind personality ptr @p {\n"
+            "  ret i32 %x\n"
+            "}\n"
+        )
+    )
+    assert module is not None
+    function, personality = module.symbols["f"], module.symbols["p"]
+    assert isinstance(function, Function)
+    strip_definition(function)
+    assert not function.basic_blocks and function.personality is None
+    assert not personality.uses
+    assert [a.name for a in function.attributes] == ["nounwind"]

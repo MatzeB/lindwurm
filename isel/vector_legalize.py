@@ -58,10 +58,8 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.function import Function
 from llvm_ir.gep import signed_index
 from llvm_ir.instructions import Predicate
-from llvm_ir.linkage import Linkage
 from llvm_ir.types import (
     ArrayType,
     FunctionType,
@@ -78,6 +76,8 @@ from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.state_join import join_states
+
+from .rewrite import declare_function
 
 _CONSTANTS = {ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue}
 _LANEWISE = {
@@ -1334,12 +1334,7 @@ def _scalar_call(
     if not lanewise:
         attributes["argument_attributes"] = ()
     function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
-    callee = Function(
-        type=PointerType(0),
-        name=name,
-        linkage=Linkage.EXTERNAL,
-        value_type=function_type,
-    )
+    callee = declare_function(anchor, name, function_type)
     state = _state_input(anchor)
     if state is not None and ctx.states.get(anchor):
         state = ctx.states[anchor][-1]

@@ -23,10 +23,10 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import emit_before, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
-from llvm_ir.function import Function
-from llvm_ir.linkage import Linkage
-from llvm_ir.types import FunctionType, IntegerType, PointerType, VectorType
+from llvm_ir.types import FunctionType, IntegerType, VectorType
 from mir.mifunction import MIFunction
+
+from .rewrite import declare_function
 
 # Floating-point reductions with a start value, by the step of each lane.
 _ORDERED_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
@@ -84,11 +84,8 @@ def _first_set_lane(operation: Operation) -> Operation:
         (arguments[0], counts, ConstantAggregateZero(counts_type)),
     )
     reduction_type = FunctionType(typ, (counts_type,), False)
-    reduction = Function(
-        type=PointerType(0),
-        name=f"llvm.vector.reduce.umax.v{lanes}i{typ.bits}",
-        linkage=Linkage.EXTERNAL,
-        value_type=reduction_type,
+    reduction = declare_function(
+        operation, f"llvm.vector.reduce.umax.v{lanes}i{typ.bits}", reduction_type
     )
     maximum = emit_before(
         operation,

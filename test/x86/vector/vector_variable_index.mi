@@ -139,6 +139,10 @@ func @insert_v8i16 {
 //     > ^exit %14
 //   ^exit(%15:state):
 // }
+// data {
+// declare i64 @llvm.vector.reduce.umax.v4i64(<4 x i64>)
+// declare i64 @llvm.umax.i64(i64, i64)
+// }
 // ```
 func @first_above {
   ^entry(%0:state, %p:llvm<ptr>, %limit:llvm<double>):

@@ -34,6 +34,8 @@ from ir.verify import (
     context_str,
     describe_operation,
 )
+from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.function import Argument
 from target.registers import (
     Register,
     RegisterClass,
@@ -525,6 +527,27 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
             )
 
 
+# The parts of an LLVM function, which MIR never refers to: it keeps copies
+# of what it needs (doc/mir_self_contained.md).
+_LLVM_FUNCTION_PARTS = (Instruction, BasicBlock, Argument)
+
+
+def _check_no_llvm_function_parts(ctx: MIVerifyContext, properties: object) -> None:
+    """Payloads are constants, globals of the module's data or inline asm,
+    and attributes are values; neither is an instruction, a block or an
+    argument of an LLVM function, along any chain of properties."""
+    while properties is not None:
+        found = [getattr(properties, "value", None)]
+        attributes = getattr(properties, "attributes", None)
+        if isinstance(attributes, dict):
+            found.extend(attributes.values())
+        for value in found:
+            if isinstance(value, _LLVM_FUNCTION_PARTS):
+                ctx.error(f"MIR refers to part of an LLVM function: {type(value)}")
+                return
+        properties = getattr(properties, "source", None)
+
+
 def _check_operation(
     ctx: MIVerifyContext, block: Block, operation: Operation, is_last: bool
 ) -> None:
@@ -532,6 +555,7 @@ def _check_operation(
         check_operation_structure(ctx, block, operation, is_last)
 
         properties = operation.properties
+        _check_no_llvm_function_parts(ctx, properties)
         name = operation.name
         if isinstance(name, MIOperationName) and not isinstance(
             properties, name.properties_type

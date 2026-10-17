@@ -104,6 +104,9 @@ func @add_v2i8 {
 //     > ^exit %21
 //   ^exit(%23:state):
 // }
+// data {
+// declare i32 @llvm.vector.reduce.add.v4i32(<4 x i32>)
+// }
 // ```
 func @sum_v3i32 {
   ^entry(%0:state, %a:llvm<ptr>):
@@ -136,6 +139,9 @@ func @sum_v3i32 {
 //     g.return
 //     > ^exit %17, %16
 //   ^exit(%19:state, %20:llvm<i32>):
+// }
+// data {
+// declare i32 @llvm.umin.i32(i32, i32)
 // }
 // ```
 func @reductions {

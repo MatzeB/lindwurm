@@ -67,13 +67,10 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.function import Function
 from llvm_ir.instructions import Predicate
-from llvm_ir.linkage import Linkage
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
-    PointerType,
     Type,
     VectorType,
     typ_double,
@@ -82,6 +79,8 @@ from llvm_ir.types import (
 )
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
+
+from .rewrite import declare_function
 
 
 class MaskTarget:
@@ -581,12 +580,7 @@ def _make(ctx: _Context, value: Value) -> None:
 
 def _call(anchor: Operation, name: str, typ: Type, arguments: list[Value]) -> Value:
     function_type = FunctionType(typ, tuple(g.value_type(v) for v in arguments), False)
-    callee = Function(
-        type=PointerType(0),
-        name=name,
-        linkage=Linkage.EXTERNAL,
-        value_type=function_type,
-    )
+    callee = declare_function(anchor, name, function_type)
     return _emit(
         anchor,
         ops.I_Call,

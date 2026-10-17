@@ -267,31 +267,42 @@ and it goes away.
 ## Enforcement
 
 - `llvm2mir` takes the LLVM definition and the `MIModule`, and returns a
-  complete `MIFunction`. The driver then strips the definition in `data` to
-  a declaration. Blocks, metadata, function attributes and attribute groups,
-  personality, and prefix and prologue data all go. Whatever still reaches
-  the function finds nothing to read, rather than a stale answer. The
-  `Function` object stays as the declaration, because initializers,
-  aliases, calls and constants refer to it by identity.
-- `StageContext.source` goes away, and only `x86_strength_reduce`, which
-  works on LLVM IR, runs before the transfer. `MIFunction.source_signature`,
-  `ABIPlan.source` and `source_function()` no longer exist, and
-  `plan_x86_abi` takes no LLVM function.
+  complete `MIFunction`. On the command line the driver then strips the
+  definition to a declaration (`strip_definition()` in
+  `llvm_ir/transform.py`, `CGContext.strip_definitions`): the blocks with
+  the uses they made, the metadata attachments, the personality, and the
+  prefix and prologue data go. Whatever still reaches the function finds
+  nothing to read, rather than a stale answer. The `Function` object stays
+  as the declaration, because initializers, aliases, calls and constants
+  refer to it by identity. Its attributes stay too: functions compiled
+  after it read what a caller reads of a callee, such as its memory
+  effects, as LLVM keeps them on declarations. What MIR needs of them it
+  holds in `MIFunction.attributes`. Callers of `cg_function()` that compile
+  a function more than once leave it alone.
+- `StageContext.source` is the LLVM function only for the stages before
+  the transfer, `x86_strength_reduce` and `llvm2mir`, and None for MIR
+  input. `MIFunction.source_signature`, `ABIPlan.source` and
+  `source_function()` no longer exist, and `plan_x86_abi` takes no LLVM
+  function.
 - Stripping catches reads through the function. It does not catch an
-  instruction that MIR still holds through an origin link, since Python
-  keeps such an object alive with its fields. A verifier rule, enabled in
-  tests, catches those: it walks operation properties and function fields
-  and rejects LLVM `Instruction`, `BasicBlock` and `Argument` objects, and
-  `Function`s that have blocks.
-- A test compiles every `.ll` input under `test/` (as
-  `test_mir_roundtrip.py` collects them) twice: once directly, and once with
-  the `MIModule` printed after `llvm2mir`, parsed back and continued. The
-  two assemblies must be identical. A driver option `--reparse-after=PASS`
-  does the reparse, so `scripts/bench.py` can check whole programs the same
-  way.
-- `cg_mir` loses its synthetic LLVM function and emits assembly from a
-  `.mi` file, data included. That is the same path as for `.ll` input
-  after the transfer.
+  instruction that MIR still holds through some link, since Python keeps
+  such an object alive with its fields. The verifier catches those: every
+  operation's properties, along their chain, must hold no LLVM
+  `Instruction`, `BasicBlock` or `Argument` (`mir/verify.py`).
+- `--reparse-after=PASS[,PASS]` or `--reparse-after=all` prints the
+  function in hand with its module's data after those passes, parses it
+  back, and goes on with what it read: the parsed data, the derived policy,
+  the ABI plan recomputed as `cg_mir` does. `test_mir_roundtrip.py`
+  compiles every `.ll` input under `test/` that way, stripping definitions,
+  reparsing after every pass, and compares the assembly with that of the
+  direct compilation; they are identical. `scripts/bench.py` can pass the
+  option to check whole programs. Passes that call functions the source
+  did not, such as runtime routines and intrinsics of legalized vectors,
+  add their declarations to the data (`declare_function()`), so that the
+  text names them as it names any other.
+- What is left: `cg_mir` still prints MIR at the end of the pipeline
+  rather than emitting assembly from a `.mi` file; the reparse path is the
+  same code from the parsed function on, so this is driver work only.
 
 ## Migration
 
@@ -343,6 +354,6 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
    attributes of the declaration, a pool entry being what
    `g.global` names. `context`, `capture_metadata` and `mir/data.py` are
    gone; `x86/parsed_mir.py` adds a missing declaration and the policy.
-7. **Enforcement.** Stripping the definition after `llvm2mir`, the verifier
-   rule, `--reparse-after`, the reparse test over every input, and `.mi` to
-   assembly in `cg_mir`.
+7. **Enforcement** (done, but for assembly from `.mi` in `cg_mir`).
+   Stripping the definition after `llvm2mir`, the verifier rule,
+   `--reparse-after`, and the reparse test over every input.

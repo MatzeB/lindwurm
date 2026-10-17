@@ -37,7 +37,11 @@ no explicit options, the driver uses the file's RUN header. Capture before a
 pass writes `// RUN: --run-pass=NAME`; capture after a pass names the next stage,
 or an empty list after the final stage. Repeated stages include their `@N`
 suffix in that header. Captures therefore run exactly one pass by default.
-`--start-before=NAME` or `--start-after=NAME` instead runs a range; combine it
+`--reparse-after=NAME[,NAME]` or `--reparse-after=all` prints the MIR
+after those passes, parses it back and goes on from what it read, which
+checks that MIR holds what the remaining passes need
+(doc/mir_self_contained.md). `--start-before=NAME` or `--start-after=NAME`
+instead runs a range; combine it
 with `--stop-after=NAME` to end that range early. Without a RUN header or CLI
 selection, MIR defaults to parse/verify/print. Boundaries and occurrence numbers
 are never MIR. A file extension of `.mi` or a leading

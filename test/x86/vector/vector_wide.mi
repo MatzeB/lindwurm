@@ -1790,6 +1790,9 @@ func @extract_v8i32 {
 //     > ^exit %19
 //   ^exit(%23:state):
 // }
+// data {
+// declare i32 @llvm.vector.reduce.add.v4i32(<4 x i32>)
+// }
 // ```
 // Guard reduce_add_v8i32: llvm.vector.reduce.add.v8i32; preserve matching
 // lanes and value flow.
@@ -1819,6 +1822,9 @@ func @reduce_add_v8i32 {
 //     g.return
 //     > ^exit %11
 //   ^exit(%13:state):
+// }
+// data {
+// declare i8 @llvm.vector.reduce.xor.v16i8(<16 x i8>)
 // }
 // ```
 // Guard reduce_xor_v32i8: llvm.vector.reduce.xor.v32i8; preserve matching
@@ -1850,6 +1856,9 @@ func @reduce_xor_v32i8 {
 //     > ^exit %11
 //   ^exit(%13:state):
 // }
+// data {
+// declare i64 @llvm.vector.reduce.and.v2i64(<2 x i64>)
+// }
 // ```
 // Guard reduce_and_v4i64: llvm.vector.reduce.and.v4i64; preserve matching
 // lanes and value flow.
@@ -1879,6 +1888,9 @@ func @reduce_and_v4i64 {
 //     g.return
 //     > ^exit %11
 //   ^exit(%13:state):
+// }
+// data {
+// declare i16 @llvm.vector.reduce.or.v8i16(<8 x i16>)
 // }
 // ```
 // Guard reduce_or_v16i16: llvm.vector.reduce.or.v16i16; preserve matching
@@ -1947,6 +1959,9 @@ func @reduce_add_v16i32 {
 //     g.return
 //     > ^exit %21
 //   ^exit(%23:state):
+// }
+// data {
+// declare i8 @llvm.vector.reduce.add.v16i8(<16 x i8>)
 // }
 // ```
 // Guard reduce_add_v32i8: llvm.vector.reduce.add.v32i8; preserve matching
@@ -3966,6 +3981,9 @@ func @zext_v3i8_i64 {
 //     g.return
 //     > ^exit %20
 //   ^exit(%22:state):
+// }
+// data {
+// declare <4 x float> @llvm.fmuladd.v4f32(<4 x float>, <4 x float>, <4 x float>)
 // }
 // ```
 // Guard fmuladd_v8float: llvm.fmuladd.v8f32; preserve matching lanes and

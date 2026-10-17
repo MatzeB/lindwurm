@@ -22,7 +22,9 @@ from isel.generic_ops import (
     constant_operation_name,
 )
 from llvm_ir.constants import Constant, UndefValue
-from llvm_ir.types import Type, typ_void
+from llvm_ir.function import Function
+from llvm_ir.linkage import Linkage
+from llvm_ir.types import FunctionType, PointerType, Type, typ_void
 from mir.mistate import type_state
 
 
@@ -131,3 +133,34 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
         properties = GenericAttributes(source=properties)
         operation.properties = properties
     properties.attributes[name] = item
+
+
+def declare_function(
+    anchor: Operation,
+    name: str,
+    function_type: FunctionType,
+    pointer_type: PointerType | None = None,
+) -> Function:
+    """The external function `name` that a call made at `anchor` targets.
+
+    It is the declaration in the data of the module that holds the
+    function, which gets one if it has none, so that the call names it in
+    MIR text as it names any other (doc/mir_self_contained.md). Without
+    such data, or where the data declares the name otherwise, it is a
+    declaration of its own.
+    """
+    function = anchor.block.parent
+    module = getattr(function, "module", None)
+    data = module.data if module is not None else None
+    existing = data.symbols.get(name) if data is not None else None
+    if isinstance(existing, Function) and existing.value_type == function_type:
+        return existing
+    declaration = Function(
+        type=pointer_type if pointer_type is not None else PointerType(0),
+        name=name,
+        linkage=Linkage.EXTERNAL,
+        value_type=function_type,
+    )
+    if data is not None and existing is None:
+        data.add_global(declaration)
+    return declaration

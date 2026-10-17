@@ -1,4 +1,7 @@
-"""Every MIR dump has to parse back into exactly the same text.
+"""Every MIR dump has to parse back into exactly the same text, and a
+compilation that goes on from the text read back after every pass has to
+give the same assembly: MIR holds everything the passes read
+(doc/mir_self_contained.md).
 
 Run in-process rather than as a `.t` file: the dump and the reparse each cost
 about 0.2s of work behind 1.4s of importing the generated `x86/gen/instructions.py`,
@@ -10,6 +13,7 @@ from __future__ import annotations
 
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,7 +23,7 @@ from mir.mifunction import MIFunction
 from mir.print import print_file, print_function, print_target
 from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
-from x86.emit import x86_symbol_names
+from x86.emit import name_unnamed_globals, x86_symbol_names
 from x86.parse import parse_mir
 from x86.print import print_context
 from x86.target_info import effective_target
@@ -74,8 +78,32 @@ def _dump_mir(ctx: PassRunContext, _name: str, value: object) -> None:
         print_function(print_context(ctx.print_out), value)
 
 
-def _dump(path: Path) -> str:
-    """Every MIR phase, excluding the LLVM preparation dump."""
+def _compile(path: Path, **options: Any) -> str:
+    """The assembly of `path`, with the LLVM functions left declarations
+    after their transfer, as on the command line."""
+    with path.open(encoding="utf-8") as fp:
+        module = parse(fp)
+    assert module is not None, f"{path} did not parse"
+    name_unnamed_globals(module.globals)
+    assembly = StringIO()
+    context = CGContext(
+        asm_out=assembly,
+        symbol_names=x86_symbol_names(module.globals),
+        strip_definitions=True,
+        **options,
+    )
+    function_number = 0
+    for llvm_function in module.functions:
+        if not llvm_function:
+            continue
+        cg_function(context, llvm_function, function_number)
+        function_number += 1
+    return assembly.getvalue()
+
+
+def _dump(path: Path) -> tuple[str, str]:
+    """Every MIR phase, excluding the LLVM preparation dump, and the
+    assembly."""
     with path.open(encoding="utf-8") as fp:
         module = parse(fp)
     assert module is not None, f"{path} did not parse"
@@ -85,8 +113,10 @@ def _dump(path: Path) -> str:
         print_context(debug_out),
         effective_target(module.target_triple, module.data_layout),
     )
+    name_unnamed_globals(module.globals)
+    assembly = StringIO()
     context = CGContext(
-        asm_out=StringIO(),
+        asm_out=assembly,
         pass_context=PassRunContext(print_out=debug_out, hooks_after=[_dump_mir]),
         symbol_names=x86_symbol_names(module.globals),
     )
@@ -96,7 +126,7 @@ def _dump(path: Path) -> str:
             continue
         cg_function(context, llvm_function, function_number)
         function_number += 1
-    return debug_out.getvalue()
+    return debug_out.getvalue(), assembly.getvalue()
 
 
 def _reprint(text: str) -> str:
@@ -121,7 +151,7 @@ def test_roundtrip(path: Path) -> None:
     if _is_variant(path):
         pytest.skip("repeats another input; its own tests compile it")
 
-    dump = _dump(path)
+    dump, assembly = _dump(path)
     # The pass headers are comments; the printer does not write them back.
     printed = "".join(
         line for line in dump.splitlines(True) if not line.startswith("//")
@@ -137,3 +167,4 @@ def test_roundtrip(path: Path) -> None:
     printed = "".join(lines)
     assert printed, f"{path} produced no MIR"
     assert _reprint(printed) == printed
+    assert _compile(path, reparse_after=("all",)) == assembly

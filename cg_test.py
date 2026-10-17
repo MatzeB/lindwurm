@@ -45,6 +45,7 @@ from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
+from llvm_ir.transform import strip_definition
 from llvm_parse.parser import parse
 from llvm_print.print import DataPrinter
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
@@ -62,6 +63,7 @@ from mir.output_blocks import (
 )
 from mir.parse import ParseError
 from mir.print import function_dialects, print_target
+from mir.print import print_file as print_mir_file
 from mir.print import print_function as print_mir_function
 from mir.print import setup_dunder_str as mir_setup_dunder_str
 from mir.target import MIRTarget
@@ -163,6 +165,9 @@ class CGContext:
     register_pressures: dict[str, RegisterPressure] | None = None
     # Check that allocation preserved value flow (regalloc/check.py).
     capture: bool = False
+    # Whether llvm2mir leaves the LLVM function a declaration. The command
+    # line does; callers that compile a function more than once do not.
+    strip_definitions: bool = False
     capture_header: str | None = field(default=None, init=False)
     output_target: MIRTarget | None = field(default=None, init=False)
     # What the data blocks written so far held, and the LLVM definitions the
@@ -176,6 +181,9 @@ class CGContext:
     mir_module_source: Module | None = field(default=None, init=False, repr=False)
     output_dialects: set[str] = field(default_factory=set, init=False)
     run_passes: tuple[str, ...] | None = None
+    # Stage specifiers after which the function is printed and read back,
+    # or ("all",) for every stage that leaves MIR.
+    reparse_after: tuple[str, ...] | None = None
     # Analyses whose notes go with the printed MIR (mir/notes.py).
     print_analyses: tuple[str, ...] = ()
     # What the module's exception tables refer to, written at its end.
@@ -375,6 +383,10 @@ def _stage_llvm2mir(state: StageContext) -> None:
         no_code_intrinsic_state=state.codegen.no_code_intrinsic_state,
         parallel_read_calls=state.codegen.parallel_read_calls,
     )
+    if state.codegen.strip_definitions:
+        # What follows reads MIR: whatever still reaches the LLVM function
+        # finds a declaration (doc/mir_self_contained.md).
+        strip_definition(state.llvm())
 
 
 def _stage_end_infinite_loops(state: StageContext) -> None:
@@ -728,6 +740,42 @@ def _mir_module(ctx: CGContext, llvm_module: Module) -> MIModule:
     return ctx.mir_module
 
 
+def _maybe_reparse(ctx: CGContext, state: StageContext, stage: Stage) -> None:
+    """Continue with the function as its MIR text reads back, if the driver
+    was asked to after `stage` (`--reparse-after`): the check that MIR holds
+    what the remaining passes need (doc/mir_self_contained.md)."""
+    pipeline = pipeline_stages()
+    index = pipeline.index(stage)
+    selectors = ctx.reparse_after
+    assert selectors is not None
+    if "all" not in selectors and stage_specifiers(pipeline)[index] not in selectors:
+        return
+    text = StringIO()
+    print_mir_file(print_context(text), state.module)
+    (function,) = parse_mir(StringIO(text.getvalue())).functions
+    abi_plan_index = next(
+        i for i, stage in enumerate(pipeline) if stage.name == pass_name(plan_x86_abi)
+    )
+    if index >= abi_plan_index and any(
+        operation.name.namespace == "generic"
+        for block in function
+        for operation in block
+    ):
+        plan_x86_abi(function)
+    old = state.mir()
+    assert old.module is not None
+    old.module.remove(old)
+    # The function goes on in the module it was read into, with the data
+    # that module read.
+    assert function.module is not None
+    state.module = function.module
+    state.policy = configured_policy(
+        ctx, replace(function_policy(function), object_format=ctx.object_format)
+    )
+    function.policy = state.policy
+    state.value = function
+
+
 def _run_function(
     ctx: CGContext, state: StageContext, function_number: int, *, footer: bool
 ) -> None:
@@ -737,6 +785,8 @@ def _run_function(
         for current_index, stage in enumerate(stages):
             last_index = current_index
             stage.run(state)
+            if ctx.reparse_after is not None and isinstance(state.value, MIFunction):
+                _maybe_reparse(ctx, state, stage)
     except PassPipelineStopped as stopped:
         write_stopped(state, stopped.value, stages, last_index)
         return
@@ -962,6 +1012,12 @@ def _analysis_list(value: str) -> tuple[str, ...]:
     return names
 
 
+def _reparse_list(value: str) -> tuple[str, ...]:
+    if value == "all":
+        return ("all",)
+    return _pass_list(value)
+
+
 def _pass_list(value: str) -> tuple[str, ...]:
     return tuple(_pass_name_argument(name) for name in value.split(",") if name)
 
@@ -1107,6 +1163,12 @@ def main(argv: list[str] | None = None) -> None:
         type=_pass_list,
         metavar="NAME[,NAME]",
         help="run exactly these passes; NAME@N selects occurrence N (one-based)",
+    )
+    parser.add_argument(
+        "--reparse-after",
+        type=_reparse_list,
+        metavar="NAME[,NAME]|all",
+        help="print and parse back the MIR after these passes, then go on",
     )
     parser.add_argument(
         "--print-analysis",
@@ -1423,8 +1485,10 @@ def main(argv: list[str] | None = None) -> None:
             symbol_names,
             object_format,
             capture=args.capture,
+            strip_definitions=True,
             module_exceptions=ModuleExceptions(),
             run_passes=args.run_pass,
+            reparse_after=args.reparse_after,
             print_analyses=args.print_analysis or (),
             start_before=args.start_before,
             start_after=args.start_after,

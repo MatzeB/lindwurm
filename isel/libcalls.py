@@ -11,10 +11,10 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.lower_memops import memory_intrinsic_routine
 from isel.rewrite import emit_before
-from llvm_ir.function import Function
 from llvm_ir.instructions import TailCallKind
-from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType
+
+from .rewrite import declare_function
 
 
 def expand_memory_intrinsic(
@@ -50,12 +50,7 @@ def expand_memory_intrinsic(
 
     parameters = (pointer_type, g.value_type(g.result_value(source)), size_type)
     function_type = FunctionType(pointer_type, parameters, False)
-    function = Function(
-        type=pointer_type,
-        name=routine,
-        linkage=Linkage.EXTERNAL,
-        value_type=function_type,
-    )
+    function = declare_function(value, routine, function_type, pointer_type)
     call = emit_before(
         value,
         generic_ops.I_Call,

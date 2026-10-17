@@ -326,6 +326,9 @@ func @interleave_v8i32 {
 //     > ^exit %10
 //   ^exit(%12:state):
 // }
+// data {
+// declare i32 @llvm.vector.reduce.add.v8i32(<8 x i32>)
+// }
 // ```
 // Guard reduce_add_v16i32: llvm.vector.reduce.add.v16i32; preserve matching
 // lanes and value flow.
