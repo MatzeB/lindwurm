@@ -6872,3 +6872,28 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_noalias_declarations_{assembler,transforms,bench,mixed,debug}.json.
 - The roundtrip example builds; formatting and diff checks pass. All-target
   Clippy with warnings denied passes: /tmp/llparse_noalias_declarations_clippy.log.
+
+## 2026-10-17 — Optional noalias declaration dominance analysis
+
+- Added noalias_scope_declaration_conflict and the opt-in
+  verify_noalias_scope_declaration_dominance gate. NoAliasScopeConflict exposes
+  actual scope and instruction handles for diagnostics or native repair. The
+  default module verifier remains unchanged; queries do not mutate state.
+- Grouping recognizes equivalent nondistinct named scope/domain tuples while
+  preserving distinct and self-reference identities. Reachable declarations use
+  sorted dominator-subtree intervals and instruction positions, avoiding a
+  quadratic pair scan. Unreachable uses follow LLVM's vacuous-dominance rule;
+  one static declaration never conflicts with itself.
+- Checked local Verifier.cpp and Dominators.cpp source rules and adapted the
+  LLVM noalias_scope_decl.ll fixture. Unlike the pinned optional verifier's
+  32-declaration cutoff, all group sizes are checked. No LLVM executable
+  comparison or general lifetime/no-alias proof is claimed.
+- Eight new tests cover diamonds, loops, unreachable blocks, named/distinct
+  identities, deterministic witnesses, errors and readonly behavior. An
+  independent path-removal oracle checks 11,664 native four-block CFG and
+  declaration placements. Fresh native scopes repair a 64-declaration conflict.
+- Focused Nix gates pass 66 tests across seven targets:
+  /tmp/llparse_noalias_dominance_focused.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_noalias_dominance_clippy.log. This additive,
+  optional analysis does not change default reader, printer or pass behavior;
+  no fresh whole-suite or corpus replay is claimed for this item.

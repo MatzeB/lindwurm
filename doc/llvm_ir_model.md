@@ -3052,5 +3052,47 @@ Checked instruction construction/rewrites now allow pending metadata contracts;
 final verification requires completed graphs. The local LLVM references are
 Verifier.cpp::verifyNoAliasScopeDecl and the intrinsic-call checks, plus
 Intrinsics.td's definition. LLVM's default verifier enforces the structural
-single-scope rule; its optional declaration-domination check is not added here.
-No lifetime analysis, automatic scope remapping or no-alias proof is inferred.
+single-scope rule. Optional declaration-domination checks are described below;
+no complete lifetime analysis, automatic remapping or no-alias proof is inferred.
+
+## Optional noalias declaration-domination checks
+
+`noalias_scope_declaration_conflict(function)` returns a deterministic
+NoAliasScopeConflict witness when one declaration dominates another declaration
+of an equivalent scope. The record holds both instruction IDs and the
+dominator's actual scope ID. `verify_noalias_scope_declaration_dominance` is the
+opt-in error-only gate. Default Module::verify behavior remains unchanged.
+Both APIs require a linked CFG and complete declaration schemas, preserve all
+state, and can be used independently of other instruction semantic verification.
+
+Unreachable declarations follow LLVM's vacuous-dominance rule: any other
+declaration of that scope dominates an unreachable use, even if the definition
+is also unreachable. A single static declaration in a loop has no conflict with
+itself. Sibling declarations do not individually dominate a join simply because
+their union covers every path. These are instruction-dominance checks, not
+dynamic lifetime or path-overlap analysis.
+
+Scope grouping recognizes LLVM tuple-uniquing equivalence for nondistinct named
+scopes/domains, including description fields, without merging native IDs.
+Distinct nodes and self-reference identities stay separate. Thus witnesses may
+refer to declarations whose native named-scope IDs differ but whose tuples
+would be uniqued by LLVM. Lists' own identities do not affect scope grouping.
+Groups follow first appearance in function layout; unreachable witnesses take
+precedence within a group, otherwise dominator preorder and instruction order
+select the pair. Results are deterministic and snapshots must be refreshed
+after editing.
+
+Reachable declarations sort by dominator-subtree preorder and local position.
+An adjacent overlapping pair of subtree intervals proves a conflict; no
+quadratic declaration-pair scan is needed. Group processing is O(D log D) in
+addition to CFG/dominator construction and metadata decoding. All group sizes
+are checked, including groups skipped by the pinned LLVM optional verifier's
+32-declaration cutoff.
+
+The reference rules come from local Verifier.cpp::verifyNoAliasScopeDecl and
+Dominators.cpp's value/instruction overload. Tests cover a portable adaptation
+of LLVM's optional-verifier fixture, distinct/named identities, large groups,
+unreachable blocks, loops, diagnostics and readonly/error behavior. An
+independent path-removal oracle checks 11,664 native four-block CFG/declaration
+placements, including parallel edges and cycles. Fresh-scope editing repairs a
+64-declaration conflict through the native setter.

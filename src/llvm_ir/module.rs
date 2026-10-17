@@ -42,6 +42,7 @@ mod metadata_uses;
 mod module_flags;
 mod named_metadata;
 mod noalias_declarations;
+mod noalias_dominance;
 mod operand_views;
 mod parameter_edits;
 mod phi_edits;
@@ -87,6 +88,7 @@ pub use module_flags::{
     CallGraphProfileEntry, ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement, ModuleFlagValue,
 };
 pub use noalias_declarations::NoAliasScopeDeclaration;
+pub use noalias_dominance::NoAliasScopeConflict;
 use num_bigint::{BigInt, Sign};
 use num_traits::{ToPrimitive, Zero};
 pub use operand_views::{
@@ -2206,6 +2208,7 @@ pub enum IrError {
     InvalidPointerMetadata,
     InvalidAliasScope,
     InvalidNoAliasScopeDeclaration,
+    InvalidNoAliasScopeDomination,
 }
 
 impl std::fmt::Display for IrError {
