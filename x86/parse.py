@@ -498,11 +498,9 @@ def parse_context() -> ParseContext:
 def parse_mir(fp: TextIO) -> MIModule:
     """The module of a MIR file. Raises `ParseError` on bad input."""
     module = parse_file(parse_context(), fp)
-    # Captures may omit context when their signature and target facts are
-    # derivable from the function header and block argument types.
     for function in module.functions:
         # Keep the ordinary parser independent of instruction selection.
-        from .mir_context import restore_context  # noqa: PLC0415
+        from .parsed_mir import complete_parsed_function  # noqa: PLC0415
 
-        restore_context(function)
+        complete_parsed_function(function)
     return module

@@ -336,8 +336,10 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
    payloads only. `_known_defined`, `_rewrite_gep`, the simplifier's value
    tracking and ranges read MIR (`g.gep_of()` stands a GEP in for LLVM's
    offset arithmetic). No code changed for the test inputs.
-6. **The rest of the context.** The constant pool and `defined_values`
-   become entries of their own, and `context` goes away.
+6. **The rest of the context** (done). `defined_values`, `type_infos` and
+   `constant_pool` are entries of their own, a pool entry being what
+   `g.global` names. `context`, `capture_metadata` and `mir/data.py` are
+   gone; `x86/parsed_mir.py` adds a missing declaration and the policy.
 7. **Enforcement.** Stripping the definition after `llvm2mir`, the verifier
    rule, `--reparse-after`, the reparse test over every input, and `.mi` to
    assembly in `cg_mir`.

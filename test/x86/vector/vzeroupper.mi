@@ -12,8 +12,8 @@ x = import x86
 // Guard before_loop: add i32 %i, 1; preserve matching lanes and value flow.
 func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
   attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
-  context {
-    constant_pool: "@const.before_loop.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32\n",
+  constant_pool {
+    @const.before_loop.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.gr64 = g.arbitrary [x.gr64]
@@ -54,6 +54,9 @@ func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
 // ```output
 // func @before_loop scheduled registers_assigned frame_layouted frame_lowered {
 //   attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
+//   constant_pool {
+//     @const.before_loop.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.gr64 = g.arbitrary [x.gr64]
 //     %11:state = g.arbitrary [state]
@@ -181,8 +184,8 @@ func @dirty_loop scheduled registers_assigned frame_layouted frame_lowered {
 // Guard nested: add i32 %i, 1; preserve matching lanes and value flow.
 func @nested scheduled registers_assigned frame_layouted frame_lowered {
   attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
-  context {
-    constant_pool: "@const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32\n",
+  constant_pool {
+    @const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.arbitrary [state]
@@ -244,6 +247,9 @@ func @nested scheduled registers_assigned frame_layouted frame_lowered {
 // ```output
 // func @nested scheduled registers_assigned frame_layouted frame_lowered {
 //   attributes "target-features"="+avx,+avx2,+sse3,+sse4.1,+sse4.2,+ssse3"
+//   constant_pool {
+//     @const.nested.v256.0000000800000007000000060000000500000004000000030000000200000001 = private unnamed_addr constant <4 x i64> <i64 8589934593, i64 17179869187, i64 25769803781, i64 34359738375>, align 32
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.arbitrary [state]
 //     %11:state, %12:x.rsp, %13:contents(stack) = x.PUSH64r %0:state, %3:x.rsp, %9:x.gr64

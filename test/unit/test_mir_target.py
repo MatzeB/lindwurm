@@ -86,8 +86,6 @@ def test_capture_records_effective_nonempty_target(explicit: bool) -> None:
     )
     (function,) = parse_mir(StringIO(out.getvalue())).functions
     assert function.target == target
-    assert "target_triple" not in function.capture_metadata
-    assert "data_layout" not in function.capture_metadata
 
 
 def test_driver_distinguishes_llvm_target_declarations(tmp_path: Path) -> None:

@@ -204,15 +204,16 @@ def _float_spelling(operation: Operation, bits: int) -> str:
 
 def in_module_data(operation: Operation, symbol: GlobalValue) -> bool:
     """Whether `symbol` is a global of the data of the module that holds
-    `operation`'s function."""
+    `operation`'s function, or an entry of that function's constant pool:
+    what the file defines apart from the operation."""
     function = operation.block.parent
-    module = function.module if isinstance(function, MIFunction) else None
-    data = module.data if module is not None else None
-    return (
-        data is not None
-        and bool(symbol.name)
-        and data.symbols.get(symbol.name) is symbol
-    )
+    if not isinstance(function, MIFunction) or not symbol.name:
+        return False
+    if any(entry is symbol for entry in function.constant_pool):
+        # The function's constant pool says the rest.
+        return True
+    data = function.module.data if function.module is not None else None
+    return data is not None and data.symbols.get(symbol.name) is symbol
 
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:

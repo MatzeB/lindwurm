@@ -1051,6 +1051,9 @@ func @mul1 {
 // ```output
 // func @mul1 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.mul1.v128.00000000000000000000000000000011 = private unnamed_addr constant <2 x i64> <i64 17, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [4294967279] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -1097,6 +1100,9 @@ func @mul2 {
 // ```output
 // func @mul2 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.mul2.v128.0000000000000000fedcba9800000011 = private unnamed_addr constant <2 x i64> <i64 -81985531201716207, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP32ri [4294967279] %16:x.gr64<sub_32bit>
@@ -1159,6 +1165,9 @@ func @mul4 {
 // ```output
 // func @mul4 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.mul4.v128.8765432100010001fedcba9800000011 = private unnamed_addr constant <2 x i64> <i64 -81985531201716207, i64 -8690466096928456703>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1218,6 +1227,9 @@ func @mul64x1 {
 // ```output
 // func @mul64x1 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.mul64x1.v128.0000000000000000fedcba9876543210 = private unnamed_addr constant <2 x i64> <i64 -81985529216486896, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP64rr %11:x.gr64, %12:x.gr64
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -1266,6 +1278,9 @@ func @mul64x2 {
 // ```output
 // func @mul64x2 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.mul64x2.v128.8765432112345678fedcba9876543210 = private unnamed_addr constant <2 x i64> <i64 -81985529216486896, i64 -8690466096623102344>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64rr %16:x.gr64, %17:x.gr64

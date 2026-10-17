@@ -8,8 +8,8 @@ g = import generic
 x = import x86
 // With invariant carrying enabled, restore the outer invariant at inner
 func @sum scheduled {
-  context {
-    constant_pool: "@const.sum.f64.40b7700000000000 = private unnamed_addr constant double 6.000000e+03, align 8\n",
+  constant_pool {
+    @const.sum.f64.40b7700000000000 = private unnamed_addr constant double 6.000000e+03, align 8
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rdx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
     %12:state = g.arbitrary [state]
@@ -60,6 +60,9 @@ func @sum scheduled {
 }
 // ```output
 // func @sum scheduled registers_assigned {
+//   constant_pool {
+//     @const.sum.f64.40b7700000000000 = private unnamed_addr constant double 6.000000e+03, align 8
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rdx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
 //     %12:state = g.arbitrary [state]
 //     %13:state = g.frame_setup %0:state

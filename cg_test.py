@@ -105,7 +105,6 @@ from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
 from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.macro_fusion import X86MacroFusion
-from x86.mir_context import capture_context
 from x86.parse import parse_mir
 from x86.passes import (
     x86_calls_itself,
@@ -859,7 +858,6 @@ def write_stopped(
             ctx.capture_header = header
         elif ctx.capture_header != header:
             raise ValueError("captured functions require the same RUN options")
-        capture_context(value)
     if isinstance(value, MIFunction):
         write_mir(state, value)
     else:
@@ -894,8 +892,6 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
     verify_mir(ctx.pass_context, "parsing", function)
-    # Parsed context belongs to this boundary only. Keep it for a pure reprint;
-    # running passes must not print stale ABI references or stale definedness.
     stages = selected_stages(ctx, mir=True)
     pipeline = pipeline_stages()
     abi_plan_index = next(
@@ -913,8 +909,6 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
         )
     ):
         plan_x86_abi(function)
-    if stages:
-        function.capture_metadata = {}
     assert function.module is not None
     state = StageContext(
         ctx,
@@ -1106,7 +1100,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--capture",
         action="store_true",
-        help="include standalone context in captured .mi output",
+        help="write the RUN header that resumes the captured .mi output",
     )
     parser.add_argument(
         "--run-pass",

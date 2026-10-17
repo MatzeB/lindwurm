@@ -209,10 +209,9 @@ def test_quoted_empty_edge_roundtrip() -> None:
     assert out.getvalue() == source
 
 
-def test_context_is_optional_and_zero_block_functions_roundtrip() -> None:
+def test_zero_block_functions_roundtrip() -> None:
     source = "func @empty {\n}\n"
     (function,) = parse_mir_fragment(StringIO(source))
-    assert not function.capture_metadata
     assert not function.blocks
     out = StringIO()
     print_function(print_context(out), function)
@@ -221,17 +220,13 @@ def test_context_is_optional_and_zero_block_functions_roundtrip() -> None:
 
 def test_mir_comments_use_slashes_and_preserve_slashes_in_strings() -> None:
     source = """// leading comment
-func @f {
-  context {
-    version: 1,
-    source: "declare void @f() ; https://example.test/path",
-  }
+func @"https://example.test/path" {
   ^entry:
     x.RET64
 }
 """
     (function,) = parse_mir_fragment(StringIO(source))
-    assert "https://example.test/path" in str(function.capture_metadata["source"])
+    assert function.name == "https://example.test/path"
 
 
 def test_hash_comments_are_rejected() -> None:

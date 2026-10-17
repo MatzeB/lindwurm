@@ -40,44 +40,39 @@ suffix in that header. Captures therefore run exactly one pass by default.
 `--start-before=NAME` or `--start-after=NAME` instead runs a range; combine it
 with `--stop-after=NAME` to end that range early. Without a RUN header or CLI
 selection, MIR defaults to parse/verify/print. Boundaries and occurrence numbers
-are never function context fields. A file extension of `.mi` or a leading
+are never MIR. A file extension of `.mi` or a leading
 `func` after `//` comments identifies MIR input. `--function` selects functions
 in either format. MIR execution prints MIR, including when the stage range runs to its end.
 
-Ordinary stop/print dumps stay compact and omit standalone context.
-Use `--capture` when a dump needs facts the graph and target cannot recover.
-At pre-isel boundaries, the entry and exit signatures carry ABI registers and
-extensions; target conventions derive callee-saved registers, clobbers, and
-argument locations, so no ABI plan is serialized. The context omits defaults
-and version tags. It retains definedness facts, owned constant-pool data
-and, after selection, the exception table's personality and type infos. It
-contains no LLVM function bodies.
+Every MIR file the driver writes is complete: the graph, the function
+entries (doc/mir_syntax.md) and the module's data hold everything the
+remaining passes need. `--capture` adds only the RUN header that resumes
+at the boundary. At pre-isel boundaries, the entry and exit signatures
+carry ABI registers and extensions; target conventions derive callee-saved
+registers, clobbers, and argument locations, so no ABI plan is serialized.
 
-The policy is no context entry: it follows from the function's
+The policy is not written: it follows from the function's
 `attributes` and `personality` entries (doc/mir_syntax.md), the triple, the
 module flags of the data, and the driver's options, which a test passes on
 its RUN line (`--early-tail-duplication=0`). A selected function's frame
 pointer follows from its code, as selection decided it.
 
-What the functions refer to in the module is not context but the module's
-data, in the file's `data` block (doc/mir_syntax.md): the function's own
+What the functions refer to in the module is the module's data, in the
+file's `data` block (doc/mir_syntax.md): the function's own
 declaration with the signature the ABI reads, the declarations of callees
 with the ABI attributes call selection reads, the variables, the identified
 types and the module flags. A function whose declaration the data lacks
-gets one recovered from its entry and exit block arguments. Every MIR file
-the driver writes has it, a capture or not. A pool entry is named `const.<function>.` followed by
-its contents, with a suffix that steps around symbols of the module, so the
+gets one recovered from its entry and exit block arguments. A pool entry is
+named `const.<function>.` followed by its contents, with a suffix that steps around symbols of the module, so the
 data also holds the module's symbols with that prefix; no other symbol can
 change a pool name.
 
-None of the three checked-in isel captures has a context any more:
-`call_extend` has a frame-pointer attribute and its data block the callee
-declaration, and `load_gep` a target CPU attribute.
+Of the three checked-in isel captures, `call_extend` has a frame-pointer
+attribute and its data block the callee declaration, and `load_gep` a
+target CPU attribute.
 
 The RUN header is driver input, separate from the parsed function; plain MIR
-reprinting omits it. Running a pass discards its serialized snapshot so stale
-references cannot appear in the result; another `--capture` at a stop boundary
-writes a fresh snapshot. This is an internal testing format, not a
+reprinting omits it. This is an internal testing format, not a
 version-stable interchange format.
 
 ## Test format and updates
@@ -132,7 +127,7 @@ functions share one header and must use the same pass selection.
 Function boundaries come from the MIR scanner, not from the text: a function
 starts with `func` as the first token of a line and ends with the brace that
 closes it, which must be the last token of its line. Braces, `//`, and fences
-inside quoted strings, context data, or comments therefore cannot move a
+inside quoted strings, data blocks, or comments therefore cannot move a
 boundary, and hand-written files need not follow the printer's layout. Files
 use `\n` line endings; a carriage return is an error.
 
@@ -228,8 +223,8 @@ Functions use braces, but blocks do not. A label such as
 `^entry(%0:state, %x:i32):` starts a block; its operations and outgoing edges
 are indented two spaces farther and continue to the next label or function
 brace. An empty block is just its label line. The printer writes a function with no blocks as `func @empty {` followed by a
-closing `}` on the next line. Context, frame, and jump-table objects remain
-braced entries.
+closing `}` on the next line. Constant-pool, frame, and jump-table entries
+are braced.
 Edges use `> ^destination %a, %b`; a destination with no parameters is just
 `> ^destination`.
 
@@ -266,27 +261,6 @@ Stack slots and `jt(N)` are function-local IDs, not global symbols, and retain
 their local syntax. Block labels and relocations retain their own syntax;
 `@PLT` and `@RIPREL` remain suffixes of symbolic addresses. `@` no longer denotes subregisters.
 
-Context values use one nested data syntax rather than escaped JSON blobs:
-
-```text
-  context {
-    exceptions: {
-      personality: "__gxx_personality_v0",
-      type_infos: ["_ZTIi"],
-    },
-  }
-```
-
-Objects preserve key order and print one key per line with trailing commas.
-Identifier keys are unquoted; other keys and all string values are quoted.
-Arrays stay inline when short, otherwise each item gets its own line. Values
-are objects, arrays, strings, integers, booleans and `null`; finite decimal
-numbers are accepted too. The parser accepts optional trailing commas and
-diagnoses malformed or duplicate keys with line numbers. Constant-pool
-definitions remain string values in their original LLVM syntax.
-`exceptions` and `defined_values` are actual objects or arrays, not quoted
-encodings.
-
 Every complete MIR file begins with nonempty `target triple` and `target
 datalayout` declarations (after any comments). The pair applies to every
 function, avoiding duplicated target information in multi-function captures.
@@ -300,8 +274,7 @@ SSA definitions and uses have LLVM spelling: `%x`, `%neg`, and `%"two words"`.
 User names retain their spelling; unnamed values, including state values, are
 numbered `%0`, `%1`, and so on in definition order across the function's blocks.
 The printer assigns numbers before walking uses, so forward references do not
-affect numbering. Captures record SSA references in context strings with the
-same `%` spelling. A pass can change numbering when it changes definition order.
+affect numbering. A pass can change numbering when it changes definition order.
 
 The `%` sigil is reserved for SSA values, `$` introduces register operands and
 symbolic constants, and `@` names globals. Register constraints in type positions

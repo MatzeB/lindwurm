@@ -108,6 +108,9 @@ func @mul4 {
 // ```output
 // func @mul4 {
 //   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
+//   constant_pool {
+//     @const.mul4.v128.8765432100010001fedcba9800000011 = private unnamed_addr constant <2 x i64> <i64 -81985531201716207, i64 -8690466096928456703>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>

@@ -286,6 +286,12 @@ func @deinterleave_v64i8 {
 // ```output
 // func @deinterleave_v64i8 {
 //   attributes "target-cpu"="nehalem"
+//   constant_pool {
+//     @const.deinterleave_v64i8.v128.80808080808080800e0c0a0806040200 = private unnamed_addr constant <2 x i64> <i64 1012195045828461056, i64 -9187201950435737472>, align 16
+//     @const.deinterleave_v64i8.v128.0e0c0a08060402008080808080808080 = private unnamed_addr constant <2 x i64> <i64 -9187201950435737472, i64 1012195045828461056>, align 16
+//     @const.deinterleave_v64i8.v128.80808080808080800f0d0b0907050301 = private unnamed_addr constant <2 x i64> <i64 1084535218666537729, i64 -9187201950435737472>, align 16
+//     @const.deinterleave_v64i8.v128.0f0d0b09070503018080808080808080 = private unnamed_addr constant <2 x i64> <i64 -9187201950435737472, i64 1084535218666537729>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %32:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PADDBrr %20:x.vr128, %27:x.vr128
@@ -346,6 +352,9 @@ func @ashr_v4i64_13 {
 // ```output
 // func @ashr_v4i64_13 {
 //   attributes "target-cpu"="nehalem"
+//   constant_pool {
+//     @const.ashr_v4i64_13.v128.00040000000000000004000000000000 = private unnamed_addr constant <2 x i64> <i64 1125899906842624, i64 1125899906842624>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %20:state, %17:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PSRLQri [13] %19:x.vr128

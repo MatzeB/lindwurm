@@ -20,6 +20,9 @@ func @unsigned_pair {
 // ```output
 // func @unsigned_pair {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned_pair.v128.41f000000000000041f0000000000000 = private unnamed_addr constant <2 x i64> <i64 4751297606875873280, i64 4751297606875873280>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = x.MOVUPSmr [(#2)] %19:state, %18:x.vr128, %2:x.gr64
 //     %11:x.vr128 = x.PSRLDri [31] %20:x.vr128

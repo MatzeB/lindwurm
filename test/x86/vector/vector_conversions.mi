@@ -85,6 +85,10 @@ func @loop_pair {
 // ```output
 // func @loop_pair {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.loop_pair.v128.000000000000000000000000fffffffd = private unnamed_addr constant <2 x i64> <i64 4294967293, i64 0>, align 16
+//     @const.loop_pair.v128.00000000000000000000000100000001 = private unnamed_addr constant <2 x i64> <i64 4294967297, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64<sub_32bit> = x.MOV32ri [6]
 //     %10:state, %11:x.vr128 = x.MOVUPSrm [@const.loop_pair.v128.000000000000000000000000fffffffd@RIPREL] %12:state

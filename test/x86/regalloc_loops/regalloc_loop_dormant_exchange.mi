@@ -46,8 +46,9 @@ x = import x86
 // }
 func @best_pair scheduled {
   attributes "target-cpu"="x86-64"
-  context {
-    constant_pool: "@const.best_pair.f32.cb189680 = private unnamed_addr constant float -1.000000e+07, align 4\n@const.best_pair.f32.c0000000 = private unnamed_addr constant float -2.000000e+00, align 4\n",
+  constant_pool {
+    @const.best_pair.f32.cb189680 = private unnamed_addr constant float -1.000000e+07, align 4
+    @const.best_pair.f32.c0000000 = private unnamed_addr constant float -2.000000e+00, align 4
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
     %13:state = g.arbitrary [state]
@@ -216,6 +217,10 @@ func @best_pair scheduled {
 // ```output
 // func @best_pair scheduled registers_assigned {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.best_pair.f32.cb189680 = private unnamed_addr constant float -1.000000e+07, align 4
+//     @const.best_pair.f32.c0000000 = private unnamed_addr constant float -2.000000e+00, align 4
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
 //     %13:state = g.arbitrary [state]
 //     %14:state = g.frame_setup %0:state

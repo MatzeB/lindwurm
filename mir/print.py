@@ -17,12 +17,12 @@ from typing import TextIO
 from ir.ir import Block, Operation, Type, Value, value_block
 from ir.names import format_name
 from ir.print import PrintContext, print_block, print_operation
+from llvm_ir.globals import GlobalVariable
 from llvm_print.print import print_attributes as llvm_print_attributes
 from llvm_print.print import print_context as llvm_print_context
-from llvm_print.print import print_type_and_value
+from llvm_print.print import print_global_variable, print_type_and_value
 from target.registers import Register, RegisterClass
 
-from .data import format_data
 from .exceptions import ClauseKind, LandingPadActions
 from .jump_table import jump_tables
 from .mifunction import (
@@ -295,8 +295,20 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
         text = StringIO()
         print_type_and_value(llvm_print_context(text), function.personality)
         out.write(f"  personality {text.getvalue()}\n")
-    if function.capture_metadata:
-        out.write("  context " + format_data(function.capture_metadata, 2) + "\n")
+    if function.exceptions is not None:
+        infos = ", ".join(map(_type_info, function.exceptions.type_infos))
+        out.write(f"  type_infos [{infos}]\n")
+    if function.defined_values:
+        names = sorted(out.value_names.get(value) for value in function.defined_values)
+        out.write("  defined_values " + ", ".join(f"%{name}" for name in names) + "\n")
+    if function.constant_pool:
+        out.write("  constant_pool {\n")
+        for entry in function.constant_pool:
+            assert isinstance(entry, GlobalVariable)
+            text = StringIO()
+            print_global_variable(llvm_print_context(text), entry, attachments=False)
+            out.write(f"    {text.getvalue()}")
+        out.write("  }\n")
     for block in function:
         print_block(out, block)
     print_frame(out, function)

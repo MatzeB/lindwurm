@@ -150,9 +150,9 @@ class Scanner:
         return "".join(line).strip()
 
     def raw_block(self) -> str:
-        """The lines after the `{` just scanned up to one holding only `}`,
-        unscanned, for a block in another language. Scanning continues with
-        the end of that `}` line."""
+        """The lines after the `{` just scanned up to one holding only `}`
+        and blanks, unscanned, for a block in another language. Scanning
+        continues with the end of that `}` line."""
         while self._c in SPACES:
             self._next()
         if self._c not in ("\n", ""):
@@ -163,7 +163,7 @@ class Scanner:
         line: list[str] = []
         while True:
             c = self._c
-            if c in ("\n", "") and "".join(line).rstrip() == "}":
+            if c in ("\n", "") and "".join(line).strip() == "}":
                 return "".join(f"{text}\n" for text in lines)
             if c == "":
                 self._error("missing '}' alone on a line to end the block")

@@ -15,15 +15,15 @@ x = import x86
 // -x * y + z is vfnmadd, and so is the negation inside a product.
 func @negated_factor {
   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
-  context {
-    constant_pool: "@const.negated_factor.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
+  constant_pool {
+    @const.negated_factor.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2], %w:llvm<double>[x.xmm3]):
     %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
     %1:llvm<double> = x.float_neg %p, %5
     %p:llvm<double> = g.fmul %w, %x
     %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %1, %y, %z, %0
-    %3:i64<ptr> = g.global [@const.negated_factor.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %3:i64<ptr> = g.global [@const.negated_factor.f64.8000000000000000]
     %4:state = g.arbitrary [state]
     %5:llvm<double>, %6:state = g.load [align=8] %3, %4
     g.return
@@ -46,8 +46,8 @@ func @negated_factor {
 // with it a negated product: both vfnmadd, the scalar use too.
 func @negated_splat {
   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
-  context {
-    constant_pool: "@const.negated_splat.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
+  constant_pool {
+    @const.negated_splat.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %v:i64<ptr>[x.rdi], %d:i64<ptr>[x.rsi], %m:llvm<double>[x.xmm0], %s:llvm<double>[x.xmm1], %out:i64<ptr>[x.rdx]):
     %1:i64 = g.iconst [16]
@@ -72,7 +72,7 @@ func @negated_splat {
     %slot:i64<ptr> = g.ptr_add %out, %13
     %14:state = g.store [align=8] %t, %slot, %12
     %15:state = g.state_join %6:state, %7:state
-    %16:i64<ptr> = g.global [@const.negated_splat.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %16:i64<ptr> = g.global [@const.negated_splat.f64.8000000000000000]
     %17:state = g.arbitrary [state]
     %18:llvm<double>, %19:state = g.load [align=8] %16, %17
     g.return
@@ -101,8 +101,8 @@ func @negated_splat {
 // takes its own, which vfnmadd absorbs.
 func @other_use {
   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
-  context {
-    constant_pool: "@const.other_use.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
+  constant_pool {
+    @const.other_use.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2], %out:i64<ptr>[x.rdi]):
     %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
@@ -111,10 +111,10 @@ func @other_use {
     %3:llvm<double> = x.float_neg %p, %11
     %p:llvm<double> = g.fmul %x, %y
     %r:llvm<double>, %4:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %3, %y, %z, %2
-    %5:i64<ptr> = g.global [@const.other_use.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %5:i64<ptr> = g.global [@const.other_use.f64.8000000000000000]
     %6:state = g.arbitrary [state]
     %7:llvm<double>, %8:state = g.load [align=8] %5, %6
-    %9:i64<ptr> = g.global [@const.other_use.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %9:i64<ptr> = g.global [@const.other_use.f64.8000000000000000]
     %10:state = g.arbitrary [state]
     %11:llvm<double>, %12:state = g.load [align=8] %9, %10
     g.return
@@ -124,6 +124,9 @@ func @other_use {
 // ```output
 // func @other_use {
 //   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
+//   constant_pool {
+//     @const.other_use.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
+//   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rdi, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
 //     %12:x.vr128 = x.VFNMADD213SDr %13:x.vr128, %2:x.vr128, %3:x.vr128
 //     %13:x.vr128 = x.VMULSDrr %1:x.vr128, %2:x.vr128
@@ -138,8 +141,8 @@ func @other_use {
 // ```
 // Without FMA nothing absorbs it: the negation stays a sign flip.
 func @no_fma {
-  context {
-    constant_pool: "@const.no_fma.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
+  constant_pool {
+    @const.no_fma.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %y:llvm<double>[x.xmm1], %z:llvm<double>[x.xmm2]):
     %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
@@ -147,7 +150,7 @@ func @no_fma {
     %p:llvm<double> = g.fmul %1, %y
     %2:llvm<double> = g.fmul %p, %y
     %3:llvm<double> = g.fadd %2, %z
-    %4:i64<ptr> = g.global [@const.no_fma.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %4:i64<ptr> = g.global [@const.no_fma.f64.8000000000000000]
     %5:state = g.arbitrary [state]
     %6:llvm<double>, %7:state = g.load [align=8] %4, %5
     g.return
@@ -156,6 +159,9 @@ func @no_fma {
 }
 // ```output
 // func @no_fma {
+//   constant_pool {
+//     @const.no_fma.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
+//   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.vr128 = x.ADDSDrr %12:x.vr128, %3:x.vr128
 //     %12:x.vr128 = x.MULSDrr %13:x.vr128, %2:x.vr128

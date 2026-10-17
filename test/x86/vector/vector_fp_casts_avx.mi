@@ -46,6 +46,10 @@ func @unsigned4 {
 // ```output
 // func @unsigned4 {
 //   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
+//   constant_pool {
+//     @const.unsigned4.v128.0000ffff0000ffff0000ffff0000ffff = private unnamed_addr constant <2 x i64> <i64 281470681808895, i64 281470681808895>, align 16
+//     @const.unsigned4.v128.47800000478000004780000047800000 = private unnamed_addr constant <2 x i64> <i64 5152117974911418368, i64 5152117974911418368>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -118,6 +122,9 @@ func @toui4 {
 // ```output
 // func @toui4 {
 //   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
+//   constant_pool {
+//     @const.toui4.v128.000000000000000000000000ffffffff = private unnamed_addr constant <2 x i64> <i64 4294967295, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>

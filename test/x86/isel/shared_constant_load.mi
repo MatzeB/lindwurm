@@ -6,11 +6,11 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 g = import generic
 x = import x86
 func @shared_constant {
-  context {
-    constant_pool: "@const.shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8\n",
+  constant_pool {
+    @const.shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:i64<ptr> = g.global [@const.shared_constant.f64.4010000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %1:i64<ptr> = g.global [@const.shared_constant.f64.4010000000000000]
     %2:state = g.arbitrary [state]
     %3:llvm<double>, %4:state = g.load [align=8] %1, %2
     %a:llvm<double> = g.fmul %x, %3
@@ -22,6 +22,9 @@ func @shared_constant {
 }
 // ```output
 // func @shared_constant {
+//   constant_pool {
+//     @const.shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
+//   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.vr128 = x.ADDSDrr %10:x.vr128, %11:x.vr128
 //     %10:x.vr128 = x.MULSDrr %1:x.vr128, %13:x.vr128
@@ -34,11 +37,11 @@ func @shared_constant {
 // }
 // ```
 func @single_constant {
-  context {
-    constant_pool: "@const.single_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8\n",
+  constant_pool {
+    @const.single_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0]):
-    %1:i64<ptr> = g.global [@const.single_constant.f64.4010000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %1:i64<ptr> = g.global [@const.single_constant.f64.4010000000000000]
     %2:state = g.arbitrary [state]
     %3:llvm<double>, %4:state = g.load [align=8] %1, %2
     %r:llvm<double> = g.fmul %x, %3
@@ -48,6 +51,9 @@ func @single_constant {
 }
 // ```output
 // func @single_constant {
+//   constant_pool {
+//     @const.single_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
+//   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.vr128 = x.MULSDrm [@const.single_constant.f64.4010000000000000@RIPREL] %11:state, %1:x.vr128
 //     %11:state = g.arbitrary [state]
@@ -97,13 +103,13 @@ func @volatile_single {
 // }
 // ```
 func @loop_shared_constant {
-  context {
-    constant_pool: "@const.loop_shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8\n",
+  constant_pool {
+    @const.loop_shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %x:llvm<double>[x.xmm0], %n:i32[x.rdi]):
     %1:i32 = g.iconst [0]
     %2:i32 = g.iconst [1]
-    %3:i64<ptr> = g.global [@const.loop_shared_constant.f64.4010000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %3:i64<ptr> = g.global [@const.loop_shared_constant.f64.4010000000000000]
     %4:state = g.arbitrary [state]
     %5:llvm<double>, %6:state = g.load [align=8] %3, %4
     g.br
@@ -124,6 +130,9 @@ func @loop_shared_constant {
 }
 // ```output
 // func @loop_shared_constant {
+//   constant_pool {
+//     @const.loop_shared_constant.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
+//   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.vr128 = x.MOVSDrm [@const.loop_shared_constant.f64.4010000000000000@RIPREL] %12:state
 //     %12:state = g.arbitrary [state]

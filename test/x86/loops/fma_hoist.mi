@@ -12,8 +12,8 @@ g = import generic
 x = import x86
 func @pair {
   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
-  context {
-    constant_pool: "@const.pair.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
+  constant_pool {
+    @const.pair.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi], %a:llvm<double>[x.xmm0], %b:llvm<double>[x.xmm1]):
     %llvm.fmuladd.f64:i64<ptr> = g.global [@llvm.fmuladd.f64]
@@ -37,7 +37,7 @@ func @pair {
     %scalar:llvm<double>, %13:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %12, %b, %old, %11
     %14:state = g.store [align=1] %scalar, %p, %13
     %15:state = g.state_join %8:state, %9:state
-    %16:i64<ptr> = g.global [@const.pair.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %16:i64<ptr> = g.global [@const.pair.f64.8000000000000000]
     %17:state = g.arbitrary [state]
     %18:llvm<double>, %19:state = g.load [align=8] %16, %17
     g.return

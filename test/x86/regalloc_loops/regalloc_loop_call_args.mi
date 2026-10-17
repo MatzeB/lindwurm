@@ -7,8 +7,8 @@ g = import generic
 x = import x86
 // Incoming loop constants retain XMM0/XMM1 until the per-iteration call
 func @loop_call_args scheduled {
-  context {
-    constant_pool: "@const.loop_call_args.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8\n",
+  constant_pool {
+    @const.loop_call_args.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }
   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rdi, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
@@ -53,6 +53,9 @@ func @loop_call_args scheduled {
 }
 // ```output
 // func @loop_call_args scheduled registers_assigned {
+//   constant_pool {
+//     @const.loop_call_args.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
+//   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rdi, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state = g.arbitrary [state]

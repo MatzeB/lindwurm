@@ -20,8 +20,12 @@ from isel import generic_ops
 from isel.generic_symbols import UNQUALIFIED_SYMBOLS
 from target.registers import Register
 
-from .data import parse_data
-from .exceptions import ClauseKind, LandingPadActions, LandingPadClause
+from .exceptions import (
+    ClauseKind,
+    FunctionExceptions,
+    LandingPadActions,
+    LandingPadClause,
+)
 from .jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
@@ -521,6 +525,61 @@ class Parser:
                 raise self.fail("expected 'cleanup', 'catch' or 'filter'")
         return LandingPadActions(cleanup, tuple(clauses))
 
+    def _maybe_function_entry(self, function: MIFunction) -> bool:
+        """`defined_values`, `type_infos` or `constant_pool` before the first
+        block (doc/mir_syntax.md)."""
+        if type(self.token) is not Name or function.blocks:
+            return False
+        keyword = self.token.text
+        if keyword == "constant_pool":
+            self.advance()
+            if self.token is not LBRACE:
+                raise self.fail("expected '{' after 'constant_pool'")
+            text = self.scanner.raw_block()
+            if self.scanner.errors:
+                raise self.fail("malformed constant pool")
+            function.constant_pool = self.context.parse_llvm(self, "globals", text)
+            self.advance()
+            self.end_of_line()
+            return True
+        if keyword == "type_infos":
+            self.advance()
+            personality = function.personality
+            name = getattr(personality, "name", None)
+            if not isinstance(name, str) or not name:
+                raise self.fail("type_infos need a personality entry before them")
+            self.expect(LBRACKET)
+            infos: list[str | None] = []
+            while not self.maybe(RBRACKET):
+                infos.append(self._type_info())
+                if not self.maybe(COMMA):
+                    self.expect(RBRACKET)
+                    break
+            function.exceptions = FunctionExceptions(name, tuple(infos))
+            self.end_of_line()
+            return True
+        if keyword == "defined_values":
+            self.advance()
+            while self.token is not NEWLINE:
+                line = self.scanner.token_line
+                value_name = self.expect_value_name()
+                self.defer(
+                    partial(
+                        self._resolve_defined, value_name, line, self.value_numbered
+                    )
+                )
+                if not self.maybe(COMMA):
+                    break
+            self.end_of_line()
+            return True
+        return False
+
+    def _resolve_defined(self, name: str, line: int, numbered: bool) -> None:
+        value = self.values.get((numbered, name))
+        if value is None:
+            raise ParseError(f"line {line}: '%{name}' is not defined")
+        self.function.defined_values.add(value)
+
     def _parse_function(self) -> MIFunction:
         if not self.maybe_name("func"):
             raise self.fail(f"expected 'func', got '{self.token.text}'")
@@ -546,7 +605,9 @@ class Parser:
             raise self.fail("block labels must start on a new line")
         self.skip_newlines()
         while self.token is not RBRACE:
-            if (
+            if self._maybe_function_entry(function):
+                pass
+            elif (
                 type(self.token) is Name
                 and self.token.text in ("attributes", "personality")
                 and not function.blocks
@@ -562,15 +623,11 @@ class Parser:
                         self, "constant", text
                     )
                 self.end_of_line()
-            elif self.maybe_name("context"):
-                if function.blocks:
-                    raise self.fail("function context must precede the first block")
-                data = parse_data(self)
-                if not isinstance(data, dict):
-                    raise self.fail("function context must be an object")
-                if function.capture_metadata:
-                    raise self.fail("duplicate function context")
-                function.capture_metadata = data
+            elif type(self.token) is Name and self.token.text == "context":
+                raise self.fail(
+                    "MIR has no context any more: its facts are function "
+                    "entries and the module's data (doc/mir_syntax.md)"
+                )
             elif self.maybe_name("frame"):
                 self._parse_frame()
             elif self.maybe_name("jump_tables"):

@@ -22,6 +22,9 @@ func @udiv_v16i8_5 {
 }
 // ```output
 // func @udiv_v16i8_5 {
+//   constant_pool {
+//     @const.udiv_v16i8_5.v128.00cd00cd00cd00cd00cd00cd00cd00cd = private unnamed_addr constant <2 x i64> <i64 57703250707415245, i64 57703250707415245>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %26:state, %25:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.V_SET0
@@ -56,6 +59,9 @@ func @udiv_v8i16_5 {
 }
 // ```output
 // func @udiv_v8i16_5 {
+//   constant_pool {
+//     @const.udiv_v8i16_5.v128.cccdcccdcccdcccdcccdcccdcccdcccd = private unnamed_addr constant <2 x i64> <i64 -3689067335470166835, i64 -3689067335470166835>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %17:state, %16:x.vr128, %3:x.gr64
 //     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.udiv_v8i16_5.v128.cccdcccdcccdcccdcccdcccdcccdcccd@RIPREL] %14:state
@@ -90,6 +96,9 @@ func @urem_v8i32_120 {
 }
 // ```output
 // func @urem_v8i32_120 {
+//   constant_pool {
+//     @const.urem_v8i32_120.v128.88888889888888898888888988888889 = private unnamed_addr constant <2 x i64> <i64 -8608480563436156791, i64 -8608480563436156791>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %28:state, %25:x.vr128, %3:x.gr64
 //     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.urem_v8i32_120.v128.88888889888888898888888988888889@RIPREL] %14:state
@@ -140,6 +149,11 @@ func @sdiv_v16i8_64 {
 }
 // ```output
 // func @sdiv_v16i8_64 {
+//   constant_pool {
+//     @const.sdiv_v16i8_64.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f = private unnamed_addr constant <2 x i64> <i64 4557430888798830399, i64 4557430888798830399>, align 16
+//     @const.sdiv_v16i8_64.v128.03030303030303030303030303030303 = private unnamed_addr constant <2 x i64> <i64 217020518514230019, i64 217020518514230019>, align 16
+//     @const.sdiv_v16i8_64.v128.02020202020202020202020202020202 = private unnamed_addr constant <2 x i64> <i64 144680345676153346, i64 144680345676153346>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %28:state, %27:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.V_SET0
@@ -175,6 +189,9 @@ func @sdiv_v4i32_m7 {
 }
 // ```output
 // func @sdiv_v4i32_m7 {
+//   constant_pool {
+//     @const.sdiv_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d = private unnamed_addr constant <2 x i64> <i64 7905747458934102893, i64 7905747458934102893>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %28:state, %27:x.vr128, %3:x.gr64
 //     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.sdiv_v4i32_m7.v128.6db6db6d6db6db6d6db6db6d6db6db6d@RIPREL] %14:state

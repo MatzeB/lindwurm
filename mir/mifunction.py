@@ -14,7 +14,6 @@ from ir.ir import (
 )
 from ir.names import format_name
 
-from .data import DataValue
 from .target import MIRTarget
 
 if TYPE_CHECKING:
@@ -200,12 +199,6 @@ class MIFunction(Region):
     # The personality and type infos of a function with landing pads, for
     # its exception table (mir/exceptions.py); selection sets it.
     exceptions: FunctionExceptions | None = field(init=False, default=None, repr=False)
-
-    # Optional standalone dump context. Target readers interpret these values;
-    # ordinary diagnostic dumps leave it empty.
-    capture_metadata: dict[str, DataValue] = field(
-        init=False, default_factory=dict, repr=False
-    )
 
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"

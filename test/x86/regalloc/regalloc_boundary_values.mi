@@ -8,8 +8,9 @@ g = import generic
 x = import x86
 // Forward the slow-path XMM reload to the join independently of its phi.
 func @boundary_join scheduled {
-  context {
-    constant_pool: "@const.boundary_join.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8\n@const.boundary_join.f64.4014000000000000 = private unnamed_addr constant double 5.000000e+00, align 8\n",
+  constant_pool {
+    @const.boundary_join.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8
+    @const.boundary_join.f64.4014000000000000 = private unnamed_addr constant double 5.000000e+00, align 8
   }
   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
@@ -37,6 +38,10 @@ func @boundary_join scheduled {
 }
 // ```output
 // func @boundary_join scheduled registers_assigned {
+//   constant_pool {
+//     @const.boundary_join.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8
+//     @const.boundary_join.f64.4014000000000000 = private unnamed_addr constant double 5.000000e+00, align 8
+//   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
 //     %11:state = g.arbitrary [state]

@@ -110,11 +110,11 @@ func @sub_ole_f64 {
 // ```
 // Against a constant from memory, as Misc/pi compares with 1.0.
 func @add_ole_one {
-  context {
-    constant_pool: "@const.add_ole_one.f32.3f800000 = private unnamed_addr constant float 1.000000e+00, align 4\n",
+  constant_pool {
+    @const.add_ole_one.f32.3f800000 = private unnamed_addr constant float 1.000000e+00, align 4
   }
   ^entry(%0:state, %a:llvm<float>[x.xmm0], %x:i64[x.rdi]):
-    %1:i64<ptr> = g.global [@const.add_ole_one.f32.3f800000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %1:i64<ptr> = g.global [@const.add_ole_one.f32.3f800000]
     %2:state = g.arbitrary [state]
     %3:llvm<float>, %4:state = g.load [align=4] %1, %2
     %c:i32<i1> = g.fcmp [pred=$g.ole] %a, %3
@@ -126,6 +126,9 @@ func @add_ole_one {
 }
 // ```output
 // func @add_ole_one {
+//   constant_pool {
+//     @const.add_ole_one.f32.3f800000 = private unnamed_addr constant float 1.000000e+00, align 4
+//   }
 //   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.eflags = x.UCOMISSrr %14:x.vr128, %1:x.vr128
 //     %11:x.gr64, %12:x.eflags = x.SBB64ri32 [-1] %10:x.eflags, %2:x.gr64

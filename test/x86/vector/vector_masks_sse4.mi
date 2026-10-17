@@ -38,6 +38,9 @@ func @icmp_sgt_v2i64 {
 // ```output
 // func @icmp_sgt_v2i64 {
 //   attributes "target-cpu"="nehalem"
+//   constant_pool {
+//     @const.icmp_sgt_v2i64.v128.00000000000000070000000000000007 = private unnamed_addr constant <2 x i64> <i64 7, i64 7>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %16:state, %18:state
@@ -99,6 +102,10 @@ func @icmp_ugt_v4i64 {
 // ```output
 // func @icmp_ugt_v4i64 {
 //   attributes "target-cpu"="nehalem"
+//   constant_pool {
+//     @const.icmp_ugt_v4i64.v128.80000000000000008000000000000000 = private unnamed_addr constant <2 x i64> <i64 -9223372036854775808, i64 -9223372036854775808>, align 16
+//     @const.icmp_ugt_v4i64.v128.00000000000000070000000000000007 = private unnamed_addr constant <2 x i64> <i64 7, i64 7>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %29:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PBLENDVBrr0 %20:x.xmm0, %21:x.vr128, %23:x.vr128
@@ -163,6 +170,9 @@ func @fcmp_ueq_v4float {
 // ```output
 // func @fcmp_ueq_v4float {
 //   attributes "target-cpu"="nehalem"
+//   constant_pool {
+//     @const.fcmp_ueq_v4float.v128.c0ffffffc0ffffffc0ffffffc0ffffff = private unnamed_addr constant <2 x i64> <i64 -4539628425446424577, i64 -4539628425446424577>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %20:state, %17:state
@@ -209,6 +219,10 @@ func @bits_v16i8 {
 // ```output
 // func @bits_v16i8 {
 //   attributes "target-cpu"="nehalem"
+//   constant_pool {
+//     @const.bits_v16i8.v128.80808080808080808080808080808080 = private unnamed_addr constant <2 x i64> <i64 -9187201950435737472, i64 -9187201950435737472>, align 16
+//     @const.bits_v16i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 = private unnamed_addr constant <2 x i64> <i64 -5570193308531903822, i64 -5570193308531903822>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOV64mr [(#2)] %12:state, %15:x.gr64, %3:x.gr64
 //     %12:state = g.state_join %24:state, %26:state
@@ -287,6 +301,12 @@ func @loop_mask_v8i32 {
 // ```output
 // func @loop_mask_v8i32 {
 //   attributes "target-cpu"="nehalem"
+//   constant_pool {
+//     @const.loop_mask_v8i32.v128.00000001000000010000000100000001 = private unnamed_addr constant <2 x i64> <i64 4294967297, i64 4294967297>, align 16
+//     @const.loop_mask_v8i32.v128.00000002000000020000000200000002 = private unnamed_addr constant <2 x i64> <i64 8589934594, i64 8589934594>, align 16
+//     @const.loop_mask_v8i32.v128.80000000800000008000000080000000 = private unnamed_addr constant <2 x i64> <i64 -9223372034707292160, i64 -9223372034707292160>, align 16
+//     @const.loop_mask_v8i32.v128.32d05e0032d05e0032d05e0032d05e00 = private unnamed_addr constant <2 x i64> <i64 3661529851997740544, i64 3661529851997740544>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr128 = x.MOVUPSrm [@const.loop_mask_v8i32.v128.00000001000000010000000100000001@RIPREL] %13:state
 //     %13:state = g.arbitrary [state]
@@ -612,6 +632,15 @@ func @hex_v32i8 {
 // ```output
 // func @hex_v32i8 {
 //   attributes "target-cpu"="nehalem"
+//   constant_pool {
+//     @const.hex_v32i8.v128.80000000800000008000000080000000 = private unnamed_addr constant <2 x i64> <i64 -9223372034707292160, i64 -9223372034707292160>, align 16
+//     @const.hex_v32i8.v128.8000000a8000000a8000000a8000000a = private unnamed_addr constant <2 x i64> <i64 -9223371991757619190, i64 -9223371991757619190>, align 16
+//     @const.hex_v32i8.v128.80000006800000068000000680000006 = private unnamed_addr constant <2 x i64> <i64 -9223372008937488378, i64 -9223372008937488378>, align 16
+//     @const.hex_v32i8.v128.ffffffd0ffffffd0ffffffd0ffffffd0 = private unnamed_addr constant <2 x i64> <i64 -201863462960, i64 -201863462960>, align 16
+//     @const.hex_v32i8.v128.ffffff9fffffff9fffffff9fffffff9f = private unnamed_addr constant <2 x i64> <i64 -412316860513, i64 -412316860513>, align 16
+//     @const.hex_v32i8.v128.ffffffc9ffffffc9ffffffc9ffffffc9 = private unnamed_addr constant <2 x i64> <i64 -231928234039, i64 -231928234039>, align 16
+//     @const.hex_v32i8.v128.ffffffa9ffffffa9ffffffa9ffffffa9 = private unnamed_addr constant <2 x i64> <i64 -369367187543, i64 -369367187543>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %161:state, %12:x.vr128, %3:x.gr64
 //     %12:x.vr128 = x.PUNPCKLQDQrr %13:x.vr128, %14:x.vr128

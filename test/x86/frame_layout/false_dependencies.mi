@@ -10,8 +10,8 @@ x = import x86
 // The sum of i/2 for i below n, converting the counter in every iteration.
 // Clear the loop conversion destination before its partial write.
 func @convert_counter scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
-  context {
-    constant_pool: "@const.convert_counter.f64.3fe0000000000000 = private unnamed_addr constant double 5.000000e-01, align 8\n",
+  constant_pool {
+    @const.convert_counter.f64.3fe0000000000000 = private unnamed_addr constant double 5.000000e-01, align 8
   }
   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
     %9:state = g.arbitrary [state]
@@ -35,6 +35,9 @@ func @convert_counter scheduled registers_assigned frame_layouted frame_lowered 
 }
 // ```output
 // func @convert_counter scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   constant_pool {
+//     @const.convert_counter.f64.3fe0000000000000 = private unnamed_addr constant double 5.000000e-01, align 8
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.arbitrary [state]
 //     %10:x.gr64<sub_32bit>[x.rax], %11:x.eflags = x.MOV32r0

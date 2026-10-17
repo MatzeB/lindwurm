@@ -114,7 +114,6 @@ def test_capture_roundtrip_and_resume(source: str, boundary: str) -> None:
     text = _dump(source, boundary, capture=True, before=True)
     assert _header_options(text) == [f"--run-pass={boundary}"]
     function = parse_mir(StringIO(text)).functions[0]
-    assert "start_before" not in function.capture_metadata
     output = StringIO()
     assert function.module is not None
     print_file(print_context(output), function.module)
@@ -166,7 +165,6 @@ def test_capture_resumes_at_second_invocation() -> None:
     )
     function = parse_mir(StringIO(out.getvalue())).functions[0]
     assert _header_options(out.getvalue()) == [f"--run-pass={repeated}@2"]
-    assert "start_occurrence" not in function.capture_metadata
     resumed = StringIO()
     stop = "scheduler.block_layout.layout_blocks"
     cg_mir(
@@ -197,16 +195,13 @@ def test_capture_preserves_policy_derived_from_module_flags() -> None:
     assert module.data.symbols["f"] is function.declaration
 
 
-@pytest.mark.parametrize("key", ["start_before", "start_occurrence"])
-def test_boundary_fields_are_rejected(key: str) -> None:
+def test_contexts_are_rejected() -> None:
     text = _dump(SOURCES[0], ISEL, capture=True, before=True)
     start = text.index("\nfunc ")
     text = text[:start] + text[start:].replace(
-        "{\n",
-        f'{{\n  context {{\n    {key}: "obsolete",\n  }}\n',
-        1,
+        "{\n", '{\n  context {\n    start_before: "obsolete",\n  }\n', 1
     )
-    with pytest.raises(ParseError, match="pass boundaries belong in RUN options"):
+    with pytest.raises(ParseError, match="MIR has no context any more"):
         parse_mir(StringIO(text))
 
 
@@ -234,7 +229,6 @@ def test_multi_function_capture_has_one_header() -> None:
 def test_capture_after_last_stage_has_empty_run_list() -> None:
     text = _dump(SOURCES[0], pipeline_stages()[-1].name, capture=True, before=False)
     assert _header_options(text) == ["--run-pass="]
-    assert "start_before" not in parse_mir(StringIO(text)).functions[0].capture_metadata
 
 
 @pytest.mark.parametrize("suffix", ["0", "3", "-1", "", "late", "2@1"])

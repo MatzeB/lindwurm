@@ -62,6 +62,10 @@ func @unsigned1 {
 // ```output
 // func @unsigned1 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned1.v128.0000ffff0000ffff0000ffff0000ffff = private unnamed_addr constant <2 x i64> <i64 281470681808895, i64 281470681808895>, align 16
+//     @const.unsigned1.v128.00000000000000000000000047800000 = private unnamed_addr constant <2 x i64> <i64 1199570944, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [1325400065] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -169,6 +173,9 @@ func @toui1 {
 // ```output
 // func @toui1 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.toui1.v128.000000000000000000000000ffffffff = private unnamed_addr constant <2 x i64> <i64 4294967295, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [4294967040] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -260,6 +267,10 @@ func @unsigned2 {
 // ```output
 // func @unsigned2 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned2.v128.0000ffff0000ffff0000ffff0000ffff = private unnamed_addr constant <2 x i64> <i64 281470681808895, i64 281470681808895>, align 16
+//     @const.unsigned2.v128.00000000000000004780000047800000 = private unnamed_addr constant <2 x i64> <i64 5152117974911418368, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP32ri [1325400065] %16:x.gr64<sub_32bit>
@@ -400,6 +411,9 @@ func @toui2 {
 // ```output
 // func @toui2 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.toui2.v128.000000000000000000000000ffffffff = private unnamed_addr constant <2 x i64> <i64 4294967295, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP32ri [4294967040] %16:x.gr64<sub_32bit>
@@ -539,6 +553,10 @@ func @unsigned4 {
 // ```output
 // func @unsigned4 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned4.v128.0000ffff0000ffff0000ffff0000ffff = private unnamed_addr constant <2 x i64> <i64 281470681808895, i64 281470681808895>, align 16
+//     @const.unsigned4.v128.47800000478000004780000047800000 = private unnamed_addr constant <2 x i64> <i64 5152117974911418368, i64 5152117974911418368>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -745,6 +763,9 @@ func @toui4 {
 // ```output
 // func @toui4 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.toui4.v128.000000000000000000000000ffffffff = private unnamed_addr constant <2 x i64> <i64 4294967295, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -823,6 +844,9 @@ func @unsigned_double1 {
 // ```output
 // func @unsigned_double1 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned_double1.v128.000000000000000041f0000000000000 = private unnamed_addr constant <2 x i64> <i64 4751297606875873280, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP64rr %11:x.gr64, %12:x.gr64
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -895,6 +919,9 @@ func @double_toui1 {
 // ```output
 // func @double_toui1 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.double_toui1.v128.000000000000000000000000ffffffff = private unnamed_addr constant <2 x i64> <i64 4294967295, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [4294967295] %11:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
@@ -1009,6 +1036,9 @@ func @unsigned_double2 {
 // ```output
 // func @unsigned_double2 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned_double2.v128.41f000000000000041f0000000000000 = private unnamed_addr constant <2 x i64> <i64 4751297606875873280, i64 4751297606875873280>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP64rr %16:x.gr64, %17:x.gr64
@@ -1104,6 +1134,9 @@ func @double_toui2 {
 // ```output
 // func @double_toui2 {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.double_toui2.v128.000000000000000000000000ffffffff = private unnamed_addr constant <2 x i64> <i64 4294967295, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP32ri [4294967295] %16:x.gr64<sub_32bit>
@@ -1357,6 +1390,10 @@ func @unsigned_low {
 // ```output
 // func @unsigned_low {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned_low.v128.0000ffff0000ffff0000ffff0000ffff = private unnamed_addr constant <2 x i64> <i64 281470681808895, i64 281470681808895>, align 16
+//     @const.unsigned_low.v128.47800000478000004780000047800000 = private unnamed_addr constant <2 x i64> <i64 5152117974911418368, i64 5152117974911418368>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %10:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
@@ -1420,6 +1457,9 @@ func @unsigned_poison {
 // ```output
 // func @unsigned_poison {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned_poison.v128.000000000000000000000000ffffffff = private unnamed_addr constant <2 x i64> <i64 4294967295, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.gr64<sub_32bit>, %9:x.eflags = x.AND32rr %12:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
 //     %10:x.eflags = x.CMP32ri [7] %17:x.gr64<sub_32bit>
@@ -1486,6 +1526,9 @@ func @unsigned_double_poison {
 // ```output
 // func @unsigned_double_poison {
 //   attributes "target-cpu"="x86-64"
+//   constant_pool {
+//     @const.unsigned_double_poison.v128.000000000000000000000000ffffffff = private unnamed_addr constant <2 x i64> <i64 4294967295, i64 0>, align 16
+//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:x.eflags = x.CMP32ri [4294967295] %12:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags

@@ -406,14 +406,14 @@ func @truncate {
 // value flow.
 func @negate_bits {
   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
-  context {
-    constant_pool: "@const.negate_bits.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8\n",
+  constant_pool {
+    @const.negate_bits.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
   }
   ^entry(%0:state, %x:i64[x.rdi]):
     %f:llvm<double> = g.bitcast %x
     %1:llvm<double> = x.float_neg %f, %4
     %r:i64 = g.bitcast %1
-    %2:i64<ptr> = g.global [@const.negate_bits.f64.8000000000000000, linkage=$g.linkage.private, dso_local=true, unnamed_addr=$g.unnamed_addr.global]
+    %2:i64<ptr> = g.global [@const.negate_bits.f64.8000000000000000]
     %3:state = g.arbitrary [state]
     %4:llvm<double>, %5:state = g.load [align=8] %2, %3
     g.return
@@ -423,6 +423,9 @@ func @negate_bits {
 // ```output
 // func @negate_bits {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
+//   constant_pool {
+//     @const.negate_bits.f64.8000000000000000 = private unnamed_addr constant double -0.000000e+00, align 8
+//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64 = x.VMOVPQIto64rr %10:x.vr128
 //     %10:x.vr128 = x.VXORPSrr %11:x.vr128, %13:x.vr128

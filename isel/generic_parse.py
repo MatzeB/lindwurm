@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import partial
+from io import StringIO
 from typing import Any
 
 from ir.ir import Operation, OperationName, Type
@@ -43,6 +44,7 @@ from llvm_ir.instructions import (
 )
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.fragments import Fragments, continue_module, module_fragments
+from llvm_parse.parser import parse as parse_llvm_module
 from mir.mioperation import FixedRegisterResult
 from mir.parse import Parser
 from mir.scan import (
@@ -112,14 +114,42 @@ def parse_data(parse: Parser, text: str, line: int) -> None:
 
 
 def parse_llvm(parse: Parser, kind: str, text: str) -> Any:
-    """LLVM text of a function entry: its attributes, or a constant."""
+    """LLVM text of a function entry: its attributes, a constant, or the
+    global variables of its constant pool, which belong to the function
+    rather than to the module's data."""
     try:
         if kind == "attributes":
             return _fragments(parse).attributes(text)
+        if kind == "globals":
+            target = parse.module.target
+            module = parse_llvm_module(
+                StringIO(
+                    f"target datalayout = {format_string(target.data_layout.encode())}"
+                    f"\ntarget triple = {format_string(target.triple.encode())}\n"
+                    + text
+                )
+            )
+            if module is None:
+                raise ValueError("invalid constant pool")
+            return [g for g in module.globals if isinstance(g, GlobalVariable)]
         assert kind == "constant", kind
         return _fragments(parse).constant(text)
     except ValueError as error:
         raise parse.fail(str(error)) from error
+
+
+def _pool_entry(parse: Parser, payload: object) -> GlobalVariable | None:
+    name = getattr(payload, "name", None)
+    if not isinstance(payload, GlobalValue) or not name:
+        return None
+    return next(
+        (
+            entry
+            for entry in parse.function.constant_pool
+            if isinstance(entry, GlobalVariable) and entry.name == name
+        ),
+        None,
+    )
 
 
 def _fragments(parse: Parser) -> Fragments:
@@ -505,6 +535,14 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
         try:
             payload = _fragments(parse).constant(values.pop(key))
             data = parse.module.data
+            pool = _pool_entry(parse, payload)
+            if pool is not None and name is ops.I_Global:
+                # An entry of the function's own constant pool.
+                if values:
+                    raise parse.fail(
+                        f"the attributes of @{pool.name} are in the constant pool"
+                    )
+                return LLVMSource(pool)
             if (
                 name in (ops.I_Global, ops.I_ThreadLocal)
                 and data is not None

@@ -9,7 +9,7 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 g = import generic
 x = import x86
 func @abs {
-  context { ... }
+  attributes "target-cpu"="haswell"
 ^entry(%0:state, %x:i32[x.rdi]):
   %zero:i32 = g.iconst [0]
   g.return
@@ -77,10 +77,26 @@ func @f {
   personality ptr @__gxx_personality_v0
 ```
 
-A context, when present, is a braced `context { ... }` entry before the first
-block. Its values use the structured data syntax documented in
-[Single-pass MIR tests](mir_tests.md). MIR comments start with `//` and run to
-the end of the line, except inside quoted strings. `#` is not comment syntax.
+Three more entries carry what MIR holds besides its graph:
+`defined_values %a, %b` names the values known to be neither undef nor
+poison (the `noundef` arguments); `type_infos [@_ZTIi, null]` gives a
+selected function's exception table its type infos by type ID, the
+personality being that of the `personality` entry; and `constant_pool {`,
+LLVM text, and a line holding only `}` define the function's own
+read-only constants, which `g.global` names like globals of the data. There
+is no other context: MIR keeps no fact that is not one of these entries,
+the graph, or the module's data (doc/mir_self_contained.md).
+
+```text
+  type_infos [@_ZTIc, null]
+  defined_values %x
+  constant_pool {
+    @const.f.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
+  }
+```
+
+MIR comments start with `//` and run to the end of the line, except inside
+quoted strings. `#` is not comment syntax.
 
 Operations use an imported alias and a dialect spelling: `g.iconst`,
 `g.select`, or `x.CMOV32rr`. Generic operation names are stored directly in each `OperationName`; the table
