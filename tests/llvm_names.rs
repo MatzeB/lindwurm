@@ -16,8 +16,10 @@ fn stable(module: &Module) -> String {
 fn global_symbols_share_a_unique_namespace_and_update_lookup_on_rename() {
     let mut module = Module::new();
     let global = module
-        .add_global_declaration("entity", Type::Integer(32), false)
+        .add_global_definition("entity", Type::Integer(32), false)
         .unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    module.set_global_initializer(global, Some(zero)).unwrap();
     let global = module.global(global).unwrap().value;
     let function = module
         .add_function_signature("entity", Type::Void, false, true)

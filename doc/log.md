@@ -6366,3 +6366,13 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - The broader no-fail-fast cargo test run is still executing at this commit;
   results will be recorded after the process completes. Its evidence path is
   /tmp/llparse_alias_full.log. This entry does not claim a completed full gate.
+
+### Alias verification fixture repair
+
+- The ongoing complete-suite run found an additional invalid assumption in
+  llvm_names::global_symbols_share_a_unique_namespace_and_update_lookup_on_rename:
+  its native alias referred to a global declaration. The fixture now creates a
+  definition with an integer-zero initializer; all naming/collision assertions
+  remain intact. The affected target's six tests pass on rerun:
+  /tmp/llparse_alias_names_repair.log. The full run is still continuing with
+  no-fail-fast, so this is a targeted repair gate rather than a fresh full run.
