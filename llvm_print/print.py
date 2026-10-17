@@ -11,10 +11,12 @@ through print_context() and call the print_* functions directly.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from io import StringIO
 from typing import TextIO, cast
 
+from identity import identity_key
 from ir.names import format_name as format_name
 from ir.names import format_string as format_string
 from llvm_ir.attributes import Attribute, AttributeGroup
@@ -1215,13 +1217,19 @@ def print_basic_block(out: _PrintContext, basic_block: BasicBlock) -> None:
         out.write("\n")
 
 
-def print_function(out: _PrintContext, function: Function) -> None:
-    is_declaration = not function.basic_blocks
+def print_function(
+    out: _PrintContext, function: Function, *, symbol_only: bool = False
+) -> None:
+    """Print `function`. With `symbol_only`, print only what a reference to
+    it needs: a declaration without metadata, and for a definition without
+    its function attributes, prefix, prologue and personality either."""
+    is_declaration = not function.basic_blocks or symbol_only
+    definition = bool(function.basic_blocks)
     function_type = cast(FunctionType, function.value_type)
 
     number_function_values(out, function)
     out.write("define " if not is_declaration else "declare ")
-    if is_declaration:
+    if is_declaration and not symbol_only:
         # A declaration has its attachments in front.
         for kind, metadata in function.metadata:
             out.write(f"!{format_metadata_name(kind)} ")
@@ -1267,11 +1275,12 @@ def print_function(out: _PrintContext, function: Function) -> None:
     assert isinstance(function_pointer_type, PointerType)
     if function_pointer_type.address_space_id != out.address_spaces.program:
         out.write(f" addrspace({function_pointer_type.address_space_id})")
-    if function.attributes:
-        out.write(" ")
-        print_attributes(out, function.attributes)
-    for group in function.attribute_groups:
-        out.write(f" #{group.number}")
+    if not (symbol_only and definition):
+        if function.attributes:
+            out.write(" ")
+            print_attributes(out, function.attributes)
+        for group in function.attribute_groups:
+            out.write(f" #{group.number}")
     if function.section is not None:
         out.write(f" section {format_string(function.section)}")
     if function.partition is not None:
@@ -1292,7 +1301,7 @@ def print_function(out: _PrintContext, function: Function) -> None:
         ("prologue", function.prologue_data),
         ("personality", function.personality),
     ):
-        if constant is not None:
+        if constant is not None and not (symbol_only and definition):
             out.write(f" {keyword} ")
             print_type_and_value(out, constant)
 
@@ -1399,7 +1408,9 @@ def format_metadata_name(name: str) -> str:
     return "".join(chars)
 
 
-def print_global_variable(out: _PrintContext, variable: GlobalVariable) -> None:
+def print_global_variable(
+    out: _PrintContext, variable: GlobalVariable, *, attachments: bool = True
+) -> None:
     global_type = "constant" if variable.constant else "global"
     print_global_name(out, variable)
     out.write(" = ")
@@ -1446,7 +1457,8 @@ def print_global_variable(out: _PrintContext, variable: GlobalVariable) -> None:
     alignment = variable.alignment
     if variable.alignment:
         out.write(f", align {alignment}")
-    print_global_object_metadata(out, variable)
+    if attachments:
+        print_global_object_metadata(out, variable)
     for group in variable.attribute_groups:
         out.write(f" #{group.number}")
     if variable.attributes:
@@ -1456,7 +1468,10 @@ def print_global_variable(out: _PrintContext, variable: GlobalVariable) -> None:
 
 
 def print_alias_or_ifunc(
-    out: _PrintContext, global_value: GlobalAlias | GlobalIFunc
+    out: _PrintContext,
+    global_value: GlobalAlias | GlobalIFunc,
+    *,
+    attachments: bool = True,
 ) -> None:
     print_global_name(out, global_value)
     out.write(" = ")
@@ -1478,7 +1493,7 @@ def print_alias_or_ifunc(
         print_type_and_value(out, target)
     if global_value.partition is not None:
         out.write(f", partition {format_string(global_value.partition)}")
-    if isinstance(global_value, GlobalIFunc):
+    if isinstance(global_value, GlobalIFunc) and attachments:
         print_global_object_metadata(out, global_value)
     out.write("\n")
 
@@ -1539,6 +1554,123 @@ def print_module(out: _PrintContext, module: Module) -> None:
     for number, node in sorted(module.metadata_nodes.items()):
         out.write(f"!{number} = ")
         print_metadata_node(out, node)
+        out.write("\n")
+
+
+def data_closure(roots: Iterable[GlobalValue]) -> set[GlobalValue]:
+    """`roots` and every global their data refers to: the initializers of
+    variables, the targets of aliases and ifuncs, and what a declaration
+    names (its personality, prefix and prologue). A definition is taken as
+    its symbol (print_function(symbol_only=True)), so nothing in its body or
+    attached to it counts."""
+    result: set[GlobalValue] = set()
+    worklist = list(roots)
+    constants: list[Value] = []
+    while worklist:
+        global_value = worklist.pop()
+        if global_value in result:
+            continue
+        result.add(global_value)
+        if not (isinstance(global_value, Function) and global_value.basic_blocks):
+            constants.extend(global_value.operands)
+        while constants:
+            constant = constants.pop()
+            if isinstance(constant, GlobalValue):
+                worklist.append(constant)
+            elif isinstance(constant, Constant):
+                constants.extend(constant.operands)
+    return result
+
+
+def _module_flag_nodes(module: Module) -> list[MDNode]:
+    """The numbered nodes that `!llvm.module.flags` reaches."""
+    nodes: dict[MDNode, None] = {}
+    worklist: list[Metadata | None] = [
+        node
+        for named in module.named_metadata
+        if named.name == "llvm.module.flags"
+        for node in named.operands
+    ]
+    while worklist:
+        metadata = worklist.pop()
+        if not isinstance(metadata, MDNode) or metadata in nodes:
+            continue
+        if metadata.number is not None:
+            nodes[metadata] = None
+        if isinstance(metadata, MDTuple):
+            worklist.extend(metadata.operands)
+        elif isinstance(metadata, MDSpecializedNode):
+            worklist.extend(field for _, field in metadata.fields)
+    return sorted(nodes, key=lambda node: node.number or 0)
+
+
+def print_module_data(
+    out: TextIO, module: Module, globals_: Collection[GlobalValue]
+) -> None:
+    """Print the part of `module` that `globals_` make up, as a module of its
+    own would hold it (doc/mir_self_contained.md).
+
+    That is module asm, the identified struct types, the comdats and
+    attribute groups the globals use, the globals in module order, and the
+    module flags. Functions print as the symbols of print_function(
+    symbol_only=True). Metadata attachments, which nothing reads from data,
+    are left out, and so are the target lines, which the caller writes.
+    """
+    ctx = _PrintContext(out)
+    ctx.address_spaces = default_address_spaces(module.data_layout)
+    selected = [g for g in module.globals if g in globals_]
+    for global_value in selected:
+        if not global_value.name:
+            ctx.global_numbers[global_value] = len(ctx.global_numbers)
+    for struct_type in module.struct_types:
+        if struct_type.name is None:
+            ctx.type_numbers[struct_type] = len(ctx.type_numbers)
+    out.writelines(f"module asm {format_string(asm)}\n" for asm in module.module_asm)
+    for struct_type in module.struct_types:
+        print_struct_type_name(ctx, struct_type)
+        out.write(" = type ")
+        if struct_type.opaque:
+            out.write("opaque")
+        else:
+            print_struct_body(ctx, struct_type)
+        out.write("\n")
+    # Comdats and groups compare by value, so they are found by identity.
+    comdats = {
+        identity_key(g.comdat)
+        for g in selected
+        if isinstance(g, GlobalObject) and g.comdat
+    }
+    for comdat in module.comdats.values():
+        if identity_key(comdat) in comdats:
+            assert comdat.selection_kind is not None
+            print_comdat_name(ctx, comdat)
+            out.write(f" = comdat {comdat.selection_kind.value}\n")
+    groups: set[object] = set()
+    for global_value in selected:
+        if isinstance(global_value, Function):
+            print_function(ctx, global_value, symbol_only=True)
+            if not global_value.basic_blocks:
+                groups.update(map(identity_key, global_value.attribute_groups))
+        elif isinstance(global_value, GlobalVariable):
+            print_global_variable(ctx, global_value, attachments=False)
+            groups.update(map(identity_key, global_value.attribute_groups))
+        elif isinstance(global_value, (GlobalAlias, GlobalIFunc)):
+            print_alias_or_ifunc(ctx, global_value, attachments=False)
+    for group in module.attribute_groups.values():
+        if identity_key(group) in groups and group.attributes:
+            print_attribute_group(ctx, group)
+    for named in module.named_metadata:
+        if named.name != "llvm.module.flags":
+            continue
+        out.write(f"!{format_metadata_name(named.name)} = !{{")
+        for index, node in enumerate(named.operands):
+            if index:
+                out.write(", ")
+            print_metadata_node_or_reference(ctx, node)
+        out.write("}\n")
+    for node in _module_flag_nodes(module):
+        out.write(f"!{node.number} = ")
+        print_metadata_node(ctx, node)
         out.write("\n")
 
 

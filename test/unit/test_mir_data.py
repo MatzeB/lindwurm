@@ -1,4 +1,5 @@
-"""MIR context data has a canonical printer and strict, located syntax errors."""
+"""The data block of a `.mi` file is the module's data, and the payloads of
+its functions are that data's globals (doc/mir_self_contained.md)."""
 
 from __future__ import annotations
 
@@ -6,75 +7,50 @@ from io import StringIO
 
 import pytest
 
-from mir.data import DataValue, format_data, parse_data
-from mir.parse import ParseContext, ParseError, Parser
-from mir.scan import EOS, Scanner
+from isel.generic_ops import LLVMSource
+from llvm_ir.constants import Constant
+from llvm_ir.globals import GlobalVariable
+from llvm_ir.thread_local import ThreadLocalMode
+from mir.parse import ParseError
+from x86.parse import parse_mir
+
+HEADER = """target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+@counter = internal global i32 0
+@tls = external thread_local(initialexec) global i32
+}
+g = import generic
+"""
 
 
-def _read(text: str) -> DataValue:
-    scanner = Scanner(StringIO(text))
-    scanner.begin()
-    parser = Parser(scanner, ParseContext())
-    parser.advance()
-    value = parse_data(parser)
-    parser.skip_newlines()
-    parser.expect(EOS)
-    return value
+def _payloads(body: str) -> list[object]:
+    module = parse_mir(StringIO(HEADER + "func @f {\n^entry(%0:state):\n" + body))
+    (function,) = module.functions
+    return [
+        operation.properties.value
+        for operation in function.entry()
+        if isinstance(operation.properties, LLVMSource)
+    ]
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
-        None,
-        True,
-        False,
-        0,
-        -19,
-        1 << 200,
-        0.125,
-        -2.5e-30,
-        "",
-        'a"b\\c\nd\t',
-        [],
-        {},
-        [None, True, "RDI", -1],
-        {"plain": {"not plain": [1, 2]}},
-        [{"x": 1}, {"x": 2}],
-        list(range(60)),
-    ],
-)
-def test_data_roundtrip(value: DataValue) -> None:
-    printed = format_data(value)
-    assert _read(printed) == value
-    assert format_data(_read(printed)) == printed
-
-
-def test_objects_are_one_key_per_line_and_short_arrays_stay_inline() -> None:
-    assert format_data({"abi": {"arguments": ["RDI", "RSI"], "call": None}}) == (
-        '{\n  abi: {\n    arguments: ["RDI", "RSI"],\n    call: null,\n  },\n}'
+def test_payloads_are_the_data_globals() -> None:
+    direct, nested, tls = _payloads(
+        "  %a:ptr = g.global [@counter]\n"
+        '  %b:ptr = g.constant [constant="ptr getelementptr (i8, ptr @counter,'
+        ' i64 4)"]\n'
+        "  %c:ptr = g.thread_local [@tls]\n"
+        "  g.return\n  > ^exit %0\n^exit(%1:state):\n}\n"
     )
-    assert _read("{key: [1, 2,],}") == {"key": [1, 2]}
+    assert isinstance(direct, GlobalVariable) and direct.dso_local
+    assert isinstance(nested, Constant) and nested.operands[0] is direct
+    assert isinstance(tls, GlobalVariable)
+    assert tls.thread_local_mode is ThreadLocalMode.INITIAL_EXEC
 
 
-@pytest.mark.parametrize(
-    "text,message",
-    [
-        ("{\n key: 1,\n key: 2,\n}", "line 3: duplicate context key 'key'"),
-        ("{\n key=1,\n}", "line 2: expected ':'"),
-        ("{\n key: bare,\n}", "line 2: expected a context value"),
-        ("[\n 1 2\n]", "line 2: expected ']'"),
-        ("{\n key: [1,\n}", "line 3: expected a context value"),
-        ("{\n key: 1,\n", "line 3: expected a context object key"),
-        ("1e999", "line 1: context numbers must be finite"),
-    ],
-)
-def test_data_errors_include_lines(text: str, message: str) -> None:
-    with pytest.raises(ParseError) as error:
-        _read(text)
-    assert message in str(error.value)
-
-
-@pytest.mark.parametrize("value", [float("inf"), float("nan")])
-def test_nonfinite_numbers_are_rejected(value: float) -> None:
-    with pytest.raises(ValueError, match="finite"):
-        format_data(value)
+def test_data_globals_take_no_attributes() -> None:
+    with pytest.raises(ParseError, match="in the data block"):
+        _payloads(
+            "  %a:ptr = g.global [@counter, dso_local=true]\n"
+            "  g.return\n  > ^exit %0\n^exit(%1:state):\n}\n"
+        )

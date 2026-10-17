@@ -42,6 +42,7 @@ from .mioperation import (
     operand_constraints,
 )
 from .mistate import StateType
+from .module_data import data_block
 from .scan import quote_name, quote_string
 from .stack_model import StackContentsType, StackModel
 from .target import MIRTarget
@@ -267,6 +268,7 @@ def print_target(out: PrintContext, target: MIRTarget) -> None:
 def print_file(out: PrintContext, module: MIModule) -> None:
     """A complete MIR file; print_function() alone is a diagnostic fragment."""
     print_target(out, module.target)
+    out.write(data_block(module))
     used = set().union(*(function_dialects(function) for function in module.functions))
     for dialect, alias in (("generic", "g"), ("x86", "x")):
         if dialect in used:

@@ -52,6 +52,7 @@ from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
+from mir.module_data import data_block
 from mir.notes import Analysis, NotesPrinter
 from mir.output_blocks import (
     OutputBlockError,
@@ -779,6 +780,8 @@ def write_mir(state: StageContext, function: MIFunction) -> None:
     out = print_context(ctx.asm_out)
     if ctx.output_target is None:
         print_target(out, target)
+        # The data that every function of the module needs comes first.
+        out.write(data_block(state.module))
         ctx.output_target = target
     elif target != ctx.output_target:
         raise ValueError("MIR output functions must share a target")

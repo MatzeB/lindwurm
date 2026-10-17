@@ -140,6 +140,32 @@ class Scanner:
         self.errors.append(f"line {self._line}: {message}")
         return ERROR
 
+    def raw_block(self) -> str:
+        """The lines after the `{` just scanned up to one holding only `}`,
+        unscanned, for a block in another language. Scanning continues with
+        the end of that `}` line."""
+        while self._c in SPACES:
+            self._next()
+        if self._c not in ("\n", ""):
+            self._error("expected the end of the line after '{'")
+            return ""
+        self._next()
+        lines: list[str] = []
+        line: list[str] = []
+        while True:
+            c = self._c
+            if c in ("\n", "") and "".join(line).rstrip() == "}":
+                return "".join(f"{text}\n" for text in lines)
+            if c == "":
+                self._error("missing '}' alone on a line to end the block")
+                return ""
+            if c == "\n":
+                lines.append("".join(line))
+                line = []
+            else:
+                line.append(c)
+            self._next()
+
     def scan(self) -> Token:
         """Scan the next token, remember it in `token`, and return it."""
         token = self._scan()

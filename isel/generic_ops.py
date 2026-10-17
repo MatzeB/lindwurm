@@ -8,6 +8,7 @@ SSA operands and control flow belong to MIR.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +25,7 @@ from llvm_ir.values import Value as LLVMValue
 from llvm_ir.visibility import Visibility
 from mir.jump_table import JUMP_TABLE_DISPATCH
 from mir.mioperation import MIOperationProperties, RegisterValueType
+from mir.module_data import constant_globals
 
 from .abi_extensions import ABIExtension
 
@@ -194,6 +196,11 @@ class LLVMSource:
     # As `MIOperationProperties.successor_probabilities`, for a terminator.
     successor_probabilities: tuple[int, ...] | None = field(default=None, repr=False)
 
+    def symbol_references(self) -> Iterable[GlobalValue | str]:
+        """The globals of a payload; an instruction refers to none."""
+        if isinstance(self.value, Constant):
+            yield from constant_globals(self.value)
+
 
 @dataclass(slots=True)
 class GeneratedSource:
@@ -214,6 +221,12 @@ class GenericAttributes(MIOperationProperties):
     #: instruction's fields, they say nothing about an operation of another
     #: kind that a pass builds on them.
     kind: OperationName | None = field(default=None, repr=False)
+
+    def symbol_references(self) -> Iterable[GlobalValue | str]:
+        for value in self.attributes.values():
+            yield from constant_globals(value)
+        if isinstance(self.source, (GenericAttributes, LLVMSource)):
+            yield from self.source.symbol_references()
 
 
 # What an attribute reads as where an operation does not have it. The MIR

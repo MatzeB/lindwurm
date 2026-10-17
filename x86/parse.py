@@ -486,6 +486,7 @@ def parse_context() -> ParseContext:
         lookup_operation_name=lookup_operation_name,
         parse_constraint=parse_constraint,
         parse_properties=parse_properties,
+        parse_data=generic_parse.parse_data,
         finish_operation=finish_operation,
         lookup_register=lookup_register,
         symbol_namespaces=SYMBOL_NAMESPACES,

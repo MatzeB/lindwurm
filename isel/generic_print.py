@@ -41,6 +41,7 @@ from llvm_ir.thread_local import ThreadLocalMode
 from llvm_print.print import print_context as llvm_context
 from llvm_print.print import print_type as llvm_print_type
 from llvm_print.print import print_type_and_value
+from mir.mifunction import MIFunction
 from mir.mistate import StateType
 from mir.print import format_register_type, format_successor_probabilities
 from mir.print import print_context as mir_print_context
@@ -234,6 +235,19 @@ def _float_spelling(operation: Operation, bits: int) -> str:
     return f"0x{bits:x}"
 
 
+def in_module_data(operation: Operation, symbol: GlobalValue) -> bool:
+    """Whether `symbol` is a global of the data of the module that holds
+    `operation`'s function."""
+    function = operation.block.parent
+    module = function.module if isinstance(function, MIFunction) else None
+    data = module.data if module is not None else None
+    return (
+        data is not None
+        and bool(symbol.name)
+        and data.symbols.get(symbol.name) is symbol
+    )
+
+
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     source = operation.properties
     # A constant's value or encoding is its only property, so it has no key.
@@ -254,6 +268,10 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
             symbol = text.getvalue()
             if symbol.startswith("ptr @"):
                 symbol = symbol.removeprefix("ptr ")
+            if in_module_data(operation, source.value):
+                # The module's data block says the rest.
+                out.write(f" [{symbol}]")
+                return
             fields = [
                 f"{name}={_format_value(getattr(source.value, name))}"
                 for name, default in DEFAULT_GLOBAL_ATTRIBUTES.items()

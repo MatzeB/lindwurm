@@ -28,6 +28,31 @@ A dialect operation, register, or symbolic constant requires its dialect to be
 imported. Unknown dialects, duplicate aliases, undeclared aliases, and old
 unqualified spellings are errors with source line numbers.
 
+A file is one module (`MIModule`), and the module's data comes between the
+target declarations and the imports, when there is any: a `data {` line,
+LLVM text, and a line holding only `}`. The LLVM text holds what a module
+would hold without its function definitions: module asm, identified types,
+comdats, global variables with their initializers, aliases, declarations
+of the functions the code refers to, attribute groups and module flags,
+without metadata attachments. The LLVM parser reads it as it is, apart from
+accepting a `declare` with local linkage, which is how the data names a
+function that the file defines in MIR. A global of the data is the object
+that `g.global`, `g.thread_local` and the constants of every function in the
+file refer to, so `g.global` names just the symbol, and the linkage,
+visibility, dso_local, TLS mode and the rest come from the data. Only a
+symbol that the data does not hold carries those as attributes. The printer
+writes the data the functions refer to, closed over initializers, and the
+symbols that their constant-pool names step around
+(`mir/module_data.py`, doc/mir_self_contained.md):
+
+```text
+data {
+%struct.S = type { i32, ptr }
+@table = private unnamed_addr constant [1 x ptr] [ptr @callee]
+declare void @callee(i32 signext)
+}
+```
+
 Functions begin `func @name {`. Global names use LLVM quoting, for example
 `@"name with spaces"`. SSA values use `%name`; unnamed values use `%0`, `%1`,
 and so on in definition order, including state values. Block labels begin with

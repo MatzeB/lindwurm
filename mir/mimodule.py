@@ -1,7 +1,9 @@
 """`MIModule`: one compilation unit in MIR.
 
-It holds the target declarations and the functions that code is generated
-for (doc/mir_self_contained.md). A `.mi` file is one module:
+It holds the target declarations, the functions that code is generated
+for, and the module's data: an LLVM module with the global variables,
+aliases, comdats, identified types, module flags, and declarations of the
+symbols the code refers to (doc/mir_self_contained.md). A `.mi` file is one module:
 `parse_file()` reads one and `print_file()` writes one. A function belongs
 to at most one module, and `MIFunction.module` leads back to it. A driver
 that compiles one function at a time adds each function as it transfers it
@@ -15,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.module import Module
 
 from .target import MIRTarget
 
@@ -26,6 +29,8 @@ if TYPE_CHECKING:
 class MIModule:
     target: MIRTarget
     functions: list[MIFunction] = field(default_factory=list, repr=False)
+    # The LLVM module the data is in; None for MIR that refers to no data.
+    data: Module | None = field(default=None, repr=False)
     # The target's data layout, parsed once for every pass that asks.
     data_layout: DataLayout = field(init=False, repr=False)
 

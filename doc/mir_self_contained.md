@@ -301,10 +301,16 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
    `MIFunction.module`. `parse_file()`, `print_file()`, `cg_test.py` and
    `cg_mir` work on it. Passes take the data layout from
    `function.module.target`, and `state.layout` goes away after `llvm2mir`.
-2. **Data.** `MIModule.data`, the `data` block, and capture writing what its
-   functions refer to. Payloads and nested globals resolve against it. The
-   `declarations`, `types` and `reserved_symbols` context entries, and the
-   attributes `g.global` repeats, go away.
+2. **Data.** In three parts:
+   - (done) `MIModule.data` and the `data` block. Payloads and nested
+     globals resolve against it, and `g.global` prints attributes only for a
+     symbol outside it. `mir/module_data.py` collects what the functions
+     refer to through `ReferencesSymbols`, which generic payloads and x86
+     addresses implement.
+   - The driver gives its module the LLVM module as data and writes the
+     data block for the functions it compiles.
+   - The `declarations`, `types` and `reserved_symbols` context entries go
+     away, and the tests that have them move them into data blocks.
 3. **The function's declaration.** Each `MIFunction` names its declaration.
    The emitter takes name, linkage and visibility from it, and the ABI and
    selection read the signature from it. `source_signature`,

@@ -1,13 +1,16 @@
 """Read standalone LLVM types and constant payloads embedded in other IRs.
 
-Global references remain symbolic; this does not resolve a surrounding module.
-Unlike module parsing, fragment parsing rejects trailing tokens and raises.
+Global references and named types resolve against a module only when the
+fragments share the parser that read it (`module_fragments()`); otherwise
+they remain symbolic. Unlike module parsing, fragment parsing rejects
+trailing tokens and raises.
 """
 
 from __future__ import annotations
 
 from io import StringIO
 
+from llvm_ir.module import Module
 from llvm_ir.types import Type
 from llvm_ir.values import Value
 from llvm_parse.parser import Parser, id_asm
@@ -16,10 +19,11 @@ from llvm_parse.tokens import eos
 
 
 class Fragments:
-    """Share symbolic globals and identified types within one MIR function."""
+    """Share symbolic globals and identified types within one MIR function,
+    or with the module whose parser they continue."""
 
-    def __init__(self) -> None:
-        self.parser = Parser(Scanner(StringIO("")))
+    def __init__(self, parser: Parser | None = None) -> None:
+        self.parser = parser if parser is not None else Parser(Scanner(StringIO("")))
 
     def _begin(self, text: str) -> Parser:
         scanner = Scanner(StringIO(text))
@@ -56,3 +60,16 @@ class Fragments:
         )
         self._finish()
         return result
+
+
+def module_fragments(text: str) -> tuple[Module, Fragments]:
+    """The module `text` holds, and fragments that resolve against it.
+    Raises ValueError with the parser's messages."""
+    scanner = Scanner(StringIO(text))
+    scanner.begin()
+    parser = Parser(scanner)
+    parser.begin()
+    module = parser.parse()
+    if module is None:
+        raise ValueError("; ".join(str(error) for error in parser._errors))
+    return module, Fragments(parser)

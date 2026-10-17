@@ -12,7 +12,7 @@ from functools import partial
 from typing import Any
 
 from ir.ir import Operation, OperationName, Type
-from ir.names import format_name
+from ir.names import format_name, format_string
 from ir.print import format_operation_name
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
@@ -42,7 +42,7 @@ from llvm_ir.instructions import (
     OperandBundle,
 )
 from llvm_ir.thread_local import ThreadLocalMode
-from llvm_parse.fragments import Fragments
+from llvm_parse.fragments import Fragments, module_fragments
 from mir.data import data_string
 from mir.mioperation import FixedRegisterResult
 from mir.parse import Parser
@@ -88,7 +88,27 @@ _RECORDS = {cls.__name__: cls for cls in (Attribute, OperandBundle)}
 _FLAGS = {name: flag for flag, name in FLAG_KEYWORDS.items()}
 
 
+def parse_data(parse: Parser, text: str, line: int) -> None:
+    """Read the LLVM text of a `data` block into the module, and resolve the
+    payloads of all its functions against it."""
+    target = parse.module.target
+    header = (
+        f"target datalayout = {format_string(target.data_layout.encode())}\n"
+        f"target triple = {format_string(target.triple.encode())}\n"
+    )
+    try:
+        data, fragments = module_fragments(header + text)
+    except ValueError as error:
+        raise parse.fail(f"in the data block from line {line}: {error}") from error
+    parse.module.data = data
+    parse.module_state["llvm_fragments"] = fragments
+
+
 def _fragments(parse: Parser) -> Fragments:
+    shared = parse.module_state.get("llvm_fragments")
+    if shared is not None:
+        assert isinstance(shared, Fragments)
+        return shared
     context = parse.dialect_state.get("llvm_fragments")
     if context is None:
         context = Fragments()
@@ -472,7 +492,24 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
             raise parse.fail(f"{format_operation_name(name)} needs a '{key}' payload")
         try:
             payload = _fragments(parse).constant(values.pop(key))
-            if name in (ops.I_Global, ops.I_ThreadLocal):
+            data = parse.module.data
+            if (
+                name in (ops.I_Global, ops.I_ThreadLocal)
+                and data is not None
+                and isinstance(payload, GlobalValue)
+                and payload.name
+                and data.symbols.get(payload.name) is payload
+            ):
+                if values:
+                    raise parse.fail(
+                        f"the attributes of @{payload.name} are in the data block"
+                    )
+                if name is ops.I_ThreadLocal and not (
+                    isinstance(payload, GlobalVariable)
+                    and payload.thread_local_mode is not None
+                ):
+                    raise parse.fail(f"@{payload.name} is not thread-local")
+            elif name in (ops.I_Global, ops.I_ThreadLocal):
                 mode = ThreadLocalMode.GENERAL_DYNAMIC
                 if name is ops.I_ThreadLocal:
                     mode = values.pop("tls", mode)

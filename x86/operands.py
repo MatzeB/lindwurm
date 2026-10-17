@@ -105,6 +105,10 @@ class ConstantAddress:
         if isinstance(self.symbol_or_stackaddress, MIJumpTable):
             yield self.symbol_or_stackaddress
 
+    def symbol_references(self) -> Iterable[str]:
+        if isinstance(self.symbol_or_stackaddress, str):
+            yield self.symbol_or_stackaddress
+
     def frame_objects(self) -> Iterable[StackObject | None]:
         if isinstance(self.symbol_or_stackaddress, StackObject):
             yield self.symbol_or_stackaddress
@@ -123,6 +127,10 @@ class AddressProperties:
     def jump_table_references(self) -> Iterable[MIJumpTable]:
         if self.address is not None:
             yield from self.address.jump_table_references()
+
+    def symbol_references(self) -> Iterable[str]:
+        if self.address is not None:
+            yield from self.address.symbol_references()
 
     def frame_objects(self) -> Iterable[StackObject | None]:
         if self.address is not None:

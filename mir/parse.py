@@ -95,6 +95,10 @@ def _no_finish(_parse: Parser, _operation: Operation) -> None:
     """Last look at an operation once its results and operands are in place."""
 
 
+def _no_data(parse: Parser, _text: str, _line: int) -> None:
+    raise parse.fail("this dialect has no module data")
+
+
 def _no_register(_name: str) -> Register | None:
     return None
 
@@ -112,6 +116,9 @@ class ParseContext:
     parse_properties: Callable[[Parser, OperationName], Any] = _no_properties
     finish_operation: Callable[[Parser, Operation], None] = _no_finish
     lookup_register: Callable[[str], Register | None] = _no_register
+    # Reads the text of a `data { ... }` block, which starts on the given
+    # line, into the module (doc/mir_self_contained.md).
+    parse_data: Callable[[Parser, str, int], None] = _no_data
     symbol_namespaces: Mapping[tuple[str, str], tuple[type[Enum], bool]] = field(
         default_factory=dict
     )
@@ -137,6 +144,9 @@ class Parser:
     stack_objects: dict[str, StackObject] = field(init=False, default_factory=dict)
     jump_tables: dict[int, MIJumpTable] = field(init=False, default_factory=dict)
     dialect_state: dict[str, Any] = field(init=False, default_factory=dict, repr=False)
+    # The module being read, and what dialects keep for all of its functions.
+    module: MIModule = field(init=False, repr=False)
+    module_state: dict[str, Any] = field(init=False, default_factory=dict, repr=False)
     dialect_imports: dict[str, str] = field(init=False, default_factory=dict)
     deferred: list[Callable[[], None]] = field(init=False, default_factory=list)
     #: The result types of the operation whose properties are being read: a
@@ -367,6 +377,18 @@ class Parser:
         self.advance()
         self.skip_newlines()
         module = MIModule(self._parse_target())
+        self.module = module
+        if self.maybe_name("data"):
+            if self.token is not LBRACE:
+                raise self.fail("expected '{' after 'data'")
+            line = self.scanner.token_line + 1
+            text = self.scanner.raw_block()
+            if self.scanner.errors:
+                raise self.fail("malformed data block")
+            self.context.parse_data(self, text, line)
+            self.advance()
+            self.end_of_line()
+            self.skip_newlines()
         self._parse_imports()
         while self.token is not EOS:
             # A dump written function by function imports a dialect where a

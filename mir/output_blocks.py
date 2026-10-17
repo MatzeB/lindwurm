@@ -141,7 +141,26 @@ def scan_spans(text: str) -> FileSpans:
             raise OutputBlockError("; ".join(scanner.errors))
         if token is EOS:
             break
-        if depth == 0 and type(token) is Name and token.text == "func":
+        if (
+            depth == 0
+            and name is None
+            and not spans
+            and previous is NEWLINE
+            and type(token) is Name
+            and token.text == "data"
+        ):
+            # The module's data, in LLVM syntax up to a `}` alone on a line,
+            # is part of the header.
+            if scanner.scan() is not LBRACE:
+                raise OutputBlockError(f"line {line + 1}: expected '{{' after data")
+            scanner.raw_block()
+            token = scanner.scan()
+            if token is ERROR:
+                raise OutputBlockError("; ".join(scanner.errors))
+            header_last = scanner.token_line - 1
+            if token is EOS:
+                break
+        elif depth == 0 and type(token) is Name and token.text == "func":
             if name is not None:
                 raise OutputBlockError(f"line {line + 1}: expected '{{' after @{name}")
             if previous is not NEWLINE:
