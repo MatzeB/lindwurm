@@ -1,0 +1,128 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=list_sum --function=byte_flags
+// The list comparison and old-byte test stay adjacent to their conditional
+// branches through allocation, edge moves and late combining. The list advances
+// in place after the select diamond; the byte load precedes TEST.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare float @list_sum(ptr, i64, float) #0
+declare i32 @byte_flags(ptr, i64, i32) #0
+attributes #0 = { "target-cpu"="x86-64" "target-features"="+macrofusion" }
+}
+g = import generic
+func @list_sum {
+  attributes "target-cpu"="x86-64" "target-features"="+macrofusion"
+  ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
+    %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
+    %2:llvm<float> = g.constant [constant="float 0.000000e+00"]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %4:llvm<i64> = g.constant [constant="i64 8"]
+    %5:llvm<ptr> = g.constant [constant="ptr null"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0, %2
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %start, %1
+  ^loop(%7:state, %p:llvm<ptr>, %sum:llvm<float>):
+    %field:llvm<ptr> = g.ptr_add %p, %4
+    %value:llvm<i64>, %8:state = g.load %field, %7
+    %matches:llvm<i1> = g.icmp [pred=$g.eq] %value, %key
+    %added:llvm<float> = g.fadd %sum, %weight
+    %chosen:llvm<float> = g.select %matches, %added, %sum
+    %next:llvm<ptr>, %9:state = g.load %p, %7
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %3
+    %10:state = g.state_join %8:state, %9:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %10
+    > ^loop %10, %next, %chosen
+  ^loop.loopexit(%11:state):
+    g.br
+    > ^exit %11, %chosen
+  ^exit(%12:state, %result:llvm<float>):
+    g.return
+    > ^abi_exit %12, %result
+  ^abi_exit(%13:state, %14:llvm<float>):
+}
+// ```output
+// list_sum:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm1
+// 	xorps	%xmm0, %xmm0
+// 	testq	%rdi, %rdi
+// 	jne	.LBB0_3
+// 	retq
+// 	.p2align	4
+// .LBB0_2:
+// 	movq	(%rdi), %rdi
+// 	testq	%rdi, %rdi
+// 	je	.LBB0_5
+// .LBB0_3:
+// 	cmpq	%rsi, 8(%rdi)
+// 	jne	.LBB0_2
+// 	addss	%xmm1, %xmm0
+// 	jmp	.LBB0_2
+// .LBB0_5:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte_flags {
+  attributes "target-cpu"="x86-64" "target-features"="+macrofusion"
+  ^entry(%0:state, %start:llvm<ptr>, %count:llvm<i64>, %initial:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %4:llvm<i32> = g.constant [constant="i32 0"]
+    %5:llvm<i32> = g.constant [constant="i32 1"]
+    g.br
+    > ^loop %0, %2, %initial, %1
+  ^loop(%6:state, %lsr.iv:llvm<i64>, %old:llvm<i32>, %sum:llvm<i32>):
+    %bit:llvm<i32> = g.and %old, %5
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
+    %scevgep:llvm<ptr> = g.ptr_add %start, %lsr.iv
+    %byte:llvm<i8>, %7:state = g.load %scevgep, %6
+    %new:llvm<i32> = g.zext %byte
+    g.br [probabilities=(0x40000000, 0x40000000)] %set
+    > ^yes %7
+    > ^no %7
+  ^yes(%8:state):
+    %added:llvm<i32> = g.add %sum, %new
+    g.br
+    > ^latch %8, %added
+  ^no(%9:state):
+    g.br
+    > ^latch %9, %sum
+  ^latch(%10:state, %chosen:llvm<i32>):
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %count, %lsr.iv.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %10
+    > ^loop %10, %lsr.iv.next, %new, %chosen
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11, %chosen
+  ^abi_exit(%12:state, %13:llvm<i32>):
+}
+// ```output
+// byte_flags:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	jmp	.LBB1_2
+// 	.p2align	4
+// .LBB1_1:
+// 	incq	%rcx
+// 	movq	%r8, %rdx
+// 	cmpq	%rcx, %rsi
+// 	je	.LBB1_4
+// .LBB1_2:
+// 	movzbl	(%rdi,%rcx), %r8d
+// 	testl	$1, %edx
+// 	je	.LBB1_1
+// 	addl	%r8d, %eax
+// 	jmp	.LBB1_1
+// .LBB1_4:
+// 	retq
+// 	.cfi_endproc
+// ```
