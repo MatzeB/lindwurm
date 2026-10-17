@@ -16,6 +16,7 @@ mod memory_queries;
 mod metadata_edits;
 mod operand_views;
 mod phi_edits;
+mod predecessor_splitting;
 mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;

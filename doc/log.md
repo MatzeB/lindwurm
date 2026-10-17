@@ -3703,3 +3703,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   still matches all four fixtures: /tmp/llparse_phi_cleanup_lcssa_regression.log.
   No LLVM binary ran or external checkout changed. Full native pipeline
   composition and broader IR coverage remain ongoing.
+
+## 2026-10-16 — Grouped predecessor splitting and PHI merging
+
+- Added Module::split_predecessors(destination, predecessors, name), the graph
+  operation needed to build shared preheaders/latches and dedicated loop exits.
+  All edges from selected branch/switch predecessors move through one new block
+  before the destination. Common PHI inputs are forwarded; differing inputs
+  create unnamed merge PHIs. Original PHI/result identities and metadata survive,
+  operand slots survive by position, and parallel edges keep their multiplicity.
+- Source branch slots and metadata, including switch weights, remain intact.
+  All original blocks keep their identities and relative order. Verified input
+  and output are required; invalid groups, non-predecessors, ownership/scope
+  errors, other source terminators and EH-pad destinations reject before
+  allocation. Duplicate predecessors do not duplicate edges. New local names
+  use the module's debug-name model. No syntax parsing/text rewriting is used.
+- Six tests cover distinct/common merges, parallel edges, stable handles and
+  metadata, duplicate roots, loop backedges and mixed entry/backedge groups,
+  foreign/cross-function/invalid groups, unsupported invoke/EH splitting and a
+  dedicated exit with no PHIs. All 29 targeted CFG/dominance/LCSSA tests pass:
+  /tmp/llparse_pred_split_final_tests.log. Formatting, diff checks, example
+  build and Clippy across all targets pass: /tmp/llparse_pred_split_build.log
+  and /tmp/llparse_pred_split_clippy.log.
+- Added the split_predecessors example. Six direct comparisons with Python's
+  predecessor-splitting helper match after local-name normalization:
+  /tmp/llparse_pred_split_python.log. Cases include the new parallel-edge
+  fixture, the existing shared-exit fixture and cyclic PHIs. No LLVM binary
+  ran or external checkout changed. Native loop-preparation integration and
+  the broader IR/pipeline objective remain ongoing.

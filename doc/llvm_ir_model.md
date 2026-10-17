@@ -499,6 +499,18 @@ repeated entries from one predecessor to reference the same value. Branches,
 switches, and invoke/callbr normal/default edges can be split this way. Indirect
 destinations and unwind edges require specialized transformations and are
 rejected before mutation. New branches inherit the source debug location.
+`split_predecessors(destination, predecessors, name)` groups all edges from
+selected branch/switch sources through a new block immediately before the
+destination. Each original PHI retains its result identity and metadata; a
+common moved value is forwarded, while differing values get a new merge PHI.
+Parallel occurrences remain separate merge-PHI inputs. Original block order,
+source operand slots and branch metadata (including weights) remain intact;
+destination PHI slots survive by position. Duplicate sources are deduplicated.
+The helper verifies input and completed output, and rejects empty groups,
+non-predecessors, foreign/cross-function handles, other source terminators and
+EH-pad destinations before allocation. It supports the grouped PHI repair
+needed for shared loop preheaders, latch merging and dedicated exits. The
+`split_predecessors` example exposes it for inspecting individual CFG edits.
 `select_successor` turns a branch or switch into an unconditional branch to
 one existing successor occurrence. The caller proves that choosing the edge
 is appropriate. It repairs successor PHIs, preserves the terminator and
