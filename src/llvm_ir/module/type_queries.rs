@@ -189,6 +189,13 @@ impl Module {
         )))
     }
 
+    /// Check type structure and module handle ownership without resolving names.
+    /// Staged unresolved names and opaque declarations are permitted. Use
+    /// validate_type to require complete name resolution and alias validation.
+    pub fn validate_type_structure(&self, ty: &Type) -> Result<(), IrError> {
+        self.check_type_structure(ty)
+    }
+
     /// Validate contained types after resolving aliases. Opaque declarations
     /// and recursive identified structs are permitted; missing names and pure
     /// alias cycles are errors. This does not require the type to be sized.

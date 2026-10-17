@@ -225,11 +225,9 @@ mod tests {
     fn late_reciprocal_link_failures_preserve_entire_selected_graph_and_literal_cache() {
         for duplicate in [false, true] {
             let mut module = Module::new();
-            let root = module.add_literal_constant(Type::Integer(32), "2").unwrap();
-            let other = module.add_literal_constant(Type::Integer(32), "3").unwrap();
-            let spare = module
-                .add_literal_constant(Type::Integer(32), "99")
-                .unwrap();
+            let root = module.add_integer_constant(Type::Integer(32), 2).unwrap();
+            let other = module.add_integer_constant(Type::Integer(32), 3).unwrap();
+            let spare = module.add_integer_constant(Type::Integer(32), 99).unwrap();
             let first = module
                 .add_binary_constant(
                     Type::Integer(32),

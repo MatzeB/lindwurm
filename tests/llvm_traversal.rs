@@ -269,9 +269,9 @@ fn staged_links_and_retired_handles_are_visible_or_rejected_as_appropriate() {
 #[test]
 fn snapshotting_context_values_supports_a_native_constant_transformation() {
     let mut module = llvm_parse::parse_module("@g = global i32 0\n").unwrap();
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
-    let three = module.add_literal_constant(Type::Integer(32), "3").unwrap();
-    let four = module.add_literal_constant(Type::Integer(32), "4").unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
+    let three = module.add_integer_constant(Type::Integer(32), 3).unwrap();
+    let four = module.add_integer_constant(Type::Integer(32), 4).unwrap();
     let sum = module
         .add_binary_constant(
             Type::Integer(32),
@@ -343,7 +343,7 @@ fn owner_and_value_queries_check_module_identity_and_constant_tags() {
         module.owner_operands(OperandOwner::Constant(global)),
         Err(IrError::InvalidConstant)
     ));
-    let literal = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let literal = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let mut empty = module.value_operands(literal).unwrap();
     assert_eq!(empty.next(), None);
     assert_eq!(empty.next_back(), None);

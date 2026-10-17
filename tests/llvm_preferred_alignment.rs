@@ -2,7 +2,7 @@ use llparse::llvm_ir::{DataLayout, Module, Type, TypeSize, decompose_gep};
 use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("fixtures/preferred_alignment.ll");
 fn ty(source: &str) -> Type {
-    llparse::llvm_ir::parse_type(source).unwrap().0
+    llvm_parse::parse_type(source).unwrap().0
 }
 fn stable(module: &Module) -> String {
     module.verify().unwrap();

@@ -1,7 +1,7 @@
 //! Bit-exact LLVM floating constants. Values retain their encoding, including
 //! signed zero and NaN payloads; decimal spellings are converted with integer
 //! arithmetic and round-to-nearest-even.
-use super::Type;
+use crate::llvm_ir::Type;
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
 
@@ -99,17 +99,6 @@ fn format(ty: &Type) -> Option<Format> {
         Type::X86Fp80 => Some(X87),
         Type::Fp128 => Some(QUAD),
         _ => None,
-    }
-}
-
-pub fn floating_type(ty: &Type) -> bool {
-    format(ty).is_some() || *ty == Type::PpcFp128
-}
-
-pub fn valid_floating_bits(ty: &Type, bits: u128) -> bool {
-    match ty {
-        Type::PpcFp128 | Type::Fp128 => true,
-        _ => format(ty).is_some_and(|fmt| bits < (1u128 << fmt.bits())),
     }
 }
 

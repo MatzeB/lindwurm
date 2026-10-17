@@ -123,7 +123,10 @@ fn internal_blockaddress_graphs_retire_but_external_global_references_pin_the_se
             assert_eq!(stable(&module), before);
             let initializer = module.globals().next().unwrap().1.initializer.unwrap();
             let null = module
-                .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
+                .add_constant_value(
+                    Type::Pointer { address_space: 0 },
+                    llparse::llvm_ir::Constant::Null,
+                )
                 .unwrap();
             module.set_operand(initializer, null).unwrap();
         }

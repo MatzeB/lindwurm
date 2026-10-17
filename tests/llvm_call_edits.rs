@@ -163,7 +163,7 @@ fn callbr_arguments_and_bundles_can_grow_without_reallocating_indirect_edges() {
         )
         .unwrap();
     let callee = module.inline_asm(asm).unwrap().value;
-    let seven = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let seven = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     let mut properties = original.clone();
     properties.argument_types.push(Type::Integer(32));
     properties.argument_attributes.push(vec![]);

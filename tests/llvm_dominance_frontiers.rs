@@ -233,7 +233,7 @@ fn exhaustive_small_cfgs_match_definition_based_frontier_and_idf_oracles() {
             if opcode == Opcode::Switch {
                 for (case, &target) in edges[index].iter().enumerate().skip(1) {
                     let constant = module
-                        .add_literal_constant(Type::Integer(32), &case.to_string())
+                        .add_integer_constant(Type::Integer(32), case)
                         .unwrap();
                     operands.extend([constant, values[target]]);
                 }

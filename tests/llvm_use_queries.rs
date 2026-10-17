@@ -163,7 +163,7 @@ fn noops_types_and_foreign_values_are_checked_before_the_predicate_runs() {
         module.replace_uses_where(old, new, |_, _| false).unwrap(),
         0
     );
-    let integer = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let integer = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(
         module.replace_uses_where(old, integer, |_, _| panic!(
             "type mismatch precedes filtering"
@@ -171,7 +171,7 @@ fn noops_types_and_foreign_values_are_checked_before_the_predicate_runs() {
         Err(IrError::TypeMismatch)
     );
     let mut other = Module::new();
-    let foreign = other.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let foreign = other.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(module.value_uses(foreign), Err(IrError::ForeignHandle));
     assert_eq!(module.value_users(foreign), Err(IrError::ForeignHandle));
     assert_eq!(
@@ -196,8 +196,8 @@ fn related_selected_constant_inputs_validate_together_without_changing_other_use
         .unwrap()
         .value
         .unwrap();
-    let old = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let new = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let old = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let new = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let before = stable(&module);
     let uses = module.value_uses(old).unwrap();
     // Replacing one lane would make the dependent GEP selector nonuniform.

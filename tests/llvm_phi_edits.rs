@@ -74,10 +74,10 @@ fn resizing_reuses_prefix_slots_and_retires_removed_slots_without_recycling() {
     let terminator = *module.block(entry).unwrap().instructions().last().unwrap();
     module.erase_instruction(terminator).unwrap();
     let zero = module
-        .add_literal_constant(Type::Integer(1), "false")
+        .add_constant_value(Type::Integer(1), llparse::llvm_ir::Constant::Bool(false))
         .unwrap();
     let one = module
-        .add_literal_constant(Type::Integer(1), "true")
+        .add_constant_value(Type::Integer(1), llparse::llvm_ir::Constant::Bool(true))
         .unwrap();
     let label = module.block(join).unwrap().value;
     let switch = module
@@ -134,7 +134,7 @@ fn invalid_lists_preserve_uses_hints_and_the_complete_original_phi() {
         module.set_phi_incomings(id, &[(x, entry), (y, entry)]),
         Err(IrError::InvalidPhi)
     );
-    let wrong = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let wrong = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(
         module.set_phi_incomings(id, &[(wrong, entry)]),
         Err(IrError::TypeMismatch)
@@ -231,7 +231,7 @@ fn staged_inputs_can_be_replaced_while_reusing_existing_operand_slots() {
     let phi = module
         .append_instruction(block, Opcode::Phi, Some((Type::Integer(32), None)), 2)
         .unwrap();
-    let value = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let value = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let slots = module.instruction(phi).unwrap().operands().to_vec();
     let appended = module.append_phi_incoming(phi, value, block).unwrap();
     assert_eq!(module.operand(slots[0]).unwrap().value, None);

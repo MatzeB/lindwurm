@@ -74,7 +74,7 @@ fn invalid_instruction_result_kinds_fail_before_allocating_or_changing_the_block
         assert_eq!(stable(&module), before);
     }
     // No failed insertion reserved this name or left unreachable instructions.
-    let constant = module.add_literal_constant(Type::Integer(32), "3").unwrap();
+    let constant = module.add_integer_constant(Type::Integer(32), 3).unwrap();
     let freeze = module
         .insert_instruction_before(
             ret,

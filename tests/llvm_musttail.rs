@@ -168,7 +168,7 @@ fn native_edits_can_stage_and_repair_an_invalid_sequence_without_replacing_handl
     let ids = module.block(block).unwrap().instructions().to_vec();
     let ret_slot = module.instruction(ids[1]).unwrap().operands()[0];
     let result = module.instruction(ids[0]).unwrap().result.unwrap();
-    let replacement = module.add_literal_constant(Type::Integer(32), "3").unwrap();
+    let replacement = module.add_integer_constant(Type::Integer(32), 3).unwrap();
     module.set_operand(ret_slot, replacement).unwrap();
     assert_eq!(module.verify(), Err(IrError::InvalidCall));
     assert!(llvm_print::print_module(&module).is_err());

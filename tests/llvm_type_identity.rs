@@ -104,12 +104,12 @@ fn parser_binds_types_and_rename_preserves_identity_layout_and_interning() {
     );
     assert_eq!(
         module
-            .add_literal_constant(Type::Named("New Name".into()), "undef")
+            .add_constant_value(Type::Named("New Name".into()), Constant::Undef)
             .unwrap(),
         undef
     );
     assert_eq!(
-        module.display_type(&ty).unwrap().to_string(),
+        llvm_print::display_type(&module, &ty).unwrap().to_string(),
         "%\"New Name\""
     );
     assert_eq!(layout.alloc_size(&ty).unwrap(), 4);
@@ -141,7 +141,7 @@ fn binding_forward_references_is_atomic_and_rebuilds_literal_keys() {
         )
         .unwrap();
     let literal = module
-        .add_literal_constant(Type::Named("B".into()), "undef")
+        .add_constant_value(Type::Named("B".into()), Constant::Undef)
         .unwrap();
     let b = module.declare_struct("B").unwrap();
     let before = module.named_type(a).unwrap().body.clone();
@@ -163,7 +163,7 @@ fn binding_forward_references_is_atomic_and_rebuilds_literal_keys() {
     assert_eq!(module.value(literal).unwrap().ty, Type::Identified(b));
     assert_eq!(
         module
-            .add_literal_constant(Type::Named("B".into()), "undef")
+            .add_constant_value(Type::Named("B".into()), Constant::Undef)
             .unwrap(),
         literal
     );
@@ -189,7 +189,7 @@ fn foreign_type_handles_fail_before_mutation_in_builders_and_properties() {
         module.resolve_type(&ty),
         Err(TypeQueryError::Handle(IrError::ForeignHandle))
     ));
-    assert!(module.display_type(&ty).is_err());
+    assert!(llvm_print::display_type(&module, &ty).is_err());
     assert!(
         DataLayout::for_module(&module)
             .unwrap()

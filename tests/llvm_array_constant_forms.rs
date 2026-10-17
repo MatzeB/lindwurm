@@ -106,9 +106,9 @@ fn array_element_edits_revalidate_filter_users_and_restore_failed_transactions()
     let slots = slots.clone();
     let zero = module.operand(slots[0]).unwrap().value.unwrap();
     let original_uses = module.value(zero).unwrap().uses().to_vec();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let undef = module
-        .add_literal_constant(Type::Integer(32), "undef")
+        .add_constant_value(Type::Integer(32), Constant::Undef)
         .unwrap();
     let before = llvm_print::print_module(&module).unwrap();
     assert_eq!(
@@ -162,19 +162,19 @@ fn queries_bind_aliases_validate_ownership_and_expose_expression_limits() {
     );
     let mut other = Module::new();
     let zero = other
-        .add_literal_constant(
+        .add_constant_value(
             Type::Array {
                 count: 0,
                 element: Box::new(Type::Integer(1)),
             },
-            "zeroinitializer",
+            Constant::ZeroInitializer,
         )
         .unwrap();
     assert_eq!(
         module.array_constant_form(zero),
         Err(IrError::ForeignHandle)
     );
-    let scalar = other.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let scalar = other.add_integer_constant(Type::Integer(32), 7).unwrap();
     assert_eq!(
         other.array_constant_form(scalar),
         Err(IrError::TypeMismatch)
@@ -252,7 +252,7 @@ fn mixed_filters_and_nested_literal_edits_use_the_same_classification() {
         .operands()[0];
     let original = module.operand(field).unwrap().value;
     let undef = module
-        .add_literal_constant(Type::Pointer { address_space: 0 }, "undef")
+        .add_constant_value(Type::Pointer { address_space: 0 }, Constant::Undef)
         .unwrap();
     assert_eq!(
         module.set_operand(field, undef),

@@ -225,7 +225,10 @@ fn ordinary_metadata_and_debug_uses_prevent_parameter_erasure_until_replaced() {
         Err(IrError::LiveUses)
     );
     let null = debug
-        .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
+        .add_constant_value(
+            Type::Pointer { address_space: 0 },
+            llparse::llvm_ir::Constant::Null,
+        )
         .unwrap();
     debug.replace_all_uses(args[1], null).unwrap();
     debug.set_function_parameters(f, &args[..1], false).unwrap();
@@ -268,7 +271,7 @@ fn malformed_foreign_and_cross_function_lists_leave_signatures_unchanged() {
     let f = function(&module, "f");
     let a = module.function(f).unwrap().arguments()[0];
     let b = module.function(function(&module, "g")).unwrap().arguments()[0];
-    let constant = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let constant = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let other = foreign.functions().next().unwrap().1.arguments()[0];
     let before = stable(&module);
     assert_eq!(

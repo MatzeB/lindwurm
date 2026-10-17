@@ -29,7 +29,7 @@ fn mask(module: &Module, index: usize) -> ValueId {
         .unwrap()
 }
 fn number(text: &str) -> IntegerConstantFold {
-    IntegerConstantFold::Value(llparse::llvm_ir::IntegerValue::from_decimal(text).unwrap())
+    IntegerConstantFold::Value(llvm_parse::parse_decimal_integer(text).unwrap())
 }
 #[test]
 fn shuffles_select_both_inputs_and_extracts_follow_shuffled_lanes() {
@@ -123,7 +123,7 @@ fn nested_shuffle_mask_users_revalidate_selected_input_edits() {
     let slot = lanes[1];
     let previous = module.operand(slot).unwrap().value.unwrap();
     let uses = module.value(previous).unwrap().uses().to_vec();
-    let four = module.add_literal_constant(Type::Integer(32), "4").unwrap();
+    let four = module.add_integer_constant(Type::Integer(32), 4).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.set_operand(slot, four),
@@ -131,7 +131,7 @@ fn nested_shuffle_mask_users_revalidate_selected_input_edits() {
     );
     assert_eq!(module.value(previous).unwrap().uses(), uses);
     assert_eq!(stable(&module), before);
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     module.set_operand(slot, one).unwrap();
     assert_eq!(
         module.shuffle_mask_lane(mask, 1),
@@ -165,15 +165,15 @@ fn scalable_broadcasts_are_uniform_even_when_the_selected_input_is_not() {
         element: Box::new(Type::Integer(32)),
     };
     let poison = module
-        .add_literal_constant(input.clone(), "poison")
+        .add_constant_value(input.clone(), Constant::Poison)
         .unwrap();
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let seven = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let seven = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     let inserted = module
         .add_vector_operation_constant(input, Opcode::InsertElement, vec![poison, seven, zero])
         .unwrap();
     let zeros = module
-        .add_literal_constant(output.clone(), "zeroinitializer")
+        .add_constant_value(output.clone(), Constant::ZeroInitializer)
         .unwrap();
     let broadcast = module
         .add_vector_operation_constant(
@@ -187,7 +187,7 @@ fn scalable_broadcasts_are_uniform_even_when_the_selected_input_is_not() {
         Ok(number("7"))
     );
     let source = module
-        .add_literal_constant(output.clone(), "poison")
+        .add_constant_value(output.clone(), Constant::Poison)
         .unwrap();
     assert_eq!(
         module.add_vector_operation_constant(
@@ -208,7 +208,9 @@ fn deeply_nested_shuffle_dependencies_stay_iterative_and_symbolic_lanes_unknown(
     let mut value = global(&module, 0);
     let mask = global(&module, 1);
     let ty = module.value(value).unwrap().ty.clone();
-    let poison = module.add_literal_constant(ty.clone(), "poison").unwrap();
+    let poison = module
+        .add_constant_value(ty.clone(), Constant::Poison)
+        .unwrap();
     for _ in 0..256 {
         value = module
             .add_vector_operation_constant(
@@ -240,10 +242,10 @@ fn whole_poison_masks_do_not_expand_large_vectors() {
         element: Box::new(Type::Integer(32)),
     };
     let source = module
-        .add_literal_constant(input, "zeroinitializer")
+        .add_constant_value(input, Constant::ZeroInitializer)
         .unwrap();
     let mask = module
-        .add_literal_constant(output.clone(), "poison")
+        .add_constant_value(output.clone(), Constant::Poison)
         .unwrap();
     let value = module
         .add_vector_operation_constant(output, Opcode::ShuffleVector, vec![source, source, mask])

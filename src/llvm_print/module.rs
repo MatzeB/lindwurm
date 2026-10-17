@@ -4,9 +4,9 @@ use crate::llvm_ir::{
     DataLayout, DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, InstructionOperands,
     IrError, Linkage, MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module,
     ModuleItem, Opcode, SummaryValue, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr,
-    UseListOrderId, UseListTarget, ValueId, ValueKind, ValueName, Visibility, format_llvm_bytes,
-    format_llvm_string,
+    UseListOrderId, UseListTarget, ValueId, ValueKind, ValueName, Visibility,
 };
+use crate::llvm_print::{format_llvm_bytes, format_llvm_string};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
@@ -172,7 +172,7 @@ fn print_use_list_order(
     let mut out = match order.target.ok_or(IrError::InvalidUseListOrder)? {
         UseListTarget::Value(value) => format!(
             "uselistorder {} {}, ",
-            module.display_type(&module.value(value)?.ty)?,
+            super::display_type(module, &module.value(value)?.ty)?,
             spelling(context, value)?
         ),
         UseListTarget::Block(block) => {
@@ -226,7 +226,9 @@ fn print_attribute(
             format!("{kind} {value}")
         }
         Attribute::Integer { kind, value } => format!("{kind}({value})"),
-        Attribute::Type { kind, ty } => format!("{kind}({})", module.display_type(ty)?),
+        Attribute::Type { kind, ty } => {
+            format!("{kind}({})", super::display_type(module, ty)?)
+        }
         Attribute::AllocationSize {
             element_size_argument,
             number_of_elements_argument,
@@ -322,7 +324,7 @@ fn print_metadata_value(
             let value = module.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
             format!(
                 "{} {}",
-                context.module.display_type(ty)?,
+                super::display_type(context.module, ty)?,
                 spelling(context, value)?
             )
         }
@@ -409,7 +411,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
                 let value = module.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
                 format!(
                     "{} {}",
-                    context.module.display_type(ty)?,
+                    super::display_type(context.module, ty)?,
                     spelling(context, value)?
                 )
             }
@@ -455,12 +457,12 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
             let child = module.operand(*slot)?.value.ok_or(IrError::BrokenLink)?;
             return Ok(format!(
                 "splat ({} {})",
-                module.display_type(&module.value(child)?.ty)?,
+                super::display_type(module, &module.value(child)?.ty)?,
                 spelling(context, child)?
             ));
         }
         if let Constant::Floating(bits) = constant {
-            return crate::llvm_ir::format_floating_bits(&value.ty, *bits)
+            return crate::llvm_print::format_floating_bits(&value.ty, *bits)
                 .ok_or(IrError::InvalidConstant);
         }
         if let Constant::Binary {
@@ -485,7 +487,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
                 write!(
                     output,
                     "{} {}",
-                    module.display_type(&module.value(child)?.ty)?,
+                    super::display_type(module, &module.value(child)?.ty)?,
                     spelling(context, child)?
                 )
                 .unwrap();
@@ -507,7 +509,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
                 write!(
                     output,
                     "{} {}",
-                    module.display_type(&module.value(child)?.ty)?,
+                    super::display_type(module, &module.value(child)?.ty)?,
                     spelling(context, child)?
                 )
                 .unwrap();
@@ -520,9 +522,9 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
             return Ok(format!(
                 "{} ({} {} to {})",
                 opcode.as_str(),
-                module.display_type(&module.value(child)?.ty)?,
+                super::display_type(module, &module.value(child)?.ty)?,
                 spelling(context, child)?,
-                module.display_type(&value.ty)?
+                super::display_type(module, &value.ty)?
             ));
         }
         if let Constant::VectorOperation { opcode, operands } = constant {
@@ -535,7 +537,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
                 write!(
                     output,
                     "{} {}",
-                    module.display_type(&module.value(child)?.ty)?,
+                    super::display_type(module, &module.value(child)?.ty)?,
                     spelling(context, child)?
                 )
                 .unwrap();
@@ -557,7 +559,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
                 write!(
                     output,
                     "{} {}",
-                    module.display_type(&module.value(target)?.ty)?,
+                    super::display_type(module, &module.value(target)?.ty)?,
                     spelling(context, target)?
                 )
                 .unwrap();
@@ -585,7 +587,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
             write!(
                 output,
                 " ({}",
-                module.display_type(&properties.source_element_type)?
+                super::display_type(module, &properties.source_element_type)?
             )
             .unwrap();
             for (index, &slot) in operands.iter().enumerate() {
@@ -598,7 +600,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
                 write!(
                     output,
                     "{} {}",
-                    module.display_type(&module.value(child)?.ty)?,
+                    super::display_type(module, &module.value(child)?.ty)?,
                     spelling(context, child)?
                 )
                 .unwrap();
@@ -628,7 +630,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
                 write!(
                     output,
                     "{} {}",
-                    module.display_type(&module.value(child)?.ty)?,
+                    super::display_type(module, &module.value(child)?.ty)?,
                     spelling(context, child)?
                 )
                 .unwrap();
@@ -636,7 +638,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
             output.push_str(close);
             return Ok(output);
         }
-        return constant.spelling().ok_or(IrError::InvalidConstant);
+        return super::literal_spelling(constant).ok_or(IrError::InvalidConstant);
     }
     let name = context.name(id)?;
     let sigil = match value.kind {
@@ -727,9 +729,9 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             }
             ModuleItem::TypeDefinition(id) => {
                 let definition = module.named_type(*id)?;
-                write!(out, "{} = type ", module.display_named_type(*id)?).unwrap();
+                write!(out, "{} = type ", super::display_named_type(module, *id)?).unwrap();
                 if let Some(body) = &definition.body {
-                    writeln!(out, "{}", module.display_type(body)?).unwrap();
+                    writeln!(out, "{}", super::display_type(module, body)?).unwrap();
                 } else {
                     out.push_str("opaque\n");
                 }
@@ -822,7 +824,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 } else {
                     "global "
                 });
-                write!(out, "{}", module.display_type(&global.value_type)?).unwrap();
+                write!(out, "{}", super::display_type(module, &global.value_type)?).unwrap();
                 if let Some(slot) = global.initializer {
                     let value = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                     write!(out, " {}", spelling(context, value)?).unwrap();
@@ -918,7 +920,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 } else {
                     "ifunc "
                 });
-                write!(out, "{}, ", module.display_type(&symbol.value_type)?).unwrap();
+                write!(
+                    out,
+                    "{}, ",
+                    super::display_type(module, &symbol.value_type)?
+                )
+                .unwrap();
                 let target = module
                     .operand(symbol.target)?
                     .value
@@ -933,7 +940,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                     )
                 );
                 if !expression {
-                    write!(out, "{} ", module.display_type(&module.value(target)?.ty)?).unwrap();
+                    write!(
+                        out,
+                        "{} ",
+                        super::display_type(module, &module.value(target)?.ty)?
+                    )
+                    .unwrap();
                 }
                 out.push_str(&spelling(context, target)?);
                 if let Some(partition) = &properties.partition {
@@ -999,7 +1011,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
         write!(
             out,
             "{} {}(",
-            module.display_type(&function.return_type)?,
+            super::display_type(module, &function.return_type)?,
             spelling(context, function.value)?
         )
         .unwrap();
@@ -1007,7 +1019,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             if index != 0 {
                 out.push_str(", ");
             }
-            write!(out, "{}", module.display_type(&module.value(argument)?.ty)?).unwrap();
+            write!(
+                out,
+                "{}",
+                super::display_type(module, &module.value(argument)?.ty)?
+            )
+            .unwrap();
             for attribute in function
                 .argument_attributes(index)
                 .ok_or(IrError::BrokenLink)?
@@ -1077,7 +1094,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                 out,
                 " {} {} {}",
                 data.kind.as_str(),
-                module.display_type(&data.ty)?,
+                super::display_type(module, &data.ty)?,
                 spelling(context, value)?
             )
             .unwrap();
@@ -1134,7 +1151,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "ret {} {}",
-                            module.display_type(&module.value(*value)?.ty)?,
+                            super::display_type(module, &module.value(*value)?.ty)?,
                             spelling(context, *value)?
                         )
                         .unwrap();
@@ -1161,7 +1178,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         writeln!(
                             out,
                             "switch {} {}, label {} [",
-                            module.display_type(&module.value(condition)?.ty)?,
+                            super::display_type(module, &module.value(condition)?.ty)?,
                             spelling(context, condition)?,
                             spelling(context, default)?
                         )
@@ -1172,7 +1189,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             writeln!(
                                 out,
                                 "    {} {}, label {}",
-                                module.display_type(&module.value(value)?.ty)?,
+                                super::display_type(module, &module.value(value)?.ty)?,
                                 spelling(context, value)?,
                                 spelling(context, destination)?
                             )
@@ -1184,7 +1201,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "indirectbr {} {}, [",
-                            module.display_type(&module.value(*address)?.ty)?,
+                            super::display_type(module, &module.value(*address)?.ty)?,
                             spelling(context, *address)?
                         )
                         .unwrap();
@@ -1204,8 +1221,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             &mut out,
                             instruction.fast_math_flags().ok_or(IrError::InvalidFlags)?,
                         );
-                        write!(out, " {}", module.display_type(&module.value(result)?.ty)?)
-                            .unwrap();
+                        write!(
+                            out,
+                            " {}",
+                            super::display_type(module, &module.value(result)?.ty)?
+                        )
+                        .unwrap();
                         if incoming.len() != 0 {
                             out.push(' ');
                         }
@@ -1234,7 +1255,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             out,
                             "{} {} {}, {}",
                             properties.predicate.as_str(),
-                            module.display_type(&module.value(*left)?.ty)?,
+                            super::display_type(module, &module.value(*left)?.ty)?,
                             spelling(context, *left)?,
                             spelling(context, *right)?
                         )
@@ -1250,7 +1271,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             out,
                             " {} {} {}, {}",
                             properties.predicate.as_str(),
-                            module.display_type(&module.value(*left)?.ty)?,
+                            super::display_type(module, &module.value(*left)?.ty)?,
                             spelling(context, *left)?,
                             spelling(context, *right)?
                         )
@@ -1263,7 +1284,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             " {} {}",
-                            module.display_type(&module.value(*value)?.ty)?,
+                            super::display_type(module, &module.value(*value)?.ty)?,
                             spelling(context, *value)?
                         )
                         .unwrap();
@@ -1278,7 +1299,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             " {} {}, {}",
-                            module.display_type(&module.value(*left)?.ty)?,
+                            super::display_type(module, &module.value(*left)?.ty)?,
                             spelling(context, *left)?,
                             spelling(context, *right)?
                         )
@@ -1302,11 +1323,11 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             " {} {}, {} {}, {} {}",
-                            module.display_type(&module.value(condition)?.ty)?,
+                            super::display_type(module, &module.value(condition)?.ty)?,
                             spelling(context, condition)?,
-                            module.display_type(&module.value(yes)?.ty)?,
+                            super::display_type(module, &module.value(yes)?.ty)?,
                             spelling(context, yes)?,
-                            module.display_type(&module.value(no)?.ty)?,
+                            super::display_type(module, &module.value(no)?.ty)?,
                             spelling(context, no)?
                         )
                         .unwrap();
@@ -1315,7 +1336,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "freeze {} {}",
-                            module.display_type(&module.value(*value)?.ty)?,
+                            super::display_type(module, &module.value(*value)?.ty)?,
                             spelling(context, *value)?
                         )
                         .unwrap();
@@ -1330,7 +1351,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "extractvalue {} {}",
-                            module.display_type(&module.value(aggregate)?.ty)?,
+                            super::display_type(module, &module.value(aggregate)?.ty)?,
                             spelling(context, aggregate)?
                         )
                         .unwrap();
@@ -1352,9 +1373,9 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "insertvalue {} {}, {} {}",
-                            module.display_type(&module.value(aggregate)?.ty)?,
+                            super::display_type(module, &module.value(aggregate)?.ty)?,
                             spelling(context, aggregate)?,
-                            module.display_type(&module.value(member)?.ty)?,
+                            super::display_type(module, &module.value(member)?.ty)?,
                             spelling(context, member)?
                         )
                         .unwrap();
@@ -1372,7 +1393,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             out,
                             "{} {} {}",
                             instruction.opcode.as_str(),
-                            module.display_type(&module.value(*vector)?.ty)?,
+                            super::display_type(module, &module.value(*vector)?.ty)?,
                             spelling(context, *vector)?
                         )
                         .unwrap();
@@ -1380,7 +1401,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(
                                 out,
                                 ", {} {}",
-                                module.display_type(&module.value(value)?.ty)?,
+                                super::display_type(module, &module.value(value)?.ty)?,
                                 spelling(context, value)?
                             )
                             .unwrap();
@@ -1424,9 +1445,9 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             " {} {} to {}",
-                            module.display_type(&module.value(*value)?.ty)?,
+                            super::display_type(module, &module.value(*value)?.ty)?,
                             spelling(context, *value)?,
-                            module.display_type(&module.value(result)?.ty)?
+                            super::display_type(module, &module.value(result)?.ty)?
                         )
                         .unwrap();
                     }
@@ -1444,8 +1465,8 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "{}, {} {}",
-                            module.display_type(&properties.source_element_type)?,
-                            module.display_type(&module.value(*base)?.ty)?,
+                            super::display_type(module, &properties.source_element_type)?,
+                            super::display_type(module, &module.value(*base)?.ty)?,
                             spelling(context, *base)?
                         )
                         .unwrap();
@@ -1454,7 +1475,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(
                                 out,
                                 "{} {}",
-                                module.display_type(&module.value(value)?.ty)?,
+                                super::display_type(module, &module.value(value)?.ty)?,
                                 spelling(context, value)?
                             )
                             .unwrap();
@@ -1477,8 +1498,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         if properties.swifterror {
                             out.push_str("swifterror ");
                         }
-                        write!(out, "{}", module.display_type(&properties.allocated_type)?)
-                            .unwrap();
+                        write!(
+                            out,
+                            "{}",
+                            super::display_type(module, &properties.allocated_type)?
+                        )
+                        .unwrap();
                         if let Some(count) = count
                             && !(module.value(count)?.ty == Type::Integer(32)
                                 && matches!(&module.value(count)?.constant, Some(Constant::Integer(value)) if value.to_usize() == Some(1)))
@@ -1486,7 +1511,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(
                                 out,
                                 ", {} {}",
-                                module.display_type(&module.value(count)?.ty)?,
+                                super::display_type(module, &module.value(count)?.ty)?,
                                 spelling(context, count)?
                             )
                             .unwrap();
@@ -1521,8 +1546,8 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "{}, {} {}",
-                            module.display_type(&module.value(result)?.ty)?,
-                            module.display_type(&module.value(pointer)?.ty)?,
+                            super::display_type(module, &module.value(result)?.ty)?,
+                            super::display_type(module, &module.value(pointer)?.ty)?,
                             spelling(context, pointer)?
                         )
                         .unwrap();
@@ -1561,9 +1586,9 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "{} {}, {} {}",
-                            module.display_type(&module.value(value)?.ty)?,
+                            super::display_type(module, &module.value(value)?.ty)?,
                             spelling(context, value)?,
-                            module.display_type(&module.value(pointer)?.ty)?,
+                            super::display_type(module, &module.value(pointer)?.ty)?,
                             spelling(context, pointer)?
                         )
                         .unwrap();
@@ -1625,7 +1650,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(
                                 out,
                                 "{} {}",
-                                module.display_type(&module.value(argument)?.ty)?,
+                                super::display_type(module, &module.value(argument)?.ty)?,
                                 spelling(context, argument)?
                             )
                             .unwrap();
@@ -1654,7 +1679,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "resume {} {}",
-                            module.display_type(&module.value(*value)?.ty)?,
+                            super::display_type(module, &module.value(*value)?.ty)?,
                             spelling(context, *value)?
                         )
                         .unwrap();
@@ -1667,7 +1692,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "landingpad {}",
-                            module.display_type(&module.value(result)?.ty)?
+                            super::display_type(module, &module.value(result)?.ty)?
                         )
                         .unwrap();
                         if properties.cleanup {
@@ -1678,7 +1703,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                                 out,
                                 "\n          {} {} {}",
                                 kind.as_str(),
-                                module.display_type(&module.value(value)?.ty)?,
+                                super::display_type(module, &module.value(value)?.ty)?,
                                 spelling(context, value)?
                             )
                             .unwrap();
@@ -1689,9 +1714,9 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             "va_arg {} {}, {}",
-                            module.display_type(&module.value(*pointer)?.ty)?,
+                            super::display_type(module, &module.value(*pointer)?.ty)?,
                             spelling(context, *pointer)?,
-                            module.display_type(&module.value(result)?.ty)?
+                            super::display_type(module, &module.value(result)?.ty)?
                         )
                         .unwrap();
                     }
@@ -1736,7 +1761,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             write!(
                                 out,
                                 "{} {}",
-                                module.display_type(&module.value(value)?.ty)?,
+                                super::display_type(module, &module.value(value)?.ty)?,
                                 spelling(context, value)?
                             )
                             .unwrap();
@@ -1773,9 +1798,9 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             out,
                             "{} {} {}, {} {}",
                             properties.operation.as_str(),
-                            module.display_type(&module.value(pointer)?.ty)?,
+                            super::display_type(module, &module.value(pointer)?.ty)?,
                             spelling(context, pointer)?,
-                            module.display_type(&module.value(value)?.ty)?,
+                            super::display_type(module, &module.value(value)?.ty)?,
                             spelling(context, value)?
                         )
                         .unwrap();
@@ -1816,7 +1841,8 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             " {} {}(",
-                            module.display_type(
+                            super::display_type(
+                                module,
                                 properties
                                     .function_type
                                     .as_ref()
@@ -1829,8 +1855,12 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                             if index != 0 {
                                 out.push_str(", ");
                             }
-                            write!(out, "{}", module.display_type(&module.value(argument)?.ty)?)
-                                .unwrap();
+                            write!(
+                                out,
+                                "{}",
+                                super::display_type(module, &module.value(argument)?.ty)?
+                            )
+                            .unwrap();
                             for attribute in &properties.argument_attributes[index] {
                                 write!(out, " {}", print_attribute(module, attribute, false)?)
                                     .unwrap();
@@ -1874,7 +1904,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                                     write!(
                                         out,
                                         "{} {}",
-                                        module.display_type(&module.value(value)?.ty)?,
+                                        super::display_type(module, &module.value(value)?.ty)?,
                                         spelling(context, value)?
                                     )
                                     .unwrap();
@@ -1942,7 +1972,7 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
                         write!(
                             out,
                             " {} {}, {}",
-                            module.display_type(&module.value(result)?.ty)?,
+                            super::display_type(module, &module.value(result)?.ty)?,
                             spelling(context, *left)?,
                             spelling(context, *right)?
                         )

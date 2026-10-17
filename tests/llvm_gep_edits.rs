@@ -1,7 +1,6 @@
-use llparse::llvm_ir::{
-    DataLayout, GepProperties, IrError, Module, Opcode, Type, decompose_gep, parse_type,
-};
+use llparse::llvm_ir::{DataLayout, GepProperties, IrError, Module, Opcode, Type, decompose_gep};
 use llparse::{llvm_parse, llvm_print};
+use llvm_parse::parse_type;
 
 fn properties(source: &str) -> GepProperties {
     GepProperties {
@@ -125,9 +124,9 @@ fn gep_properties_can_be_installed_before_inputs_and_named_bodies_exist() {
             false,
         )
         .unwrap();
-    let zero = module.add_literal_constant(Type::Integer(64), "0").unwrap();
-    let field = module.add_literal_constant(Type::Integer(32), "1").unwrap();
-    let element = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
+    let field = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let element = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let slots = module.instruction(gep).unwrap().operands().to_vec();
     module.set_operand(slots[0], base).unwrap();
     module
@@ -191,8 +190,8 @@ fn atomic_gep_rewrites_validate_the_final_properties_and_operands_and_roll_back_
         .iter()
         .map(|&slot| module.operand(slot).unwrap().value.unwrap())
         .collect();
-    let field_zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let bad_field = module.add_literal_constant(Type::Integer(32), "9").unwrap();
+    let field_zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let bad_field = module.add_integer_constant(Type::Integer(32), 9).unwrap();
     let snapshots: Vec<_> = values
         .iter()
         .copied()
@@ -299,7 +298,7 @@ fn atomic_gep_initialization_restores_unfilled_state_on_failure() {
     );
     assert!(module.value(base).unwrap().uses().is_empty());
     module.verify_links().unwrap();
-    let zero = module.add_literal_constant(Type::Integer(64), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     module
         .set_gep_properties_and_operands(gep, properties("i8"), &[base, zero])
         .unwrap();

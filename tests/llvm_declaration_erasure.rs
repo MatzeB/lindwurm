@@ -142,7 +142,7 @@ fn a_selected_declaration_set_can_drop_internal_prefix_cycles_and_preserve_input
         )
         .unwrap();
     module.set_operands(&[(pa, bv), (pb, av)]).unwrap();
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let data = module
         .add_function_data(a, FunctionDataKind::Prologue, Type::Integer(32))
         .unwrap();
@@ -155,7 +155,7 @@ fn a_selected_declaration_set_can_drop_internal_prefix_cycles_and_preserve_input
     }
     assert!(module.value(zero).unwrap().uses().is_empty());
     assert_eq!(
-        module.add_literal_constant(Type::Integer(32), "0").unwrap(),
+        module.add_integer_constant(Type::Integer(32), 0).unwrap(),
         zero
     );
     assert_eq!(module.functions().count(), 0);
@@ -241,7 +241,10 @@ fn metadata_argument_users_and_context_scope_handles_require_explicit_repair() {
         Err(IrError::LiveUses)
     );
     let null = module
-        .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
+        .add_constant_value(
+            Type::Pointer { address_space: 0 },
+            llparse::llvm_ir::Constant::Null,
+        )
         .unwrap();
     module.set_operand(slot, null).unwrap();
     let argument_user = module.add_value_as_metadata(arg).unwrap();
@@ -293,7 +296,9 @@ fn erased_staged_types_no_longer_block_binding_or_verification() {
     let unfilled = module
         .add_function_data(old, FunctionDataKind::Prefix, missing.clone())
         .unwrap();
-    let unused = module.add_literal_constant(missing, "undef").unwrap();
+    let unused = module
+        .add_constant_value(missing, llparse::llvm_ir::Constant::Undef)
+        .unwrap();
     assert_eq!(module.bind_type_names(), Err(IrError::InvalidType));
     module.erase_function_declaration(old).unwrap();
     assert!(matches!(

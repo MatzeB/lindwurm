@@ -42,7 +42,6 @@ mod attributes;
 mod calling_convention;
 mod data_layout;
 mod debug;
-mod float_format;
 mod gep;
 mod module;
 mod names;
@@ -63,7 +62,6 @@ pub use data_layout::{
     StructLayout, TypeSize,
 };
 pub use debug::DebugRecordKind;
-pub use float_format::{format_floating_bits, parse_floating_bits};
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use module::MAX_ALIGNMENT;
 pub(crate) use module::valid_alignment;
@@ -88,16 +86,10 @@ pub use module::{
     UnwindMode, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind, ValueUse,
     Visibility,
 };
-pub use names::{
-    ComdatName, MetadataName, TypeName, ValueName, decode_llvm_bytes, decode_llvm_string,
-    decode_name, format_llvm_bytes, format_llvm_string, format_name, quoted_name_end,
-};
+pub use names::{ComdatName, MetadataName, TypeName, ValueName};
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode, ParseOpcodeError};
 pub use operand_bundle::OperandBundleKind;
 pub use summary::{
     SummaryAccess, SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue,
 };
-pub use types::{
-    AddressSpaces, Type, TypeDisplay, TypeError, TypeValidationError, parse_type,
-    parse_type_with_address_spaces,
-};
+pub use types::{Type, TypeValidationError};

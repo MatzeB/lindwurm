@@ -431,7 +431,7 @@ mod tests {
             let mut module = crate::llvm_parse::parse_module(&source).unwrap();
             let (f, data) = module.functions().next().unwrap();
             let blocks = data.blocks().to_vec();
-            let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+            let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
             let switch = module.block(blocks[3]).unwrap().instructions()[0];
             let slot = module.instruction(switch).unwrap().operands()[2];
             let before = crate::llvm_print::print_module(&module).unwrap();

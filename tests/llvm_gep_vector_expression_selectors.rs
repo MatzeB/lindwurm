@@ -92,8 +92,8 @@ fn edits_recheck_vector_uniformity_and_field_bounds_with_rollback() {
         panic!()
     };
     let lanes = lanes.clone();
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     let before = stable(&module);
     assert_eq!(module.set_operand(lanes[1], zero), Err(IrError::InvalidGep));
     assert_eq!(
@@ -116,7 +116,7 @@ fn compact_uniform_expression_queries_do_not_expand_large_fixed_vectors() {
         element: Box::new(Type::Integer(32)),
     };
     let zero = module
-        .add_literal_constant(ty.clone(), "zeroinitializer")
+        .add_constant_value(ty.clone(), Constant::ZeroInitializer)
         .unwrap();
     let expression = module
         .add_binary_constant(ty, Opcode::Add, Default::default(), [zero, zero])

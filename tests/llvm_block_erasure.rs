@@ -90,7 +90,7 @@ fn batch_erasure_handles_block_and_ssa_cycles_with_stable_surviving_handles() {
     let ret = module
         .append_instruction(fresh, Opcode::Ret, None, 1)
         .unwrap();
-    let seven = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let seven = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     module
         .set_operand(module.instruction(ret).unwrap().operands()[0], seven)
         .unwrap();

@@ -155,9 +155,7 @@ fn edge_availability_distinguishes_invoke_paths_bypasses_dead_edges_and_scope_er
         .find(|(_, f)| module.name(f.value).unwrap() == Some("other"))
         .unwrap();
     let mut foreign = Module::new();
-    let foreign_value = foreign
-        .add_literal_constant(Type::Integer(32), "0")
-        .unwrap();
+    let foreign_value = foreign.add_integer_constant(Type::Integer(32), 0).unwrap();
     let foreign_function = foreign.add_function("foreign");
     let foreign_block = foreign.append_block(foreign_function, None).unwrap();
     let info = module.dominance_info(function).unwrap();
@@ -218,7 +216,7 @@ fn queries_accept_unfilled_body_slots_and_report_scope_and_owner_errors() {
     let load_slot = module.instruction(load).unwrap().operands()[0];
     let ret_slot = module.instruction(ret).unwrap().operands()[0];
     let loaded = module.instruction(load).unwrap().result.unwrap();
-    let literal = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let literal = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     let aggregate = module
         .add_aggregate_constant(
             Type::Array {
@@ -235,9 +233,7 @@ fn queries_accept_unfilled_body_slots_and_report_scope_and_owner_errors() {
     let other = module.add_function("other");
     let other_arg = module.add_argument(other, Type::Integer(32), None).unwrap();
     let mut foreign = Module::new();
-    let foreign_value = foreign
-        .add_literal_constant(Type::Integer(32), "1")
-        .unwrap();
+    let foreign_value = foreign.add_integer_constant(Type::Integer(32), 1).unwrap();
     let info = module.dominance_info(function).unwrap();
     assert!(info.value_dominates_use(pointer, load_slot).unwrap());
     assert!(info.value_dominates_use(loaded, ret_slot).unwrap());
@@ -276,7 +272,7 @@ fn cached_invoke_edge_queries_agree_with_edge_removal_across_generated_cfgs() {
         let condition = module
             .add_argument(function, Type::Integer(1), None)
             .unwrap();
-        let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+        let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
         let blocks: Vec<_> = (0..8)
             .map(|_| module.append_block(function, None).unwrap())
             .collect();

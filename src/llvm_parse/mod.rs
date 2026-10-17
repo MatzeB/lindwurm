@@ -22,3 +22,16 @@ fn error(line: usize, message: impl Into<String>) -> ParseError {
         message: message.into(),
     }
 }
+
+mod literals;
+mod names;
+mod types;
+pub use literals::{
+    add_literal_constant, parse_decimal_integer, parse_floating_bits, parse_integer_literal,
+    parse_literal_constant,
+};
+pub use names::{
+    decode_llvm_bytes, decode_llvm_string, decode_name, parse_comdat_name, parse_metadata_name,
+    parse_type_name, parse_value_name, quoted_name_end,
+};
+pub use types::{AddressSpaces, TypeError, parse_type, parse_type_with_address_spaces};

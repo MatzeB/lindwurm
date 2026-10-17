@@ -72,16 +72,12 @@ fn query_separates_lane_decoding_from_input_bounds_and_checks_handles() {
         ("undef", ShuffleMaskLane::Undef),
         ("poison", ShuffleMaskLane::Poison),
     ] {
-        let value = module.add_literal_constant(ty.clone(), text).unwrap();
+        let value = llvm_parse::add_literal_constant(&mut module, ty.clone(), text).unwrap();
         assert_eq!(module.shuffle_mask_lane(value, 3), Ok(expected));
     }
     let elements = ["-1", "4", "undef", "poison"]
         .into_iter()
-        .map(|text| {
-            module
-                .add_literal_constant(Type::Integer(32), text)
-                .unwrap()
-        })
+        .map(|text| llvm_parse::add_literal_constant(&mut module, Type::Integer(32), text).unwrap())
         .collect();
     let value = module.add_aggregate_constant(ty, elements).unwrap();
     assert_eq!(
@@ -96,13 +92,13 @@ fn query_separates_lane_decoding_from_input_bounds_and_checks_handles() {
         module.shuffle_mask_lane(value, u64::MAX),
         Err(IrError::InvalidShuffleMask)
     );
-    let scalar = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let scalar = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(
         module.shuffle_mask_lane(scalar, 0),
         Err(IrError::TypeMismatch)
     );
     let mut other = Module::new();
-    let foreign = other.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let foreign = other.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(
         module.shuffle_mask_lane(foreign, 0),
         Err(IrError::ForeignHandle)
@@ -118,8 +114,8 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
         panic!()
     };
     let slot = lanes[0];
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let expression = module
         .add_binary_constant(
             Type::Integer(32),
@@ -132,7 +128,7 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
     let Some(Constant::Binary { operands, .. }) = module.value(expression).unwrap().constant else {
         panic!()
     };
-    let four = module.add_literal_constant(Type::Integer(32), "4").unwrap();
+    let four = module.add_integer_constant(Type::Integer(32), 4).unwrap();
     let one = module.operand(operands[1]).unwrap().value.unwrap();
     let uses = module.value(one).unwrap().uses().to_vec();
     let before = stable(&module);
@@ -142,7 +138,7 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
     );
     assert_eq!(module.value(one).unwrap().uses(), uses);
     assert_eq!(stable(&module), before);
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     module
         .set_operands(&[(operands[0], one), (operands[1], zero)])
         .unwrap();
@@ -154,7 +150,7 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
     let instruction = module.block(function.blocks()[0]).unwrap().instructions()[0];
     let result = module.instruction(instruction).unwrap().result.unwrap();
     let poison = module
-        .add_literal_constant(module.value(result).unwrap().ty.clone(), "poison")
+        .add_constant_value(module.value(result).unwrap().ty.clone(), Constant::Poison)
         .unwrap();
     module.replace_all_uses(result, poison).unwrap();
     module.erase_instruction(instruction).unwrap();
@@ -173,7 +169,7 @@ fn scalable_expression_and_splat_replacement_validate_final_zero_or_undef() {
     let Some(Constant::Splat(slot)) = module.value(scalable).unwrap().constant else {
         panic!()
     };
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let expression = module
         .add_binary_constant(
             Type::Integer(32),
@@ -186,7 +182,7 @@ fn scalable_expression_and_splat_replacement_validate_final_zero_or_undef() {
     let Some(Constant::Binary { operands, .. }) = module.value(expression).unwrap().constant else {
         panic!()
     };
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.set_operand(operands[1], zero),
@@ -197,7 +193,7 @@ fn scalable_expression_and_splat_replacement_validate_final_zero_or_undef() {
         .set_operands(&[(operands[0], zero), (operands[1], zero)])
         .unwrap();
     let undef = module
-        .add_literal_constant(Type::Integer(32), "undef")
+        .add_constant_value(Type::Integer(32), Constant::Undef)
         .unwrap();
     module.set_operand(slot, undef).unwrap();
     assert_eq!(
@@ -221,10 +217,10 @@ fn native_constant_shuffles_require_matching_scalability() {
         element: Box::new(Type::Integer(32)),
     };
     let a = module
-        .add_literal_constant(fixed.clone(), "zeroinitializer")
+        .add_constant_value(fixed.clone(), Constant::ZeroInitializer)
         .unwrap();
     let b = module
-        .add_literal_constant(scalable.clone(), "zeroinitializer")
+        .add_constant_value(scalable.clone(), Constant::ZeroInitializer)
         .unwrap();
     assert_eq!(
         module.add_vector_operation_constant(scalable, Opcode::ShuffleVector, vec![a, a, b]),

@@ -159,7 +159,7 @@ fn gep_indices_are_ordered_slots_and_changes_are_visible_to_the_printer() {
     assert_eq!(view.indices.len(), 2);
     assert_eq!(value(&module, view.indices[1]), index);
     let index_slot = view.indices[1];
-    let three = module.add_literal_constant(Type::Integer(64), "3").unwrap();
+    let three = module.add_integer_constant(Type::Integer(64), 3).unwrap();
     module.set_operand(index_slot, three).unwrap();
     assert!(module.value(index).unwrap().uses().is_empty());
     assert_eq!(module.value(three).unwrap().uses(), &[index_slot]);
@@ -250,7 +250,7 @@ fn call_views_separate_arguments_bundles_and_cfg_destinations() {
             .map(|&b| module.block(b).unwrap().value)
             .collect::<Vec<_>>()
     );
-    let seven = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let seven = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     module.set_operand(argument, seven).unwrap();
     let output = stable(&module);
     assert!(output.contains("call i32 %fp(i32 7) [ \"deopt\"(i32 %x), \"empty\"() ]"));

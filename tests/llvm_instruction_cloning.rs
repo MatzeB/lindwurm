@@ -235,7 +235,7 @@ fn phi_branch_landingpad_resume_and_callbr_copies_support_staged_cfg_work() {
     let dead = module.append_block(f, Some("dead".into())).unwrap();
     let normal = module.append_block(f, Some("new_normal".into())).unwrap();
     let indirect = module.append_block(f, Some("new_indirect".into())).unwrap();
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     for block in [normal, indirect] {
         module
             .append_instruction_with_operands(
@@ -279,7 +279,7 @@ fn invalid_maps_names_and_handles_fail_without_modifying_the_original_graph() {
         module.clone_instruction_before(id, id, None, &[(x, x), (x, y)]),
         Err(IrError::ConflictingValueMapping)
     );
-    let wrong = module.add_literal_constant(Type::Integer(64), "0").unwrap();
+    let wrong = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     assert_eq!(
         module.clone_instruction_before(id, id, None, &[(x, wrong)]),
         Err(IrError::TypeMismatch)

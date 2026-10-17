@@ -165,7 +165,7 @@ mod tests {
             let second = module
                 .add_function_signature("second", Type::Void, false, true)
                 .unwrap();
-            let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+            let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
             let slot = module
                 .add_function_data(second, FunctionDataKind::Prefix, Type::Integer(32))
                 .unwrap();

@@ -78,7 +78,7 @@ fn loop_uses_read_incoming_values_before_local_end_definitions() {
     let (f, b) = blocks(&module);
     let instructions = module.block(b[1]).unwrap().instructions().to_vec();
     let next = module.instruction(instructions[1]).unwrap().result.unwrap();
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let slots = [
         module.instruction(instructions[0]).unwrap().operands()[0],
         module.instruction(instructions[1]).unwrap().operands()[0],
@@ -116,8 +116,8 @@ fn phi_uses_read_predecessor_ends_and_preserve_parallel_pairs() {
     let p = module.block(b[3]).unwrap().instructions()[0];
     let original = module.instruction(p).unwrap().operands().to_vec();
     let uses = [original[0], original[2], original[4]];
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     assert!(
         module
             .repair_ssa_uses(f, Type::Integer(32), &[(b[1], one), (b[2], two)], &uses)
@@ -135,11 +135,15 @@ fn phi_uses_read_predecessor_ends_and_preserve_parallel_pairs() {
 
 #[test]
 fn missing_paths_use_undef_and_identical_definitions_collapse_planned_phis() {
-    for (spelling, both, expected_phis) in [("7", false, 1), ("7", true, 0), ("undef", false, 0)] {
+    for (constant, both, expected_phis) in [
+        (Constant::Integer(7.into()), false, 1),
+        (Constant::Integer(7.into()), true, 0),
+        (Constant::Undef, false, 0),
+    ] {
         let mut module = llvm_parse::parse_module("define i32 @f(i1 %c) {\nentry:\nbr i1 %c, label %left, label %right\nleft:\nbr label %merge\nright:\nbr label %merge\nmerge:\nret i32 0\n}\n").unwrap();
         let (f, b) = blocks(&module);
         let value = module
-            .add_literal_constant(Type::Integer(32), spelling)
+            .add_constant_value(Type::Integer(32), constant)
             .unwrap();
         let mut definitions = vec![(b[1], value)];
         if both {
@@ -195,8 +199,8 @@ fn missing_paths_use_undef_and_identical_definitions_collapse_planned_phis() {
 fn invalid_definitions_and_late_constant_operand_errors_preserve_the_graph() {
     let mut module = llvm_parse::parse_module("define void @f(i1 %c, i32 %selector) {\nentry:\nbr i1 %c, label %left, label %right\nleft:\nbr label %merge\nright:\nbr label %merge\nmerge:\nswitch i32 %selector, label %exit [i32 0, label %exit]\nexit:\nret void\n}\n").unwrap();
     let (f, b) = blocks(&module);
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     let switch = module.block(b[3]).unwrap().instructions()[0];
     let slot = module.instruction(switch).unwrap().operands()[2];
     let before = stable(&module);
@@ -218,9 +222,7 @@ fn invalid_definitions_and_late_constant_operand_errors_preserve_the_graph() {
     }
     assert_eq!(stable(&module), before);
     let mut foreign = Module::new();
-    let foreign_value = foreign
-        .add_literal_constant(Type::Integer(32), "1")
-        .unwrap();
+    let foreign_value = foreign.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(
         module.repair_ssa_uses(f, Type::Integer(32), &[(b[1], foreign_value)], &[slot]),
         Err(IrError::ForeignHandle)
@@ -308,8 +310,8 @@ fn no_op_repair_preserves_use_order_directives() {
 fn call_constraints_and_musttail_neighbors_are_validated_after_repair() {
     let mut module = llvm_parse::parse_module("declare void @llvm.test(i32 immarg)\ndefine void @f(i1 %c) {\nentry:\nbr i1 %c, label %left, label %right\nleft:\nbr label %merge\nright:\nbr label %merge\nmerge:\ncall void @llvm.test(i32 1)\nret void\n}\n").unwrap();
     let (f, b) = blocks(&module);
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     let call = module.block(b[3]).unwrap().instructions()[0];
     let slot = module
         .instruction(call)
@@ -385,12 +387,8 @@ fn generated_cycles_and_merges_preserve_reaching_definitions_along_cfg_walks() {
                     .operands()[0]
             })
             .collect();
-        let eleven = module
-            .add_literal_constant(Type::Integer(32), "11")
-            .unwrap();
-        let twenty_two = module
-            .add_literal_constant(Type::Integer(32), "22")
-            .unwrap();
+        let eleven = module.add_integer_constant(Type::Integer(32), 11).unwrap();
+        let twenty_two = module.add_integer_constant(Type::Integer(32), 22).unwrap();
         module
             .repair_ssa_uses(
                 f,

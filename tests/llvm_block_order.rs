@@ -192,7 +192,9 @@ fn constant_use_query_follows_users_and_ignores_dead_chains_and_metadata() {
     module.set_operand(initializer, array).unwrap();
     assert!(module.constant_is_used(address).unwrap());
     assert_eq!(module.verify(), Err(IrError::InvalidBlockAddress));
-    let zero = module.add_literal_constant(ty, "zeroinitializer").unwrap();
+    let zero = module
+        .add_constant_value(ty, llparse::llvm_ir::Constant::ZeroInitializer)
+        .unwrap();
     module.set_operand(initializer, zero).unwrap();
     assert!(!module.constant_is_used(address).unwrap());
     stable(&module);

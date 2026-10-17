@@ -1,4 +1,4 @@
-use llparse::llvm_ir::{FunctionId, IntegerValue, IrError, Module, ValueKind};
+use llparse::llvm_ir::{FunctionId, IrError, Module, ValueKind};
 use llparse::llvm_passes::analyze_affine_recurrences;
 use llparse::{llvm_parse, llvm_print};
 
@@ -74,7 +74,7 @@ fn recurrence_facts_match_explicit_strength_reduction_inputs() {
                 "i.next"
             );
             assert_eq!(fact.bits, bits);
-            assert_eq!(fact.step, IntegerValue::from_llvm_literal("1").unwrap());
+            assert_eq!(fact.step, llvm_parse::parse_integer_literal("1").unwrap());
             assert!(
                 matches!(module.fold_integer_constant(fact.start).unwrap(), llparse::llvm_ir::IntegerConstantFold::Value(value) if value.to_bigint()==0.into())
             );
@@ -115,7 +115,7 @@ fn handles_arbitrary_widths_commuted_add_and_modular_subtraction() {
         assert_eq!(result.len(), 1, "{update}");
         assert_eq!(
             result[0].step,
-            IntegerValue::from_llvm_literal(expected).unwrap()
+            llvm_parse::parse_integer_literal(expected).unwrap()
         );
         assert_eq!(result[0].start, module.function(f).unwrap().arguments()[0]);
         // Remove every local debug name: the same handles must still be found.

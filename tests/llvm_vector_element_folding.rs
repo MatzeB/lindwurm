@@ -21,7 +21,7 @@ fn global(module: &Module, index: usize) -> ValueId {
         .unwrap()
 }
 fn number(text: &str) -> IntegerConstantFold {
-    IntegerConstantFold::Value(llparse::llvm_ir::IntegerValue::from_decimal(text).unwrap())
+    IntegerConstantFold::Value(llvm_parse::parse_decimal_integer(text).unwrap())
 }
 #[test]
 fn extract_and_insert_follow_folded_indices_across_nested_value_graphs() {
@@ -129,9 +129,11 @@ fn scalable_queries_use_minimum_bounds_without_assuming_runtime_uniformity() {
         scalable: true,
         element: Box::new(Type::Integer(32)),
     };
-    let poison = module.add_literal_constant(ty.clone(), "poison").unwrap();
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let poison = module
+        .add_constant_value(ty.clone(), Constant::Poison)
+        .unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let inserted = module
         .add_vector_operation_constant(ty.clone(), Opcode::InsertElement, vec![poison, zero, zero])
         .unwrap();
@@ -159,7 +161,7 @@ fn scalable_queries_use_minimum_bounds_without_assuming_runtime_uniformity() {
         Ok(IntegerConstantFold::Unevaluated)
     );
     let zeros = module
-        .add_literal_constant(ty.clone(), "zeroinitializer")
+        .add_constant_value(ty.clone(), Constant::ZeroInitializer)
         .unwrap();
     let combined = module
         .add_binary_constant(
@@ -200,7 +202,7 @@ fn dependent_mask_validation_rolls_back_edits_that_produce_invalid_selectors() {
         panic!()
     };
     let input_slot = operands[1];
-    let three = module.add_literal_constant(Type::Integer(32), "3").unwrap();
+    let three = module.add_integer_constant(Type::Integer(32), 3).unwrap();
     let vector = module
         .add_aggregate_constant(
             Type::Vector {
@@ -211,7 +213,7 @@ fn dependent_mask_validation_rolls_back_edits_that_produce_invalid_selectors() {
             vec![three],
         )
         .unwrap();
-    let zero = module.add_literal_constant(Type::Integer(8), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(8), 0).unwrap();
     let extracted = module
         .add_vector_operation_constant(
             Type::Integer(32),
@@ -230,14 +232,14 @@ fn dependent_mask_validation_rolls_back_edits_that_produce_invalid_selectors() {
         panic!()
     };
     let slot = lanes[0];
-    let four = module.add_literal_constant(Type::Integer(32), "4").unwrap();
+    let four = module.add_integer_constant(Type::Integer(32), 4).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.set_operand(slot, four),
         Err(IrError::InvalidShuffleMask)
     );
     assert_eq!(stable(&module), before);
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     module.set_operand(slot, two).unwrap();
     assert_eq!(
         module.shuffle_mask_lane(mask, 1),
@@ -254,9 +256,11 @@ fn dynamic_lane_dependencies_share_deep_dags_and_keep_symbolic_indices_unknown()
         scalable: false,
         element: Box::new(Type::Integer(32)),
     };
-    let mut vector = module.add_literal_constant(ty.clone(), "poison").unwrap();
-    let index = module.add_literal_constant(Type::Integer(32), "1").unwrap();
-    let mut element = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let mut vector = module
+        .add_constant_value(ty.clone(), Constant::Poison)
+        .unwrap();
+    let index = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let mut element = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     for _ in 0..512 {
         vector = module
             .add_vector_operation_constant(

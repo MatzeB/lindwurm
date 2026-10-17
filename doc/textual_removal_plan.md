@@ -24,9 +24,11 @@ Debug names already live in the module name map rather than value identity.
   replays passed with unchanged per-file acceptance.
 - Passes now construct literal constants through typed APIs; numeric conversion
   and zero-initializer normalization also avoid formatting/parsing roundtrips.
-- Residual text dependencies include parsing and spelling helpers in the IR,
-  a module data-layout string, generic debug
-  metadata tags/fields and generic ThinLTO summary fields.
+- Type/literal/name source helpers now live in the reader and printer, with
+  private shared codecs. Semantic values have no source parsing/spelling methods;
+  native integer storage is BigInt and needs no decimal representation bridge.
+- Residual semantic text dependencies are the module data-layout string,
+  generic debug metadata tags/fields and generic ThinLTO summary fields.
 
 ## Ordered work
 
@@ -37,7 +39,7 @@ callers and orphaned tracked files. Keep LLVM instruction tags bounded; module
 directives belong to their own structured objects.
 
 Done when keyword/error/directive regressions pass and corpus acceptance has
-no unexplained regression. This is a small closure task already in progress.
+no unexplained regression. These checks passed; details are in `doc/log.md`.
 
 ### 1. Remove literal text from pass and semantic construction paths
 
@@ -58,6 +60,9 @@ and narrow integers, zero/undef/poison, and existing pass results. This has the
 highest immediate benefit for further pass work.
 
 ### 2. Establish the reader/printer boundary
+
+Implemented, with API replacements in `doc/llvm_ir_model.md` and verification
+recorded in `doc/log.md`.
 
 Move `Constant::parse`, `Constant::spelling`, LLVM literal decoding, type parsing
 and source-name escaping to reader/printer modules or shared lexical utilities.

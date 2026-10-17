@@ -1,26 +1,31 @@
 //! Direct parser for the structured, module-owned LLVM value subset.
 use super::lexical::{closing_delimiter, split_top_level, strip_comment};
-use super::{ParseError, error};
+use super::{
+    ParseError, TypeError, error, parse_comdat_name, parse_decimal_integer, parse_integer_literal,
+    parse_literal_constant, parse_metadata_name, parse_value_name,
+};
 use crate::llvm_ir::{
-    AddressSpaces, AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
+    AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, AttributeKind, CallProperties, CallingConvention, CastFlags,
-    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, Constant, ConstantPredicate,
-    DataLayout, DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate,
-    FcmpProperties, FenceProperties, FunctionDataKind, FunctionProperties, GepInRange,
-    GepProperties, GlobalProperties, GlobalSanitizer, IcmpPredicate, IcmpProperties,
-    IndirectSymbolKind, IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags,
-    IntegerValue, LandingPadClause, LandingPadProperties, Linkage, MemoryProperties,
-    MetadataAsValueData, MetadataId, MetadataName, MetadataNodeData, MetadataValue, Module, Opcode,
-    OperandBundle, OperandId, SummaryAccess, SummaryField, SummaryKind, SummaryValue,
-    SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
-    UseListTarget, ValueId, ValueKind, Visibility, decode_llvm_bytes, decode_llvm_string,
-    parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
+    CatchSwitchProperties, CmpXchgProperties, ComdatSelectionKind, ConstantPredicate, DataLayout,
+    DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties,
+    FenceProperties, FunctionDataKind, FunctionProperties, GepInRange, GepProperties,
+    GlobalProperties, GlobalSanitizer, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
+    IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, LandingPadClause,
+    LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataName,
+    MetadataNodeData, MetadataValue, Module, Opcode, OperandBundle, OperandId, SummaryAccess,
+    SummaryField, SummaryKind, SummaryValue, SymbolModifierKind, TailCallKind, ThreadLocalMode,
+    Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind, Visibility,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
     MemoryEffects, MemoryLocation,
 };
 use crate::llvm_ir::{ComdatName, TypeName, ValueName};
+use crate::llvm_parse::{
+    AddressSpaces, decode_llvm_bytes, decode_llvm_string,
+    parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
+};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 fn module_address_spaces(graph: &Module, line: usize) -> Result<AddressSpaces, ParseError> {
@@ -43,14 +48,11 @@ fn address_space_number(text: &str, spaces: AddressSpaces, line: usize) -> Resul
     }
 }
 
-fn parse_type(text: &str) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
+fn parse_type(text: &str) -> Result<(Type, usize), TypeError> {
     parse_graph_type(text, AddressSpaces::default())
 }
 
-fn parse_graph_type(
-    text: &str,
-    address_spaces: AddressSpaces,
-) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
+fn parse_graph_type(text: &str, address_spaces: AddressSpaces) -> Result<(Type, usize), TypeError> {
     let (ty, consumed) = parse_source_type_with_address_spaces(text, address_spaces)?;
     Ok((ty.into_opaque_pointers(), consumed))
 }
@@ -59,14 +61,12 @@ fn parse_context_type(
     text: &str,
     spaces: AddressSpaces,
     graph: &Module,
-) -> Result<(Type, usize), crate::llvm_ir::TypeError> {
+) -> Result<(Type, usize), TypeError> {
     let (ty, consumed) = parse_graph_type(text, spaces)?;
-    let ty = graph
-        .prepare_type(ty)
-        .map_err(|err| crate::llvm_ir::TypeError {
-            offset: 0,
-            message: format!("{err:?}"),
-        })?;
+    let ty = graph.prepare_type(ty).map_err(|err| TypeError {
+        offset: 0,
+        message: format!("{err:?}"),
+    })?;
     Ok((ty, consumed))
 }
 
@@ -136,7 +136,7 @@ fn parse_summary_value(
     if text == "null" {
         return Ok(SummaryValue::Null);
     }
-    if let Some(value) = IntegerValue::from_decimal(text) {
+    if let Some(value) = parse_decimal_integer(text) {
         return Ok(SummaryValue::Integer(value));
     }
     if !text.is_empty()
@@ -178,7 +178,7 @@ fn parsed_definition_name(
     kind: &str,
     block_definition: bool,
 ) -> Result<ValueName, ParseError> {
-    ValueName::parse_llvm(text, block_definition)
+    parse_value_name(text, block_definition)
         .ok_or_else(|| error(line, format!("invalid {kind} name")))
 }
 
@@ -823,7 +823,7 @@ fn parse_attribute(
                     .split_once(',')
                     .ok_or_else(|| error(line, "expected range bounds"))?;
                 let bound = |text: &str| {
-                    IntegerValue::from_llvm_literal(text.trim())
+                    parse_integer_literal(text.trim())
                         .filter(|value| value.fits_bits(bit_width))
                         .and_then(|value| value.normalized_to_bits(bit_width))
                         .ok_or_else(|| error(line, "invalid range bound"))
@@ -1093,7 +1093,7 @@ struct PendingMetadataValue {
 fn attachment_field(text: &str) -> Option<(MetadataName, String)> {
     let rest = text.strip_prefix('!')?;
     let (kind, value) = rest.split_once(char::is_whitespace)?;
-    let kind = MetadataName::parse_llvm(kind)?;
+    let kind = parse_metadata_name(kind)?;
     let value = value.trim();
     if !value.starts_with('!') {
         return None;
@@ -1241,7 +1241,7 @@ fn parse_metadata_value(
             graph, text, line, pending,
         )?));
     }
-    if let Some(integer) = IntegerValue::from_decimal(text) {
+    if let Some(integer) = parse_decimal_integer(text) {
         return Ok(MetadataValue::Integer(integer));
     }
     if let Ok((ty, consumed)) = parse_type(text) {
@@ -1446,7 +1446,7 @@ fn parse_comdat_membership(
         .map(str::trim)
         .and_then(|name| name.strip_prefix('$'))
         .filter(|name| !name.starts_with(char::is_whitespace))
-        .and_then(ComdatName::parse_llvm)
+        .and_then(parse_comdat_name)
         .ok_or_else(|| error(line, "invalid comdat reference"))?;
     Ok(name)
 }
@@ -2416,7 +2416,7 @@ fn resolve_constant_inner(
             .add_cast_constant(ty, opcode, value)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if let Some(constant) = Constant::parse(&ty, spelling) {
+    if let Some(constant) = parse_literal_constant(&ty, spelling) {
         return graph
             .add_constant_value(ty, constant)
             .map_err(|err| error(line, format!("{err:?}")));
@@ -2425,7 +2425,7 @@ fn resolve_constant_inner(
         .resolve_type(&ty)
         .map_err(|err| error(line, format!("{err:?}")))?
         .clone();
-    if let Some(constant) = Constant::parse(&resolved, spelling) {
+    if let Some(constant) = parse_literal_constant(&resolved, spelling) {
         return graph
             .add_constant_value(ty, constant)
             .map_err(|err| error(line, format!("{err:?}")));
@@ -2561,9 +2561,9 @@ fn parse_gep_constant_parts(
         let [start, end] = fields.as_slice() else {
             return Err(error(line, "expected GEP inrange bounds"));
         };
-        let start = IntegerValue::from_decimal(start.trim())
+        let start = parse_decimal_integer(start.trim())
             .ok_or_else(|| error(line, "invalid GEP inrange start"))?;
-        let end = IntegerValue::from_decimal(end.trim())
+        let end = parse_decimal_integer(end.trim())
             .ok_or_else(|| error(line, "invalid GEP inrange end"))?;
         if start >= end {
             return Err(error(line, "GEP inrange end must exceed start"));
@@ -4523,7 +4523,7 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
                 }
                 graph
                     .add_named_metadata(
-                        MetadataName::parse_llvm(name)
+                        parse_metadata_name(name)
                             .ok_or_else(|| error(line, "invalid named metadata name"))?,
                         operands,
                     )

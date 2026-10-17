@@ -1,8 +1,9 @@
 use llparse::llvm_ir::{
     Attribute, AttributeKind, Constant, DataLayout, FunctionId, InstructionId, MetadataNodeData,
-    MetadataValue, Module, ModuleItem, Opcode, StructLayout, Type, ValueId, ValueKind, parse_type,
+    MetadataValue, Module, ModuleItem, Opcode, StructLayout, Type, ValueId, ValueKind,
 };
 use llparse::{llvm_parse, llvm_print};
+use llvm_parse::parse_type;
 
 fn function(module: &Module, name: &str) -> FunctionId {
     let ValueKind::Function(id) = module

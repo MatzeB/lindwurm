@@ -1,5 +1,6 @@
 use TypeSize::{Fixed, Scalable};
-use llparse::llvm_ir::{DataLayout, Module, StructLayout, Type, TypeSize, parse_type};
+use llparse::llvm_ir::{DataLayout, Module, StructLayout, Type, TypeSize};
+use llparse::llvm_parse::parse_type;
 
 fn ty(text: &str) -> Type {
     parse_type(text).unwrap().0

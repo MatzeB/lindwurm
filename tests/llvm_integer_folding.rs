@@ -17,7 +17,7 @@ fn fold(ty: &str, expression: &str) -> IntegerConstantFold {
     result
 }
 fn expected(text: &str) -> IntegerConstantFold {
-    IntegerConstantFold::Value(llparse::llvm_ir::IntegerValue::from_decimal(text).unwrap())
+    IntegerConstantFold::Value(llvm_parse::parse_decimal_integer(text).unwrap())
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn folded_array_forms_and_filter_edits_track_expression_inputs() {
         panic!()
     };
     let element_slot = slots[0];
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let binary = module
         .add_binary_constant(
             Type::Integer(32),
@@ -143,7 +143,7 @@ fn folded_array_forms_and_filter_edits_track_expression_inputs() {
         module.array_constant_form(array).unwrap(),
         ArrayConstantForm::Zero
     );
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let before = llvm_print::print_module(&module).unwrap();
     assert_eq!(
         module.set_operand(operands[1], zero),
@@ -151,7 +151,7 @@ fn folded_array_forms_and_filter_edits_track_expression_inputs() {
     );
     assert_eq!(module.fold_integer_constant(binary).unwrap(), expected("0"));
     assert_eq!(llvm_print::print_module(&module).unwrap(), before);
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     module
         .set_operands(&[(operands[0], two), (operands[1], two)])
         .unwrap();
@@ -187,7 +187,7 @@ fn symbolic_roots_and_invalid_ownership_have_explicit_results() {
         IntegerConstantFold::Unevaluated
     );
     let mut other = Module::new();
-    let foreign = other.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let foreign = other.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(
         module.fold_integer_constant(foreign),
         Err(IrError::ForeignHandle)

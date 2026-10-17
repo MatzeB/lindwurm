@@ -619,8 +619,9 @@ stored annotations after a preflight, rebuilding literal interning keys without 
 handles. Unverified parsing binds known names while retaining missing names
 for diagnosis; verified parsing requires every name to resolve.
 
-`Module::display_type` checks ownership and returns a formatter with the module's declaration namespace,
-and `display_named_type` formats a checked declaration handle directly. The
+`llvm_print::display_type(&module, &ty)` checks ownership and returns a formatter
+with the module's declaration namespace, and `llvm_print::display_named_type`
+formats a checked declaration handle directly. The
 primary printer uses these interfaces throughout type definitions, signatures,
 constants, typed attributes, metadata, and instructions. Nested formatting
 retains that context and preserves nominal struct references. Transparent alias
@@ -628,7 +629,10 @@ uses have already been expanded at construction or binding boundaries.
 Standalone `Type::Display` remains available for unbound reader
 types. For an identified handle without a
 module it produces a diagnostic spelling, not LLVM assembly; use
-`module.display_type(&ty)?` for assembly.
+`llvm_print::display_type(&module, &ty)?` for assembly. The semantic
+`Module::validate_type_structure` query checks structural validity and handle
+ownership while permitting staged unresolved names; full `validate_type`
+additionally resolves declarations and checks aliases.
 
 `declare_struct` creates an opaque declaration; `named_type_ref` gives its
 `Type::Identified` reference, and `define_struct_body` fills it once with packed or
@@ -648,7 +652,7 @@ Declaration names use `TypeName::Named(Vec<u8>)` or `Number(u32)`. `%0` and
 `%"0"` are distinct namespace entries, including in the reader, builder,
 queries, and layout snapshots. String arguments to type lookup/construction
 APIs denote named byte strings: `named_type_id("0")` looks up `%"0"`, while
-`named_type_id(TypeName::Number(0))` looks up `%0`. `TypeName::parse_llvm`
+`named_type_id(TypeName::Number(0))` looks up `%0`. `llvm_parse::parse_type_name`
 accepts a spelling without the `%` prefix. Byte names, quoted empty names,
 escaping, and the full 32-bit number range are supported; embedded NUL bytes
 and larger numbers are rejected.
@@ -833,11 +837,16 @@ owned or borrowed BigInt values, and IntegerValue directly. Values wrap to their
 declared scalar width and i1 constants normalize to booleans before interning.
 `add_constant_value` handles typed undef, poison, null, exact floating bits and
 zero initializers; scalar zero normalization uses typed rules without parsing.
-IntegerValue conversion from numeric values also uses numeric limb operations,
-without formatting and reparsing a decimal string. DCE, countdown and scaled
+IntegerValue stores a BigInt directly; numeric construction and arithmetic need
+no representation conversion or decimal parsing. `as_bigint` borrows it, while
+`to_bigint` returns an owned copy. `is_zero` and `is_negative` expose numeric
+classification without storage details. DCE, countdown and scaled
 address transformations use these typed construction paths exclusively.
-The textual literal convenience API remains until the reader/printer boundary
-migration described in doc/textual_removal_plan.md.
+Source literal decoding is provided by `llvm_parse::parse_literal_constant` and
+the reader convenience `llvm_parse::add_literal_constant(&mut module, ty, text)`;
+neither is an IR method. LLVM integer spellings and decimal-only fields use
+`parse_integer_literal` and `parse_decimal_integer` in the reader. Operand-free
+literal spelling and floating encodings are exposed by the printer.
 
 Floating constants store their exact bits in the module arena. Parsing decimal
 and hexadecimal forms rounds with integer arithmetic for each LLVM format;
@@ -1148,6 +1157,32 @@ parameter edits; their semantic payloads remain the caller's responsibility.
 
 ## Parsing and printing
 
+LLVM source codecs are outside the semantic IR. `llvm_parse` owns type grammar,
+literal decoding and source-name decoding; `llvm_print` owns literal spelling,
+name formatting, module-aware type formatters and diagnostic Display
+implementations for types/names. A private `llvm_text` utility shares byte escaping
+and bit-exact floating conversion between the reader and printer. Production
+IR and pass implementations do not call these codecs. Numeric formatting for
+diagnostics and bounded enum keyword conversions remain ordinary conveniences.
+
+The source-facing API migration is:
+
+| Previous API | Current API |
+| --- | --- |
+| `Module::add_literal_constant` | Typed `add_integer_constant` / `add_constant_value`; source-reading convenience in `llvm_parse::add_literal_constant` |
+| `Constant::parse` | `llvm_parse::parse_literal_constant` |
+| `Constant::spelling` | `llvm_print::literal_spelling` for operand-free constants |
+| `IntegerValue::from_decimal` / `from_llvm_literal` | `llvm_parse::parse_decimal_integer` / `parse_integer_literal` |
+| Name types' `parse_llvm` methods | `llvm_parse::parse_value_name`, `parse_type_name`, `parse_metadata_name`, `parse_comdat_name` |
+| `llvm_ir::parse_type` and address-space variant | Corresponding functions in `llvm_parse` |
+| `Module::display_type` / `display_named_type` | Corresponding free functions in `llvm_print` |
+| Byte/string escaping and floating codecs in `llvm_ir` | Decode/parse functions in `llvm_parse`; format functions in `llvm_print` |
+
+There are no compatibility aliases or source parsing methods on semantic values.
+Reader helpers decode source; module builders validate and intern the resulting
+typed constants. Expressions and symbolic literals still require the complete
+module reader so their operands can be resolved into handles.
+
 After resolving uses to handles,
 the parser discards the source numbers. A temporary
 print context assigns canonical slots from the current module/function order,
@@ -1166,7 +1201,7 @@ Quoted function, global, local, and block names decode to bytes for lookup and
 escape again when printed. This includes non-UTF-8 names and named values such
 as `"0"` that must not alias slot 0. Names remain in the module name map;
 changing one updates every printed reference through its value link. Type and
-comdat names still use the earlier UTF-8 representation.
+comdat names also use byte-valued names in their own namespaces.
 
 The editable model must print from opcode properties and linked operands.
 Instruction-specific data now uses a typed enum; GEP source types and flags

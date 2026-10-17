@@ -107,7 +107,10 @@ fn adjacency_can_be_queried_before_non_cfg_operands_are_initialized() {
         );
     }
     let address = module
-        .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
+        .add_constant_value(
+            Type::Pointer { address_space: 0 },
+            llparse::llvm_ir::Constant::Null,
+        )
         .unwrap();
     module
         .set_operand(module.instruction(load).unwrap().operands()[0], address)

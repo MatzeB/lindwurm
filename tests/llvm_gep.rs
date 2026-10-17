@@ -1,6 +1,5 @@
 use llparse::llvm_ir::{
-    DataLayout, GepError, IntegerValue, IrError, Module, Opcode, Type, decompose_gep,
-    decompose_gep_constant,
+    DataLayout, GepError, IrError, Module, Opcode, Type, decompose_gep, decompose_gep_constant,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -169,7 +168,7 @@ fn rebuilding_shared_constants_does_not_rewrite_existing_users() {
     let one = module
         .add_constant_value(
             Type::Integer(32),
-            llparse::llvm_ir::Constant::Integer(IntegerValue::from_decimal("1").unwrap()),
+            llparse::llvm_ir::Constant::Integer(llvm_parse::parse_decimal_integer("1").unwrap()),
         )
         .unwrap();
     assert_eq!(

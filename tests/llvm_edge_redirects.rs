@@ -331,9 +331,7 @@ fn foreign_handles_cross_function_inputs_and_malformed_phis_fail_before_edits() 
     let mut foreign = Module::new();
     let foreign_function = foreign.add_function("foreign");
     let foreign_block = foreign.append_block(foreign_function, None).unwrap();
-    let foreign_value = foreign
-        .add_literal_constant(Type::Integer(32), "0")
-        .unwrap();
+    let foreign_value = foreign.add_integer_constant(Type::Integer(32), 0).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.redirect_successor(entry, 0, foreign_block, &[]),

@@ -6,7 +6,7 @@ use llparse::{llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("fixtures/gep_type_path.ll");
 fn ty(source: &str) -> Type {
-    llparse::llvm_ir::parse_type(source).unwrap().0
+    llvm_parse::parse_type(source).unwrap().0
 }
 fn gep(module: &Module) -> InstructionId {
     let (_, f) = module.functions().next().unwrap();
@@ -84,8 +84,7 @@ fn linked_paths_distinguish_every_step_and_preserve_nominal_type_identity() {
     module.rename_named_type(outer_id, "Renamed").unwrap();
     assert_eq!(module.instruction_gep_type_path(id).unwrap(), path);
     assert_eq!(
-        module
-            .display_type(&path[1].result_type)
+        llvm_print::display_type(&module, &path[1].result_type)
             .unwrap()
             .to_string(),
         "%Renamed"
@@ -112,7 +111,7 @@ fn paths_follow_native_edits_and_keep_old_owned_index_snapshots() {
     assert_eq!(new[4].index, index);
     assert_eq!(old[4].result_type, new[4].result_type);
     let before = stable(&module);
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(module.set_operand(slots[2], zero), Err(IrError::InvalidGep));
     assert_eq!(module.instruction_gep_type_path(id).unwrap(), new);
     assert_eq!(stable(&module), before);
@@ -143,9 +142,9 @@ fn folded_fixed_vector_selectors_produce_element_paths_without_scalar_decomposit
 #[test]
 fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
     let mut module = Module::new();
-    let zero = module.add_literal_constant(Type::Integer(64), "0").unwrap();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
-    let izero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let izero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let folded = module
         .add_binary_constant(
             Type::Integer(32),
@@ -159,7 +158,7 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
     assert_eq!(path[0].kind, Kind::Pointer);
     assert_eq!(path[1].kind, Kind::StructField(1));
     assert_eq!(path[1].result_type, Type::Integer(64));
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     assert_eq!(
         module.gep_type_path(&source, &[zero, two]),
         Err(IrError::InvalidGep)
@@ -169,13 +168,13 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
         Err(IrError::InvalidGep)
     );
     let poison = module
-        .add_literal_constant(Type::Integer(32), "poison")
+        .add_constant_value(Type::Integer(32), Constant::Poison)
         .unwrap();
     assert_eq!(
         module.gep_type_path(&source, &[zero, poison]),
         Err(IrError::InvalidGep)
     );
-    let float = module.add_literal_constant(Type::Float, "0.0").unwrap();
+    let float = llvm_parse::add_literal_constant(&mut module, Type::Float, "0.0").unwrap();
     assert_eq!(
         module.gep_type_path(&source, &[float]),
         Err(IrError::TypeMismatch)
@@ -189,17 +188,17 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
         Err(IrError::InvalidGep)
     );
     let fixed = module
-        .add_literal_constant(ty("<2 x i64>"), "zeroinitializer")
+        .add_constant_value(ty("<2 x i64>"), Constant::ZeroInitializer)
         .unwrap();
     let different = module
-        .add_literal_constant(ty("<3 x i32>"), "zeroinitializer")
+        .add_constant_value(ty("<3 x i32>"), Constant::ZeroInitializer)
         .unwrap();
     assert_eq!(
         module.gep_type_path(&source, &[fixed, different]),
         Err(IrError::TypeMismatch)
     );
     let scalable = module
-        .add_literal_constant(ty("<vscale x 2 x i32>"), "zeroinitializer")
+        .add_constant_value(ty("<vscale x 2 x i32>"), Constant::ZeroInitializer)
         .unwrap();
     assert_eq!(
         module.gep_type_path(&source, &[fixed, scalable]),
@@ -211,7 +210,7 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
     assert_eq!(path[1].kind, Kind::Vector);
     assert_eq!(path[1].result_type, Type::Integer(32));
     let negative = module
-        .add_literal_constant(Type::Integer(64), "-100")
+        .add_integer_constant(Type::Integer(64), -100)
         .unwrap();
     assert_eq!(
         module

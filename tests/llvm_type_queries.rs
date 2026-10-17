@@ -1,7 +1,8 @@
 use llparse::llvm_ir::{
-    DataLayout, Module, Type, TypeQueryError, TypeSizeKind, TypeValidationError, parse_type,
+    DataLayout, Module, Type, TypeQueryError, TypeSizeKind, TypeValidationError,
 };
 use llparse::{llvm_parse, llvm_print};
+use llvm_parse::parse_type;
 
 fn ty(text: &str) -> Type {
     parse_type(text).unwrap().0

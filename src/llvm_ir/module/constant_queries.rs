@@ -148,9 +148,7 @@ impl Module {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let category = match &value.constant {
-                Some(Constant::Integer(integer)) if integer.limbs.iter().all(|&limb| limb == 0) => {
-                    Zero
-                }
+                Some(Constant::Integer(integer)) if integer.is_zero() => Zero,
                 Some(Constant::Integer(_) | Constant::Bool(true)) => Integer,
                 Some(
                     Constant::Floating(0)
@@ -204,11 +202,7 @@ impl Module {
                     ) =>
                 {
                     match folder.fold(id)? {
-                        IntegerConstantFold::Value(integer)
-                            if integer.limbs.iter().all(|&limb| limb == 0) =>
-                        {
-                            Zero
-                        }
+                        IntegerConstantFold::Value(integer) if integer.is_zero() => Zero,
                         IntegerConstantFold::Value(_) => Integer,
                         IntegerConstantFold::Undef => Undef,
                         IntegerConstantFold::Poison => Poison,

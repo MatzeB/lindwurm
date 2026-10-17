@@ -84,23 +84,21 @@ fn fixed_vector_selectors_require_equal_folded_i32_lanes() {
         assert!(llvm_parse::parse_module(&source).is_err(), "{selector}");
     }
     let mut module = Module::new();
-    let negative = module
-        .add_literal_constant(Type::Integer(32), "-1")
-        .unwrap();
+    let negative = module.add_integer_constant(Type::Integer(32), -1).unwrap();
     assert_eq!(module.gep_struct_index(negative), Ok(u32::MAX as usize));
     let scalable = module
-        .add_literal_constant(
+        .add_constant_value(
             Type::Vector {
                 count: 2,
                 scalable: true,
                 element: Box::new(Type::Integer(32)),
             },
-            "zeroinitializer",
+            Constant::ZeroInitializer,
         )
         .unwrap();
     assert_eq!(module.gep_struct_index(scalable), Err(IrError::InvalidGep));
     let mut other = Module::new();
-    let foreign = other.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let foreign = other.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(
         module.gep_struct_index(foreign),
         Err(IrError::ForeignHandle)
@@ -116,8 +114,8 @@ fn expression_edits_revalidate_full_gep_paths_and_rollback_invalid_selectors() {
         panic!()
     };
     let selector_slot = operands[2];
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let selector = module
         .add_binary_constant(
             Type::Integer(32),
@@ -130,8 +128,8 @@ fn expression_edits_revalidate_full_gep_paths_and_rollback_invalid_selectors() {
     let Some(Constant::Binary { operands, .. }) = module.value(selector).unwrap().constant else {
         panic!()
     };
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let uses = module.value(one).unwrap().uses().to_vec();
     let before = stable(&module);
     assert_eq!(

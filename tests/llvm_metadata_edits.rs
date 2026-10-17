@@ -194,7 +194,7 @@ fn numbered_metadata_definitions_cannot_publish_local_values_even_with_a_local_a
         .unwrap();
     assert_eq!(module.set_operand(operand, x), Err(IrError::CrossFunction));
     assert_eq!(module.operand(operand).unwrap().value, None);
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     module.set_operand(operand, zero).unwrap();
     stable(&module);
 }

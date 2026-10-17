@@ -5009,3 +5009,52 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_typed_constants_full.log. This run includes the preceding opcode,
   direct-countdown and address-matching additions as well as typed constants.
 
+## 2026-10-17 — Move source codecs out of the semantic LLVM IR
+
+- Moved the complete type grammar, literal/decimal/LLVM-integer decoding and
+  byte-valued name decoding into llvm_parse. Literal spelling, name formatting,
+  module-aware type formatting and type/name Display implementations now live
+  in llvm_print. Shared byte escaping and bit-exact floating codecs live in a
+  private llvm_text utility; its floating algorithms/spellings are unchanged.
+  Semantic float-width/encoding checks remain in the IR through the new scalar
+  Type::floating_bit_width query.
+- Removed the old source entry points from Module, Constant, IntegerValue and
+  the name types, as well as their old llvm_ir exports. No compatibility aliases
+  retain those locations. Updated every caller; most constant scaffolding now
+  constructs typed values directly, while actual source cases use reader
+  functions. The model document includes an API replacement table.
+- IntegerValue now wraps BigInt directly, removing the unnecessary custom
+  decimal-limb representation and conversion overhead exposed by moving its
+  decoder. Owned numeric inputs move into storage; borrowed numeric inputs clone
+  without encoding changes. Numeric ordering, hashing, wrapping and canonical
+  zero are preserved. Added borrowed as_bigint, is_zero and is_negative queries;
+  constant-array and summary queries no longer inspect storage details.
+- Added Module::validate_type_structure for semantic shape/ownership checks on
+  staged types, including unresolved names. Printer formatters use this query;
+  full validate_type still requires resolution and checks aliases. No source
+  parser or formatting helper is needed to validate native type annotations.
+- Five new regressions cover decimal/hex grammar boundaries and large integers,
+  reader-to-native interning and invalid-type rejection, arbitrary-byte names
+  and numeric namespaces, exact floating/byte literal spelling, and staged versus
+  foreign-handle type validation/printing. All 153 focused tests across seven
+  integration targets passed: /tmp/llparse_text_boundary_targeted.log.
+- All-target Clippy with warnings denied, formatting, diff checks and the native
+  roundtrip/strength-reduction example builds pass:
+  /tmp/llparse_text_boundary_final_clippy2.log and
+  /tmp/llparse_text_boundary_build.log. The source audit finds no retired method
+  callers, orphaned old codec files, or direct production IR/pass dependencies
+  on reader/printer codecs: /tmp/llparse_text_boundary_audit.json.
+- Verified corpus replays preserve identical per-file acceptance: Assembler
+  216/216, Transforms 350/350, benchmark 250/250, mixed LLVM 336/350, with the same
+  fourteen failures. Reports: /tmp/llparse_text_boundary_{assembler,transforms,
+  bench,mixed}.json. The checked-in strength-reduction matrix still matches
+  Python on 19/19 cases with no failures:
+  /tmp/llparse_text_boundary_python_lsr.log. This does not establish general
+  strength-reduction parity or full LLVM coverage. No new Python bug was found.
+- The next planned work is structured module data-layout storage, followed by
+  typed specialized debug metadata and ThinLTO schemas. Those remain unfinished.
+- The complete Rust suite passed: 773 tests across 103 targets, including 101
+  integration targets and both doctests. Evidence:
+  /tmp/llparse_text_boundary_full.log. This includes the migrated native/pass
+  tests and Python golden-output checks, without requiring Python for Cargo.
+

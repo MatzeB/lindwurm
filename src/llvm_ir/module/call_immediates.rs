@@ -233,8 +233,8 @@ mod tests {
         let x = data.arguments()[0];
         let call = module.block(data.blocks()[0]).unwrap().instructions()[1];
         let ty = Type::Integer(32);
-        let two = module.add_literal_constant(ty.clone(), "2").unwrap();
-        let three = module.add_literal_constant(ty.clone(), "3").unwrap();
+        let two = module.add_integer_constant(ty.clone(), 2).unwrap();
+        let three = module.add_integer_constant(ty.clone(), 3).unwrap();
         let first = module
             .add_binary_constant(ty.clone(), Opcode::Add, Default::default(), [two, three])
             .unwrap();

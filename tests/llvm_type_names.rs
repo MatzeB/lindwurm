@@ -1,8 +1,8 @@
 use llparse::llvm_ir::{
-    ComdatName, ComdatSelectionKind, DataLayout, IrError, Module, Type, TypeName,
-    TypeValidationError, parse_type,
+    ComdatSelectionKind, DataLayout, IrError, Module, Type, TypeName, TypeValidationError,
 };
 use llparse::{llvm_parse, llvm_print};
+use llvm_parse::parse_type;
 
 fn stable(module: &Module) -> String {
     module.verify().unwrap();
@@ -81,12 +81,14 @@ entry:
     );
     let empty = module.named_type_id("").unwrap();
     assert_eq!(
-        module.display_named_type(empty).unwrap().to_string(),
+        llvm_print::display_named_type(&module, empty)
+            .unwrap()
+            .to_string(),
         "%\"\""
     );
     let ty = module.named_type_ref(id).unwrap();
     assert_eq!(
-        module.display_type(&ty).unwrap().to_string(),
+        llvm_print::display_type(&module, &ty).unwrap().to_string(),
         r#"%"\FF\22\5C""#
     );
     stable(&module);
@@ -174,8 +176,11 @@ fn type_reader_preserves_name_tags_and_rejects_invalid_llvm_names() {
     ] {
         assert!(llvm_parse::parse(source).is_err(), "{source}");
     }
-    assert_eq!(ComdatName::parse_llvm("0"), None);
-    assert_eq!(ComdatName::parse_llvm("\"0\"").unwrap().as_bytes(), b"0");
+    assert_eq!(llvm_parse::parse_comdat_name("0"), None);
+    assert_eq!(
+        llvm_parse::parse_comdat_name("\"0\"").unwrap().as_bytes(),
+        b"0"
+    );
 }
 
 #[test]

@@ -1,0 +1,178 @@
+use llparse::llvm_ir::{Constant, IntegerValue, IrError, Module, Type, ValueName};
+use llparse::{llvm_parse, llvm_print};
+use num_bigint::BigInt;
+
+#[test]
+fn integer_readers_preserve_decimal_and_llvm_hexadecimal_grammars() {
+    for (source, expected) in [
+        ("-000", 0),
+        ("-00042", -42),
+        ("u0xff", 255),
+        ("s0xff", -1),
+        ("s0x080", 128),
+        ("u0x8000", 32768),
+        ("s0x8000", -32768),
+    ] {
+        let integer = llvm_parse::parse_integer_literal(source).unwrap();
+        assert_eq!(integer, IntegerValue::from(expected));
+        assert_eq!(integer.is_zero(), expected == 0);
+        assert_eq!(integer.is_negative(), expected < 0);
+        assert_eq!(integer.as_bigint(), &BigInt::from(expected));
+    }
+    for source in [
+        "", "-", "+1", " 1", "1 ", "1_000", "--1", "0xff", "u0x", "s0xgg", "１",
+    ] {
+        assert!(
+            llvm_parse::parse_integer_literal(source).is_none(),
+            "{source:?}"
+        );
+    }
+    assert!(llvm_parse::parse_decimal_integer("u0x1").is_none());
+    let wide = llvm_parse::parse_integer_literal("u0x100000000000000000000000000000000").unwrap();
+    assert_eq!(wide.as_bigint(), &(BigInt::from(1) << 128_u32));
+    assert!(wide.to_usize().is_none());
+}
+
+#[test]
+fn reader_literals_intern_using_native_width_and_type_checks() {
+    let mut module = Module::new();
+    let source = llvm_parse::add_literal_constant(&mut module, Type::Integer(8), "u0x1ff").unwrap();
+    assert_eq!(
+        source,
+        module.add_integer_constant(Type::Integer(8), -1).unwrap()
+    );
+    let boolean = llvm_parse::add_literal_constant(&mut module, Type::Integer(1), "s0xff").unwrap();
+    assert_eq!(
+        boolean,
+        module
+            .add_constant_value(Type::Integer(1), Constant::Bool(true))
+            .unwrap()
+    );
+    let before = module.values().count();
+    for (ty, text) in [
+        (Type::Void, "undef"),
+        (Type::Integer(0), "0"),
+        (Type::Integer(32), "null"),
+        (Type::Float, "1.0e+100"),
+    ] {
+        assert!(llvm_parse::add_literal_constant(&mut module, ty, text).is_err());
+        assert_eq!(module.values().count(), before);
+    }
+    module.verify().unwrap();
+}
+
+#[test]
+fn source_name_codecs_keep_byte_names_distinct_from_numeric_slots() {
+    assert_eq!(
+        llvm_parse::parse_value_name("42", false),
+        Some(ValueName::Number(42))
+    );
+    let named = llvm_parse::parse_value_name("\"42\"", false).unwrap();
+    assert_eq!(named, ValueName::Named(b"42".to_vec()));
+    assert_eq!(
+        llvm_parse::parse_value_name(&named.to_string(), false),
+        Some(named)
+    );
+    assert!(llvm_parse::parse_value_name("1st", false).is_none());
+    assert_eq!(
+        llvm_parse::parse_value_name("1st", true),
+        Some(ValueName::Named(b"1st".to_vec()))
+    );
+    for bytes in [
+        vec![0xff, b'"', b'\\'],
+        vec![],
+        b"0".to_vec(),
+        b"a b".to_vec(),
+    ] {
+        let text = llvm_print::format_llvm_bytes(&bytes);
+        assert_eq!(llvm_parse::decode_llvm_bytes(&text), Some(bytes));
+    }
+    let metadata = llvm_parse::parse_metadata_name("\\31\\FF").unwrap();
+    assert_eq!(metadata.as_bytes(), &[b'1', 0xff]);
+    assert_eq!(
+        llvm_parse::parse_metadata_name(&metadata.to_string()),
+        Some(metadata)
+    );
+    assert!(llvm_parse::parse_comdat_name("42").is_none());
+    let comdat = llvm_parse::parse_comdat_name("\"42\"").unwrap();
+    assert_eq!(
+        llvm_parse::parse_comdat_name(&comdat.to_string()),
+        Some(comdat)
+    );
+    assert_ne!(
+        llvm_parse::parse_type_name("42"),
+        llvm_parse::parse_type_name("\"42\"")
+    );
+}
+
+#[test]
+fn literal_printer_and_reader_preserve_exact_floating_and_byte_encodings() {
+    for (ty, width, bits) in [
+        (Type::Half, 16, 0x8000_u128),
+        (Type::BFloat, 16, 0x7fc1),
+        (Type::Float, 32, 0x7f80_0001),
+        (Type::Double, 64, 0x8000_0000_0000_0000),
+        (Type::X86Fp80, 80, 0x3fff_8000_0000_0000_0001),
+        (Type::Fp128, 128, 1_u128 << 127),
+        (Type::PpcFp128, 128, 0x3ff0_0000_0000_0000),
+    ] {
+        assert_eq!(ty.floating_bit_width(), Some(width));
+        let spelling = llvm_print::format_floating_bits(&ty, bits).unwrap();
+        assert_eq!(
+            llvm_parse::parse_literal_constant(&ty, &spelling),
+            Some(Constant::Floating(bits))
+        );
+    }
+    assert_eq!(Type::Integer(32).floating_bit_width(), None);
+    let constant = Constant::ByteString(vec![0, b'"', b'\\', 0xff]);
+    let spelling = llvm_print::literal_spelling(&constant).unwrap();
+    let ty = Type::Array {
+        count: 4,
+        element: Box::new(Type::Integer(8)),
+    };
+    assert_eq!(
+        llvm_parse::parse_literal_constant(&ty, &spelling),
+        Some(constant)
+    );
+}
+
+#[test]
+fn staged_type_validation_and_printing_share_the_semantic_ownership_checks() {
+    let mut module = Module::new();
+    let pending = Type::Named("later".into());
+    module.validate_type_structure(&pending).unwrap();
+    assert!(module.validate_type(&pending).is_err());
+    assert_eq!(
+        llvm_print::display_type(&module, &pending)
+            .unwrap()
+            .to_string(),
+        "%later"
+    );
+    let node = module.declare_struct("node").unwrap();
+    let native = module.named_type_ref(node).unwrap();
+    assert_eq!(
+        llvm_print::display_type(&module, &native)
+            .unwrap()
+            .to_string(),
+        "%node"
+    );
+    let source = llvm_parse::parse_type("%\"node\"").unwrap().0;
+    assert_eq!(module.bind_type(&source).unwrap(), native);
+    let mut other = Module::new();
+    let foreign = Type::Array {
+        count: 2,
+        element: Box::new(Type::Identified(other.declare_struct("node").unwrap())),
+    };
+    assert_eq!(
+        module.validate_type_structure(&foreign),
+        Err(IrError::ForeignHandle)
+    );
+    assert!(matches!(
+        llvm_print::display_type(&module, &foreign),
+        Err(IrError::ForeignHandle)
+    ));
+    assert_eq!(
+        module.validate_type_structure(&Type::Integer(0)),
+        Err(IrError::InvalidType)
+    );
+}

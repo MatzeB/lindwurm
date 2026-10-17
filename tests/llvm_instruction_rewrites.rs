@@ -47,7 +47,7 @@ fn arithmetic_rewrite_keeps_result_debug_records_slots_and_position() {
         module.instruction(instruction).unwrap().metadata(),
         metadata
     );
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     module
         .rewrite_instruction(instruction, Opcode::Shl, original_data, &[x, two])
         .unwrap();
@@ -127,7 +127,7 @@ fn rejected_rewrites_restore_links_use_order_metadata_and_property_state() {
     let x_uses = module.value(x).unwrap().uses().to_vec();
     let y_uses = module.value(y).unwrap().uses().to_vec();
     let boolean = module
-        .add_literal_constant(Type::Integer(1), "true")
+        .add_constant_value(Type::Integer(1), llparse::llvm_ir::Constant::Bool(true))
         .unwrap();
     for (opcode, data, values, error) in [
         (
@@ -189,9 +189,9 @@ fn property_and_operand_rewrites_bind_types_and_rollback_invalid_gep_paths() {
     let p = f.arguments()[0];
     let id = module.block(f.blocks()[0]).unwrap().instructions()[0];
     let slot = module.instruction(id).unwrap().operands()[0];
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     let properties = GepProperties {
         source_element_type: Type::Named("S".into()),
         inbounds: true,
@@ -374,7 +374,7 @@ fn foreign_handles_and_cross_function_inputs_fail_without_changing_the_body() {
     let id = module.block(f.blocks()[0]).unwrap().instructions()[0];
     let y = module.functions().nth(1).unwrap().1.arguments()[0];
     let mut other = Module::new();
-    let foreign = other.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let foreign = other.add_integer_constant(Type::Integer(32), 1).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.rewrite_instruction(

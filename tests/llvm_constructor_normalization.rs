@@ -64,8 +64,8 @@ fn native_materialization_only_changes_declared_immediates_and_keeps_context_con
     let f = module.block(f).unwrap().parent;
     let x = module.function(f).unwrap().arguments()[0];
     let ty = Type::Integer(32);
-    let two = module.add_literal_constant(ty.clone(), "2").unwrap();
-    let three = module.add_literal_constant(ty.clone(), "3").unwrap();
+    let two = module.add_integer_constant(ty.clone(), 2).unwrap();
+    let three = module.add_integer_constant(ty.clone(), 3).unwrap();
     let sum = module
         .add_binary_constant(ty, Opcode::Add, Default::default(), [two, three])
         .unwrap();
@@ -134,7 +134,7 @@ fn integer_to_float_bitcasts_preserve_raw_bits_across_scalar_formats() {
         let mut module = llvm_parse::parse_module(&source).unwrap();
         let call = calls(&module)[0];
         let input = module
-            .add_literal_constant(Type::Integer(width), &raw.to_string())
+            .add_integer_constant(Type::Integer(width), raw)
             .unwrap();
         let cast = module
             .add_cast_constant(ty, Opcode::BitCast, input)
@@ -280,7 +280,7 @@ fn missing_call_groups_on_invoke_callbr_and_call_print_without_dangling_referenc
 fn parser_constructor_folds_do_not_leave_phantom_uses_in_use_list_orders() {
     let source = "declare void @llvm.test(i32 immarg)\ndefine i32 @f() {\nentry:\n call void @llvm.test(i32 add (i32 2, i32 3))\n %v = add i32 2, 2\n ret i32 %v\n}\nuselistorder i32 2, {1, 0}\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     assert_eq!(module.ordinary_uses(two).unwrap().len(), 2);
     assert!(stable(&module).contains("uselistorder i32 2, { 1, 0 }"));
 
@@ -324,8 +324,8 @@ fn native_scalar_materialization_preserves_handles_users_and_hints() {
     .unwrap();
     let (f, function) = module.functions().next().unwrap();
     let x = function.arguments()[0];
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
-    let three = module.add_literal_constant(Type::Integer(32), "3").unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
+    let three = module.add_integer_constant(Type::Integer(32), 3).unwrap();
     let sum = module
         .add_binary_constant(
             Type::Integer(32),

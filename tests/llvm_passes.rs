@@ -178,10 +178,10 @@ fn local_use_rewrite_uses_handles_and_preserves_inline_assembly() {
     let z = value(&module, "z");
     let before = stable(&module);
     let mut other = Module::new();
-    let foreign = other.add_literal_constant(Type::Integer(64), "1").unwrap();
+    let foreign = other.add_integer_constant(Type::Integer(64), 1).unwrap();
     assert!(module.replace_all_uses(a, foreign).is_err());
     assert_eq!(stable(&module), before);
-    let bad_type = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let bad_type = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert!(module.replace_all_uses(a, bad_type).is_err());
     assert_eq!(stable(&module), before);
     assert_eq!(module.value_uses(a).unwrap().len(), 2);

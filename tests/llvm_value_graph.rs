@@ -1,7 +1,7 @@
 use llparse::llvm_ir::{
     Attribute, AttributeKind, CallingConvention, Constant, FastMathFlags, FcmpPredicate,
-    FcmpProperties, InstructionForm, IntegerValue, IrError, MetadataNodeData, MetadataValue,
-    Module, Opcode, Type, ValueKind,
+    FcmpProperties, InstructionForm, IrError, MetadataNodeData, MetadataValue, Module, Opcode,
+    Type, ValueKind,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -194,16 +194,16 @@ fn scalable_splats_link_scalar_values_and_reject_cycles_or_wrong_types() {
             .unwrap()
             .contains("splat (ptr @h)")
     );
-    let wrong = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    let wrong = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     assert_eq!(module.set_operand(slot, wrong), Err(IrError::TypeMismatch));
     let ty = Type::Vector {
         count: 2,
         scalable: true,
         element: Box::new(Type::Integer(32)),
     };
-    let scalar = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let scalar = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     let vector = module.add_splat_constant(ty.clone(), scalar).unwrap();
-    let index = module.add_literal_constant(Type::Integer(64), "0").unwrap();
+    let index = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let extracted = module
         .add_vector_operation_constant(
             Type::Integer(32),
@@ -261,7 +261,7 @@ fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
         .as_ref()
         .unwrap()
         .operands()[0];
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(
         module.set_operand(slot, one),
         Err(IrError::InvalidShuffleMask)
@@ -272,8 +272,10 @@ fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
         scalable: true,
         element: Box::new(Type::Integer(32)),
     };
-    let first = module.add_literal_constant(ty.clone(), "poison").unwrap();
-    let second = module.add_literal_constant(ty, "undef").unwrap();
+    let first = module
+        .add_constant_value(ty.clone(), Constant::Poison)
+        .unwrap();
+    let second = module.add_constant_value(ty, Constant::Undef).unwrap();
     module
         .add_vector_operation_constant(
             Type::Vector {
@@ -287,7 +289,7 @@ fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
         .unwrap();
     let result = module.instruction(shuffle).unwrap().result.unwrap();
     let undef = module
-        .add_literal_constant(module.value(result).unwrap().ty.clone(), "undef")
+        .add_constant_value(module.value(result).unwrap().ty.clone(), Constant::Undef)
         .unwrap();
     module.replace_all_uses(result, undef).unwrap();
     module.erase_instruction(shuffle).unwrap();
@@ -655,7 +657,7 @@ fn printer_derives_slots_after_names_are_removed_and_instructions_change() {
         .unwrap();
     let result = module.instruction(inserted).unwrap().result.unwrap();
     let slots = module.instruction(inserted).unwrap().operands().to_vec();
-    let two = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     module.set_operand(slots[0], x).unwrap();
     module.set_operand(slots[1], two).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
@@ -929,7 +931,7 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
         ),
         Err(IrError::TypeMismatch)
     );
-    let wrong = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let wrong = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(
         module.set_operand(operands[0], wrong),
         Err(IrError::TypeMismatch)
@@ -945,7 +947,7 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
     assert!(llvm_parse::parse_module(&printed).is_ok());
 
     let truth = module
-        .add_literal_constant(Type::Integer(1), "true")
+        .add_constant_value(Type::Integer(1), Constant::Bool(true))
         .unwrap();
     let boolean = module
         .add_compare_constant(
@@ -965,7 +967,7 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
         Err(IrError::InvalidConstant)
     );
     assert_eq!(module.operand(slot).unwrap().value, Some(truth));
-    let float = module.add_literal_constant(Type::Double, "1.0").unwrap();
+    let float = llvm_parse::add_literal_constant(&mut module, Type::Double, "1.0").unwrap();
     assert_eq!(
         module.add_compare_constant(
             ConstantPredicate::Integer(IcmpPredicate::Eq),
@@ -980,7 +982,7 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
         ),
         Err(IrError::TypeMismatch)
     );
-    let other = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    let other = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     assert_eq!(
         module.add_compare_constant(
             ConstantPredicate::Integer(IcmpPredicate::Eq),
@@ -989,9 +991,7 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
         Err(IrError::TypeMismatch)
     );
     let mut foreign = Module::new();
-    let foreign_value = foreign
-        .add_literal_constant(Type::Integer(32), "1")
-        .unwrap();
+    let foreign_value = foreign.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(
         module.add_compare_constant(
             ConstantPredicate::Integer(IcmpPredicate::Eq),
@@ -1035,7 +1035,7 @@ fn multiline_statements_build_linked_ir_and_keep_source_error_locations() {
         module.operand(slot).unwrap().value,
         Some(function.arguments()[0])
     );
-    let three = module.add_literal_constant(Type::Integer(32), "3").unwrap();
+    let three = module.add_integer_constant(Type::Integer(32), 3).unwrap();
     module.set_operand(slot, three).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("call i32 @callee(i32 3), !dbg !0"));
@@ -1229,34 +1229,32 @@ fn literal_constants_share_identity_and_use_lists_across_spellings() {
     let source = "define i32 @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  %b = add i32 %a, 1\n  ret i32 %b\n}\nuselistorder i32 1, { 1, 0 }\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(module.value(one).unwrap().uses().len(), 2);
     let uses = module.value(one).unwrap().uses().to_vec();
     assert_eq!(
-        module
-            .add_literal_constant(Type::Integer(32), "4294967297")
-            .unwrap(),
+        llvm_parse::add_literal_constant(&mut module, Type::Integer(32), "4294967297").unwrap(),
         one
     );
     assert_eq!(
         module
             .add_constant_value(
                 Type::Integer(32),
-                Constant::Integer(IntegerValue::from_decimal("4294967297").unwrap())
+                Constant::Integer(llvm_parse::parse_decimal_integer("4294967297").unwrap())
             )
             .unwrap(),
         one
     );
     let mut other = Module::new();
     assert_ne!(
-        other.add_literal_constant(Type::Integer(32), "1").unwrap(),
+        other.add_integer_constant(Type::Integer(32), 1).unwrap(),
         one
     );
     let zero = module
-        .add_literal_constant(Type::Integer(32), "zeroinitializer")
+        .add_constant_value(Type::Integer(32), Constant::ZeroInitializer)
         .unwrap();
     assert_eq!(
-        module.add_literal_constant(Type::Integer(32), "0").unwrap(),
+        module.add_integer_constant(Type::Integer(32), 0).unwrap(),
         zero
     );
     module.replace_all_uses(one, zero).unwrap();
@@ -1288,18 +1286,16 @@ fn literal_constants_share_identity_and_use_lists_across_spellings() {
             vec!["c\"a\"", "c\"\\61\""],
         ),
     ] {
-        let id = module
-            .add_literal_constant(ty.clone(), spellings[0])
-            .unwrap();
+        let id = llvm_parse::add_literal_constant(&mut module, ty.clone(), spellings[0]).unwrap();
         for spelling in &spellings[1..] {
             assert_eq!(
-                module.add_literal_constant(ty.clone(), spelling).unwrap(),
+                llvm_parse::add_literal_constant(&mut module, ty.clone(), spelling).unwrap(),
                 id
             );
         }
     }
-    let positive_zero = module.add_literal_constant(Type::Float, "0.0").unwrap();
-    let negative_zero = module.add_literal_constant(Type::Float, "-0.0").unwrap();
+    let positive_zero = llvm_parse::add_literal_constant(&mut module, Type::Float, "0.0").unwrap();
+    let negative_zero = llvm_parse::add_literal_constant(&mut module, Type::Float, "-0.0").unwrap();
     assert_ne!(positive_zero, negative_zero);
     assert_eq!(module.verify(), Ok(()));
 }
@@ -1413,7 +1409,7 @@ fn summary_entries_have_typed_trees_and_linked_forward_references() {
             flags,
             SummaryDefinition {
                 kind: SummaryKind::Flags,
-                value: SummaryValue::Integer(IntegerValue::from_decimal("7").unwrap()),
+                value: SummaryValue::Integer(llvm_parse::parse_decimal_integer("7").unwrap()),
             },
         )
         .unwrap();
@@ -1427,7 +1423,7 @@ fn summary_entries_have_typed_trees_and_linked_forward_references() {
         .define_summary(
             0,
             SummaryKind::BlockCount,
-            SummaryValue::Integer(IntegerValue::from_decimal("1").unwrap()),
+            SummaryValue::Integer(llvm_parse::parse_decimal_integer("1").unwrap()),
         )
         .unwrap();
     assert_eq!(
@@ -1465,7 +1461,7 @@ fn llvm_backslash_decoding_and_repeated_global_metadata_follow_llvm_syntax() {
     assert!(printed.contains("path: \".\\5Cf4folder\\5Cabc.o\""));
     assert!(llvm_parse::parse_module(&printed).is_ok());
     assert_eq!(
-        llparse::llvm_ir::decode_llvm_bytes("\"\\t\\\\\"").unwrap(),
+        llvm_parse::decode_llvm_bytes("\"\\t\\\\\"").unwrap(),
         b"\\t\\"
     );
 }
@@ -1487,7 +1483,7 @@ fn metadata_names_preserve_escaped_byte_identity() {
     );
     assert_eq!(module.named_metadata(0).unwrap().name.as_bytes(), b"1named");
     assert_eq!(
-        llparse::llvm_ir::MetadataName::parse_llvm("\\41bc")
+        llvm_parse::parse_metadata_name("\\41bc")
             .unwrap()
             .to_string(),
         "Abc"
@@ -1513,7 +1509,7 @@ fn use_list_orders_reorder_existing_uses_and_expire_after_mutation() {
             .unwrap()
             .contains("uselistorder_bb @f, %merge")
     );
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     module.set_operand(operands[0], zero).unwrap();
     assert!(!module.use_list_order_is_active(order).unwrap());
     assert!(
@@ -2000,7 +1996,7 @@ fn function_properties_and_data_are_editable_graph_members() {
             .unwrap(),
         &[Attribute::Flag(AttributeKind::NoUndef)]
     );
-    let scalar = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let scalar = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     assert_eq!(
         module.set_operand(data[0].operand, scalar),
         Err(IrError::TypeMismatch)
@@ -2165,7 +2161,7 @@ fn metadata_nodes_attach_and_link_typed_values() {
         llparse::llvm_ir::OperandOwner::Metadata(_)
     ));
     let replacement = module
-        .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
+        .add_constant_value(Type::Pointer { address_space: 0 }, Constant::Null)
         .unwrap();
     module.replace_all_uses(global_value, replacement).unwrap();
     assert!(
@@ -2186,7 +2182,7 @@ fn inline_instruction_metadata_tracks_local_uses() {
     let (_, function) = module.functions().next().unwrap();
     let arg = function.arguments()[0];
     assert_eq!(module.value(arg).unwrap().uses().len(), 2);
-    let replacement = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let replacement = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     module.replace_all_uses(arg, replacement).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("add i32 7, 1, !trace !{i32 7, !DIExpression(DW_OP_plus_uconst, 4)}"));
@@ -2330,7 +2326,7 @@ fn aliases_and_ifuncs_have_linked_targets() {
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let symbols: Vec<_> = module.indirect_symbols().map(|(id, _)| id).collect();
     assert_eq!(symbols.len(), 6);
-    let scalar = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let scalar = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     let target = module.indirect_symbol(symbols[0]).unwrap().target;
     assert_eq!(
         module.set_operand(target, scalar),
@@ -2400,7 +2396,7 @@ fn vector_constant_expressions_link_operands() {
     };
     let index = operands[2];
     let wrong = module
-        .add_literal_constant(Type::Pointer { address_space: 0 }, "null")
+        .add_constant_value(Type::Pointer { address_space: 0 }, Constant::Null)
         .unwrap();
     assert_eq!(module.set_operand(index, wrong), Err(IrError::TypeMismatch));
     assert_eq!(module.verify(), Ok(()));
@@ -2674,7 +2670,7 @@ fn vector_gep_lanes_follow_base_and_index_operands() {
         module.operand(index_slot).unwrap().value,
         Some(arguments[2])
     );
-    let scalar_index = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    let scalar_index = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     module.set_operand(index_slot, scalar_index).unwrap();
     assert_eq!(
         module.set_operand(base_slot, arguments[0]),
@@ -2704,9 +2700,7 @@ fn vector_bitcasts_check_total_width_and_keep_constant_links() {
     let operand = *operand;
     let original = module.operand(operand).unwrap().value.unwrap();
     assert_eq!(module.value(original).unwrap().uses(), &[operand]);
-    let replacement = module
-        .add_literal_constant(Type::Integer(128), "7")
-        .unwrap();
+    let replacement = module.add_integer_constant(Type::Integer(128), 7).unwrap();
     module.set_operand(operand, replacement).unwrap();
     assert_eq!(module.value(original).unwrap().uses().len(), 0);
     assert!(
@@ -2742,7 +2736,7 @@ fn floating_literals_store_exact_bits_and_print_canonically() {
         module.value(original).unwrap().constant,
         Some(Constant::Floating(0x3f80_0000))
     );
-    let negative_zero = module.add_literal_constant(Type::Float, "-0.0").unwrap();
+    let negative_zero = llvm_parse::add_literal_constant(&mut module, Type::Float, "-0.0").unwrap();
     let original_use_count = module.value(original).unwrap().uses().len();
     module.set_operand(slot, negative_zero).unwrap();
     assert!(
@@ -2760,11 +2754,7 @@ fn floating_literals_store_exact_bits_and_print_canonically() {
             .add_constant_value(Type::Half, Constant::Floating(0x1_0000))
             .is_err()
     );
-    assert!(
-        module
-            .add_literal_constant(Type::Float, "1.0e+100")
-            .is_err()
-    );
+    assert!(llvm_parse::add_literal_constant(&mut module, Type::Float, "1.0e+100").is_err());
 }
 
 #[test]
@@ -2932,15 +2922,18 @@ fn literal_values_and_arithmetic_flags_roundtrip() {
     assert_eq!(module.value(literal).unwrap().kind, ValueKind::Constant);
     assert_eq!(module.value(literal).unwrap().uses().len(), 1);
     assert_eq!(
-        IntegerValue::from_decimal("-00000000000042")
+        llvm_parse::parse_decimal_integer("-00000000000042")
             .unwrap()
             .to_string(),
         "-42"
     );
-    assert_eq!(IntegerValue::from_decimal("-0").unwrap().to_string(), "0");
+    assert_eq!(
+        llvm_parse::parse_decimal_integer("-0").unwrap().to_string(),
+        "0"
+    );
     let mut invalid = Module::new();
     assert_eq!(
-        invalid.add_literal_constant(Type::Integer(8), "null"),
+        invalid.add_constant_value(Type::Integer(8), Constant::Null),
         Err(IrError::InvalidConstant)
     );
 }
@@ -3023,7 +3016,7 @@ fn gep_source_type_flags_and_indices_are_structured() {
         Err(IrError::TypeMismatch)
     );
     assert_eq!(module.verify(), Ok(()));
-    let one = module.add_literal_constant(Type::Integer(64), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     module.set_operand(row_index, one).unwrap();
     let changed = llvm_print::print_module(&module).unwrap();
     assert!(changed.contains("ptr %base, i64 0, i64 1"));
@@ -3132,8 +3125,8 @@ fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
     use llparse::llvm_ir::{ModuleItem, UseListTarget};
     let source = "@a = global i64 add (i64 1, i64 1)\n@b = global i64 add (i64 2, i64 2)\nuselistorder i64 1, { 1, 0 }\n";
     let mut module = llvm_parse::parse_module("@a = global i64 2\n@b = global i64 4\n").unwrap();
-    let one = module.add_literal_constant(Type::Integer(64), "1").unwrap();
-    let two = module.add_literal_constant(Type::Integer(64), "2").unwrap();
+    let one = module.add_integer_constant(Type::Integer(64), 1).unwrap();
+    let two = module.add_integer_constant(Type::Integer(64), 2).unwrap();
     let first = module
         .add_binary_constant(
             Type::Integer(64),
@@ -3206,7 +3199,7 @@ fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
     assert!(module.use_list_order_is_active(hint).unwrap());
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let mut other = Module::new();
-    let foreign = other.add_literal_constant(Type::Integer(64), "3").unwrap();
+    let foreign = other.add_integer_constant(Type::Integer(64), 3).unwrap();
     assert_eq!(
         module.set_operands(&[(slots[0], constants[1]), (slots[1], foreign)]),
         Err(IrError::ForeignHandle)
@@ -3234,7 +3227,7 @@ fn editing_struct_selector_constants_rechecks_gep_users_without_mutation_on_fail
     let slots = slots.clone();
     let zero = module.operand(slots[0]).unwrap().value.unwrap();
     let uses = module.value(zero).unwrap().uses().to_vec();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(module.set_operand(slots[0], one), Err(IrError::InvalidGep));
     assert_eq!(module.value(zero).unwrap().uses(), uses);
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
@@ -3256,7 +3249,7 @@ fn checked_gep_operand_edits_reject_out_of_range_struct_members() {
     let (_, function) = module.functions().next().unwrap();
     let gep = module.block(function.blocks()[0]).unwrap().instructions()[0];
     let slot = module.instruction(gep).unwrap().operands()[2];
-    let bad = module.add_literal_constant(Type::Integer(32), "2").unwrap();
+    let bad = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     assert_eq!(module.set_operand(slot, bad), Err(IrError::InvalidGep));
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
 }
@@ -3365,10 +3358,10 @@ fn gep_wrap_flags_are_typed_and_canonically_printed() {
     let properties = module.instruction(gep).unwrap().gep_properties().unwrap();
     assert!(properties.nusw && properties.nuw);
     assert!(!properties.inbounds);
-    let negative = IntegerValue::from_decimal("-8").unwrap();
-    let positive = IntegerValue::from_decimal("16").unwrap();
+    let negative = llvm_parse::parse_decimal_integer("-8").unwrap();
+    let positive = llvm_parse::parse_decimal_integer("16").unwrap();
     assert!(negative < positive);
-    assert!(IntegerValue::from_decimal("-9").unwrap() < negative);
+    assert!(llvm_parse::parse_decimal_integer("-9").unwrap() < negative);
 }
 
 #[test]
@@ -3794,7 +3787,7 @@ fn use_list_directives_exclude_debug_references_without_losing_graph_links() {
         llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
         output
     );
-    let replacement = module.add_literal_constant(Type::Integer(32), "7").unwrap();
+    let replacement = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     module.replace_all_uses(x, replacement).unwrap();
     assert!(module.value(x).unwrap().uses().is_empty());
     assert!(!module.use_list_order_is_active(order).unwrap());
@@ -3989,7 +3982,7 @@ fn vector_lane_instructions_keep_operand_links() {
         panic!("expected vector mask constant")
     };
     let element_slot = elements[1];
-    let invalid_index = module.add_literal_constant(Type::Integer(32), "8").unwrap();
+    let invalid_index = module.add_integer_constant(Type::Integer(32), 8).unwrap();
     assert_eq!(
         module.set_operand(element_slot, invalid_index),
         Err(IrError::InvalidShuffleMask)

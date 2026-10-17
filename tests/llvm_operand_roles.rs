@@ -105,7 +105,7 @@ fn role_views_support_native_edits_without_operand_offsets() {
             }
             Roles::ExtractElement { vector, index } => {
                 assert_eq!(value(&module, vector), v);
-                let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+                let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
                 module.set_operand(index, zero).unwrap();
             }
             Roles::InsertElement {
@@ -145,7 +145,7 @@ fn role_views_support_native_edits_without_operand_offsets() {
     assert_eq!(stable(&module), before);
     for number in 100..600 {
         module
-            .add_literal_constant(Type::Integer(32), &number.to_string())
+            .add_integer_constant(Type::Integer(32), number)
             .unwrap();
     }
     assert_eq!(value(&module, address), q);

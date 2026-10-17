@@ -91,10 +91,10 @@ fn arithmetic_classes_drive_native_construction_and_form_validation() {
         .add_function_with_type("arithmetic", Type::Integer(32))
         .unwrap();
     let block = module.append_block(f, None).unwrap();
-    let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
-    let one = module.add_literal_constant(Type::Integer(32), "1").unwrap();
-    let fzero = module.add_literal_constant(Type::Float, "0.0").unwrap();
-    let fone = module.add_literal_constant(Type::Float, "1.0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let fzero = llvm_parse::add_literal_constant(&mut module, Type::Float, "0.0").unwrap();
+    let fone = llvm_parse::add_literal_constant(&mut module, Type::Float, "1.0").unwrap();
     let mut integer_count = 0;
     let mut floating_count = 0;
     for opcode in Opcode::ALL
@@ -167,7 +167,7 @@ fn every_cast_category_constructs_a_checked_cast_form() {
             ),
             _ => panic!("new cast needs a legal construction example"),
         };
-        let input = module.add_literal_constant(source, literal).unwrap();
+        let input = llvm_parse::add_literal_constant(&mut module, source, literal).unwrap();
         let id = module
             .append_instruction_with_operands(
                 block,

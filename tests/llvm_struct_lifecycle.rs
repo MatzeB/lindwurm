@@ -98,11 +98,13 @@ fn foreign_handles_redefinitions_and_invalid_bodies_leave_declarations_unchanged
     assert_eq!(module.named_type(foreign), Err(IrError::ForeignHandle));
     assert_eq!(module.named_type_ref(foreign), Err(IrError::ForeignHandle));
     assert!(matches!(
-        module.display_named_type(foreign),
+        llvm_print::display_named_type(&module, foreign),
         Err(IrError::ForeignHandle)
     ));
     assert_eq!(
-        module.display_named_type(node).unwrap().to_string(),
+        llvm_print::display_named_type(&module, node)
+            .unwrap()
+            .to_string(),
         "%Node"
     );
     let before = llvm_print::print_module(&module).unwrap();

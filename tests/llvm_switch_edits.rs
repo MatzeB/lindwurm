@@ -118,7 +118,7 @@ exit:
         .iter()
         .map(|&phi| module.instruction(phi).unwrap().operands().to_vec())
         .collect();
-    let seven = module.add_literal_constant(Type::Integer(8), "7").unwrap();
+    let seven = module.add_integer_constant(Type::Integer(8), 7).unwrap();
     // The incoming list is keyed by PHI handle, not by its position in the block.
     assert_eq!(
         module.append_switch_case(
@@ -166,7 +166,7 @@ fn adding_parallel_cases_requires_identical_phi_values() {
     let join = function.blocks()[2];
     let phi = module.block(join).unwrap().instructions()[0];
     let switch = terminator(&module, 0);
-    let three = module.add_literal_constant(Type::Integer(8), "3").unwrap();
+    let three = module.add_integer_constant(Type::Integer(8), 3).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.append_switch_case(switch, three, join, &[(phi, y)]),
@@ -234,7 +234,7 @@ fn self_loop_case_addition_and_removal_keep_backedge_phi_handles() {
     let next = module.instruction(next).unwrap().result.unwrap();
     let old_slots = module.instruction(phi).unwrap().operands().to_vec();
     let switch = terminator(&module, 1);
-    let zero = module.add_literal_constant(Type::Integer(8), "0").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(8), 0).unwrap();
     module
         .append_switch_case(switch, zero, body, &[(phi, next)])
         .unwrap();
@@ -254,9 +254,9 @@ fn invalid_new_cases_and_phi_inputs_leave_the_module_unchanged() {
     let join = function.blocks()[2];
     let phi = module.block(join).unwrap().instructions()[0];
     let switch = terminator(&module, 0);
-    let three = module.add_literal_constant(Type::Integer(8), "3").unwrap();
-    let duplicate = module.add_literal_constant(Type::Integer(8), "1").unwrap();
-    let wide = module.add_literal_constant(Type::Integer(32), "3").unwrap();
+    let three = module.add_integer_constant(Type::Integer(8), 3).unwrap();
+    let duplicate = module.add_integer_constant(Type::Integer(8), 1).unwrap();
+    let wide = module.add_integer_constant(Type::Integer(32), 3).unwrap();
     let poison = module
         .add_constant_value(Type::Integer(8), Constant::Poison)
         .unwrap();
@@ -308,8 +308,8 @@ fn malformed_existing_phi_edges_and_non_switch_instructions_are_rejected() {
         let switch = terminator(&module, 0);
         let join = module.functions().next().unwrap().1.blocks()[1];
         let phi = module.block(join).unwrap().instructions()[0];
-        let one = module.add_literal_constant(Type::Integer(8), "1").unwrap();
-        let zero = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+        let one = module.add_integer_constant(Type::Integer(8), 1).unwrap();
+        let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
         let before = llvm_print::print_module_unverified(&module).unwrap();
         assert_eq!(
             module.remove_switch_case(switch, 0),
@@ -328,7 +328,7 @@ fn malformed_existing_phi_edges_and_non_switch_instructions_are_rejected() {
     let mut module = llvm_parse::parse("define void @f() {\nentry:\n  ret void\n}\n").unwrap();
     let ret = terminator(&module, 0);
     let entry = module.functions().next().unwrap().1.blocks()[0];
-    let one = module.add_literal_constant(Type::Integer(8), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(8), 1).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.remove_switch_case(ret, 0),
@@ -348,9 +348,9 @@ fn boolean_cases_compare_by_value_and_cross_function_edges_are_rejected() {
     let exit = module.functions().next().unwrap().1.blocks()[1];
     let other = module.functions().nth(1).unwrap().1.blocks()[0];
     let switch = terminator(&module, 0);
-    let one = module.add_literal_constant(Type::Integer(1), "1").unwrap();
+    let one = module.add_integer_constant(Type::Integer(1), 1).unwrap();
     let zero = module
-        .add_literal_constant(Type::Integer(1), "false")
+        .add_constant_value(Type::Integer(1), Constant::Bool(false))
         .unwrap();
     let before = stable(&module);
     assert_eq!(

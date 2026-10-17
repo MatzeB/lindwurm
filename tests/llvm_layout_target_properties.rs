@@ -4,7 +4,7 @@ use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("fixtures/layout_target_properties.ll");
 
 fn ty(source: &str) -> Type {
-    llparse::llvm_ir::parse_type(source).unwrap().0
+    llvm_parse::parse_type(source).unwrap().0
 }
 
 #[test]

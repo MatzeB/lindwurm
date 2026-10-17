@@ -139,7 +139,7 @@ fn native_operand_and_declaration_edits_are_rechecked_by_verification() {
         .unwrap()
         .arguments[0];
     let literal = module
-        .add_literal_constant(llparse::llvm_ir::Type::Integer(32), "5")
+        .add_integer_constant(llparse::llvm_ir::Type::Integer(32), 5)
         .unwrap();
     module.set_operand(slot, literal).unwrap();
     module.verify().unwrap();

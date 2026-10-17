@@ -21,7 +21,7 @@ fn global(module: &Module, index: usize) -> ValueId {
         .unwrap()
 }
 fn number(text: &str) -> IntegerConstantFold {
-    IntegerConstantFold::Value(llparse::llvm_ir::IntegerValue::from_decimal(text).unwrap())
+    IntegerConstantFold::Value(llvm_parse::parse_decimal_integer(text).unwrap())
 }
 fn mask(module: &Module, index: usize) -> ValueId {
     let (_, function) = module.functions().nth(index).unwrap();
@@ -125,10 +125,8 @@ fn vector_expression_masks_validate_transitive_edits_and_final_batches() {
         panic!()
     };
     let b = b[1];
-    let three = module.add_literal_constant(Type::Integer(32), "3").unwrap();
-    let minus_one = module
-        .add_literal_constant(Type::Integer(32), "-1")
-        .unwrap();
+    let three = module.add_integer_constant(Type::Integer(32), 3).unwrap();
+    let minus_one = module.add_integer_constant(Type::Integer(32), -1).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.set_operand(a, three),
@@ -167,7 +165,7 @@ fn lane_queries_check_types_ownership_constants_and_minimum_bounds() {
         Err(IrError::InvalidConstant)
     );
     let mut other = Module::new();
-    let scalar = other.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let scalar = other.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(
         other.fold_integer_vector_lane(scalar, 0),
         Err(IrError::TypeMismatch)
@@ -177,13 +175,13 @@ fn lane_queries_check_types_ownership_constants_and_minimum_bounds() {
         Err(IrError::ForeignHandle)
     );
     let float = other
-        .add_literal_constant(
+        .add_constant_value(
             Type::Vector {
                 count: 2,
                 scalable: false,
                 element: Box::new(Type::Float),
             },
-            "zeroinitializer",
+            Constant::ZeroInitializer,
         )
         .unwrap();
     assert_eq!(

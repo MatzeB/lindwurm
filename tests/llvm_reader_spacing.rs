@@ -1,5 +1,6 @@
-use llparse::llvm_ir::{AddressSpaces, Type, parse_type, parse_type_with_address_spaces};
+use llparse::llvm_ir::Type;
 use llparse::{llvm_parse, llvm_print};
+use llvm_parse::{AddressSpaces, parse_type, parse_type_with_address_spaces};
 
 #[test]
 fn attribute_group_delimiters_and_addrspace_parentheses_are_independent_tokens() {

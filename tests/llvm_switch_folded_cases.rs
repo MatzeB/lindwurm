@@ -82,8 +82,8 @@ fn expression_edits_reject_new_duplicates_and_batches_can_swap_cases() {
         .unwrap()
         .cases()
         .collect::<Vec<_>>();
-    let zero = module.add_literal_constant(Type::Integer(8), "0").unwrap();
-    let one = module.add_literal_constant(Type::Integer(8), "1").unwrap();
+    let zero = module.add_integer_constant(Type::Integer(8), 0).unwrap();
+    let one = module.add_integer_constant(Type::Integer(8), 1).unwrap();
     let first = module
         .add_binary_constant(
             Type::Integer(8),
@@ -109,7 +109,7 @@ fn expression_edits_reject_new_duplicates_and_batches_can_swap_cases() {
     let Some(Constant::Binary { operands: b, .. }) = module.value(second).unwrap().constant else {
         panic!()
     };
-    let minus_one = module.add_literal_constant(Type::Integer(8), "-1").unwrap();
+    let minus_one = module.add_integer_constant(Type::Integer(8), -1).unwrap();
     let one = module.operand(a[1]).unwrap().value.unwrap();
     let original_uses = module.value(one).unwrap().uses().to_vec();
     let before = stable(&module);
@@ -145,9 +145,9 @@ fn adding_cases_checks_folded_duplicates_before_changing_cfg() {
         .blocks()
         .last()
         .unwrap();
-    let one = module.add_literal_constant(Type::Integer(8), "1").unwrap();
-    let two = module.add_literal_constant(Type::Integer(8), "2").unwrap();
-    let three = module.add_literal_constant(Type::Integer(8), "3").unwrap();
+    let one = module.add_integer_constant(Type::Integer(8), 1).unwrap();
+    let two = module.add_integer_constant(Type::Integer(8), 2).unwrap();
+    let three = module.add_integer_constant(Type::Integer(8), 3).unwrap();
     let duplicate = module
         .add_binary_constant(
             Type::Integer(8),

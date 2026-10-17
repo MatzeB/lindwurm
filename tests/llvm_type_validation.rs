@@ -1,8 +1,9 @@
 use llparse::llvm_ir::{
     AllocaProperties, Attribute, AttributeKind, FunctionProperties, GepProperties, IrError,
-    MetadataNodeData, MetadataValue, Module, Opcode, Type, TypeValidationError, parse_type,
+    MetadataNodeData, MetadataValue, Module, Opcode, Type, TypeValidationError,
 };
 use llparse::{llvm_parse, llvm_print};
+use llvm_parse::parse_type;
 
 #[test]
 fn structural_validation_accepts_legal_boundaries_and_unsized_types() {
@@ -128,7 +129,7 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
         Err(IrError::InvalidType)
     );
     assert_eq!(
-        module.add_literal_constant(Type::Integer(u32::MAX), "1"),
+        module.add_integer_constant(Type::Integer(u32::MAX), 1),
         Err(IrError::InvalidType)
     );
     assert_eq!(

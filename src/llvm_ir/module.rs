@@ -45,7 +45,6 @@ use super::{
     CallingConvention, CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate,
     IcmpPredicate, InitializationRange, MemoryEffects, MetadataName, Opcode, OperandBundleKind,
     SummaryDefinition, SummaryEntry, SummaryKind, SummaryValue, Type, TypeName,
-    parse_floating_bits,
 };
 use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;
@@ -57,7 +56,7 @@ pub use effect_queries::{CallBehavior, UnwindMode};
 pub use gep_queries::{GepIndexKind, GepTypeStep};
 pub use integer_folding::IntegerConstantFold;
 pub use loop_queries::{Loop, LoopInfo};
-use num_bigint::{BigInt, BigUint, Sign};
+use num_bigint::{BigInt, Sign};
 use num_traits::{ToPrimitive, Zero};
 pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
@@ -65,7 +64,6 @@ pub use operand_views::{
 };
 pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;
-use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 pub use type_queries::{TypeQueryError, TypeSizeKind};
@@ -379,41 +377,32 @@ pub enum ValueKind {
     Instruction(InstructionId),
 }
 
-/// Signed integer of arbitrary precision, stored in base 10^9 limbs.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct IntegerValue {
-    negative: bool,
-    limbs: Vec<u32>,
-}
+/// Signed integer of arbitrary precision. Module builders apply LLVM type widths.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct IntegerValue(BigInt);
 
 impl IntegerValue {
+    /// Borrow the signed integer without cloning or applying a width conversion.
+    pub fn as_bigint(&self) -> &BigInt {
+        &self.0
+    }
+
     /// Return the signed arbitrary-precision integer, without a width conversion.
     pub fn to_bigint(&self) -> BigInt {
-        let magnitude = self
-            .limbs
-            .iter()
-            .rev()
-            .fold(BigInt::from(0), |value, &limb| {
-                value * 1_000_000_000_u32 + limb
-            });
-        if self.negative { -magnitude } else { magnitude }
+        self.0.clone()
     }
 
     /// Construct an arbitrary-precision integer; module builders apply type widths.
     pub fn from_bigint(value: &BigInt) -> Self {
-        let mut magnitude = value.magnitude().clone();
-        let mut limbs = Vec::new();
-        while !magnitude.is_zero() {
-            limbs.push((&magnitude % 1_000_000_000_u32).to_u32().unwrap());
-            magnitude /= 1_000_000_000_u32;
-        }
-        if limbs.is_empty() {
-            limbs.push(0);
-        }
-        Self {
-            negative: value.sign() == Sign::Minus,
-            limbs,
-        }
+        Self(value.clone())
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.0.is_zero()
+    }
+
+    pub fn is_negative(&self) -> bool {
+        self.0.sign() == Sign::Minus
     }
 
     pub(crate) fn fits_bits(&self, bits: u32) -> bool {
@@ -421,7 +410,7 @@ impl IntegerValue {
             return false;
         }
         let value = self.to_bigint();
-        if self.negative {
+        if self.is_negative() {
             value >= -(BigInt::from(1_u8) << (bits - 1))
         } else {
             value.bits() <= u64::from(bits)
@@ -429,7 +418,7 @@ impl IntegerValue {
     }
 
     pub(crate) fn normalized_to_bits(&self, bits: u32) -> Option<Self> {
-        Self::normalize_bigint(self.to_bigint(), bits).map(|value| Self::from_bigint(&value))
+        Self::normalize_bigint(self.to_bigint(), bits).map(Self)
     }
 
     pub(crate) fn normalize_bigint(value: BigInt, bits: u32) -> Option<BigInt> {
@@ -446,57 +435,9 @@ impl IntegerValue {
         }
         Some(wrapped)
     }
-    pub fn from_llvm_literal(text: &str) -> Option<Self> {
-        let (signed, hex) = if let Some(hex) = text.strip_prefix("s0x") {
-            (true, hex)
-        } else if let Some(hex) = text.strip_prefix("u0x") {
-            (false, hex)
-        } else {
-            return Self::from_decimal(text);
-        };
-        if hex.is_empty() || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return None;
-        }
-        let unsigned = BigUint::parse_bytes(hex.as_bytes(), 16)?;
-        let mut value = BigInt::from(unsigned);
-        if signed && hex.as_bytes()[0].to_ascii_lowercase() >= b'8' {
-            value -= BigInt::from(1_u8) << (hex.len() * 4);
-        }
-        Some(Self::from_bigint(&value))
-    }
-    pub fn from_decimal(text: &str) -> Option<Self> {
-        let (negative, digits) = if let Some(digits) = text.strip_prefix('-') {
-            (true, digits)
-        } else {
-            (false, text)
-        };
-        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
-        }
-        let digits = digits.trim_start_matches('0');
-        if digits.is_empty() {
-            return Some(Self {
-                negative: false,
-                limbs: vec![0],
-            });
-        }
-        let mut limbs = Vec::new();
-        let mut end = digits.len();
-        while end > 0 {
-            let start = end.saturating_sub(9);
-            limbs.push(digits[start..end].parse().ok()?);
-            end = start;
-        }
-        Some(Self { negative, limbs })
-    }
 
     pub fn to_usize(&self) -> Option<usize> {
-        if self.negative {
-            return None;
-        }
-        self.limbs.iter().rev().try_fold(0usize, |value, &limb| {
-            value.checked_mul(1_000_000_000)?.checked_add(limb as usize)
-        })
+        self.0.to_usize()
     }
 }
 
@@ -504,7 +445,7 @@ macro_rules! integer_value_from {
     ($($ty:ty),+ $(,)?) => {
         $(impl From<$ty> for IntegerValue {
             fn from(value: $ty) -> Self {
-                Self::from_bigint(&BigInt::from(value))
+                Self(BigInt::from(value))
             }
         })+
     };
@@ -515,7 +456,7 @@ integer_value_from!(
 
 impl From<BigInt> for IntegerValue {
     fn from(value: BigInt) -> Self {
-        Self::from_bigint(&value)
+        Self(value)
     }
 }
 
@@ -525,44 +466,9 @@ impl From<&BigInt> for IntegerValue {
     }
 }
 
-impl PartialOrd for IntegerValue {
-    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for IntegerValue {
-    fn cmp(&self, other: &Self) -> CmpOrdering {
-        match (self.negative, other.negative) {
-            (true, false) => CmpOrdering::Less,
-            (false, true) => CmpOrdering::Greater,
-            _ => {
-                let magnitude = self
-                    .limbs
-                    .len()
-                    .cmp(&other.limbs.len())
-                    .then_with(|| self.limbs.iter().rev().cmp(other.limbs.iter().rev()));
-                if self.negative {
-                    magnitude.reverse()
-                } else {
-                    magnitude
-                }
-            }
-        }
-    }
-}
-
 impl std::fmt::Display for IntegerValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.negative {
-            f.write_str("-")?;
-        }
-        let mut limbs = self.limbs.iter().rev();
-        write!(f, "{}", limbs.next().expect("integer has a limb"))?;
-        for limb in limbs {
-            write!(f, "{limb:09}")?;
-        }
-        Ok(())
+        std::fmt::Display::fmt(&self.0, f)
     }
 }
 
@@ -704,7 +610,9 @@ impl Constant {
     pub fn fits_type(&self, ty: &Type) -> bool {
         match self {
             Self::Integer(_) => matches!(ty, Type::Integer(_) | Type::Byte(_)),
-            Self::Floating(bits) => super::float_format::valid_floating_bits(ty, *bits),
+            Self::Floating(bits) => ty
+                .floating_bit_width()
+                .is_some_and(|width| width == 128 || *bits < (1_u128 << width)),
             Self::Bool(_) => *ty == Type::Integer(1),
             Self::Null => matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }),
             Self::TokenNone => *ty == Type::Token,
@@ -734,75 +642,6 @@ impl Constant {
             }
             Self::PtrAuth(_) => *ty == Type::Pointer { address_space: 0 },
             Self::BlockAddress(_) => matches!(ty, Type::Pointer { .. }),
-        }
-    }
-
-    pub fn parse(ty: &Type, text: &str) -> Option<Self> {
-        if text.starts_with("c\"") {
-            let bytes = super::names::decode_llvm_bytes(&text[1..])?;
-            let constant = Self::ByteString(bytes);
-            return constant.fits_type(ty).then_some(constant);
-        }
-        match (ty, text) {
-            (_, "undef") => Some(Self::Undef),
-            (_, "poison") => Some(Self::Poison),
-            (Type::Integer(_) | Type::Byte(_), "zeroinitializer") => {
-                Some(Self::Integer(IntegerValue::from_decimal("0")?))
-            }
-            (Type::Pointer { .. } | Type::TypedPointer { .. }, "zeroinitializer") => {
-                Some(Self::Null)
-            }
-            (ty, "zeroinitializer") if super::float_format::floating_type(ty) => {
-                Some(Self::Floating(parse_floating_bits(ty, "0.0")?))
-            }
-            (_, "zeroinitializer") => Some(Self::ZeroInitializer),
-            (Type::Pointer { .. } | Type::TypedPointer { .. }, "null") => Some(Self::Null),
-            (Type::Token, "none") => Some(Self::TokenNone),
-            (Type::Integer(1), "true") => Some(Self::Bool(true)),
-            (Type::Integer(1), "false") => Some(Self::Bool(false)),
-            (Type::Integer(bits) | Type::Byte(bits), digits) => Some(Self::Integer(
-                IntegerValue::from_llvm_literal(digits)?.normalized_to_bits(*bits)?,
-            )),
-            (ty, literal) if super::float_format::floating_type(ty) => {
-                Some(Self::Floating(parse_floating_bits(ty, literal)?))
-            }
-            _ => None,
-        }
-    }
-
-    pub fn spelling(&self) -> Option<String> {
-        match self {
-            Self::Integer(value) => Some(value.to_string()),
-            Self::Floating(_) => None,
-            Self::Bool(true) => Some("true".into()),
-            Self::Bool(false) => Some("false".into()),
-            Self::Null => Some("null".into()),
-            Self::TokenNone => Some("none".into()),
-            Self::Undef => Some("undef".into()),
-            Self::Poison => Some("poison".into()),
-            Self::ZeroInitializer => Some("zeroinitializer".into()),
-            Self::Aggregate(_) => None,
-            Self::Splat(_) => None,
-            Self::ByteString(bytes) => {
-                let mut spelling = String::from("c\"");
-                for &byte in bytes {
-                    if (0x20..=0x7e).contains(&byte) && byte != b'"' && byte != b'\\' {
-                        spelling.push(byte as char);
-                    } else {
-                        use std::fmt::Write;
-                        write!(spelling, "\\{byte:02X}").unwrap();
-                    }
-                }
-                spelling.push('"');
-                Some(spelling)
-            }
-            Self::GetElementPtr { .. } => None,
-            Self::Cast { .. } => None,
-            Self::Binary { .. } => None,
-            Self::Compare { .. } => None,
-            Self::VectorOperation { .. } => None,
-            Self::SymbolModifier { .. } | Self::PtrAuth(_) => None,
-            Self::BlockAddress(_) => None,
         }
     }
 }
@@ -2454,7 +2293,7 @@ impl Module {
     ) -> Result<(), IrError> {
         let valid = match definition.kind {
             SummaryKind::Flags | SummaryKind::BlockCount => {
-                matches!(&definition.value, SummaryValue::Integer(value) if !value.negative)
+                matches!(&definition.value, SummaryValue::Integer(value) if !value.is_negative())
             }
             _ => matches!(definition.value, SummaryValue::Tuple(_)),
         };
@@ -3009,25 +2848,6 @@ impl Module {
     pub fn named_type(&self, id: NamedTypeId) -> Result<&NamedTypeDefinition, IrError> {
         self.check(id.module)?;
         self.named_types.get(id.slot).ok_or(IrError::InvalidHandle)
-    }
-
-    /// Format a type using this module's declaration namespace. References
-    /// stay nominal: formatting does not expand recursive struct bodies.
-    pub fn display_type<'a>(&'a self, ty: &'a Type) -> Result<super::TypeDisplay<'a>, IrError> {
-        self.check_type_structure(ty)?;
-        Ok(super::TypeDisplay {
-            ty,
-            module: Some(self),
-        })
-    }
-
-    /// Spell a declaration handle without constructing a name-based Type.
-    pub fn display_named_type(
-        &self,
-        id: NamedTypeId,
-    ) -> Result<impl std::fmt::Display + '_, IrError> {
-        let name = &self.named_type(id)?.name;
-        Ok(super::types::NamedTypeDisplay(name))
     }
 
     /// A nominal struct reference or the semantic type of a transparent alias.
@@ -4063,7 +3883,7 @@ impl Module {
             (Type::Pointer { .. } | Type::TypedPointer { .. }, Constant::ZeroInitializer) => {
                 Constant::Null
             }
-            (ty, Constant::ZeroInitializer) if super::float_format::floating_type(ty) => {
+            (ty, Constant::ZeroInitializer) if ty.floating_bit_width().is_some() => {
                 Constant::Floating(0)
             }
             (_, constant) => constant,
@@ -4074,7 +3894,7 @@ impl Module {
                     .normalized_to_bits(*bits)
                     .ok_or(IrError::InvalidConstant)?;
                 if ty == Type::Integer(1) {
-                    Constant::Bool(!value.to_bigint().is_zero())
+                    Constant::Bool(!value.is_zero())
                 } else {
                     Constant::Integer(value)
                 }
@@ -4114,13 +3934,6 @@ impl Module {
         value: impl Into<IntegerValue>,
     ) -> Result<ValueId, IrError> {
         self.add_constant_value(ty, Constant::Integer(value.into()))
-    }
-
-    pub fn add_literal_constant(&mut self, ty: Type, text: &str) -> Result<ValueId, IrError> {
-        let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
-        let constant = Constant::parse(&ty, text).ok_or(IrError::InvalidConstant)?;
-        self.add_constant_value(ty, constant)
     }
 
     /// Rebuild a constant with new inputs, preserving its type and properties.

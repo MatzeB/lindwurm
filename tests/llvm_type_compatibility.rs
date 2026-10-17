@@ -1,5 +1,6 @@
-use llparse::llvm_ir::{FunctionDataKind, IrError, Type, parse_type};
+use llparse::llvm_ir::{FunctionDataKind, IrError, Type};
 use llparse::{llvm_parse, llvm_print};
+use llvm_parse::parse_type;
 
 #[test]
 fn personality_data_accepts_typed_nonpointer_constants_and_tracks_uses() {
@@ -16,9 +17,9 @@ fn personality_data_accepts_typed_nonpointer_constants_and_tracks_uses() {
     let slot = data.operand;
     let original = module.operand(slot).unwrap().value.unwrap();
     assert_eq!(module.value(original).unwrap().ty, Type::Integer(8));
-    let replacement = module.add_literal_constant(Type::Integer(8), "0").unwrap();
+    let replacement = module.add_integer_constant(Type::Integer(8), 0).unwrap();
     module.set_operand(slot, replacement).unwrap();
-    let wrong = module.add_literal_constant(Type::Integer(32), "0").unwrap();
+    let wrong = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(module.set_operand(slot, wrong), Err(IrError::TypeMismatch));
     assert!(module.value(original).unwrap().uses().is_empty());
     let output = llvm_print::print_module(&module).unwrap();

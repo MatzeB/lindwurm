@@ -30,11 +30,11 @@ fn native_alias_references_share_semantic_types_and_constant_interning() {
     let alias = module.named_type_ref(integer).unwrap();
     assert_eq!(alias, Type::Integer(32));
     let value = module
-        .add_literal_constant(Type::Named("I".into()), "7")
+        .add_integer_constant(Type::Named("I".into()), 7)
         .unwrap();
     assert_eq!(module.value(value).unwrap().ty, Type::Integer(32));
     assert_eq!(
-        module.add_literal_constant(Type::Integer(32), "7").unwrap(),
+        module.add_integer_constant(Type::Integer(32), 7).unwrap(),
         value
     );
     let structure = module.declare_struct("S").unwrap();
@@ -70,7 +70,10 @@ fn forward_aliases_are_normalized_before_pending_values_are_linked() {
 fn defining_a_forward_alias_normalizes_existing_values_and_interning_keys() {
     let mut module = Module::new();
     let staged = module
-        .add_literal_constant(Type::Named("Later".into()), "undef")
+        .add_constant_value(
+            Type::Named("Later".into()),
+            llparse::llvm_ir::Constant::Undef,
+        )
         .unwrap();
     let id = module
         .add_type_definition("Later", Some(Type::Integer(32)))
@@ -79,7 +82,7 @@ fn defining_a_forward_alias_normalizes_existing_values_and_interning_keys() {
     assert_eq!(module.value(staged).unwrap().ty, Type::Integer(32));
     assert_eq!(
         module
-            .add_literal_constant(Type::Integer(32), "undef")
+            .add_constant_value(Type::Integer(32), llparse::llvm_ir::Constant::Undef)
             .unwrap(),
         staged
     );
