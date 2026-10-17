@@ -1301,3 +1301,59 @@ path = "Stanford/Oscar.c"
 code_size = "small"
 timed = false
 suite_settings = true
+
+# Additional SingleSource programs verified on 2026-10-17.
+
+[[benchmark]]
+path = "Adobe-C++/loop_unroll.cpp"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "BenchmarkGame/fannkuch.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "BenchmarkGame/partialsums.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "McGill/chomp.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc/ReedSolomon.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Misc/revertBits.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Polybench/medley/floyd-warshall/floyd-warshall.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Stanford/Puzzle.c"
+code_size = "small"
+timed = false
+suite_settings = true
+
+[[benchmark]]
+path = "Stanford/Queens.c"
+code_size = "small"
+timed = false
+suite_settings = true
