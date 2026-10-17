@@ -1220,6 +1220,18 @@ numbered values/blocks rather than the two passes' debug naming choices.
 The full x86 strength reduction pipeline still uses the syntax model pending
 migration of its other loop shapes and preparation stages.
 
+`llvm_passes::reduce_scaled_address_loop(module, function)` handles the simple
+count-up memory loop after scalar GEP preparation has exposed a byte GEP and
+its scale multiply. For i16/i32/i64 loads/stores with matching scales 2/4/8, it
+rewrites that multiply to a shift in place and commutes the exit equality to
+the Python LSR form. All instruction, result and operand identities survive;
+the GEP and memory operation keep their properties and attachments. The
+multiply loses no-wrap facts and uses the standard rewrite metadata policy.
+Block layout, debug names, index width and pointer address space do not select
+the pattern. Other shapes are unchanged. The `scaled_address_reduction`
+example explicitly composes GEP preparation with this subpass; it does not
+claim to run the complete x86 strength-reduction pipeline.
+
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for
 globals, constants, arguments, and blocks, so the first slice follows that

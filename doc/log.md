@@ -3592,3 +3592,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   only the shared header/latch case. No LLVM binary ran or external checkout
   changed. General loop preparation/LCSSA, scaled addresses and migration of
   the complete x86 pipeline remain; the broad IR objective is still active.
+
+## 2026-10-16 — Native scaled-address loop reduction
+
+- Added reduce_scaled_address_loop over prepared byte GEPs. Typed recurrence,
+  GEP, memory and branch operand roles recognize the simple count-up load/store
+  pattern. The scale multiply becomes a shift through rewrite_instruction;
+  swap_comparison_operands commutes the exit equality to Python's LSR form.
+  No instruction/result/operand IDs are replaced, and no IR infrastructure
+  additions were needed. Names and non-entry block order do not select values.
+- Matching memory accesses retain their full properties/metadata, including
+  atomic/volatile/alignment. Existing update flags survive. Multiply no-wrap
+  facts are intentionally dropped as a poison refinement; standard rewrite
+  metadata handling retains dbg/annotation and removes other scale metadata.
+  Prepared i16/i32/i64 accesses with scales 2/4/8 are handled. Unprepared and
+  other loop shapes return false without mutation. The example explicitly
+  composes scalar GEP preparation and this native subpass, with optional
+  --function selection; it is not the complete x86 LSR pipeline.
+- Five tests exercise six load/store width variants against the legacy Rust
+  pass, stable handles/slots, roundtrips, repeat-run no-ops, preserved memory
+  facts, conservative skips, commuted multiplies, unnamed values, reversed
+  block order, i32 indices in address space 3, and foreign handles. All 45
+  targeted tests pass (5 scaled-address, 11 countdown, 5 recurrence, 24 existing
+  passes): /tmp/llparse_native_scaled_final_tests.log. Formatting, diff checks,
+  example build and Clippy across all targets pass:
+  /tmp/llparse_native_scaled_build.log and /tmp/llparse_native_scaled_clippy.log.
+- Direct Python comparison matches all six generated load/store cases after
+  normalizing local names, both module-wide and per-function (6/6 each):
+  /tmp/llparse_native_scaled_python.log and
+  /tmp/llparse_native_scaled_per_function.log. Inputs are in
+  /tmp/llparse_native_scaled_cases, generated from the existing scaled-address
+  fixture for i16/i32/i64 loads and stores. No LLVM binary ran and no external
+  checkout changed. General loop preparation/LCSSA, full pipeline composition
+  and broader IR coverage remain ongoing.
