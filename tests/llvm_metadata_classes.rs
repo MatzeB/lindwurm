@@ -66,6 +66,41 @@ fn real_debug_argument_lists_are_local_metadata_and_not_ordinary_nodes() {
 }
 
 #[test]
+fn native_argument_list_replacement_and_edits_roundtrip_in_real_debug_records() {
+    let mut module = llvm_parse::parse_module(DEBUG).unwrap();
+    let list = module
+        .metadata_nodes()
+        .find_map(|(id, node)| {
+            (node.data.as_ref().unwrap().class() == MetadataClass::ArgumentList).then_some(id)
+        })
+        .unwrap();
+    let x = module.debug_argument_list(list).unwrap().unwrap()[0];
+    let constant = module.add_integer_constant(Type::Integer(64), 12).unwrap();
+    let replacement = module.add_debug_argument_list(&[x, constant, x]).unwrap();
+    assert_eq!(module.replace_all_metadata_uses(list, replacement), Ok(1));
+    stable(&module);
+    assert!(
+        llvm_print::print_module(&module)
+            .unwrap()
+            .contains("!DIArgList(i32 %x, i64 12, i32 %x)")
+    );
+    let before = format!("{module:?}");
+    module
+        .set_debug_argument_list(replacement, &[x, constant, x])
+        .unwrap();
+    assert_eq!(format!("{module:?}"), before);
+    module
+        .set_debug_argument_list(replacement, &[constant])
+        .unwrap();
+    stable(&module);
+    assert!(
+        llvm_print::print_module(&module)
+            .unwrap()
+            .contains("!DIArgList(i64 12)")
+    );
+}
+
+#[test]
 fn shared_constant_argument_lists_stay_inline_instead_of_becoming_numbered_nodes() {
     let mut module = llvm_parse::parse_module(DEBUG).unwrap();
     let list = module

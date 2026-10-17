@@ -1,6 +1,5 @@
 use llparse::llvm_ir::{
-    DebugNodeKind, InstructionId, IrError, MetadataAsValueData, MetadataNodeData, MetadataValue,
-    Module, Opcode, OperandId, OperandOwner, ValueId,
+    InstructionId, IrError, MetadataAsValueData, Module, Opcode, OperandId, OperandOwner, ValueId,
 };
 use llparse::llvm_passes::{form_lcssa, remove_trivial_phis};
 use llparse::{llvm_parse, llvm_print};
@@ -30,19 +29,11 @@ const CASCADE: &str = "define i32 @f(i1 %condition, i32 %x) {\nentry:\n br i1 %c
 // DIArgList/MetadataAsValue can track local values; ordinary MDNodes cannot.
 fn metadata_user(module: &mut Module, value: ValueId) -> OperandId {
     let function = module.value_function(value).unwrap().unwrap();
-    let ty = module.value(value).unwrap().ty.clone();
-    let node = module.reserve_inline_metadata(false);
-    let slot = module.add_metadata_value_operand(node, 0).unwrap();
-    module
-        .rewrite_metadata_data(
-            node,
-            false,
-            MetadataNodeData::Specialized {
-                kind: DebugNodeKind::ArgumentList,
-                fields: vec![(None, MetadataValue::TypedValue { ty, operand: slot })],
-            },
-            &[(slot, value)],
-        )
+    let node = module.add_debug_argument_list(&[value]).unwrap();
+    let slot = module
+        .owner_operands(OperandOwner::Metadata(node))
+        .unwrap()
+        .next()
         .unwrap();
     module
         .add_metadata_as_value(Some(function), MetadataAsValueData::Node(node))

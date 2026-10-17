@@ -18,6 +18,7 @@ mod constant_queries;
 mod construction;
 mod convergence;
 mod cycle_queries;
+mod debug_argument_lists;
 mod debug_expressions;
 mod declaration_erasure;
 mod dominance_queries;

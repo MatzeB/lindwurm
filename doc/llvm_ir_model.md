@@ -2794,3 +2794,29 @@ when they are not printed. Tests of these staging/scope contracts use explicitly
 unverified I/O and assert that final verification fails until repaired. This
 closes the known ordinary-node/local-value class gap; deeper per-debug-field
 referent schemas and other metadata semantic checks remain separate work.
+
+## Native debug argument lists
+
+`add_debug_argument_list(&[ValueId])`, `debug_argument_list(node)` and
+`set_debug_argument_list(node, &[ValueId])` construct, inspect and edit DIArgList
+without assembling metadata fields or parsing source. Arguments retain order,
+duplicates and individual types. Native value categories and local function
+scope are checked; ordinary constants/global values may mix with locals.
+Queries return None for other installed kinds and BrokenLink for unfinished
+shells/inputs. The setter accepts an existing list or a fresh anonymous,
+non-distinct shell. Numbered nodes and other installed kinds are rejected.
+
+Edits retain the metadata identity, wrappers and operand slots at surviving
+positions, retire removed tail slots and allocate fresh growth slots. Existing
+wrapper scope is checked against the final graph; failures restore payloads,
+reverse uses and newly allocated slots. Equal input lists preserve all state.
+Successful changes conservatively invalidate use-list hints. Raw preallocated
+slots must first be installed using generic metadata construction; this API
+rejects unlisted slots rather than orphaning them. Installed unfilled list
+inputs can be filled through the typed setter.
+
+This API does not renumber DW_OP_LLVM_arg references in associated expressions.
+Clients must update those expressions when changing argument order or count.
+The PHI cleanup regressions use the constructor to hold local-value metadata
+uses through a transformation; real debug-record tests check replacement and
+editing through verified printing/reparsing.

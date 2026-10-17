@@ -6574,3 +6574,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   350/350 (554), benchmark 250/250 (0), mixed LLVM 328/350 (690), DebugInfo
   349/350 (47). Historical failures and the raw TLS template remain unchanged.
   Reports: /tmp/llparse_metadata_classes_verified_{assembler,transforms,bench,mixed,debug}.json.
+
+## 2026-10-17 — Native debug argument-list construction and edits
+
+- Added Module::add_debug_argument_list, debug_argument_list and
+  set_debug_argument_list. Native clients pass ordered ValueId slices rather
+  than reserving operand slots and assembling specialized metadata payloads.
+  Mixed types, duplicate arguments, empty lists and local/global inputs retain
+  their native identities. Invalid value categories and mixed local-function
+  scopes are rejected.
+- Editing preserves list/wrapper identities and surviving positional slots;
+  removed tails retire and growth allocates fresh slots. Final publication-scope
+  failure restores the complete original graph, including newly allocated
+  operand slots and reverse-use ordering. Queries/edits detect broken retained
+  reverse links. No-ops preserve state; real edits use generic metadata's hint
+  invalidation. Fresh anonymous shells and installed unfilled list inputs can
+  be completed; arbitrary kind conversion and orphan raw slots are rejected.
+- Migrated PHI-cleanup metadata users to the native constructor. Added native
+  construction/edit regressions and real debug-record replacement/edit roundtrips.
+  Callers remain responsible for associated DW_OP_LLVM_arg indices when changing
+  argument order/count; this is not full debug-expression semantic validation.
+- Focused Nix tests pass 70 tests across six targets (library, argument lists,
+  metadata classes, payload edits, metadata uses and PHI cleanup):
+  /tmp/llparse_debug_argument_lists_verified.log. This additive helper does not
+  change parser/printer behavior; no new whole-suite or corpus run is claimed.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_debug_argument_lists_clippy.log. Formatting and diff checks pass.

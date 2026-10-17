@@ -23,11 +23,10 @@ Prioritize subsequent work as follows:
    construction/edit operations and semantic checks when a transformation
    exposes the need. Defer unrelated modern syntax, deep debug semantics and
    intrinsic-schema expansion to separate work items.
-3. **Finish optional API conveniences as bounded items.** A typed DIArgList
-   construction/edit helper is currently in progress. Generic native metadata
-   construction already supports argument lists, so this helper is not a textual
-   removal blocker. Finish its focused tests and commit separately if retained;
-   do not expand it into full debug-info validation.
+3. **Keep API conveniences bounded.** Typed DIArgList construction, queries and
+   transactional edits are now implemented, with native/use-list/rollback and
+   real debug-record roundtrip tests. This improves native ergonomics without
+   reopening textual removal or expanding into full debug-info validation.
 4. **Keep broader LLVM coverage on a separate backlog.** Deep debug referent
    rules/expression semantics, remaining module-flag constraints, intrinsic
    schemas/upgrades and historical syntax compatibility are semantic coverage
