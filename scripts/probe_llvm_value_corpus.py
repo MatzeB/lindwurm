@@ -28,6 +28,7 @@ def main() -> int:
     options.add_argument("--llvm-positive", action="store_true", help="Select annotated LLVM success tests; omit negative, split-file, and verification-disabled inputs")
     options.add_argument("--timeout", type=float, default=30)
     options.add_argument("--dce", action="store_true", help="Run graph dead-code elimination before roundtripping")
+    options.add_argument("--merge-blocks", action="store_true", help="Contract eligible blocks before roundtripping")
     options.add_argument("--report", type=Path, required=True)
     args = options.parse_args()
     if args.max_files < 1 or args.max_bytes < 1 or args.timeout <= 0:
@@ -59,11 +60,14 @@ def main() -> int:
     results = []
     for index, path in enumerate(selected, 1):
         try:
-            command = [str(binary), *(["--dce"] if args.dce else []), str(path)]
+            command = [str(binary), *(["--dce"] if args.dce else []),
+                       *(["--merge-blocks"] if args.merge_blocks else []), str(path)]
             result = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
             row = {"path": str(path), "ok": result.returncode == 0, "error": result.stderr.strip()}
             if args.dce and row["ok"]:
                 row["removed"] = int(re.search(r"dce removed=(\d+)", result.stdout)[1])
+            if args.merge_blocks and row["ok"]:
+                row["merged"] = int(re.search(r"merged=(\d+)", result.stdout)[1])
         except subprocess.TimeoutExpired:
             row = {"path": str(path), "ok": False, "error": "timeout"}
         results.append(row)
@@ -73,10 +77,13 @@ def main() -> int:
     report = {"seed": args.seed, "max_bytes": args.max_bytes, "unique_name": args.unique_name,
               "binary": str(binary), "dce": args.dce, "llvm_positive": args.llvm_positive,
               "passed": passed, "total": len(results), "results": results}
+    report["merge_blocks"] = args.merge_blocks
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(f"verified stable roundtrips: {passed}/{len(results)}")
     if args.dce:
         print(f"instructions removed: {sum(row.get('removed', 0) for row in results)}")
+    if args.merge_blocks:
+        print(f"blocks merged: {sum(row.get('merged', 0) for row in results)}")
     failures = collections.Counter()
     for row in results:
         if not row["ok"]:

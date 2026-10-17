@@ -3,6 +3,7 @@ mod alias_queries;
 mod amdgpu_upgrade;
 mod attribute_validation;
 mod block_erasure;
+mod block_merging;
 mod block_order;
 mod bundle_validation;
 mod call_edits;

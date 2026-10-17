@@ -6627,3 +6627,53 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   new whole-suite or corpus run is claimed.
 - All-target Clippy with warnings denied passes:
   /tmp/llparse_poison_flags_clippy.log. Formatting and diff checks pass.
+
+## 2026-10-17 — Native block merging with PHI and debug-use repair
+
+- Added Module::merge_block_into_predecessor. Branch/switch connections with
+  one distinct predecessor and one distinct successor can contract, including
+  parallel occurrences. Returns the surviving predecessor or None when
+  ineligible. Existing split/redirect/delete APIs no longer require clients to
+  reconstruct this common CFG operation themselves.
+- Entry PHI inputs resolve simultaneously through chains, with ordinary,
+  metadata and debug uses redirected before erasure. Successor PHI labels
+  preserve slots and multiplicity, including loop backedges. Surviving
+  instruction/result/operand/debug-record handles and attachments retain their
+  identity; records move in item order and receive the surviving parent.
+  Removed block/PHI/terminator names and handles are retired. No new native
+  handles are allocated. Rebuild analysis views after editing.
+- Address-taken blocks, self loops, PHI cycles and special predecessor
+  terminators decline. Review of convergence validation exposed another
+  block-sensitive constraint: convergence.loop can no longer follow a
+  predecessor's convergent instructions after splicing. Such region hearts
+  decline with an exact-state regression. No Python or LLVM runtime bug is
+  claimed. Reference algorithm: local BasicBlockUtils.cpp's
+  MergeBlockIntoPredecessor/FoldSingleEntryPHINodes, with native convergence
+  constraints accounted for separately.
+- Local CFG eligibility checks precede full module verification so scanning
+  ineligible blocks does not repeatedly run the whole verifier. Every actual
+  edit still requires successful verification and an atomic final-link
+  transaction before infallible teardown/splicing. Failures/no-ops preserve
+  state; merges conservatively invalidate hints. An initial benchmark replay
+  using the pre-optimization binary was intentionally stopped, then restarted
+  against the improved implementation; its partial run is not test evidence.
+- Added --merge-blocks to llvm_roundtrip and the corpus probe script. It runs
+  fixed-point contraction, optionally followed by DCE, and verifies stable
+  print/reparse. Per-file reports record merge and DCE counts separately.
+- Focused tests pass 51 tests across merging, CFG edits, convergence,
+  instruction cloning, PHI cleanup and predecessor splitting:
+  /tmp/llparse_block_merging_verified.log. After moving the eligibility check,
+  all nine merge regressions pass again:
+  /tmp/llparse_block_merging_final_core.log. This includes native construction,
+  repeated edges, backedges, unreachable PHI chains/cycles, address-taken/EH
+  declines, invalid input rollback and exact split/merge debug reconstruction.
+- Final merge-then-DCE corpus replays retain identical acceptance per file:
+  transforms 350/350 with 92 merges and 550 DCE removals; debug 349/350 with
+  20 merges and 47 removals; benchmark 250/250 with no eligible merges or DCE
+  removals. The only failure is the same unexpanded WebAssembly TLS template.
+  Reports: /tmp/llparse_block_merging_final_{transforms,debug,bench}.json.
+  DCE counts intentionally differ where merging already erased PHIs/branches;
+  acceptance was compared per path rather than assuming identical removal counts.
+- Final example build, formatting, Python syntax compilation and diff checks
+  pass. All-target Clippy with warnings denied passes on the final source:
+  /tmp/llparse_block_merging_final_clippy.log. No fresh whole-suite run is claimed.

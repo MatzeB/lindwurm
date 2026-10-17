@@ -2847,3 +2847,37 @@ it does not inspect or change intrinsic boolean control arguments. Nor does it
 remove poison-generating metadata or call attributes. A caller must separately
 handle those contracts and prove movement/speculation safety; division by zero,
 memory faults, operand poison and side effects remain possible.
+
+## Merging blocks through native CFG edits
+
+`merge_block_into_predecessor(block)` contracts a block into its one distinct
+predecessor when that predecessor's branch/switch targets only this block.
+Parallel edge occurrences are supported. It returns the surviving predecessor
+or None for an ineligible CFG. Full module verification precedes any eligible
+edit; verification failures and foreign/retired handles leave state unchanged.
+Cheap CFG checks may decline staged inputs before full verification. Self loops, address-taken
+blocks, cyclic entry PHIs, convergence.loop region hearts and special
+predecessor terminators are ineligible. Moving a convergence.loop across the
+predecessor's convergent operations could invalidate its block-sensitive region.
+
+Entry PHIs are replaced simultaneously by resolved incoming values, including
+ordinary, debug and metadata uses. Their instructions/slots/results are erased
+along with the connecting terminator and old block label. Surviving instruction,
+result, operand and debug-record handles stay unchanged. Records move in item
+order and acquire the surviving parent, while successor PHI labels retain their
+slots and redirect to that parent, including backedges and repeated edges.
+The predecessor keeps its name and layout position. Removed names leave the
+context name map. No new handles are allocated.
+
+All eligibility checks precede the ordinary atomic operand transaction. After
+it succeeds, teardown and splicing operate on prevalidated storage without
+further fallible steps; ineligible/error paths retain the original context.
+Successful merges conservatively invalidate use-list hints. Clients must rebuild
+CFG/dominance/loop analysis views after mutation. Native and source regressions
+cover handle/use invariants, debug records, PHI chains/cycles, parallel edges,
+loop backedges, special terminators and split-then-merge reconstruction.
+
+The llvm_roundtrip example and scripts/probe_llvm_value_corpus.py accept
+`--merge-blocks` to exercise fixed-point contraction before verified
+printing/reparsing, optionally followed by `--dce`. Corpus reports retain the
+per-file merge count separately from DCE's removed-instruction count.
