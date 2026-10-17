@@ -1101,6 +1101,27 @@ shape. Equal bit widths alone do not make different scalar types compatible.
 Intrinsic-specific placement and remaining dependency/conflict checks are
 still incomplete.
 
+`OperandBundleKind` classifies LLVM's ten built-in bundle tags, with `tag`,
+`from_tag` and `ALL`; `OperandBundle::new(kind, input_types)` constructs them
+and `bundle.kind()` returns their identity. The stored tag remains bytes:
+extension tags, including unknown/non-UTF-8 names and repeated extension bundles,
+retain their exact identity. Memory-effect and call-argument attribute queries
+use this classification while treating extensions conservatively.
+
+Completed module verification checks built-in singleton counts and local bundle
+contracts: one funclet-pad input, one CFGuard input, i32 constant ptrauth/KCFI
+keys and an i64 ptrauth discriminator, no direct matching-prototype ptrauth
+callee, a preallocated-setup call result, and a convergence-control intrinsic
+token. Objective-C attached calls require a recognized retain/claim function
+operand and a pointer return, or a void return with explicit/inherited `noreturn`
+(including attribute groups). Counts for deopt/GC bundles are checked without
+inventing restrictions on their input types. These checks apply to call, invoke
+and callbr. Like immarg/musttail, they run at verification boundaries; staged
+native edits can temporarily violate them, and the verified printer rejects
+that intermediate state. Unverified parse/print entry points permit inspection.
+Convergence-region/nesting rules and full intrinsic signature validation remain
+separate unfinished work; local token validation does not prove those rules.
+
 `Module::call_argument_has_attribute(call, index, kind)` queries ordinary
 argument attributes from both the call site and a direct function declaration
 with an identical call-site prototype. `Module::called_function(call)` exposes

@@ -29,7 +29,7 @@ impl Module {
         Ok(result)
     }
 
-    fn resolved_attributes<'a>(
+    pub(super) fn resolved_attributes<'a>(
         &'a self,
         attributes: &'a [Attribute],
         groups: &[AttributeGroupId],

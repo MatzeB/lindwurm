@@ -85,15 +85,22 @@ impl Module {
             None => false,
         };
         let reading = !assume
-            && properties
-                .operand_bundles
-                .iter()
-                .any(|bundle| !matches!(bundle.tag.as_slice(), b"ptrauth" | b"kcfi"));
+            && properties.operand_bundles.iter().any(|bundle| {
+                !matches!(
+                    bundle.kind(),
+                    Some(OperandBundleKind::PtrAuth | OperandBundleKind::Kcfi)
+                )
+            });
         let clobbering = !assume
             && properties.operand_bundles.iter().any(|bundle| {
                 !matches!(
-                    bundle.tag.as_slice(),
-                    b"ptrauth" | b"kcfi" | b"deopt" | b"funclet"
+                    bundle.kind(),
+                    Some(
+                        OperandBundleKind::PtrAuth
+                            | OperandBundleKind::Kcfi
+                            | OperandBundleKind::Deopt
+                            | OperandBundleKind::Funclet
+                    )
                 )
             });
         Ok(match kind {

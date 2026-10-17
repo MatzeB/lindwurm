@@ -27,6 +27,7 @@ mod gep;
 mod module;
 mod names;
 mod opcode;
+mod operand_bundle;
 mod summary;
 pub mod syntax;
 mod types;
@@ -73,6 +74,7 @@ pub use names::{
     decode_name, format_llvm_bytes, format_llvm_string, format_name, quoted_name_end,
 };
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode};
+pub use operand_bundle::OperandBundleKind;
 pub use summary::{
     SummaryAccess, SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue,
 };

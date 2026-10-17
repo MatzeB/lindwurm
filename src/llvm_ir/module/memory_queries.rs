@@ -68,9 +68,9 @@ impl Module {
             == Some(b"llvm.assume".as_slice());
         if !assume {
             for bundle in &properties.operand_bundles {
-                match bundle.tag.as_slice() {
-                    b"ptrauth" | b"kcfi" => {}
-                    b"deopt" | b"funclet" => {
+                match bundle.kind() {
+                    Some(OperandBundleKind::PtrAuth | OperandBundleKind::Kcfi) => {}
+                    Some(OperandBundleKind::Deopt | OperandBundleKind::Funclet) => {
                         callee_effects = callee_effects.union(&MemoryEffects::read_only());
                     }
                     _ => callee_effects = MemoryEffects::unknown(),

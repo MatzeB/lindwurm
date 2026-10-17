@@ -2,6 +2,7 @@
 mod attribute_validation;
 mod block_erasure;
 mod block_order;
+mod bundle_validation;
 mod call_queries;
 mod cfg_edits;
 mod cfg_queries;
@@ -31,8 +32,9 @@ mod use_queries;
 use super::{
     AtomicOrdering, AtomicRmwOperation, AttributeForm, AttributeKind, AttributePosition,
     CallingConvention, CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate,
-    IcmpPredicate, InitializationRange, MemoryEffects, MetadataName, Opcode, SummaryDefinition,
-    SummaryEntry, SummaryKind, SummaryValue, Type, TypeName, parse_floating_bits,
+    IcmpPredicate, InitializationRange, MemoryEffects, MetadataName, Opcode, OperandBundleKind,
+    SummaryDefinition, SummaryEntry, SummaryKind, SummaryValue, Type, TypeName,
+    parse_floating_bits,
 };
 use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;
@@ -891,6 +893,22 @@ pub struct CallProperties {
 pub struct OperandBundle {
     pub tag: Vec<u8>,
     pub input_types: Vec<Type>,
+}
+
+impl OperandBundle {
+    /// Construct a built-in bundle; its input values occupy ordinary operand
+    /// slots in the containing call, in this type order.
+    pub fn new(kind: OperandBundleKind, input_types: Vec<Type>) -> Self {
+        Self {
+            tag: kind.tag().to_vec(),
+            input_types,
+        }
+    }
+
+    /// Classify a built-in tag. Unknown extension tags retain their exact bytes.
+    pub fn kind(&self) -> Option<OperandBundleKind> {
+        OperandBundleKind::from_tag(&self.tag)
+    }
 }
 
 impl CallProperties {
@@ -6391,6 +6409,7 @@ impl Module {
             .ok_or(IrError::BrokenLink)?;
         self.check_call_target(callee, properties)?;
         self.verify_immediate_call_arguments(instruction)?;
+        self.verify_call_bundles(instruction)?;
         self.verify_musttail_call(instruction)
     }
 

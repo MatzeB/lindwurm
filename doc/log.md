@@ -4119,3 +4119,46 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Python reference issues now have a persistent index and a verified reproduction
   script in doc/python_bugs.md (committed separately as 6c03788). General LLVM
   IR coverage and transformation usability remain active work.
+
+## 2026-10-16 — Built-in operand bundle identities and contracts
+
+- A fresh annotated LLVM Assembler/Transforms sample roundtrips 250/250 before
+  this chunk, with independently replayable paths and outcomes:
+  /tmp/llparse_ir_gap_probe.json. Auditing LLVM's CallBase verifier then exposed
+  missing built-in bundle contracts in the native model.
+- Added OperandBundleKind for LLVMContext's ten built-in tags, with byte-tag
+  classification and enumeration, OperandBundle::new and OperandBundle::kind.
+  Extension tags remain arbitrary bytes, including repeated and non-UTF-8
+  names. Native memory-effect and call-argument attribute queries now use the
+  enum, retaining their previous conservative handling of extension bundles.
+- Completed module verification checks built-in singleton counts, funclet pad
+  identity, CFGuard cardinality, literal i32 authentication/KCFI keys, the i64
+  authentication discriminator and restriction to non-direct callee identity,
+  preallocated setup provenance, convergence control token provenance, and
+  Objective-C attached-call function identity plus pointer/noreturn result
+  rules. Implementation checked against local LLVM Verifier.cpp and
+  ConvergenceVerifier.cpp. Staged edits remain possible; verified parse/print
+  reject invalid intermediate states, as with immarg and musttail. Convergence
+  region/nesting and complete intrinsic schemas are still unfinished.
+- Seven new tests check valid/invalid contracts, duplicate known vs unknown
+  bundles, byte tags, literal vs dynamic keys, matching vs mismatching direct
+  prototypes, EH/setup/convergence producers, all four accepted ObjC helper
+  symbols, inline/inherited/group noreturn, and native mutation followed by
+  verified-printer rejection and repair. Together with call-argument, memory
+  and control-effect tests, all 27 focused tests pass:
+  /tmp/llparse_bundle_final_targeted.log.
+- A focused LLVM Transforms/CodeGen sample containing built-in bundles has
+  98/100 verified stable roundtrips: /tmp/llparse_bundle_corpus.json. One raw
+  input is wineh-noret-cleanup.ll, a template requiring the RUN-line sed step;
+  materialized Cxx and Seh variants both roundtrip successfully. The other,
+  windows-seh-EHa-RegisterLiveness.ll, is XFAIL and applies allocsize(0) to the
+  void zero-argument llvm.seh.scope.begin declaration. Its InvalidAttribute
+  rejection is separate from the new bundle checks. Neither is evidence of a
+  regression or reason to weaken validation. Example build, formatting, diff
+  checks and Clippy across all targets pass:
+  /tmp/llparse_bundle_build.log and /tmp/llparse_bundle_final_clippy.log.
+- Full tests and doctests pass, 638 passed with zero failures/ignored:
+  /tmp/llparse_bundle_full_tests.log. The final explicit preallocation-token
+  guard and its regression also pass the 27 focused tests and final Clippy
+  checks recorded above. LLVM IR expressiveness and usability remain active
+  work; these gates do not establish complete LLVM coverage.
