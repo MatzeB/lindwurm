@@ -1,7 +1,9 @@
 """Every MIR dump has to parse back into exactly the same text, and a
 compilation that goes on from the text read back after every pass has to
 give the same assembly: MIR holds everything the passes read
-(doc/mir_self_contained.md).
+(doc/mir_self_contained.md). Both checks share one compilation
+(`--reparse-after=all` with `CGContext.check_reparse`); a second, plain one
+gives the reference assembly.
 
 Run in-process rather than as a `.t` file: the dump and the reparse each cost
 about 0.2s of work behind 1.4s of importing the generated `x86/gen/instructions.py`,
@@ -19,14 +21,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
-from mir.print import print_file, print_function, print_target
-from mir.verify import MIVerifyContext, check_function
-from passes.run import PassRunContext
 from x86.emit import name_unnamed_globals, x86_symbol_names
-from x86.parse import parse_mir
-from x86.print import print_context
-from x86.target_info import effective_target
 
 TEST_DIR = Path(__file__).parents[1]
 
@@ -73,24 +68,15 @@ def _is_variant(path: Path) -> bool:
     )
 
 
-def _dump_mir(ctx: PassRunContext, _name: str, value: object) -> None:
-    if isinstance(value, MIFunction):
-        print_function(print_context(ctx.print_out), value)
-
-
 def _compile(path: Path, **options: Any) -> str:
-    """The assembly of `path`, with the LLVM functions left declarations
-    after their transfer, as on the command line."""
+    """The assembly of `path`."""
     with path.open(encoding="utf-8") as fp:
         module = parse(fp)
     assert module is not None, f"{path} did not parse"
     name_unnamed_globals(module.globals)
     assembly = StringIO()
     context = CGContext(
-        asm_out=assembly,
-        symbol_names=x86_symbol_names(module.globals),
-        strip_definitions=True,
-        **options,
+        asm_out=assembly, symbol_names=x86_symbol_names(module.globals), **options
     )
     function_number = 0
     for llvm_function in module.functions:
@@ -99,45 +85,6 @@ def _compile(path: Path, **options: Any) -> str:
         cg_function(context, llvm_function, function_number)
         function_number += 1
     return assembly.getvalue()
-
-
-def _dump(path: Path) -> tuple[str, str]:
-    """Every MIR phase, excluding the LLVM preparation dump, and the
-    assembly."""
-    with path.open(encoding="utf-8") as fp:
-        module = parse(fp)
-    assert module is not None, f"{path} did not parse"
-
-    debug_out = StringIO()
-    print_target(
-        print_context(debug_out),
-        effective_target(module.target_triple, module.data_layout),
-    )
-    name_unnamed_globals(module.globals)
-    assembly = StringIO()
-    context = CGContext(
-        asm_out=assembly,
-        pass_context=PassRunContext(print_out=debug_out, hooks_after=[_dump_mir]),
-        symbol_names=x86_symbol_names(module.globals),
-    )
-    function_number = 0
-    for llvm_function in module.functions:
-        if not llvm_function:
-            continue
-        cg_function(context, llvm_function, function_number)
-        function_number += 1
-    return debug_out.getvalue(), assembly.getvalue()
-
-
-def _reprint(text: str) -> str:
-    out = StringIO()
-    module = parse_mir(StringIO(text))
-    for function in module.functions:
-        verify = MIVerifyContext()
-        check_function(verify, function)
-        assert not verify.errors
-    print_file(print_context(out), module)
-    return out.getvalue()
 
 
 @pytest.mark.parametrize(
@@ -151,20 +98,14 @@ def test_roundtrip(path: Path) -> None:
     if _is_variant(path):
         pytest.skip("repeats another input; its own tests compile it")
 
-    dump, assembly = _dump(path)
-    # The pass headers are comments; the printer does not write them back.
-    printed = "".join(
-        line for line in dump.splitlines(True) if not line.startswith("//")
+    # After every pass the MIR is printed, read back, printed again to the
+    # same text, and compilation goes on from what was read, with the LLVM
+    # definitions left declarations: the assembly is that of compiling on
+    # the objects themselves.
+    # The reparsed compilation verifies every pass result; the reference
+    # need not as well.
+    reference = _compile(path, verify=False)
+    reparsed = _compile(
+        path, reparse_after=("all",), check_reparse=True, strip_definitions=True
     )
-    lines = printed.splitlines(keepends=True)
-    first_function = next(
-        index for index, line in enumerate(lines) if line.startswith("func ")
-    )
-    lines[first_function:first_function] = [
-        "g = import generic\n",
-        "x = import x86\n",
-    ]
-    printed = "".join(lines)
-    assert printed, f"{path} produced no MIR"
-    assert _reprint(printed) == printed
-    assert _compile(path, reparse_after=("all",)) == assembly
+    assert reparsed == reference

@@ -17,7 +17,7 @@ from dataclasses import fields, is_dataclass
 from io import StringIO
 from typing import Protocol, runtime_checkable
 
-from ir.ir import Operation
+from ir.ir import Operation, OperationName
 from llvm_ir.constants import Constant
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
@@ -33,7 +33,9 @@ class ReferencesSymbols(Protocol):
     """Operation properties, or a field of them, that refer to globals: as
     objects of the module's data, or by name."""
 
-    def symbol_references(self) -> Iterable[GlobalValue | str]: ...
+    def symbol_references(self, kind: OperationName) -> Iterable[GlobalValue | str]:
+        """Those of an operation of `kind`, which these properties are of."""
+        ...
 
 
 def constant_globals(value: object) -> Iterator[GlobalValue]:
@@ -51,12 +53,12 @@ def constant_globals(value: object) -> Iterator[GlobalValue]:
 def _operation_references(operation: Operation) -> Iterator[GlobalValue | str]:
     properties = operation.properties
     if isinstance(properties, ReferencesSymbols):
-        yield from properties.symbol_references()
+        yield from properties.symbol_references(operation.name)
     elif is_dataclass(properties):
         for field in fields(properties):
             value = getattr(properties, field.name)
             if isinstance(value, ReferencesSymbols):
-                yield from value.symbol_references()
+                yield from value.symbol_references(operation.name)
 
 
 def _function_references(function: MIFunction) -> Iterator[GlobalValue | str]:

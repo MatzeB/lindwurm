@@ -196,8 +196,8 @@ class LLVMSource:
     # As `MIOperationProperties.successor_probabilities`, for a terminator.
     successor_probabilities: tuple[int, ...] | None = field(default=None, repr=False)
 
-    def symbol_references(self) -> Iterable[GlobalValue | str]:
-        """The globals of a payload; an instruction refers to none."""
+    def symbol_references(self, _kind: OperationName) -> Iterable[GlobalValue | str]:
+        """The globals of a payload."""
         if isinstance(self.value, Constant):
             yield from constant_globals(self.value)
 
@@ -211,11 +211,19 @@ class GenericAttributes(MIOperationProperties):
     #: kind that a pass builds on them.
     kind: OperationName | None = field(default=None, repr=False)
 
-    def symbol_references(self) -> Iterable[GlobalValue | str]:
-        for value in self.attributes.values():
-            yield from constant_globals(value)
-        if isinstance(self.source, (GenericAttributes, LLVMSource)):
-            yield from self.source.symbol_references()
+    def symbol_references(self, kind: OperationName) -> Iterable[GlobalValue | str]:
+        """The globals that the attributes of an operation of `kind` name,
+        as the printer writes them: those kept for that kind or for any,
+        objects in constants and names in `symbol`."""
+        attributes: GenericAttributes | object = self
+        while isinstance(attributes, GenericAttributes):
+            if attributes.kind is None or attributes.kind is kind:
+                for key, value in attributes.attributes.items():
+                    if key == "symbol" and isinstance(value, str):
+                        yield value
+                    else:
+                        yield from constant_globals(value)
+            attributes = attributes.source
 
 
 # What an attribute reads as where an operation does not have it. The MIR

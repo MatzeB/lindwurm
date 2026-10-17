@@ -182,8 +182,13 @@ class CGContext:
     output_dialects: set[str] = field(default_factory=set, init=False)
     run_passes: tuple[str, ...] | None = None
     # Stage specifiers after which the function is printed and read back,
-    # or ("all",) for every stage that leaves MIR.
+    # or ("all",) for every stage that leaves MIR; with check_reparse, what
+    # was read must print as the text it was read from.
     reparse_after: tuple[str, ...] | None = None
+    check_reparse: bool = False
+    # Whether every MIR pass result is verified; a test that verifies the
+    # same compilation another way may save the time.
+    verify: bool = True
     # Analyses whose notes go with the printed MIR (mir/notes.py).
     print_analyses: tuple[str, ...] = ()
     # What the module's exception tables refer to, written at its end.
@@ -195,7 +200,8 @@ class CGContext:
 
     def __post_init__(self) -> None:
         ctx = self.pass_context
-        ctx.hooks_after.insert(0, verify_mir)
+        if self.verify:
+            ctx.hooks_after.insert(0, verify_mir)
         if self.check_regalloc:
             ctx.hooks_before.append(partial(before_value_flow, self))
             ctx.hooks_after.insert(1, partial(after_value_flow, self))
@@ -752,7 +758,15 @@ def _maybe_reparse(ctx: CGContext, state: StageContext, stage: Stage) -> None:
         return
     text = StringIO()
     print_mir_file(print_context(text), state.module)
-    (function,) = parse_mir(StringIO(text.getvalue())).functions
+    parsed = parse_mir(StringIO(text.getvalue()))
+    (function,) = parsed.functions
+    if ctx.check_reparse:
+        # What was read prints as the text it was read from; the next pass
+        # verifies its result.
+        reprinted = StringIO()
+        print_mir_file(print_context(reprinted), parsed)
+        if reprinted.getvalue() != text.getvalue():
+            raise AssertionError(f"MIR after {stage.name} reprints differently")
     abi_plan_index = next(
         i for i, stage in enumerate(pipeline) if stage.name == pass_name(plan_x86_abi)
     )
