@@ -21,7 +21,11 @@ constants are plain values and stay in MIR as they are.
 This document records what is linked today, what the data model replaces
 it with, how the cut is enforced, and the steps that get there.
 
-## What reads LLVM today
+## What read LLVM
+
+The audit below is the state the migration started from; the migration at
+the end of this document is done, but for emitting assembly from a `.mi`
+file.
 
 The audit covered every stage after `llvm2mir` in `cg_test.py`, the helpers
 they call, the emitter, capture and restore. Two halves of the pipeline
@@ -83,7 +87,7 @@ The policy, `exceptions` and the constant pool already live on the MIR
 function. The function's symbol attributes and the spelling of referenced
 symbols are missing.
 
-### Where today's MIR and the in-memory function disagree
+### Where MIR and the in-memory function disagreed
 
 These are all places where `g.attr()` or a payload read sees more than the
 printer writes, so a capture compiles differently from the pipeline:
