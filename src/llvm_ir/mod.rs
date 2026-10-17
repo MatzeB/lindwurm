@@ -65,7 +65,7 @@ pub use module::{
     OperandOwner, PhiIncoming, PhiOperands, ShuffleMaskLane, SummaryId, SwitchCase, SwitchOperands,
     SymbolModifierKind, SyncScopeId, TailCallKind, ThreadLocalMode, TypeQueryError, TypeSizeKind,
     UnnamedAddr, UnwindMode, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId,
-    ValueKind, Visibility,
+    ValueKind, ValueUse, Visibility,
 };
 pub use names::{
     ComdatName, MetadataName, TypeName, ValueName, decode_llvm_bytes, decode_llvm_string,

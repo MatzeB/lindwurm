@@ -3219,3 +3219,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Instruction.cpp, Instructions.cpp, InstrTypes.h, and LangRef. No LLVM binary
   ran and no external checkout was changed. Broader IR/intrinsic coverage and
   transformation analyses remain ongoing work.
+
+## 2026-10-16 — Use snapshots, distinct users, and selective replacement
+
+- Added Module::value_uses returning owned ValueUse records (operand, value,
+  owner, and owner-local index) in reverse-use order, and value_users returning
+  distinct immediate OperandOwners in first-occurrence order. Repeated operands
+  remain distinct uses of one user. Owner handles now support hashing for linear
+  traversal/deduplication. Debug metadata wrappers remain an explicit graph
+  layer; these queries do not flatten transitive users.
+- Added replace_uses_where with an immutable Module/use predicate. Every
+  predicate sees the original graph before any edits; selected assignments then
+  use the existing final-state operand transaction. Failures restore all links,
+  reverse-use ordering, and formatting hints. Types/handles validate before
+  selection, self-replacement skips callbacks, and the result counts changed
+  slots. CFG/SSA repair remains the caller's responsibility as with RAUW.
+- Distinct-user and selective-replacement traversal avoid allocating an entire
+  snapshot vector: only deduplicated users or selected assignments are retained.
+  Owned snapshots deliberately retain old indices/values after subsequent edits;
+  callers resolve operand handles again for live state.
+- Five tests cover all eight owner kinds across direct and metadata-wrapper
+  users, repeated instruction operands, deterministic ordering, no-use values,
+  unchanged predicate-time graph state, selective instruction-only and full
+  replacement, metadata/debug/constant/symbol users, foreign handles, type/no-op
+  behavior, and cyclic-constant rollback. A dependent vector GEP selector rejects
+  a one-lane change but accepts both selected lane edits together without
+  changing an unrelated global use. Completed edits verify and roundtrip.
+- Five new tests plus 136 existing value-graph/shuffle/DCE tests pass, as do
+  formatting, Clippy across all targets, and diff checks. The new fixture
+  matches Python canonical roundtrip (1/1):
+  /tmp/llparse_use_queries_comparison.log. Verification logs:
+  /tmp/llparse_use_queries_final_focused.log,
+  /tmp/llparse_use_queries_verified_tests.log,
+  /tmp/llparse_use_queries_final_clippy.log. This chunk used focused tests;
+  the full Rust suite was not rerun. No external checkout was changed and no
+  LLVM binary ran. Broader IR/intrinsic coverage and analysis support remain
+  ongoing work.

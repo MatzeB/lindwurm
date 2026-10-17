@@ -80,6 +80,25 @@ failure restores links, reverse-use order, and formatting hints. RAUW uses this
 batch operation, so shared constant inputs change together. Edits to constants
 also validate their dependent constant and instruction users, including GEP
 struct selectors and shuffle masks. CFG/dominance repair remains the pass's job.
+`value_uses(value)` returns owned `ValueUse` snapshots with the operand handle,
+referenced value, owner tag, and owner-local index in current reverse-use order.
+Two inputs of one instruction remain two uses. `value_users(value)` returns
+distinct immediate `OperandOwner`s in first-occurrence order, including
+constants, symbols, metadata, and debug records. It does not flatten metadata
+wrappers: a debug record can use a metadata value which itself uses an LLVM
+value. Query that wrapper to inspect the next layer. Snapshots survive edits
+as records of the old state; resolve their operand handles again for live
+links (erased slots report the ordinary handle error).
+`replace_uses_where(old, new, predicate)` filters original uses while passing
+the unchanged `&Module` and each snapshot to the predicate. It then applies
+all selected changes in one ordinary operand transaction and returns their
+count. Related constant inputs therefore validate against their final state,
+with full rollback on failure, while unselected executable/debug/metadata uses
+remain unchanged. Types and handles validate before filtering; self-replacement
+returns zero without calling the predicate. Traversal overhead is linear in the
+number of uses, apart from predicate and validation work. Queries avoid
+allocating a full use-snapshot vector when only distinct owners or selected
+assignments are needed.
 `clear_operand` disconnects one input while retaining its slot; an instruction
 can also drop all input references for teardown. Batch instruction erasure
 first rejects every result use outside the selected set, then disconnects the

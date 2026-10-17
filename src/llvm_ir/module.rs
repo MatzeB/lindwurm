@@ -17,6 +17,7 @@ mod signature_attributes;
 mod type_aliases;
 mod type_binding;
 mod type_queries;
+mod use_queries;
 use super::{
     AtomicOrdering, AtomicRmwOperation, AttributeForm, AttributeKind, AttributePosition,
     CallingConvention, CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate,
@@ -40,6 +41,7 @@ use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 pub use type_queries::{TypeQueryError, TypeSizeKind};
+pub use use_queries::ValueUse;
 
 static NEXT_MODULE: AtomicU64 = AtomicU64::new(1);
 
@@ -794,7 +796,7 @@ pub struct Operand {
     pub value: Option<ValueId>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OperandOwner {
     Instruction(InstructionId),
     Global(GlobalId),
