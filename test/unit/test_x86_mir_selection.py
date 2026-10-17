@@ -65,7 +65,7 @@ def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFun
     lower_x86_switches(function, module.get_data_layout(), x86_policy(source))
     lower_x86_mir(function, module.get_data_layout(), x86_policy(source))
     rewrite_generic_mir(function, module.get_data_layout())
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)

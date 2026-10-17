@@ -312,7 +312,8 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
      needs past the earlier blocks.
    - (done) The `declarations`, `types` and `reserved_symbols` context
      entries are gone, and the tests that had them hold data blocks.
-3. **The function's declaration.** Each `MIFunction` names its declaration.
+3. **The function's declaration** (done). Each `MIFunction` names its
+   declaration (`MIFunction.declaration`; `g.function_declaration()`).
    The emitter takes name, linkage and visibility from it, and the ABI and
    selection read the signature from it. `source_signature`,
    `ABIPlan.source`, `source_function()` and `_synthetic_source` go away,

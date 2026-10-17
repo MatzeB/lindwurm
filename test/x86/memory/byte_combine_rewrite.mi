@@ -4,10 +4,18 @@
 // (isel/byte_combine.py, run by the generic rewrite).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @read_be32(ptr, i32) "target-features"="+movbe"
+declare void @write_be32(ptr, i32) "target-features"="+movbe"
+declare void @write_be16(ptr, i16) "target-features"="+movbe"
+declare i32 @read_le32(ptr, i32) "target-features"="+movbe"
+declare void @write_le32(ptr, i32) "target-features"="+movbe"
+declare i64 @read_be64_fallback(ptr, i64) "target-features"="-movbe"
+declare i64 @read_le32_mixed(ptr)
+}
 g = import generic
 func @read_be32 {
   context {
-    source: "declare i32 @read_be32(ptr, i32) \"target-features\"=\"+movbe\"",
     policy: {
       features: [
         "FeatureCMOV",
@@ -86,7 +94,6 @@ func @read_be32 {
 // ```
 func @write_be32 {
   context {
-    source: "declare void @write_be32(ptr, i32) \"target-features\"=\"+movbe\"",
     policy: {
       features: [
         "FeatureCMOV",
@@ -167,7 +174,6 @@ func @write_be32 {
 // ```
 func @write_be16 {
   context {
-    source: "declare void @write_be16(ptr, i16) \"target-features\"=\"+movbe\"",
     policy: {
       features: [
         "FeatureCMOV",
@@ -224,7 +230,6 @@ func @write_be16 {
 // ```
 func @read_le32 {
   context {
-    source: "declare i32 @read_le32(ptr, i32) \"target-features\"=\"+movbe\"",
     policy: {
       features: [
         "FeatureCMOV",
@@ -302,7 +307,6 @@ func @read_le32 {
 // ```
 func @write_le32 {
   context {
-    source: "declare void @write_le32(ptr, i32) \"target-features\"=\"+movbe\"",
     policy: {
       features: [
         "FeatureCMOV",
@@ -381,9 +385,6 @@ func @write_le32 {
 // }
 // ```
 func @read_be64_fallback {
-  context {
-    source: "declare i64 @read_be64_fallback(ptr, i64) \"target-features\"=\"-movbe\"",
-  }
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 7"]
     %2:llvm<i64> = g.constant [constant="i64 8"]
@@ -485,9 +486,6 @@ func @read_be64_fallback {
 // ```
 // MD5's input words: the middle end already merged the low two bytes.
 func @read_le32_mixed {
-  context {
-    source: "declare i64 @read_le32_mixed(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i64> = g.constant [constant="i64 24"]
     %2:llvm<i64> = g.constant [constant="i64 3"]

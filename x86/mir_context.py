@@ -26,7 +26,6 @@ from llvm_ir.types import FunctionType, PointerType, Type, typ_void
 from llvm_parse.parser import parse
 from llvm_print.print import (
     print_context,
-    print_function,
     print_global_variable,
     print_struct_body,
     print_struct_type_name,
@@ -80,51 +79,12 @@ def _read_exceptions(value: DataValue) -> FunctionExceptions | None:
     )
 
 
-def _signature(source: Function) -> Function:
-    stub = Function(
-        type=source.type,
-        name=source.name,
-        linkage=Linkage.EXTERNAL,
-        value_type=source.value_type,
-        arguments=[
-            Argument(type=arg.type, number=arg.number, attributes=arg.attributes)
-            for arg in source.arguments
-        ],
-        return_attributes=source.return_attributes,
-        attributes=tuple(
-            a for group in source.attribute_groups for a in group.attributes
-        )
-        + source.attributes,
-    )
-    stub.calling_convention = source.calling_convention
-    # Runtime callees synthesized during lowering have no source module.
-    # A declaration needs only its signature; the capture's file-level target
-    # restores layout/triple when this detached callee is parsed again.
-    parent = source._parent
-    module = Module(
-        "mir",
-        data_layout=parent.data_layout if parent is not None else b"",
-        target_triple=parent.target_triple if parent is not None else b"",
-    )
-    module.add_global(stub)
-    return stub
-
-
-def _declaration(source: Function) -> str:
-    stub = _signature(source)
-    out = StringIO()
-    print_function(print_context(out), stub)
-    return out.getvalue().strip()
-
-
-def _policy_data(policy: X86Policy, source: Function) -> dict[str, Any]:
+def _policy_data(policy: X86Policy, triple: str) -> dict[str, Any]:
     result = {}
-    baseline = x86_policy(_policy_baseline(source))
-    source_attributes = set(source.attributes)
-    for group in source.attribute_groups:
-        source_attributes.update(group.attributes)
-    has_feature_override = any(
-        attribute.name == "target-features" for attribute in source_attributes
+    baseline = x86_policy(_policy_baseline(triple))
+    # Features follow from the CPU names unless target-features changed them.
+    has_feature_override = policy.features != subtarget_features(
+        policy.target_cpu, policy.tune_cpu, ""
     )
     for f in fields(policy):
         value = getattr(policy, f.name)
@@ -141,7 +101,7 @@ def _policy_data(policy: X86Policy, source: Function) -> dict[str, Any]:
     return result
 
 
-def _read_policy(value: DataValue, source: Function) -> X86Policy:
+def _read_policy(value: DataValue, triple: str) -> X86Policy:
     if not isinstance(value, dict):
         raise ValueError("context policy must be an object")
     data: dict[str, Any] = dict(value)
@@ -150,7 +110,7 @@ def _read_policy(value: DataValue, source: Function) -> X86Policy:
         for name in data["features"]:
             features |= X86Feature[name]
         data["features"] = features
-    baseline = x86_policy(_policy_baseline(source))
+    baseline = x86_policy(_policy_baseline(triple))
     if "features" not in data and {"target_cpu", "tune_cpu"} & data.keys():
         data["features"] = subtarget_features(
             data.get("target_cpu", baseline.target_cpu),
@@ -164,21 +124,33 @@ def _read_policy(value: DataValue, source: Function) -> X86Policy:
     return replace(baseline, **data)
 
 
-def _policy_baseline(source: Function) -> Function:
-    baseline = _signature(source)
-    baseline.attributes = ()
-    baseline.attribute_groups = []
-    baseline.return_attributes = ()
-    for argument in baseline.arguments:
-        argument.attributes = ()
+def _policy_baseline(triple: str) -> Function:
+    """A function without attributes in a module of `triple` and nothing
+    else: what the policy of a capture is told apart from."""
+    baseline = Function(
+        type=PointerType(0),
+        name="baseline",
+        linkage=Linkage.EXTERNAL,
+        value_type=FunctionType(typ_void, (), False),
+    )
+    Module("mir", target_triple=triple.encode()).add_global(baseline)
     return baseline
 
 
-def _synthetic_source(function: MIFunction) -> Function:
-    """Recover the scalar signature represented by pre-isel block arguments."""
+def _synthetic_source(function: MIFunction, data: Module | None) -> Function:
+    """Recover the scalar signature represented by pre-isel block arguments,
+    for a function whose declaration the module's data does not hold. It is
+    alone in a module of its own, with the symbols of the data that its pool
+    names have to step around."""
     assert function.target is not None
     module = Module("mir", target_triple=function.target.triple.encode())
     module.data_layout = function.target.data_layout.encode()
+    prefix = pool_name_prefix(function.name)
+    for name in data.symbols if data is not None else ():
+        if name.startswith(prefix):
+            module.symbols[name] = GlobalValue(
+                type=PointerType(0), name=name, linkage=Linkage.EXTERNAL
+            )
     source_types = []
     source_arguments = []
     for value in function.entry().arguments:
@@ -240,21 +212,15 @@ def _has_generic_mir(function: MIFunction) -> bool:
     return False
 
 
-def capture_context(
-    function: MIFunction,
-    source: Function,
-    policy: X86Policy,
-    *,
-    include_source: bool = False,
-) -> None:
+def capture_context(function: MIFunction, policy: X86Policy) -> None:
     """Attach a fresh context immediately before writing a captured function."""
     prepare_value_names(function)
-    # The declarations of callees, the identified types and the symbols that
-    # pool names step around are in the module's data, written beside it.
+    # The function's own declaration, those of its callees, the identified
+    # types and the symbols that pool names step around are in the module's
+    # data, written beside it.
     metadata: dict[str, DataValue] = {}
-    if include_source:
-        metadata["source"] = _declaration(source)
-    policy_data = _policy_data(policy, source)
+    assert function.target is not None
+    policy_data = _policy_data(policy, function.target.triple)
     if policy_data:
         metadata["policy"] = policy_data
     if function.defined_values:
@@ -299,43 +265,26 @@ def restore_context(function: MIFunction) -> None:
         raise ParseError("pass boundaries belong in RUN options, not MIR context")
     if not metadata and not function.blocks:
         return
+    data = function.module.data if function.module is not None else None
+    if function.declaration is None:
+        function.declaration = _synthetic_source(function, data)
     if not metadata and not _has_generic_mir(function):
         function.policy = decide_frame_pointer(function, DEFAULT_POLICY)
         return
-    data = function.module.data if function.module is not None else None
+    target = function.target
+    assert target is not None
     try:
+        pool = data_string(metadata, "constant_pool")
         module = parse(
-            StringIO(
-                "\n".join(
-                    (
-                        "" if data is None else _struct_types(data),
-                        data_string(metadata, "source"),
-                        data_string(metadata, "constant_pool"),
-                    )
-                )
-            )
+            StringIO(("" if data is None else _struct_types(data)) + "\n" + pool)
         )
         if module is None:
-            module = Module("mir")
-        assert function.target is not None
-        module.data_layout = function.target.data_layout.encode()
-        module.target_triple = function.target.triple.encode()
-        source = next(
-            (
-                candidate
-                for candidate in module.functions
-                if candidate.name == function.name
-            ),
-            None,
-        )
-        if source is None:
-            source = _synthetic_source(function)
-            module.add_global(source)
-        function.source_signature = source
-        function.policy = _read_policy(metadata.get("policy", {}), source)
+            raise ValueError("invalid constant pool")
+        # Pool entries belong to the function, not to the module's data.
         function.constant_pool = [
             g for g in module.globals if isinstance(g, GlobalVariable)
         ]
+        function.policy = _read_policy(metadata.get("policy", {}), target.triple)
         values = {
             str(v): v
             for block in function
@@ -345,25 +294,5 @@ def restore_context(function: MIFunction) -> None:
             values[name] for name in _list(metadata, "defined_values")
         }
         function.exceptions = _read_exceptions(metadata.get("exceptions"))
-        # MIR-owned constants are not source-module symbols. Keep the same
-        # namespace that pool interning saw before the capture.
-        for constant in function.constant_pool:
-            assert isinstance(constant, GlobalVariable)
-            module.symbols.pop(constant.name, None)
-        # Pool names step around the symbols of the data with their prefix.
-        prefix = pool_name_prefix(function.name)
-        symbols = data.symbols if data is not None else {}
-        for name in [name for name in symbols if name.startswith(prefix)]:
-            module.symbols.setdefault(
-                name,
-                GlobalValue(
-                    type=PointerType(0),
-                    name=name,
-                    linkage=Linkage.EXTERNAL,
-                ),
-            )
-        # The plan is derived from the compact source declarations and call
-        # attributes. Register constraints and materialized extension ops are
-        # already present in the MIR graph.
     except (AttributeError, KeyError, TypeError, ValueError, IndexError) as error:
         raise ParseError(f"invalid MIR context: {error}") from error

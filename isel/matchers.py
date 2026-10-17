@@ -122,7 +122,7 @@ def value_type(value: Value) -> Type:
     if isinstance(value.owner, Block):
         function = value.owner.parent
         assert isinstance(function, MIFunction)
-        return source_function(function).arguments[value.number - 1].type
+        return function_declaration(function).arguments[value.number - 1].type
     assert isinstance(value.owner, Operation)
     if value.owner.name in (ops.I_Call, ops.I_Invoke):
         return attr(value.owner, "function_type").return_type
@@ -139,7 +139,11 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
             function = value.owner.parent
             assert isinstance(function, MIFunction)
             if value.owner is function.entry():
-                return source_function(function).arguments[value.number - 1].attributes
+                return (
+                    function_declaration(function)
+                    .arguments[value.number - 1]
+                    .attributes
+                )
             return ()
         return getattr(value, name, default)
     operation = defining_op(value)
@@ -214,12 +218,12 @@ def operation(value: Value) -> Operation:
     return value.owner
 
 
-def source_function(function: MIFunction) -> Function:
-    source = function.source_signature
-    if source is None:
-        source = getattr(function.abi_plan, "source", None)
-    assert isinstance(source, Function)
-    return source
+def function_declaration(function: MIFunction) -> Function:
+    """The function's declaration in the module's data: its signature and
+    calling convention, linkage and visibility."""
+    declaration = function.declaration
+    assert isinstance(declaration, Function), f"@{function.name} has no declaration"
+    return declaration
 
 
 def is_selected(value: object, function: MIFunction) -> TypeGuard[Value]:

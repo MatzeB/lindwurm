@@ -6,11 +6,19 @@
 // store and different sizes.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @pair(ptr)
+declare void @pair_reversed()
+declare void @four_halves(ptr)
+declare void @bytes_all_ones(ptr)
+declare i32 @load_between(ptr)
+declare void @different_bases(ptr, ptr)
+declare void @gap(ptr)
+declare void @volatile_second(ptr)
+declare void @different_sizes(ptr)
+}
 g = import generic
 func @pair {
-  context {
-    source: "declare void @pair(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i32> = g.constant [constant="i32 8"]
     %2:llvm<i32> = g.constant [constant="i32 7"]
@@ -38,9 +46,6 @@ func @pair {
 // }
 // ```
 func @pair_reversed {
-  context {
-    source: "declare void @pair_reversed()",
-  }
   ^entry(%0:state):
     %1:llvm<ptr> = g.ptr_add %7, %8
     %2:llvm<i32> = g.constant [constant="i32 7"]
@@ -75,9 +80,6 @@ func @pair_reversed {
 // }
 // ```
 func @four_halves {
-  context {
-    source: "declare void @four_halves(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i16> = g.constant [constant="i16 4"]
     %2:llvm<i16> = g.constant [constant="i16 3"]
@@ -123,9 +125,6 @@ func @four_halves {
 // }
 // ```
 func @bytes_all_ones {
-  context {
-    source: "declare void @bytes_all_ones(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i8> = g.constant [constant="i8 -1"]
     %2:llvm<i64> = g.constant [constant="i64 1"]
@@ -151,9 +150,6 @@ func @bytes_all_ones {
 // }
 // ```
 func @load_between {
-  context {
-    source: "declare i32 @load_between(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i32> = g.constant [constant="i32 8"]
     %2:llvm<i32> = g.constant [constant="i32 7"]
@@ -183,9 +179,6 @@ func @load_between {
 // }
 // ```
 func @different_bases {
-  context {
-    source: "declare void @different_bases(ptr, ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %1:llvm<i32> = g.constant [constant="i32 8"]
     %2:llvm<i32> = g.constant [constant="i32 7"]
@@ -213,9 +206,6 @@ func @different_bases {
 // }
 // ```
 func @gap {
-  context {
-    source: "declare void @gap(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i32> = g.constant [constant="i32 8"]
     %2:llvm<i32> = g.constant [constant="i32 7"]
@@ -243,9 +233,6 @@ func @gap {
 // }
 // ```
 func @volatile_second {
-  context {
-    source: "declare void @volatile_second(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i32> = g.constant [constant="i32 8"]
     %2:llvm<i32> = g.constant [constant="i32 7"]
@@ -273,9 +260,6 @@ func @volatile_second {
 // }
 // ```
 func @different_sizes {
-  context {
-    source: "declare void @different_sizes(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i16> = g.constant [constant="i16 8"]
     %2:llvm<i32> = g.constant [constant="i32 7"]

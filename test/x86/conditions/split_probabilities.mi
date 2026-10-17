@@ -8,12 +8,10 @@ target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare void @a()
+declare void @split_or(i32, i32)
 }
 g = import generic
 func @split_or {
-  context {
-    source: "declare void @split_or(i32, i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
     %a:llvm<ptr> = g.global [@a]
     %1:llvm<i32> = g.constant [constant="i32 20"]

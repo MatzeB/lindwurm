@@ -43,17 +43,15 @@ from isel.masked_memory import expand_masked_memory
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
-from llvm_ir.linkage import Linkage
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
-from llvm_ir.types import FunctionType, PointerType, typ_void
 from llvm_parse.parser import parse
 from llvm_print.print import DataPrinter
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
-from mir.module_data import data_block
+from mir.module_data import data_block, llvm_references
 from mir.notes import Analysis, NotesPrinter
 from mir.output_blocks import (
     OutputBlockError,
@@ -168,8 +166,12 @@ class CGContext:
     capture: bool = False
     capture_header: str | None = field(default=None, init=False)
     output_target: MIRTarget | None = field(default=None, init=False)
-    # What the data blocks written so far held.
+    # What the data blocks written so far held, and the LLVM definitions the
+    # first block is written for.
     data_printer: DataPrinter | None = field(default=None, init=False, repr=False)
+    data_definitions: list[LLVMFunction] = field(
+        default_factory=list, init=False, repr=False
+    )
     # The MIR module of the LLVM module being compiled, made on first use.
     mir_module: MIModule | None = field(default=None, init=False, repr=False)
     mir_module_source: Module | None = field(default=None, init=False, repr=False)
@@ -323,10 +325,16 @@ class StageContext:
     """Shared configuration and the current IR at a pipeline boundary."""
 
     codegen: CGContext
-    source: LLVMFunction
+    # The LLVM function the stages before llvm2mir work on; None for MIR
+    # input, and nothing after llvm2mir reads it.
+    source: LLVMFunction | None
     module: MIModule
     policy: X86Policy
     value: LLVMFunction | MIFunction
+
+    def llvm(self) -> LLVMFunction:
+        assert self.source is not None, "MIR input has no LLVM function"
+        return self.source
 
     @property
     def layout(self) -> DataLayout:
@@ -347,7 +355,7 @@ def _stage_x86_strength_reduce(state: StageContext) -> None:
     run_pass(
         state.codegen.pass_context,
         x86_strength_reduce,
-        state.source,
+        state.llvm(),
         state.layout,
         state.policy,
     )
@@ -357,7 +365,7 @@ def _stage_llvm2mir(state: StageContext) -> None:
     state.value = run_pass_transform(
         state.codegen.pass_context,
         llvm2mir,
-        state.source,
+        state.llvm(),
         module=state.module,
         parallel_loads=state.codegen.parallel_loads,
         constant_load_state=state.codegen.constant_load_state,
@@ -449,7 +457,7 @@ def _stage_split_x86_conditions(state: StageContext) -> None:
 
 
 def _stage_plan_x86_abi(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, plan_x86_abi, state.mir(), state.source)
+    run_pass(state.codegen.pass_context, plan_x86_abi, state.mir())
 
 
 def _stage_legalize_scalar_types(state: StageContext) -> None:
@@ -723,7 +731,6 @@ def _mir_module(ctx: CGContext, llvm_module: Module) -> MIModule:
 def _run_function(
     ctx: CGContext, state: StageContext, function_number: int, *, footer: bool
 ) -> None:
-    llvm_function = state.source
     try:
         stages = selected_stages(ctx)
         last_index = 0
@@ -742,6 +749,9 @@ def _run_function(
         return
     function = state.mir()
     policy = state.policy
+    # The symbol and its attributes are those of its declaration in the data.
+    declaration = function.declaration
+    assert declaration is not None
 
     # MIR-owned pool entries are named and emitted with their function.
     constant_pool = [
@@ -753,14 +763,14 @@ def _run_function(
 
     x86_emit_function(
         ctx.asm_out,
-        llvm_function.name,
+        function.name,
         function,
         function_number=function_number,
-        linkage=llvm_function.linkage,
+        linkage=declaration.linkage,
         symbol_names=ctx.symbol_names,
         alignment=policy.function_alignment,
         object_format=ctx.object_format,
-        visibility=llvm_function.visibility,
+        visibility=declaration.visibility,
         avx=X86Feature.FeatureAVX in policy.features,
         rtlib_use_got=policy.rtlib_use_got,
         unwind_table=policy.unwind_table,
@@ -787,14 +797,21 @@ def write_mir(state: StageContext, function: MIFunction) -> None:
         ctx.output_target = target
     elif target != ctx.output_target:
         raise ValueError("MIR output functions must share a target")
-    # Functions are written as they are done, so the data a function needs
-    # comes in a block before it, past what earlier blocks held. The first
-    # one holds what every function of the module in hand needs.
+    # The first data block holds what all functions to be written need, as
+    # far as that is known up front: those of the module in hand and the
+    # LLVM definitions still to come. A function that needs more gets it in
+    # a block of its own before it.
     data = state.module.data
     if data is not None:
         if ctx.data_printer is None or ctx.data_printer.module is not data:
             ctx.data_printer = DataPrinter(data)
-            out.write(data_block(state.module, printer=ctx.data_printer))
+            out.write(
+                data_block(
+                    state.module,
+                    printer=ctx.data_printer,
+                    extra=llvm_references(ctx.data_definitions),
+                )
+            )
         out.write(data_block(state.module, [function], ctx.data_printer))
     # Functions are written as they are done, so a dialect is imported where
     # one first needs it.
@@ -842,19 +859,7 @@ def write_stopped(
         elif ctx.capture_header != header:
             raise ValueError("captured functions require the same RUN options")
         policy = value.policy if isinstance(value.policy, X86Policy) else state.policy
-        pipeline = pipeline_stages()
-        materialize_index = next(
-            i
-            for i, stage in enumerate(pipeline)
-            if stage.name == pass_name(materialize_x86_abi)
-        )
-        boundary_index = index if before else index + 1
-        capture_context(
-            value,
-            state.source,
-            policy,
-            include_source=boundary_index <= materialize_index,
-        )
+        capture_context(value, policy)
     if isinstance(value, MIFunction):
         write_mir(state, value)
     else:
@@ -889,23 +894,6 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
     verify_mir(ctx.pass_context, "parsing", function)
-    source = function.source_signature
-    if source is None:
-        source = getattr(function.abi_plan, "source", None)
-    if not isinstance(source, LLVMFunction):
-        # Machine passes do not consult a source signature.
-        source = LLVMFunction(
-            type=PointerType(0),
-            name=function.name,
-            linkage=Linkage.EXTERNAL,
-            value_type=FunctionType(typ_void, (), False),
-        )
-        assert function.target is not None
-        Module(
-            "mir",
-            data_layout=function.target.data_layout.encode(),
-            target_triple=function.target.triple.encode(),
-        ).add_global(source)
     # Parsed context belongs to this boundary only. Keep it for a pure reprint;
     # running passes must not print stale ABI references or stale definedness.
     stages = selected_stages(ctx, mir=True)
@@ -924,13 +912,13 @@ def cg_mir(ctx: CGContext, function: MIFunction) -> None:
             for operation in block
         )
     ):
-        plan_x86_abi(function, source)
+        plan_x86_abi(function)
     if stages:
         function.capture_metadata = {}
     assert function.module is not None
     state = StageContext(
         ctx,
-        source,
+        None,
         function.module,
         configured_policy(ctx, function_policy(function)),
         function,
@@ -1508,6 +1496,11 @@ def main(argv: list[str] | None = None) -> None:
                 _check_output_blocks(Path(llvm_ir), text, asm_out.getvalue(), args)
             return
         module_globals = list(llvm_module.globals)
+        cg_context.data_definitions = [
+            f
+            for f in llvm_module.functions
+            if f and (selected_functions is None or f.name in selected_functions)
+        ]
         function_number = 0
         for llvm_function in llvm_module.functions:
             if not llvm_function:

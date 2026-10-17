@@ -9,6 +9,49 @@ data {
 declare i64 @llvm.umax.i64(i64, i64)
 declare i32 @llvm.smax.i32(i32, i32)
 declare i32 @llvm.smin.i32(i32, i32)
+declare i64 @one_zero(i64, i64)
+declare i32 @one_zero_eq(i32)
+declare i64 @zero_one(i64, i64)
+declare i32 @zero_one_eq(i32)
+declare i64 @minus_one_zero(i64, i64)
+declare i32 @minus_one_zero_eq(i32)
+declare i64 @zero_minus_one(i64, i64)
+declare i32 @zero_minus_one_eq(i32)
+declare i64 @plus_one(i64, i64)
+declare i32 @plus_one_eq(i32)
+declare i64 @minus_one(i64, i64)
+declare i32 @minus_one_eq(i32)
+declare i64 @pow2_zero(i64, i64)
+declare i32 @pow2_zero_eq(i32)
+declare i64 @zero_pow2(i64, i64)
+declare i32 @zero_pow2_eq(i32)
+declare i64 @diff_pow2(i64, i64)
+declare i32 @diff_pow2_eq(i32)
+declare i64 @diff_8(i64, i64)
+declare i32 @diff_8_eq(i32)
+declare i64 @diff_3(i64, i64)
+declare i32 @diff_3_eq(i32)
+declare i64 @diff_5_neg(i64, i64)
+declare i32 @diff_5_neg_eq(i32)
+declare i64 @diff_45(i64, i64)
+declare i32 @diff_45_eq(i32)
+declare i64 @other(i64, i64)
+declare i32 @other_eq(i32)
+declare i64 @big(i64, i64)
+declare i32 @big_eq(i32)
+declare i64 @no_form(i64, i64)
+declare i32 @no_form_eq(i32)
+declare i64 @below(i64, i64)
+declare i64 @above_plus(i64, i64)
+declare i64 @nonzero(i64)
+declare i64 @float_less(double, double)
+declare i64 @loaded(ptr)
+declare i64 @loaded_kept(ptr)
+declare i64 @shared(i64, i64, ptr)
+declare i8 @narrow(i8)
+declare i64 @at_least_one(i64)
+declare i32 @not_negative(i32)
+declare i32 @not_positive(i32)
 }
 g = import generic
 // Selects between two integer constants, which the generic rewrite turns
@@ -17,9 +60,6 @@ g = import generic
 // is no comparison, and a comparison with another user.
 // Guard: preserve the selected constants and comparison polarity.
 func @one_zero {
-  context {
-    source: "declare i64 @one_zero(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 0"]
     %2:llvm<i64> = g.constant [constant="i64 1"]
@@ -43,9 +83,6 @@ func @one_zero {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @one_zero_eq {
-  context {
-    source: "declare i32 @one_zero_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 1"]
     %2:llvm<i32> = g.constant [constant="i32 0"]
@@ -69,9 +106,6 @@ func @one_zero_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @zero_one {
-  context {
-    source: "declare i64 @zero_one(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 1"]
     %2:llvm<i64> = g.constant [constant="i64 0"]
@@ -95,9 +129,6 @@ func @zero_one {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @zero_one_eq {
-  context {
-    source: "declare i32 @zero_one_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 1"]
     %2:llvm<i32> = g.constant [constant="i32 0"]
@@ -121,9 +152,6 @@ func @zero_one_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @minus_one_zero {
-  context {
-    source: "declare i64 @minus_one_zero(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 0"]
     %2:llvm<i64> = g.constant [constant="i64 -1"]
@@ -149,9 +177,6 @@ func @minus_one_zero {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @minus_one_zero_eq {
-  context {
-    source: "declare i32 @minus_one_zero_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 -1"]
     %2:llvm<i32> = g.constant [constant="i32 0"]
@@ -177,9 +202,6 @@ func @minus_one_zero_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @zero_minus_one {
-  context {
-    source: "declare i64 @zero_minus_one(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 -1"]
     %2:llvm<i64> = g.constant [constant="i64 0"]
@@ -205,9 +227,6 @@ func @zero_minus_one {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @zero_minus_one_eq {
-  context {
-    source: "declare i32 @zero_minus_one_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 -1"]
     %2:llvm<i32> = g.constant [constant="i32 0"]
@@ -233,9 +252,6 @@ func @zero_minus_one_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @plus_one {
-  context {
-    source: "declare i64 @plus_one(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 42"]
     %2:llvm<i64> = g.constant [constant="i64 43"]
@@ -261,9 +277,6 @@ func @plus_one {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @plus_one_eq {
-  context {
-    source: "declare i32 @plus_one_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 42"]
     %2:llvm<i32> = g.constant [constant="i32 43"]
@@ -291,9 +304,6 @@ func @plus_one_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @minus_one {
-  context {
-    source: "declare i64 @minus_one(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 42"]
     %2:llvm<i64> = g.constant [constant="i64 41"]
@@ -319,9 +329,6 @@ func @minus_one {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @minus_one_eq {
-  context {
-    source: "declare i32 @minus_one_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 42"]
     %2:llvm<i32> = g.constant [constant="i32 41"]
@@ -349,9 +356,6 @@ func @minus_one_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @pow2_zero {
-  context {
-    source: "declare i64 @pow2_zero(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 0"]
     %2:llvm<i64> = g.constant [constant="i64 16"]
@@ -377,9 +381,6 @@ func @pow2_zero {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @pow2_zero_eq {
-  context {
-    source: "declare i32 @pow2_zero_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 16"]
     %2:llvm<i32> = g.constant [constant="i32 0"]
@@ -405,9 +406,6 @@ func @pow2_zero_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @zero_pow2 {
-  context {
-    source: "declare i64 @zero_pow2(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 16"]
     %2:llvm<i64> = g.constant [constant="i64 0"]
@@ -433,9 +431,6 @@ func @zero_pow2 {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @zero_pow2_eq {
-  context {
-    source: "declare i32 @zero_pow2_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 16"]
     %2:llvm<i32> = g.constant [constant="i32 0"]
@@ -461,9 +456,6 @@ func @zero_pow2_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_pow2 {
-  context {
-    source: "declare i64 @diff_pow2(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 9437184"]
     %2:llvm<i64> = g.constant [constant="i64 8388608"]
@@ -491,9 +483,6 @@ func @diff_pow2 {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_pow2_eq {
-  context {
-    source: "declare i32 @diff_pow2_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 9437184"]
     %2:llvm<i32> = g.constant [constant="i32 8388608"]
@@ -523,9 +512,6 @@ func @diff_pow2_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_8 {
-  context {
-    source: "declare i64 @diff_8(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 42"]
     %2:llvm<i64> = g.constant [constant="i64 50"]
@@ -553,9 +539,6 @@ func @diff_8 {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_8_eq {
-  context {
-    source: "declare i32 @diff_8_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 42"]
     %2:llvm<i32> = g.constant [constant="i32 50"]
@@ -585,9 +568,6 @@ func @diff_8_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_3 {
-  context {
-    source: "declare i64 @diff_3(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 42"]
     %2:llvm<i64> = g.constant [constant="i64 45"]
@@ -615,9 +595,6 @@ func @diff_3 {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_3_eq {
-  context {
-    source: "declare i32 @diff_3_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 42"]
     %2:llvm<i32> = g.constant [constant="i32 45"]
@@ -647,9 +624,6 @@ func @diff_3_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_5_neg {
-  context {
-    source: "declare i64 @diff_5_neg(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 42"]
     %2:llvm<i64> = g.constant [constant="i64 37"]
@@ -677,9 +651,6 @@ func @diff_5_neg {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_5_neg_eq {
-  context {
-    source: "declare i32 @diff_5_neg_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 42"]
     %2:llvm<i32> = g.constant [constant="i32 37"]
@@ -709,9 +680,6 @@ func @diff_5_neg_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_45 {
-  context {
-    source: "declare i64 @diff_45(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 42"]
     %2:llvm<i64> = g.constant [constant="i64 87"]
@@ -742,9 +710,6 @@ func @diff_45 {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @diff_45_eq {
-  context {
-    source: "declare i32 @diff_45_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 42"]
     %2:llvm<i32> = g.constant [constant="i32 87"]
@@ -777,9 +742,6 @@ func @diff_45_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @other {
-  context {
-    source: "declare i64 @other(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 3"]
     %2:llvm<i64> = g.constant [constant="i64 131"]
@@ -807,9 +769,6 @@ func @other {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @other_eq {
-  context {
-    source: "declare i32 @other_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 3"]
     %2:llvm<i32> = g.constant [constant="i32 131"]
@@ -839,9 +798,6 @@ func @other_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @big {
-  context {
-    source: "declare i64 @big(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 -9223372036854775808"]
     %2:llvm<i64> = g.constant [constant="i64 4"]
@@ -865,9 +821,6 @@ func @big {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @big_eq {
-  context {
-    source: "declare i32 @big_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 9"]
     %2:llvm<i32> = g.constant [constant="i32 4"]
@@ -897,9 +850,6 @@ func @big_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @no_form {
-  context {
-    source: "declare i64 @no_form(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 100"]
     %2:llvm<i64> = g.constant [constant="i64 7"]
@@ -923,9 +873,6 @@ func @no_form {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @no_form_eq {
-  context {
-    source: "declare i32 @no_form_eq(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 100"]
     %2:llvm<i32> = g.constant [constant="i32 7"]
@@ -951,9 +898,6 @@ func @no_form_eq {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @below {
-  context {
-    source: "declare i64 @below(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 0"]
     %2:llvm<i64> = g.constant [constant="i64 -1"]
@@ -979,9 +923,6 @@ func @below {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @above_plus {
-  context {
-    source: "declare i64 @above_plus(i64, i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 10"]
     %2:llvm<i64> = g.constant [constant="i64 9"]
@@ -1007,9 +948,6 @@ func @above_plus {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @nonzero {
-  context {
-    source: "declare i64 @nonzero(i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 -1"]
     %2:llvm<i64> = g.constant [constant="i64 0"]
@@ -1035,9 +973,6 @@ func @nonzero {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @float_less {
-  context {
-    source: "declare i64 @float_less(double, double)",
-  }
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
     %1:llvm<i64> = g.constant [constant="i64 10"]
     %2:llvm<i64> = g.constant [constant="i64 2"]
@@ -1065,9 +1000,6 @@ func @float_less {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @loaded {
-  context {
-    source: "declare i64 @loaded(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i64> = g.constant [constant="i64 0"]
     %2:llvm<i64> = g.constant [constant="i64 -1"]
@@ -1093,9 +1025,6 @@ func @loaded {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @loaded_kept {
-  context {
-    source: "declare i64 @loaded_kept(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i64> = g.constant [constant="i64 48"]
     %2:llvm<i64> = g.constant [constant="i64 32"]
@@ -1119,9 +1048,6 @@ func @loaded_kept {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @shared {
-  context {
-    source: "declare i64 @shared(i64, i64, ptr)",
-  }
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %q:llvm<ptr>):
     %1:llvm<i64> = g.constant [constant="i64 48"]
     %2:llvm<i64> = g.constant [constant="i64 32"]
@@ -1154,9 +1080,6 @@ func @shared {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @narrow {
-  context {
-    source: "declare i8 @narrow(i8)",
-  }
   ^entry(%0:state, %x:llvm<i8>):
     %1:llvm<i8> = g.constant [constant="i8 127"]
     %2:llvm<i8> = g.constant [constant="i8 -128"]
@@ -1185,9 +1108,6 @@ func @narrow {
 // Bounds by 0 or 1, as min/max expand to selects.
 // Guard: preserve the selected constants and comparison polarity.
 func @at_least_one {
-  context {
-    source: "declare i64 @at_least_one(i64)",
-  }
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<i64> = g.constant [constant="i64 1"]
     %llvm.umax.i64:llvm<ptr> = g.global [@llvm.umax.i64]
@@ -1217,9 +1137,6 @@ func @at_least_one {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @not_negative {
-  context {
-    source: "declare i32 @not_negative(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 0"]
     %llvm.smax.i32:llvm<ptr> = g.global [@llvm.smax.i32]
@@ -1248,9 +1165,6 @@ func @not_negative {
 // ```
 // Guard: preserve the selected constants and comparison polarity.
 func @not_positive {
-  context {
-    source: "declare i32 @not_positive(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 0"]
     %llvm.smin.i32:llvm<ptr> = g.global [@llvm.smin.i32]

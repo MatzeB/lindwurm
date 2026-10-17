@@ -20,19 +20,19 @@ literally, and a failed check leaves the file an update would write.
 
   $ sed '/^\/\/ ```output$/,/^\/\/ ```$/d' ${TESTDIR}/pass_abs.mi > update.mi
   $ cg_test.py --check update.mi; echo $?
-  update.mi:15: @abs has no output block; use --update
+  update.mi:18: @abs has no output block; use --update
   update.mi: output differs; see update.mi.err or use --update
   1
   $ cg_test.py --update update.mi
-  update.mi:16: @abs: block added
+  update.mi:19: @abs: block added
   update.mi: updated
   $ cmp ${TESTDIR}/pass_abs.mi update.mi
   $ cg_test.py --update update.mi
   $ sed 's/^\/\/     x.RET64$/\/\/     x.RET32/' update.mi > changed.mi
   $ cg_test.py --check changed.mi; echo $?
-  --- changed.mi:16-26 @abs expected
-  +++ changed.mi.err:16-26 @abs actual
-  @@ -19,7 +19,7 @@
+  --- changed.mi:19-29 @abs expected
+  +++ changed.mi.err:19-29 @abs actual
+  @@ -22,7 +22,7 @@
    //     %9:x.eflags = x.TEST32rr %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
    //     %10:x.gr64<sub_32bit> = x.CMOV32rr [$x.sign] %9:x.eflags, %1:x.gr64<sub_32bit>, %11:x.gr64<sub_32bit>
    //     %11:x.gr64<sub_32bit>, %12:x.eflags = x.NEG32r %1:x.gr64<sub_32bit>
@@ -50,12 +50,15 @@ The preamble and postamble are tracked only on request, and from then on
 because their blocks are there.
 
   $ cg_test.py --update --preamble update.mi
-  update.mi:6: preamble: block added
+  update.mi:9: preamble: block added
   update.mi: updated
   $ sed -n '/```preamble/,/^\/\/ ```$/p' update.mi
   // ```preamble
   // target triple = "x86_64-unknown-linux-gnu"
   // target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+  // data {
+  // declare i32 @abs(i32)
+  // }
   // x = import x86
   // ```
   $ cg_test.py --check update.mi

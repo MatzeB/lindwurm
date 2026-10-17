@@ -7,12 +7,12 @@ data {
 declare double @llvm.floor.f64(double)
 declare float @llvm.floor.f32(float)
 declare double @llvm.pow.f64(double, double)
+declare double @call_floor(double)
+declare float @call_floorf(float)
+declare double @call_pow(double, double)
 }
 g = import generic
 func @call_floor {
-  context {
-    source: "declare double @call_floor(double)",
-  }
   ^entry(%0:state, %x:llvm<double>):
     %llvm.floor.f64:llvm<ptr> = g.global [@llvm.floor.f64]
     %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.floor.f64, %x, %0
@@ -32,9 +32,6 @@ func @call_floor {
 // }
 // ```
 func @call_floorf {
-  context {
-    source: "declare float @call_floorf(float)",
-  }
   ^entry(%0:state, %x:llvm<float>):
     %llvm.floor.f32:llvm<ptr> = g.global [@llvm.floor.f32]
     %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.floor.f32, %x, %0
@@ -54,9 +51,6 @@ func @call_floorf {
 // }
 // ```
 func @call_pow {
-  context {
-    source: "declare double @call_pow(double, double)",
-  }
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
     %llvm.pow.f64:llvm<ptr> = g.global [@llvm.pow.f64]
     %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double)">] %llvm.pow.f64, %x, %y, %0

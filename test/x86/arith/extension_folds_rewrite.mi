@@ -4,15 +4,17 @@
 // low half, so that the extension can take the load (isel/generic_rewrite.py).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @load_and_index(ptr, ptr, i32)
+declare i64 @extension_chain(ptr)
+declare i32 @truncated_extension(i8)
+}
 g = import generic
 // Extensions that take their loads and fold into each other, and switch
 // selectors extended as their tests need.
 // The 32-bit load also feeds an add: it loads sign-extended, and the add
 // reads its low half.
 func @load_and_index {
-  context {
-    source: "declare i32 @load_and_index(ptr, ptr, i32)",
-  }
   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<ptr>, %k:llvm<i32>):
     %1:llvm<i8> = g.constant [constant="i8 0"]
     %v:llvm<i32>, %2:state = g.load %p, %0
@@ -41,9 +43,6 @@ func @load_and_index {
 // ```
 // One extension where two follow each other.
 func @extension_chain {
-  context {
-    source: "declare i64 @extension_chain(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %x:llvm<i8>, %1:state = g.load %p, %0
     %a:llvm<i32> = g.sext %x
@@ -63,9 +62,6 @@ func @extension_chain {
 // }
 // ```
 func @truncated_extension {
-  context {
-    source: "declare i32 @truncated_extension(i8)",
-  }
   ^entry(%0:state, %x:llvm<i8>):
     %a:llvm<i64> = g.sext %x
     %b:llvm<i32> = g.trunc %a

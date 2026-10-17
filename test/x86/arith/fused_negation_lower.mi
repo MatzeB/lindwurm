@@ -6,6 +6,10 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 data {
 declare double @llvm.fmuladd.f64(double, double, double)
 declare <2 x double> @llvm.fmuladd.v2f64(<2 x double>, <2 x double>, <2 x double>)
+declare double @negated_factor(double, double, double, double) "target-features"="+avx,+fma"
+declare void @negated_splat(ptr, ptr, double, double, ptr) "target-features"="+avx,+fma"
+declare double @other_use(double, double, double, ptr) "target-features"="+avx,+fma"
+declare double @no_fma(double, double, double)
 }
 g = import generic
 // With FMA, negations move out into multiply-add factors (isel/negation.py),
@@ -13,7 +17,6 @@ g = import generic
 // -x * y + z is vfnmadd, and so is the negation inside a product.
 func @negated_factor {
   context {
-    source: "declare double @negated_factor(double, double, double, double) \"target-features\"=\"+avx,+fma\"",
     policy: {
       features: [
         "FeatureAVX",
@@ -66,7 +69,6 @@ func @negated_factor {
 // with it a negated product: both vfnmadd, the scalar use too.
 func @negated_splat {
   context {
-    source: "declare void @negated_splat(ptr, ptr, double, double, ptr) \"target-features\"=\"+avx,+fma\"",
     policy: {
       features: [
         "FeatureAVX",
@@ -152,7 +154,6 @@ func @negated_splat {
 // takes its own, which vfnmadd absorbs.
 func @other_use {
   context {
-    source: "declare double @other_use(double, double, double, ptr) \"target-features\"=\"+avx,+fma\"",
     policy: {
       features: [
         "FeatureAVX",
@@ -207,9 +208,6 @@ func @other_use {
 // ```
 // Without FMA nothing absorbs it: the negation stays a sign flip.
 func @no_fma {
-  context {
-    source: "declare double @no_fma(double, double, double)",
-  }
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>):
     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
     %n:llvm<double> = g.fneg %x

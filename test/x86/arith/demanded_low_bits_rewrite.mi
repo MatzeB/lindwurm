@@ -4,12 +4,13 @@
 // and a subtraction, before instruction selection sees a multiply.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @times_255(i32, i32)
+declare i8 @times_254(i32, i32)
+}
 g = import generic
 // Multiplications whose products are read as bytes.
 func @times_255 {
-  context {
-    source: "declare i8 @times_255(i32, i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 255"]
     %m:llvm<i32> = g.mul [flags=("nuw")] %q, %1
@@ -33,9 +34,6 @@ func @times_255 {
 // }
 // ```
 func @times_254 {
-  context {
-    source: "declare i8 @times_254(i32, i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 254"]
     %m:llvm<i32> = g.mul %q, %1

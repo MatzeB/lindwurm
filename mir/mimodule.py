@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
 from llvm_ir.module import Module
 
 from .target import MIRTarget
@@ -41,6 +42,10 @@ class MIModule:
         assert function.module is None, f"{function.name} already has a module"
         function.module = self
         self.functions.append(function)
+        if function.declaration is None and self.data is not None:
+            declaration = self.data.symbols.get(function.name)
+            if isinstance(declaration, Function):
+                function.declaration = declaration
 
     def replace(self, old: MIFunction, new: MIFunction) -> None:
         """Put `new` in the place of `old`, as selection does with its result."""

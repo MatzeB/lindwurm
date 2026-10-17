@@ -10,12 +10,10 @@ declare void @d()
 declare void @c()
 declare void @b()
 declare void @a()
+declare void @weighted_switch(i32)
 }
 g = import generic
 func @weighted_switch {
-  context {
-    source: "declare void @weighted_switch(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %d:llvm<ptr> = g.global [@d]
     %c:llvm<ptr> = g.global [@c]

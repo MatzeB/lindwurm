@@ -215,7 +215,7 @@ def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
         for operation in block.operations
     ):
         return None
-    personality = g.source_function(function).personality
+    personality = g.function_declaration(function).personality
     if not isinstance(personality, GlobalValue):
         return None
     ids = exception_type_ids(function)

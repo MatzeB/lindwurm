@@ -5,12 +5,10 @@ target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare void @show(i8 signext, i8 zeroext)
+declare void @pass(ptr, i8)
 }
 g = import generic
 func @pass {
-  context {
-    source: "declare void @pass(ptr, i8)",
-  }
   ^entry(%0:state, %p:i64<ptr>, %y:i32<i8>):
     %show:i64<ptr> = g.global [@show]
     %x:i32<i8>, %1:state = g.load %p, %0

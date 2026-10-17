@@ -1031,7 +1031,9 @@ def _stack_pointer(ctx: X86ISel, slot: StackObject) -> Value:
 def _setup_function_arguments(ctx: X86ISel) -> None:
     """Capture incoming values before the body can overwrite their locations."""
     arguments = ctx.source.entry().arguments[1:]
-    function_type = cast(LLVMFunctionType, g.source_function(ctx.source).value_type)
+    function_type = cast(
+        LLVMFunctionType, g.function_declaration(ctx.source).value_type
+    )
     convention = ctx.calling_convention
     register_values = dict(zip(convention.arguments, ctx.arguments, strict=True))
     for llvm_arg, location in zip(
@@ -2294,7 +2296,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     if (
         len(g.call_arguments(call)) > len(GR_PARAMETER_REGS)
         or cast(
-            LLVMFunctionType, g.source_function(function).value_type
+            LLVMFunctionType, g.function_declaration(function).value_type
         ).variable_arguments
     ):
         return None
@@ -2306,7 +2308,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
             or len(g.data_uses(call)) != 1
             or g.attr(call, "function_type").return_type
             != cast(
-                LLVMFunctionType, g.source_function(function).value_type
+                LLVMFunctionType, g.function_declaration(function).value_type
             ).return_type
         ):
             return None
@@ -5285,7 +5287,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     if not isinstance(plan, ABIPlan):
         raise ValueError("x86 selection requires an ABI plan")
     graph = ir_function
-    function_type = cast(LLVMFunctionType, g.source_function(graph).value_type)
+    function_type = cast(LLVMFunctionType, g.function_declaration(graph).value_type)
     calling_convention = plan.function or decide_calling_conv(
         function_type, for_call=False
     )
@@ -5293,7 +5295,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         graph.module.data_layout
         if graph.module is not None
         else DataLayout(
-            g.source_function(graph).parent.data_layout
+            g.function_declaration(graph).parent.data_layout
             or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
         )
     )
@@ -5317,6 +5319,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     if policy.isel_am_protect:
         ctx.protected_addresses = protected_addresses(graph)
     ctx.function.name = ir_function.name
+    ctx.function.declaration = ir_function.declaration
     ctx.previous_effect = previous_effects(graph)
     function = _select_function(ctx)
     function.exceptions = _isel_eh.function_exceptions(ir_function)

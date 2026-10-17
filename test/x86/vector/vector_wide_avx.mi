@@ -8,6 +8,24 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 data {
 declare i32 @llvm.vector.reduce.add.v16i32(<16 x i32>)
 declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
+declare void @add_v8i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @mul_v4i64(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @ashr_v32i8_3(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @fneg_v8float(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @sext_v16i8_i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @trunc_v16i32_i16(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @deinterleave_v64i8(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @reverse_v8i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @interleave_v8i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @reduce_add_v16i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @loop_v8i32(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @zext_v16i8_i64(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @trunc_v32i32_i8(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @mul_v32i8(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @lshr_lanes_v4i64(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @ashr_v4i64_13(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @zext_v3i8_i64(ptr, ptr, ptr) "target-cpu"="haswell"
+declare void @fmuladd_v8float(ptr, ptr, ptr) "target-cpu"="haswell"
 }
 g = import generic
 // vector_wide.ll compiled for haswell (AVX2, FMA): the same operations in
@@ -16,7 +34,6 @@ g = import generic
 // flow.
 func @add_v8i32 {
   context {
-    source: "declare void @add_v8i32(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -49,7 +66,6 @@ func @add_v8i32 {
 // flow.
 func @mul_v4i64 {
   context {
-    source: "declare void @mul_v4i64(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -82,7 +98,6 @@ func @mul_v4i64 {
 // lanes and value flow.
 func @ashr_v32i8_3 {
   context {
-    source: "declare void @ashr_v32i8_3(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -113,7 +128,6 @@ func @ashr_v32i8_3 {
 // flow.
 func @fneg_v8float {
   context {
-    source: "declare void @fneg_v8float(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -142,7 +156,6 @@ func @fneg_v8float {
 // lanes and value flow.
 func @sext_v16i8_i32 {
   context {
-    source: "declare void @sext_v16i8_i32(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -181,7 +194,6 @@ func @sext_v16i8_i32 {
 // matching lanes and value flow.
 func @trunc_v16i32_i16 {
   context {
-    source: "declare void @trunc_v16i32_i16(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -218,7 +230,6 @@ func @trunc_v16i32_i16 {
 // matching lanes and value flow.
 func @deinterleave_v64i8 {
   context {
-    source: "declare void @deinterleave_v64i8(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -276,7 +287,6 @@ func @deinterleave_v64i8 {
 // matching lanes and value flow.
 func @reverse_v8i32 {
   context {
-    source: "declare void @reverse_v8i32(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -318,7 +328,6 @@ func @reverse_v8i32 {
 // lanes and value flow.
 func @interleave_v8i32 {
   context {
-    source: "declare void @interleave_v8i32(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -358,7 +367,6 @@ func @interleave_v8i32 {
 // lanes and value flow.
 func @reduce_add_v16i32 {
   context {
-    source: "declare void @reduce_add_v16i32(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -395,7 +403,6 @@ func @reduce_add_v16i32 {
 // and value flow.
 func @loop_v8i32 {
   context {
-    source: "declare void @loop_v8i32(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -460,7 +467,6 @@ func @loop_v8i32 {
 // lanes and value flow.
 func @zext_v16i8_i64 {
   context {
-    source: "declare void @zext_v16i8_i64(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -549,7 +555,6 @@ func @zext_v16i8_i64 {
 // lanes and value flow.
 func @trunc_v32i32_i8 {
   context {
-    source: "declare void @trunc_v32i32_i8(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -597,7 +602,6 @@ func @trunc_v32i32_i8 {
 // flow.
 func @mul_v32i8 {
   context {
-    source: "declare void @mul_v32i8(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -630,7 +634,6 @@ func @mul_v32i8 {
 // 56>; preserve matching lanes and value flow.
 func @lshr_lanes_v4i64 {
   context {
-    source: "declare void @lshr_lanes_v4i64(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -661,7 +664,6 @@ func @lshr_lanes_v4i64 {
 // preserve matching lanes and value flow.
 func @ashr_v4i64_13 {
   context {
-    source: "declare void @ashr_v4i64_13(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -692,7 +694,6 @@ func @ashr_v4i64_13 {
 // and value flow.
 func @zext_v3i8_i64 {
   context {
-    source: "declare void @zext_v3i8_i64(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",
@@ -736,7 +737,6 @@ func @zext_v3i8_i64 {
 // value flow.
 func @fmuladd_v8float {
   context {
-    source: "declare void @fmuladd_v8float(ptr, ptr, ptr) \"target-cpu\"=\"haswell\"",
     policy: {
       target_cpu: "haswell",
       tune_cpu: "haswell",

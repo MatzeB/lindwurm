@@ -59,7 +59,7 @@ def test_exact_bits_and_load_state(typ: Type, width: int, kind: str) -> None:
     set_operand(returned, 0, constant)
     symbols, globals_before = dict(module.symbols), tuple(module.globals)
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     operation = next(
         op for block in function for op in block if op.name is ops.I_Constant
     )

@@ -48,18 +48,18 @@ Ordinary stop/print dumps stay compact and omit standalone context.
 Use `--capture` when a dump needs facts the graph and target cannot recover.
 At pre-isel boundaries, the entry and exit signatures carry ABI registers and
 extensions; target conventions derive callee-saved registers, clobbers, and
-argument locations, so no ABI plan is serialized. The context omits defaults,
-version tags, and the original function declaration when the signature can be
-recovered from block arguments. It retains policy overrides (for example a
-non-default CPU or frame-pointer attribute), definedness facts, and owned
-constant-pool data. It contains no LLVM function bodies. Source declarations
-remain in captures before ABI materialization, where later passes still
-need them.
+argument locations, so no ABI plan is serialized. The context omits defaults
+and version tags. It retains policy overrides (for example a non-default CPU
+or frame-pointer attribute; features only where they differ from those of
+the CPU names), definedness facts, and owned constant-pool data. It contains
+no LLVM function bodies.
 
 What the functions refer to in the module is not context but the module's
-data, in the file's `data` block (doc/mir_syntax.md): the declarations of
-callees with the ABI attributes call selection reads, the variables, the
-identified types and the module flags. Every MIR file the driver writes has
+data, in the file's `data` block (doc/mir_syntax.md): the function's own
+declaration with the signature the ABI reads, the declarations of callees
+with the ABI attributes call selection reads, the variables, the identified
+types and the module flags. A function whose declaration the data lacks
+gets one recovered from its entry and exit block arguments. Every MIR file the driver writes has
 it, a capture or not. A pool entry is named `const.<function>.` followed by
 its contents, with a suffix that steps around symbols of the module, so the
 data also holds the module's symbols with that prefix; no other symbol can

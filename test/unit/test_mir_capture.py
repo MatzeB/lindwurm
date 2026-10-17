@@ -188,17 +188,20 @@ def test_capture_preserves_policy_derived_from_module_flags() -> None:
     !0 = !{i32 7, !"PIC Level", i32 2}
     """
     text = _dump(source, ISEL, capture=True, before=True)
-    function = parse_mir(StringIO(text)).functions[0]
+    module = parse_mir(StringIO(text))
+    function = module.functions[0]
     assert function_policy(function).shared_library
-    signature = function.source_signature
-    assert isinstance(signature, Function)
-    assert not signature.parent.metadata_nodes
+    # The flags travel in the module's data, with the function's declaration.
+    assert module.data is not None and module.data.module_flag("PIC Level") == 2
+    assert isinstance(function.declaration, Function)
+    assert module.data.symbols["f"] is function.declaration
 
 
 @pytest.mark.parametrize("key", ["start_before", "start_occurrence"])
 def test_boundary_fields_are_rejected(key: str) -> None:
     text = _dump(SOURCES[0], ISEL, capture=True, before=True)
-    text = text.replace(
+    start = text.index("\nfunc ")
+    text = text[:start] + text[start:].replace(
         "{\n",
         f'{{\n  context {{\n    {key}: "obsolete",\n  }}\n',
         1,

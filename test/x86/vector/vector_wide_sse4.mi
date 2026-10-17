@@ -7,13 +7,19 @@ target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare <8 x float> @llvm.fmuladd.v8f32(<8 x float>, <8 x float>, <8 x float>)
+declare void @mul_v8i32(ptr, ptr, ptr) "target-cpu"="nehalem"
+declare void @sext_v16i8_i32(ptr, ptr, ptr) "target-cpu"="nehalem"
+declare void @zext_v8i32_i64(ptr, ptr, ptr) "target-cpu"="nehalem"
+declare void @trunc_v16i32_i8(ptr, ptr, ptr) "target-cpu"="nehalem"
+declare void @deinterleave_v64i8(ptr, ptr, ptr) "target-cpu"="nehalem"
+declare void @ashr_v4i64_13(ptr, ptr, ptr) "target-cpu"="nehalem"
+declare void @fmuladd_v8float(ptr, ptr, ptr) "target-cpu"="nehalem"
 }
 g = import generic
 // Guard mul_v8i32: mul <8 x i32> %a, %b; preserve matching lanes and value
 // flow.
 func @mul_v8i32 {
   context {
-    source: "declare void @mul_v8i32(ptr, ptr, ptr) \"target-cpu\"=\"nehalem\"",
     policy: {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",
@@ -58,7 +64,6 @@ func @mul_v8i32 {
 // lanes and value flow.
 func @sext_v16i8_i32 {
   context {
-    source: "declare void @sext_v16i8_i32(ptr, ptr, ptr) \"target-cpu\"=\"nehalem\"",
     policy: {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",
@@ -111,7 +116,6 @@ func @sext_v16i8_i32 {
 // lanes and value flow.
 func @zext_v8i32_i64 {
   context {
-    source: "declare void @zext_v8i32_i64(ptr, ptr, ptr) \"target-cpu\"=\"nehalem\"",
     policy: {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",
@@ -168,7 +172,6 @@ func @zext_v8i32_i64 {
 // lanes and value flow.
 func @trunc_v16i32_i8 {
   context {
-    source: "declare void @trunc_v16i32_i8(ptr, ptr, ptr) \"target-cpu\"=\"nehalem\"",
     policy: {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",
@@ -217,7 +220,6 @@ func @trunc_v16i32_i8 {
 // matching lanes and value flow.
 func @deinterleave_v64i8 {
   context {
-    source: "declare void @deinterleave_v64i8(ptr, ptr, ptr) \"target-cpu\"=\"nehalem\"",
     policy: {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",
@@ -274,7 +276,6 @@ func @deinterleave_v64i8 {
 // preserve matching lanes and value flow.
 func @ashr_v4i64_13 {
   context {
-    source: "declare void @ashr_v4i64_13(ptr, ptr, ptr) \"target-cpu\"=\"nehalem\"",
     policy: {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",
@@ -314,7 +315,6 @@ func @ashr_v4i64_13 {
 // value flow.
 func @fmuladd_v8float {
   context {
-    source: "declare void @fmuladd_v8float(ptr, ptr, ptr) \"target-cpu\"=\"nehalem\"",
     policy: {
       target_cpu: "nehalem",
       tune_cpu: "nehalem",

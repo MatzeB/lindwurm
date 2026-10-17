@@ -6,12 +6,13 @@ target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare void @f()
+declare void @keep(i32, i32)
+declare ptr @loop(ptr, i32)
+declare i32 @chain(i32)
+declare i32 @phi_part(ptr, i32)
 }
 g = import generic
 func @keep {
-  context {
-    source: "declare void @keep(i32, i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
     %f:llvm<ptr> = g.global [@f]
     %1:llvm<i1> = g.constant [constant="i1 false"]
@@ -54,9 +55,6 @@ func @keep {
 // }
 // ```
 func @loop {
-  context {
-    source: "declare ptr @loop(ptr, i32)",
-  }
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
     %1:llvm<i1> = g.constant [constant="i1 false"]
     %2:llvm<i32> = g.constant [constant="i32 0"]
@@ -112,9 +110,6 @@ func @loop {
 // }
 // ```
 func @chain {
-  context {
-    source: "declare i32 @chain(i32)",
-  }
   ^entry(%0:state, %x:llvm<i32>):
     %1:llvm<i32> = g.constant [constant="i32 65533"]
     %2:llvm<i32> = g.constant [constant="i32 55296"]
@@ -147,9 +142,6 @@ func @chain {
 // }
 // ```
 func @phi_part {
-  context {
-    source: "declare i32 @phi_part(ptr, i32)",
-  }
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
     %1:llvm<i1> = g.constant [constant="i1 false"]
     %2:llvm<i32> = g.constant [constant="i32 0"]

@@ -45,7 +45,6 @@ from .legalize import X86_SCALAR_LEGALIZATION
 @dataclass(slots=True)
 class ABIPlan:
     function: CallingConvention | None
-    source: Function = field(repr=False)
     entry_extensions: tuple[ABIExtension | None, ...] = ()
     return_extension: ABIExtension | None = None
     calls: dict[Operation, ABICallPlan] = field(default_factory=dict)
@@ -156,11 +155,20 @@ def _return_extension(
     return extension
 
 
-def plan_x86_abi(function: MIFunction, source: Function) -> None:
-    """Classify boundaries before value types lose their source ABI identity."""
+def plan_x86_abi(function: MIFunction) -> None:
+    """Classify boundaries before value types lose their source ABI identity,
+    from the signature of the function's declaration."""
+    source = g.function_declaration(function)
     function_type = source.value_type
     assert isinstance(function_type, FunctionType)
-    darwin = is_darwin(source.parent.target_triple if source.parent else b"")
+    target = function.target
+    darwin = is_darwin(
+        target.triple.encode()
+        if target is not None
+        else source.parent.target_triple
+        if source.parent
+        else b""
+    )
     convention = None
     if (
         source.calling_convention == 0
@@ -173,7 +181,6 @@ def plan_x86_abi(function: MIFunction, source: Function) -> None:
         convention = decide_calling_conv(function_type, for_call=False)
     plan = ABIPlan(
         convention,
-        source,
         tuple(_extension(arg.type, arg.attributes) for arg in source.arguments),
         _return_extension(
             function_type.return_type,

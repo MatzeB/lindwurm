@@ -136,7 +136,7 @@ def test_replacement_call_is_planned_in_generic_mir() -> None:
     ctx = MIVerifyContext()
     check_function(ctx, mir)
     assert not ctx.errors
-    plan_x86_abi(mir, function)
+    plan_x86_abi(mir)
     assert isinstance(mir.abi_plan, ABIPlan) and call in mir.abi_plan.calls
     assert not lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
     assert _print(module) == before

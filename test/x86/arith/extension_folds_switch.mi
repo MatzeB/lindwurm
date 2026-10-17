@@ -9,14 +9,13 @@ data {
 declare void @c()
 declare void @b()
 declare void @a()
+declare void @tag(ptr)
+declare void @around_zero(ptr)
 }
 g = import generic
 // Two clusters are compared one after another, as equalities and a range
 // check: the selector zero-extends, as the load does by itself.
 func @tag {
-  context {
-    source: "declare void @tag(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %c:llvm<ptr> = g.global [@c]
     %b:llvm<ptr> = g.global [@b]
@@ -94,9 +93,6 @@ func @tag {
 // ```
 // A run from negative to non-negative values needs the sign extension.
 func @around_zero {
-  context {
-    source: "declare void @around_zero(ptr)",
-  }
   ^entry(%0:state, %p:llvm<ptr>):
     %c:llvm<ptr> = g.global [@c]
     %b:llvm<ptr> = g.global [@b]

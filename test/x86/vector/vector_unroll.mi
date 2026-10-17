@@ -8,12 +8,12 @@ data {
 declare i1 @llvm.vector.reduce.or.v4i1(<4 x i1>)
 declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
 declare <4 x float> @llvm.sin.v4f32(<4 x float>)
+declare i32 @gather_any(ptr)
+declare void @divide_add(ptr, ptr, ptr, ptr)
+declare void @sine(ptr, ptr, ptr)
 }
 g = import generic
 func @gather_any {
-  context {
-    source: "declare i32 @gather_any(ptr)",
-  }
   ^entry(%0:state, %pointers:llvm<ptr>):
     %llvm.vector.reduce.or.v4i1:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i1]
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
@@ -100,9 +100,6 @@ func @gather_any {
 // }
 // ```
 func @divide_add {
-  context {
-    source: "declare void @divide_add(ptr, ptr, ptr, ptr)",
-  }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %out:llvm<ptr>):
     %x:llvm<<4 x i32>>, %1:state = g.load [align=4] %a, %0
     %y:llvm<<4 x i32>>, %2:state = g.load [align=4] %b, %0
@@ -176,9 +173,6 @@ func @divide_add {
 // }
 // ```
 func @sine {
-  context {
-    source: "declare void @sine(ptr, ptr, ptr)",
-  }
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
     %llvm.sin.v4f32:llvm<ptr> = g.global [@llvm.sin.v4f32]
     %x:llvm<<4 x float>>, %1:state = g.load [align=4] %a, %0

@@ -55,7 +55,7 @@ def lower_to_x86(
     )
     lower_x86_selects(function, policy)
     split_x86_conditions(function)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)

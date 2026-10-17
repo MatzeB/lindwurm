@@ -11,12 +11,12 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 declare ptr @memset(ptr, i32, i64)
 declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
 declare ptr @memmove(ptr, ptr, i64)
+declare void @_memcpy(ptr, ptr, i64)
+declare void @_memset(ptr, i8, i64)
+declare void @_memmove(ptr, ptr, i64)
 }
 g = import generic
 func @_memcpy {
-  context {
-    source: "declare void @_memcpy(ptr, ptr, i64)",
-  }
   ^entry(%0:state, %destination:i64<ptr>, %source:i64<ptr>, %length:i64):
     %1:i32<i1> = g.constant [constant="i1 false"]
     %llvm.memcpy.p0.p0.i64:i64<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
@@ -39,9 +39,6 @@ func @_memcpy {
 // }
 // ```
 func @_memset {
-  context {
-    source: "declare void @_memset(ptr, i8, i64)",
-  }
   ^entry(%0:state, %destination:i64<ptr>, %value:i32<i8>, %length:i64):
     %1:i32<i1> = g.constant [constant="i1 false"]
     %llvm.memset.p0.i64:i64<ptr> = g.global [@llvm.memset.p0.i64]
@@ -66,9 +63,6 @@ func @_memset {
 // }
 // ```
 func @_memmove {
-  context {
-    source: "declare void @_memmove(ptr, ptr, i64)",
-  }
   ^entry(%0:state, %destination:i64<ptr>, %source:i64<ptr>, %length:i64):
     %1:i32<i1> = g.constant [constant="i1 false"]
     %llvm.memmove.p0.p0.i64:i64<ptr> = g.global [@llvm.memmove.p0.p0.i64]

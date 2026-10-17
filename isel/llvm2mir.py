@@ -463,6 +463,7 @@ def llvm2mir(
     )
     function = MIFunction(None)
     function.name = llvm_function.name
+    function.declaration = llvm_function
     if module is not None:
         module.add(function)
     blocks: dict[BasicBlock, Block] = {}

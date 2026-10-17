@@ -10,12 +10,13 @@ data {
 declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
 declare <2 x double> @llvm.masked.gather.v2f64.v2p0(<2 x ptr>, i32, <2 x i1>, <2 x double>)
 declare void @llvm.masked.scatter.v2i64.v2p0(<2 x i64>, <2 x ptr>, i32, <2 x i1>)
+declare void @gather_where(ptr, ptr, ptr)
+declare void @gather_even(ptr, ptr, ptr)
+declare void @gather_all(ptr, ptr, ptr)
+declare void @scatter_nonzero(ptr, ptr, ptr)
 }
 g = import generic
 func @gather_where {
-  context {
-    source: "declare void @gather_where(ptr, ptr, ptr)",
-  }
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
     %2:llvm<i32> = g.constant [constant="i32 4"]
@@ -114,9 +115,6 @@ func @gather_where {
 // }
 // ```
 func @gather_even {
-  context {
-    source: "declare void @gather_even(ptr, ptr, ptr)",
-  }
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 false>"]
@@ -163,9 +161,6 @@ func @gather_even {
 // }
 // ```
 func @gather_all {
-  context {
-    source: "declare void @gather_all(ptr, ptr, ptr)",
-  }
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<2 x double>> = g.poison
     %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
@@ -207,9 +202,6 @@ func @gather_all {
 // }
 // ```
 func @scatter_nonzero {
-  context {
-    source: "declare void @scatter_nonzero(ptr, ptr, ptr)",
-  }
   ^entry(%0:state, %table:llvm<ptr>, %index:llvm<ptr>, %value:llvm<ptr>):
     %1:llvm<i32> = g.constant [constant="i32 8"]
     %llvm.masked.scatter.v2i64.v2p0:llvm<ptr> = g.global [@llvm.masked.scatter.v2i64.v2p0]

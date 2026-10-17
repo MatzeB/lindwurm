@@ -181,7 +181,7 @@ def test_i5_add_and_register_return() -> None:
     assert module is not None
     source = module.functions[0]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     assert isinstance(function.abi_plan, ABIPlan)
     assert legalize_scalar_types(
         function, X86_SCALAR_LEGALIZATION, module.get_data_layout()
@@ -214,7 +214,7 @@ def test_scalar_call_register_transfers_preserve_state() -> None:
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     materialize_x86_abi(function)
@@ -258,7 +258,7 @@ def test_abi_constraints_preserve_types_extension_facts_and_ssa(
     call = next(op for op in entry if op.name is ops.I_Call)
     argument = entry.arguments[1]
     result = call.results[0]
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     if types_first:
         legalize_scalar_types(
             function, X86_SCALAR_LEGALIZATION, module.get_data_layout()
@@ -298,7 +298,7 @@ def test_generic_call_constraints_are_verified() -> None:
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     materialize_x86_abi(function)
     call = next(op for op in function.entry() if op.name is ops.I_Call)
     constraints = operand_constraints(call)
@@ -326,7 +326,7 @@ def test_unsupported_builtin_call_stays_generic() -> None:
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     plan = function.abi_plan
     assert isinstance(plan, ABIPlan)
     assert not plan.calls
@@ -568,7 +568,7 @@ def test_abi_extensions_are_planned_and_materialized() -> None:
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     plan = function.abi_plan
     assert isinstance(plan, ABIPlan)
     assert plan.entry_extensions[0] is not None
@@ -599,7 +599,7 @@ def test_return_signext_is_inserted_when_input_has_no_guarantee() -> None:
     assert module is not None
     source = module.functions[0]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
@@ -620,7 +620,7 @@ def test_signed_comparison_uses_matching_entry_guarantee() -> None:
     assert module is not None
     source = module.functions[0]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
@@ -646,7 +646,7 @@ def test_abi_changing_parameter_attributes_stay_generic(attribute: str) -> None:
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     plan = function.abi_plan
     assert isinstance(plan, ABIPlan)
     assert plan.function is None
@@ -671,7 +671,7 @@ def test_variadic_calls_and_fastcc_definition_stay_generic() -> None:
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     plan = function.abi_plan
     assert isinstance(plan, ABIPlan)
     assert plan.function is None and not plan.calls
@@ -694,7 +694,7 @@ def test_direct_call_inherits_declaration_extensions() -> None:
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
     materialize_x86_abi(function)
     plan = function.abi_plan
@@ -727,7 +727,7 @@ def test_partial_materialization_records_each_boundary() -> None:
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     materialize_x86_abi(function)
     plan = function.abi_plan
     assert isinstance(plan, ABIPlan)
@@ -790,7 +790,7 @@ def test_return_extensions_follow_llvm_outside_darwin(
     assert module is not None
     source = module.functions[-1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     plan = function.abi_plan
     assert isinstance(plan, ABIPlan)
     returned = plan.return_extension

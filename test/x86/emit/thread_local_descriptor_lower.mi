@@ -7,10 +7,15 @@
 // declares, is unchanged (x86/isel/thread_local.py).
 target triple = "x86_64-unknown-fuchsia"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @gd_load()
+declare ptr @gd_address()
+declare i64 @ld_sum(i64)
+declare i32 @ie_load()
+}
 g = import generic
 func @gd_load {
   context {
-    source: "declare i32 @gd_load()",
     policy: {
       shared_library: true,
     },
@@ -36,7 +41,6 @@ func @gd_load {
 // ```
 func @gd_address {
   context {
-    source: "declare ptr @gd_address()",
     policy: {
       shared_library: true,
     },
@@ -60,7 +64,6 @@ func @gd_address {
 // ```
 func @ld_sum {
   context {
-    source: "declare i64 @ld_sum(i64)",
     policy: {
       shared_library: true,
     },
@@ -110,7 +113,6 @@ func @ld_sum {
 // ```
 func @ie_load {
   context {
-    source: "declare i32 @ie_load()",
     policy: {
       shared_library: true,
     },

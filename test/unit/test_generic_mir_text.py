@@ -92,7 +92,7 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert module is not None
     source = module.functions[1]
     function = llvm2mir(source)
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     layout = module.get_data_layout()
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
     materialize_x86_abi(function)

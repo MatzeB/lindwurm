@@ -18,6 +18,8 @@ from .data import DataValue
 from .target import MIRTarget
 
 if TYPE_CHECKING:
+    from llvm_ir.function import Function
+
     from .exceptions import FunctionExceptions, LandingPadActions
     from .jump_table import MIJumpTable
     from .mimodule import MIModule
@@ -158,6 +160,10 @@ class MIFunction(Region):
     name: str = field(init=False, default="")
     # The compilation unit, which holds the target; MIModule.add() sets it.
     module: MIModule | None = field(init=False, default=None, repr=False)
+    # The function's declaration among the module's data: its linkage,
+    # visibility, signature and calling convention, what references to it
+    # need (doc/mir_self_contained.md).
+    declaration: Function | None = field(init=False, default=None, repr=False)
     names: set[str] = field(init=False, default_factory=set)
     # Block labels and SSA names occupy separate namespaces in MIR text, but
     # their spellings are stored together in value_names.
@@ -194,7 +200,6 @@ class MIFunction(Region):
     capture_metadata: dict[str, DataValue] = field(
         init=False, default_factory=dict, repr=False
     )
-    source_signature: object = field(init=False, default=None, repr=False)
 
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"

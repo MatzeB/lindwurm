@@ -36,7 +36,7 @@ def test_resume_lowers_to_an_ordinary_call_and_unreachable() -> None:
     assert input_state(call) is incoming
     assert function.entry().terminator().name is ops.I_Unreachable
     assert input_state(function.entry().terminator()) is call.results[-1]
-    plan_x86_abi(function, source)
+    plan_x86_abi(function)
     assert isinstance(function.abi_plan, ABIPlan)
     assert call in function.abi_plan.calls
     context = MIVerifyContext()

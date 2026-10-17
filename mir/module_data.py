@@ -1,7 +1,8 @@
 """The `data` block of a `.mi` file: the part of the module's data that its
 functions refer to (doc/mir_self_contained.md).
 
-The roots are the globals that operation properties refer to
+The roots are the functions' own declarations, the globals that operation
+properties refer to
 (`ReferencesSymbols`, by object or by name), the personality and type infos
 of exception tables and landing pads, and the symbols a constant-pool name
 has to step around. `data_closure()` adds what their data refers to in turn.
@@ -18,6 +19,7 @@ from typing import Protocol, runtime_checkable
 
 from ir.ir import Operation
 from llvm_ir.constants import Constant
+from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.module import Module
 from llvm_print.print import DataPrinter, data_closure
@@ -77,16 +79,40 @@ def _pool_symbols(data: Module, function_name: str) -> Iterator[GlobalValue]:
     return (symbol for name, symbol in data.symbols.items() if name.startswith(prefix))
 
 
+def llvm_references(functions: Iterable[Function]) -> list[GlobalValue]:
+    """The globals that LLVM definitions refer to, themselves included: what
+    their MIR will refer to once they are transferred, for a driver that
+    writes the data before it compiles them."""
+    roots: list[GlobalValue] = []
+    for function in functions:
+        roots.append(function)
+        roots.extend(constant_globals(list(function.operands)))
+        for block in function.basic_blocks:
+            for instruction in block:
+                roots.extend(constant_globals(list(instruction.operands)))
+    return roots
+
+
 def referenced_globals(
-    module: MIModule, functions: Iterable[MIFunction] | None = None
+    module: MIModule,
+    functions: Iterable[MIFunction] | None = None,
+    extra: Iterable[GlobalValue] = (),
 ) -> set[GlobalValue]:
     """The globals of the module's data that `functions`, by default all of
-    the module's, need."""
+    the module's, and `extra` need."""
     data = module.data
     if data is None:
         return set()
-    roots: list[GlobalValue] = []
+    roots: list[GlobalValue] = [
+        symbol for symbol in extra if data.symbols.get(symbol.name) is symbol
+    ]
     for function in module.functions if functions is None else functions:
+        declaration = function.declaration
+        if (
+            declaration is not None
+            and data.symbols.get(declaration.name) is declaration
+        ):
+            roots.append(declaration)
         for reference in _function_references(function):
             symbol = (
                 data.symbols.get(reference) if isinstance(reference, str) else reference
@@ -101,6 +127,7 @@ def data_block(
     module: MIModule,
     functions: Iterable[MIFunction] | None = None,
     printer: DataPrinter | None = None,
+    extra: Iterable[GlobalValue] = (),
 ) -> str:
     """The `data { ... }` block for `functions`, by default all of the
     module's, or nothing when they need no data. A file written function by
@@ -113,5 +140,5 @@ def data_block(
         printer = DataPrinter(data)
     assert printer.module is data
     text = StringIO()
-    printer.print(text, referenced_globals(module, functions))
+    printer.print(text, referenced_globals(module, functions, extra))
     return f"data {{\n{text.getvalue()}}}\n" if text.getvalue() else ""

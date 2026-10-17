@@ -54,7 +54,7 @@ def _float_pool_entry(function: MIFunction, typ: Type, bits: int) -> GlobalVaria
     width = 32 if typ is typ_float else 64
     assert 0 <= bits < 1 << width
     base = f"{pool_name_prefix(function.name)}f{width}.{bits:0{width // 4}x}"
-    symbols = g.source_function(function).parent.symbols
+    symbols = g.function_declaration(function).parent.symbols
     name, suffix = base, 0
     while name in symbols:
         suffix += 1
@@ -84,7 +84,7 @@ def vector_pool_entry(
     size: 16 bytes for SSE loads, 32 for whole cache lines of YMM ones."""
     assert size in (128, 256) and 0 <= bits < 1 << size
     base = f"{pool_name_prefix(function.name)}v{size}.{bits:0{size // 4}x}"
-    symbols = g.source_function(function).parent.symbols
+    symbols = g.function_declaration(function).parent.symbols
     name, suffix = base, 0
     while name in symbols:
         suffix += 1
