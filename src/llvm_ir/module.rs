@@ -2138,6 +2138,7 @@ pub enum IrError {
     InvalidEntryBlock,
     InvalidBlockOrder,
     InvalidCall,
+    InvalidInlineAsmUse,
     InvalidGlobalProperties,
     InvalidGlobalValue,
     InvalidMetadata,
@@ -3149,8 +3150,11 @@ impl Module {
     }
 
     pub fn add_value_as_metadata(&mut self, target: ValueId) -> Result<MetadataAsValueId, IrError> {
-        let ty = self.value(target)?.ty.clone();
-        if matches!(ty, Type::Void | Type::Metadata | Type::Function { .. }) {
+        let target_value = self.value(target)?;
+        let ty = target_value.ty.clone();
+        if matches!(target_value.kind, ValueKind::InlineAsm(_))
+            || matches!(ty, Type::Void | Type::Metadata | Type::Function { .. })
+        {
             return Err(IrError::InvalidMetadata);
         }
         let scope = self.value_function(target)?;
@@ -6549,6 +6553,13 @@ impl Module {
         let instruction = self.instruction(owner)?;
         let function = self.block(instruction.parent)?.parent;
         let candidate = self.value(value)?;
+        if matches!(candidate.kind, ValueKind::InlineAsm(_))
+            && !(instruction.opcode.is_call_like()
+                && operand.index == 0
+                && instruction.operands.first() == Some(&id))
+        {
+            return Err(IrError::InvalidInlineAsmUse);
+        }
         let result_type = instruction
             .result
             .map(|result| self.value(result).map(|value| &value.ty))
@@ -7228,7 +7239,8 @@ impl Module {
         let candidate = self.value(value)?;
         match operand.owner {
             OperandOwner::Instruction(owner) => {
-                let function = self.block(self.instruction(owner)?.parent)?.parent;
+                let instruction = self.instruction(owner)?;
+                let function = self.block(instruction.parent)?.parent;
                 if self
                     .value_function(value)?
                     .is_some_and(|owner| owner != function)
@@ -7289,6 +7301,9 @@ impl Module {
                 Ok(())
             }
             OperandOwner::Metadata(owner) => {
+                if matches!(candidate.kind, ValueKind::InlineAsm(_)) {
+                    return Err(IrError::InvalidMetadata);
+                }
                 let node = self.metadata_node(owner)?;
                 let data = node.data.as_ref().ok_or(IrError::InvalidMetadata)?;
                 data.validate_debug(node.distinct)?;
@@ -7312,6 +7327,9 @@ impl Module {
                 Ok(())
             }
             OperandOwner::MetadataAsValue(owner) => {
+                if matches!(candidate.kind, ValueKind::InlineAsm(_)) {
+                    return Err(IrError::InvalidMetadata);
+                }
                 let wrapper = self.metadata_as_value(owner)?;
                 let MetadataAsValueData::Value { ty, operand: slot } = &wrapper.data else {
                     return Err(IrError::BrokenLink);

@@ -1810,8 +1810,21 @@ handling. Non-EH unwind destinations accepted during staged construction are
 conservative. These queries supply facts for analyses;
 the existing DCE policy continues to preserve calls and exception machinery.
 
-Inline assembly is a tagged value with a function type and structured flags;
-its users are ordinary call operand slots.
+Inline assembly is a tagged value with a function type and structured flags.
+Its only valid instruction use is the callee slot of call, invoke or callbr;
+it cannot be loaded, stored, returned, cast, selected, passed as an argument or
+placed in a bundle by treating its pointer type as an address. The shared
+instruction operand validator enforces this during construction, ordinary/batch
+edits, RAUW, call edits, instruction rewrites and final verification, returning
+InvalidInlineAsmUse. Failed edits preserve the graph and hints. Results produced
+by an assembly call are ordinary SSA values and can be used as data.
+
+Inline assembly cannot be wrapped as ValueAsMetadata or inserted into a typed
+metadata field; those operations return InvalidMetadata before publication and
+retain their existing failure guarantees. The printer omits optional use-list
+directives targeting an assembly object because it has no standalone address
+spelling, while preserving native hint/use state. These value-role checks do not
+complete target-specific assembly constraint validation.
 Operand bundles describe byte-valued tags and typed input ranges in the call's
 ordinary operands. Metadata call arguments are tagged wrappers; wrapped LLVM
 values have reverse uses and function scope checks, while debug forward

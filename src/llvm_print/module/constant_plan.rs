@@ -339,6 +339,11 @@ impl ConstantPlan {
     }
 
     pub fn preserves_uses(&self, module: &Module, value: ValueId) -> Result<bool, IrError> {
+        // Inline assembly has no standalone address spelling for a directive;
+        // its spelling belongs only in a call's callee position.
+        if matches!(module.value(value)?.kind, ValueKind::InlineAsm(_)) {
+            return Ok(false);
+        }
         let Some(key) = self.keys.get(&value) else {
             return Ok(false);
         };

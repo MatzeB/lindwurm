@@ -5779,3 +5779,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   bench,mixed}.json. Formatting and diff checks pass. This bounded validation
   follow-up uses focused runtime gates and all-target linting; the preceding
   full-suite gate remains recorded under b5fe4ca rather than claiming a new one.
+
+## 2026-10-17 — Restrict inline assembly to call-target value roles
+
+- Reproduced a native constructor accepting ret ptr <InlineAsm>, even though
+  LLVM's Verifier.cpp:5039 permits InlineAsm only in a CallBase's called operand:
+  /tmp/llparse_inline_asm_uses_before.log. Added InvalidInlineAsmUse and placed
+  the role guard in the shared instruction operand checker, used by both edits
+  and final verification. A verifier regression caught that final verification
+  called this checker directly rather than the assignment wrapper; moving the
+  guard there closes both paths.
+- Assembly remains valid as the callee of call/invoke/callbr. Loading, storing,
+  returning, casting, selecting, passing or bundling the assembly object as
+  pointer data is rejected. Values produced by assembly calls retain normal SSA
+  data roles. Complete constructors and existing ordinary/batch/RAUW, call-edit
+  and rewrite transactions preserve state on failure.
+- Rejected InlineAsm in ValueAsMetadata construction and typed metadata slots,
+  including joint metadata rewrites. LLVM Metadata.cpp::ValueAsMetadata::get
+  requires Constant/Argument/Instruction values and excludes InlineAsm. Wrapper
+  construction checks this before allocation; metadata edits use the shared
+  assignment validator and preserve their rollback guarantees.
+- A shared-assembly use-list regression also reproduced invalid serialized
+  directives: /tmp/llparse_inline_asm_hint_before.log. The printer now omits hints
+  targeting an assembly object, which has no standalone address spelling, while
+  retaining native directive activity and use order. This is an optional spelling
+  decision and does not erase native values or uses.
+- Seven integration regressions cover constructor rollback (including named
+  results), pointer data roles, batches/RAUW, argument/bundle/call edits, rewrites,
+  metadata wrappers/fields, valid call/invoke/callbr, pointer results and use hints.
+  Constructor snapshots compare names by value ID rather than private hash-map
+  iteration order. An internal semantic-verifier regression builds the rejected
+  return with reciprocal links and checks InvalidInlineAsmUse.
+- Final focused gates pass 168 tests across six targets:
+  /tmp/llparse_inline_asm_uses_complete_focused.log. All-target Clippy with warnings
+  denied and the roundtrip example rebuild pass:
+  /tmp/llparse_inline_asm_uses_clippy.log and /tmp/llparse_inline_asm_uses_build.log.
+  Formatting and diff checks pass. No Python bug or LLVM runtime comparison is
+  claimed; deeper target-specific constraint validation remains open.
+- Four corpus replays preserve identical per-file acceptance: Assembler 216/216,
+  Transforms 350/350, benchmark 250/250 and mixed LLVM 328/350 with the same
+  twenty-two failures. Reports: /tmp/llparse_inline_asm_uses_{assembler,transforms,
+  bench,mixed}.json. This bounded role-validation follow-up uses focused runtime
+  gates and all-target linting rather than claiming a new complete-suite run.

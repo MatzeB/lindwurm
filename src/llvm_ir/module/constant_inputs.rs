@@ -57,4 +57,40 @@ mod tests {
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidConstant));
     }
+
+    #[test]
+    fn verification_rejects_inline_assembly_as_an_instruction_data_operand() {
+        let mut module = Module::new();
+        let ptr = Type::Pointer { address_space: 0 };
+        let f = module.add_function_with_type("f", ptr.clone()).unwrap();
+        let entry = module.append_block(f, None).unwrap();
+        let null = module.add_constant_value(ptr, Constant::Null).unwrap();
+        let ret = module
+            .append_instruction_with_operands(
+                entry,
+                Opcode::Ret,
+                None,
+                InstructionData::Plain,
+                &[null],
+            )
+            .unwrap();
+        let asm = module
+            .add_inline_asm(
+                Type::Function {
+                    result: Box::new(Type::Void),
+                    parameters: vec![],
+                    variadic: false,
+                },
+                0,
+                InlineAsmProperties::default(),
+            )
+            .unwrap();
+        let value = module.inline_asm(asm).unwrap().value;
+        let slot = module.instruction(ret).unwrap().operands()[0];
+        module.values[null.slot].uses.retain(|&s| s != slot);
+        module.operands[slot.slot].as_mut().unwrap().value = Some(value);
+        module.values[value.slot].uses.push(slot);
+        module.verify_links().unwrap();
+        assert_eq!(module.verify(), Err(IrError::InvalidInlineAsmUse));
+    }
 }
