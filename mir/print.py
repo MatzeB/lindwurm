@@ -298,9 +298,6 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
     if function.exceptions is not None:
         infos = ", ".join(map(_type_info, function.exceptions.type_infos))
         out.write(f"  type_infos [{infos}]\n")
-    if function.defined_values:
-        names = sorted(out.value_names.get(value) for value in function.defined_values)
-        out.write("  defined_values " + ", ".join(f"%{name}" for name in names) + "\n")
     if function.constant_pool:
         out.write("  constant_pool {\n")
         for entry in function.constant_pool:

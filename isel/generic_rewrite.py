@@ -324,7 +324,7 @@ def _rewrite_freeze(ctx: RewriteContext, operation: Operation) -> bool:
     if operation.name is not ops.I_Freeze:
         return False
     operand = operation.operands[0].value
-    if operand not in ctx.function.defined_values and not _known_defined(operand):
+    if not g.noundef_argument(operand) and not _known_defined(operand):
         return False
     ctx.replace(operation, operand)
     return True

@@ -526,7 +526,7 @@ class Parser:
         return LandingPadActions(cleanup, tuple(clauses))
 
     def _maybe_function_entry(self, function: MIFunction) -> bool:
-        """`defined_values`, `type_infos` or `constant_pool` before the first
+        """`type_infos` or `constant_pool` before the first
         block (doc/mir_syntax.md)."""
         if type(self.token) is not Name or function.blocks:
             return False
@@ -558,27 +558,7 @@ class Parser:
             function.exceptions = FunctionExceptions(name, tuple(infos))
             self.end_of_line()
             return True
-        if keyword == "defined_values":
-            self.advance()
-            while self.token is not NEWLINE:
-                line = self.scanner.token_line
-                value_name = self.expect_value_name()
-                self.defer(
-                    partial(
-                        self._resolve_defined, value_name, line, self.value_numbered
-                    )
-                )
-                if not self.maybe(COMMA):
-                    break
-            self.end_of_line()
-            return True
         return False
-
-    def _resolve_defined(self, name: str, line: int, numbered: bool) -> None:
-        value = self.values.get((numbered, name))
-        if value is None:
-            raise ParseError(f"line {line}: '%{name}' is not defined")
-        self.function.defined_values.add(value)
 
     def _parse_function(self) -> MIFunction:
         if not self.maybe_name("func"):

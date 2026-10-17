@@ -77,19 +77,19 @@ func @f {
   personality ptr @__gxx_personality_v0
 ```
 
-Three more entries carry what MIR holds besides its graph:
-`defined_values %a, %b` names the values known to be neither undef nor
-poison (the `noundef` arguments); `type_infos [@_ZTIi, null]` gives a
+Two more entries carry what MIR holds besides its graph and the data:
+`type_infos [@_ZTIi, null]` gives a
 selected function's exception table its type infos by type ID, the
 personality being that of the `personality` entry; and `constant_pool {`,
 LLVM text, and a line holding only `}` define the function's own
 read-only constants, which `g.global` names like globals of the data. There
 is no other context: MIR keeps no fact that is not one of these entries,
-the graph, or the module's data (doc/mir_self_contained.md).
+the graph, or the module's data (doc/mir_self_contained.md). What an
+argument is known to be, such as `noundef`, is an attribute of its
+parameter in the function's declaration in the data, as in LLVM.
 
 ```text
   type_infos [@_ZTIc, null]
-  defined_values %x
   constant_pool {
     @const.f.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
   }

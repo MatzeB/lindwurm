@@ -259,8 +259,10 @@ The constant pool stays as it is: detached LLVM `GlobalVariable`s that
 legalization creates, owned by the function and emitted beside it. It moves
 out of the context into a `constant_pool { ... }` entry of its own, in LLVM
 syntax. Pool names step around the symbols of `data`, so `reserved_symbols`
-goes away. `defined_values` becomes an entry of its own too. With that, the
-capture context has nothing left, and it goes away.
+goes away. `defined_values`, the `noundef` arguments, repeated what the
+parameter attributes of the function's declaration say, and goes away
+(`g.noundef_argument()`). With that, the capture context has nothing left,
+and it goes away.
 
 ## Enforcement
 
@@ -336,8 +338,9 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
    payloads only. `_known_defined`, `_rewrite_gep`, the simplifier's value
    tracking and ranges read MIR (`g.gep_of()` stands a GEP in for LLVM's
    offset arithmetic). No code changed for the test inputs.
-6. **The rest of the context** (done). `defined_values`, `type_infos` and
-   `constant_pool` are entries of their own, a pool entry being what
+6. **The rest of the context** (done). `type_infos` and `constant_pool`
+   are entries of their own, `defined_values` is read from the parameter
+   attributes of the declaration, a pool entry being what
    `g.global` names. `context`, `capture_metadata` and `mir/data.py` are
    gone; `x86/parsed_mir.py` adds a missing declaration and the policy.
 7. **Enforcement.** Stripping the definition after `llvm2mir`, the verifier

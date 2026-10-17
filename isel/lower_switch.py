@@ -515,11 +515,9 @@ def _remove_unreachable(function: MIFunction) -> None:
                 operand.clear()
     for block in dead:
         for operation in tuple(block.operations):
-            function.defined_values.difference_update(operation.results)
             for result in operation.results:
                 function.value_names.pop(result, None)
             invalidate_operation(operation)
-        function.defined_values.difference_update(block.arguments)
         assert all(not argument.uses for argument in block.arguments)
         assert not block.ins
         for argument in block.arguments:

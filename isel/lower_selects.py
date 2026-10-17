@@ -254,7 +254,6 @@ def _lower(
             ctx.function.numbered_values.add(result)
         else:
             ctx.function.numbered_values.discard(result)
-    ctx.function.defined_values.discard(select.results[0])
     invalidate_operation(select)
     position = ctx.function.blocks.index(block) + 1
     ctx.function.blocks[position:position] = [*arms, merge]

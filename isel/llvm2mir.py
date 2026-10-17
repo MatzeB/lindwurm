@@ -572,8 +572,6 @@ def llvm2mir(
     for source in llvm_function.arguments:
         argument = entry.add_argument(LLVMValueType(source.type))
         values[source] = argument
-        if any(a.name == "noundef" and not a.is_string for a in source.attributes):
-            function.defined_values.add(argument)
         if source.name:
             set_value_name(argument, source.name)
     exit_block.add_argument(type_state)

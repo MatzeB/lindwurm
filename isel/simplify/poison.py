@@ -3,7 +3,8 @@ whether one value being poison makes another poison (impliesPoison)."""
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value, value_block
+from ir.ir import Operation, Value
+from isel import matchers as g
 from isel.generic_ops import (
     I_Alloca,
     I_AShr,
@@ -35,7 +36,6 @@ from llvm_ir.instructions import (
     FLAG_NUW,
     FLAG_SAMESIGN,
 )
-from mir.mifunction import MIFunction
 from mir.mistate import type_state
 
 from .context import (
@@ -56,7 +56,7 @@ POISON_FLAGS = FLAG_NUW | FLAG_NSW | FLAG_EXACT | FLAG_DISJOINT | FLAG_NNEG
 
 def guaranteed_not_poison(term: Term, depth: int = 0) -> bool:
     """LLVM's isGuaranteedNotToBePoison: fully defined constants, `noundef`
-    arguments (the function's `defined_values`), `freeze`, and operations
+    arguments (g.noundef_argument()), `freeze`, and operations
     that cannot create poison of operands that are not poison."""
     constant = as_constant(term)
     if constant is not None:
@@ -71,8 +71,7 @@ def guaranteed_not_poison(term: Term, depth: int = 0) -> bool:
         )
     if isinstance(term, Constant):
         return False
-    function = value_block(term).parent
-    if isinstance(function, MIFunction) and term in function.defined_values:
+    if g.noundef_argument(term):
         return True
     if depth >= 6:
         return False

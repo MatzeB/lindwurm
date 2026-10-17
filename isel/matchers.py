@@ -203,6 +203,24 @@ def operation(value: Value) -> Operation:
     return value.owner
 
 
+def noundef_argument(value: object) -> bool:
+    """Whether `value` is an argument of its function that the function's
+    declaration marks `noundef`: neither undef nor poison."""
+    if not isinstance(value, Value) or not isinstance(value.owner, Block):
+        return False
+    function = value.owner.parent
+    if not isinstance(function, MIFunction) or value.owner is not function.entry():
+        return False
+    declaration = function.declaration
+    index = value.number - 1
+    if declaration is None or not 0 <= index < len(declaration.arguments):
+        return False
+    return any(
+        a.name == "noundef" and not a.is_string
+        for a in declaration.arguments[index].attributes
+    )
+
+
 def successor_probabilities(operation: Operation) -> tuple[int, ...] | None:
     """The probabilities kept with an operation's own attributes: of its
     edges for a terminator, of a branch on its condition for a select."""

@@ -102,7 +102,6 @@ def remove_dead_code(function: MIFunction) -> bool:
     for argument in sorted(dead_arguments, key=lambda a: -a.number):
         remove_block_argument(argument)
         function.value_names.pop(argument, None)
-        function.defined_values.discard(argument)
     # Their users are dead too; let go of every operand before any goes.
     for operation in dead_operations:
         for operand in operation.operands:
@@ -110,6 +109,5 @@ def remove_dead_code(function: MIFunction) -> bool:
     for operation in dead_operations:
         for result in operation.results:
             function.value_names.pop(result, None)
-            function.defined_values.discard(result)
         invalidate_operation(operation)
     return bool(dead_arguments or dead_operations)

@@ -107,11 +107,11 @@ roundtrip through the same scanner. Strings escape quotes, backslashes and
 newlines. Duplicate attributes, malformed carriers, bad ABI annotations, unknown
 opcodes and trailing tokens in LLVM literals are errors.
 
-This format supports verified graph and text roundtrips at every MIR phase. It
-is not yet a complete compilation checkpoint: LLVM module definitions (including
-named struct bodies and symbol initializers), debug metadata, definedness facts,
-constant-pool ownership and ABI planning objects are not serialized. Rebuilding
-those is required before arbitrary generic-phase dumps can resume compilation.
+This format supports verified graph and text roundtrips at every MIR phase,
+and a dump resumes compilation where it was written: the module's data,
+the function entries and the graph hold everything later passes read
+(doc/mir_self_contained.md). Debug metadata is not kept, and ABI planning
+objects are recomputed.
 
 The generic rewrite pass walks the transferred MIR operations to a fixed point
 and applies local rules. A rule inserts new operations before its anchor, replaces all
@@ -145,8 +145,8 @@ non-poison constant or global address, an earlier Freeze result, a `noundef`
 function parameter, or a call result marked `noundef`. It retains Freezes of
 possible `undef` or `poison` values. The fixed-point walk also checks Freezes
 created by the `llvm.abs` expansion in the same pass. Parameter definedness
-is recorded on the transferred SSA value; replacing a Freeze operand never
-reuses the old LLVM operand as evidence.
+is the `noundef` attribute of the parameter in the function's declaration
+(`g.noundef_argument()`), for the entry argument it belongs to.
 
 An extension or truncation of an integer constant becomes the constant of the
 new width, as SelectionDAG folds it when the node is created. LLVM IR rarely
