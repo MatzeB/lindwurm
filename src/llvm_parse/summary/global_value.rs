@@ -1,70 +1,16 @@
 //! Source grammar for common global-value properties and native summary edges.
 mod nested;
-use super::{tuple, unsigned};
+use super::{bare_reference, fields, list, reference, u32_value, unsigned};
 use crate::llvm_ir::{
     FunctionSummary, FunctionSummaryFlags, GlobalSummary, GlobalSummaryData, GlobalSummaryFlags,
-    GlobalValueIdentity, GlobalValueSummary, Module, SummaryAccess, SummaryCall,
-    SummaryCallFrequency, SummaryCallHotness, SummaryCallProfile, SummaryReference,
-    SummaryVTableFunction, VariableSummary, Visibility,
+    GlobalValueIdentity, GlobalValueSummary, Module, SummaryCall, SummaryCallFrequency,
+    SummaryCallHotness, SummaryCallProfile, SummaryReference, SummaryVTableFunction,
+    VariableSummary, Visibility,
 };
 use crate::llvm_parse::{ParseError, decode_llvm_bytes, error};
 
-fn fields(text: &str, line: usize) -> Result<Vec<(&str, &str)>, ParseError> {
-    super::split_top_level(tuple(text, line)?, ',')
-        .into_iter()
-        .map(|field| {
-            let (name, value) = field
-                .trim()
-                .split_once(':')
-                .ok_or_else(|| error(line, "expected named summary field"))?;
-            Ok((name.trim(), value.trim()))
-        })
-        .collect()
-}
-
-fn list(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
-    let contents = tuple(text, line)?;
-    if contents.trim().is_empty() {
-        return Err(error(line, "expected nonempty summary list"));
-    }
-    Ok(super::split_top_level(contents, ',')
-        .into_iter()
-        .map(str::trim)
-        .collect())
-}
-
 fn flag(text: &str, line: usize) -> Result<bool, ParseError> {
     Ok(unsigned(text, line)? != 0)
-}
-
-fn u32_value(text: &str, line: usize) -> Result<u32, ParseError> {
-    u32::try_from(unsigned(text, line)?).map_err(|_| error(line, "summary integer exceeds u32"))
-}
-
-fn reference(graph: &mut Module, text: &str, line: usize) -> Result<SummaryReference, ParseError> {
-    let (access, reference) = match text.split_once(char::is_whitespace) {
-        Some(("readonly", reference)) => (SummaryAccess::ReadOnly, reference.trim_start()),
-        Some(("writeonly", reference)) => (SummaryAccess::WriteOnly, reference.trim_start()),
-        _ => (SummaryAccess::ReadWrite, text),
-    };
-    Ok(SummaryReference {
-        target: bare_reference(graph, reference, line)?,
-        access,
-    })
-}
-
-fn bare_reference(
-    graph: &mut Module,
-    text: &str,
-    line: usize,
-) -> Result<crate::llvm_ir::SummaryId, ParseError> {
-    let number = text
-        .strip_prefix('^')
-        .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
-        .ok_or_else(|| error(line, "expected summary reference"))?
-        .parse()
-        .map_err(|_| error(line, "invalid summary reference number"))?;
-    Ok(graph.summary_reference(number))
 }
 
 fn references(

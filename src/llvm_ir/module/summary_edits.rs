@@ -1,6 +1,6 @@
 //! Checked ThinLTO summary publication and editing.
 use super::*;
-use crate::llvm_ir::{GlobalSummaryData, SummaryField, SummaryKind, SummaryTypeId};
+use crate::llvm_ir::{GlobalSummaryData, SummaryKind, SummaryTypeId};
 
 impl Module {
     pub fn summary_entry(&self, id: SummaryId) -> Result<&SummaryEntry, IrError> {
@@ -34,52 +34,6 @@ impl Module {
         });
         self.summary_numbers.insert(number, id);
         id
-    }
-
-    fn check_summary_value(
-        &self,
-        value: &SummaryValue,
-        require_definitions: bool,
-        replacement: Option<(SummaryId, &SummaryDefinition)>,
-    ) -> Result<(), IrError> {
-        match value {
-            SummaryValue::Reference { target: id, .. } => {
-                self.check_summary_target(*id, None, require_definitions, replacement)?;
-            }
-            SummaryValue::Tuple(fields) => {
-                self.check_summary_fields(fields, require_definitions, replacement)?;
-            }
-            SummaryValue::Keyword(keyword)
-                if keyword.is_empty()
-                    || !keyword.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
-                    }) =>
-            {
-                return Err(IrError::InvalidSummary);
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn check_summary_fields(
-        &self,
-        fields: &[SummaryField],
-        require_definitions: bool,
-        replacement: Option<(SummaryId, &SummaryDefinition)>,
-    ) -> Result<(), IrError> {
-        for field in fields {
-            if field.name.as_ref().is_some_and(|name| {
-                name.is_empty()
-                    || !name.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
-                    })
-            }) {
-                return Err(IrError::InvalidSummary);
-            }
-            self.check_summary_value(&field.value, require_definitions, replacement)?;
-        }
-        Ok(())
     }
 
     pub(super) fn check_summary_definition(
@@ -223,8 +177,17 @@ impl Module {
                 }
                 Ok(())
             }
-            SummaryDefinition::TypeId(fields) | SummaryDefinition::CompatibleVTable(fields) => {
-                self.check_summary_fields(fields, require_definitions, replacement)
+            SummaryDefinition::TypeId(_) => Ok(()),
+            SummaryDefinition::CompatibleVTable(value) => {
+                for entry in &value.vtables {
+                    self.check_summary_target(
+                        entry.vtable.target,
+                        Some(SummaryKind::GlobalValue),
+                        require_definitions,
+                        replacement,
+                    )?;
+                }
+                Ok(())
             }
         }
     }

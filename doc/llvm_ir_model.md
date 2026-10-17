@@ -1861,11 +1861,45 @@ LLVM writer's conventional signed-min/max full-domain spelling as full,
 correcting a source-derived reader/writer discrepancy documented in
 `doc/llvm_bugs.md`. Printing a signed hull instead would lose wrapping holes.
 
-Only top-level `TypeId`/`CompatibleVTable` summary payloads still carry generic
-field trees. They retain ownership/basic-shape checks while semantic schema
-migration remains open. This is not complete summary consistency verification;
-cross-record cloning constraints and deeper type-ID semantics remain separate
-work.
+`SummaryDefinition::TypeId(TypeIdSummary)` has name bytes, a native
+`TypeTestResolution` and an ordered map from byte offsets to
+`DevirtualizationResolution`. Six `TypeTestKind` variants distinguish unknown,
+unsatisfiable, byte-array, inline, single and all-ones checks. Numeric properties
+have LLVM's actual widths: u32 size-minus-one bit width, u64 alignment/size/inline
+bits and u8 masks. Devirtualization has three bounded kinds and a byte-string
+implementation name. Its ordered argument-vector map selects
+`ArgumentResolution`, with four bounded kinds and native u64 info/u32 byte/bit
+properties. Defaults match LLVM's native structs. Actual strings remain bytes;
+there are no semantic kind/field keywords stored as strings.
+
+Map construction and edits use ordinary typed BTreeMaps. Source duplicate keys
+select the last resolution, as in LLVM; printing orders offsets and argument
+vectors canonically. All native scalar/name properties survive serialization,
+including non-default properties a current resolution kind may ignore. A later
+kind edit therefore does not lose that stored data. Strings use normal LLVM
+byte escaping, including quoted/non-UTF-8 implementation names.
+
+`CompatibleVTableSummary` has name bytes and ordered `CompatibleVTable` records,
+each carrying an address-point offset and an access-qualified summary reference.
+Targets must be global-value summaries, with the usual forward-publication and
+incoming-edit checks; order and repeated address points are retained. Function
+type-ID information can link to either type-ID or compatible-vtable identities,
+so cycles between function and compatibility data remain ordinary handle graphs.
+Clearing a compatibility list leaves its identity available to those functions.
+
+The summary reader directly constructs all six native definition families;
+`SummaryValue`, `SummaryField` and their generic reader/printer are removed.
+Per-family parsing checks required/allowed fields, shapes, bounded kinds and
+integer widths. Empty argument-vector keys and empty compatible-vtable lists
+are native states and roundtrip with explicit empty collections. The pinned LLVM
+writer emits those states but its reader rejects them; this source-derived
+discrepancy is recorded separately in `doc/llvm_bugs.md`.
+
+This completes the generic ThinLTO representation migration, not all summary
+consistency verification: cross-record cloning constraints, deeper type-ID
+lowering constraints and LLVM-wide semantics remain separate work. Distributed
+aliases with an omitted aliasee are also a specific open coverage gap: the native
+alias currently requires a target, while LLVM's writer can emit aliasee: null.
 Names and explicit use-list formatting hints do not determine value identity.
 Changing an operand immediately changes printed IR through its live graph link.
 Unsupported source constructs produce diagnostics; there is no fallback module

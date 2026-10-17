@@ -1,11 +1,12 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 mod global_summary;
+mod type_summary;
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
     DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, InstructionOperands, IrError,
     Linkage, MetadataAsValueData, MetadataId, MetadataNodeData, MetadataValue, Module, ModuleItem,
-    Opcode, SummaryDefinition, SummaryField, SummaryValue, SyncScopeId, ThreadLocalMode, Type,
-    UnnamedAddr, UseListOrderId, UseListTarget, ValueId, ValueKind, ValueName, Visibility,
+    Opcode, SummaryDefinition, SyncScopeId, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
+    UseListTarget, ValueId, ValueKind, ValueName, Visibility,
 };
 use crate::llvm_print::{format_llvm_bytes, format_llvm_string};
 use std::collections::{HashMap, HashSet};
@@ -131,38 +132,6 @@ fn write_atomic_tail(
     Ok(())
 }
 
-fn print_summary_value(module: &Module, value: &SummaryValue) -> Result<String, IrError> {
-    Ok(match value {
-        SummaryValue::Null => "null".into(),
-        SummaryValue::Integer(value) => value.to_string(),
-        SummaryValue::String(value) => format_llvm_bytes(value),
-        SummaryValue::Keyword(value) => value.clone(),
-        SummaryValue::Reference { target, access } => {
-            let number = module.summary_entry(*target)?.number;
-            match access.qualifier() {
-                Some(qualifier) => format!("{qualifier} ^{number}"),
-                None => format!("^{number}"),
-            }
-        }
-        SummaryValue::Tuple(fields) => print_summary_fields(module, fields)?,
-    })
-}
-
-fn print_summary_fields(module: &Module, fields: &[SummaryField]) -> Result<String, IrError> {
-    let mut output = String::from("(");
-    for (index, field) in fields.iter().enumerate() {
-        if index != 0 {
-            output.push_str(", ");
-        }
-        if let Some(name) = &field.name {
-            write!(output, "{name}: ").unwrap();
-        }
-        output.push_str(&print_summary_value(module, &field.value)?);
-    }
-    output.push(')');
-    Ok(output)
-}
-
 fn print_summary_definition(
     module: &Module,
     definition: &SummaryDefinition,
@@ -177,8 +146,9 @@ fn print_summary_definition(
         }
         SummaryDefinition::Flags(value) | SummaryDefinition::BlockCount(value) => value.to_string(),
         SummaryDefinition::GlobalValue(value) => global_summary::print(module, value)?,
-        SummaryDefinition::TypeId(fields) | SummaryDefinition::CompatibleVTable(fields) => {
-            print_summary_fields(module, fields)?
+        SummaryDefinition::TypeId(value) => type_summary::print_type_id(value),
+        SummaryDefinition::CompatibleVTable(value) => {
+            type_summary::print_compatible(module, value)?
         }
     })
 }

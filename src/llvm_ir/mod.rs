@@ -95,12 +95,14 @@ pub use names::{ComdatName, MetadataName, TypeName, ValueName};
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode, ParseOpcodeError};
 pub use operand_bundle::OperandBundleKind;
 pub use summary::{
-    FunctionSummary, FunctionSummaryFlags, FunctionTypeIdInfo, GlobalSummary, GlobalSummaryData,
-    GlobalSummaryFlags, GlobalValueIdentity, GlobalValueSummary, SummaryAccess, SummaryAllocation,
-    SummaryAllocationKind, SummaryCall, SummaryCallFrequency, SummaryCallHotness,
-    SummaryCallProfile, SummaryCallsite, SummaryConstVirtualCall, SummaryDefinition, SummaryEntry,
-    SummaryField, SummaryKind, SummaryMemoryProfile, SummaryOffsetRange, SummaryParameterAccess,
-    SummaryParameterCall, SummaryReference, SummaryTypeId, SummaryVTableFunction, SummaryValue,
-    SummaryVirtualFunction, VariableSummary, VariableSummaryFlags,
+    ArgumentResolution, ArgumentResolutionKind, CompatibleVTable, CompatibleVTableSummary,
+    DevirtualizationKind, DevirtualizationResolution, FunctionSummary, FunctionSummaryFlags,
+    FunctionTypeIdInfo, GlobalSummary, GlobalSummaryData, GlobalSummaryFlags, GlobalValueIdentity,
+    GlobalValueSummary, SummaryAccess, SummaryAllocation, SummaryAllocationKind, SummaryCall,
+    SummaryCallFrequency, SummaryCallHotness, SummaryCallProfile, SummaryCallsite,
+    SummaryConstVirtualCall, SummaryDefinition, SummaryEntry, SummaryKind, SummaryMemoryProfile,
+    SummaryOffsetRange, SummaryParameterAccess, SummaryParameterCall, SummaryReference,
+    SummaryTypeId, SummaryVTableFunction, SummaryVirtualFunction, TypeIdSummary, TypeTestKind,
+    TypeTestResolution, VariableSummary, VariableSummaryFlags,
 };
 pub use types::{Type, TypeValidationError};

@@ -1,7 +1,8 @@
 //! Structured ThinLTO summary entries and numbered cross references.
 mod function;
 mod offset_range;
-use super::{IntegerValue, Linkage, SummaryId, Visibility};
+mod type_id;
+use super::{Linkage, SummaryId, Visibility};
 pub use function::{
     FunctionTypeIdInfo, SummaryAllocation, SummaryAllocationKind, SummaryCallsite,
     SummaryConstVirtualCall, SummaryMemoryProfile, SummaryParameterAccess, SummaryParameterCall,
@@ -9,6 +10,11 @@ pub use function::{
 };
 pub use offset_range::SummaryOffsetRange;
 use std::str::FromStr;
+pub use type_id::{
+    ArgumentResolution, ArgumentResolutionKind, CompatibleVTable, CompatibleVTableSummary,
+    DevirtualizationKind, DevirtualizationResolution, TypeIdSummary, TypeTestKind,
+    TypeTestResolution,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SummaryKind {
@@ -66,25 +72,6 @@ impl SummaryAccess {
             Self::WriteOnly => Some("writeonly"),
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SummaryValue {
-    Null,
-    Integer(IntegerValue),
-    String(Vec<u8>),
-    Keyword(String),
-    Reference {
-        target: SummaryId,
-        access: SummaryAccess,
-    },
-    Tuple(Vec<SummaryField>),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SummaryField {
-    pub name: Option<String>,
-    pub value: SummaryValue,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -240,9 +227,8 @@ pub enum SummaryDefinition {
     Flags(u64),
     BlockCount(u64),
     GlobalValue(GlobalValueSummary),
-    // These families still use field trees while their schemas are migrated.
-    TypeId(Vec<SummaryField>),
-    CompatibleVTable(Vec<SummaryField>),
+    TypeId(TypeIdSummary),
+    CompatibleVTable(CompatibleVTableSummary),
 }
 
 impl SummaryDefinition {

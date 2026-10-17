@@ -5374,3 +5374,48 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   representations. Their schemas and deeper summary consistency remain open;
   full LLVM-IR expressiveness and general LSR parity are not claimed complete.
 
+## 2026-10-17 — Native type-ID resolutions and compatible-vtable payloads
+
+- Replaced the remaining generic ThinLTO payloads with TypeIdSummary,
+  TypeTestResolution, DevirtualizationResolution, ArgumentResolution and
+  CompatibleVTableSummary records. Resolution kinds use closed enums (six type
+  tests, three devirtualization kinds, four argument-resolution kinds). Fields
+  use native u8/u32/u64 widths and actual byte strings. Ordered maps key
+  devirtualizations by offset and argument vector, with LLVM's last-duplicate-wins
+  source normalization and deterministic key ordering.
+- Compatible vtables retain ordered address-point offsets and linked,
+  access-qualified global-value targets. Forward fills and native edits check
+  both outgoing and existing incoming kinds before mutation. Cycles through
+  function type-ID information remain handle graphs. Clearing a compatibility
+  list retains its type identity; failed foreign/wrong-kind edits preserve state.
+- Removed SummaryValue, SummaryField and their generic reader/printer/checker.
+  Readers directly construct typed payloads; shared helpers handle only lexical
+  fields, numbers and references. Printers retain every native scalar/name field,
+  including non-default fields a current resolution kind may ignore, and escape
+  arbitrary byte strings. Audit: /tmp/llparse_type_summary_audit.json reports zero
+  generic summary tree/codec references across Rust sources and tests.
+- Empty argument-vector keys and empty compatibility lists remain representable
+  and roundtrip. Added LLVM-003 to doc/llvm_bugs.md: the pinned LLVM writer emits
+  these collections, but reader do-loops reject them. This is a source-derived
+  discrepancy, not an LLVM executable comparison. No new Python bug was found.
+- Eight tests cover all kind inventories and payload fields, integer limits,
+  map normalization, defaults, byte names, empty collections, source schemas,
+  foreign/forward/cyclic references and native edit guarantees. Focused gates
+  pass 167 tests across seven targets in /tmp/llparse_type_summary_focused.log.
+  All-target Clippy with warnings denied and the roundtrip example build pass:
+  /tmp/llparse_type_summary_clippy.log and /tmp/llparse_type_summary_build.log.
+- Four verified corpus replays retain identical per-file acceptance: Assembler
+  216/216, Transforms 350/350, benchmark 250/250 and mixed LLVM 328/350 with the
+  same twenty-two failures. Reports: /tmp/llparse_type_summary_{assembler,
+  transforms,bench,mixed}.json. No transformation logic changed.
+- The generic representation migration is complete; full LLVM coverage is not.
+  Source review also found distributed aliases whose omitted aliasee is emitted
+  as null. The current native alias requires a reference and the Rust reproducer
+  /tmp/llparse_distributed_alias.ll fails with expected summary reference. This
+  separate coverage fix precedes the larger metadata payload-edit API. LLVM's
+  corresponding writer/reader discrepancy is recorded as LLVM-004.
+- The complete Rust suite passed with --no-fail-fast: 824 tests across 110
+  targets, including both doctests. Evidence: /tmp/llparse_type_summary_full.log.
+  This is the final full-suite gate for retiring the generic summary model;
+  formatting and diff checks also pass.
+

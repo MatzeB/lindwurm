@@ -43,3 +43,39 @@ its bounding interval (`signed_bounds`) explicitly.
 **Rust coverage for both:** `tests/llvm_parameter_summary.rs`, particularly
 `native_parameter_accesses_roundtrip_exact_modular_sets_and_linked_calls` and
 `full_range_input_from_llvm_writer_preserves_full_semantics`.
+
+## LLVM-003: Empty summary collections emitted by the writer fail in the reader
+
+**Affected:** `LLParser.cpp::parseArgs`,
+`LLParser.cpp::parseTypeIdCompatibleVtableEntry`, and the corresponding
+`AsmWriter.cpp::printArgs`/`printTypeIdCompatibleVtableSummary` methods.
+
+The native argument-resolution map can contain an empty argument vector, and
+the compatible-vtable map can contain an empty list. The writer loops over these
+collections and emits `args: ()` or `summary: ()` when they are empty. The reader
+instead uses a do-loop and attempts to parse a first integer or vtable record
+before checking the closing parenthesis, rejecting the writer's output.
+
+Rust retains these native states and accepts their explicit empty spellings.
+This preserves roundtrips within Rust; the pinned LLVM reader still rejects
+those spellings. This is another source-derived discrepancy, not an LLVM runtime
+comparison.
+
+**Rust coverage:** `tests/llvm_type_summary.rs` tests native empty argument keys,
+empty compatibility lists and verified print/reparse behavior.
+
+## LLVM-004: Distributed alias printing emits an unreadable null aliasee
+
+**Affected:** `AsmWriter.cpp::printAliasSummary` and
+`LLParser.cpp::parseAliasSummary`/`parseGVReference`.
+
+The writer explicitly handles distributed indexes without an aliasee summary by
+emitting `aliasee: null`. The reader calls `parseGVReference`, which requires a
+summary ID and does not recognize null. This is source-derived behavior at the
+pinned revision, not an LLVM executable comparison.
+
+Rust currently has the same coverage gap: its native alias payload requires a
+reference and its reader rejects null. The direct Rust probe
+`/tmp/llparse_distributed_alias.ll` reports `expected summary reference`.
+Native representation and roundtrip support for this omitted-target state are
+the next summary coverage fix.

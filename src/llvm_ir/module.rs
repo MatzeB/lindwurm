@@ -45,7 +45,7 @@ use super::{
     AtomicOrdering, AtomicRmwOperation, AttributeForm, AttributeKind, AttributePosition,
     CallingConvention, CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate,
     IcmpPredicate, InitializationRange, MemoryEffects, MetadataName, Opcode, OperandBundleKind,
-    SummaryDefinition, SummaryEntry, SummaryValue, Type, TypeName,
+    SummaryDefinition, SummaryEntry, Type, TypeName,
 };
 use crate::graph::dominance::DominatorTree;
 pub use cfg_queries::ControlFlowGraph;

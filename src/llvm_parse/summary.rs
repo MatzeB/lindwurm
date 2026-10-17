@@ -1,10 +1,9 @@
 //! Source grammar for ThinLTO summary definitions.
 mod global_value;
+mod type_id;
 use super::lexical::split_top_level;
-use super::{ParseError, decode_llvm_bytes, error, parse_decimal_integer};
-use crate::llvm_ir::{
-    Module, SummaryAccess, SummaryDefinition, SummaryField, SummaryKind, SummaryValue,
-};
+use super::{ParseError, decode_llvm_bytes, error};
+use crate::llvm_ir::{Module, SummaryAccess, SummaryDefinition, SummaryKind, SummaryReference};
 
 fn unsigned(text: &str, line: usize) -> Result<u64, ParseError> {
     if text.starts_with("u0x") {
@@ -70,79 +69,63 @@ pub(super) fn parse_summary_definition(
         SummaryKind::GlobalValue => {
             SummaryDefinition::GlobalValue(global_value::parse(graph, text, line)?)
         }
-        SummaryKind::TypeId | SummaryKind::CompatibleVTable => {
-            let SummaryValue::Tuple(fields) = parse_summary_value(graph, text, line)? else {
-                return Err(error(line, "expected summary tuple"));
-            };
-            match kind {
-                SummaryKind::TypeId => SummaryDefinition::TypeId(fields),
-                SummaryKind::CompatibleVTable => SummaryDefinition::CompatibleVTable(fields),
-                _ => unreachable!(),
-            }
+        SummaryKind::TypeId => SummaryDefinition::TypeId(type_id::parse(text, line)?),
+        SummaryKind::CompatibleVTable => {
+            SummaryDefinition::CompatibleVTable(type_id::compatible(graph, text, line)?)
         }
     })
 }
 
-fn parse_summary_value(
-    graph: &mut Module,
-    text: &str,
-    line: usize,
-) -> Result<SummaryValue, ParseError> {
-    let text = text.trim();
-    if let Some(contents) = text
-        .strip_prefix('(')
-        .and_then(|text| text.strip_suffix(')'))
-    {
-        let mut fields = Vec::new();
-        if !contents.trim().is_empty() {
-            for field in split_top_level(contents, ',') {
-                let parts = split_top_level(field.trim(), ':');
-                let (name, value) = match parts.as_slice() {
-                    [value] => (None, *value),
-                    [name, value] if !name.trim().is_empty() => {
-                        (Some(name.trim().to_string()), *value)
-                    }
-                    _ => return Err(error(line, "invalid summary field")),
-                };
-                fields.push(SummaryField {
-                    name,
-                    value: parse_summary_value(graph, value, line)?,
-                });
-            }
-        }
-        return Ok(SummaryValue::Tuple(fields));
+fn fields(text: &str, line: usize) -> Result<Vec<(&str, &str)>, ParseError> {
+    split_top_level(tuple(text, line)?, ',')
+        .into_iter()
+        .map(|field| {
+            let (name, value) = field
+                .trim()
+                .split_once(':')
+                .ok_or_else(|| error(line, "expected named summary field"))?;
+            Ok((name.trim(), value.trim()))
+        })
+        .collect()
+}
+
+fn list(text: &str, line: usize) -> Result<Vec<&str>, ParseError> {
+    let contents = tuple(text, line)?;
+    if contents.trim().is_empty() {
+        return Err(error(line, "expected nonempty summary list"));
     }
-    if text.starts_with('"') {
-        return Ok(SummaryValue::String(
-            decode_llvm_bytes(text).ok_or_else(|| error(line, "invalid summary string"))?,
-        ));
-    }
+    Ok(split_top_level(contents, ',')
+        .into_iter()
+        .map(str::trim)
+        .collect())
+}
+
+fn u32_value(text: &str, line: usize) -> Result<u32, ParseError> {
+    u32::try_from(unsigned(text, line)?).map_err(|_| error(line, "summary integer exceeds u32"))
+}
+
+fn reference(graph: &mut Module, text: &str, line: usize) -> Result<SummaryReference, ParseError> {
     let (access, reference) = match text.split_once(char::is_whitespace) {
         Some(("readonly", reference)) => (SummaryAccess::ReadOnly, reference.trim_start()),
         Some(("writeonly", reference)) => (SummaryAccess::WriteOnly, reference.trim_start()),
         _ => (SummaryAccess::ReadWrite, text),
     };
-    if let Some(number) = reference.strip_prefix('^') {
-        let number = number
-            .parse::<u64>()
-            .map_err(|_| error(line, "invalid summary reference"))?;
-        return Ok(SummaryValue::Reference {
-            target: graph.summary_reference(number),
-            access,
-        });
-    }
-    if text == "null" {
-        return Ok(SummaryValue::Null);
-    }
-    if let Some(value) = parse_decimal_integer(text) {
-        return Ok(SummaryValue::Integer(value));
-    }
-    if !text.is_empty()
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
-    {
-        return Ok(SummaryValue::Keyword(text.to_string()));
-    }
-    Err(error(line, "invalid summary value"))
+    Ok(SummaryReference {
+        target: bare_reference(graph, reference, line)?,
+        access,
+    })
+}
+
+fn bare_reference(
+    graph: &mut Module,
+    text: &str,
+    line: usize,
+) -> Result<crate::llvm_ir::SummaryId, ParseError> {
+    let number = text
+        .strip_prefix('^')
+        .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or_else(|| error(line, "expected summary reference"))?
+        .parse()
+        .map_err(|_| error(line, "invalid summary reference number"))?;
+    Ok(graph.summary_reference(number))
 }
