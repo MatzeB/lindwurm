@@ -1,0 +1,82 @@
+# Benchmark harness
+
+`scripts/bench.py --help` describes selection, configurations, cached artifacts
+and reports. Use your own `--state` directory for experiments; several runs
+can share one, with per-entry cache locks and private `work/run-*` directories.
+Only fresh perf measurements take `perf.lock`. Callgrind, compilation,
+`--no-run` and cache hits do not take it. Shared CMake/input setup has its own
+lock; `ll_files` is an atomic link to immutable inputs. Delete old work runs
+to reclaim space without removing reusable `data/` entries.
+
+For instruction counts without cycle timing:
+
+```sh
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
+  --state ~/my_bench_state --callgrind -e '' PROGRAM
+```
+
+Use a quiet machine for perf. Instruction counts do not predict the latency
+of gathers, masked memory or dependency chains; measure cycles separately.
+
+## Processes and threads
+
+`Ir` is the sum of Callgrind's recorded instruction summaries, including
+shared libraries, across every process/image and disjoint dump segment.
+`--trace-children=yes` follows exec; `--separate-threads=no` combines all
+threads of a process, so thread work is counted once without extra dumps.
+The executable's annotated assembly and instruction database count only its
+own instructions, summed across processes; an exec helper's addresses cannot
+alias the benchmark's addresses in either consumer.
+
+A single-process run keeps the original raw `PROGRAM.callgrind` format and
+instruction count. Per-process filenames use `%p`. If several profiles or
+exec startup messages are detected, that probe is discarded and the run is
+repeated with the small LLVM IR preload in `scripts/bench_callgrind.ll`:
+
+- A `pthread_atfork` child handler dumps inherited counters as a named prefix
+  snapshot and zeroes them. The snapshot is retained for inspection but
+  contributes zero to the reported total: parent work is counted once.
+- Dumps before libc exec entry points preserve work before an image is
+  replaced. An environment image counter distinguishes successive images
+  of the same PID, including their numbered dump parts.
+- The helper is built by clang only for process profiles. Perf and ordinary
+  executions never receive its preload environment. Unmarked single-process
+  profiles never load it either. Process-mode global Ir includes its small
+  loader/helper cost; executable-only annotations exclude that cost.
+
+`profile_processes = true` in a benchmark entry skips the probe. PAQ8p uses
+this setting because it compresses in a child and decodes in the parent.
+Other callers are detected automatically. A source scan of the listed
+programs also found potential fork/exec/popen paths in lemon, siod,
+unix-smail, ClamAV, kimwitu++, lua and office-ispell; pthread users include
+SQLite, ClamAV and SMG2000. Some paths depend on build options or inputs;
+a source match does not mean the benchmark executes them. Espresso and
+TimberWolfMC only declare popen in their portability headers.
+
+Process mode supports dynamically linked Linux/x86-64 programs using normal
+libc fork/exec entry points. Exec must preserve the profiling environment.
+Unsupported child instructions and Valgrind option failures reject the run,
+not cache a partial total. Forks bypassing the registered handler are rejected
+where detected. Direct fork/exec syscalls, custom exec environments and
+background children that outlive the benchmark are outside this protocol;
+benchmarks must wait for their children and join their worker threads.
+
+For process runs `PROGRAM.callgrind` is a JSON manifest, not a raw profile.
+Its `profiles` list holds file, PID, image, command and contributing `Ir`;
+an inherited snapshot has `Ir: 0` and its raw count in `inherited_Ir`.
+Paths are relative to the resolved manifest (follow its cache symlink).
+Pass an individual listed file to `callgrind_annotate`. The benchmark JSON
+also includes the per-profile list. `PROGRAM.callgrind.asm` and
+`--instruction-db` combine all contributing profiles of the benchmark image.
+
+One deterministic cache key covers the entire run: executable/input
+contents, tool versions, profiling options, process hint and helper source
+hash. PIDs and temporary output paths are not key material. All raw segments
+and the combined result are published in that same entry. Derived assembly
+and instruction rows hash the manifest and its raw files. Old entries with
+potentially overwritten child data are not reused under the new format.
+
+The known-work LLVM IR fixture calls a four-instruction function in the
+parent, its thread, the child before exec and two successive exec images:
+the total must be exactly twenty. It also checks a non-forking run, cache reuse
+and image address separation without requiring a benchmark suite or quiet hardware.

@@ -1562,6 +1562,7 @@ timed = false
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/PAQ8p"
+profile_processes = true
 code_size = "medium"
 timed = false
 

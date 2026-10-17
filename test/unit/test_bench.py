@@ -4,6 +4,7 @@ import ast
 import fcntl
 import importlib.util
 import json
+import platform
 import resource
 import shlex
 import shutil
@@ -511,6 +512,17 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert profile_calls == [1]
     assert exe.with_name("exe.callgrind").is_symlink()
     assert exe.with_name("exe.callgrind.asm").read_text(encoding="utf-8") == "annotated"
+    # Source contents, not checkout paths, identify the profiling helper.
+    helper = tmp_path / "helper.ll"
+    helper.write_bytes(bench.CALLGRIND_HELPER.read_bytes())
+    monkeypatch.setattr(bench, "CALLGRIND_HELPER", helper)
+    assert bench.cached_callgrind(benchmark, exe, state) == 100.0
+    assert profile_calls == [1]
+    helper.write_text(
+        helper.read_text(encoding="utf-8") + "; changed\n", encoding="utf-8"
+    )
+    assert bench.cached_callgrind(benchmark, exe, state) == 100.0
+    assert profile_calls == [1, 1]
 
 
 def test_failed_perf_is_not_cached(
@@ -944,7 +956,12 @@ def test_callgrind_checks_native_exit_before_accepting_summary(
         _benchmark: object, command: list[str], capture: bool, timeout: float
     ) -> CompletedProcess[str]:
         assert not capture and timeout == bench.CALLGRIND_TIMEOUT
-        out.write_text("summary: 100\n", encoding="utf-8")
+        raw = next(
+            arg.split("=", 1)[1]
+            for arg in command
+            if arg.startswith("--callgrind-out-file=")
+        )
+        Path(raw.replace("%p", "123")).write_text("summary: 100\n", encoding="utf-8")
         return CompletedProcess(command, returncode, "", "profile diagnostic")
 
     monkeypatch.setattr(bench, "run_with_input", partial_profile)
@@ -1418,3 +1435,105 @@ def test_multisource_output_is_a_file_programs_seek_in(tmp_path: Path) -> None:
         workdir=tmp_path,
     )
     assert bench.execute(benchmark, Path(sys.executable)) == "size=12 dataexit 0\n"
+
+
+def test_process_profile_manifest_keeps_images_separate(tmp_path: Path) -> None:
+    exe = tmp_path / "program"
+    exe.write_bytes(b"binary")
+    manifest = tmp_path / "program.callgrind"
+    parts = []
+    for name, image, count in (
+        ("parent", str(exe), 3),
+        ("child", str(exe), 7),
+        ("exec", "/bin/helper", 999),
+    ):
+        part = tmp_path / name
+        part.write_text(
+            f"cmd: {image}\npositions: instr\nevents: Ir\nob={image}\n0x1000 {count}\n",
+            encoding="utf-8",
+        )
+        parts.append({"file": name})
+    manifest.write_text(
+        json.dumps({"executable": str(exe), "profiles": parts}), encoding="utf-8"
+    )
+    assert bench.callgrind_instruction_counts(manifest, exe) == {0x1000: 10}
+    old = bench.profile_identity(manifest)
+    (tmp_path / "child").write_text("changed", encoding="utf-8")
+    assert bench.profile_identity(manifest) != old
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux"
+    or not shutil.which("clang")
+    or not shutil.which("valgrind"),
+    reason="requires Linux, clang and callgrind",
+)
+def test_callgrind_fork_exec_thread_known_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if platform.machine() not in ("x86_64", "AMD64"):
+        pytest.skip("the fixture and client requests use x86-64 instructions")
+    exe = tmp_path / "program"
+    compiled = subprocess.run(
+        [
+            shutil.which("clang") or "clang",
+            "-O1",
+            "-no-pie",
+            "-pthread",
+            "-Wno-unused-command-line-argument",
+            str(ROOT / "test/unit/inputs/bench_processes.ll"),
+            "-o",
+            str(exe),
+        ],
+        capture_output=True,
+        text=True,
+        env=bench.CLANG_ENV,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    monkeypatch.setattr(
+        bench,
+        "CALLGRIND_OPTIONS",
+        [
+            *bench.CALLGRIND_OPTIONS,
+            "--toggle-collect=known_work",
+        ],
+    )
+    source = tmp_path / "source.ll"
+    source.write_text("IR", encoding="utf-8")
+    benchmark = bench.Benchmark("known-work", source)
+    state = tmp_path / "state"
+    count = bench.cached_callgrind(benchmark, exe, state)
+    assert count == 20  # Five calls of exactly three nops and one ret.
+    profile = exe.with_name("program.callgrind")
+    manifest = json.loads(profile.read_text(encoding="utf-8"))
+    assert sorted(part["Ir"] for part in manifest["profiles"]) == [0, 4, 4, 4, 8]
+    assert len({part["pid"] for part in manifest["profiles"]}) == 2
+    assert len({part["image"] for part in manifest["profiles"]}) == 4
+    assert sum(bench.callgrind_instruction_counts(profile, exe).values()) == 20
+    assert sum(row[2] for row in bench.instruction_rows(profile, exe)) == 20
+    # An identical run reuses both the profile manifest and its raw segments.
+    monkeypatch.setattr(bench, "collect_callgrind", _unexpected_profile_run)
+    assert bench.cached_callgrind(benchmark, exe, state) == 20
+    # A non-forking invocation never loads the helper and keeps its old count.
+    monkeypatch.undo()
+    monkeypatch.setattr(
+        bench,
+        "CALLGRIND_OPTIONS",
+        [
+            *bench.CALLGRIND_OPTIONS,
+            "--toggle-collect=known_work",
+        ],
+    )
+    monkeypatch.setattr(bench, "build_callgrind_helper", _unexpected_helper_build)
+    benchmark.args = ("child",)
+    raw = tmp_path / "single.callgrind"
+    assert bench.callgrind(benchmark, exe, raw) == 4
+    assert not raw.read_text(encoding="utf-8").startswith("{")
+
+
+def _unexpected_profile_run(*_args: object, **_kwargs: object) -> None:
+    raise AssertionError("profile should have been cached")
+
+
+def _unexpected_helper_build(_out: Path) -> None:
+    raise AssertionError("single-process runs must not load the helper")

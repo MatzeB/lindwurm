@@ -94,8 +94,14 @@ quiet machine, and these runs go in parallel (`-j`). A failed run reports
 CALLGRIND and its partial profile is not cached. Benchmark subprocesses run
 with core dumps disabled so they cannot leave vgcore files in the suite.
 The profile stays next to
-the program as `PROGRAM.callgrind`, with `--dump-instr=yes`, for
-`callgrind_annotate` or per-instruction analysis. `PROGRAM.callgrind.asm`
+the program as `PROGRAM.callgrind`, with `--dump-instr=yes`: a raw file for
+single-process runs, a JSON manifest of per-process/image segments otherwise.
+Fork children reset inherited counters; pre-exec dumps preserve replaced
+images, and all threads contribute once. `Ir` sums the contributing summaries
+(including libraries); use a manifest's raw files with `callgrind_annotate`.
+Known process programs set `profile_processes = true` to skip the detection
+probe. The profiling-only LLVM IR helper is never loaded by perf. See
+doc/bench.md for the protocol and supported process boundaries. `PROGRAM.callgrind.asm`
 contains the executable's disassembly with exclusive Ir counts beside every
 instruction, including zero for instructions that did not execute. Shared
 library costs stay in the raw profile. Annotated disassembly is cached
@@ -226,6 +232,8 @@ class Benchmark:
     numbers: int = 0
     # Build and check only: too short to time, or kept for its reference.
     timed: bool = True
+    # Skip the uninstrumented probe for programs known to fork or exec.
+    profile_processes: bool = False
     # Why the default set leaves it out; it still runs when named.
     skipped: str | None = None
     # Whether its cycles move with the position of its code, so that --offsets
@@ -289,6 +297,7 @@ class Result:
     compile_seconds: float = 0.0
     # Largest share of a run's time another thread of the pinned core was busy.
     disturbed: float = 0.0
+    profiles: list[dict[str, Any]] = field(default_factory=list)
 
 
 def fail(message: str) -> NoReturn:
@@ -457,8 +466,16 @@ ENTRY_KEYS = {
     "code_size",
     "target",
     "suite_settings",
+    "profile_processes",
 }
 CODE_SIZES = ("small", "medium")
+
+
+def process_profile_hint(entry: dict[str, object]) -> bool:
+    value = entry.get("profile_processes", False)
+    if not isinstance(value, bool):
+        fail("profile_processes is true or false")
+    return value
 
 
 def suite_benchmark(
@@ -519,6 +536,7 @@ def suite_benchmark(
                 **entry,
                 "target": entry.get("target", source.stem),
                 "code_size": code_size,
+                "profile_processes": process_profile_hint(entry),
             },
         )
         benchmark.name = name
@@ -531,6 +549,7 @@ def suite_benchmark(
         args=tuple(str(arg) for arg in args),
         numbers=numbers,
         timed=timed,
+        profile_processes=process_profile_hint(entry),
         skipped=skipped,
         layout_sensitive=layout_sensitive,
         code_size=code_size,
@@ -739,6 +758,7 @@ def multisource_benchmark(
         stdin=directory / stdin if stdin else None,
         reference=reference,
         timed=timed,
+        profile_processes=process_profile_hint(entry),
         skipped=skipped,
         layout_sensitive=marked if isinstance(marked, bool) else None,
         code_size=code_size,
@@ -1260,6 +1280,7 @@ def run_with_input(
     command: list[str],
     capture: bool,
     timeout: float = RUN_TIMEOUT,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run `command` in the benchmark's directory, with its reference input,
     if any, on stdin; capture stdout only if asked, stderr always. An input
@@ -1278,6 +1299,7 @@ def run_with_input(
                 errors="surrogateescape",
                 timeout=timeout,
                 cwd=benchmark.run_directory,
+                env=env,
             )
     return subprocess.run(
         command,
@@ -1288,6 +1310,7 @@ def run_with_input(
         errors="surrogateescape",
         timeout=timeout,
         cwd=benchmark.run_directory,
+        env=env,
     )
 
 
@@ -1422,28 +1445,129 @@ def perf_stat(
     return runs, disturbed
 
 
-def callgrind(
+CALLGRIND_HELPER = ROOT / "scripts" / "bench_callgrind.ll"
+CALLGRIND_OPTIONS = [
+    "--tool=callgrind",
+    "--dump-instr=yes",
+    "--trace-children=yes",
+    "--separate-threads=no",
+]
+# Public libc exec entry points, without matching unrelated application or
+# loader functions containing "exec". Each snapshot zeroes counters afterward.
+EXEC_FUNCTIONS = (
+    "execve",
+    "execveat",
+    "fexecve",
+    "execv",
+    "execvp",
+    "execvpe",
+    "execl",
+    "execlp",
+    "execle",
+    "__execve",
+    "__execvpe",
+)
+
+
+def profile_metadata(path: Path) -> dict[str, Any]:
+    """A raw profile's image, PID and Ir; summaries exclude call associations."""
+    metadata: dict[str, Any] = {"file": path.name}
+    events = ["Ir"]
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        key, _, value = line.partition(":")
+        if key == "events":
+            events = value.split()
+        elif key in ("pid", "cmd"):
+            metadata["command" if key == "cmd" else key] = value.strip()
+        elif key == "desc" and value.strip().startswith("Trigger:"):
+            metadata["trigger"] = value.strip()
+        elif key == "summary" and "Ir" in events:
+            metadata["Ir"] = int(value.split()[events.index("Ir")])
+    if "Ir" not in metadata:
+        raise RuntimeError(f"callgrind: no Ir summary in {path.name}")
+    return metadata
+
+
+def profile_files(profile: Path, *, inherited: bool = False) -> list[Path]:
+    """A raw profile, or all disjoint segments of a cached process manifest."""
+    profile = profile.resolve()
+    if profile.read_text(encoding="utf-8", errors="replace").startswith("{"):
+        manifest = json.loads(profile.read_text(encoding="utf-8"))
+        return [
+            profile.parent / part["file"]
+            for part in manifest["profiles"]
+            if inherited or "inherited_Ir" not in part
+        ]
+    return [profile]
+
+
+def profile_identity(profile: Path) -> list[str]:
+    return [
+        file_hash(profile),
+        *(file_hash(part) for part in profile_files(profile, inherited=True)),
+    ]
+
+
+def build_callgrind_helper(out: Path) -> Path:
+    """Build only for a process run; timing and single-process runs never load it."""
+    helper = out.parent / "fork-helper.so"
+    result = subprocess.run(
+        [  # noqa: S607 - use the same clang found for suite compilation
+            "clang",
+            "-shared",
+            "-fPIC",
+            "-O2",
+            "-Wno-unused-command-line-argument",
+            str(CALLGRIND_HELPER),
+            "-o",
+            str(helper),
+        ],
+        capture_output=True,
+        text=True,
+        env=CLANG_ENV,
+        timeout=COMPILE_TIMEOUT,
+    )
+    if result.returncode:
+        raise RuntimeError(f"callgrind helper: {result.stderr[-300:]}")
+    return helper
+
+
+def collect_callgrind(
     benchmark: Benchmark,
     exe: Path,
-    out: Path | None = None,
-    expected_returncode: int = 0,
-) -> float:
-    """Instructions one run of `exe` executes under callgrind; its profile
-    stays next to it as `EXE.callgrind`."""
-    out = out or exe.with_name(exe.name + ".callgrind")
-    out.unlink(missing_ok=True)
+    directory: Path,
+    expected_returncode: int,
+    helper: Path | None = None,
+) -> tuple[list[Path], str]:
+    directory.mkdir()
+    pattern = str(directory / "profile.%p")
+    options = list(CALLGRIND_OPTIONS)
+    env = None
+    if helper is not None:
+        pattern += ".%q{LLPARSE_CALLGRIND_IMAGE}"
+        options += [f"--dump-before={name}" for name in EXEC_FUNCTIONS]
+        env = dict(os.environ)
+        env["LD_PRELOAD"] = str(helper) + (
+            ":" + env["LD_PRELOAD"] if env.get("LD_PRELOAD") else ""
+        )
+        env["LLPARSE_CALLGRIND_IMAGE"] = "0"
     command = [
         "valgrind",
-        "--tool=callgrind",
-        "--dump-instr=yes",
-        f"--callgrind-out-file={out}",
+        *options,
+        f"--callgrind-out-file={pattern}",
         str(exe),
         *benchmark.args,
     ]
-    result = run_with_input(
-        benchmark, command, capture=False, timeout=CALLGRIND_TIMEOUT
-    )
-    if result.returncode < 0 or result.returncode != expected_returncode:
+    if env is None:
+        result = run_with_input(benchmark, command, False, CALLGRIND_TIMEOUT)
+    else:
+        result = run_with_input(benchmark, command, False, CALLGRIND_TIMEOUT, env=env)
+    if (
+        result.returncode < 0
+        or result.returncode != expected_returncode
+        or "Unrecognised instruction" in result.stderr
+        or "Bad option:" in result.stderr
+    ):
         lines = result.stderr.strip().splitlines() or ["no diagnostic"]
         diagnostic = next(
             (line for line in lines if "Unrecognised instruction" in line), lines[-1]
@@ -1452,12 +1576,75 @@ def callgrind(
             f"callgrind exited {result.returncode}, expected {expected_returncode}: "
             f"{diagnostic[:150]}"
         )
-    if out.exists():
-        for line in out.read_text(encoding="utf-8", errors="replace").splitlines():
-            if line.startswith(("summary:", "totals:")):
-                return float(line.split()[1])
-    lines = result.stderr.strip().splitlines() or ["no profile written"]
-    raise RuntimeError(f"callgrind: {lines[-1][:150]}")
+    # Valgrind opens a final-output placeholder at image startup. An exec
+    # leaves that file empty; numbered pre-exec dumps contain its counters.
+    profiles = sorted(p for p in directory.glob("profile.*") if p.stat().st_size)
+    if not profiles:
+        raise RuntimeError("callgrind: no profile written")
+    return profiles, result.stderr
+
+
+def callgrind(
+    benchmark: Benchmark,
+    exe: Path,
+    out: Path | None = None,
+    expected_returncode: int = 0,
+) -> float:
+    """Collect every process/image, without inherited pre-fork counter copies.
+
+    A single-process run retains its raw profile and old Ir definition. A
+    process run writes a manifest of disjoint profile segments instead.
+    """
+    out = out or exe.with_name(exe.name + ".callgrind")
+    out.unlink(missing_ok=True)
+    profiles: list[Path] = []
+    diagnostic = ""
+    if not benchmark.profile_processes:
+        with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
+            profiles, diagnostic = collect_callgrind(
+                benchmark, exe, Path(scratch) / "probe", expected_returncode
+            )
+            if (
+                len(profiles) == 1
+                and len(re.findall(r"^==\d+== Command:", diagnostic, re.MULTILINE)) <= 1
+            ):
+                count = profile_metadata(profiles[0])["Ir"]
+                shutil.copyfile(profiles[0], out)
+                return float(count)
+        print(
+            f"  {benchmark.name}: fork/exec detected; retrying with process profiles",
+            file=sys.stderr,
+        )
+    helper = build_callgrind_helper(out)
+    directory = out.parent / (out.name + ".profiles")
+    if directory.exists():
+        shutil.rmtree(directory)
+    profiles, diagnostic = collect_callgrind(
+        benchmark, exe, directory, expected_returncode, helper
+    )
+    parts = []
+    for profile in profiles:
+        part = profile_metadata(profile)
+        part["file"] = str(profile.relative_to(out.parent))
+        part["image"] = profile.name.split(".")[2]
+        if "llparse-fork-prefix" in part.get("trigger", ""):
+            part["inherited_Ir"], part["Ir"] = part["Ir"], 0
+        parts.append(part)
+    announced = set(re.findall(r"^==(\d+)== Command:", diagnostic, re.MULTILINE))
+    reset = {part["pid"] for part in parts if "inherited_Ir" in part}
+    if any(part["pid"] not in announced | reset for part in parts):
+        raise RuntimeError(
+            "callgrind: fork bypassed pthread_atfork; refusing inherited counts"
+        )
+    count = sum(part["Ir"] for part in parts)
+    out.write_text(
+        json.dumps(
+            {"format": 1, "executable": str(exe), "Ir": count, "profiles": parts},
+            indent=1,
+        ),
+        encoding="utf-8",
+    )
+    return float(count)
 
 
 def callgrind_position(text: str, previous: int) -> int:
@@ -1469,7 +1656,9 @@ def callgrind_position(text: str, previous: int) -> int:
     return int(text, 16 if text.startswith("0x") else 10)
 
 
-def callgrind_instruction_counts(profile: Path, exe: Path) -> dict[int, int]:
+def callgrind_instruction_counts(
+    profile: Path, exe: Path, object_name: str | None = None
+) -> dict[int, int]:
     """Read exclusive Ir costs for the executable, excluding shared objects.
 
     Decode object names and relative positions from the Callgrind format.
@@ -1478,6 +1667,15 @@ def callgrind_instruction_counts(profile: Path, exe: Path) -> dict[int, int]:
     executable when a cached profile is reused for another configuration.
     See https://valgrind.org/docs/manual/cl-format.html.
     """
+    if profile.resolve().read_text(encoding="utf-8", errors="replace").startswith("{"):
+        manifest = json.loads(profile.resolve().read_text(encoding="utf-8"))
+        combined: dict[int, int] = {}
+        for part in profile_files(profile):
+            for address, count in callgrind_instruction_counts(
+                part, exe, manifest["executable"]
+            ).items():
+                combined[address] = combined.get(address, 0) + count
+        return combined
     objects: dict[str, str] = {}
     counts: dict[str, dict[int, int]] = {}
     current_object = ""
@@ -1526,8 +1724,14 @@ def callgrind_instruction_counts(profile: Path, exe: Path) -> dict[int, int]:
     if "instr" not in positions or "Ir" not in events:
         raise RuntimeError("callgrind profile lacks instruction positions or Ir counts")
     for name, by_address in counts.items():
-        if name == str(exe) or command == name or command.startswith(name + " "):
+        if (
+            name == object_name
+            if object_name is not None
+            else name == str(exe) or command == name or command.startswith(name + " ")
+        ):
             return by_address
+    if object_name is not None:
+        return {}  # An exec helper image has none of the benchmark executable.
     raise RuntimeError("callgrind profile has no instruction counts for the executable")
 
 
@@ -1559,7 +1763,7 @@ def write_callgrind_disassembly(profile: Path, exe: Path, out: Path) -> None:
 def cached_callgrind_disassembly(profile: Path, exe: Path, build: Path) -> Path:
     """Derive disassembly from existing profiles without repeating execution."""
     key = {
-        "profile": file_hash(profile),
+        "profile": profile_identity(profile),
         "exe": file_hash(exe),
         "tool": tool_version("objdump"),
         "format": 1,
@@ -1662,7 +1866,11 @@ def cached_callgrind(
         "expected_exit": expected_returncode,
         "runtime": runtime_key(benchmark, exe, build),
         "tool": tool_version("valgrind"),
-        "options": ["--tool=callgrind", "--dump-instr=yes"],
+        "options": CALLGRIND_OPTIONS,
+        "process_format": 1,
+        "process_hint": benchmark.profile_processes,
+        "helper": file_hash(CALLGRIND_HELPER),
+        "helper_compiler": tool_version("clang"),
         "cpu_identity": cpu_identity(),
     }
     store = ArtifactStore(build)
@@ -1778,7 +1986,7 @@ def instruction_rows(
 def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
     """`instruction_rows()` as a CSV file in the store, without a header."""
     key = {
-        "profile": file_hash(profile),
+        "profile": profile_identity(profile),
         "exe": file_hash(exe),
         "tool": tool_version("objdump"),
         "format": 2,
@@ -2623,6 +2831,15 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     result.counters["Ir"] = cached_callgrind(
                         by_name[name], exe, args.build, returncode
                     )
+                    stored = exe.with_name(exe.name + ".callgrind").resolve()
+                    if stored.read_text(encoding="utf-8", errors="replace").startswith(
+                        "{"
+                    ):
+                        result.profiles = json.loads(
+                            stored.read_text(encoding="utf-8")
+                        )["profiles"]
+                    else:
+                        result.profiles = [profile_metadata(stored)]
                     if args.instruction_db:
                         rows = cached_instruction_rows(
                             exe.with_name(exe.name + ".callgrind"), exe, args.build

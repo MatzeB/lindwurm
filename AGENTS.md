@@ -73,6 +73,7 @@ shaped the way they are, and what is left:
 | `doc/block_layout.md` | Block order for emission: libfirm's greedy scheduler, loop rotation |
 | `doc/tail_duplication.md` | Copying small return blocks into the predecessors that jump to them, before and after register allocation |
 | `doc/false_dependencies.md` | Zeroing registers an instruction only partly writes, after LLVM's BreakFalseDeps |
+| `doc/bench.md` | Benchmark cache layout, process/thread profiles and measurement workflow |
 | `doc/benchmark_log.md` | Dated measurements of changes, newest first, with the benchmark setup |
 
 A module's docstring states its interface and requirements; the document

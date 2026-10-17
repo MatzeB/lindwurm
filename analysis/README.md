@@ -315,3 +315,11 @@ temporary object name into ELF file symbols when `.file` is absent; that changes
 the executable hash even though its instructions are identical. Stable object
 names preserve complete executable identity, including symbol tables, across
 private workspaces and documentation-only commits.
+
+## Benchmark profiles
+
+See [the harness guide](../doc/bench.md) for state directories and complete
+fork/exec/thread profiles. A process run has a `.callgrind` JSON manifest;
+use its raw profile files with `callgrind_annotate`. The `.callgrind.asm`
+file and instruction database aggregate the benchmark executable across
+its processes, excluding inherited pre-fork counters.
