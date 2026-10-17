@@ -1708,18 +1708,25 @@ Its report preserves unsupported/prepared-only outcomes rather than implying
 full Python formula/cost solver coverage. The historical pattern-based Rust
 passes have been removed; the general Python solver remains unported.
 
-`llvm_passes::reduce_scaled_address_loop(module, function)` handles the simple
-count-up memory loop after scalar GEP preparation has exposed a byte GEP and
-its scale multiply. For i16/i32/i64 loads/stores with matching scales 2/4/8, it
-rewrites that multiply to a shift in place and commutes the exit equality to
-the Python LSR form. All instruction, result and operand identities survive;
-the GEP and memory operation keep their properties and attachments. The
-multiply loses no-wrap facts and uses the standard rewrite metadata policy.
-Block layout, debug names, index width and pointer address space do not select
-the pattern. Matching considers every eligible recurrence independently of the
-function's total block count or entry identity. Existing dedicated preheaders,
-their computations, unrelated blocks and arbitrary exit code are preserved.
-The result reports whether any loop changed; nonmatching loops remain intact.
+`llvm_passes::reduce_scaled_address_loop(module, function)` follows affine
+induction def-use links to power-of-two multiplies feeding prepared scalar byte
+GEPs and memory addresses. Starts, strides, latch layout and exit predicates do
+not select the pattern. Truncation, sign/zero extension and integer bitcasts
+can connect the PHI to the actual index. Scales 2/4/8 become shifts by 1/2/3;
+constant bits are read unsigned at the index width, and the shift must fit that
+width. Memory access types and widths do not constrain byte-offset equivalence.
+
+All instruction, result and operand identities survive. GEPs, memory operations,
+updates and their properties/attachments remain intact. Multiply no-wrap facts
+are dropped as a poison refinement, using the standard metadata rewrite policy.
+Multiple address scales are planned and deduplicated before edits. Recognized
+latch equality comparisons are commuted once to match the Python convention,
+independently of address matching; other predicates stay unchanged. Calls,
+extra induction/address users, separate latches and arbitrary exit code survive.
+Scoped calls process only the selected innermost loop region, preserving nested
+regions for their own calls. Dedicated preheaders remain required by recurrence
+analysis. Function-wide execution considers all eligible recurrences; unmatched
+or unprepared scales remain unchanged and a repeat is a no-op.
 The `scaled_address_reduction` example composes GEP preparation and this subpass.
 With `--function NAME --prepare-header HEADER`, it first prepares that loop and
 constructs LCSSA, then lowers GEPs, reduces scaled addresses and cleans up only
@@ -1846,8 +1853,9 @@ uses, structural preheader/exit/PHI links and GEP/scale behavior. The four linke
 pass comparison suites retain their handle/use-list assertions without invoking
 a second Rust IR model. Recurrence expectations state explicit graph facts.
 
-Fifteen committed Python outputs in tests/fixtures/python_passes cover seven
-countdowns, six load/store address cases and two standalone LCSSA cases.
+Sixteen committed Python outputs in tests/fixtures/python_passes cover seven
+countdowns, six load/store address cases, one non-unit-stride address pipeline
+and two standalone LCSSA cases.
 scripts/generate_llvm_pass_expectations.py regenerates them directly with Python
 llparse; --check verifies without writing. Its manifest identifies the Python
 commit, hashes the imported Python sources (including generated modules), and

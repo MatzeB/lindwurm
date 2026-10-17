@@ -4902,3 +4902,53 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_direct_countdown_build.log,
   /tmp/llparse_direct_countdown_final_clippy.log and
   /tmp/llparse_direct_countdown_fmt_check.log. Broader LLVM IR work stays active.
+
+## 2026-10-17 — Address scales matched through native def-use graphs
+
+- Replaced the fixed seven-instruction, zero-start/unit-stride matcher with
+  native graph traversal from affine induction values through integer casts.
+  Prepared scalar byte GEP indices and load/store address roles identify the
+  actual scale uses. Separate latches, arbitrary exit predicates, nonzero starts,
+  non-unit/negative strides, extra uses, calls and unrelated instructions no
+  longer prevent an otherwise valid power-of-two address rewrite.
+- Scales 2/4/8 become shifts 1/2/3 at the actual index width, including truncated
+  and extended indices. Negative literal representations of i2/i3/i4 sign-bit
+  scale constants are interpreted unsigned; shifts must fit the width. Larger
+  negative factors cannot match, avoiding needless large integer expansion.
+  Address equivalence depends on index bits, so load/store value types and
+  widths no longer constrain matching. Integer, float, vector and pointer memory
+  accesses retain their original typed operands and properties.
+- Plans and comparison edits are deduplicated before mutation. Every body
+  instruction/result/operand handle survives. No-wrap multiply facts are dropped
+  as a poison refinement; other instructions and memory/debug properties remain
+  unchanged. Existing Python-compatible latch equalities commute once even for
+  multiple address scales. Scoped calls operate within the selected innermost
+  loop region, preserving nested regions for their own calls. Dedicated
+  preheaders and affine recurrence discovery are still required; this is not
+  the general formula/cost solver.
+- Added seven regressions for the escaped non-unit recurrence, multiple scales
+  and a single comparison swap, casts/separate latches and extra users, narrow
+  signed-bit and i128 indices, positive cases formerly rejected by start/test
+  shape, nested scope isolation, and access-type/width independence. Original
+  negative cases now exercise genuine unprepared/non-power-of-two/dynamic
+  scales; old incidental start/predicate/access-width restrictions have explicit
+  positive tests instead. Existing identity/metadata/repeat checks remain.
+- Added a direct Python full-pipeline reference for strength_reduce_lcssa.ll;
+  the generator/manifest now covers sixteen cases, with all fifteen prior
+  outputs and imported reference source hashes unchanged. --check passes:
+  /tmp/llparse_address_graph_oracle_check.log.
+- The checked-in LSR fixture matrix now matches Python on 19/19 with zero Rust
+  or Python failures: /tmp/llparse_address_graph_python.log. A broader LLVM
+  LoopStrengthReduce probe selected twenty evenly spaced files under 100000
+  bytes, at most two functions per file, using --ignore-local-names and
+  --per-function: 24 cases, 3 matches, 20 output mismatches, zero Rust failures
+  and one Python error for unsupported ssp. Evidence:
+  /tmp/llparse_address_graph_llvm_sample.log. This is a new capped sample, not
+  a same-input comparison to earlier broad samples. Full parity remains
+  unproven and incomplete; no new confirmed Python bug was found.
+- All 58 focused address/native-pipeline/pass/GEP/entry-point tests pass:
+  /tmp/llparse_address_graph_final_tests.log. Example builds, Clippy across all
+  targets with warnings denied, formatting and diff checks pass:
+  /tmp/llparse_address_graph_final_build.log,
+  /tmp/llparse_address_graph_final_clippy.log and
+  /tmp/llparse_address_graph_fmt_check.log. The broader LLVM IR goal stays active.

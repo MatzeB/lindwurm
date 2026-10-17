@@ -145,9 +145,8 @@ fn unprepared_and_nonmatching_loops_are_unchanged() {
     for source in [
         SOURCE.into(),
         prepared.replace("mul i64 %i, 4", "mul i64 %i, 3"),
-        prepared.replace("store i32 0", "store i16 0"),
-        prepared.replace("icmp eq", "icmp ne"),
-        prepared.replace("[ 0, %entry ]", "[ 1, %entry ]"),
+        prepared.replace("mul i64 %i, 4", "mul i64 %i, -1"),
+        prepared.replace("mul i64 %i, 4", "mul i64 %i, %n"),
     ] {
         let mut module = llvm_parse::parse_module(&source).unwrap();
         let f = function(&module);
@@ -300,4 +299,218 @@ fn an_unsupported_scale_does_not_prevent_other_loops_from_being_reduced() {
         Opcode::Shl
     );
     module.verify().unwrap();
+}
+
+#[test]
+fn nonzero_start_and_nonunit_step_with_escaped_values_match_python() {
+    let mut module = llvm_parse::parse(include_str!("fixtures/strength_reduce_lcssa.ll")).unwrap();
+    let f = function(&module);
+    let report = llparse::llvm_passes::x86_strength_reduce(&mut module, f).unwrap();
+    assert!(report.loops[0].scaled_address_reduced);
+    assert_eq!(report.loops[0].temporary_phis, 1);
+    assert_eq!(report.loops[0].removed_phis, 1);
+    let text = llvm_print::print_module(&module).unwrap();
+    module.verify().unwrap();
+    let expected =
+        llvm_parse::parse(include_str!("fixtures/python_passes/nonunit_address.ll")).unwrap();
+    assert_eq!(without_names(module), without_names(expected));
+    assert!(text.contains("shl i64 %i, 3"));
+    assert!(text.contains("%r = mul i64 %i.next, 7"));
+}
+
+#[test]
+fn multiple_address_scales_and_unrelated_instructions_keep_identity_and_swap_exit_once() {
+    let source = "declare void @observe()\ndefine void @f(ptr %p, i64 %n) {\nentry:\n br label %loop\nloop:\n %i = phi i64 [5, %entry], [%next, %loop]\n %extra = xor i64 %i, %n\n %a = mul i64 %i, 4\n call void @observe()\n %pa = getelementptr i8, ptr %p, i64 %a\n %x = load i32, ptr %pa\n %b = mul i64 8, %i\n %pb = getelementptr i8, ptr %p, i64 %b\n store i64 0, ptr %pb\n %next = add i64 %i, 3\n %stop = icmp eq i64 %next, %n\n br i1 %stop, label %exit, label %loop\nexit:\n ret void\n}\n";
+    let mut module = llvm_parse::parse(source).unwrap();
+    let f = function(&module);
+    let body = module
+        .block(module.function(f).unwrap().blocks()[1])
+        .unwrap()
+        .instructions()
+        .to_vec();
+    let before: Vec<_> = body
+        .iter()
+        .map(|&id| {
+            (
+                id,
+                module.instruction(id).unwrap().result,
+                module.instruction(id).unwrap().operands().to_vec(),
+            )
+        })
+        .collect();
+    assert!(reduce_scaled_address_loop(&mut module, f).unwrap());
+    for (id, result, slots) in before {
+        assert_eq!(module.instruction(id).unwrap().result, result);
+        assert_eq!(module.instruction(id).unwrap().operands(), slots);
+    }
+    assert_eq!(
+        body.iter()
+            .filter(|&&id| module.instruction(id).unwrap().opcode == Opcode::Shl)
+            .count(),
+        2
+    );
+    let compare = module.instruction(body[body.len() - 2]).unwrap();
+    assert_eq!(
+        module.operand(compare.operands()[0]).unwrap().value,
+        Some(module.function(f).unwrap().arguments()[1])
+    );
+    module.verify().unwrap();
+    let text = llvm_print::print_module(&module).unwrap();
+    assert!(!reduce_scaled_address_loop(&mut module, f).unwrap());
+    assert_eq!(llvm_print::print_module(&module).unwrap(), text);
+}
+
+#[test]
+fn casts_separate_latches_extra_users_and_arbitrary_exit_predicates_are_supported() {
+    let source = "define void @f(ptr %p, i64 %n, i64 %start) {\nentry:\n br label %loop\nloop:\n %i = phi i64 [%start, %entry], [%next, %latch]\n br label %work\nwork:\n %index = trunc i64 %i to i32\n %scaled = mul nsw i32 %index, 4\n %address = getelementptr i8, ptr %p, i32 %scaled\n store atomic volatile i32 0, ptr %address monotonic, align 4\n %extra = add i32 %scaled, 7\n br label %latch\nlatch:\n %next = add nuw i64 %i, 2\n %stop = icmp ult i64 %next, %n\n br i1 %stop, label %loop, label %exit\nexit:\n ret void\n}\n";
+    let mut module = llvm_parse::parse(source).unwrap();
+    let f = function(&module);
+    let before: Vec<_> = module
+        .function(f)
+        .unwrap()
+        .blocks()
+        .iter()
+        .flat_map(|&b| module.block(b).unwrap().instructions())
+        .map(|&id| {
+            (
+                id,
+                module.instruction(id).unwrap().data().clone(),
+                module.instruction(id).unwrap().result,
+            )
+        })
+        .collect();
+    let scale = before
+        .iter()
+        .find(|(id, _, _)| module.instruction(*id).unwrap().opcode == Opcode::Mul)
+        .unwrap()
+        .0;
+    assert!(reduce_scaled_address_loop(&mut module, f).unwrap());
+    for (id, data, result) in before {
+        assert_eq!(module.instruction(id).unwrap().result, result);
+        if id != scale {
+            assert_eq!(module.instruction(id).unwrap().data(), &data);
+        }
+    }
+    assert_eq!(module.instruction(scale).unwrap().opcode, Opcode::Shl);
+    module.verify().unwrap();
+    let source = llvm_print::print_module(&module).unwrap();
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse(&source).unwrap()).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn narrow_and_wide_cast_indices_use_unsigned_scale_bits_without_overshifting() {
+    use num_traits::ToPrimitive;
+    for (bits, factor, shift) in [(2, 2, 1), (3, 4, 2), (4, 8, 3), (7, 8, 3), (128, 8, 3)] {
+        let access = factor * 8;
+        let source = format!(
+            "define void @f(ptr %p, i64 %n) {{\nentry:\n br label %loop\nloop:\n %i = phi i64 [0, %entry], [%next, %loop]\n %index = trunc i64 %i to i{bits}\n %scaled = mul i{bits} %index, {factor}\n %address = getelementptr i8, ptr %p, i{bits} %scaled\n store i{access} 0, ptr %address\n %next = add i64 %i, 3\n %stop = icmp eq i64 %next, %n\n br i1 %stop, label %exit, label %loop\nexit:\n ret void\n}}\n"
+        );
+        let source = if bits > 64 {
+            source.replace("trunc i64", "sext i64")
+        } else {
+            source
+        };
+        let mut module = llvm_parse::parse(&source).unwrap();
+        let f = function(&module);
+        let scale = module
+            .block(module.function(f).unwrap().blocks()[1])
+            .unwrap()
+            .instructions()[2];
+        assert!(reduce_scaled_address_loop(&mut module, f).unwrap());
+        let instruction = module.instruction(scale).unwrap();
+        assert_eq!(instruction.opcode, Opcode::Shl);
+        let amount = module
+            .operand(instruction.operands()[1])
+            .unwrap()
+            .value
+            .unwrap();
+        let llparse::llvm_ir::IntegerConstantFold::Value(amount) =
+            module.fold_integer_constant(amount).unwrap()
+        else {
+            panic!("expected shift")
+        };
+        assert_eq!(amount.to_bigint().to_u32(), Some(shift));
+        if bits <= 7 {
+            let mask = (1_u64 << bits) - 1;
+            for index in 0..=mask {
+                assert_eq!(
+                    index.wrapping_mul(factor as u64) & mask,
+                    index.wrapping_shl(shift) & mask
+                );
+            }
+        }
+        module.verify().unwrap();
+    }
+}
+
+#[test]
+fn nonunit_starts_and_inequality_tests_are_positive_matches_not_layout_restrictions() {
+    let prepared = llvm_print::print_module(&prepare(SOURCE)).unwrap();
+    for source in [
+        prepared.replace("icmp eq", "icmp ne"),
+        prepared.replace("[ 0, %entry ]", "[ 1, %entry ]"),
+        prepared.replace("add nuw nsw i64 %i, 1", "add i64 %i, -3"),
+    ] {
+        let mut module = llvm_parse::parse(&source).unwrap();
+        let f = function(&module);
+        assert!(reduce_scaled_address_loop(&mut module, f).unwrap());
+        module.verify().unwrap();
+    }
+}
+
+#[test]
+fn nested_loop_scopes_process_only_the_selected_induction_region() {
+    let source = "define void @f(ptr %p, i64 %n) {\nentry:\n br label %outer\nouter:\n %i = phi i64 [0, %entry], [%next, %latch]\n %outer_scale = mul i64 %i, 4\n %op = getelementptr i8, ptr %p, i64 %outer_scale\n store i32 0, ptr %op\n br label %innerpre\ninnerpre:\n br label %inner\ninner:\n %j = phi i64 [0, %innerpre], [%jn, %inner]\n %inner_scale = mul i64 %j, 8\n %ip = getelementptr i8, ptr %p, i64 %inner_scale\n store i64 0, ptr %ip\n %jn = add i64 %j, 1\n %again = icmp ult i64 %jn, %n\n br i1 %again, label %inner, label %latch\nlatch:\n %next = add i64 %i, 1\n %done = icmp eq i64 %next, %n\n br i1 %done, label %exit, label %outer\nexit:\n ret void\n}\n";
+    let mut module = llvm_parse::parse(source).unwrap();
+    let f = function(&module);
+    let blocks = module.function(f).unwrap().blocks().to_vec();
+    let (outer, inner) = (blocks[1], blocks[3]);
+    let os = module.block(outer).unwrap().instructions()[1];
+    let ins = module.block(inner).unwrap().instructions()[1];
+    assert!(llparse::llvm_passes::reduce_scaled_address_in_loop(&mut module, outer).unwrap());
+    assert_eq!(module.instruction(os).unwrap().opcode, Opcode::Shl);
+    assert_eq!(module.instruction(ins).unwrap().opcode, Opcode::Mul);
+    assert!(llparse::llvm_passes::reduce_scaled_address_in_loop(&mut module, inner).unwrap());
+    assert_eq!(module.instruction(ins).unwrap().opcode, Opcode::Shl);
+    assert!(!reduce_scaled_address_loop(&mut module, f).unwrap());
+    module.verify().unwrap();
+}
+
+#[test]
+fn byte_offset_rewrites_are_independent_of_memory_access_type_and_width() {
+    let prepared = llvm_print::print_module(&prepare(SOURCE)).unwrap();
+    for replacement in [
+        "store i16 0",
+        "store float 0.0",
+        "store <2 x i16> zeroinitializer",
+        "store ptr null",
+    ] {
+        let source = prepared.replace("store i32 0", replacement);
+        let mut module = llvm_parse::parse(&source).unwrap();
+        let f = function(&module);
+        let body = module
+            .block(module.function(f).unwrap().blocks()[1])
+            .unwrap()
+            .instructions()
+            .to_vec();
+        let memory = body
+            .iter()
+            .copied()
+            .find(|&id| module.instruction(id).unwrap().opcode == Opcode::Store)
+            .unwrap();
+        let slots = module.instruction(memory).unwrap().operands().to_vec();
+        let properties = module.instruction(memory).unwrap().data().clone();
+        assert!(reduce_scaled_address_loop(&mut module, f).unwrap());
+        assert_eq!(module.instruction(memory).unwrap().operands(), slots);
+        assert_eq!(module.instruction(memory).unwrap().data(), &properties);
+        module.verify().unwrap();
+        let text = llvm_print::print_module(&module).unwrap();
+        assert_eq!(
+            llvm_print::print_module(&llvm_parse::parse(&text).unwrap()).unwrap(),
+            text
+        );
+    }
 }

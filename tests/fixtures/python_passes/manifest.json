@@ -267,6 +267,14 @@
       "output_sha256": "1cfa4a9e72b42aadc25e560e7390f62bdd2eb2fb37d9668254b23a867268f984"
     },
     {
+      "name": "nonunit_address",
+      "stage": "strength",
+      "fixture": "strength_reduce_lcssa.ll",
+      "replacements": [],
+      "input_sha256": "e7d2845b2cd49d10bb4a84cf3709cfa007605b5cc7c948334f9fb9ea0267a43a",
+      "output_sha256": "8b862b0feecb6356c4a687ba8ba67ddd29227f527dbc4881d61c627e233ba0c3"
+    },
+    {
       "name": "lcssa_one",
       "stage": "lcssa",
       "fixture": "strength_reduce_lcssa.ll",

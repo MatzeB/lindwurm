@@ -50,6 +50,7 @@ def main() -> int:
             if access == "load":
                 replacements.append((f"store i{bits} 0, ptr %a", f"%x = load i{bits}, ptr %a"))
             cases.append((f"scaled_{access}_i{bits}", "strength", "strength_reduce_scaled_address.ll", replacements))
+    cases.append(("nonunit_address", "strength", "strength_reduce_lcssa.ll", []))
     cases.extend([
         ("lcssa_one", "lcssa", "strength_reduce_lcssa.ll", []),
         ("lcssa_two", "lcssa", "strength_reduce_lcssa.ll", [("%r = mul i64 %i.next, 7", "%r = add i64 %i.next, %x")]),
