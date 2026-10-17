@@ -4857,3 +4857,48 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   active: general intrinsic schemas/upgrades, global-symbol lifecycle APIs,
   complete ThinLTO schemas and full Python LSR formula/cost solving are still
   unfinished. The two known native reduction fixture gaps remain separate work.
+
+## 2026-10-17 — Native countdowns without a distance expression
+
+- Extended the existing native countdown subpass to integer recurrences used
+  only by their update and a direct eq/ne latch exit test. The new counter is
+  limit minus the original induction value modulo its bit width, starts at
+  limit minus start and advances by the negated nonzero constant stride.
+  Preserving the original predicate and testing zero preserves each branch
+  decision without assuming termination, no overflow or an invertible stride.
+- Supports invariant/nonzero starts, negative and wider-than-64-bit strides,
+  commuted comparisons, either backedge orientation and separate latches.
+  Existing side effects and all body instruction/result/operand handles survive.
+  Literal initial distances fold; other initial subtractions execute in the
+  actual preheader. Branching/switch entries split only after complete pattern,
+  use, metadata and entry-edge availability checks, protecting bypass paths.
+- Existing zero comparisons are canonical noops, preventing repeat-run reversal.
+  Extra induction/update users, flags/samesign, attachments on changed
+  instructions, zero stride, variant/unavailable limits and non-foldable or
+  undef/poison constants decline without allocation or CFG edits. Dominance is
+  checked through the native analysis; no textual IR logic was reintroduced.
+- Six regressions cover the original branching-entry gap, preserved identities,
+  separate latch calls and preheader dependencies, unchanged late declines,
+  i1/i7/i32/i128, large/minimum-signed strides, initial-distance folding and
+  repeat noops. An independent interpreter executes real graph operands/blocks
+  for 5,040 i2/i3/i4 start/limit/stride/predicate combinations, including wrap
+  and nontermination; original and rewritten termination times agree.
+- Added a direct Python output for strength_reduce_preheader.ll and extended the
+  reproducible generator/manifest to fifteen cases. All fourteen prior cases
+  and imported reference hashes are unchanged. --check passes:
+  /tmp/llparse_direct_countdown_oracle_check.log. The fixture matches through
+  both the standalone subpass and composed native pipeline.
+- The full checked-in LSR fixture comparison improves from 17/19 to 18/19 with
+  zero Rust/Python failures: /tmp/llparse_direct_countdown_python.log. The one
+  remaining mismatch is address scaling in strength_reduce_lcssa.ll, whose
+  recurrence has a nonzero start and non-unit step. It remains separate work;
+  general formula selection and x86 costing remain unported. No new confirmed
+  Python bug was found.
+- All sixty-four focused countdown/native entry/pipeline/address/pass tests
+  pass: /tmp/llparse_direct_countdown_final_tests.log. The final six direct tests
+  including the added wide-stride assertions pass:
+  /tmp/llparse_direct_countdown_wide.log. Example builds, Clippy across all
+  targets with warnings denied, formatting and diff checks pass:
+  /tmp/llparse_direct_countdown_build.log,
+  /tmp/llparse_direct_countdown_final_clippy.log and
+  /tmp/llparse_direct_countdown_fmt_check.log. Broader LLVM IR work stays active.

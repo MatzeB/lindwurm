@@ -169,6 +169,14 @@
       "output_sha256": "042f3050f20f063b832bd0d71fdaac7c3ad7d2b4090e4aee2e87b07957cc3ebd"
     },
     {
+      "name": "preheader",
+      "stage": "strength",
+      "fixture": "strength_reduce_preheader.ll",
+      "replacements": [],
+      "input_sha256": "15dacf595485bcd14f4963c4c168edd7f829b90de122bbcb6ceeff4fbd032f81",
+      "output_sha256": "b38326569149ac8ae6f1feddd047e1ad333221a35e5c59fa72553f0e8fef091c"
+    },
+    {
       "name": "scaled_load_i16",
       "stage": "strength",
       "fixture": "strength_reduce_scaled_address.ll",

@@ -1846,7 +1846,7 @@ uses, structural preheader/exit/PHI links and GEP/scale behavior. The four linke
 pass comparison suites retain their handle/use-list assertions without invoking
 a second Rust IR model. Recurrence expectations state explicit graph facts.
 
-Fourteen committed Python outputs in tests/fixtures/python_passes cover six
+Fifteen committed Python outputs in tests/fixtures/python_passes cover seven
 countdowns, six load/store address cases and two standalone LCSSA cases.
 scripts/generate_llvm_pass_expectations.py regenerates them directly with Python
 llparse; --check verifies without writing. Its manifest identifies the Python
@@ -1865,3 +1865,33 @@ This completes retirement of that alternate representation; it does not imply
 complete LLVM IR support or full Python LSR parity. Remaining gaps include
 general intrinsic schemas/upgrades, global-symbol lifecycle APIs, complete
 ThinLTO field schemas and the general LSR formula/cost solver.
+
+### Direct equality-test countdowns
+
+The native countdown subpass also handles integer recurrences used only by
+their own update and an eq/ne latch exit test, without requiring a separately
+computed distance. Starts and limits must be available on the loop entry edge;
+strides can be arbitrary nonzero integer constants, including negative and
+wide values. The new counter is limit minus the old induction value modulo its
+width, initialized with limit minus start and advanced by the negated stride.
+The equality/inequality predicate is unchanged and compares the new update to
+zero. This preserves exit decisions without assuming termination, no-wrap or
+an invertible stride. Zero-limit comparisons are already canonical and skip.
+
+Both operand orders and backedge orientations work; the latch may be a separate
+block and unrelated side effects remain in place. Body instruction, result and
+operand identities survive. Initial subtraction is folded for literal inputs
+or placed before the actual preheader terminator. A branching/switch entry is
+split only after checking the entire pattern, so bypass paths do not execute
+new initialization. Dominance queries check entry-edge availability. Original
+induction uses outside the pattern, no-wrap flags, samesign, metadata on changed
+instructions, zero stride and unresolved/undef/poison constants decline without
+allocating values or changing CFG. Already rewritten loops remain unchanged.
+
+The committed Python preheader fixture checks the direct-test pattern through
+both the standalone subpass and composed pipeline. A small independent graph
+interpreter checks 5,040 start/limit/stride/predicate combinations over i2/i3/i4,
+including wrapping and nonterminating cases. Additional cases cover separate
+latches and preserved calls, i1/i7/i32/i128, strides beyond 64 bits, constant
+initial-distance folding, negative-stride reversal and declines before entry
+splitting. The full x86 cost/formula solver is still separate work.

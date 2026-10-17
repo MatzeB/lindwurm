@@ -22,14 +22,19 @@ fn only_users(module: &Module, value: ValueId, allowed: &[InstructionId]) -> Res
         .all(|owner| matches!(owner, OperandOwner::Instruction(id) if allowed.contains(id))))
 }
 
-/// Reduce `i=0; distance=n-i; i++; if i==n exit` loops to a countdown.
+/// Reduce distance-expression loops and otherwise unused integer induction
+/// recurrences with direct equality/inequality exit tests to countdowns.
+/// Direct tests support nonzero/invariant starts and arbitrary nonzero constant
+/// strides, with modular subtraction for the initial distance and negated step.
+/// A comparison already against zero remains unchanged.
 /// The update/test can share the header or occupy a separate latch. Block
 /// layout after the entry is immaterial. Calls retain their identity/properties.
 /// Existing preheaders, unrelated blocks and multiple loops are supported.
 /// A branching/switch predecessor gets a dedicated preheader after complete
 /// pattern checks. Side paths and exit code remain intact.
 /// The PHI, update, comparison and branch retain their handles and parent blocks.
-/// Only the redundant distance instruction is erased. Uses of the original
+/// The distance-expression case erases its redundant subtraction. Direct
+/// tests may insert an initial subtraction in the preheader. Uses of the original
 /// induction values outside this pattern, arithmetic flags, and attachments
 /// on changed instructions are conservatively skipped. Other loop shapes are
 /// left unchanged. Returns whether any loop was reduced. This is a native
@@ -60,7 +65,8 @@ fn run(
         .iter()
         .filter(|r| header.is_none_or(|h| r.header == h))
     {
-        changed |= reduce_recurrence(module, function, recurrence)?;
+        changed |= reduce_recurrence(module, function, recurrence)?
+            || reduce_direct_comparison(module, function, recurrence)?;
     }
     module.verify()?;
     Ok(changed)
@@ -216,5 +222,184 @@ fn reduce_recurrence(
     let compare = module.instruction(stop)?.data().clone();
     module.rewrite_instruction(stop, Opcode::ICmp, compare, &[next_value, zero])?;
     module.erase_instruction(distance)?;
+    Ok(true)
+}
+
+/// A recurrence used only by its update and equality test needs no distance
+/// expression to become a countdown. At every iteration, d = limit - old_i
+/// modulo 2^bits, so d_next = d - step and old_next == limit iff d_next == 0.
+/// This does not assume termination, no overflow or an invertible stride.
+fn reduce_direct_comparison(
+    module: &mut Module,
+    function: FunctionId,
+    recurrence: &AffineRecurrence,
+) -> Result<bool, IrError> {
+    let (phi, update) = (recurrence.phi, recurrence.update);
+    let (header, latch, predecessor) = (recurrence.header, recurrence.latch, recurrence.preheader);
+    if recurrence.step.to_bigint() == 0.into()
+        || module.instruction(update)?.integer_flags() != Some(IntegerFlags::default())
+    {
+        return Ok(false);
+    }
+    let index = module.instruction(phi)?.result.ok_or(IrError::BrokenLink)?;
+    let next = module
+        .instruction(update)?
+        .result
+        .ok_or(IrError::BrokenLink)?;
+    if !only_users(module, index, &[update])? {
+        return Ok(false);
+    }
+    let branch = *module
+        .block(latch)?
+        .instructions()
+        .last()
+        .ok_or(IrError::BrokenLink)?;
+    let Some(BranchOperands::Conditional {
+        condition,
+        true_destination,
+        false_destination,
+    }) = module.instruction(branch)?.branch_operands()
+    else {
+        return Ok(false);
+    };
+    let input = |slot| module.operand(slot)?.value.ok_or(IrError::BrokenLink);
+    let condition = input(condition)?;
+    let ValueKind::Instruction(compare) = module.value(condition)?.kind else {
+        return Ok(false);
+    };
+    let instruction = module.instruction(compare)?;
+    if instruction.parent != latch
+        || instruction.icmp_properties().is_none_or(|p| {
+            p.samesign || !matches!(p.predicate, IcmpPredicate::Eq | IcmpPredicate::Ne)
+        })
+        || !only_users(module, next, &[phi, compare])?
+        || !only_users(module, condition, &[branch])?
+    {
+        return Ok(false);
+    }
+    let operands = values(module, compare)?;
+    let [left, right] = *operands.as_slice() else {
+        return Ok(false);
+    };
+    let limit = if left == next {
+        right
+    } else if right == next {
+        left
+    } else {
+        return Ok(false);
+    };
+    // A compare against zero is already in the desired form. In particular,
+    // do not reverse an already rewritten recurrence on the next pass run.
+    let literal = |value| -> Result<Option<crate::llvm_ir::IntegerValue>, IrError> {
+        if module.value(value)?.kind != ValueKind::Constant {
+            return Ok(None);
+        }
+        Ok(match module.fold_integer_constant(value)? {
+            IntegerConstantFold::Value(n) => Some(n),
+            _ => None,
+        })
+    };
+    let limit_literal = literal(limit)?;
+    let start_literal = literal(recurrence.start)?;
+    if limit_literal
+        .as_ref()
+        .is_some_and(|n| n.to_bigint() == 0.into())
+        || module.value(limit)?.kind == ValueKind::Constant && limit_literal.is_none()
+        || module.value(recurrence.start)?.kind == ValueKind::Constant && start_literal.is_none()
+    {
+        return Ok(false);
+    }
+    if [phi, update, compare]
+        .iter()
+        .any(|&id| !module.instruction(id).unwrap().metadata().is_empty())
+    {
+        return Ok(false);
+    }
+    let true_value = input(true_destination)?;
+    let false_value = input(false_destination)?;
+    let label = module.block(header)?.value;
+    let exit = if true_value == label && false_value != label {
+        false_value
+    } else if false_value == label && true_value != label {
+        true_value
+    } else {
+        return Ok(false);
+    };
+    let ValueKind::Block(exit) = module.value(exit)?.kind else {
+        return Ok(false);
+    };
+    let loops = module.loop_info(function)?;
+    let Some(natural) = loops.loops().iter().find(|l| l.header() == header) else {
+        return Ok(false);
+    };
+    if natural.contains(exit) {
+        return Ok(false);
+    }
+    let successors = module.successors(predecessor)?;
+    let Some(edge) = successors.iter().position(|&b| b == header) else {
+        return Ok(false);
+    };
+    let anchor = *module
+        .block(predecessor)?
+        .instructions()
+        .last()
+        .ok_or(IrError::BrokenLink)?;
+    if !matches!(
+        module.instruction(anchor)?.opcode,
+        Opcode::Br | Opcode::Switch
+    ) {
+        return Ok(false);
+    }
+    let dominance = module.dominance_info(function)?;
+    if !dominance.value_available_on_edge(limit, predecessor, edge)?
+        || !dominance.value_available_on_edge(recurrence.start, predecessor, edge)?
+    {
+        return Ok(false);
+    }
+    // All decline checks precede allocation or CFG edits. Split a branching
+    // predecessor only after validating the entire rewrite, and compute the
+    // initial distance on the actual entry path rather than bypass paths.
+    let preheader = if successors == [header] {
+        predecessor
+    } else {
+        let block = module.split_edge(predecessor, edge, None)?;
+        module.move_block_before(block, header)?;
+        block
+    };
+    let ty = Type::Integer(recurrence.bits);
+    let zero = module.add_literal_constant(ty.clone(), "0")?;
+    let initial = if start_literal
+        .as_ref()
+        .is_some_and(|n| n.to_bigint() == 0.into())
+    {
+        limit
+    } else if limit == recurrence.start {
+        zero
+    } else if let (Some(limit), Some(start)) = (limit_literal, start_literal) {
+        module.add_literal_constant(
+            ty.clone(),
+            &(limit.to_bigint() - start.to_bigint()).to_string(),
+        )?
+    } else {
+        let anchor = *module.block(preheader)?.instructions().last().unwrap();
+        let difference = module.insert_instruction_with_operands_before(
+            anchor,
+            Opcode::Sub,
+            Some((ty.clone(), None)),
+            InstructionData::IntegerArithmetic(IntegerFlags::default()),
+            &[limit, recurrence.start],
+        )?;
+        module.instruction(difference)?.result.unwrap()
+    };
+    let step = module.add_literal_constant(ty, &(-recurrence.step.to_bigint()).to_string())?;
+    module.set_phi_incomings(phi, &[(next, latch), (initial, preheader)])?;
+    module.rewrite_instruction(
+        update,
+        Opcode::Add,
+        InstructionData::IntegerArithmetic(IntegerFlags::default()),
+        &[index, step],
+    )?;
+    let properties = module.instruction(compare)?.data().clone();
+    module.rewrite_instruction(compare, Opcode::ICmp, properties, &[next, zero])?;
     Ok(true)
 }

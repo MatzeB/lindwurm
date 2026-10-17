@@ -42,7 +42,7 @@ def main() -> int:
 
     cases = []
     for name in ["countdown", "countdown_i16", "countdown_i32", "two_calls",
-                 "two_block_countdown", "branching_countdown"]:
+                 "two_block_countdown", "branching_countdown", "preheader"]:
         cases.append((name, "strength", f"strength_reduce_{name}.ll", []))
     for bits in [16, 32, 64]:
         for access in ["load", "store"]:
