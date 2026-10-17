@@ -296,6 +296,7 @@ impl Module {
             }
             let owner = self.metadata_node(node)?;
             let Some(data) = &owner.data else { continue };
+            self.check_metadata_contract_users(node, Some(data), None)?;
             data.validate_types()?;
             data.validate_debug(owner.distinct)?;
             self.check_metadata_inputs(node, data)?;

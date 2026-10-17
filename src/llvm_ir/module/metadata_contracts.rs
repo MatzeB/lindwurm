@@ -2,6 +2,15 @@
 use super::*;
 
 impl Module {
+    pub(super) fn metadata_payload_has_no_operands(data: &MetadataNodeData) -> bool {
+        match data {
+            MetadataNodeData::Tuple { operands } => operands.is_empty(),
+            MetadataNodeData::Specialized { kind, .. } => matches!(
+                kind,
+                super::super::DebugNodeKind::Expression | super::super::DebugNodeKind::AssignId
+            ),
+        }
+    }
     /// Fresh-reader construction only. Completed readers restore checked native
     /// editing before returning, including when final verification is omitted.
     pub(crate) fn defer_instruction_metadata_contracts(&mut self, defer: bool) {
@@ -17,7 +26,8 @@ impl Module {
             return Ok(());
         }
         self.check_instruction_range_attachments(instruction, metadata, allow_pending)?;
-        self.check_instruction_pointer_attachments(instruction, metadata, allow_pending)
+        self.check_instruction_pointer_attachments(instruction, metadata, allow_pending)?;
+        self.check_alias_scope_attachments(metadata, allow_pending)
     }
 
     pub(super) fn check_metadata_contract_users(
@@ -29,6 +39,7 @@ impl Module {
         if self.defer_instruction_metadata_contracts {
             return Ok(());
         }
+        self.check_alias_scope_consumers(node)?;
         for instruction in self.instructions.iter().flatten() {
             for attachment in instruction.metadata().iter().filter(|a| a.node == node) {
                 if attachment.kind.as_bytes() == b"range" {

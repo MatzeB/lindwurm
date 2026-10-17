@@ -6786,3 +6786,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Reports: /tmp/llparse_pointer_metadata_final_{assembler,transforms,bench,mixed,debug}.json.
 - Final example build, formatting and diff checks pass. All-target Clippy with
   warnings denied passes: /tmp/llparse_pointer_metadata_final_clippy.log.
+
+## 2026-10-17 — Typed alias scopes, domains and checked descendant edits
+
+- Added AliasScopeIdentity, AliasScopeDomain, AliasScope and
+  AliasScopeAttachments. Native queries expose self/string identities,
+  descriptions, scope/domain links and ordered alias.scope/noalias lists through
+  ordinary context-owned metadata. Repeated scopes and absent versus empty
+  lists remain distinct; metadata strings retain arbitrary bytes.
+- Added native domain/scope/list constructors and a joint instruction setter.
+  Self identities are fresh distinct nodes; identical nondistinct named tuples
+  are reused. Attachment edits keep other attachments and unchanged list IDs,
+  leaving replaced shared nodes alive. Invalid handles/schemas and other known
+  attachment errors precede allocation; equal lists retain exact state, including
+  when a domain is still forward. Constructors preserve pending graph assembly.
+- Instruction publication/final verification checks list, scope and domain
+  schemas. Shared descendant payload edits recheck affected list roots through
+  fixed-depth dependencies rather than recursive traversal of identity cycles.
+  Metadata-reference transactions now recheck known contracts for visited owners
+  too, catching scope-domain/identity edge changes. Failed edits restore graph
+  state and hints. Existing reader deferral preserves malformed source for
+  unverified inspection and restores checked native editing afterward.
+- The schema follows local Verifier.cpp::visitAliasScopeMetadata /
+  visitAliasScopeListMetadata and LangRef's noalias/alias.scope section. Empty
+  DIExpression/DIAssignID nodes can also serve as empty lists, using their actual
+  MDNode operand count; the operandless-node helper is shared with nonnull.
+  This does not infer alias proofs, remap cloning/inlining scopes automatically,
+  enforce noalias.scope.decl lifetimes/domination or add global metadata uniquing
+  after arbitrary graph edits. Those broader contracts remain open.
+- Seven public regressions cover source/native queries, descriptions, identity,
+  constructor reuse, repeated lists, staging/no-ops, shared payload/reference
+  rollback, foreign handles and malformed/cyclic graph shapes. A library test
+  bypasses setters to prove final verification rejects an invalid domain even
+  with intact metadata links. Verified and unverified I/O paths are exercised.
+- Focused Nix gates pass 214 tests across nine targets (library, alias scopes,
+  metadata uses/payloads, pointer/range metadata, cloning, rewrites and value
+  graph): /tmp/llparse_alias_scopes_focused.log. No fresh whole-suite run is
+  claimed for this item.
+- Final five-corpus verified print/reparse/DCE replays retain every per-file
+  acceptance, failure message and removal count across 1,516 inputs: assembler
+  216/216 (128 removals), transforms 350/350 (554), benchmark 250/250 (0), mixed
+  325/350 (336) and debug 349/350 (47). The previous historical failures are
+  unchanged. Reports: /tmp/llparse_alias_scopes_{assembler,transforms,bench,mixed,debug}.json.
+- The roundtrip example builds; formatting and diff checks pass. All-target
+  Clippy with warnings denied passes: /tmp/llparse_alias_scopes_clippy.log.

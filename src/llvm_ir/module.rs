@@ -1,5 +1,6 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
 mod alias_queries;
+mod alias_scopes;
 mod amdgpu_upgrade;
 mod attribute_validation;
 mod block_erasure;
@@ -68,6 +69,7 @@ use super::{
     SummaryDefinition, SummaryEntry, Type, TypeName,
 };
 use crate::graph::dominance::DominatorTree;
+pub use alias_scopes::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
 pub use call_immediates::ScalarConstantFold;
 pub use cfg_queries::ControlFlowGraph;
 pub use constant_queries::ArrayConstantForm;
@@ -2200,6 +2202,7 @@ pub enum IrError {
     InvalidEdgeSelection,
     InvalidRangeMetadata,
     InvalidPointerMetadata,
+    InvalidAliasScope,
 }
 
 impl std::fmt::Display for IrError {

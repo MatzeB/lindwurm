@@ -124,13 +124,7 @@ impl Module {
         if kind == Kind::NonNull {
             // DIExpression's numeric words are not MDNode operands. LLVM's
             // emptiness rule also accepts it and the operandless DIAssignID.
-            let empty = match data {
-                MetadataNodeData::Tuple { operands } => operands.is_empty(),
-                MetadataNodeData::Specialized { kind, .. } => matches!(
-                    kind,
-                    super::super::DebugNodeKind::Expression | super::super::DebugNodeKind::AssignId
-                ),
-            };
+            let empty = Self::metadata_payload_has_no_operands(data);
             return if empty {
                 Ok(Some(Fact::NonNull))
             } else {

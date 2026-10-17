@@ -2978,3 +2978,46 @@ reading rejects them under the current operandless-node rule. Their RUN lines
 disassemble stored bitcode rather than verifying that textual fixture. Python
 llparse also preserves a minimal version through parse/print; no Python
 semantic-verifier bug is inferred from that I/O behavior.
+
+## Alias scopes and domains
+
+`AliasScopeIdentity` distinguishes self-reference from a metadata byte-string
+name. `AliasScopeDomain` and `AliasScope` are typed snapshots retaining the native
+node ID, identity, optional description and scope-to-domain link. Their module
+queries validate the complete tuple schemas without source text. Domains have
+one/two fields, scopes two/three, and identity edges must point to the node
+itself or hold a string. Descriptions are actual optional metadata byte strings.
+
+`add_alias_scope_domain` and `add_alias_scope` construct fresh distinct self
+identities or reuse an identical nondistinct named tuple. This preserves the
+normal constructor uniquing behavior for named nodes without replacing stable
+IDs after arbitrary generic graph edits. `add_alias_scope_list` and
+`alias_scope_list` retain scope order and multiplicity. Empty operandless nodes
+are valid empty lists, including DIExpression/DIAssignID; this uses LLVM operand
+counts rather than interpreting expression words as metadata edges. Forward
+scopes/domains can be staged, with complete queries reporting BrokenLink.
+
+`instruction_alias_scopes` and `set_instruction_alias_scopes` expose the
+alias.scope/noalias attachments as AliasScopeAttachments. None and Some(empty)
+remain distinct. Setters preserve other attachment order/identity, reuse
+unchanged lists and leave replaced shared lists/scopes/domains alive. Handle,
+schema and remaining attachment checks precede allocation; equal lists preserve
+all state, including during forward construction.
+
+Published lists validate their scopes and domains during attachment, cloning,
+final verification and generic metadata edits. Editing a shared descendant
+rechecks affected lists through fixed-depth list/scope/domain links, so cycles
+cannot cause unbounded recursion. Metadata-reference transactions now recheck
+known consumer contracts for visited metadata owners too, catching changes to a
+scope's domain or identity. Rejected changes roll back payloads/references and
+preserve hints. Reader construction keeps the existing deferred-check policy,
+so malformed schemas remain inspectable and repairable unverified.
+
+The rules follow local Verifier.cpp::visitAliasScopeMetadata /
+visitAliasScopeListMetadata and LangRef's noalias/alias.scope section. These APIs
+model explicit graph facts; they do not prove no-alias results, automatically
+remap inlining/cloning scopes, or validate declaration lifetimes/domination for
+llvm.experimental.noalias.scope.decl. Generic edits retain context-owned
+identities rather than performing LLVM-wide metadata uniquing; clients should
+refresh snapshots after editing. Those analysis/intrinsic contracts remain
+separate coverage work.

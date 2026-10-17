@@ -80,6 +80,7 @@ pub use integer_range::{IntegerRangeError, IntegerRangeSet};
 pub use module::MAX_ALIGNMENT;
 pub use module::PointerResultMetadata;
 pub(crate) use module::valid_alignment;
+pub use module::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
 pub use module::{
     AllocaProperties, ArrayConstantForm, AsmDialect, AtomicAccess, AtomicRmwProperties, Attribute,
     AttributeGroup, AttributeGroupId, Block, BlockId, BlockItem, BranchOperands, CallBehavior,
