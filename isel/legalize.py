@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 from ir.ir import Operation, OperationName, Value
 from isel.generic_ops import GenericAttributes
@@ -20,14 +21,13 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import FLAG_DISJOINT, Predicate, Store
 from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
 from llvm_ir.types import Type as LLVMType
-from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 
 from . import generic_ops as ops
 from . import matchers as g
 from .abi_extensions import ExtensionKind
-from .generic_ops import GeneratedSource, LegalizedScalarType, LLVMSource, LLVMValueType
+from .generic_ops import LegalizedScalarType, LLVMSource, LLVMValueType
 
 
 def legalize_scalar_types(
@@ -83,27 +83,23 @@ def _properties(operation: Operation) -> object:
     return source
 
 
-def _set_source(operation: Operation, source: GeneratedSource) -> None:
-    properties = operation.properties
-    if isinstance(properties, GenericAttributes):
-        properties.source = source
-    else:
-        operation.properties = source
+def _set_attributes(operation: Operation, **decided: Any) -> None:
+    """Record what legalization decided among the operation's own
+    attributes, as the parser reads them from `bits=` and the like. They go
+    in front of the others, which other operations may share."""
+    operation.properties = GenericAttributes(
+        attributes=decided, source=operation.properties, kind=operation.name
+    )
 
 
-def _source(operation: Operation) -> tuple[LLVMValue | None, int] | None:
-    source = _properties(operation)
-    if (
-        source is None
-        and isinstance(operation.properties, GenericAttributes)
-        and g.attr(operation, "operation_bits") is None
+def _flags(operation: Operation) -> int | None:
+    """The flags of an operation that is still to legalize; None for one
+    without attributes, or one legalized already."""
+    if not isinstance(operation.properties, GenericAttributes) or (
+        g.attr(operation, "operation_bits") is not None
     ):
-        return None, g.attr(operation, "flags", 0)
-    if isinstance(source, LLVMSource):
-        return source.value, getattr(source.value, "flags", 0)
-    if isinstance(source, GeneratedSource) and source.operation_bits is None:
-        return source.origin, source.flags
-    return None
+        return None
+    return g.attr(operation, "flags", 0) or 0
 
 
 def _logical_bits(value: Value) -> int | None:
@@ -192,9 +188,7 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
     return False
 
 
-def _masked_value(
-    anchor: Operation, value: Value, typ: LegalizedScalarType, origin: LLVMValue | None
-) -> Value:
+def _masked_value(anchor: Operation, value: Value, typ: LegalizedScalarType) -> Value:
     assert isinstance(typ.source_type, IntegerType)
     block = anchor.block
     index = block.operations.index(anchor)
@@ -219,7 +213,9 @@ def _masked_value(
     truncate = Operation(
         ops.I_And,
         block,
-        GeneratedSource(origin, operation_bits=typ.carrier_bits),
+        GenericAttributes(
+            attributes={"operation_bits": typ.carrier_bits}, kind=ops.I_And
+        ),
     )
     truncate.add_operand(value)
     truncate.add_operand(mask_result)
@@ -229,17 +225,17 @@ def _masked_value(
 
 
 def extend_before(
-    anchor: Operation,
-    value: Value,
-    kind: ExtensionKind,
-    width: int,
-    origin: LLVMValue | None,
+    anchor: Operation, value: Value, kind: ExtensionKind, width: int
 ) -> Value:
     if known_extended(value, kind, width):
         return value
     block = anchor.block
     name = ops.I_SExt if kind is ExtensionKind.SIGN else ops.I_ZExt
-    extension = Operation(name, block, GeneratedSource(origin, operation_bits=width))
+    extension = Operation(
+        name,
+        block,
+        GenericAttributes(attributes={"operation_bits": width}, kind=name),
+    )
     extension.add_operand(value)
     # Legalization has run: the result is a carrier of its own width.
     result = extension.add_result(LegalizedScalarType(IntegerType(width), width))
@@ -253,8 +249,8 @@ def _legalize_binary(
     assert len(operation.results) == 1
     assert len(operation.operands) == 2
     bits = _logical_bits(operation.results[0])
-    source = _source(operation)
-    if bits is None or source is None:
+    source_flags = _flags(operation)
+    if bits is None or source_flags is None:
         return False
     assert all(_logical_bits(operand.value) == bits for operand in operation.operands)
     width = policy.binary_bits(operation.name, bits)
@@ -264,8 +260,7 @@ def _legalize_binary(
     # Dropping poison-producing nsw/nuw flags is a valid refinement; they
     # would not hold above the logical width. `disjoint` still does where it
     # counts: carries only move up, so adding gives the same low bits.
-    flags = source[1] & FLAG_DISJOINT
-    _set_source(operation, GeneratedSource(source[0], flags, operation_bits=width))
+    _set_attributes(operation, flags=source_flags & FLAG_DISJOINT, operation_bits=width)
     return True
 
 
@@ -282,11 +277,9 @@ def _legalize_compare(
 ) -> bool:
     assert len(operation.operands) == 2
     assert len(operation.results) == 1
-    source = _source(operation)
     predicate = g.attr(operation, "pred")
-    if source is None or not isinstance(predicate, Predicate):
+    if _flags(operation) is None or not isinstance(predicate, Predicate):
         return False
-    origin = source[0]
     bits = _logical_bits(operation.operands[0].value)
     if bits is None or bits != _logical_bits(operation.operands[1].value):
         return False
@@ -300,10 +293,8 @@ def _legalize_compare(
             else ExtensionKind.ZERO
         )
         for operand in operation.operands:
-            operand.set(extend_before(operation, operand.value, kind, width, origin))
-    _set_source(
-        operation, GeneratedSource(origin, predicate=predicate, operation_bits=width)
-    )
+            operand.set(extend_before(operation, operand.value, kind, width))
+    _set_attributes(operation, pred=predicate, operation_bits=width)
     return True
 
 
@@ -312,10 +303,8 @@ def _legalize_load(
 ) -> bool:
     assert len(operation.operands) in (1, 2)
     assert len(operation.results) in (1, 2)
-    source = _source(operation)
-    if source is None or g.attr(operation, "memory_bits") is not None:
+    if _flags(operation) is None or g.attr(operation, "memory_bits") is not None:
         return False
-    origin = source[0]
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, IntegerType):
         return False
@@ -324,7 +313,7 @@ def _legalize_load(
         return False
     if g.attr(operation, "ordering") is not None and width != typ.bits:
         raise ValueError(f"Atomic i{typ.bits} memory access is not legalized")
-    _set_source(operation, GeneratedSource(origin, memory_bits=width))
+    _set_attributes(operation, memory_bits=width)
     return True
 
 
@@ -333,10 +322,8 @@ def _legalize_store(
 ) -> bool:
     assert len(operation.operands) in (2, 3)
     assert len(operation.results) in (0, 1)
-    source = _source(operation)
-    if source is None or g.attr(operation, "memory_bits") is not None:
+    if _flags(operation) is None or g.attr(operation, "memory_bits") is not None:
         return False
-    origin = source[0]
     typ = g.value_type(operation.operands[Store.OP_value].value)
     if not isinstance(typ, IntegerType):
         return False
@@ -352,9 +339,9 @@ def _legalize_store(
             value, ExtensionKind.ZERO, width
         ):
             operation.operands[Store.OP_value].set(
-                _masked_value(operation, value, value_type, origin)
+                _masked_value(operation, value, value_type)
             )
-    _set_source(operation, GeneratedSource(origin, memory_bits=width))
+    _set_attributes(operation, memory_bits=width)
     return True
 
 

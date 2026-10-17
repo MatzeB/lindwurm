@@ -16,9 +16,7 @@ from dataclasses import dataclass, field
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel.generic_ops import GenericAttributes
-from isel.rewrite import emit, set_attribute
-from llvm_analysis.branch_probability import select_probabilities
-from llvm_ir.instructions import Select
+from isel.rewrite import emit
 from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (
@@ -241,23 +239,13 @@ def _lower(
         arm.add_successor(merge, (arm.arguments[0], value))
     if not g.matches(condition, ops.I_Freeze):
         condition = _emit(block, ops.I_Freeze, select, (condition,)).results[0]
-    branch = _emit(block, ops.I_Br, select, (condition,))
-    set_attribute(
-        branch,
-        "metadata",
-        [
-            (key, node)
-            for key, node in g.attr(select, "metadata")
-            if key in ("dbg", "prof")
-        ],
-    )
+    _emit(block, ops.I_Br, select, (condition,))
     for destination, value in zip(destinations, (true_value, false_value), strict=True):
         block.add_successor(
             destination, (state, value) if destination is merge else (state,)
         )
-    origin = g.llvm_origin(select)
-    if isinstance(origin, Select):
-        set_successor_probabilities(block, select_probabilities(origin))
+    # What llvm2mir found for a branch on the select's condition.
+    set_successor_probabilities(block, g.successor_probabilities(select))
     replace_uses_with(select.results[0], result)
     name = ctx.function.value_names.pop(select.results[0], None)
     if name is not None:
@@ -305,7 +293,7 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             )
             or isinstance(g.value_type(select.results[0]), VectorType)
             or true_value is false_value
-            or any(key == "unpredictable" for key, _ in g.attr(select, "metadata"))
+            or g.attr(select, "unpredictable")
         ):
             continue
         true_slice = _slice(select, 1, policy.max_slice_size)

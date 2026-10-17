@@ -99,7 +99,7 @@ def fneg_operand(term: Term) -> Term | None:
     if subtraction is None:
         return None
     left = subtraction.operands[0].value
-    if property_flags(subtraction.properties) & FLAG_NSZ:
+    if property_flags(subtraction) & FLAG_NSZ:
         matched = is_any_zero(left)
     else:
         matched = is_negative_zero(left)

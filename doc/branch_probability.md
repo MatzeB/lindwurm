@@ -37,9 +37,9 @@ Nothing knew about `unreachable`, `noreturn` or `cold` calls, null tests or
   them, so every case is equally likely.
 
 `!prof` attachments are parsed and kept as metadata nodes on the LLVM
-instructions (`llvm_ir/metadata.py`); generic MIR operations still point at
-their LLVM instruction (`LLVMSource`), but nothing read the weights, and
-x86 instruction selection drops them with the operation.
+instructions (`llvm_ir/metadata.py`); generic MIR operations pointed at
+their LLVM instruction then, but nothing read the weights, and x86
+instruction selection dropped them with the operation.
 
 ## What the input carries
 
@@ -159,9 +159,10 @@ prices every rotation. (There is no `CompleteLoopWeight` in LLVM.)
   facts about blocks and conditions come from an adapter for LLVM IR
   (`llvm_analysis/branch_probability.py`). No x86 policy is involved.
 - **Where they live.** On the terminator, as a property of the operation:
-  `MIOperationProperties.successor_probabilities` (and the same field on
-  `LLVMSource`, the properties of operations straight from `llvm2mir`),
-  one numerator out of 2^31 per outgoing edge slot. MIR text prints them
+  `MIOperationProperties.successor_probabilities`, one numerator out of
+  2^31 per outgoing edge slot. `llvm2mir` also gives a `g.select` the
+  probabilities of a branch on its condition, from its `!prof` or the
+  heuristics, for the branch select lowering may turn it into. MIR text prints them
   last in the operation's brackets,
   `x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)]`
   (doc/mir_syntax.md). `successor_probabilities(block)` in

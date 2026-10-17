@@ -505,7 +505,7 @@ def _simplify_cast(
     elif inner_name is I_Trunc and (required := _NOWRAP_FLAGS.get(name, 0)):
         assert isinstance(inner, Operation)
         x = inner.operands[0].value
-        if logical_type(x.type) == typ and property_flags(inner.properties) & required:
+        if logical_type(x.type) == typ and property_flags(inner) & required:
             return x
     if name is I_PtrToAddr:
         return _ptrtoaddr_roundtrip(ctx, source, typ)

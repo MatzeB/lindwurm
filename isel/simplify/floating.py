@@ -583,7 +583,7 @@ def _fp_class(term: Term, depth: int, ctx: SimplifyContext | None) -> FPClass:
     if not isinstance(operation, Operation):
         return _argument_class(ctx, term)
     name = operation.name
-    own = property_flags(operation.properties)
+    own = property_flags(operation)
     result = _UNKNOWN
     if name is I_FNeg:
         result = fp_class(operation.operands[0].value, 0, depth + 1, ctx).negated()

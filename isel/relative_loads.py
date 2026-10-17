@@ -62,9 +62,6 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
         IntegerType(32),
         (address.results[0],),
         align=4,
-        metadata=[
-            (key, node) for key, node in g.attr(call, "metadata") if key == "dbg"
-        ],
     )
     load.add_operand(input_state(call))
     state = load.add_result(type_state)

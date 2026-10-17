@@ -302,7 +302,7 @@ def thread_over_select(
     simplified = true_result if false_result is None else false_result
     assert simplified is not None
     operation = producer(simplified, name)
-    if operation is None or property_flags(operation.properties) & POISON_FLAGS:
+    if operation is None or property_flags(operation) & POISON_FLAGS:
         return None
     unsimplified = false_value if false_result is None else true_value
     other_left = unsimplified if on_left else left
@@ -404,7 +404,7 @@ def _negated(term: Term, need_nsw: bool) -> Term | None:
     operation = producer(term, I_Sub)
     if operation is None or not is_zero(operation.operands[0].value):
         return None
-    if need_nsw and not property_flags(operation.properties) & FLAG_NSW:
+    if need_nsw and not property_flags(operation) & FLAG_NSW:
         return None
     return operation.operands[1].value
 
@@ -421,9 +421,7 @@ def is_known_negation(left: Term, right: Term, *, need_nsw: bool = False) -> boo
     if left_sub is None or right_sub is None:
         return False
     if need_nsw and not (
-        property_flags(left_sub.properties)
-        & property_flags(right_sub.properties)
-        & FLAG_NSW
+        property_flags(left_sub) & property_flags(right_sub) & FLAG_NSW
     ):
         return False
     a, b = (operand.value for operand in left_sub.operands)
@@ -509,7 +507,7 @@ def _non_refining(
         if identity is not None and same(right, identity):
             return left
         if name in (I_And, I_Or) and same(left, right):
-            if property_flags(operation.properties) & FLAG_DISJOINT:
+            if property_flags(operation) & FLAG_DISJOINT:
                 return None
             return left
         if name in (I_Sub, I_Xor) and any(
@@ -618,4 +616,4 @@ def simplify_with_replaced(
     # Intrinsics are taken without their poison arguments, as LLVM does.
     if can_create_poison(operation, consider_flags=operation.name is not I_Call):
         return None
-    return query(ctx, operation.name, operands, typ, recurse, operation.properties)
+    return query(ctx, operation.name, operands, typ, recurse, operation)

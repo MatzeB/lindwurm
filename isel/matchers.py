@@ -24,7 +24,6 @@ from ir.ir import (
 from isel import generic_ops as ops
 from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
-    GeneratedSource,
     GenericAttributes,
     LegalizedScalarType,
     LLVMSource,
@@ -33,8 +32,9 @@ from isel.generic_ops import (
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import shuffle_mask
+from llvm_ir.instructions import GetElementPtr, shuffle_mask
 from llvm_ir.types import IntegerType, PointerType, Type
+from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
@@ -127,7 +127,7 @@ def value_type(value: Value) -> Type:
     if value.owner.name in (ops.I_Call, ops.I_Invoke):
         return attr(value.owner, "function_type").return_type
     source = value.owner.properties
-    assert isinstance(source, LLVMSource)
+    assert isinstance(source, LLVMSource), value.owner
     return source.value.type
 
 
@@ -149,32 +149,17 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
     operation = defining_op(value)
     assert operation is not None
     source = operation.properties
+    # As the printer: attributes kept for an operation of another kind, such
+    # as those of the anchor a rewrite emitted an operation for, do not hold.
+    kind = operation.name
     while isinstance(source, GenericAttributes):
-        if name in source.attributes:
+        if (source.kind is None or source.kind is kind) and name in source.attributes:
             return source.attributes[name]
         source = source.source
-    if isinstance(source, GeneratedSource):
-        if name in ("pred", "predicate"):
-            return source.predicate
-        if name in ("flags", "operation_bits", "memory_bits"):
-            return getattr(source, name)
-        source = source.origin
-    elif isinstance(source, LLVMSource):
+    if isinstance(source, LLVMSource):
+        # A payload: a constant, a global of the module's data, inline asm.
         source = source.value
     return getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-
-
-def llvm_origin(operation: Operation) -> object:
-    """The LLVM value an operation was made from, through generic rewrites;
-    None if it has none."""
-    source = operation.properties
-    while isinstance(source, GenericAttributes):
-        source = source.source
-    if isinstance(source, GeneratedSource):
-        return source.origin
-    if isinstance(source, LLVMSource):
-        return source.value
-    return None
 
 
 def data_inputs(operation: Operation) -> list[Value]:
@@ -216,6 +201,48 @@ def incoming_value(argument: Value, predecessor: Block) -> Value:
 def operation(value: Value) -> Operation:
     assert isinstance(value.owner, Operation)
     return value.owner
+
+
+def successor_probabilities(operation: Operation) -> tuple[int, ...] | None:
+    """The probabilities kept with an operation's own attributes: of its
+    edges for a terminator, of a branch on its condition for a select."""
+    source = operation.properties
+    while isinstance(source, GenericAttributes):
+        if source.kind in (None, operation.name) and (
+            source.successor_probabilities is not None
+        ):
+            return source.successor_probabilities
+        source = source.source
+    return getattr(source, "successor_probabilities", None)
+
+
+def gep_of(operation: Operation) -> GetElementPtr:
+    """A GetElementPtr that stands for a `g.gep` in LLVM's terms, made from
+    MIR: the operands of constants as those constants, the others as values
+    of their types, and the operation's attributes. It belongs to no
+    function, and an operand's position is its position in `operation`."""
+    operands: list[LLVMValue] = []
+    for operand in operation.operands:
+        value = operand.value
+        typ = value_type(value)
+        constant = int_constant(value)
+        if isinstance(typ, IntegerType) and constant is not None:
+            operands.append(ConstantInt(type=typ, value=constant))
+        elif value.owner.name is ops.I_Constant:
+            payload_value = payload(value)
+            assert isinstance(payload_value, LLVMValue)
+            operands.append(payload_value)
+        else:
+            operands.append(LLVMValue(type=typ))
+    return GetElementPtr(
+        type=value_type(operation.results[0]),
+        _parent=None,
+        operands=operands,
+        source_element_type=attr(operation, "source_element_type"),
+        inbounds=attr(operation, "inbounds", False),
+        nusw=attr(operation, "nusw", False),
+        nuw=attr(operation, "nuw", False),
+    )
 
 
 def function_declaration(function: MIFunction) -> Function:

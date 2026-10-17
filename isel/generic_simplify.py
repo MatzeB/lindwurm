@@ -277,7 +277,7 @@ def _simplify_operation(
         operation.name,
         operands,
         result_type,
-        operation.properties,
+        operation,
         operation.block,
     )
     ctx.position = None

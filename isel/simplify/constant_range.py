@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import Operation
+from isel import matchers as g
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -29,11 +30,9 @@ from isel.generic_ops import (
     I_Sub,
     I_UDiv,
     I_URem,
-    LLVMSource,
 )
-from llvm_ir.constants import Constant, ConstantInt, PoisonValue, UndefValue
+from llvm_ir.constants import Constant, PoisonValue, UndefValue
 from llvm_ir.instructions import FLAG_EXACT, FLAG_NSW, FLAG_NUW, Predicate
-from llvm_ir.metadata import MDTuple, ValueAsMetadata
 from llvm_ir.types import IntegerType
 
 from .binary import is_known_negation
@@ -373,26 +372,18 @@ def _attribute_range(attributes: tuple, bits: int) -> ConstantRange | None:
     return None
 
 
-def _metadata_range(source: object, bits: int) -> ConstantRange | None:
-    """`!range !{iN lower, iN upper, ...}`: the union of the pairs."""
-    if not isinstance(source, LLVMSource):
+def _metadata_range(operation: Operation, bits: int) -> ConstantRange | None:
+    """`!range !{iN lower, iN upper, ...}`, which llvm2mir keeps as the
+    attribute `range`: the union of the pairs."""
+    values = g.attr(operation, "range")
+    if not values:
         return None
-    for kind, node in getattr(source.value, "metadata", ()):
-        if kind != "range" or not isinstance(node, MDTuple):
-            continue
-        values = []
-        for operand in node.operands:
-            if not isinstance(operand, ValueAsMetadata) or not isinstance(
-                operand.value, ConstantInt
-            ):
-                return None
-            values.append(operand.value.value)
-        result = ConstantRange.empty(bits)
-        for index in range(0, len(values) - 1, 2):
-            result = result.union(
-                ConstantRange.non_empty(bits, values[index], values[index + 1])
-            )
-        return result
+    result = ConstantRange.empty(bits)
+    for index in range(0, len(values) - 1, 2):
+        result = result.union(
+            ConstantRange.non_empty(bits, values[index], values[index + 1])
+        )
+    return result
     return None
 
 
@@ -408,11 +399,9 @@ def annotated_range(ctx: SimplifyContext, term: Term) -> ConstantRange | None:
     operation = term.owner
     if not isinstance(operation, Operation):
         return None
-    result = _metadata_range(operation.properties, bits)
+    result = _metadata_range(operation, bits)
     if operation.name is I_Call:
-        source = operation.properties
-        call = source.value if isinstance(source, LLVMSource) else None
-        attributes = tuple(getattr(call, "return_attributes", ()))
+        attributes = tuple(g.attr(operation, "return_attributes") or ())
         function = callee(operation)
         if function is not None:
             attributes += tuple(function.return_attributes)
@@ -641,7 +630,7 @@ def constant_range(
             name,
             operands[0],
             operands[1],
-            property_flags(operation.properties),
+            property_flags(operation),
             bits,
             for_signed,
         )

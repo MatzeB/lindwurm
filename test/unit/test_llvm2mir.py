@@ -11,6 +11,7 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
+    GenericAttributes,
     I_Add,
     I_Alloca,
     I_Call,
@@ -19,6 +20,7 @@ from isel.generic_ops import (
     I_Global,
     I_Load,
     I_SDiv,
+    I_Select,
     I_SRem,
     I_Store,
     I_UDiv,
@@ -43,8 +45,10 @@ from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import get_value_name
 from mir.mistate import StateType
+from mir.print import print_function
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
+from x86.print import print_context
 
 
 def test_transfer_phi_constants_and_state_edges() -> None:
@@ -77,7 +81,9 @@ def test_transfer_phi_constants_and_state_edges() -> None:
     store = next(op for op in entry if op.name is I_Store)
     add = next(op for op in left if op.name is I_Add)
 
-    assert isinstance(load.properties, LLVMSource)
+    # A copy of the instruction's fields, not the instruction.
+    assert isinstance(load.properties, GenericAttributes)
+    assert load.properties.kind is I_Load
     assert load.operands[-1].value is entry.arguments[0]
     assert store.operands[-1].value is load.results[-1]
     assert entry.outs[0].operands[0].value is store.results[-1]
@@ -624,3 +630,35 @@ def test_opcode_mapping_does_not_imply_purity(monkeypatch: pytest.MonkeyPatch) -
         NotImplementedError, match="No state classification for Instruction"
     ):
         llvm2mir(source)
+
+
+def test_instruction_snapshot_keeps_interpreted_metadata() -> None:
+    module = parse(
+        StringIO(
+            """
+            define i32 @f(ptr %p, ptr %q, i1 %c) {
+              %v = load i32, ptr %p, align 4, !range !0
+              %r = load ptr, ptr %q, !nonnull !1
+              %s = select i1 %c, i32 %v, i32 0, !unpredictable !1, !prof !2
+              ret i32 %s
+            }
+            !0 = !{i32 0, i32 10}
+            !1 = !{}
+            !2 = !{!"branch_weights", i32 1, i32 3}
+            """
+        )
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    entry = function.entry()
+    value, pointer = (op for op in entry if op.name is I_Load)
+    select = next(op for op in entry if op.name is I_Select)
+    assert g.attr(value, "range") == (0, 10) and g.attr(value, "align") == 4
+    assert g.attr(pointer, "nonnull")
+    assert g.attr(select, "unpredictable")
+    assert g.successor_probabilities(select) == (1 << 29, 3 << 29)
+    out = StringIO()
+    print_function(print_context(out), function)
+    text = out.getvalue()
+    assert "range=(0, 10)" in text and "nonnull=true" in text
+    assert "unpredictable=true" in text and "probabilities=(" in text

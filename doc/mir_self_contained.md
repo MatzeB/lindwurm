@@ -239,12 +239,14 @@ That is a snapshot, not a link. The fields are those the printer writes
 today: `flags`, `align`, `ordering`, `volatile`, call attributes, GEP flags,
 predicates. A derived operation gets what its builder gives it and nothing
 by fall-through: `expand_fmuladd` passes the flags on explicitly, and the
-GEP split sets the flags its parts have. `LLVMSource.value`,
-`GeneratedSource.origin` and the fall-through in `g.attr()` are removed.
+GEP split sets the flags its parts have. `LLVMSource` holds only payloads,
+`GeneratedSource` is gone, and `g.attr()` reads attributes kept for an
+operation of the same kind only, as the printer writes them.
 
 Metadata stays behind except where a pass interprets it, and there it
 becomes an attribute:
 - `!unpredictable` becomes `unpredictable=true` on `g.br` and `g.select`;
+- `!nonnull` becomes `nonnull=true`, and `!range` its bounds, `range=(...)`;
 - `!prof` and the static heuristics on a select become
   `successor_probabilities` on `g.select`, computed in `llvm2mir` while the
   LLVM condition is at hand, as for terminators.
@@ -325,13 +327,15 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
    context entry goes away. The `exceptions` entry stays for selected
    functions: their type infos are numbered by selection, which the code
    relies on, so they cannot be derived.
-5. **Instruction snapshots.** `llvm2mir` copies instruction fields, and the
-   metadata a pass interprets becomes attributes. Derived operations set
-   their flags explicitly. The fall-through in `g.attr()`, `LLVMSource.value`
-   and `GeneratedSource.origin` go away, and `_known_defined` and
-   `_rewrite_gep` keep only their MIR paths. Code can change here, where
-   today's fall-through gave an operation flags that the printer never
-   showed. Such changes are fixes, and each one is checked.
+5. **Instruction snapshots** (done). `llvm2mir` copies instruction fields
+   (`instruction_attributes()`), and the metadata a pass interprets becomes
+   attributes: `unpredictable`, `nonnull`, `range`, and the probabilities
+   of a select. `g.attr()` honors `kind` as the printer does. Legalization
+   and generic rewrites record what they decide as attributes, as the
+   parser reads them, so `GeneratedSource` is gone; `LLVMSource` holds
+   payloads only. `_known_defined`, `_rewrite_gep`, the simplifier's value
+   tracking and ranges read MIR (`g.gep_of()` stands a GEP in for LLVM's
+   offset arithmetic). No code changed for the test inputs.
 6. **The rest of the context.** The constant pool and `defined_values`
    become entries of their own, and `context` goes away.
 7. **Enforcement.** Stripping the definition after `llvm2mir`, the verifier

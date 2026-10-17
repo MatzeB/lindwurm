@@ -145,7 +145,7 @@ def _comparison_like(term: Term) -> tuple[Predicate, Term, Term] | None:
     if found is not None:
         return found
     truncation = producer(term, I_Trunc)
-    if truncation is not None and property_flags(truncation.properties) & FLAG_NUW:
+    if truncation is not None and property_flags(truncation) & FLAG_NUW:
         typ = term_type(term)
         element = None if typ is None else scalar(typ)
         source = truncation.operands[0].value
@@ -207,7 +207,7 @@ def _overflow_check(left: Term, right: Term, conjunction: bool) -> bool:
             return False
         flag = negated
     extract = producer(flag, I_ExtractValue)
-    if extract is None or property_attribute(extract.properties, "indices") != (1,):
+    if extract is None or property_attribute(extract, "indices") != (1,):
         return False
     found_call = intrinsic(extract.operands[0].value)
     if found_call is None or found_call[0] not in (
@@ -370,7 +370,7 @@ def _add_bound(first: Term, second: Term, conjunction: bool) -> Simplified | Non
         or not same(right[2], c0_term)
     ):
         return None
-    flags = property_flags(addition.properties)
+    flags = property_flags(addition)
     nsw, nuw = bool(flags & FLAG_NSW), bool(flags & FLAG_NUW)
     delta = (c1 - c0) & ((1 << bits) - 1)
     positive = signed_low_bits(c0, bits) > 0
@@ -580,7 +580,7 @@ def _extract_field(left: Term, right: Term) -> Simplified | None:
         return None
     for shifted, y in _pairs(left, I_Or):
         shift = producer(shifted, I_Shl)
-        if shift is None or not property_flags(shift.properties) & FLAG_NUW:
+        if shift is None or not property_flags(shift) & FLAG_NUW:
             continue
         amount = splat(shift.operands[1].value)
         if amount is None:
@@ -978,7 +978,7 @@ def simplify_xor(
     difference = producer(left, I_Sub)
     if (
         difference is not None
-        and property_flags(difference.properties) & FLAG_NUW
+        and property_flags(difference) & FLAG_NUW
         and same(difference.operands[0].value, right)
     ):
         mask = splat(right)

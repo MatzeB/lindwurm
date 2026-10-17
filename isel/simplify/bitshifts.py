@@ -170,7 +170,7 @@ def simplify_shl(
         inner = producer(value, right)
         if (
             inner is not None
-            and property_flags(inner.properties) & FLAG_EXACT
+            and property_flags(inner) & FLAG_EXACT
             and same(inner.operands[1].value, amount)
         ):
             return inner.operands[0].value
@@ -216,7 +216,7 @@ def simplify_lshr(
     inner = producer(value, I_Shl)
     if (
         inner is not None
-        and property_flags(inner.properties) & FLAG_NUW
+        and property_flags(inner) & FLAG_NUW
         and same(inner.operands[1].value, amount)
     ):
         return inner.operands[0].value
@@ -228,7 +228,7 @@ def simplify_lshr(
             shl = producer(shifted, I_Shl)
             if (
                 shl is not None
-                and property_flags(shl.properties) & FLAG_NUW
+                and property_flags(shl) & FLAG_NUW
                 and splat(shl.operands[1].value) == count
             ):
                 known = known_bits(other)
@@ -261,7 +261,7 @@ def simplify_ashr(
     # shift.reverse: (shl nsw X, A) >> A
     if (
         shl is not None
-        and property_flags(shl.properties) & FLAG_NSW
+        and property_flags(shl) & FLAG_NSW
         and same(shl.operands[1].value, amount)
     ):
         return shl.operands[0].value

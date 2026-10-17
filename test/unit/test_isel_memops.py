@@ -301,7 +301,8 @@ def test_metadata_alignment_and_name_collisions() -> None:
         for op in function.entry()
         if op.name in (ops.I_Load, ops.I_Store, ops.I_PtrAdd)
     ]
-    assert all(g.attr(i, "metadata") == [("dbg", debug)] for i in instructions)
+    # Metadata stays behind in LLVM: MIR keeps what passes interpret.
+    assert not any(g.attr(i, "metadata") for i in instructions)
     assert [g.attr(i, "align") for i in instructions if i.name is ops.I_Load] == [
         4,
         4,

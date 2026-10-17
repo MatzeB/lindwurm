@@ -18,17 +18,14 @@ from isel import generic_ops as ops
 from isel.generic_ops import (
     DEFAULT_ATTRIBUTES,
     DEFAULT_GLOBAL_ATTRIBUTES,
-    GeneratedSource,
     GenericAttributes,
     LegalizedScalarType,
     LLVMSource,
     LLVMValueType,
 )
 from isel.generic_symbols import SYMBOL_PREFIXES
-from isel.llvm2mir import LLVM_TO_GENERIC
 from llvm_ir import types as lt
 from llvm_ir.attributes import Attribute
-from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import Constant
 from llvm_ir.float_format import FORMATS, format_value_literal
 from llvm_ir.globals import GlobalValue
@@ -50,7 +47,7 @@ from mir.scan import (
     quote_string,
 )
 
-_OMIT_FIELDS = frozenset(
+OMIT_FIELDS = frozenset(
     (
         "type",
         "name",
@@ -153,7 +150,7 @@ def implied_num_arguments(operation: Operation) -> int:
     )
 
 
-def _is_default(key: str, value: Any) -> bool:
+def is_default_attribute(key: str, value: Any) -> bool:
     """Whether a missing attribute would read as `value`."""
     if value is None or value is False:
         return True
@@ -167,42 +164,12 @@ def _is_default(key: str, value: Any) -> bool:
 
 def _attributes(operation: Operation) -> dict[str, Any]:
     source = operation.properties
-    overrides: dict[str, Any] = {}
+    result: dict[str, Any] = {}
     while isinstance(source, GenericAttributes):
         if source.kind is None or source.kind is operation.name:
             for key, value in source.attributes.items():
-                overrides.setdefault(key, value)
+                result.setdefault(key, value)
         source = source.source
-    generated = source if isinstance(source, GeneratedSource) else None
-    if isinstance(source, LLVMSource):
-        source = source.value
-    elif generated is not None:
-        source = generated.origin
-    result = {}
-    # An operation made from an instruction of another kind, such as an `add`
-    # lowered from an intrinsic call or a `mul` split off a GEP, does not have
-    # that instruction's fields; nothing reads them there.
-    if (
-        isinstance(source, Instruction)
-        and LLVM_TO_GENERIC.get(type(source)) is operation.name
-    ):
-        result = {
-            f.name: getattr(source, f.name)
-            for f in fields(source)
-            if f.name not in _OMIT_FIELDS
-        }
-        if hasattr(source, "attribute_groups"):
-            result["attributes"] = tuple(result.get("attributes", ())) + tuple(
-                attr for group in source.attribute_groups for attr in group.attributes
-            )
-    if generated is not None:
-        result["flags"] = generated.flags
-        result["pred"] = generated.predicate
-        result["operation_bits"] = generated.operation_bits
-        result["memory_bits"] = generated.memory_bits
-    result.update(overrides)
-    # Metadata still refers to the LLVM module rather than MIR value names.
-    result.pop("metadata", None)
     # The width only says something where the types do not; it prints as
     # `bits`, and parsing reads that back into `operation_bits`.
     bits = result.pop("operation_bits", None)
@@ -220,7 +187,7 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     return {
         key: value
         for key, value in sorted(result.items())
-        if not _is_default(key, value)
+        if not is_default_attribute(key, value)
     }
 
 

@@ -286,7 +286,7 @@ def _select_shuffle(term: Term, y: Term) -> Term | None:
     shuffle = producer(term, I_ShuffleVector)
     if shuffle is None:
         return None
-    mask = property_attribute(shuffle.properties, "mask")
+    mask = property_attribute(shuffle, "mask")
     first, second = shuffle.operands[0].value, shuffle.operands[1].value
     mask_constant = (
         as_constant(shuffle.operands[2].value) if len(shuffle.operands) > 2 else None
@@ -394,7 +394,7 @@ def _bit_test(
             and same(disjunction.operands[0].value, x)
             and splat(disjunction.operands[1].value) == mask
         ):
-            if unset and property_flags(disjunction.properties) & FLAG_DISJOINT:
+            if unset and property_flags(disjunction) & FLAG_DISJOINT:
                 return None
             return true_value if unset else false_value
         disjunction = producer(false_value, I_Or)
@@ -404,7 +404,7 @@ def _bit_test(
             and same(disjunction.operands[0].value, x)
             and splat(disjunction.operands[1].value) == mask
         ):
-            if not unset and property_flags(disjunction.properties) & FLAG_DISJOINT:
+            if not unset and property_flags(disjunction) & FLAG_DISJOINT:
                 return None
             return true_value if unset else false_value
     return None
@@ -676,10 +676,10 @@ def _with_fcmp_condition(
     compare = producer(condition, I_FCmp)
     if compare is None:
         return None
-    predicate = property_predicate(compare.properties)
+    predicate = property_predicate(compare)
     if predicate is None:
         return None
-    flags = property_flags(compare.properties)
+    flags = property_flags(compare)
     left, right = compare.operands[0].value, compare.operands[1].value
     equivalent = _is_equivalence(predicate, flags, left, right)
     inverse_predicate = _FP_INVERSE.get(predicate)

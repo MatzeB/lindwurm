@@ -170,7 +170,7 @@ def _byte_offset(target: Term, base: Term) -> Term | None:
         if not same(operation.operands[0].value, base):
             continue
         if name is I_GetElementPtr:
-            source = property_attribute(operation.properties, "source_element_type")
+            source = property_attribute(operation, "source_element_type")
             if source != _I8:
                 continue
         return operation.operands[1].value

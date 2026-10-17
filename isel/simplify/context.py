@@ -24,10 +24,9 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.ir import Type as IRType
+from isel import matchers as g
 from isel.generic_ops import (
     FloatConstant,
-    GeneratedSource,
-    GenericAttributes,
     I_Call,
     I_Constant,
     I_FConst,
@@ -133,7 +132,7 @@ def query(
     use_undef: bool = True,
 ) -> Simplified | None:
     """Simplify an operation that does not exist, unflagged unless
-    `properties` (`QueryProperties`, or those of an existing operation) say
+    `properties` (`QueryProperties`, or an existing operation) say
     otherwise, with `recurse` levels left below it (LLVM's
     simplifyBinOp, simplifyCmpInst and simplifyCastInst). `block` replaces
     the context block; `use_undef=False` forbids undef refinement below."""
@@ -214,44 +213,29 @@ def producer(term: Term, name: OperationName) -> Operation | None:
     return owner
 
 
-def property_flags(properties: object) -> int:
-    """The instruction flags (`FLAG_NUW`, ...) in an operation's properties."""
-    while isinstance(properties, GenericAttributes):
-        if "flags" in properties.attributes:
-            return properties.attributes["flags"]
-        properties = properties.source
-    if isinstance(properties, (GeneratedSource, QueryProperties)):
-        return properties.flags
-    if isinstance(properties, LLVMSource):
-        return getattr(properties.value, "flags", 0)
+def property_flags(subject: object) -> int:
+    """The instruction flags (`FLAG_NUW`, ...) of an operation, or of the
+    properties a query asks about."""
+    if isinstance(subject, Operation):
+        return g.attr(subject, "flags", 0) or 0
+    if isinstance(subject, QueryProperties):
+        return subject.flags
     return 0
 
 
-def property_attribute(properties: object, name: str, default: object = None) -> object:
-    """An attribute of an operation's properties: an override in
-    GenericAttributes, or the field of the LLVM instruction it came from."""
-    while isinstance(properties, GenericAttributes):
-        if name in properties.attributes:
-            return properties.attributes[name]
-        properties = properties.source
-    if isinstance(properties, GeneratedSource):
-        return getattr(properties.origin, name, default)
-    if isinstance(properties, LLVMSource):
-        return getattr(properties.value, name, default)
+def property_attribute(subject: object, name: str, default: object = None) -> object:
+    """An attribute of an operation (g.attr()); a query has none."""
+    if isinstance(subject, Operation):
+        return g.attr(subject, name, default)
     return default
 
 
-def property_predicate(properties: object) -> Predicate | None:
-    """The comparison predicate in an operation's properties."""
-    while isinstance(properties, GenericAttributes):
-        for key in ("pred", "predicate"):
-            if key in properties.attributes:
-                return properties.attributes[key]
-        properties = properties.source
-    if isinstance(properties, (GeneratedSource, QueryProperties)):
-        return properties.predicate
-    if isinstance(properties, LLVMSource):
-        return getattr(properties.value, "pred", None)
+def property_predicate(subject: object) -> Predicate | None:
+    """The comparison predicate of an operation, or of a query."""
+    if isinstance(subject, Operation):
+        return g.attr(subject, "pred")
+    if isinstance(subject, QueryProperties):
+        return subject.predicate
     return None
 
 

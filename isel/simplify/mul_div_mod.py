@@ -81,7 +81,7 @@ def _exact_division_of(term: Term, divisor: Term) -> Term | None:
         division = producer(term, name)
         if (
             division is not None
-            and property_flags(division.properties) & FLAG_EXACT
+            and property_flags(division) & FLAG_EXACT
             and same(division.operands[1].value, divisor)
         ):
             return division.operands[0].value
@@ -251,7 +251,7 @@ def _simplify_div_rem(
         first, second = (operand.value for operand in multiplication.operands)
         factor = first if same(second, y) else second if same(first, y) else None
         if factor is not None:
-            flags = property_flags(multiplication.properties)
+            flags = property_flags(multiplication)
             quotient = producer(factor, I_SDiv if signed else I_UDiv)
             if flags & (FLAG_NSW if signed else FLAG_NUW) or (
                 quotient is not None and same(quotient.operands[1].value, y)
@@ -302,7 +302,7 @@ def _simplify_div(
             flag = FLAG_NSW if name is I_UDiv else FLAG_NUW
             if (
                 multiplication is not None
-                and property_flags(multiplication.properties) & flag
+                and property_flags(multiplication) & flag
                 and same(multiplication.operands[1].value, y)
             ):
                 return multiplication.operands[0].value
@@ -344,7 +344,7 @@ def _simplify_rem(
     shift = producer(x, I_Shl)
     if (
         shift is not None
-        and property_flags(shift.properties) & flag
+        and property_flags(shift) & flag
         and same(shift.operands[0].value, y)
     ):
         return zero(typ)
@@ -354,7 +354,7 @@ def _simplify_rem(
     if (
         divisor is not None
         and multiplication is not None
-        and property_flags(multiplication.properties) & flag
+        and property_flags(multiplication) & flag
     ):
         factor = as_constant(multiplication.operands[1].value)
         lanes = None if factor is None else int_lanes(factor)

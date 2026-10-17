@@ -9,7 +9,7 @@ immediately. This pass does not edit LLVM IR.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ir.ir import Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
@@ -29,11 +29,9 @@ from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
     Call,
-    GetElementPtr,
     Predicate,
 )
 from llvm_ir.types import IntegerType, typ_i1
-from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
@@ -42,9 +40,8 @@ from . import matchers as g
 from .byte_combine import combine_byte_accesses, rewrite_bswap
 from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
-from .generic_ops import GeneratedSource, LLVMSource, LLVMValueType
+from .generic_ops import GenericAttributes, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
-from .rewrite import source_origin
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores
 
@@ -63,6 +60,9 @@ class RewriteContext:
     # Whether a load with an extension among its users becomes the
     # extension's alone, the other users truncating it, which is free.
     extend_loads: bool = False
+    # The operations emit() made, whose results take the names of those
+    # they replace.
+    made: set[Operation] = field(default_factory=set)
 
     def emit(
         self,
@@ -74,11 +74,13 @@ class RewriteContext:
         flags: int = 0,
         predicate: Predicate | None = None,
     ) -> Value:
+        attributes: dict[str, object] = {"flags": flags} if flags else {}
+        if predicate is not None:
+            attributes["pred"] = predicate
         operation = Operation(
-            name,
-            anchor.block,
-            GeneratedSource(source_origin(anchor), flags, predicate),
+            name, anchor.block, GenericAttributes(attributes=attributes, kind=name)
         )
+        self.made.add(operation)
         for value in operands:
             operation.add_operand(value)
         result = operation.add_result(result_type)
@@ -103,12 +105,7 @@ class RewriteContext:
         replace_uses_with(old, result)
         names = self.function.value_names
         old_name = names.pop(old, None)
-        if (
-            old_name is not None
-            and result not in names
-            and isinstance(result.owner, Operation)
-            and isinstance(result.owner.properties, GeneratedSource)
-        ):
+        if old_name is not None and result not in names and result.owner in self.made:
             names[result] = old_name
             if old in self.function.numbered_values:
                 self.function.numbered_values.add(result)
@@ -120,30 +117,8 @@ class RewriteContext:
 def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
     if operation.name is not ops.I_GetElementPtr:
         return False
-    source = operation.properties
-    if isinstance(source, LLVMSource) and isinstance(source.value, GetElementPtr):
-        gep = source.value
-    else:
-        # The offset planner only needs typed indexes and GEP attributes. A
-        # parsed MIR operation has those facts but no original LLVM instruction.
-        operands = []
-        for operand in operation.operands:
-            typ = g.value_type(operand.value)
-            constant = g.int_constant(operand.value)
-            operands.append(
-                ConstantInt(type=typ, value=constant)
-                if isinstance(typ, IntegerType) and constant is not None
-                else LLVMValue(type=typ)
-            )
-        gep = GetElementPtr(
-            type=g.value_type(operation.results[0]),
-            _parent=None,
-            operands=operands,
-            source_element_type=g.attr(operation, "source_element_type"),
-            inbounds=g.attr(operation, "inbounds", False),
-            nusw=g.attr(operation, "nusw", False),
-            nuw=g.attr(operation, "nuw", False),
-        )
+    # The offset planner only needs typed indexes and GEP attributes.
+    gep = g.gep_of(operation)
     try:
         plan = decompose_gep(gep, ctx.layout)
     except LayoutError:
@@ -331,19 +306,17 @@ def _known_defined(operand: Value) -> bool:
                 ConstantDataSequential,
             ),
         )
-    if name is ops.I_Call and isinstance(source, LLVMSource):
-        call = source.value
-        if isinstance(call, Call):
-            target = producer.operands[Call.OP_target].value.owner
-            declaration = None
-            if target.name is ops.I_Global:
-                assert isinstance(target, Operation)
-                declaration = target.properties
-            return _noundef(call.return_attributes) or (
-                isinstance(declaration, LLVMSource)
-                and isinstance(declaration.value, Function)
-                and _noundef(declaration.value.return_attributes)
-            )
+    if name is ops.I_Call:
+        target = producer.operands[Call.OP_target].value.owner
+        declaration = None
+        if target.name is ops.I_Global:
+            assert isinstance(target, Operation)
+            declaration = target.properties
+        return _noundef(g.attr(producer, "return_attributes")) or (
+            isinstance(declaration, LLVMSource)
+            and isinstance(declaration.value, Function)
+            and _noundef(declaration.value.return_attributes)
+        )
     return False
 
 

@@ -220,27 +220,10 @@ def expand_fmuladd(value: Operation) -> Operation | None:
     ):
         raise ValueError(f"Invalid floating-point intrinsic {name}")
     a, b, c = g.call_arguments(value)
-    product = emit_before(
-        value,
-        generic_ops.I_FMul,
-        typ,
-        (
-            a,
-            b,
-        ),
-    )
-
-    result = emit_before(
-        value,
-        generic_ops.I_FAdd,
-        typ,
-        (
-            product,
-            c,
-        ),
-    )
-
-    return result
+    # The call's fast-math flags hold for both halves, as LLVM's expansion.
+    flags = g.attr(value, "flags", 0) or 0
+    product = emit_before(value, generic_ops.I_FMul, typ, (a, b), flags=flags)
+    return emit_before(value, generic_ops.I_FAdd, typ, (product, c), flags=flags)
 
 
 def expand_minmax(value: Operation) -> Operation | None:

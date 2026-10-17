@@ -94,7 +94,7 @@ def comparison(
     operation = producer(term, name)
     if operation is None:
         return None
-    predicate = property_predicate(operation.properties)
+    predicate = property_predicate(operation)
     if predicate is None:
         return None
     first, second = (operand.value for operand in operation.operands)
@@ -138,10 +138,7 @@ def _is_true_predicate(predicate: Predicate, left: Term, right: Term) -> bool:
                 element = None if typ is None else scalar(typ)
                 if constant is None or not isinstance(element, IntegerType):
                     continue
-                if (
-                    name is I_Add
-                    and not property_flags(operation.properties) & FLAG_NSW
-                ):
+                if name is I_Add and not property_flags(operation) & FLAG_NSW:
                     continue
                 return not constant >> (element.bits - 1)
         maximum = intrinsic(right)
@@ -161,7 +158,7 @@ def _is_true_predicate(predicate: Predicate, left: Term, right: Term) -> bool:
     addition = producer(right, I_Add)
     if (
         addition is not None
-        and property_flags(addition.properties) & FLAG_NUW
+        and property_flags(addition) & FLAG_NUW
         and any(same(operand.value, left) for operand in addition.operands)
     ):
         return True
@@ -193,8 +190,8 @@ def _is_true_predicate(predicate: Predicate, left: Term, right: Term) -> bool:
     if (
         left_add is not None
         and right_add is not None
-        and property_flags(left_add.properties) & FLAG_NUW
-        and property_flags(right_add.properties) & FLAG_NUW
+        and property_flags(left_add) & FLAG_NUW
+        and property_flags(right_add) & FLAG_NUW
         and same(left_add.operands[0].value, right_add.operands[0].value)
     ):
         first, second = (

@@ -16,7 +16,7 @@ from ir.ir import TERMINATOR, OperationName
 from llvm_ir.constants import Constant, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import Predicate, TailCallKind
+from llvm_ir.instructions import TailCallKind
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
@@ -200,17 +200,6 @@ class LLVMSource:
         """The globals of a payload; an instruction refers to none."""
         if isinstance(self.value, Constant):
             yield from constant_globals(self.value)
-
-
-@dataclass(slots=True)
-class GeneratedSource:
-    """A generic rewrite result with the original LLVM location and flags."""
-
-    origin: LLVMValue | None = field(repr=False)
-    flags: int = 0
-    predicate: Predicate | None = None
-    operation_bits: int | None = None
-    memory_bits: int | None = None
 
 
 @dataclass(slots=True)

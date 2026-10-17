@@ -15,10 +15,14 @@ successors gets LLVM's static probabilities of its edges
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from typing import Any
 
 from ir.ir import Block, Operation, OperationName, Value
-from llvm_analysis.branch_probability import llvm_branch_probabilities
+from llvm_analysis.branch_probability import (
+    llvm_branch_probabilities,
+    select_probabilities,
+)
 from llvm_ir import instructions as llvm_instructions
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
@@ -40,7 +44,9 @@ from llvm_ir.instructions import (
     MetadataAsValue,
     Phi,
     Return,
+    Select,
 )
+from llvm_ir.metadata import MDTuple, ValueAsMetadata
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
@@ -50,7 +56,8 @@ from mir.mistate import type_state
 from mir.state_join import join_states
 
 from . import generic_ops as ops
-from .generic_ops import LLVMSource, LLVMValueType
+from .generic_ops import GenericAttributes, LLVMSource, LLVMValueType
+from .generic_print import OMIT_FIELDS, is_default_attribute
 from .state import (
     StateJoinRef,
     StatePlan,
@@ -419,6 +426,59 @@ def _phi_input(phi: Phi, source: BasicBlock, occurrence: int) -> LLVMValue:
     return matches[occurrence]
 
 
+def instruction_attributes(
+    operation: Operation, instruction: Instruction
+) -> dict[str, Any]:
+    """What MIR keeps of the fields of `instruction`, which llvm2mir made
+    `operation` from: what the parser reads back from their printed form.
+
+    An operation made from an instruction of another kind, such as an `add`
+    lowered from an intrinsic call, keeps none of its fields. Of the
+    metadata, what passes interpret becomes attributes: `unpredictable`,
+    `nonnull`, and the pairs of `!range` as `range`.
+    """
+    result: dict[str, Any] = {}
+    if LLVM_TO_GENERIC.get(type(instruction)) is operation.name:
+        result = {
+            f.name: getattr(instruction, f.name)
+            for f in fields(instruction)
+            if f.name not in OMIT_FIELDS
+        }
+        groups: list[AttributeGroup] = getattr(instruction, "attribute_groups", [])
+        if groups:
+            result["attributes"] = tuple(result.get("attributes", ())) + tuple(
+                a for group in groups for a in group.attributes
+            )
+    for kind, node in instruction.metadata:
+        if kind in ("unpredictable", "nonnull"):
+            result[kind] = True
+        elif kind == "range" and (pairs := _range_pairs(node)) is not None:
+            result["range"] = pairs
+    if operation.name in ops.CALL_OPERATIONS and not any(
+        result.get("argument_attributes", ())
+    ):
+        result.pop("argument_attributes", None)
+    return {
+        key: value
+        for key, value in result.items()
+        if not is_default_attribute(key, value)
+    }
+
+
+def _range_pairs(node: object) -> tuple[int, ...] | None:
+    """The bounds of `!range !{iN lower, iN upper, ...}`, in order."""
+    if not isinstance(node, MDTuple):
+        return None
+    bounds = []
+    for operand in node.operands:
+        if not isinstance(operand, ValueAsMetadata) or not isinstance(
+            operand.value, ConstantInt
+        ):
+            return None
+        bounds.append(operand.value.value)
+    return tuple(bounds)
+
+
 def llvm2mir(
     llvm_function: Function,
     *,
@@ -618,4 +678,20 @@ def llvm2mir(
     # The successors in the order of the IR's, which the edges keep.
     for source, probabilities in llvm_branch_probabilities(llvm_function).items():
         set_successor_probabilities(blocks[source], probabilities)
+    # What MIR keeps of each instruction is a copy of its fields, never the
+    # instruction itself: the attributes the parser reads back from their
+    # printed form (doc/mir_self_contained.md).
+    for instruction, operation in operations.items():
+        source = operation.properties
+        assert isinstance(source, LLVMSource)
+        properties = GenericAttributes(
+            attributes=instruction_attributes(operation, instruction),
+            kind=operation.name,
+        )
+        properties.successor_probabilities = source.successor_probabilities
+        if isinstance(instruction, Select):
+            # For the branch a select may become, while its LLVM condition is
+            # at hand.
+            properties.successor_probabilities = select_probabilities(instruction)
+        operation.properties = properties
     return function

@@ -125,7 +125,7 @@ def can_create_poison(operation: Operation, *, consider_flags: bool = True) -> b
     an operation and the poison arguments of ctlz, cttz and abs are left
     out."""
     name = operation.name
-    flags = property_flags(operation.properties)
+    flags = property_flags(operation)
     if name is I_ICmp:
         return bool(flags & FLAG_SAMESIGN)
     if name is I_Call:

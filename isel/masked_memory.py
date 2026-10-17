@@ -91,11 +91,7 @@ def _emit(
     align: int | None = None,
     before: Operation | None = None,
 ) -> Operation:
-    # The call's attributes describe a memory access: its metadata (`!tbaa`,
-    # alias scopes) suits the lanes' accesses, not the control flow.
-    attrs: dict[str, object] = (
-        {"metadata": ()} if name in (ops.I_Br, ops.I_Freeze) else {}
-    )
+    attrs: dict[str, object] = {}
     if align is not None:
         attrs.update(align=align, volatile=False, ordering=None, elementwise=False)
     # Below the call's own attributes: the LLVM call it came from.

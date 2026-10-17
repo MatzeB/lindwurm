@@ -243,13 +243,7 @@ def _emit(
     align: int | None = None,
 ) -> Operation:
     anchor = ctx.anchor
-    # Whole-copy metadata (notably tbaa.struct) does not describe a slice.
-    attributes: dict[str, object] = {
-        "metadata": [
-            (kind, md) for kind, md in g.attr(anchor, "metadata") if kind == "dbg"
-        ],
-        "flags": 0,
-    }
+    attributes: dict[str, object] = {"flags": 0}
     if align is not None:
         attributes.update(align=align, volatile=False, ordering=None, elementwise=False)
     result = Operation(

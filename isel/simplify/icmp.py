@@ -419,7 +419,7 @@ def _with_constant(
     multiplication = producer(left, I_Mul)
     if is_equality(predicate) and multiplication is not None:
         factor = splat(multiplication.operands[1].value)
-        flags = property_flags(multiplication.properties)
+        flags = property_flags(multiplication)
         if factor:
             if flags & FLAG_NUW and value % factor:
                 return boolean(typ, predicate is Predicate.NE)
@@ -603,7 +603,7 @@ def _adds_cancel(predicate: Predicate, left: Operation, right: Operation) -> boo
     if not is_signed(predicate):
         return False
     for first, second in ((left, right), (right, left)):
-        if not property_flags(second.properties) & FLAG_NSW:
+        if not property_flags(second) & FLAG_NSW:
             continue
         x1, c1 = (o.value for o in first.operands)
         x2, c2 = (o.value for o in second.operands)
@@ -631,10 +631,10 @@ def _add_cancellation(
     left_free = right_free = False
     if left_add is not None:
         a, b = (o.value for o in left_add.operands)
-        left_free = _wrap_free(predicate, property_flags(left_add.properties))
+        left_free = _wrap_free(predicate, property_flags(left_add))
     if right_add is not None:
         c, d = (o.value for o in right_add.operands)
-        right_free = _wrap_free(predicate, property_flags(right_add.properties))
+        right_free = _wrap_free(predicate, property_flags(right_add))
     operand_type = term_type(left)
     if operand_type is None:
         return None
@@ -869,7 +869,7 @@ def _with_binop(
         value = splat(right)
         bits = _bits(right)
         if base is not None and value is not None and bits is not None:
-            flags = property_flags(shift.properties)
+            flags = property_flags(shift)
             if (
                 is_equality(predicate)
                 and (value == 0 or value & (value - 1))
@@ -906,8 +906,8 @@ def _common_binop(
         return None
     name = left_operation.name
     recurse = ctx.recurse - 1
-    left_flags = property_flags(left_operation.properties)
-    right_flags = property_flags(right_operation.properties)
+    left_flags = property_flags(left_operation)
+    right_flags = property_flags(right_operation)
     both = left_flags & right_flags
     l0, l1 = left_operation.operands[0].value, left_operation.operands[1].value
     r0, r1 = right_operation.operands[0].value, right_operation.operands[1].value
@@ -1117,10 +1117,7 @@ def _monotonic_values(ctx: SimplifyContext, term: Term, greater: bool) -> list[T
         if found is not None and found[0] == "llvm.uadd.sat":
             result.extend(found[1][:2])
         multiplication = producer(term, I_Mul)
-        if (
-            multiplication is not None
-            and property_flags(multiplication.properties) & FLAG_NUW
-        ):
+        if multiplication is not None and property_flags(multiplication) & FLAG_NUW:
             x, y = (o.value for o in multiplication.operands)
             if is_known_nonzero(ctx, x):
                 result.append(y)

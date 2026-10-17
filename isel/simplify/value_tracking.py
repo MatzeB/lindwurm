@@ -11,6 +11,7 @@ function.
 from __future__ import annotations
 
 from ir.ir import Operation, OperationName, Value
+from isel import matchers as g
 from isel.generic_ops import (
     I_Add,
     I_AddrSpaceCast,
@@ -56,7 +57,6 @@ from llvm_ir.instructions import (
     FLAG_EXACT,
     FLAG_NSW,
     FLAG_NUW,
-    Alloca,
     GetElementPtr,
 )
 from llvm_ir.linkage import Linkage
@@ -194,21 +194,13 @@ def is_known_nonzero(ctx: SimplifyContext, term: Term, depth: int = 0) -> bool:
 def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -> bool:
     name = operation.name
     operands = [o.value for o in operation.operands]
-    flags = property_flags(operation.properties)
+    flags = property_flags(operation)
     nonzero = is_known_nonzero
     if name is I_Alloca:
-        source = operation.properties
-        return (
-            isinstance(source, LLVMSource)
-            and isinstance(source.value, Alloca)
-            and not null_is_valid(ctx, source.value.type)
-        )
+        return not null_is_valid(ctx, term_type(operation.results[0]))
     if name is I_GetElementPtr or name is I_PtrAdd:
         # An inbounds or nuw GEP of a nonnull pointer stays nonnull.
-        source = operation.properties
-        inbounds = False
-        if isinstance(source, LLVMSource) and isinstance(source.value, GetElementPtr):
-            inbounds = source.value.inbounds or source.value.nuw
+        inbounds = bool(g.attr(operation, "inbounds") or g.attr(operation, "nuw"))
         if name is I_PtrAdd:
             inbounds = bool(flags & FLAG_NUW)
         result = operation.results[0]
@@ -264,13 +256,8 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
     if name is I_Select:
         return nonzero(ctx, operands[1], depth) and nonzero(ctx, operands[2], depth)
     if name is I_Load:
-        source = operation.properties
-        metadata = (
-            getattr(source.value, "metadata", ())
-            if isinstance(source, LLVMSource)
-            else ()
-        )
-        return any(kind == "nonnull" for kind, _node in metadata)
+        # `!nonnull`, which llvm2mir keeps as an attribute.
+        return bool(g.attr(operation, "nonnull"))
     if name is I_Call:
         found = intrinsic(operation.results[0])
         if found is None:
@@ -291,9 +278,7 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
 
 
 def _call_nonnull(operation: Operation) -> bool:
-    source = operation.properties
-    call = source.value if isinstance(source, LLVMSource) else None
-    attributes = tuple(getattr(call, "return_attributes", ()))
+    attributes = tuple(g.attr(operation, "return_attributes") or ())
     return any(a.name == "nonnull" and not a.is_string for a in attributes)
 
 
@@ -331,8 +316,8 @@ def _invertible_operands(
         return None
     a = [o.value for o in first.operands]
     b = [o.value for o in second.operands]
-    first_flags = property_flags(first.properties)
-    second_flags = property_flags(second.properties)
+    first_flags = property_flags(first)
+    second_flags = property_flags(second)
     if name in (I_Add, I_Sub, I_Xor):
         if same(a[0], b[0]):
             return a[1], b[1]
@@ -379,7 +364,7 @@ def _modifying_binop_of_nonzero(
     if operation is None:
         return False
     name = operation.name
-    if name is I_Or and not property_flags(operation.properties) & FLAG_DISJOINT:
+    if name is I_Or and not property_flags(operation) & FLAG_DISJOINT:
         return False
     a, b = (o.value for o in operation.operands)
     if same(second, a):
@@ -403,7 +388,7 @@ def _non_equal_scaled(
     constant = splat(b)
     if not same(a, first) or constant is None:
         return False
-    if not property_flags(operation.properties) & (FLAG_NUW | FLAG_NSW):
+    if not property_flags(operation) & (FLAG_NUW | FLAG_NSW):
         return False
     if name is I_Mul and constant in (0, 1):
         return False
@@ -520,14 +505,9 @@ def underlying_objects(term: Term) -> list[Term]:
     return result
 
 
-def is_alloca(term: Term) -> Alloca | None:
-    operation = producer(term, I_Alloca)
-    if operation is None:
-        return None
-    source = operation.properties
-    if isinstance(source, LLVMSource) and isinstance(source.value, Alloca):
-        return source.value
-    return None
+def is_alloca(term: Term) -> Operation | None:
+    """The `g.alloca` that `term` is the result of, or None."""
+    return producer(term, I_Alloca)
 
 
 def global_variable(term: Term) -> GlobalVariable | None:
@@ -562,9 +542,7 @@ def is_noalias_call(term: Term) -> bool:
     operation = producer(term, I_Call)
     if operation is None:
         return False
-    source = operation.properties
-    call = source.value if isinstance(source, LLVMSource) else None
-    attributes: list[Attribute] = list(getattr(call, "return_attributes", ()))
+    attributes: list[Attribute] = list(g.attr(operation, "return_attributes") or ())
     callee = operation.operands[0].value.owner
     if callee.name is I_Global:
         assert isinstance(callee, Operation)
@@ -627,7 +605,7 @@ def object_size(ctx: SimplifyContext, term: Term) -> int | None:
             count = as_constant(operation.operands[0].value)
             if not isinstance(count, ConstantInt):
                 return None
-            return count.value * layout.alloc_size(alloca.allocated_type)
+            return count.value * layout.alloc_size(g.attr(alloca, "allocated_type"))
         variable = global_variable(term)
         if variable is not None:
             if variable.linkage is Linkage.EXTERNAL_WEAK:
@@ -703,10 +681,7 @@ def strip_offsets(
             continue
         assert isinstance(operation, Operation)
         if name is I_GetElementPtr:
-            source = operation.properties
-            gep = source.value if isinstance(source, LLVMSource) else None
-            if not isinstance(gep, GetElementPtr):
-                return value, offset
+            gep = g.gep_of(operation)
             if inbounds_only and not gep.inbounds:
                 return value, offset
             constant = _constant_gep_offset(gep, ctx.layout)
@@ -776,7 +751,7 @@ def is_known_power_of_two(
         return False
     name = operation.name
     operands = [o.value for o in operation.operands if o.value.type is not type_state]
-    flags = property_flags(operation.properties)
+    flags = property_flags(operation)
     power = is_known_power_of_two
     if name is I_ZExt:
         return power(ctx, operands[0], or_zero, depth)

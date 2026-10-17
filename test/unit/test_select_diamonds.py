@@ -15,12 +15,16 @@ import pytest
 from cg_test import CGContext, cg_function
 from ir.ir import Operation
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.llvm2mir import llvm2mir
 from isel.lower_selects import SelectLoweringPolicy, lower_selects
 from llvm_ir.module import Module
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction, get_value_name, has_no_edge_hoist
+from mir.mifunction import (
+    MIFunction,
+    get_value_name,
+    has_no_edge_hoist,
+    successor_probabilities,
+)
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext
@@ -209,7 +213,9 @@ define float @test(i1 %c, float %a, float %b) {
         ops.I_FMul,
         ops.I_FSub,
     ]
-    assert g.attr(entry.terminator(), "metadata")[0][0] == "prof"
+    # The weights of `!prof`, true edge first.
+    probabilities = successor_probabilities(entry)
+    assert probabilities is not None and probabilities[0] > probabilities[1] * 100
 
 
 @pytest.mark.parametrize(

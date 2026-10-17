@@ -674,7 +674,7 @@ def _interleave(
         extract = producer(argument, I_ExtractValue)
         if extract is None:
             return None
-        indices = property_attribute(extract.properties, "indices")
+        indices = property_attribute(extract, "indices")
         if not isinstance(indices, tuple | list) or list(indices) != [position]:
             return None
         source = extract.operands[0].value

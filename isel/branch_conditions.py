@@ -441,10 +441,7 @@ def split_branch_conditions(function: MIFunction, policy: BranchSplitPolicy) -> 
             or taken.dest is not_taken.dest
             or not _single_use(condition)
             or taken.operands[0].value is not not_taken.operands[0].value
-            or any(
-                key == "unpredictable"
-                for key, _ in g.attr(branch, "metadata", ()) or ()
-            )
+            or g.attr(branch, "unpredictable")
         ):
             continue
         is_and, first, second = parts

@@ -16,7 +16,6 @@ from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import matchers as g
 from isel.generic_ops import (
-    GeneratedSource,
     GenericAttributes,
     LLVMSource,
     LLVMValueType,
@@ -24,17 +23,7 @@ from isel.generic_ops import (
 )
 from llvm_ir.constants import Constant, UndefValue
 from llvm_ir.types import Type, typ_void
-from llvm_ir.values import Value as LLVMValue
 from mir.mistate import type_state
-
-
-def source_origin(operation: Operation) -> LLVMValue | None:
-    source = operation.properties
-    while isinstance(source, GenericAttributes):
-        source = source.source
-    if isinstance(source, GeneratedSource):
-        return source.origin
-    return source.value if isinstance(source, LLVMSource) else None
 
 
 def emit_before(

@@ -9,7 +9,6 @@ import pytest
 from ir.ir import BLOCK, Block, Operation, OperationName, Type
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GeneratedSource
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import llvm2mir
 from llvm_ir.instructions import FLAG_NSW, Predicate
@@ -47,8 +46,7 @@ def test_gep_rewrites_to_scaled_pointer_add() -> None:
     assert not any(op.name is ops.I_GetElementPtr for op in block)
     multiply = next(op for op in block if op.name is ops.I_Mul)
     ptr_add = next(op for op in block if op.name is ops.I_PtrAdd)
-    assert isinstance(multiply.properties, GeneratedSource)
-    assert multiply.properties.flags & FLAG_NSW
+    assert g.attr(multiply, "flags") & FLAG_NSW
     assert ptr_add.operands[1].value is multiply.results[0]
     assert block.outs[0].operands[1].value is ptr_add.results[0]
     assert not rewrite_generic_mir(function, module.get_data_layout())
@@ -77,17 +75,11 @@ def test_abs_rewrites_and_forwards_original_call_state() -> None:
     assert len([op for op in block if op.name is ops.I_Freeze]) == 2
     compares = [op for op in block if op.name is ops.I_ICmp]
     assert len(compares) == 2
-    assert all(
-        isinstance(op.properties, GeneratedSource)
-        and op.properties.predicate is Predicate.SLT
-        for op in compares
-    )
+    assert all(g.attr(op, "pred") is Predicate.SLT for op in compares)
     subtractions = [op for op in block if op.name is ops.I_Sub]
     assert len(subtractions) == 2
-    assert isinstance(subtractions[0].properties, GeneratedSource)
-    assert isinstance(subtractions[1].properties, GeneratedSource)
-    assert subtractions[0].properties.flags == 0
-    assert subtractions[1].properties.flags == FLAG_NSW
+    assert g.attr(subtractions[0], "flags") == 0
+    assert g.attr(subtractions[1], "flags") == FLAG_NSW
     selects = [op for op in block if op.name is ops.I_Select]
     assert block.outs[0].operands[1].value is selects[-1].results[0]
     store = next(op for op in block if op.name is ops.I_Store)
@@ -222,7 +214,8 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     assert load.operands[0].value is adds[0].results[0]
     assert g.value_type(load.results[0]) == IntegerType(32)
     assert g.attr(load, "align") == 4
-    assert g.attr(load, "metadata") == [("dbg", marker)]
+    # Metadata stays behind in LLVM: MIR keeps what passes interpret.
+    assert not g.attr(load, "metadata")
     assert load.operands[-1].value is first_store.results[-1]
     assert last_store.operands[-1].value is load.results[-1]
     assert last_store.operands[0].value is adds[1].results[0]

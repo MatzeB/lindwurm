@@ -6,9 +6,9 @@ from io import StringIO
 
 from ir.ir import Operation
 from isel import generic_ops
-from isel import matchers as g
 from isel.llvm2mir import llvm2mir
 from llvm_parse.parser import parse
+from mir.mifunction import get_value_name
 from x86.isel import _match_bit_test, _strip_count_mask
 
 
@@ -18,10 +18,10 @@ def _instructions(body: str, arguments: str) -> dict[str, Operation]:
     function = next(iter(module.functions))
     graph = llvm2mir(function)
     return {
-        g.attr(instruction, "name"): instruction
+        get_value_name(instruction.results[0]): instruction
         for block in graph.blocks[:-1]
         for instruction in block.operations
-        if g.attr(instruction, "name")
+        if instruction.results and get_value_name(instruction.results[0])
     }
 
 

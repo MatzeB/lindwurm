@@ -19,7 +19,6 @@ from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.cconv import CallingConvention
 from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
-from isel.rewrite import source_origin
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
@@ -257,9 +256,7 @@ def _extend_argument(
 ) -> Value:
     if extension is None:
         return value
-    return extend_before(
-        anchor, value, extension.kind, extension.extent_bits, source_origin(anchor)
-    )
+    return extend_before(anchor, value, extension.kind, extension.extent_bits)
 
 
 def _entry_registers(function: MIFunction, plan: ABIPlan) -> bool:
