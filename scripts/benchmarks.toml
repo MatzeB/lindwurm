@@ -1357,3 +1357,270 @@ path = "Stanford/Queens.c"
 code_size = "small"
 timed = false
 suite_settings = true
+
+# Additional MultiSource programs verified on 2026-10-17.
+
+[[benchmark]]
+path = "MultiSource/Applications/ALAC/decode"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/ALAC/encode"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/ClamAV"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/JM/ldecod"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/JM/lencod"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/SIBsim4"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/SPASS"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/d"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/hbd"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/hexxagon"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/kimwitu++"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/lambda-0.1.3"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/lua"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Applications/obsequi"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/ASCI_Purple/SMG2000"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/ASC_Sequoia/AMGmk"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Bullet"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C/miniAMR"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/CLAMR"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/HACCKernels"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/HPCCG"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/PENNANT"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C++/miniFE"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/FreeBench/analyzer"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/FreeBench/neural"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/FreeBench/pifft"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MallocBench/espresso"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MallocBench/gs"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/automotive-susan"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/consumer-jpeg"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/consumer-lame"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/consumer-typeset"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/office-ispell"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/security-blowfish"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/MiBench/telecomm-gsm"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/bh"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/health"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Olden/mst"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/PAQ8p"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/TimberWolfMC"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/agrep"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/football"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C/unix-tbl"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Prolangs-C++/city"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/Rodinia/srad"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/VersaBench/beamformer"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/mediabench/gsm/toast"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/mediabench/jpeg/jpeg-6a"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/mediabench/mpeg2/mpeg2dec"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/nbench"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/tramp3d-v4"
+code_size = "medium"
+timed = false
