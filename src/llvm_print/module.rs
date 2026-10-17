@@ -1,4 +1,5 @@
 //! LLVM text generated from linked values rather than retained instruction text.
+mod global_summary;
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
     DllStorage, FastMathFlags, GepInRange, IndirectSymbolKind, InstructionOperands, IrError,
@@ -175,9 +176,10 @@ fn print_summary_definition(
             )
         }
         SummaryDefinition::Flags(value) | SummaryDefinition::BlockCount(value) => value.to_string(),
-        SummaryDefinition::GlobalValue(fields)
-        | SummaryDefinition::TypeId(fields)
-        | SummaryDefinition::CompatibleVTable(fields) => print_summary_fields(module, fields)?,
+        SummaryDefinition::GlobalValue(value) => global_summary::print(module, value)?,
+        SummaryDefinition::TypeId(fields) | SummaryDefinition::CompatibleVTable(fields) => {
+            print_summary_fields(module, fields)?
+        }
     })
 }
 

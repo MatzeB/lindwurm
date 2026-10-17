@@ -1305,30 +1305,18 @@ fn literal_constants_share_identity_and_use_lists_across_spellings() {
 
 #[test]
 fn summary_reference_access_is_typed_linked_and_editable() {
-    use llparse::llvm_ir::{SummaryAccess, SummaryDefinition, SummaryField, SummaryValue};
-    fn field<'a>(value: &'a mut SummaryValue, name: &str) -> &'a mut SummaryValue {
-        let SummaryValue::Tuple(fields) = value else {
+    use llparse::llvm_ir::{GlobalSummaryData, SummaryAccess, SummaryDefinition, SummaryReference};
+    fn definition_refs(definition: &mut SummaryDefinition) -> &mut Vec<SummaryReference> {
+        let SummaryDefinition::GlobalValue(value) = definition else {
             panic!()
         };
-        &mut fields
-            .iter_mut()
-            .find(|field| field.name.as_deref() == Some(name))
-            .unwrap()
-            .value
-    }
-    fn definition_refs(definition: &mut SummaryDefinition) -> &mut SummaryValue {
-        let SummaryDefinition::GlobalValue(fields) = definition else {
+        let GlobalSummaryData::Function(function) = &mut value.summaries[0].data else {
             panic!()
         };
-        let summaries = &mut fields
-            .iter_mut()
-            .find(|field| field.name.as_deref() == Some("summaries"))
-            .unwrap()
-            .value;
-        field(field(summaries, "function"), "refs")
+        &mut function.references
     }
     let source = format!(
-        "{}^6 = gv: (name: \"g\", summaries: (variable: (module: ^0, flags: (linkage: external))))\n",
+        "{}^6 = gv: (name: \"g\", summaries: (variable: (module: ^0, flags: (linkage: external), varFlags: (readonly: 0))))\n",
         include_str!("fixtures/value_graph_summaries.ll")
             .replace("refs: (^1)", "refs: (readonly ^6, writeonly ^1, ^1)")
     );
@@ -1349,23 +1337,15 @@ fn summary_reference_access_is_typed_linked_and_editable() {
     ];
     assert_eq!(
         *refs,
-        SummaryValue::Tuple(
-            expected
-                .iter()
-                .map(|&(target, access)| SummaryField {
-                    name: None,
-                    value: SummaryValue::Reference { target, access }
-                })
-                .collect()
-        )
+        expected
+            .iter()
+            .map(|&(target, access)| SummaryReference { target, access })
+            .collect::<Vec<_>>()
     );
-    *refs = SummaryValue::Tuple(vec![SummaryField {
-        name: None,
-        value: SummaryValue::Reference {
-            target: global,
-            access: SummaryAccess::WriteOnly,
-        },
-    }]);
+    *refs = vec![SummaryReference {
+        target: global,
+        access: SummaryAccess::WriteOnly,
+    }];
     module
         .set_summary_definition(function, definition.clone())
         .unwrap();
@@ -1379,13 +1359,10 @@ fn summary_reference_access_is_typed_linked_and_editable() {
     let mut other = Module::new();
     let foreign = other.summary_reference(6);
     let refs = definition_refs(&mut definition);
-    *refs = SummaryValue::Tuple(vec![SummaryField {
-        name: None,
-        value: SummaryValue::Reference {
-            target: foreign,
-            access: SummaryAccess::ReadOnly,
-        },
-    }]);
+    *refs = vec![SummaryReference {
+        target: foreign,
+        access: SummaryAccess::ReadOnly,
+    }];
     assert_eq!(
         module.set_summary_definition(function, definition),
         Err(IrError::ForeignHandle)
@@ -1403,7 +1380,10 @@ fn summary_reference_access_is_typed_linked_and_editable() {
 
 #[test]
 fn summary_entries_have_typed_trees_and_linked_forward_references() {
-    use llparse::llvm_ir::{SummaryDefinition, SummaryValue};
+    use llparse::llvm_ir::{
+        FunctionSummary, GlobalSummary, GlobalSummaryData, GlobalSummaryFlags, GlobalValueIdentity,
+        GlobalValueSummary, SummaryDefinition,
+    };
     let source = include_str!("fixtures/value_graph_summaries.ll");
     let mut module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
@@ -1427,19 +1407,20 @@ fn summary_entries_have_typed_trees_and_linked_forward_references() {
     assert_eq!(
         module.set_summary_definition(
             flags,
-            SummaryDefinition::GlobalValue(vec![llparse::llvm_ir::SummaryField {
-                name: Some("module".into()),
-                value: SummaryValue::Reference {
-                    target: foreign,
-                    access: llparse::llvm_ir::SummaryAccess::ReadWrite
-                }
-            }])
+            SummaryDefinition::GlobalValue(GlobalValueSummary {
+                identity: GlobalValueIdentity::Guid(1),
+                summaries: vec![GlobalSummary {
+                    module: foreign,
+                    flags: GlobalSummaryFlags::default(),
+                    data: GlobalSummaryData::Function(FunctionSummary::default())
+                }]
+            })
         ),
         Err(IrError::ForeignHandle)
     );
     assert_eq!(module.verify(), Ok(()));
     assert!(
-        llvm_parse::parse_module("^0 = gv: (module: ^9)\n")
+        llvm_parse::parse_module("^0 = gv: (name: \"f\", summaries: (function: (module: ^9, flags: (linkage: external), insts: 1)))\n")
             .unwrap_err()
             .message
             .contains("InvalidSummary")

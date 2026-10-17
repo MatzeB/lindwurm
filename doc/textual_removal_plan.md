@@ -33,7 +33,9 @@ Debug names already live in the module name map rather than value identity.
   per-kind schemas. Deeper debug semantics and payload editing remain.
 - ThinLTO summary fields still contain generic semantic keywords.
   The module/flags/block-count families now have native payloads in a tagged
-  SummaryDefinition enum; the remaining trees belong to global-value, type-ID
+  SummaryDefinition enum. Global-value identity, common properties, function
+  flags/calls/references, variable bodies and aliases are now native too.
+  Generic trees remain in four nested function-extension families, type-ID
   and compatible-vtable entries.
 
 ## Remaining work, prioritized
@@ -45,11 +47,13 @@ the remaining execution order; these are separate, committable work items.
 
 This is the remaining clear representation blocker: `SummaryValue::Keyword(String)`
 and `SummaryField::name: Option<String>` require consumers to understand source
-keywords in the three remaining generic families. Their validation currently
-checks lexical shape and broad top-level forms rather than each entry's semantic
-schema. Module records, scalar flags and block counts have migrated, with native
-construction/editing and strict module-hash checks. Scalar source overflow follows
-LLVM's saturating u64 reader.
+keywords in the remaining generic families. Their validation currently checks
+lexical shape and broad forms rather than each family's semantic schema.
+Module records, scalar flags and block counts have migrated, with native
+construction/editing and strict module-hash checks. Global-value records have
+native common/function-edge/variable/alias schemas and checked reference kinds;
+their four nested function-extension schemas remain. Scalar source overflow
+follows LLVM's saturating u64 reader.
 
 1. Inventory the pinned LLVM reader's summary forms and our supported fixtures.
    Define typed payloads for module/global-value/type-ID/compatible-vtable
@@ -57,7 +61,9 @@ LLVM's saturating u64 reader.
    nested properties; merely replacing strings with interned strings is not enough.
 2. Migrate one family at a time, updating native construction, reader, printer
    and validation together. Start with scalar entries and module records, then
-   global-value summaries, then type-ID and compatible-vtable records. Preserve
+   global-value summaries (common properties, calls, variables and aliases done;
+   nested type-ID/parameter/memory-profile schemas remain), then type-ID and
+   compatible-vtable records. Preserve
    summary handles and forward/recursive reference resolution throughout.
 3. Delete the generic keyword/named-field representation once all supported
    families have migrated. Unsupported semantic forms must produce explicit
@@ -202,9 +208,10 @@ ordinary scalar passes do not need to wait for it.
 
 ### 5. Type ThinLTO summary schemas
 
-Summary references and entry kinds are already linked/typed. Module, flags and
-block-count payloads are native. `SummaryValue::Keyword` and named field trees
-remain generic in the other three families. Replace those
+Summary references and entry kinds are already linked/typed. Module, flags,
+block-count and the common/edge/variable/alias global-value payloads are native.
+`SummaryValue::Keyword` and named field trees remain in four function-extension
+families and the type-ID/compatible-vtable payloads. Replace those
 semantic keywords/fields with typed payloads per summary kind and validate their
 shapes. Retain actual byte strings and summary handles.
 

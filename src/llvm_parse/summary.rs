@@ -1,4 +1,5 @@
 //! Source grammar for ThinLTO summary definitions.
+mod global_value;
 use super::lexical::split_top_level;
 use super::{ParseError, decode_llvm_bytes, error, parse_decimal_integer};
 use crate::llvm_ir::{
@@ -60,12 +61,14 @@ pub(super) fn parse_summary_definition(
             }
             SummaryDefinition::Module { path, hash: words }
         }
-        SummaryKind::GlobalValue | SummaryKind::TypeId | SummaryKind::CompatibleVTable => {
+        SummaryKind::GlobalValue => {
+            SummaryDefinition::GlobalValue(global_value::parse(graph, text, line)?)
+        }
+        SummaryKind::TypeId | SummaryKind::CompatibleVTable => {
             let SummaryValue::Tuple(fields) = parse_summary_value(graph, text, line)? else {
                 return Err(error(line, "expected summary tuple"));
             };
             match kind {
-                SummaryKind::GlobalValue => SummaryDefinition::GlobalValue(fields),
                 SummaryKind::TypeId => SummaryDefinition::TypeId(fields),
                 SummaryKind::CompatibleVTable => SummaryDefinition::CompatibleVTable(fields),
                 _ => unreachable!(),

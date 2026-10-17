@@ -34,6 +34,7 @@ mod rewrites;
 mod shuffle_queries;
 mod signature_attributes;
 mod ssa_repair;
+mod summary_edits;
 mod tail_calls;
 mod traversal;
 mod type_aliases;
@@ -2235,131 +2236,6 @@ impl Module {
 
     pub fn items(&self) -> &[ModuleItem] {
         &self.items
-    }
-
-    pub fn summary_entry(&self, id: SummaryId) -> Result<&SummaryEntry, IrError> {
-        self.check(id.module)?;
-        self.summaries.get(id.slot).ok_or(IrError::InvalidHandle)
-    }
-
-    pub fn summary_entries(&self) -> impl Iterator<Item = (SummaryId, &SummaryEntry)> {
-        self.summaries.iter().enumerate().map(|(slot, entry)| {
-            (
-                SummaryId {
-                    module: self.id,
-                    slot,
-                },
-                entry,
-            )
-        })
-    }
-
-    pub fn summary_reference(&mut self, number: u64) -> SummaryId {
-        if let Some(&id) = self.summary_numbers.get(&number) {
-            return id;
-        }
-        let id = SummaryId {
-            module: self.id,
-            slot: self.summaries.len(),
-        };
-        self.summaries.push(SummaryEntry {
-            number,
-            definition: None,
-        });
-        self.summary_numbers.insert(number, id);
-        id
-    }
-
-    fn check_summary_value(
-        &self,
-        value: &SummaryValue,
-        require_definitions: bool,
-    ) -> Result<(), IrError> {
-        match value {
-            SummaryValue::Reference { target: id, .. } => {
-                if require_definitions && self.summary_entry(*id)?.definition.is_none() {
-                    return Err(IrError::InvalidSummary);
-                }
-                self.summary_entry(*id)?;
-            }
-            SummaryValue::Tuple(fields) => {
-                self.check_summary_fields(fields, require_definitions)?;
-            }
-            SummaryValue::Keyword(keyword)
-                if keyword.is_empty()
-                    || !keyword.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
-                    }) =>
-            {
-                return Err(IrError::InvalidSummary);
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn check_summary_fields(
-        &self,
-        fields: &[super::SummaryField],
-        require_definitions: bool,
-    ) -> Result<(), IrError> {
-        for field in fields {
-            if field.name.as_ref().is_some_and(|name| {
-                name.is_empty()
-                    || !name.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
-                    })
-            }) {
-                return Err(IrError::InvalidSummary);
-            }
-            self.check_summary_value(&field.value, require_definitions)?;
-        }
-        Ok(())
-    }
-
-    fn check_summary_definition(
-        &self,
-        definition: &SummaryDefinition,
-        require_definitions: bool,
-    ) -> Result<(), IrError> {
-        match definition {
-            SummaryDefinition::Module { .. }
-            | SummaryDefinition::Flags(_)
-            | SummaryDefinition::BlockCount(_) => Ok(()),
-            SummaryDefinition::GlobalValue(fields)
-            | SummaryDefinition::TypeId(fields)
-            | SummaryDefinition::CompatibleVTable(fields) => {
-                self.check_summary_fields(fields, require_definitions)
-            }
-        }
-    }
-
-    pub fn define_summary(
-        &mut self,
-        number: u64,
-        definition: SummaryDefinition,
-    ) -> Result<SummaryId, IrError> {
-        self.check_summary_definition(&definition, false)?;
-        let id = self.summary_reference(number);
-        if self.summary_entry(id)?.definition.is_some() {
-            return Err(IrError::InvalidSummary);
-        }
-        self.summaries[id.slot].definition = Some(definition);
-        self.items.push(ModuleItem::Summary(id));
-        Ok(id)
-    }
-
-    pub fn set_summary_definition(
-        &mut self,
-        id: SummaryId,
-        definition: SummaryDefinition,
-    ) -> Result<(), IrError> {
-        if self.summary_entry(id)?.definition.is_none() {
-            return Err(IrError::InvalidSummary);
-        }
-        self.check_summary_definition(&definition, false)?;
-        self.summaries[id.slot].definition = Some(definition);
-        Ok(())
     }
 
     pub fn use_list_order(&self, id: UseListOrderId) -> Result<&UseListOrder, IrError> {

@@ -95,6 +95,10 @@ pub use names::{ComdatName, MetadataName, TypeName, ValueName};
 pub use opcode::{FcmpPredicate, IcmpPredicate, Opcode, ParseOpcodeError};
 pub use operand_bundle::OperandBundleKind;
 pub use summary::{
-    SummaryAccess, SummaryDefinition, SummaryEntry, SummaryField, SummaryKind, SummaryValue,
+    FunctionSummary, FunctionSummaryExtension, FunctionSummaryFlags, GlobalSummary,
+    GlobalSummaryData, GlobalSummaryFlags, GlobalValueIdentity, GlobalValueSummary, SummaryAccess,
+    SummaryCall, SummaryCallFrequency, SummaryCallHotness, SummaryCallProfile, SummaryDefinition,
+    SummaryEntry, SummaryField, SummaryKind, SummaryReference, SummaryVTableFunction, SummaryValue,
+    VariableSummary, VariableSummaryFlags,
 };
 pub use types::{Type, TypeValidationError};

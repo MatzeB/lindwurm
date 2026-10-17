@@ -1783,12 +1783,41 @@ oversized unsigned source integers. Native clients use the bounded integer
 payloads directly; the printer serializes them canonically. Paths retain arbitrary
 bytes, including embedded zero and non-UTF-8 data.
 
-`GlobalValue`, `TypeId` and `CompatibleVTable` currently retain nested field trees
-carrying integers, byte strings, keywords, tuples and linked summary references,
-including forward and recursive references. References carry typed read/write
-access information; readonly/writeonly qualifiers do not obscure their targets.
-Those families still validate ownership and basic shape rather than a complete
-semantic field schema; their migration to typed payloads remains open.
+`GlobalValue(GlobalValueSummary)` contains a `GlobalValueIdentity` (name bytes or
+GUID) and ordered `GlobalSummary` definitions. Each definition has a module
+summary handle, native `GlobalSummaryFlags` and `GlobalSummaryData` tagged as a
+function, variable or alias. Function bodies expose instruction counts, native
+function flags, calls and references. Variables expose flags, references and
+vtable-function/offset pairs. Alias bodies link to an aliasee. `SummaryReference`
+keeps target identity and typed read/write access together. `SummaryCallProfile`
+distinguishes hotness from relative block frequency; contradictory nonzero
+profiles cannot be constructed as one edge. `SummaryCallFrequency` validates a
+28-bit scaled value with eight fractional bits; 256 represents one call per
+entry. Its native constructor rejects overflow. The source reader first checks
+u32 syntax and then truncates to LLVM's 28-bit CalleeInfo storage, checking any
+hotness/frequency conflict before that truncation.
+
+Native publication, edits and verification check module/global-value reference
+kinds and module ownership. Filling a reserved forward entry or changing a
+definition also checks its existing users before publication, so a later edit
+cannot silently change a callee into a scalar or a module into a global-value
+entry. Aliases require an aliasee definition from the same module path; this is
+checked again when an aliasee or module path changes. Checks permit unresolved
+forward nodes during staging, require their definitions on final verification,
+and leave node allocation, numbering, item order and definitions unchanged on
+failure. Calls and references may be recursive without recursive validation.
+
+The reader checks the common/global/variable/alias schemas and native call
+properties; optional boolean flags normalize as LLVM's unsigned nonzero tests.
+The printer emits flags and optional properties canonically, preserving reference
+order, summary order, target handles and actual string bytes. This does not
+attempt to reproduce LLVM index merging or its reference-list sorting policy.
+
+Function `TypeIdInfo`, `Parameters`, `Allocations` and `Callsites` extensions still
+carry generic field trees, as do top-level `TypeId` and `CompatibleVTable`
+payloads. Their integers, strings, keywords, tuples and linked references retain
+ownership/basic-shape checks while semantic schema migration remains open.
+Parameter offset source ranges are still unsupported by the generic reader.
 Names and explicit use-list formatting hints do not determine value identity.
 Changing an operand immediately changes printed IR through its live graph link.
 Unsupported source constructs produce diagnostics; there is no fallback module

@@ -5228,3 +5228,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   native edits are the remaining ThinLTO migration; this commit does not claim
   complete summary semantics or full LLVM-IR coverage.
 
+## 2026-10-17 — Native global-value summary properties and edges
+
+- GlobalValue summary definitions now contain native name/GUID identities and
+  ordered GlobalSummary records. Each record has a module handle, typed linkage,
+  visibility and boolean flags, and a function/variable/alias payload. Function
+  bodies expose bounded instruction counts, ten native flags, call edges and
+  references; variables expose four flags, references and vtable functions;
+  aliases expose their aliasee. SummaryReference carries identity and read/write
+  access together. Multiple definitions per GUID and recursive links survive.
+- Added native hotness/profile tags and a checked SummaryCallFrequency type:
+  28 scaled bits, eight fractional bits. Source decoding follows LLParser.cpp
+  and CalleeInfo in the pinned ModuleSummaryIndex.h: unsigned nonzero flags,
+  saturating u64 GUIDs/offsets, checked u32 instruction counts/frequencies, and
+  frequency truncation to CalleeInfo's 28-bit storage. Hotness/nonzero-frequency
+  conflicts are checked before truncation. Canonical printing omits false flags
+  and preserves summary/reference order, without imitating index merging/sorting.
+- Added pre-publication final-state checks for incoming and outgoing typed
+  references. Calls/refs/vtable entries require global-value targets; module
+  fields require module targets. Alias targets need a definition from the same
+  module path, including separate handles for the same path. Filling a forward
+  declaration and changing an aliasee or module path recheck existing consumers.
+  Rejection leaves arena allocation, numbering, item order and payloads intact.
+  Staged unresolved references remain supported; verification requires completion.
+- Isolated summary publication/validation in module/summary_edits.rs and the
+  global summary reader/printer in dedicated modules. Migrated existing native
+  reference edits away from string field lookup. Corrected a Rust-only variable
+  fixture missing LLVM's required varFlags field; no Python bug was found.
+- Seven new tests cover native flags/edges/byte names, forward/cyclic graphs,
+  aliases/vtables, foreign handles, source shapes/ranges/profile conflicts,
+  28-bit frequency storage, incoming-kind failures and atomic edits. Final gates:
+  138 tests across three targets in /tmp/llparse_global_summary_final_tests.log;
+  all-target Clippy with warnings denied in
+  /tmp/llparse_global_summary_complete_clippy.log; example build, formatting and
+  diff checks pass. No transformation logic changed.
+- Captured the previous executable before rebuilding. All nine annotated
+  positive global-summary corpus cases pass before and after; reports:
+  /tmp/llparse_global_summary_before.json and
+  /tmp/llparse_global_summary_complete.json. The previous twelve summary-containing
+  corpus cases also retain verified print/reparse stability:
+  /tmp/llparse_global_summary_complete_prior_corpus.json.
+- Function TypeIdInfo/Parameters/Allocations/Callsites extension bodies still
+  retain generic field trees and basic reference checks. Parameter offset ranges
+  remain unsupported by that reader. Top-level type-ID/compatible-vtable payloads
+  also remain generic. Those semantic schemas and their deeper reference rules
+  are the next migration work, not completed by this commit.
+
