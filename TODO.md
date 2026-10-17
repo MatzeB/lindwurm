@@ -64,13 +64,14 @@ The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
 `.ll` text but does not feed MIR yet. LLVM work includes:
 
 - [ ] Port the loop transformations in the first `cg_test.py` stage,
-  `x86_strength_reduce`. The loop-free boundary, a count-up-to-countdown
-  rewrite, basic scalar GEP preparation, and Python comparison driver are in
-  place; other reachable loops currently return an unsupported error.
+  `x86_strength_reduce`. The native pipeline includes loop preparation, LCSSA,
+  recurrence analysis, countdown and scaled-address transformations, scalar GEP
+  lowering, DCE and a Python comparison driver. General formula/cost solver
+  parity remains incomplete. See [the prioritized plan](doc/textual_removal_plan.md).
 
 - [x] Replace retained instruction text in the primary LLVM model with typed
   opcodes/properties, linked operands, reciprocal use lists, and graph printing.
-  The earlier model remains under `syntax` while existing passes migrate.
+  The earlier syntax model and its compatibility reader/printer are removed.
 - [x] Normalize wide integers exactly and represent floating constants by exact
   bits, with parsing and printing for LLVM floating formats.
 - [x] Model attributes, metadata, global properties, and debug records as
@@ -80,15 +81,14 @@ The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
   and many per-opcode rules are checked, but verification is not complete.
 - [x] Bind named references in the primary graph to module-owned type identity,
   with opaque-struct refinement, context-aware printing, and renaming that
-  preserves identity. `Type::Named` remains for unresolved reader input and the
-  syntax compatibility model.
+  preserves identity. `Type::Named` remains for unresolved reader input.
 - [x] Support byte-valued type/comdat names and distinguish named versus
   numbered type namespaces throughout reading and printing.
 - [x] Provide named operand roles for every instruction family supported by
   the primary graph, sharing operand-count classification with construction.
 - [ ] Extend checked graph editing operations beyond the currently supported
   common instructions and CFG transformations.
-- [ ] Migrate the remaining strength-reduction pipeline from `syntax` to the
-  primary graph. Scalar GEP lowering and dead-code elimination already use it;
-  the remaining loop transformations and their analyses still need migration.
+- [x] Migrate the existing strength-reduction pipeline and analyses from
+  `syntax` to the primary graph, replacing historical textual test oracles.
+  Missing transformation algorithms remain separate from representation migration.
 - [ ] Integrate LLVM functions and globals with the Rust MIR transfer path.

@@ -2,6 +2,45 @@
 
 Status and priorities audited on 2026-10-17.
 
+## Current decision and next priorities
+
+The textual representation migration is complete; no further representation
+rewrite is a prerequisite for returning to passes. A fresh source search confirms
+that reader/printer references under llvm_ir are documentation or test code,
+and llvm_passes has no such dependencies. Source I/O remains public by design.
+
+Prioritize subsequent work as follows:
+
+1. **Close stale tracking.** Remove TODO claims that the retired syntax model
+   and pass migration still exist. Keep the completed P0–P2 checklist below as
+   evidence and distinguish it from semantic coverage. This documentation update
+   does that; it does not require another code migration or full test run.
+2. **Finish the bounded validation item already started.** IFunc resolver
+   queries and checked edits need to validate function definitions and pointer
+   return types through aliases/casts, with transactional rollback. The current
+   untracked resolver test is work in progress, not a completed fix. Finish this
+   as one independently tested and committed item; do not expand it into a full
+   alias/debug/intrinsic verifier project.
+3. **Resume strength reduction against Python.** Classify the broader sample's
+   mismatches by transformation stage, select a minimal reproducer for the
+   largest missing family, and implement that family through native APIs.
+   Commit each family with native graph/use checks and Python comparisons.
+   The existing 18/19 fixture matches (after ignoring local names) leave one
+   equivalent data-layout spelling difference; they do not establish general
+   solver parity. The broader 24-file sample had 3 matches, 20 mismatches and
+   1 Python-unsupported case, with no Rust execution errors.
+4. **Improve IR APIs against concrete pass needs.** Add missing queries,
+   construction/edit operations and semantic checks when a transformation
+   exposes the need. Defer unrelated modern syntax, deep debug semantics and
+   intrinsic-schema expansion to separate work items.
+
+For pass changes, check native construction and transformation without source
+parsing, operand/use invariants, rejected-edit rollback, verified print/reparse
+and the affected Python comparisons. Run focused tests and lint per item;
+reserve broader corpus/full-suite gates for changes that affect shared IR or
+the reader/printer boundary. Remaining actual names, strings and assembly are
+LLVM data and need no removal.
+
 ## Target
 
 Passes and analyses should construct, inspect and edit LLVM semantics through
