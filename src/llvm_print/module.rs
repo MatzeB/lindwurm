@@ -1,5 +1,6 @@
 //! LLVM text generated from linked values rather than retained instruction text.
 mod global_summary;
+mod metadata_slots;
 mod type_summary;
 use crate::llvm_ir::{
     AsmDialect, AtomicOrdering, Attribute, AttributeKind, BlockItem, CallingConvention, Constant,
@@ -16,6 +17,7 @@ use std::fmt::Write;
 struct ValuePrintContext<'a> {
     module: &'a Module,
     names: HashMap<ValueId, ValueName>,
+    metadata: metadata_slots::MetadataSlots,
 }
 
 impl<'a> ValuePrintContext<'a> {
@@ -23,6 +25,7 @@ impl<'a> ValuePrintContext<'a> {
         let mut context = Self {
             module,
             names: HashMap::new(),
+            metadata: metadata_slots::MetadataSlots::new(module)?,
         };
         let mut number = 0;
         for item in module.items() {
@@ -335,7 +338,7 @@ fn print_metadata_node(
 ) -> Result<String, IrError> {
     let module = context.module;
     let node = module.metadata_node(id)?;
-    if let Some(number) = node.number
+    if let Some(number) = context.metadata.numbers.get(&id)
         && !definition
     {
         return Ok(format!("!{number}"));
@@ -1998,6 +2001,15 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
             }
         }
         out.push_str("}\n");
+    }
+    for &id in &context.metadata.definitions {
+        writeln!(
+            out,
+            "!{} = {}",
+            context.metadata.numbers[&id],
+            print_metadata_node(context, id, true)?
+        )
+        .unwrap();
     }
     Ok(out)
 }

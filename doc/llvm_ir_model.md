@@ -1368,10 +1368,52 @@ matching assembly keywords.
 
 Metadata construction checks input ownership before installing a payload.
 Forward metadata references and unfilled LLVM-value operand slots remain valid
-during construction, but foreign nodes, slots owned by another node, wrong
-sparse indices and already-linked type mismatches are rejected. LLVM value
-inputs retain ordinary operand/use links and RAUW behavior. Completing a module
-still requires resolving forward definitions and filling declared inputs.
+during construction, but foreign nodes and slots owned by another node are
+rejected. `define_metadata`/`add_inline_metadata` require declared sparse operand
+indices to match their fields. Native setters instead assign indices from the
+proposed field order. Linked input types must match the resulting payload.
+LLVM value inputs retain ordinary operand/use links and RAUW behavior. Completing
+a module still requires resolving forward definitions and filling declared inputs.
+
+`set_metadata_data(id, distinct, data)` fills a reserved inline node or replaces
+an installed inline/numbered node, retaining identity, numbering and module-item
+order. Numbered shells still first use `define_metadata` so their definition is
+published exactly once. `rewrite_metadata_data(id, distinct, data, assignments)`
+also changes typed LLVM input links against that final payload. This permits a
+field's type and value to change jointly. Assignments may name only slots in the
+proposed payload; identical duplicates are ignored and conflicting ones fail.
+`add_metadata_value_operand` can stage new slots before the edit. Failure leaves
+those pre-existing staged slots exactly as they were, ready for a corrected retry.
+
+Retained operand IDs survive field moves, with sparse indices updated. Removed
+slots are retired and disconnected from value uses. Unchanged value links retain
+their reverse-use order even when fields move. Failed validation restores the
+payload, distinctness, indices, slots, reverse-use ordering and formatting hints;
+no-ops preserve them too. Only successful changes invalidate hints. Validation
+follows final metadata descendants and checks their complete publication roots,
+including shared/cyclic ancestors, numbered/named module roots, attachments and
+metadata wrappers. Removing edges relaxes scopes and does not require rechecking
+unrelated subgraphs. Unrelated forward IFunc metadata is allowed to remain staged;
+its completion is still required by module verification.
+
+`set_debug_metadata_field(id, field, Some(value))` replaces or appends a named
+debug field; None removes it. Its kind schema rejects unsupported fields,
+positional forms, wrong value categories and removal of required properties.
+It shares the payload transaction and slot retirement/reindexing rules.
+`MetadataNodeData::values()` iterates all field values in order, including scalar
+properties and node edges; `owner_operands` still visits only sparse LLVM-value
+slots. `Module::metadata_nodes()` exposes context allocation order, including
+forward shells. `value_function(value)` exposes local-value/wrapper scope for
+analyses without source-name lookup.
+
+The printer assigns temporary metadata assembly numbers to published anonymous
+cycles (and paths leading into them), and to shared nodes safe to define at module
+scope. Definitions are emitted after existing items, avoiding all reserved
+numbers; native handles, stored numbers, allocation and item order remain
+unchanged. Shared anonymous distinct nodes therefore retain one identity through
+print/reparse instead of being duplicated by inlining. Unpublished context nodes
+are not emitted. A cycle containing local values cannot become a legal module
+definition and yields a CrossFunction print error instead of recursive overflow.
 
 `scripts/generate_llvm_debug_schema.py --check` reproduces the tables from the
 local LLVM checkout without modifying them. The adjacent manifest records its
@@ -1382,8 +1424,8 @@ are rejected rather than retained as opaque properties. Their `.bc` upgrade
 tests do not establish that those descriptions are current textual IR.
 
 This provides typed tags and local schemas, not full debug-info verification:
-referent-class checks, semantic default/flag normalization, DIExpression opcode
-and stack validation, and convenient edits of installed payloads remain work.
+referent-class checks, semantic default/flag normalization, and DIExpression
+opcode/stack validation remain work.
 
 `set_instruction_metadata(instruction, attachments)` atomically replaces the
 ordered attachment list; kinds must be nonempty and unique, and nodes must be

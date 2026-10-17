@@ -10,13 +10,7 @@ impl Module {
         owner: MetadataId,
         data: &MetadataNodeData,
     ) -> Result<(), IrError> {
-        let values: Vec<_> = match data {
-            MetadataNodeData::Tuple { operands, .. } => operands.iter().collect(),
-            MetadataNodeData::Specialized { fields, .. } => {
-                fields.iter().map(|(_, value)| value).collect()
-            }
-        };
-        for (index, value) in values.into_iter().enumerate() {
+        for (index, value) in data.values().enumerate() {
             match value {
                 MetadataValue::Node(node) => {
                     self.metadata_node(*node)?;

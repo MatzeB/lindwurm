@@ -5447,3 +5447,57 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   source discrepancy remains unchanged; no LLVM runtime comparison or new
   Python bug is claimed. Checked metadata payload editing is next.
 
+## 2026-10-17 — Checked metadata payload/field edits and native graph printing
+
+- set_metadata_data now fills inline shells or replaces installed inline/numbered
+  payloads while retaining MetadataId, number and module-item position. Added
+  rewrite_metadata_data for joint payload/type/value-link edits, and
+  set_debug_metadata_field for schema-checked replacement/removal of named fields.
+  Numbered shells still first use define_metadata for one-time publication.
+- Reused LLVM operand slots keep their IDs while moving among sparse field
+  positions. Removed slots retire and unlink uses. New slots may be staged with
+  add_metadata_value_operand; failed edits restore their previous index/link
+  state. Duplicate payload slots, foreign owners/values/types and conflicting
+  assignments fail. Retained unchanged links keep reverse-use order. Rollback
+  restores payloads/distinctness, operand states, exact use vectors and hints;
+  identical edits preserve hints, while real successful changes invalidate them.
+- Final-state validation walks the edited node's descendants and checks their
+  complete publication roots, including shared/cyclic ancestry and metadata
+  wrappers. This catches local-value publication through changed node edges even
+  when the edited node has no direct LLVM input. Forward nodes and unfilled
+  inputs still permit staged construction. Removed an unrelated IFunc-completion
+  check from metadata_local_scope; verification still requires that forward
+  definition, without blocking independent local edits during construction.
+- Added native MetadataNodeData::values, Module::metadata_nodes and public
+  value_function queries for field traversal, arena traversal and value/wrapper
+  function scope without source-name lookup.
+- The first cyclic payload test exposed recursive overflow in anonymous metadata
+  printing. Added an iterative assembly-slot plan over published metadata: it
+  numbers anonymous cycles/paths into cycles and safe shared nodes, reserves all
+  existing numbers, and emits generated definitions after original items. Native
+  node numbers, handles and item order stay untouched. Shared anonymous distinct
+  nodes retain one identity after reparse. Unpublished nodes are not emitted;
+  local-value cycles that cannot be hoisted yield CrossFunction instead of an
+  overflow. This and the forward-IFunc issue were Rust issues; no new Python bug
+  was found or inferred.
+- Fourteen new tests cover sparse moves/retirement/addition, RAUW, joint type/link
+  changes, schemas/field edits, no-ops/hints, exact failed-edit restoration,
+  new-slot retries, shared/cyclic scope checks, numbered/named/wrapper roots,
+  forward staging, shared print identity and print scope diagnostics. Final
+  focused gates pass 154 tests across four targets:
+  /tmp/llparse_metadata_payload_complete_tests.log. All-target Clippy with
+  warnings denied and the roundtrip example rebuild pass:
+  /tmp/llparse_metadata_payload_complete_clippy.log and
+  /tmp/llparse_metadata_payload_complete_build.log.
+- Corpus replays retain identical per-file acceptance: Assembler 216/216,
+  Transforms 350/350, benchmark 250/250 and mixed LLVM 328/350 with the same
+  twenty-two failures. Reports: /tmp/llparse_metadata_payload_{assembler,
+  transforms,bench,mixed}.json. No transformation logic changed.
+- This closes the planned native metadata-editing gap. Deeper debug referent
+  classes/defaults/expression semantics remain open. P2's reader/printer boundary
+  audit is next, including compound codecs and remaining spelling flags such as
+  metadata tuples' bare flag; full LLVM-IR expressiveness is not claimed complete.
+- The complete Rust suite passed with --no-fail-fast: 841 tests across 111
+  targets, including both doctests. Evidence: /tmp/llparse_metadata_payload_full.log.
+  Formatting and diff checks pass. No further full-suite process is pending.
+

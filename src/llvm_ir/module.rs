@@ -26,6 +26,7 @@ mod intrinsic_upgrade;
 mod loop_queries;
 mod memory_queries;
 mod metadata_edits;
+mod metadata_payload_edits;
 mod operand_views;
 mod parameter_edits;
 mod phi_edits;
@@ -331,6 +332,16 @@ pub enum MetadataNodeData {
 }
 
 impl MetadataNodeData {
+    /// Values in field order, including scalar properties and metadata-node
+    /// edges. Typed LLVM value inputs occupy sparse positions in this sequence.
+    pub fn values(&self) -> impl DoubleEndedIterator<Item = &MetadataValue> {
+        let (tuple, fields): (&[_], &[_]) = match self {
+            Self::Tuple { operands, .. } => (operands.as_slice(), &[]),
+            Self::Specialized { fields, .. } => (&[], fields.as_slice()),
+        };
+        tuple.iter().chain(fields.iter().map(|(_, value)| value))
+    }
+
     pub fn debug_kind(&self) -> Option<super::DebugNodeKind> {
         match self {
             Self::Specialized { kind, .. } => Some(*kind),
@@ -354,11 +365,7 @@ impl MetadataNodeData {
     }
 
     fn validate_types(&self) -> Result<(), IrError> {
-        let (tuple, fields): (&[_], &[_]) = match self {
-            Self::Tuple { operands, .. } => (operands.as_slice(), &[]),
-            Self::Specialized { fields, .. } => (&[], fields.as_slice()),
-        };
-        for value in tuple.iter().chain(fields.iter().map(|(_, value)| value)) {
+        for value in self.values() {
             if let MetadataValue::TypedValue { ty, .. } = value {
                 ty.validate().map_err(|_| IrError::InvalidType)?;
             }
@@ -2527,6 +2534,20 @@ impl Module {
             .ok_or(IrError::InvalidHandle)
     }
 
+    /// Context-owned metadata nodes in allocation order, including forward
+    /// shells. Collect handles before editing; iteration borrows the arena.
+    pub fn metadata_nodes(&self) -> impl DoubleEndedIterator<Item = (MetadataId, &MetadataNode)> {
+        self.metadata_nodes.iter().enumerate().map(|(slot, node)| {
+            (
+                MetadataId {
+                    module: self.id,
+                    slot,
+                },
+                node,
+            )
+        })
+    }
+
     pub fn named_metadata(&self, index: usize) -> Option<&NamedMetadata> {
         self.named_metadata.get(index)
     }
@@ -2611,25 +2632,16 @@ impl Module {
         id
     }
 
+    /// Fill a reserved inline node or replace an installed payload without
+    /// changing node identity. Numbered shells are first filled by define_metadata.
+    /// Use rewrite_metadata_data to change typed inputs and their links jointly.
     pub fn set_metadata_data(
         &mut self,
         id: MetadataId,
         distinct: bool,
         data: MetadataNodeData,
     ) -> Result<(), IrError> {
-        let data = self.prepare_metadata_data(data)?;
-        data.validate_types()?;
-        data.validate_debug(distinct)?;
-        self.metadata_node(id)?;
-        self.check_metadata_inputs(id, &data)?;
-        if self.metadata_nodes[id.slot].number.is_some()
-            || self.metadata_nodes[id.slot].data.is_some()
-        {
-            return Err(IrError::InvalidMetadata);
-        }
-        self.metadata_nodes[id.slot].distinct = distinct;
-        self.metadata_nodes[id.slot].data = Some(data);
-        Ok(())
+        self.rewrite_metadata_data(id, distinct, data, &[])
     }
 
     pub fn add_named_metadata(
@@ -6417,7 +6429,9 @@ impl Module {
         Ok(())
     }
 
-    fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, IrError> {
+    /// Defining function of a local value, or a metadata wrapper's declared
+    /// function scope. Global values and constants have no local function.
+    pub fn value_function(&self, id: ValueId) -> Result<Option<FunctionId>, IrError> {
         Ok(match self.value(id)?.kind {
             ValueKind::Erased => return Err(IrError::InvalidHandle),
             ValueKind::Global(_)
@@ -7103,14 +7117,6 @@ impl Module {
                 if self.metadata_reaches(attachment.node, target, &mut HashSet::new())? {
                     return Ok(false);
                 }
-            }
-        }
-        for symbol in &self.indirect_symbols {
-            for attachment in symbol.metadata() {
-                self.metadata_node(attachment.node)?
-                    .data
-                    .as_ref()
-                    .ok_or(IrError::InvalidMetadata)?;
             }
         }
         for instruction in self.instructions.iter().flatten() {

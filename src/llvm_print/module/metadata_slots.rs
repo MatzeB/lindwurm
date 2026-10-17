@@ -1,0 +1,157 @@
+//! Temporary assembly identities for shared and cyclic anonymous metadata.
+use super::*;
+
+#[derive(Default)]
+pub(super) struct MetadataSlots {
+    pub numbers: HashMap<MetadataId, u64>,
+    pub definitions: Vec<MetadataId>,
+}
+
+impl MetadataSlots {
+    pub fn new(module: &Module) -> Result<Self, IrError> {
+        let mut result = Self::default();
+        let mut used = HashSet::new();
+        for (id, node) in module.metadata_nodes() {
+            if let Some(number) = node.number {
+                result.numbers.insert(id, number);
+                used.insert(number);
+            }
+        }
+        let mut roots = Vec::new();
+        for item in module.items() {
+            match *item {
+                ModuleItem::Metadata(id) => roots.push(id),
+                ModuleItem::NamedMetadata(index) => roots.extend(
+                    &module
+                        .named_metadata(index)
+                        .ok_or(IrError::BrokenLink)?
+                        .operands,
+                ),
+                _ => {}
+            }
+        }
+        for (_, global) in module.globals() {
+            roots.extend(global.metadata().iter().map(|attachment| attachment.node));
+        }
+        for (_, symbol) in module.indirect_symbols() {
+            roots.extend(symbol.metadata().iter().map(|attachment| attachment.node));
+        }
+        for (_, function) in module.functions() {
+            roots.extend(function.metadata().iter().map(|attachment| attachment.node));
+            for &block in function.blocks() {
+                for &instruction in module.block(block)?.instructions() {
+                    roots.extend(
+                        module
+                            .instruction(instruction)?
+                            .metadata()
+                            .iter()
+                            .map(|attachment| attachment.node),
+                    );
+                }
+            }
+        }
+        for (_, value) in module.values() {
+            if let ValueKind::MetadataAsValue(id) = value.kind
+                && let MetadataAsValueData::Node(node) = module.metadata_as_value(id)?.data()
+            {
+                roots.extend(std::iter::repeat_n(*node, value.uses().len()));
+            }
+        }
+        let mut references = HashMap::<MetadataId, usize>::new();
+        for &root in &roots {
+            *references.entry(root).or_default() += 1;
+        }
+        let mut reachable = HashSet::new();
+        let mut parents = HashMap::<MetadataId, Vec<MetadataId>>::new();
+        let mut local = HashSet::new();
+        let mut pending = roots;
+        while let Some(id) = pending.pop() {
+            if !reachable.insert(id) {
+                continue;
+            }
+            let Some(data) = &module.metadata_node(id)?.data else {
+                continue;
+            };
+            for value in data.values() {
+                match value {
+                    MetadataValue::Node(child) => {
+                        module.metadata_node(*child)?;
+                        *references.entry(*child).or_default() += 1;
+                        parents.entry(*child).or_default().push(id);
+                        pending.push(*child);
+                    }
+                    MetadataValue::TypedValue { operand, .. } => {
+                        let value = module.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+                        if module.value_function(value)?.is_some() {
+                            local.insert(id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Propagate local-value dependencies through shared edges and cycles.
+        let mut pending: Vec<_> = local.iter().copied().collect();
+        while let Some(id) = pending.pop() {
+            for &parent in parents.get(&id).into_iter().flatten() {
+                if local.insert(parent) {
+                    pending.push(parent);
+                }
+            }
+        }
+        // Repeatedly remove anonymous leaves. Remaining nodes are on a cycle
+        // or lead into one and need references to break recursive inlining.
+        // Numbered children are already references and terminate an inline path.
+        let mut degree = HashMap::new();
+        let mut leaves = Vec::new();
+        for (id, node) in module.metadata_nodes() {
+            if node.number.is_some() || !reachable.contains(&id) {
+                continue;
+            }
+            let mut count = 0;
+            if let Some(data) = &node.data {
+                for value in data.values() {
+                    if let MetadataValue::Node(child) = value
+                        && module.metadata_node(*child)?.number.is_none()
+                    {
+                        count += 1;
+                    }
+                }
+            }
+            degree.insert(id, count);
+            if count == 0 {
+                leaves.push(id);
+            }
+        }
+        while let Some(id) = leaves.pop() {
+            for parent in parents.get(&id).into_iter().flatten() {
+                if let Some(count) = degree.get_mut(parent) {
+                    *count -= 1;
+                    if *count == 0 {
+                        leaves.push(*parent);
+                    }
+                }
+            }
+        }
+        let mut next = 0_u64;
+        for (id, node) in module.metadata_nodes() {
+            if node.number.is_some() || !reachable.contains(&id) {
+                continue;
+            }
+            let cyclic = degree[&id] != 0;
+            if cyclic && local.contains(&id) {
+                return Err(IrError::CrossFunction);
+            }
+            if !cyclic && (references.get(&id).copied().unwrap_or(0) < 2 || local.contains(&id)) {
+                continue;
+            }
+            while used.contains(&next) {
+                next = next.checked_add(1).ok_or(IrError::InvalidMetadata)?;
+            }
+            result.numbers.insert(id, next);
+            result.definitions.push(id);
+            used.insert(next);
+        }
+        Ok(result)
+    }
+}

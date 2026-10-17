@@ -30,7 +30,8 @@ Debug names already live in the module name map rather than value identity.
 - Module target layouts are now structured, natively editable and printed
   canonically; source specifications are decoded by the reader only.
 - Specialized debug kinds, fields and symbols now use bounded tags with
-  per-kind schemas. Deeper debug semantics and payload editing remain.
+  per-kind schemas. Checked payload/field edits now preserve operand slots and
+  validate final graph scopes; deeper debug semantics remain.
 - All six ThinLTO definition families now have native payloads in a tagged
   SummaryDefinition enum, including nested function schemas, type-ID resolutions
   and compatible-vtable lists. Generic SummaryValue/SummaryField trees and their
@@ -74,9 +75,13 @@ Present targets retain their existing link/definition checks. P1 is next.
 
 ### P1 — Make installed metadata payloads editable through native APIs
 
-The metadata kind/field/symbol strings have already been removed. This item is
-an API usability gap rather than another string representation conversion:
-installed payloads cannot currently be replaced through the construction APIs.
+Implemented: set_metadata_data replaces installed payloads as well as filling
+inline shells, rewrite_metadata_data supports joint value-link edits, and
+set_debug_metadata_field handles checked named fields. Native identity, numbering
+and item order survive; slots are reindexed/retired with reciprocal uses intact.
+Forward construction remains supported and failed edits preserve prior state.
+The printer now numbers published anonymous cycles/shared nodes without mutating
+their native identities. P2 is the remaining boundary-cleanup priority.
 
 Add checked payload/field replacement while retaining metadata identity.
 Changes must preserve reciprocal value uses, correctly reindex or retire sparse
@@ -99,7 +104,10 @@ Small enum keyword lookup helpers are not an opaque IR representation. However,
 compound source codecs still deserve a final placement check: for example,
 `FpClassMask::from_str` currently decodes a numeric or whitespace-separated source
 form inside `llvm_ir`. Move such grammar to the reader when closing the strict
-boundary; retain native bitmask construction and queries in the IR.
+boundary; retain native bitmask construction and queries in the IR. Classify
+remaining spelling flags too, including metadata tuples' `bare` flag: decide
+whether canonical serialization removes the need for that semantic-model field
+or whether it belongs with separate formatting hints.
 
 Done when the audit accounts for remaining strings and lexical helpers, and a
 native construction/edit/analysis example needs no reader/printer calls until
@@ -186,7 +194,7 @@ roundtrips. This removes another real semantic dependency on source spelling.
 
 Typed-tag/schema foundation implemented: 31 node kinds, 92 fields and 466 named
 symbols from the pinned LLVM sources, with checked native construction and
-reader/printer support. Installed-payload editing is P1 above. Referent-class
+reader/printer support. Installed-payload editing is implemented in P1 above. Referent-class
 constraints, semantic defaults/flags and expression semantics are subsequent
 semantic work, not remaining string representations.
 
