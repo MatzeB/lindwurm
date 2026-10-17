@@ -7756,3 +7756,13 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Runtime nesting/lifetime/type-correspondence proofs and general intrinsic
   schemas/address-use rules remain open. No new Python or LLVM bug is asserted;
   the broader LLVM IR goal stays active.
+- Fast-forwarded the verified protocol commit 2e6ae16a into rusty, rebuilt the
+  main worktree's roundtrip binary and repeated the expanded comparison there:
+  42/42 agree. Evidence: /tmp/llparse_preallocated_protocol_main_build.log and
+  /tmp/llparse_preallocated_protocol_main_comparison.log. Removed the clean
+  temporary worktree/branch after its tests and corpus processes finished.
+- Follow-up LLVM probes reject storing an intrinsic function address in a
+  global and passing it as an ordinary pointer argument. These general intrinsic
+  use rules remain a concrete follow-up; constructor preflight/rollback and
+  folded callee forms need coverage before imposing them across the native IR.
+  Inputs: /tmp/llparse_preallocated_protocol_cases/address-{global,argument}.ll.
