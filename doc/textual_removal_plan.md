@@ -11,17 +11,7 @@ and llvm_passes has no such dependencies. Source I/O remains public by design.
 
 Prioritize subsequent work as follows:
 
-1. **Close stale tracking.** Remove TODO claims that the retired syntax model
-   and pass migration still exist. Keep the completed P0–P2 checklist below as
-   evidence and distinguish it from semantic coverage. This documentation update
-   does that; it does not require another code migration or full test run.
-2. **Finish the bounded validation item already started.** Completed: native
-   ifunc resolver queries and checked edits validate function definitions and
-   pointer return types through aliases/casts/zero GEPs, with transactional
-   rollback and forward construction. Focused tests, lint and corpus evidence
-   are recorded in doc/log.md. Full alias/debug/intrinsic verification remains
-   separate; this item does not expand into those projects.
-3. **Resume strength reduction against Python.** Classify the broader sample's
+1. **Resume strength reduction against Python.** Classify the broader sample's
    mismatches by transformation stage, select a minimal reproducer for the
    largest missing family, and implement that family through native APIs.
    Commit each family with native graph/use checks and Python comparisons.
@@ -29,10 +19,36 @@ Prioritize subsequent work as follows:
    equivalent data-layout spelling difference; they do not establish general
    solver parity. The broader 24-file sample had 3 matches, 20 mismatches and
    1 Python-unsupported case, with no Rust execution errors.
-4. **Improve IR APIs against concrete pass needs.** Add missing queries,
+2. **Improve IR APIs against concrete pass needs.** Add missing queries,
    construction/edit operations and semantic checks when a transformation
    exposes the need. Defer unrelated modern syntax, deep debug semantics and
    intrinsic-schema expansion to separate work items.
+3. **Finish optional API conveniences as bounded items.** A typed DIArgList
+   construction/edit helper is currently in progress. Generic native metadata
+   construction already supports argument lists, so this helper is not a textual
+   removal blocker. Finish its focused tests and commit separately if retained;
+   do not expand it into full debug-info validation.
+4. **Keep broader LLVM coverage on a separate backlog.** Deep debug referent
+   rules/expression semantics, remaining module-flag constraints, intrinsic
+   schemas/upgrades and historical syntax compatibility are semantic coverage
+   projects. Pick them when a pass or corpus failure demonstrates a need.
+
+### Latest boundary audit
+
+A fresh search of src/llvm_ir and src/llvm_passes for reader/printer imports,
+source parsing/spelling methods, generic keyword-string payloads and retired
+syntax paths found only documentation examples and test code using source I/O.
+There are no such dependencies in production pass code. Opcode tags, linked
+values, structured data layout, debug tags and ThinLTO payloads have already
+migrated. The remaining actual LLVM strings are intentional data.
+
+Textual removal therefore has no outstanding implementation prerequisite.
+Keep the P0–P2 completion criteria below closed. For the next pass family, the
+acceptance gate is native construction/transformation, valid operand/use links,
+rollback on rejected edits, verified print/reparse, and Python comparison of
+minimal fixtures plus the affected corpus sample. General strength-reduction
+parity remains open; the recorded fixture/sample counts are historical evidence,
+not a new comparison run from this audit.
 
 For pass changes, check native construction and transformation without source
 parsing, operand/use invariants, rejected-edit rollback, verified print/reparse
