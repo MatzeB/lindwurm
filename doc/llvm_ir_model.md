@@ -313,6 +313,34 @@ state and hints; successful edits update reverse uses without reordering retaine
 links and invalidate installed use-list directives. Ordinary old input constants
 are retained for explicit later cleanup.
 
+Global validation requires common definitions to be mutable, have a known null/
+positive-zero initializer and have no comdat. Appending definitions require array
+value types, resolving named aliases when available. Declarations and
+available-externally definitions cannot have comdats. These checks are shared by
+construction, property edits, initializer edits and verification. Transitive
+constant operand edits and comparison-predicate changes recheck affected users
+against the final graph and roll back if a common initializer stops being zero.
+
+`set_global_constant(global, bool)` changes mutability with the same shape checks;
+it preserves value/operand identities, uses and use-list hints. A common global
+cannot be marked constant.
+
+`constant_is_null_value(value)` provides a native, nonmutating classification:
+`Some(true)` for null/positive zero, `Some(false)` for known non-null constant
+forms (including undef/poison as LLVM's isNullValue does), and `None` for an
+unevaluated expression. It memoizes aggregate/data/splat traversal and recognizes
+supported integer folding, null-preserving casts and zero-index GEPs from null.
+Negative floating zero is not null. Unknown expressions do not satisfy the
+common-global proof; missing links and invalid/foreign handles are errors.
+This is not a runtime value-range proof for undef, poison or symbolic addresses.
+Full target-dependent and floating constant folding remains open.
+
+Native constant DAG printing is not yet fully canonical: an unfolded native
+`sub (i32 1, i32 1)` may print as an expression, then reparse as literal zero.
+The graph retains its identity and the semantic roundtrip is correct; byte-exact
+stability starts after reader normalization in that case. Extending native
+printer canonicalization, including use-list traversal effects, remains work.
+
 `erase_blocks(blocks)` removes a checked set of non-entry blocks, including
 their instructions and debug records; `erase_block(block)` handles one block.
 Repeated IDs are ignored, and batch erasure returns the distinct block count.

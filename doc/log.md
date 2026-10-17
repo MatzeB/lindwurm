@@ -5627,3 +5627,48 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   diff checks pass. The prior complete 853-test suite remains recorded under
   symbol erasure; this bounded follow-up uses focused runtime tests, all-target
   linting and corpus replay rather than claiming another full-suite run.
+## 2026-10-17 — Common/appending global validation and native null queries
+
+- Enforced common globals' mutable/zero-initializer/no-comdat constraints and
+  appending globals' array value types. Declarations and available-externally
+  global definitions cannot have comdats. Shape checks are shared by native
+  construction, property edits, initializer edits and verification; staged
+  unresolved type aliases are checked once resolved during final verification.
+  The pinned LLVM rules are in lib/IR/Verifier.cpp:771-839, revision
+  096d061c1c2f91edef7186bd8b61067020f49898.
+- Added constant_is_null_value, a nonmutating native query returning Some(true)
+  for null/positive zero, Some(false) for known non-null constant forms, and None
+  for unevaluated expressions. The memoized classifier handles aggregates, data
+  arrays, splats, supported integer expressions, null-preserving casts and
+  zero-index GEPs from null. Negative floating zero, undef/poison and symbol
+  addresses are not null forms. Address-space casts are not assumed to preserve
+  zero. This follows LLVM's normalized Constant::isNullValue intent, not runtime
+  value-range reasoning; full floating/target-dependent folding remains open.
+- Added checked set_global_constant, retaining identities, uses and hints while
+  rejecting constant common definitions. Direct and transitive constant-operand
+  edits now recheck common initializers against the final graph. Comparison
+  predicate edits also validate dependent users and restore the old predicate on
+  failure; identical predicates are no-ops and real successful changes invalidate
+  installed use hints. This closes a separate mutation path around the guard.
+- Seven new regressions cover source validity, scalar/aggregate/cast/GEP zeros,
+  nonzero/negative-zero/undef/poison rejection, shape preflight, mutability,
+  comdats, joint final-state edits, exact failure preservation, dependent operand
+  batches, comparison-predicate rollback and side-effect-free null queries.
+  Final focused gates pass 144 tests across four targets:
+  /tmp/llparse_global_rules_complete_focused.log. Additional comparison,
+  constructor/use-list normalization and scalar/vector folding gates pass 28
+  tests across four targets: /tmp/llparse_global_rules_constant_tests.log.
+- All-target Clippy with warnings denied and the roundtrip example rebuild pass:
+  /tmp/llparse_global_rules_clippy.log and /tmp/llparse_global_rules_build.log.
+  Four corpus replays preserve identical acceptance per file: Assembler 216/216,
+  Transforms 350/350, benchmark 250/250, mixed LLVM 328/350 with the same twenty-two
+  failures. Reports: /tmp/llparse_global_rules_{assembler,transforms,bench,mixed}.json.
+  Formatting and diff checks pass. This bounded follow-up does not claim a new
+  full-suite run or a new Python/LLVM bug.
+- The native expression test exposed an existing printer normalization gap:
+  a native sub(1, 1) DAG prints as an expression, then the reader folds it to
+  literal zero. The semantic roundtrip is correct; byte-exact first-print
+  stability is incomplete. The regression checks the semantic zero and stable
+  normalized reprint, and the limitation is documented in llvm_ir_model.md.
+  Native constant printer canonicalization, including its use-list traversal
+  effects, is a concrete next step; broad LLVM expressiveness remains ongoing.

@@ -1,6 +1,6 @@
 //! Non-mutating classification of constant arrays and literal aggregate folding.
 use super::integer_folding::{IntegerConstantFold, IntegerFolder};
-use super::{Constant, IrError, Module, Type, ValueId, ValueKind};
+use super::{Constant, IrError, Module, Opcode, Type, ValueId, ValueKind};
 use std::collections::{HashMap, HashSet};
 
 /// The LLVM constant form of a literal array, without changing its graph.
@@ -114,6 +114,20 @@ impl Module {
         })
     }
 
+    /// LLVM null/positive-zero classification without changing the value graph.
+    /// Recognizes all-zero aggregate/data/splat constants and supported integer
+    /// expressions as their normalized LLVM constants. Undef, poison, negative
+    /// floating zero and symbol addresses are not null values. None means an
+    /// expression could not be evaluated; missing links and invalid roots error.
+    pub fn constant_is_null_value(&self, value: ValueId) -> Result<Option<bool>, IrError> {
+        let category = self.literal_category(value)?;
+        Ok(match category {
+            LiteralCategory::Zero => Some(true),
+            LiteralCategory::Unevaluated => None,
+            _ => Some(false),
+        })
+    }
+
     fn literal_category(&self, root: ValueId) -> Result<LiteralCategory, IrError> {
         use LiteralCategory::*;
         let mut folder = IntegerFolder::new(self);
@@ -128,6 +142,10 @@ impl Module {
             let children = match &value.constant {
                 Some(Constant::Aggregate(slots)) => slots.as_slice(),
                 Some(Constant::Splat(slot)) => std::slice::from_ref(slot),
+                Some(Constant::Cast { opcode, operand }) if null_preserving_cast(*opcode) => {
+                    std::slice::from_ref(operand)
+                }
+                Some(Constant::GetElementPtr { operands, .. }) => operands.as_slice(),
                 _ => &[],
             };
             if !expanded {
@@ -193,6 +211,16 @@ impl Module {
                     Unevaluated => Unevaluated,
                     _ => Other,
                 },
+                Some(Constant::Cast { opcode, .. })
+                    if null_preserving_cast(*opcode) && child_categories[0] == Zero =>
+                {
+                    Zero
+                }
+                Some(Constant::GetElementPtr { .. })
+                    if child_categories.iter().all(|&category| category == Zero) =>
+                {
+                    Zero
+                }
                 Some(Constant::BlockAddress(_)) => Other,
                 Some(_)
                     if matches!(
@@ -224,4 +252,24 @@ impl Module {
         }
         memo.get(&root).copied().ok_or(IrError::InvalidConstant)
     }
+}
+
+// These casts map an exactly all-zero input to positive zero/null. In contrast,
+// address-space casts may map null to a different bit pattern on the target.
+fn null_preserving_cast(opcode: Opcode) -> bool {
+    matches!(
+        opcode,
+        Opcode::Trunc
+            | Opcode::ZExt
+            | Opcode::SExt
+            | Opcode::FPTrunc
+            | Opcode::FPExt
+            | Opcode::FPToUI
+            | Opcode::FPToSI
+            | Opcode::UIToFP
+            | Opcode::SIToFP
+            | Opcode::BitCast
+            | Opcode::IntToPtr
+            | Opcode::PtrToInt
+    )
 }

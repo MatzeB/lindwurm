@@ -3719,7 +3719,7 @@ impl Module {
         }
         .validate()
         .map_err(|_| IrError::InvalidType)?;
-        self.check_global_properties(&properties, definition)?;
+        self.check_global_properties(&properties, definition, &value_type, constant)?;
         Ok(self.add_global(name.into(), value_type, constant, definition, properties))
     }
 
@@ -3773,6 +3773,8 @@ impl Module {
         &self,
         properties: &GlobalProperties,
         definition: bool,
+        value_type: &Type,
+        constant: bool,
     ) -> Result<(), IrError> {
         if let Some(comdat) = properties.comdat {
             self.named_comdat(comdat)?;
@@ -3795,6 +3797,16 @@ impl Module {
         {
             return Err(IrError::InvalidGlobalProperties);
         }
+        if properties.linkage == Linkage::Common && (constant || properties.comdat.is_some())
+            || (!definition || properties.linkage == Linkage::AvailableExternally)
+                && properties.comdat.is_some()
+            || properties.linkage == Linkage::Appending
+                && self
+                    .attribute_type(value_type)?
+                    .is_some_and(|ty| !matches!(ty, Type::Array { .. }))
+        {
+            return Err(IrError::InvalidGlobalProperties);
+        }
         Ok(())
     }
 
@@ -3804,7 +3816,17 @@ impl Module {
         properties: GlobalProperties,
     ) -> Result<(), IrError> {
         let global = self.global(id)?;
-        self.check_global_properties(&properties, global.initializer.is_some())?;
+        self.check_global_properties(
+            &properties,
+            global.initializer.is_some(),
+            &global.value_type,
+            global.constant,
+        )?;
+        if let Some(slot) = global.initializer
+            && let Some(input) = self.operand(slot)?.value
+        {
+            self.check_global_initializer_linkage(&properties, input)?;
+        }
         if self.value(global.value)?.ty
             != (Type::Pointer {
                 address_space: properties.address_space,
@@ -4564,9 +4586,14 @@ impl Module {
         predicate: ConstantPredicate,
     ) -> Result<(), IrError> {
         let value = self.value(id)?;
-        let Some(Constant::Compare { operands, .. }) = value.constant.as_ref() else {
+        let Some(Constant::Compare {
+            operands,
+            predicate: previous,
+        }) = value.constant.as_ref()
+        else {
             return Err(IrError::InvalidConstant);
         };
+        let previous = *previous;
         let operand = self
             .operand(operands[0])?
             .value
@@ -4574,12 +4601,25 @@ impl Module {
         if predicate.result_type(&self.value(operand)?.ty).as_ref() != Some(&value.ty) {
             return Err(IrError::TypeMismatch);
         }
+        if previous == predicate {
+            return Ok(());
+        }
         if let Some(Constant::Compare {
             predicate: stored, ..
         }) = self.values[id.slot].constant.as_mut()
         {
             *stored = predicate;
         }
+        if let Err(error) = self.check_dependent_constant_uses(std::iter::once(id)) {
+            if let Some(Constant::Compare {
+                predicate: stored, ..
+            }) = self.values[id.slot].constant.as_mut()
+            {
+                *stored = previous;
+            }
+            return Err(error);
+        }
+        self.discard_use_list_orders();
         Ok(())
     }
 
@@ -7220,7 +7260,8 @@ impl Module {
                 if global.initializer != Some(id) {
                     return Err(IrError::BrokenLink);
                 }
-                self.check_global_initializer_value(&global.value_type, value)
+                self.check_global_initializer_value(&global.value_type, value)?;
+                self.check_global_initializer_linkage(&global.properties, value)
             }
             OperandOwner::Function(owner) => {
                 if self.value_function(value)?.is_some() {
@@ -8626,7 +8667,12 @@ impl Module {
             }
         }
         for (_, global) in self.globals() {
-            self.check_global_properties(global.properties(), global.initializer.is_some())?;
+            self.check_global_properties(
+                global.properties(),
+                global.initializer.is_some(),
+                &global.value_type,
+                global.constant,
+            )?;
             if self.value(global.value)?.ty
                 != (Type::Pointer {
                     address_space: global.properties.address_space,

@@ -38,7 +38,12 @@ impl Module {
         if value.kind != ValueKind::Global(id) {
             return Err(IrError::BrokenLink);
         }
-        self.check_global_properties(&properties, initializer.is_some())?;
+        self.check_global_properties(
+            &properties,
+            initializer.is_some(),
+            &global.value_type,
+            global.constant,
+        )?;
         if value.ty
             != (Type::Pointer {
                 address_space: properties.address_space,
@@ -48,6 +53,7 @@ impl Module {
         }
         if let Some(input) = initializer {
             self.check_global_initializer_value(&global.value_type, input)?;
+            self.check_global_initializer_linkage(&properties, input)?;
         }
         let old_slot = global.initializer;
         let old_value = if let Some(slot) = old_slot {
@@ -118,6 +124,33 @@ impl Module {
         global.initializer = new_slot;
         global.properties = properties;
         self.discard_use_list_orders();
+        Ok(())
+    }
+
+    /// Change the global's constant/mutable qualifier without replacing identity.
+    /// Common definitions must remain mutable. Links and use-list hints stay intact.
+    pub fn set_global_constant(&mut self, id: GlobalId, constant: bool) -> Result<(), IrError> {
+        let global = self.global(id)?;
+        self.check_global_properties(
+            &global.properties,
+            global.initializer.is_some(),
+            &global.value_type,
+            constant,
+        )?;
+        self.globals[id.slot].as_mut().unwrap().constant = constant;
+        Ok(())
+    }
+
+    pub(super) fn check_global_initializer_linkage(
+        &self,
+        properties: &GlobalProperties,
+        initializer: ValueId,
+    ) -> Result<(), IrError> {
+        if properties.linkage == Linkage::Common
+            && self.constant_is_null_value(initializer)? != Some(true)
+        {
+            return Err(IrError::InvalidGlobalProperties);
+        }
         Ok(())
     }
 
