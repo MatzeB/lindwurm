@@ -3973,3 +3973,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   all five observed legacy Bitcode compatibility failures (3.7, 3.9, 4.0, 5.0,
   6.0), rather than omitting those inputs. No LLVM binary ran or external
   checkout changed. Complete LLVM IR coverage remains active work.
+
+## 2026-10-16 — Dominance frontiers and pruned SSA PHI placement queries
+
+- Added DominanceInfo::dominance_frontier and iterated_dominance_frontier.
+  Both use linked BlockIds and return unique blocks in function layout order.
+  Unreachable definitions/predecessors do not contribute; loops can require a
+  PHI in a defining block itself. Optional live-on-entry sets prune results and
+  propagation. All inputs are ownership/scope checked, including unused live-in
+  blocks and empty seed sets; duplicate inputs are accepted as sets.
+- Single frontiers walk dominator subtrees iteratively. Iterated frontiers use
+  the depth-priority traversal from local LLVM's
+  include/llvm/Support/GenericIteratedDominanceFrontier.h, avoiding construction
+  of full frontier tables. DominanceInfo now caches CFG successors and reuses
+  them for edge-availability queries as well. The module borrow prevents stale
+  analyses after mutation. These queries plan PHI sites; general SSA value
+  reconstruction and broader native LCSSA support remain future work.
+- Five new tests cover loops/merges, liveness pruning, duplicate/parallel edges,
+  layout changes, empty functions and ownership errors. An independent oracle
+  computes dominance by removing blocks and checking reachability over all
+  512 edge relations among three body blocks after a fixed branching entry:
+  2,048 single-frontier checks and 40,960 definition/live-in IDF comparisons.
+  Another test uses placement results to insert a native PHI, repair a return,
+  verify use links and roundtrip the transformed graph.
+- All 33 targeted tests pass across frontiers, value dominance, LoopInfo,
+  native LCSSA and the native LSR pipeline: /tmp/llparse_frontiers_final_tests.log.
+  Formatting, diff checks and Clippy across all targets pass:
+  /tmp/llparse_frontiers_clippy.log. No LLVM binary ran or external checkout
+  changed. Complete LLVM IR coverage and transformation usability remain active.

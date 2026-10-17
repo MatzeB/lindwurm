@@ -4,15 +4,16 @@ use super::{
     OperandOwner, ValueId, ValueKind,
 };
 use crate::graph::dominance::DominatorTree;
-use std::collections::HashMap;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
-/// Immutable module-borrowed analysis. Instruction positions and invoke edge
-/// dominance are computed once. Rebuild after changing the borrowed IR.
+/// Immutable module-borrowed analysis. CFG successors, instruction positions,
+/// and invoke edge dominance are computed once. Rebuild after changing the IR.
 #[derive(Debug)]
 pub struct DominanceInfo<'a> {
     module: &'a Module,
     function: FunctionId,
     tree: Option<DominatorTree<BlockId>>,
+    successors: HashMap<BlockId, Vec<BlockId>>,
     positions: HashMap<InstructionId, usize>,
     invoke_edges: HashMap<InstructionId, (BlockId, bool)>,
 }
@@ -23,7 +24,9 @@ impl<'a> ControlFlowGraph<'a> {
         let tree = self.dominator_tree();
         let mut positions = HashMap::new();
         let mut invoke_edges = HashMap::new();
+        let mut successors = HashMap::new();
         for &block in self.blocks() {
+            successors.insert(block, self.successors(block)?.to_vec());
             for (position, &id) in module.block(block)?.instructions().iter().enumerate() {
                 positions.insert(id, position);
                 let instruction = module.instruction(id)?;
@@ -66,6 +69,7 @@ impl<'a> ControlFlowGraph<'a> {
             module,
             function: self.function(),
             tree,
+            successors,
             positions,
             invoke_edges,
         })
@@ -84,6 +88,111 @@ impl DominanceInfo<'_> {
     }
     pub fn dominator_tree(&self) -> Option<&DominatorTree<BlockId>> {
         self.tree.as_ref()
+    }
+
+    fn check_block(&self, block: BlockId) -> Result<(), IrError> {
+        if self.module.block(block)?.parent != self.function {
+            return Err(IrError::CrossFunction);
+        }
+        Ok(())
+    }
+
+    /// Blocks with a reachable predecessor dominated by `block` which are not
+    /// strictly dominated by `block`. Results are unique and in function layout
+    /// order; unreachable blocks have an empty frontier. Parallel edges do not
+    /// create duplicate frontier members. The dominator subtree is walked
+    /// iteratively, without materializing all blocks' frontiers.
+    pub fn dominance_frontier(&self, block: BlockId) -> Result<Vec<BlockId>, IrError> {
+        self.check_block(block)?;
+        let Some(tree) = &self.tree else {
+            return Ok(Vec::new());
+        };
+        if !tree.is_reachable(block) {
+            return Ok(Vec::new());
+        }
+        let mut members = HashSet::new();
+        let mut pending = vec![block];
+        while let Some(source) = pending.pop() {
+            for &target in &self.successors[&source] {
+                if !tree.strictly_dominates(block, target) {
+                    members.insert(target);
+                }
+            }
+            pending.extend_from_slice(tree.children(source));
+        }
+        Ok(self
+            .module
+            .function(self.function)?
+            .blocks()
+            .iter()
+            .copied()
+            .filter(|b| members.contains(b))
+            .collect())
+    }
+
+    /// Iterated dominance frontier of defining blocks, optionally pruned by
+    /// blocks where the value is live on entry. This identifies PHI placement
+    /// blocks, including defining blocks reached through a backedge. It does
+    /// not insert PHIs or establish value availability on incoming edges.
+    ///
+    /// All inputs are scope checked, duplicates are ignored, unreachable seeds
+    /// contribute nothing, and results follow function layout order. Liveness
+    /// prunes both results and further propagation; Some(&[]) yields no PHIs.
+    /// Uses a depth-priority dominator-subtree walk, following LLVM's IDF
+    /// algorithm, without building potentially quadratic frontier tables.
+    pub fn iterated_dominance_frontier(
+        &self,
+        definitions: &[BlockId],
+        live_in: Option<&[BlockId]>,
+    ) -> Result<Vec<BlockId>, IrError> {
+        for &block in definitions.iter().chain(live_in.unwrap_or(&[])) {
+            self.check_block(block)?;
+        }
+        let Some(tree) = &self.tree else {
+            return Ok(Vec::new());
+        };
+        let definitions: HashSet<_> = definitions.iter().copied().collect();
+        let live_in: Option<HashSet<_>> = live_in.map(|blocks| blocks.iter().copied().collect());
+        let mut roots = BinaryHeap::new();
+        let mut visited_subtrees = HashSet::new();
+        for &block in &definitions {
+            if tree.is_reachable(block) {
+                roots.push((tree.depth(block), tree.nodes[&block].pre));
+                visited_subtrees.insert(block);
+            }
+        }
+        let mut visited_frontiers = HashSet::new();
+        let mut members = HashSet::new();
+        while let Some((level, position)) = roots.pop() {
+            let mut pending = vec![tree.preorder[position]];
+            while let Some(source) = pending.pop() {
+                for &target in &self.successors[&source] {
+                    if tree.depth(target) > level || !visited_frontiers.insert(target) {
+                        continue;
+                    }
+                    if live_in.as_ref().is_some_and(|live| !live.contains(&target)) {
+                        continue;
+                    }
+                    members.insert(target);
+                    if !definitions.contains(&target) {
+                        roots.push((tree.depth(target), tree.nodes[&target].pre));
+                    }
+                }
+                for &child in tree.children(source) {
+                    if visited_subtrees.insert(child) {
+                        pending.push(child);
+                    }
+                }
+            }
+        }
+        Ok(self
+            .module
+            .function(self.function)?
+            .blocks()
+            .iter()
+            .copied()
+            .filter(|b| members.contains(b))
+            .collect())
     }
 
     /// Whether a value can be an incoming PHI value on one existing successor
@@ -108,7 +217,7 @@ impl DominanceInfo<'_> {
         {
             return Err(IrError::CrossFunction);
         }
-        if successor_index >= self.module.successors(source)?.len() {
+        if successor_index >= self.successors[&source].len() {
             return Err(IrError::InvalidEdgeSelection);
         }
         let tree = self.tree.as_ref().ok_or(IrError::InvalidDominanceUse)?;

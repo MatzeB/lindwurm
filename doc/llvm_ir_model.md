@@ -205,7 +205,8 @@ blocks; the check follows function order/identity rather than debug names.
 
 `Module::dominance_info(function)` and `ControlFlowGraph::dominance_info()`
 build a reusable, immutable `DominanceInfo` view with a borrowed module, one
-dominator tree, instruction positions, and cached invoke normal-edge dominance.
+dominator tree, cached CFG successors, instruction positions, and cached invoke
+normal-edge dominance.
 `value_dominates_use(candidate, slot)` checks candidate availability without
 changing the slot or requiring it to be filled. Type compatibility remains a
 separate operand-assignment check. PHIs use their incoming predecessor; label
@@ -231,6 +232,20 @@ be in final positions, but ordinary body slots may remain staged. The verifier
 uses the same value-availability queries as transformations. The underlying
 tree is available through `DominanceInfo::dominator_tree()`; empty functions
 have no tree. Module borrowing prevents edits while an analysis view is live.
+
+`dominance_frontier(block)` returns unique frontier blocks in function layout
+order, ignoring unreachable predecessors. It traverses the selected dominator
+subtree iteratively; unreachable blocks have empty frontiers.
+`iterated_dominance_frontier(definitions, live_in)` identifies PHI placement
+blocks, optionally pruned by a live-on-entry block set. Liveness prunes further
+propagation as well as returned blocks; an empty live-in set returns no sites.
+Duplicate inputs are ignored, unreachable seeds contribute nothing, and foreign
+or cross-function blocks fail even when a seed/live-in set would be unused.
+Defining blocks can themselves need PHIs through backedges. The depth-priority
+subtree algorithm follows LLVM's IDF traversal without building all blocks'
+potentially quadratic frontier tables. These queries preserve graph handles
+and use lists; inserting PHIs, selecting incoming values (including invoke-edge
+availability), and rewriting uses remain the transformation's job.
 
 ### Natural loops
 
