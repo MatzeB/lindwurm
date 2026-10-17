@@ -3,7 +3,7 @@ use super::super::DebugNodeKind;
 use super::*;
 
 impl Module {
-    fn check_debug_argument_values(&self, values: &[ValueId]) -> Result<(), IrError> {
+    pub(super) fn check_debug_argument_values(&self, values: &[ValueId]) -> Result<(), IrError> {
         let mut scope = None;
         for &value in values {
             let data = self.value(value)?;

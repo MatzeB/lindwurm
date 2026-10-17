@@ -37,6 +37,7 @@ mod intrinsic_upgrade;
 mod loop_queries;
 mod memory_queries;
 mod metadata_classes;
+mod metadata_cloning;
 mod metadata_contracts;
 mod metadata_edits;
 mod metadata_payload_edits;
@@ -392,6 +393,16 @@ impl MetadataNodeData {
             Self::Specialized { fields, .. } => (&[], fields.as_slice()),
         };
         tuple.iter().chain(fields.iter().map(|(_, value)| value))
+    }
+
+    fn values_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut MetadataValue> {
+        let (tuple, fields): (&mut [_], &mut [_]) = match self {
+            Self::Tuple { operands } => (operands.as_mut_slice(), &mut []),
+            Self::Specialized { fields, .. } => (&mut [], fields.as_mut_slice()),
+        };
+        tuple
+            .iter_mut()
+            .chain(fields.iter_mut().map(|(_, value)| value))
     }
 
     pub fn debug_kind(&self) -> Option<super::DebugNodeKind> {
@@ -7204,42 +7215,23 @@ impl Module {
         target: MetadataId,
         seen: &mut HashSet<MetadataId>,
     ) -> Result<bool, IrError> {
-        if start == target {
-            return Ok(true);
-        }
-        if !seen.insert(start) {
-            return Ok(false);
-        }
-        let node = self.metadata_node(start)?;
-        let Some(data) = node.data.as_ref() else {
-            return Ok(false);
-        };
-        let children: Vec<MetadataId> = match data {
-            MetadataNodeData::Tuple { operands, .. } => operands
-                .iter()
-                .filter_map(|value| {
-                    if let MetadataValue::Node(id) = value {
-                        Some(*id)
-                    } else {
-                        None
-                    }
-                })
-                .collect(),
-            MetadataNodeData::Specialized { fields, .. } => fields
-                .iter()
-                .filter_map(|(_, value)| {
-                    if let MetadataValue::Node(id) = value {
-                        Some(*id)
-                    } else {
-                        None
-                    }
-                })
-                .collect(),
-        };
-        for child in children {
-            if self.metadata_reaches(child, target, seen)? {
+        let mut pending = vec![start];
+        while let Some(current) = pending.pop() {
+            if current == target {
                 return Ok(true);
             }
+            if !seen.insert(current) {
+                continue;
+            }
+            let Some(data) = self.metadata_node(current)?.data.as_ref() else {
+                continue;
+            };
+            // Reverse push retains the original depth-first field order and
+            // early-return/error behavior without using the Rust call stack.
+            pending.extend(data.values().rev().filter_map(|value| match value {
+                MetadataValue::Node(child) => Some(*child),
+                _ => None,
+            }));
         }
         Ok(false)
     }

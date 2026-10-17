@@ -7046,3 +7046,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   do not justify another corpus replay or whole-suite run; no fresh broad gate
   is claimed for this item.
 - Formatting and diff checks pass.
+
+## 2026-10-17 — Selective metadata value remapping and iterative scope reachability
+
+- Added clone_metadata_with_values, returning native roots while preserving
+  original nodes, slots, wrappers, numbering and publication. Changed typed
+  inputs seed an ancestor closure; only affected nodes/cycles are copied.
+  Unchanged siblings and identities survive. Roots, shared paths, cycles,
+  distinct flags, specialized/scalar fields and sparse input positions retain
+  their structure. Maps apply once, including chains/swaps, with ownership/type
+  checks for unused entries as well as installed inputs.
+- Ordinary nodes cannot gain local values, and DIArgLists require coherent
+  original and remapped scopes. Complete argument maps can move a list between
+  functions without touching the source wrapper. Full fresh graphs are staged
+  before validation; failures restore new arenas, reciprocal use order and hint
+  flags. Identity/unused maps with no affected input are exact no-ops. Constants'
+  internal graphs and wrappers are not remapped implicitly.
+- Replaced shared recursive metadata reachability with iterative depth-first
+  traversal, preserving field/error order, forward-leaf handling and seen-set
+  effects. Deep local-scope checks now coexist with long named metadata paths.
+  Block cloning still needs instruction/result/record/wrapper orchestration;
+  this is its metadata-remapping prerequisite, not an implemented block clone.
+- Seven public regressions cover native argument lists, source/copy publication,
+  sharing/cycles, sparse specialized fields versus scalar properties, maps,
+  invalid/foreign/pending inputs, scope/class errors, no-ops and verified I/O.
+  An independent oracle checks 4,096 four-node copy graphs; a 4,096-node path
+  exercises deep copying and scope validation alongside local lists. Library
+  tests check 65,536 reachability/previsited combinations and traversal error
+  order, plus forced late failure after allocation with exact rollback/active hints.
+- Focused Nix gates pass 87 tests across eight targets:
+  /tmp/llparse_metadata_cloning_final_focused.log. No fresh whole-suite run is
+  claimed for this item.
+- Five verified print/reparse/DCE corpus replays preserve every per-file result,
+  failure message and removal count against the latest recorded baseline across
+  1,516 inputs: assembler 216/216 (128 removals), transforms 350/350 (554),
+  benchmark 250/250 (0), mixed 325/350 (336), debug 349/350 (47). Reports:
+  /tmp/llparse_metadata_cloning_{assembler,transforms,bench,mixed,debug}.json.
+- The roundtrip example builds and all-target Clippy with warnings denied passes:
+  /tmp/llparse_metadata_cloning_clippy.log.
+- Formatting and diff checks pass.

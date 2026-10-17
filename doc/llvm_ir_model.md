@@ -3283,3 +3283,49 @@ Tests cover native construction, effective real/synthetic/sentinel rules, wide
 integers, shared profiles, order/duplicates, active hint no-ops, repeated other
 attachments, pending completion, declaration/duplicate repair, foreign/invalid
 inputs, readonly errors and verified print/reparse.
+
+## Selective metadata copying with value maps
+
+`clone_metadata_with_values(roots, mapping)` returns remapped roots without
+changing existing metadata, operand slots, wrappers or publication roots. It
+copies precisely the nodes that reach a changed typed LLVM value input;
+unaffected nodes retain their identities. All roots share one mapping, so cycles,
+shared paths and duplicate roots remain shared. Copies retain distinct flags and
+all scalar/specialized fields but are anonymous rather than inheriting source
+numbers. Output roots follow input order. Caller-controlled publication then
+uses ordinary attachment/wrapper/named-root APIs and their consumer checks.
+
+Maps apply simultaneously to original direct typed inputs. Chains/swaps do not
+cascade, and constants' internal graphs are not recursively rewritten. All map
+entries require owned, live, same-typed values, including unused entries;
+identical duplicates are allowed and conflicts report ConflictingValueMapping.
+All reachable payloads and installed typed input links must be complete and
+reciprocal. Ordinary nodes cannot contain function-local values; argument lists
+must have coherent original and remapped local scopes. A complete DIArgList map
+can move its values to another function. Foreign, pending, wrong-type and
+incoherent-scope inputs fail before allocation.
+
+An iterative graph walk records typed inputs and reverse metadata edges.
+Ancestor closure finds affected nodes, including whole affected cycles. Fresh
+shells are allocated in deterministic traversal order; the complete new graph
+and its sparse operand slots are staged before link/class/scope validation.
+Errors restore arena lengths, exact reciprocal use order and hint flags.
+Identity/unused maps preserve all state when no installed input changes.
+Unchanged siblings, original numbering, named roots and shared source consumers
+remain untouched. The remapper does not copy metadata-as-value wrappers or
+debug records, infer inline scopes, or refresh unchanged alias/loop identities.
+These operations are prerequisites or caller responsibilities for a future
+complete block-cloning utility, not an implemented block clone.
+
+Shared metadata reachability checks now use iterative depth-first traversal too,
+preserving field/error order, forward-leaf handling and the original seen-set
+effects. This lets local-scope validation coexist with deep named metadata
+graphs without recursive traversal. Native tests clone a 4,096-node path while
+moving a DIArgList between functions in the same context.
+
+Tests also cover sparse specialized fields, scalar preservation, source/copy
+publication, sharing, cycles, maps, class/scope failures, no-ops and verified
+print/reparse. An independent path oracle checks 4,096 four-node cloning cases;
+another checks reachability and visited sets across 65,536 graph/start/target/
+previsited combinations. A forced late scope failure proves rollback after
+fresh list slots and uses have been installed, with an active use-order hint.
