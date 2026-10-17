@@ -162,6 +162,12 @@ impl Module {
         properties: &FunctionProperties,
     ) -> Result<(), IrError> {
         let value = self.function(function)?.value;
+        if !declaration
+            && !self.defer_instruction_metadata_contracts
+            && self.is_intrinsic_function(function)?
+        {
+            return Err(IrError::InvalidIntrinsicUse);
+        }
         self.check_function_properties(declaration, properties)?;
         if self.value(value)?.ty
             != (Type::Pointer {

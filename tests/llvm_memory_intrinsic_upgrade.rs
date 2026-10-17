@@ -1,6 +1,6 @@
 use llparse::llvm_ir::{
-    Attribute, AttributeKind, CallProperties, CallingConvention, InstructionId, Module, Opcode,
-    TailCallKind, Type,
+    Attribute, AttributeKind, CallProperties, CallingConvention, InstructionId, IrError, Module,
+    Opcode, TailCallKind, Type,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -162,7 +162,10 @@ fn canonical_modern_memory_declarations_receive_schema_attributes_without_being_
 #[test]
 fn invoke_edges_and_instruction_identity_survive_native_compatibility_edits() {
     let source = "declare void @llvm.memset.p0.i64(ptr, i8, i64, i32, i1)\ndeclare i32 @personality(...)\ndefine void @f(ptr %p) personality ptr @personality {\nentry:\n invoke void @llvm.memset.p0.i64(ptr %p, i8 0, i64 3, i32 2, i1 false) to label %normal unwind label %unwind\nnormal:\n ret void\nunwind:\n %lp = landingpad {ptr, i32} cleanup\n resume {ptr, i32} %lp\n}\n";
-    let (module, _) = stable(source);
+    let module = llvm_parse::parse_module_unverified(source).unwrap();
+    // Upgrade retains CFG shape; LLVM still forbids invoking memory intrinsics.
+    assert_eq!(module.verify(), Err(IrError::InvalidIntrinsicUse));
+    assert!(llvm_parse::parse_module(source).is_err());
     let call = module.instruction(calls(&module)[0]).unwrap();
     assert_eq!(call.opcode, Opcode::Invoke);
     assert_eq!(call.call_destinations().unwrap().len(), 2);

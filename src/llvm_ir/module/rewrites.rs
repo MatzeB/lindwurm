@@ -76,6 +76,7 @@ impl Module {
             self.check_swift_error_instruction(id, StorageContractView::default(), true)?;
             self.check_inalloca_call(id, StorageContractView::default(), true)?;
             self.check_preallocated_instruction(id, StorageContractView::default())?;
+            self.check_intrinsic_instruction(id, StorageContractView::default())?;
         }
         for &slot in instruction.operands() {
             self.check_operand_assignment(

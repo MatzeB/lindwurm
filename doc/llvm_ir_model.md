@@ -2348,8 +2348,9 @@ Edits that make two existing constants identical preserve both stable handles;
 the module does not automatically merge them. `fold_scalar_constant` exposes a
 nonmutating `ScalarConstantFold`: `Literal(Constant)` for an operand-free result,
 `Value(ValueId)` for a same-type constructor identity, or `Unevaluated`. Existing literals
-also pass through the query. Bitcasts and inverse address-space-cast pairs can
-return their original same-typed input, including pointers/vectors. Scalar-pointer
+also pass through the query. Bitcasts and address-space-cast chains returning
+to their original type can return their original same-typed input, including
+pointers/vectors. Scalar-pointer
 GEPs return their same-typed base for zero/undef/poison indices when no inrange
 information is lost; zero is chosen as a constructor refinement for undef/poison.
 An empty index list is an identity even with inrange. Nonzero/symbolic indices,
@@ -3710,6 +3711,42 @@ before publication. Complete creation/rewrite APIs retain their existing
 requirement for resolved groups. Index/count/token/callee/name/property changes,
 RAUW and clones preserve these contracts or reject with exact rollback.
 
-General intrinsic schemas and address-use restrictions remain broader coverage
-work. These structural checks do not prove stack nesting, path-dependent
+General intrinsic schemas remain broader coverage work. Reserved-symbol address
+uses are checked as described below. These structural checks do not prove stack nesting, path-dependent
 lifetime, correspondence of allocated argument types, or target ABI lowering.
+
+## Reserved intrinsic symbols and published uses
+
+`Module::is_intrinsic_function` queries membership in LLVM's reserved `llvm.*`
+function namespace, including unknown names. It does not infer a complete
+intrinsic catalog or validate overload mangling. Reserved functions must remain
+declarations. Native definition construction, declaration promotion, block
+construction/copying and symbol renames enforce that boundary before publication.
+
+Intrinsic function addresses may be direct callees with matching prototypes,
+metadata references, or the designated `clang.arc.attachedcall` callback.
+Ordinary data uses (including globals, returns, arguments and pointer arithmetic)
+are rejected with `InvalidIntrinsicUse`. Ordinary opaque-pointer function calls
+retain their existing ability to use a different prototype. Invoke has the
+finite LLVM exception families: donothing, SEH, coroutine resume/destroy/await,
+patchpoint, statepoint and Wasm exception intrinsics. The latter includes
+`wasm.throw` as accepted by the LLVM 21.1.8 validation executable; the pinned
+checkout's exception list differs here.
+
+Publication checks share native scalar constructor folding: zero GEPs and
+address-space-cast chains returning to their original type can recover direct
+function identity. Metadata may also retain a nonidentity constant cast of an
+intrinsic function. LLVM's assume-like annotation intrinsics may consume such
+casts; a direct intrinsic function passed as ordinary data is still invalid.
+Changing a receiver's callee, name or properties rechecks the other inputs
+because that exception depends on its consumer.
+
+Unused context-owned construction DAGs remain legal, including old constant
+handles retained after materialization. Validation follows semantic constant
+roots when they are published instead of banning every raw reverse use.
+Operand changes, RAUW and dependent constant edits validate affected roots;
+joint edits can bypass a formerly published expression in the same transaction.
+Rejected edits preserve arena lengths, reciprocal use ordering, names and hints.
+Final verification independently checks all published roots and definitions.
+This covers structural intrinsic uses, not complete intrinsic signatures,
+automatic attributes, target lowering or path-dependent runtime contracts.

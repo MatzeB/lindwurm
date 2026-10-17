@@ -39,6 +39,7 @@ mod inalloca;
 mod indirect_queries;
 mod integer_folding;
 mod intrinsic_upgrade;
+mod intrinsic_uses;
 mod loop_queries;
 mod memory_queries;
 mod metadata_classes;
@@ -2218,6 +2219,7 @@ pub enum IrError {
     InvalidSwiftError,
     InvalidInAlloca,
     InvalidPreallocated,
+    InvalidIntrinsicUse,
     InvalidSwitch,
     InvalidBlockAddress,
     DuplicateName,
@@ -3761,12 +3763,18 @@ impl Module {
         variadic: bool,
         declaration: bool,
     ) -> Result<FunctionId, IrError> {
+        let name = name.into();
+        if !declaration
+            && !self.defer_instruction_metadata_contracts
+            && intrinsic_uses::intrinsic_name(Some(&name))
+        {
+            return Err(IrError::InvalidIntrinsicUse);
+        }
         let return_type = self.prepare_type(return_type)?;
         self.check_type_structure(&return_type)?;
         if !return_type.is_valid_return_type() {
             return Err(IrError::InvalidType);
         }
-        let name = name.into();
         let id = FunctionId {
             module: self.id,
             slot: self.functions.len(),
@@ -5030,6 +5038,9 @@ impl Module {
     ) -> Result<BlockId, IrError> {
         if self.function(function)?.declaration {
             return Err(IrError::InvalidDeclaration);
+        }
+        if !self.defer_instruction_metadata_contracts && self.is_intrinsic_function(function)? {
+            return Err(IrError::InvalidIntrinsicUse);
         }
         Ok(self.allocate_function_block(function, name))
     }
@@ -6542,6 +6553,7 @@ impl Module {
             };
             self.check_inalloca_call(id, view, true)?;
             self.check_preallocated_instruction(id, view)?;
+            self.check_intrinsic_instruction(id, view)?;
             if let Some(result) = instruction.result
                 && self.is_storage_pointer(result)?
             {
@@ -7480,6 +7492,15 @@ impl Module {
                         true,
                     )?;
                     self.read_noalias_scope_declaration(instruction, true, Some((id, value)))?;
+                    if operand.index == 0 {
+                        self.check_intrinsic_instruction(
+                            owner,
+                            StorageContractView {
+                                operand: Some((id, value)),
+                                ..StorageContractView::default()
+                            },
+                        )?;
+                    }
                     if operand.index == 0
                         || candidate.ty == Type::Token
                         || self
@@ -7831,7 +7852,11 @@ impl Module {
                 }
                 Ok(())
             }
+        }?;
+        if !self.defer_instruction_metadata_contracts {
+            self.check_intrinsic_operand_use(id, value, StorageContractView::default(), true)?;
         }
+        Ok(())
     }
 
     pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), IrError> {
@@ -9183,6 +9208,7 @@ impl Module {
             self.verify_dominance(&cfg)?;
             self.verify_convergence(&cfg)?;
         }
+        self.verify_intrinsic_uses()?;
         Ok(())
     }
 }

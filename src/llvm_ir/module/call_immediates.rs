@@ -40,12 +40,16 @@ impl Module {
             operand,
         } = constant
         {
-            let input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
-            if let Some(Constant::Cast {
+            let mut input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
+            let mut seen = HashSet::from([root]);
+            while let Some(Constant::Cast {
                 opcode: Opcode::AddrSpaceCast,
                 operand,
             }) = &self.value(input)?.constant
             {
+                if !seen.insert(input) {
+                    return Err(IrError::InvalidConstant);
+                }
                 let original = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
                 if self.value(original)?.ty == value.ty {
                     if original == root {
@@ -53,6 +57,7 @@ impl Module {
                     }
                     return Ok(ScalarConstantFold::Value(original));
                 }
+                input = original;
             }
         }
         if let Constant::GetElementPtr {

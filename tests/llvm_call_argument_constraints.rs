@@ -161,7 +161,7 @@ fn native_operand_and_declaration_edits_are_rechecked_by_verification() {
 fn invoke_callbr_and_bundles_use_only_ordinary_argument_positions() {
     for (terminator, inline_asm) in [
         (
-            "invoke void @llvm.test(i32 VALUE) [ \"tag\"(i32 %x) ] to label %exit unwind label %unwind",
+            "invoke void (i64, i32, ptr, i32, ...) @llvm.experimental.patchpoint.void(i64 VALUE, i32 0, ptr null, i32 0) [ \"tag\"(i64 %x) ] to label %exit unwind label %unwind",
             false,
         ),
         (
@@ -170,9 +170,15 @@ fn invoke_callbr_and_bundles_use_only_ordinary_argument_positions() {
         ),
     ] {
         for (value, valid) in [("9", true), ("%x", false)] {
+            let declaration = if inline_asm {
+                "declare void @llvm.test(i32 immarg)"
+            } else {
+                "declare void @llvm.experimental.patchpoint.void(i64 immarg, i32, ptr, i32, ...)"
+            };
+            let parameter_type = if inline_asm { "i32" } else { "i64" };
             let source = format!(
-                "declare void @llvm.test(i32 immarg)\ndeclare i32 @personality(...)\n\
-                 define void @f(i32 %x) personality ptr @personality {{\nentry:\n{}\n\
+                "{declaration}\ndeclare i32 @personality(...)\n\
+                 define void @f({parameter_type} %x) personality ptr @personality {{\nentry:\n{}\n\
                  exit:\nret void\nother:\nret void\nunwind:\n\
                  %lp = landingpad {{ptr, i32}} cleanup\nresume {{ptr, i32}} %lp\n}}\n",
                 terminator.replace("VALUE", value)
@@ -196,7 +202,11 @@ fn invoke_callbr_and_bundles_use_only_ordinary_argument_positions() {
                     .unwrap()
             );
             assert_eq!(
-                module.call_argument_has_attribute(call, 1, AttributeKind::ImmArg),
+                module.call_argument_has_attribute(
+                    call,
+                    if inline_asm { 1 } else { 4 },
+                    AttributeKind::ImmArg
+                ),
                 Err(IrError::InvalidHandle)
             );
         }
@@ -210,7 +220,8 @@ fn declaration_attributes_require_an_exact_call_site_prototype() {
         %a = call i32 @llvm.abs.i32(i32 1, i1 true)\n\
         %b = call i32 @llvm.abs.i32(i64 %x, i1 %flag)\n\
         ret void\n}\n";
-    let module = llvm_parse::parse_module(source).unwrap();
+    let module = llvm_parse::parse_module_unverified(source).unwrap();
+    assert_eq!(module.verify(), Err(IrError::InvalidIntrinsicUse));
     let ids = calls(&module);
     assert!(module.called_function(ids[0]).unwrap().is_some());
     assert_eq!(module.called_function(ids[1]), Ok(None));

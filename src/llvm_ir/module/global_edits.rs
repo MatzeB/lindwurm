@@ -1,4 +1,5 @@
 //! Checked global declaration/definition transitions without replacing identity.
+use super::intrinsic_uses::IntrinsicUseRole;
 use super::*;
 
 impl Module {
@@ -172,6 +173,14 @@ impl Module {
         self.check_constant_input(value)?;
         if candidate.ty != *value_type {
             return Err(IrError::TypeMismatch);
+        }
+        if !self.defer_instruction_metadata_contracts {
+            self.check_intrinsic_value_use(
+                value,
+                IntrinsicUseRole::Data,
+                StorageContractView::default(),
+                true,
+            )?;
         }
         Ok(())
     }

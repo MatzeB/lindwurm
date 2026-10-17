@@ -7830,3 +7830,57 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   checks, constructor preflight/rollback and folded callee handling. No new
   Python or LLVM bug is asserted. Full LLVM expressiveness and general
   strength-reduction solver coverage remain open.
+
+## 2026-10-17 — Reserved intrinsic functions and checked publication
+
+- Added `Module::is_intrinsic_function` for the reserved `llvm.*` function
+  namespace, including unknown names. Intrinsic definitions, ordinary data uses
+  of their addresses, incompatible call prototypes and nonpermitted invokes now
+  fail with `InvalidIntrinsicUse`. Definitions are checked before native arena
+  allocation, declaration promotion and renames; block construction/copying also
+  enforce the boundary.
+- Publication checks follow semantic constant roots, preserving unused native
+  construction DAGs and old handles retained after materialization. Shared
+  zero-GEP/bitcast/address-space-cast folding recovers valid direct callees.
+  Extended inverse address-space-cast folding from pairs to chains returning to
+  the original type, with query/materialization snapshots proving no mutation.
+- Preserved LLVM's exceptions: direct metadata references, metadata-only casts,
+  constant casts consumed by assume-like annotation intrinsics, and designated
+  ARC attached callbacks. Direct intrinsic arguments remain invalid. Receiver
+  callee/name/property changes recheck all inputs so exceptions cannot silently
+  survive an invalidating edit. Joint edits may detach an expression while
+  changing its internals; rejected publication, RAUW and dependent constant
+  edits restore exact uses, arena lengths, names and active hints.
+- Audited local LLVM `Verifier.cpp`, `Function.cpp::hasAddressTaken`,
+  `IntrinsicInst.h::isAssumeLikeIntrinsic` and `Function.h::isIntrinsic`.
+  `scripts/compare_llvm_intrinsic_uses.py` agrees with actual LLVM 21.1.8 on all
+  36 source cases, including statepoint, patchpoint, coroutine, SEH and Wasm
+  invokes, folded callee chains and positive/negative metadata/annotation cases.
+  Evidence: `/tmp/llparse_intrinsic_uses_llvm_comparison.log`. The executable
+  permits invoking wasm.throw, unlike the pinned checkout's narrower list; both
+  wasm.throw/rethrow are covered. Full intrinsic catalogs, overload mangling and
+  automatic attributes remain separate coverage work.
+- Added nine native/source integration tests covering namespace queries,
+  definition preflight, ordinary opaque-pointer call controls, exact rollback,
+  publication/dependent constant edits, metadata/annotation distinctions,
+  invoke-callee edits and constructor folding. Updated older tests that had
+  treated forbidden invokes or mismatched intrinsic prototypes as valid:
+  allowed patchpoints retain invoke/prototype/argument-position coverage, and
+  deliberately invalid IR remains inspectable through the unverified reader.
+  The memory-intrinsic upgrade test retains CFG checks and now asserts rejection
+  by final verification. No Python or LLVM bug is asserted by this work.
+- Final frozen-source Nix verification passes 1,202 tests across 159 targets,
+  including both doctests: `/tmp/llparse_intrinsic_uses_frozen_tests.log`.
+  All-target Clippy with warnings denied passes:
+  `/tmp/llparse_intrinsic_uses_clippy_final.log`. Formatting, script syntax,
+  diff checks and both example builds pass; the usual main target's example
+  binaries were rebuilt as well.
+- Exact corpus replays preserve every per-file status/error/removal count:
+  Assembler 216/216 (128 DCE removals), Transforms 350/350 (554), benchmark
+  250/250 (0). Reports:
+  `/tmp/llparse_intrinsic_uses_{assembler,transforms,bench}_after.json`.
+  Python strength-reduction fixtures retain 18/19 matches with local names
+  ignored, zero Rust failures and the same equivalent data-layout spelling
+  difference: `/tmp/llparse_intrinsic_uses_python_lsr.log`.
+  Full LLVM expressiveness, intrinsic-schema completeness and the general
+  strength-reduction formula/cost solver remain open.

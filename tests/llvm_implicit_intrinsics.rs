@@ -82,7 +82,7 @@ fn explicit_and_inferred_spellings_of_the_same_fixed_prototype_share_identity() 
 #[test]
 fn implicit_invoke_uses_the_variadic_prototype_without_losing_cfg_destinations() {
     let module = stable(
-        "declare i32 @personality(...)\ndefine void @f() personality ptr @personality {\nentry:\n invoke void (i32, ...) @llvm.test.event(i32 1, i64 2) to label %exit unwind label %unwind\nexit:\n ret void\nunwind:\n %lp = landingpad {ptr, i32} cleanup\n resume {ptr, i32} %lp\n}\n",
+        "declare i32 @personality(...)\ndefine void @f() personality ptr @personality {\nentry:\n invoke void (i64, i32, ptr, i32, ...) @llvm.experimental.patchpoint.void(i64 1, i32 0, ptr null, i32 0, i64 2) to label %exit unwind label %unwind\nexit:\n ret void\nunwind:\n %lp = landingpad {ptr, i32} cleanup\n resume {ptr, i32} %lp\n}\n",
     );
     let id = calls(&module)[0];
     let instruction = module.instruction(id).unwrap();
@@ -91,10 +91,10 @@ fn implicit_invoke_uses_the_variadic_prototype_without_losing_cfg_destinations()
     let target = module.called_function(id).unwrap().unwrap();
     assert_eq!(
         module.name(module.function(target).unwrap().value).unwrap(),
-        Some("llvm.test.event")
+        Some("llvm.experimental.patchpoint.void")
     );
     assert!(module.function(target).unwrap().variadic);
-    assert_eq!(module.function(target).unwrap().arguments().len(), 1);
+    assert_eq!(module.function(target).unwrap().arguments().len(), 4);
 }
 
 const OVERLOADS: &str = "define i64 @f(i32 %a, i64 %b) {\nentry:\n %small = call i32 @llvm.umax(i32 %a, i32 1)\n %large = call i64 @llvm.umax(i64 %b, i64 2)\n %canonical = call i32 @llvm.umax.i32(i32 %a, i32 3)\n ret i64 %large\n}\n";

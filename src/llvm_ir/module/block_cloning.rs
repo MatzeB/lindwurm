@@ -120,6 +120,9 @@ impl Module {
         if self.function(destination)?.declaration {
             return Err(IrError::InvalidDeclaration);
         }
+        if !self.defer_instruction_metadata_contracts && self.is_intrinsic_function(destination)? {
+            return Err(IrError::InvalidIntrinsicUse);
+        }
         let mut blocks = vec![];
         let mut source_parent = None;
         let mut source_membership = HashMap::<BlockId, usize>::new();
