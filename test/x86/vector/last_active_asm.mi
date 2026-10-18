@@ -1,0 +1,130 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @llvm.experimental.vector.extract.last.active.v4i32(<4 x i32>, <4 x i1>, i32)
+declare double @llvm.experimental.vector.extract.last.active.v8f64(<8 x double>, <8 x i1>, double)
+declare i32 @last_i32(ptr, i32, i32)
+declare i64 @last_f64(ptr, i32, i64)
+}
+g = import generic
+func @last_i32 {
+  ^entry(%0:state, %data:llvm<ptr>, %bits:llvm<i32>, %fallback:llvm<i32>):
+    %llvm.experimental.vector.extract.last.active.v4i32:llvm<ptr> = g.global [@llvm.experimental.vector.extract.last.active.v4i32]
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 4, i32 8>"]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %4:llvm<<4 x i32>> = g.poison
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %6:llvm<<4 x i32>> = g.poison
+    %values:llvm<<4 x i32>>, %7:state = g.load [align=1] %data, %0
+    %head:llvm<<4 x i32>> = g.insert_element %6, %bits, %5
+    %keys:llvm<<4 x i32>> = g.shuffle_vector %head, %4, %3
+    %selected:llvm<<4 x i32>> = g.and %keys, %2
+    %mask:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %selected, %1
+    %r:llvm<i32>, %8:state = g.call [function_type=llvm<"i32 (<4 x i32>, <4 x i1>, i32)">] %llvm.experimental.vector.extract.last.active.v4i32, %values, %mask, %fallback, %7
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// last_i32:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	testl	$1, %esi
+// 	movd	%xmm0, %eax
+// 	cmovel	%edx, %eax
+// 	testl	$2, %esi
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$4, %xmm1
+// 	movd	%xmm1, %ecx
+// 	cmovnel	%ecx, %eax
+// 	testl	$4, %esi
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$8, %xmm1
+// 	movd	%xmm1, %ecx
+// 	cmovnel	%ecx, %eax
+// 	testl	$8, %esi
+// 	psrldq	$12, %xmm0
+// 	movd	%xmm0, %ecx
+// 	cmovnel	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @last_f64 {
+  ^entry(%0:state, %data:llvm<ptr>, %bits:llvm<i32>, %fallback:llvm<i64>):
+    %llvm.experimental.vector.extract.last.active.v8f64:llvm<ptr> = g.global [@llvm.experimental.vector.extract.last.active.v8f64]
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 2, i32 4, i32 8, i32 16, i32 32, i32 64, i32 128>"]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %4:llvm<<8 x i32>> = g.poison
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %6:llvm<<8 x i32>> = g.poison
+    %values:llvm<<8 x double>>, %7:state = g.load [align=1] %data, %0
+    %head:llvm<<8 x i32>> = g.insert_element %6, %bits, %5
+    %keys:llvm<<8 x i32>> = g.shuffle_vector %head, %4, %3
+    %selected:llvm<<8 x i32>> = g.and %keys, %2
+    %mask:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %selected, %1
+    %fp:llvm<double> = g.bitcast %fallback
+    %r:llvm<double>, %8:state = g.call [function_type=llvm<"double (<8 x double>, <8 x i1>, double)">] %llvm.experimental.vector.extract.last.active.v8f64, %values, %mask, %fp, %7
+    %result:llvm<i64> = g.bitcast %r
+    g.return
+    > ^exit %8, %result
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// last_f64:
+// 	.cfi_startproc
+// 	movq	%rdx, %xmm0
+// 	movq	%xmm0, %rax
+// 	movsd	(%rdi), %xmm0
+// 	movq	%xmm0, %rcx
+// 	testl	$1, %esi
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movq	%xmm0, %rax
+// 	movsd	8(%rdi), %xmm0
+// 	movq	%xmm0, %rcx
+// 	testl	$2, %esi
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movq	%xmm0, %rax
+// 	movsd	16(%rdi), %xmm0
+// 	movq	%xmm0, %rcx
+// 	testl	$4, %esi
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movq	%xmm0, %rax
+// 	movsd	24(%rdi), %xmm0
+// 	movq	%xmm0, %rcx
+// 	testl	$8, %esi
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movq	%xmm0, %rax
+// 	movsd	32(%rdi), %xmm0
+// 	movq	%xmm0, %rcx
+// 	testl	$16, %esi
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movq	%xmm0, %rax
+// 	movsd	40(%rdi), %xmm0
+// 	movq	%xmm0, %rcx
+// 	testl	$32, %esi
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movq	%xmm0, %rax
+// 	movsd	48(%rdi), %xmm0
+// 	movq	%xmm0, %rcx
+// 	testl	$64, %esi
+// 	cmovneq	%rcx, %rax
+// 	testl	$128, %esi
+// 	movq	%rax, %xmm0
+// 	movq	%xmm0, %rax
+// 	movsd	56(%rdi), %xmm0
+// 	movq	%xmm0, %rcx
+// 	cmovneq	%rcx, %rax
+// 	movq	%rax, %xmm0
+// 	movq	%xmm0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

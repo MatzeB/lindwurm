@@ -6,6 +6,9 @@ LLVM expands them before type legalization:
   `extractelement` and one `fadd` or `fmul` per lane, in lane order from
   the start value, as ExpandReductions' ordered reduction does. That is
   right whatever fast-math flags the call has.
+- `llvm.experimental.vector.extract.last.active` selects each lane over the
+  preceding result, in increasing lane order, starting from the fallback.
+  The highest active lane wins; an all-false mask returns the fallback.
 - `llvm.experimental.cttz.elts`, the number of the first set lane of a mask
   or the number of lanes if none is, becomes SelectionDAGBuilder's
   expansion: the lanes' numbers counted down from the number of lanes,
@@ -18,7 +21,7 @@ whether it changed the function.
 
 from __future__ import annotations
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import emit_before, replace_pure
@@ -99,6 +102,32 @@ def _first_set_lane(operation: Operation) -> Operation:
     return emit_before(operation, ops.I_Sub, typ, (ConstantInt(typ, lanes), maximum))
 
 
+def _last_active_lane(operation: Operation) -> Operation:
+    name = _call_name(operation)
+    arguments = g.call_arguments(operation)
+    typ = g.value_type(arguments[0]) if len(arguments) == 3 else None
+    if not isinstance(typ, VectorType) or typ.scalable:
+        raise ValueError(f"Invalid {name}")
+    vector, mask, fallback = arguments
+    element = typ.element_type
+    if (
+        g.value_type(mask) != VectorType(IntegerType(1), typ.num_elements)
+        or g.value_type(fallback) != element
+        or g.attr(operation, "function_type").return_type != element
+    ):
+        raise ValueError(f"Invalid {name}")
+    result: Value | Operation = fallback
+    for n in range(typ.num_elements):
+        index = ConstantInt(IntegerType(64), n)
+        lane = emit_before(operation, ops.I_ExtractElement, element, (vector, index))
+        active = emit_before(
+            operation, ops.I_ExtractElement, IntegerType(1), (mask, index)
+        )
+        result = emit_before(operation, ops.I_Select, element, (active, lane, result))
+    assert isinstance(result, Operation)
+    return result
+
+
 def expand_vector_intrinsics(function: MIFunction) -> bool:
     """Expand the vector intrinsics the module documentation lists."""
     changed = False
@@ -111,6 +140,8 @@ def expand_vector_intrinsics(function: MIFunction) -> bool:
                 name.split(".")[3] in _ORDERED_REDUCTIONS
             ):
                 replace_pure(operation, _ordered_reduction(operation))
+            elif name.startswith("llvm.experimental.vector.extract.last.active."):
+                replace_pure(operation, _last_active_lane(operation))
             elif name.startswith("llvm.experimental.cttz.elts."):
                 replace_pure(operation, _first_set_lane(operation))
             else:

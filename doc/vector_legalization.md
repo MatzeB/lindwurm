@@ -256,7 +256,11 @@ vector operations before types are legalized, independent of them:
   after the one before (`_masked_part()`), and has no lane form: it never
   unrolls, and a neighbor that does hands it its lanes put together.
 - `expand_vector_intrinsics()` (`isel/vector_intrinsics.py`): ordered
-  `llvm.vector.reduce.fadd`/`fmul` and `llvm.experimental.cttz.elts`.
+  `llvm.vector.reduce.fadd`/`fmul`, `llvm.experimental.cttz.elts`, and
+  `llvm.experimental.vector.extract.last.active`. Last-active extraction
+  selects each lane over the previous result in increasing lane order,
+  starting from the supplied fallback. This keeps the highest active lane,
+  preserves its bits, and returns the fallback for an empty mask.
 - Aggregates with vector members: `insertvalue`/`extractvalue` of a
   vector of a legal type need nothing. An illegal one would have to be
   taken apart into its members first, as `ComputeValueVTs()` does (step 5
