@@ -193,7 +193,9 @@ impl LoopRecurrences<'_> {
                 base: None,
             }));
         }
-        if !narrow.step.is_constant() {
+        // An exit PHI is its value at the exit. Do not reinterpret that
+        // already-escaping SSA value as a progressing in-loop widened read.
+        if !self.local(read.header, read.value)? || !narrow.step.is_constant() {
             return Ok(None);
         }
         let Some(Some(count)) = self.range_counts.get(&read.header) else {

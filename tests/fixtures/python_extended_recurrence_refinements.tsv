@@ -66,3 +66,7 @@ recurrence_enclosing.ll	nested	inner	quotient	false	129	false	-	129:0:u129(64:0:
 recurrence_enclosing.ll	nested	inner	maximum	false	129	false	-	129:0:u129(64:0:umax64(64:0:router(64:0:start=1;64:0:stride=1)=1,64:17:)=1)=1	129:0:
 recurrence_extensions.ll	nested_extension	inner	signed	false	129	false	-	129:0:router(129:0:;129:1:)=1	129:0:
 recurrence_extensions.ll	cast_chain	loop	sz	false	129	false	-	129:0:u129(64:0:u64(8:0:a=1)=1)=1	129:0:
+recurrence_shifted.ll	zero_stride	loop	current	true	65	false	-	65:1:	65:0:
+recurrence_shifted.ll	zero_stride	loop	current	false	65	false	-	65:1:	65:0:
+recurrence_shifted.ll	zero_stride	loop	next	true	65	false	-	65:1:	65:0:
+recurrence_shifted.ll	zero_stride	loop	next	false	65	false	-	65:1:	65:0:

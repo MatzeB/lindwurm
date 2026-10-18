@@ -12,7 +12,7 @@ from io import StringIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FIXTURES = ["recurrence_expressions.ll", "recurrence_merges.ll", "recurrence_invariants.ll", "recurrence_entries.ll", "recurrence_products.ll", "recurrence_quotients.ll", "recurrence_minmax.ll", "recurrence_enclosing.ll", "recurrence_extensions.ll"]
+FIXTURES = ["recurrence_expressions.ll", "recurrence_merges.ll", "recurrence_invariants.ll", "recurrence_entries.ll", "recurrence_products.ll", "recurrence_quotients.ll", "recurrence_minmax.ll", "recurrence_enclosing.ll", "recurrence_extensions.ll", "recurrence_shifted.ll"]
 
 
 def generate(python_root: Path, extended: bool = False, refinements: list[str] | None = None):

@@ -448,6 +448,92 @@ recurrence_extensions.ll	cast_chain	loop	value	ss	-128:127	?
 recurrence_extensions.ll	cast_chain	loop	value	zs	0:65535	0:65535
 recurrence_extensions.ll	cast_chain	loop	value	narrow	?	?
 recurrence_extensions.ll	cast_chain	loop	value	restored	-128:127	?
+recurrence_shifted.ll	scalar	loop	count	?
+recurrence_shifted.ll	scalar	loop	value	start	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	scalar	loop	value	stride	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	scalar	loop	value	again	?	?
+recurrence_shifted.ll	scalar	loop	value	future	?	?
+recurrence_shifted.ll	scalar	loop	value	late	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	scalar	loop	counter	late	?	?
+recurrence_shifted.ll	scalar	loop	value	current	?	?
+recurrence_shifted.ll	scalar	loop	counter	current	?	?
+recurrence_shifted.ll	scalar	loop	value	next	?	?
+recurrence_shifted.ll	scalar	loop	counter	next	?	?
+recurrence_shifted.ll	chain	loop	count	?
+recurrence_shifted.ll	chain	loop	value	start	-128:127	0:255
+recurrence_shifted.ll	chain	loop	value	stride	-128:127	0:255
+recurrence_shifted.ll	chain	loop	value	again	?	?
+recurrence_shifted.ll	chain	loop	value	first	?	?
+recurrence_shifted.ll	chain	loop	value	second	?	?
+recurrence_shifted.ll	chain	loop	value	late2	-128:127	0:255
+recurrence_shifted.ll	chain	loop	counter	late2	?	?
+recurrence_shifted.ll	chain	loop	value	late1	?	?
+recurrence_shifted.ll	chain	loop	counter	late1	?	?
+recurrence_shifted.ll	chain	loop	value	current	?	?
+recurrence_shifted.ll	chain	loop	counter	current	?	?
+recurrence_shifted.ll	chain	loop	value	wide	0:255	0:255
+recurrence_shifted.ll	chain	loop	counter	wide	?	?
+recurrence_shifted.ll	chain	loop	value	signed	-128:127	?
+recurrence_shifted.ll	chain	loop	counter	signed	?	?
+recurrence_shifted.ll	chain	loop	value	next	?	?
+recurrence_shifted.ll	chain	loop	counter	next	?	?
+recurrence_shifted.ll	pointer	loop	count	?
+recurrence_shifted.ll	pointer	loop	value	base	0:0	0:0
+recurrence_shifted.ll	pointer	loop	value	stride	-9223372036854775808:9223372036854775807	0:18446744073709551615
+recurrence_shifted.ll	pointer	loop	value	again	?	?
+recurrence_shifted.ll	pointer	loop	value	future	-9223372036854775808:9223372036854775807	0:18446744073709551615
+recurrence_shifted.ll	pointer	loop	value	late	0:0	0:0
+recurrence_shifted.ll	pointer	loop	counter	late	?	?
+recurrence_shifted.ll	pointer	loop	value	current	-9223372036854775808:9223372036854775807	0:18446744073709551615
+recurrence_shifted.ll	pointer	loop	counter	current	?	?
+recurrence_shifted.ll	pointer	loop	value	address	3:3	3:3
+recurrence_shifted.ll	pointer	loop	counter	address	?	?
+recurrence_shifted.ll	pointer	loop	value	integer	?	?
+recurrence_shifted.ll	pointer	loop	counter	integer	?	?
+recurrence_shifted.ll	pointer	loop	value	next	?	?
+recurrence_shifted.ll	pointer	loop	counter	next	?	?
+recurrence_shifted.ll	mismatch	loop	count	?
+recurrence_shifted.ll	mismatch	loop	value	start	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	mismatch	loop	value	stride	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	mismatch	loop	value	again	?	?
+recurrence_shifted.ll	mismatch	loop	value	future	?	?
+recurrence_shifted.ll	mismatch	loop	value	wrong	?	?
+recurrence_shifted.ll	mismatch	loop	value	late	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	mismatch	loop	value	current	?	?
+recurrence_shifted.ll	mismatch	loop	counter	current	?	?
+recurrence_shifted.ll	mismatch	loop	value	next	?	?
+recurrence_shifted.ll	mismatch	loop	counter	next	?	?
+recurrence_shifted.ll	multiple_backedges	loop	count	?
+recurrence_shifted.ll	multiple_backedges	loop	value	choose	?	?
+recurrence_shifted.ll	multiple_backedges	loop	value	late	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	multiple_backedges	loop	value	current	1:1	1:1
+recurrence_shifted.ll	multiple_backedges	loop	counter	current	?	?
+recurrence_shifted.ll	multiple_backedges	loop	value	next	2:2	2:2
+recurrence_shifted.ll	multiple_backedges	loop	counter	next	?	?
+recurrence_shifted.ll	zero_stride	loop	count	?
+recurrence_shifted.ll	zero_stride	loop	value	again	?	?
+recurrence_shifted.ll	zero_stride	loop	value	late	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	zero_stride	loop	value	current	1:1	1:1
+recurrence_shifted.ll	zero_stride	loop	value	next	1:1	1:1
+recurrence_shifted.ll	mutual	loop	count	?
+recurrence_shifted.ll	mutual	loop	value	again	?	?
+recurrence_shifted.ll	mutual	loop	value	a	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	mutual	loop	value	b	-2147483648:2147483647	0:4294967295
+recurrence_shifted.ll	bounded	loop	count	9
+recurrence_shifted.ll	bounded	loop	value	late	0:0	0:0
+recurrence_shifted.ll	bounded	loop	counter	late	0:9	0:9
+recurrence_shifted.ll	bounded	loop	value	current	1:1	1:1
+recurrence_shifted.ll	bounded	loop	counter	current	1:10	1:10
+recurrence_shifted.ll	bounded	loop	value	wide	0:0	0:0
+recurrence_shifted.ll	bounded	loop	counter	wide	0:9	0:9
+recurrence_shifted.ll	bounded	loop	value	signed	0:0	0:0
+recurrence_shifted.ll	bounded	loop	counter	signed	0:9	0:9
+recurrence_shifted.ll	bounded	loop	value	next	2:2	2:2
+recurrence_shifted.ll	bounded	loop	counter	next	2:11	2:11
+recurrence_shifted.ll	bounded	loop	value	go	?	?
+recurrence_shifted.ll	bounded	loop	value	escaped	0:0	0:0
+recurrence_shifted.ll	bounded	loop	counter	escaped	0:9	0:9
+recurrence_shifted.ll	bounded	loop	value	result	0:255	0:255
 recurrence_ranges.ll	guarded	loop	count	99
 recurrence_ranges.ll	guarded	loop	guard	n	1:100
 recurrence_ranges.ll	guarded	loop	value	n	1:100	1:100

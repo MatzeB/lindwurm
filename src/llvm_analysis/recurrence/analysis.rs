@@ -889,9 +889,10 @@ impl<'m> LoopRecurrences<'m> {
                     let itself = self.opaque_read(read)?.unwrap();
                     let mut step: Option<Linear> = None;
                     let mut valid = true;
-                    for update in updates {
+                    for update in &updates {
                         let Some(difference) = update
-                            .map(|update| self.combine(start.ty.clone(), &update, &itself, -1))
+                            .as_ref()
+                            .map(|update| self.combine(start.ty.clone(), update, &itself, -1))
                             .transpose()?
                             .flatten()
                         else {
@@ -911,6 +912,11 @@ impl<'m> LoopRecurrences<'m> {
                     active_phis -= 1;
                     let result = if valid {
                         step.map(|step| Expression { step, ..start })
+                    } else if count == 1 {
+                        match updates[0].as_ref() {
+                            Some(update) => self.shifted_phi(read.header, &start, update)?,
+                            None => None,
+                        }
                     } else {
                         None
                     };
@@ -1000,6 +1006,30 @@ impl<'m> LoopRecurrences<'m> {
             }
         }
         Ok(results.pop().unwrap())
+    }
+    /// A single backedge may read an independently modeled counter one
+    /// iteration late: {s + d,+,d} becomes {s,+,d}. Full-DAG invariance checks
+    /// exclude opaque local values, including every provisional local PHI.
+    fn shifted_phi(
+        &mut self,
+        header: BlockId,
+        start: &Expression,
+        update: &Expression,
+    ) -> Result<Option<Expression>, RecurrenceError> {
+        if update.has_zero_step()
+            || update.base != start.base
+            || !self.is_loop_invariant(header, start)?
+            || self.has_variant_terms(header, update)?
+        {
+            return Ok(None);
+        }
+        if self.expressions.add(&update.start, &update.step, -1)? != start.start {
+            return Ok(None);
+        }
+        Ok(Some(Expression {
+            step: update.step.clone(),
+            ..start.clone()
+        }))
     }
     fn mentions(&self, expression: &Expression, wanted: ValueId) -> bool {
         if expression.base == Some(wanted) {

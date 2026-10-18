@@ -14,8 +14,9 @@
     "recurrence_quotients.ll": "190ba276ad24e13d980a6c9e88d30c64224f8c6e0c4b683f0b0cc6b5e81233e0",
     "recurrence_minmax.ll": "2b91a13d04a0b276340b0f78d8a47f5b3f9ce14c010c62bd2318feb05df9f408",
     "recurrence_enclosing.ll": "33c1e26f1cdecde18ee614dab50bc207d0cac0a90438cb222da0ed7d76cfc7ff",
-    "recurrence_extensions.ll": "3a91ed4572e60b8cf723a515a0704816c733f3cd84dbc68326a362fce9bd24aa"
+    "recurrence_extensions.ll": "3a91ed4572e60b8cf723a515a0704816c733f3cd84dbc68326a362fce9bd24aa",
+    "recurrence_shifted.ll": "2c150e3afb713816683e36d48f23b68522726fc8e4073a2780a8514c3c014708"
   },
-  "descriptions": 327,
-  "output_sha256": "125acd5bed8e0604f57b981a510de3e5631f9762fc7945ee1cececa7886fbc4d"
+  "descriptions": 381,
+  "output_sha256": "493d4e8db7799181c5dc9475371be9eb9d7d1d0ec20a5d24b5843b13757a8c88"
 }

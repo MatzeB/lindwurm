@@ -8617,3 +8617,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   analysis still is not connected to transformation execution; pass-output
   coverage is unchanged. Shifted PHIs, additional nonnegative refinements and
   the general use/formula/cost/expansion solver remain open.
+
+
+## 2026-10-17 — Shifted PHIs and widened exit-value scope
+
+- Added a single-backedge shifted-PHI fallback after ordinary self-update
+  analysis fails. An entry s and independently modeled update {s+d,+,d}
+  produce {s,+,d}, retaining native pointer bases and modular widths. Full
+  expression-DAG invariance checks reject opaque local/provisional PHI terms.
+  The normal successful path does not run the fallback or clone update forms.
+- The shared iterative evaluator handles symbolic strides, lag chains, pointer
+  counters and widened reads. Mismatched starts, different pointer bases,
+  multiple backedge occurrences, zero-step sources and mutually dependent PHIs
+  retain conservative opaque descriptions, matching the reference's scope.
+- The bounded fixture exposed a remaining exit-PHI case in range-based widening:
+  an escaping narrow recurrence was treated as a progressing widened read.
+  Progressing range proofs now require an in-loop source. Escaping values retain
+  their own opaque extended SSA value, consistent with Python. Enclosing-loop
+  invariant recurrence widening remains supported.
+- Added an LLVM 21.1.8-verified fixture. Pinned ordinary descriptions grow from
+  327 to 381 (762 checks in both query orders); direct extended queries grow
+  from 594 to 690 (1,380 checks), with 72 reference-derived invariant refinements
+  and 618 exact matches. Range observations grow from 539 to 625 (1,250 checks),
+  retaining one documented precision improvement. The 924 algebra expectations
+  remain current. No new Python correctness defect was found or source changed.
+- New independent tests simulate simultaneous PHI updates for wrapping integers,
+  pointer offsets and defined NSW/NUW widened lag chains. Tests also cover
+  decline cases, stable bounded exit values and a 2,048-PHI chain queried at its
+  final lag before its source counter. Focused gates pass 52 tests across five
+  targets: /tmp/llparse_shifted_focused_tests.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_shifted_clippy.log. Formatting/diff checks pass.
+- Main/validation description and range examples were rebuilt. Live comparisons
+  pass: /tmp/llparse_shifted_ordinary_live.log,
+  /tmp/llparse_shifted_extended_live.log and /tmp/llparse_shifted_ranges_live.log.
+  All expectation generators' --check pass. Full-suite/broad transformation
+  replays were not repeated because this analysis is not yet wired into pass
+  execution; final-pass output coverage is unchanged. Next is interesting-use
+  collection, with additional nonnegative refinements driven by concrete cases;
+  the general formula/cost/expansion solver remains unported.

@@ -15,9 +15,10 @@
     "recurrence_minmax.ll": "2b91a13d04a0b276340b0f78d8a47f5b3f9ce14c010c62bd2318feb05df9f408",
     "recurrence_enclosing.ll": "33c1e26f1cdecde18ee614dab50bc207d0cac0a90438cb222da0ed7d76cfc7ff",
     "recurrence_extensions.ll": "3a91ed4572e60b8cf723a515a0704816c733f3cd84dbc68326a362fce9bd24aa",
+    "recurrence_shifted.ll": "2c150e3afb713816683e36d48f23b68522726fc8e4073a2780a8514c3c014708",
     "recurrence_ranges.ll": "906202bf1e32165c6f6a45d8daac43098f144df2ed87d3d9e8bada3adc161ac2"
   },
-  "observations": 539,
+  "observations": 625,
   "native_differences": [
     {
       "key": [
@@ -38,5 +39,5 @@
       "reason": "Native descriptor retains the guard-refined mask expression; exhaustive guarded input test proves the tighter range."
     }
   ],
-  "output_sha256": "6f2866f2f841e02a0e14336ef927ad23c36963d97c7009d39cd066ce8790ffbd"
+  "output_sha256": "c0676b84f167551145312debaeef4d93909b44203d51aa1ce5016b091f9f150f"
 }

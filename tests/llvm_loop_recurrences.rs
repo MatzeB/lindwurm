@@ -135,6 +135,10 @@ fn describe(
 fn symbolic_pointer_and_merged_recurrences_match_python_in_forward_and_reverse_query_order() {
     let cases = [
         (
+            "recurrence_shifted.ll",
+            include_str!("fixtures/recurrence_shifted.ll"),
+        ),
+        (
             "recurrence_extensions.ll",
             include_str!("fixtures/recurrence_extensions.ll"),
         ),
@@ -849,4 +853,235 @@ fn extended_long_flagged_updates_remain_iterative_and_query_order_independent() 
     let normal = analysis.describe(header, update_id).unwrap().unwrap();
     assert_eq!(normal.start.constant().to_bigint(), BigInt::from(length));
     assert_eq!(normal.step.constant().to_bigint(), BigInt::from(length));
+}
+
+#[test]
+fn shifted_integer_pointer_and_widened_chains_match_simultaneous_phi_execution() {
+    let module = llvm_parse::parse_module(include_str!("fixtures/recurrence_shifted.ll")).unwrap();
+    let f = function(&module, "scalar");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let late = analysis
+        .describe(header, value(&module, f, "late"))
+        .unwrap()
+        .unwrap();
+    let current = analysis
+        .describe(header, value(&module, f, "current"))
+        .unwrap()
+        .unwrap();
+    for start in [0_i32, 1, -7, i32::MIN, i32::MAX] {
+        for stride in [0_i32, 1, -1, 7, i32::MIN] {
+            let values = [
+                (value(&module, f, "start"), BigInt::from(start)),
+                (value(&module, f, "stride"), BigInt::from(stride)),
+            ];
+            let (mut a, mut b) = (start, start.wrapping_add(stride));
+            for iteration in 0..32 {
+                for (expression, expected) in [(&late, a), (&current, b)] {
+                    let computed = evaluate_extended_linear(
+                        analysis.expressions(),
+                        &expression.start,
+                        &values,
+                    ) + BigInt::from(iteration)
+                        * evaluate_extended_linear(
+                            analysis.expressions(),
+                            &expression.step,
+                            &values,
+                        );
+                    assert_eq!(
+                        computed & ((BigInt::from(1) << 32) - 1),
+                        BigInt::from(expected as u32)
+                    );
+                }
+                (a, b) = (b, b.wrapping_add(stride));
+            }
+        }
+    }
+    let f = function(&module, "pointer");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let expressions: Vec<_> = ["late", "current", "address"]
+        .iter()
+        .map(|name| {
+            analysis
+                .describe(header, value(&module, f, name))
+                .unwrap()
+                .unwrap()
+        })
+        .collect();
+    for expression in &expressions {
+        assert_eq!(expression.base, Some(value(&module, f, "base")));
+    }
+    for stride in [0_i64, 1, -1, 8, i64::MAX] {
+        let values = [(value(&module, f, "stride"), BigInt::from(stride))];
+        let (mut a, mut b) = (0_u64, stride as u64);
+        for iteration in 0..32 {
+            for (expression, expected) in expressions.iter().zip([a, b, a.wrapping_add(3)]) {
+                let computed =
+                    evaluate_extended_linear(analysis.expressions(), &expression.start, &values)
+                        + BigInt::from(iteration)
+                            * evaluate_extended_linear(
+                                analysis.expressions(),
+                                &expression.step,
+                                &values,
+                            );
+                assert_eq!(
+                    computed & ((BigInt::from(1) << 64) - 1),
+                    BigInt::from(expected)
+                );
+            }
+            (a, b) = (b, b.wrapping_add(stride as u64));
+        }
+    }
+    let f = function(&module, "chain");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let expressions: Vec<_> = ["late2", "late1", "current", "wide", "signed"]
+        .iter()
+        .map(|name| {
+            analysis
+                .describe(header, value(&module, f, name))
+                .unwrap()
+                .unwrap()
+        })
+        .collect();
+    for start in [0_i64, 3, 7] {
+        for stride in [0_i64, 1, 2, 5] {
+            let values = [
+                (value(&module, f, "start"), BigInt::from(start)),
+                (value(&module, f, "stride"), BigInt::from(stride)),
+            ];
+            let (mut a, mut b, mut c) = (start, start + stride, start + 2 * stride);
+            for iteration in 0..32 {
+                if c + stride > 127 {
+                    break;
+                } // All NSW/NUW updates remain defined.
+                for (expression, expected) in expressions.iter().zip([a, b, c, a, a]) {
+                    let computed = evaluate_extended_linear(
+                        analysis.expressions(),
+                        &expression.start,
+                        &values,
+                    ) + BigInt::from(iteration)
+                        * evaluate_extended_linear(
+                            analysis.expressions(),
+                            &expression.step,
+                            &values,
+                        );
+                    assert_eq!(computed, BigInt::from(expected));
+                }
+                (a, b, c) = (b, c, c + stride);
+            }
+        }
+    }
+}
+
+#[test]
+fn shifted_phi_declines_bad_starts_multiple_edges_cycles_and_different_pointer_bases() {
+    let module = llvm_parse::parse_module(include_str!("fixtures/recurrence_shifted.ll")).unwrap();
+    for (name, values) in [
+        ("mismatch", vec!["late"]),
+        ("multiple_backedges", vec!["late"]),
+        ("zero_stride", vec!["late"]),
+        ("mutual", vec!["a", "b"]),
+    ] {
+        let f = function(&module, name);
+        let header = block(&module, f, "loop");
+        let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+        for name in values {
+            assert!(
+                analysis
+                    .describe(header, value(&module, f, name))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+    let module = llvm_parse::parse_module("define ptr @f(ptr %a, ptr %b, i1 %again) {\nentry:\n%future = getelementptr i8, ptr %b, i64 1\nbr label %loop\nloop:\n%late = phi ptr [ %a, %entry ], [ %current, %loop ]\n%current = phi ptr [ %future, %entry ], [ %next, %loop ]\n%next = getelementptr i8, ptr %current, i64 1\nbr i1 %again, label %loop, label %exit\nexit: ret ptr %late\n}\n").unwrap();
+    let f = function(&module, "f");
+    let header = block(&module, f, "loop");
+    let late = value(&module, f, "late");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    assert!(analysis.describe(header, late).unwrap().is_none());
+    assert_eq!(
+        analysis.describe_any(header, late).unwrap().unwrap().base,
+        Some(late)
+    );
+}
+
+#[test]
+fn bounded_shifted_counters_widen_but_escaping_phis_keep_the_exit_value() {
+    let module = llvm_parse::parse_module(include_str!("fixtures/recurrence_shifted.ll")).unwrap();
+    let f = function(&module, "bounded");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    assert_eq!(analysis.max_backedge_count(header).unwrap(), Some(9.into()));
+    for name in ["wide", "signed"] {
+        let expression = analysis
+            .describe(header, value(&module, f, name))
+            .unwrap()
+            .unwrap();
+        for iteration in 0..10 {
+            assert_eq!(
+                expression.start.constant().to_bigint()
+                    + BigInt::from(iteration) * expression.step.constant().to_bigint(),
+                BigInt::from(iteration)
+            );
+        }
+    }
+    let escaped = value(&module, f, "escaped");
+    let result = analysis
+        .describe(header, value(&module, f, "result"))
+        .unwrap()
+        .unwrap();
+    assert!(result.has_zero_step());
+    assert_eq!(
+        evaluate_extended_linear(
+            analysis.expressions(),
+            &result.start,
+            &[(escaped, 9.into())]
+        ),
+        BigInt::from(9)
+    );
+    for signed in [true, false] {
+        let read = analysis
+            .describe_extended(header, escaped, signed, 17)
+            .unwrap()
+            .unwrap();
+        assert!(read.has_zero_step());
+        assert_eq!(
+            evaluate_extended_linear(analysis.expressions(), &read.start, &[(escaped, 9.into())]),
+            BigInt::from(9)
+        );
+    }
+}
+
+#[test]
+fn long_shifted_phi_chains_remain_iterative_when_the_last_lag_is_queried_first() {
+    let length = 2048;
+    let mut source = "define void @f() {\nentry: br label %loop\nloop:\n".to_string();
+    for index in 0..length {
+        let update = if index + 1 == length {
+            "current".to_string()
+        } else {
+            format!("late{}", index + 1)
+        };
+        source.push_str(&format!(
+            "%late{index} = phi i32 [ {index}, %entry ], [ %{update}, %loop ]\n"
+        ));
+    }
+    source.push_str(&format!("%current = phi i32 [ {length}, %entry ], [ %next, %loop ]\n%next = add nsw i32 %current, 1\nbr label %loop\n}}\n"));
+    let module = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&module, "f");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let late = value(&module, f, "late0");
+    let wide = analysis
+        .describe_extended(header, late, true, 65)
+        .unwrap()
+        .unwrap();
+    assert!(wide.start.is_zero());
+    assert_eq!(wide.step.constant().to_bigint(), BigInt::from(1));
+    let narrow = analysis.describe(header, late).unwrap().unwrap();
+    assert!(narrow.start.is_zero());
+    assert_eq!(narrow.step.constant().to_bigint(), BigInt::from(1));
 }

@@ -44,15 +44,16 @@ case. Those numbers do not establish general strength-reduction parity.
    GEPs with matching pointer/index widths. describe_any retains opaque terms;
    describe filters loop-local opaque terms. has_zero_step, has_variant_terms and
    is_loop_invariant distinguish modeled progress from unmodeled local values.
-   The 327 ordinary Python reference descriptions are checked in both query orders;
+   The 381 ordinary Python reference descriptions are checked in both query orders;
    native 8,192-instruction update evaluation is stack safe (Python PY-008).
    Invariant min/max intrinsics and ordered compare/select forms are modeled.
    Enclosing header PHIs now become explicit recurrence terms, with outside-in
    iterative analysis and pointer bases preserved. Range queries now provide
    entry guards, conservative maximum backedge counts and mathematical bounds
    for all current term kinds. Sign/zero-extended reads now use typed nsw/nuw
-   arithmetic proofs and bounded recurrence ranges. Next complete shifted PHIs
-   and additional nonnegative-counter refinements. General GEPs
+   arithmetic proofs and bounded recurrence ranges. Single-backedge shifted
+   PHIs now retain independently modeled strides and pointer bases. Next port
+   interesting uses, adding further nonnegative refinements where needed. General GEPs
    still belong to preparation; unmatched expressions stay opaque rather than
    becoming false affine facts. The new analysis is not wired into pass execution.
 
@@ -203,7 +204,7 @@ extensions remain to be ported.
 
 The nested-loop fixture covers scalar and pointer counters through three loop
 levels, same-loop cancellation, symbolic strides, products, truncation, unsigned
-quotients and min/max. The reference inventory now contains 327 descriptions,
+quotients and min/max. The reference inventory now contains 381 descriptions,
 checked in both query orders and through the live diagnostic. Independent native
 arithmetic checks use separate iteration counts, widths 1–257, unrelated loops
 and local factors. This remains analysis groundwork; general pass execution and
@@ -232,8 +233,8 @@ overshoot, must fit. Python misses these conditions (PY-012/PY-013); the native
 regressions remain separate from ordinary parity expectations.
 
 The new recurrence_ranges diagnostic and pinned generator expose guards, counts,
-start ranges and full modeled-counter ranges. There are 539 reference
-observations: 538 exact matches plus one explicit native precision improvement.
+start ranges and full modeled-counter ranges. There are 625 reference
+observations: 624 exact matches plus one explicit native precision improvement.
 For the guarded masked sign extension, native analysis retains the guard-refined
 expression and proves [0, 96] in both interpretations. Python conservatively
 reports signed [-128, 120] and no unsigned bound. The manifest records both, and
@@ -275,8 +276,8 @@ Enclosing recurrences widen their starts and signed steps only with the required
 range proof. Truncations remain barriers. Escaping PHIs retain their exit value
 rather than pulling an opaque loop-local operand past the exit.
 
-Direct extended-query expectations preserve 594 original Python observations.
-526 match exactly; 68 have separately recorded invariant refinements, derived
+Direct extended-query expectations preserve 690 original Python observations.
+618 match exactly; 72 have separately recorded invariant refinements, derived
 without Rust output by extending a strictly invariant ordinary description in
 Python's algebra after its range query succeeds. The primary reference TSV is
 unchanged by this policy; a companion refinement TSV and manifest hash record
@@ -291,6 +292,32 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ~/dev/llparse/.venv/bin/python scripts/generate_loop_recurrence_expectations.py --extended --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/recurrence_descriptions
 ```
 
-Shifted PHIs and further known-nonnegative normalization remain. The general
-use/formula/cost/expansion solver is still unported; this analysis is not yet
-connected to transformation execution.
+Shifted PHIs are now supported as described below. Further known-nonnegative
+normalization remains; the next port stage is interesting-use collection.
+The general formula/cost/expansion solver is still unported, and this analysis
+is not yet connected to transformation execution.
+
+
+## Shifted PHIs
+
+A PHI with one backedge may take another independently modeled counter's value
+one iteration late. If its entry expression is s and the update is
+{s + d,+,d}, its description is {s,+,d}. The native helper checks invariant entry
+terms, identical pointer bases, a nonzero modeled update step and the modular
+start/step identity. Checks through the complete expression DAG reject opaque
+local values, including provisional PHIs hidden in compound terms. The helper
+runs only after the ordinary self-update test fails.
+
+This supports symbolic strides, wrapping integers, pointer offsets, lag chains
+and compatible wider reads on the same iterative evaluator. Multiple backedge
+occurrences, mismatched starts, differing pointer bases, zero-step source
+counters and mutually dependent PHIs decline this fallback, matching Python's
+supported cases. A 2,048-PHI chain is tested with its final lag queried first.
+Independent simultaneous-PHI simulations cover integer wrapping, pointer offsets
+and defined NSW/NUW widened prefixes.
+
+Range-based widening applies to progressing in-loop reads. An escaping SSA value
+whose narrow description still carries a recurrence retains an opaque extended
+exit value; it must not be assigned the body counter's progression. The bounded
+shifted-loop fixture exercises this boundary for casts and explicit API reads.
+No new Python correctness defect was found in these cases.
