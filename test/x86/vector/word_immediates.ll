@@ -146,3 +146,40 @@ define void @word_paq(i32 %v, ptr %out) #1 {
 
 attributes #0 = { "target-cpu"="x86-64" }
 attributes #1 = { "target-cpu"="haswell" }
+
+; An escaping inserted vector retains its own defined zero lane.
+define void @word_paq_shared(i32 %v, ptr %out) #1 {
+  %n = trunc i32 %v to i16
+  %r = insertelement <4 x i16> <i16 poison, i16 0, i16 poison, i16 poison>, i16 %n, i64 0
+  %s = shufflevector <4 x i16> %r, <4 x i16> poison, <4 x i32> <i32 0, i32 1, i32 0, i32 0>
+  %save = getelementptr i8, ptr %out, i64 8
+  store <4 x i16> %r, ptr %save, align 1
+  store <4 x i16> %s, ptr %out, align 1
+  ret void
+}
+
+; Upper scalar repetitions cannot be replaced by MOVD's high zero words.
+define void @word_scalar_upper(i32 %v, ptr %out) #1 {
+  %n = trunc i32 %v to i16
+  %r = insertelement <8 x i16> zeroinitializer, i16 %n, i64 0
+  %s = shufflevector <8 x i16> %r, <8 x i16> poison, <8 x i32> <i32 0, i32 1, i32 0, i32 0, i32 0, i32 5, i32 6, i32 7>
+  store <8 x i16> %s, ptr %out, align 1
+  ret void
+}
+
+define void @word_nonzero_shuffle(i32 %v, ptr %out) #1 {
+  %n = trunc i32 %v to i16
+  %r = insertelement <4 x i16> <i16 0, i16 7, i16 0, i16 0>, i16 %n, i64 0
+  %s = shufflevector <4 x i16> %r, <4 x i16> poison, <4 x i32> <i32 0, i32 1, i32 0, i32 0>
+  store <4 x i16> %s, ptr %out, align 1
+  ret void
+}
+
+; MOVD also supplies the zero high half of a full XMM result.
+define void @word_scalar_wide(i32 %v, ptr %out) #1 {
+  %n = trunc i32 %v to i16
+  %r = insertelement <8 x i16> zeroinitializer, i16 %n, i64 0
+  %s = shufflevector <8 x i16> %r, <8 x i16> poison, <8 x i32> <i32 0, i32 1, i32 0, i32 0, i32 4, i32 5, i32 6, i32 7>
+  store <8 x i16> %s, ptr %out, align 1
+  ret void
+}

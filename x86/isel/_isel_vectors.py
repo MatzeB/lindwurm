@@ -425,9 +425,15 @@ def _insert_lane(
     width = element_bits(typ)
     integer = isinstance(typ.element_type, (IntegerType, PointerType))
     sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
-    if index == 0 and integer and _zero_other_lanes(source):
+    if (
+        index == 0
+        and integer
+        and (width >= 32 or not (width == 16 or sse41))
+        and _zero_other_lanes(source)
+    ):
         # MOVD/MOVQ clear the remaining lanes without retaining a zero vector.
-        # A byte or word must first clear the unused bits in MOVD's low dword.
+        # A narrow byte needs clearing first where PINSRB is unavailable.
+        # Retain one-instruction PINSRB/W rather than add a GPR extension.
         value = (
             isel._isel_zero_extended_to(ctx, block, scalar, width, 32)
             if width < 32
@@ -669,6 +675,10 @@ def _word_shuffle(
     source = defined[0][1][0]
     if any(value is not source for _, (value, _) in defined):
         return None
+    if g.matches(source, generic_ops.I_InsertElement):
+        built = _scalar_word_shuffle(ctx, block, source, mask, choices)
+        if built is not None:
+            return built
     for start, opcode in ((0, ins.I_PSHUFLWri), (4, ins.I_PSHUFHWri)):
         if start and len(mask) != 8:
             continue
@@ -688,6 +698,41 @@ def _word_shuffle(
         )
         return _unary(ctx, block, opcode, source, immediate)
     return None
+
+
+def _scalar_word_shuffle(
+    ctx: X86ISel,
+    block: Block,
+    source: Value,
+    mask: tuple[int | None, ...],
+    choices: list[tuple[Value, int]],
+) -> Value | None:
+    """Shuffle a scalar word and zero lanes directly from MOVD.
+
+    MOVD can leave garbage in word 1 of a narrow scalar's dword, but clears
+    words 2 and above. Select word 2 whenever the original shuffle needs a
+    zero, avoiding the zero extension otherwise needed by the insertion.
+    """
+    insertion = g.operation(source)
+    seed, scalar, index = g.data_inputs(insertion)
+    if (
+        g.int_constant(index) != 0
+        or not _zero_other_lanes(seed)
+        or len(g.data_uses(source)) != 1
+        or any(
+            i >= 4 and choices[i][1] == 0
+            for i, lane in enumerate(mask)
+            if lane is not None
+        )
+    ):
+        return None
+    value = isel._register_move(ctx, block, ins.I_MOVDI2PDIrr, scalar)
+    immediate = sum(
+        (0 if i < len(mask) and mask[i] is not None and choices[i][1] == 0 else 2)
+        << (2 * i)
+        for i in range(4)
+    )
+    return _unary(ctx, block, ins.I_PSHUFLWri, value, immediate)
 
 
 def _ymm_shuffle(

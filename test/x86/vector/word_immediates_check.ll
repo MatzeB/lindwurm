@@ -25,6 +25,10 @@ declare void @build_qword_load(ptr, ptr)
 declare void @word_nonzero(i32, ptr)
 declare void @word_other_index(i32, ptr)
 declare void @word_paq(i32, ptr)
+declare void @word_paq_shared(i32, ptr)
+declare void @word_scalar_upper(i32, ptr)
+declare void @word_nonzero_shuffle(i32, ptr)
+declare void @word_scalar_wide(i32, ptr)
 @expected0 = private constant [16 x i16] [i16 32, i16 89, i16 174, i16 231, i16 202, i16 3, i16 60, i16 117, i16 146, i16 203, i16 4, i16 61, i16 118, i16 175, i16 232, i16 33]
 @expected1 = private constant [16 x i16] [i16 202, i16 3, i16 60, i16 117, i16 174, i16 231, i16 32, i16 89, i16 232, i16 33, i16 146, i16 203, i16 118, i16 175, i16 4, i16 61]
 @expected2 = private constant [16 x i16] [i16 202, i16 3, i16 60, i16 117, i16 202, i16 3, i16 202, i16 3, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90]
@@ -44,6 +48,10 @@ declare void @word_paq(i32, ptr)
 @expected16 = private constant [16 x i16] [i16 235, i16 50, i16 7, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0]
 @expected17 = private constant [16 x i16] [i16 0, i16 0, i16 0, i16 0, i16 235, i16 50, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0]
 @expected18 = private constant [16 x i16] [i16 235, i16 50, i16 0, i16 0, i16 235, i16 50, i16 235, i16 50, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90]
+@expected19 = private constant [16 x i16] [i16 235, i16 50, i16 0, i16 0, i16 235, i16 50, i16 235, i16 50, i16 235, i16 50, i16 0, i16 0, i16 -1, i16 -1, i16 -1, i16 -1]
+@expected20 = private constant [16 x i16] [i16 235, i16 50, i16 0, i16 0, i16 235, i16 50, i16 235, i16 50, i16 235, i16 50, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0]
+@expected21 = private constant [16 x i16] [i16 235, i16 50, i16 7, i16 0, i16 235, i16 50, i16 235, i16 50, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90, i16 90]
+@expected22 = private constant [16 x i16] [i16 235, i16 50, i16 0, i16 0, i16 235, i16 50, i16 235, i16 50, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0]
 
 define i32 @check(i1 %ok, i32 %number, i32 %failures) {
   br i1 %ok, label %pass, label %fail
@@ -163,5 +171,17 @@ define i32 @main() {
   call void @reset()
   call void @word_paq(i32 -123456789, ptr %out)
   %f18 = call i32 @verify(ptr @expected18, i32 19, i32 %f17)
-  ret i32 %f18
+  call void @reset()
+  call void @word_paq_shared(i32 -123456789, ptr %out)
+  %f19 = call i32 @verify(ptr @expected19, i32 20, i32 %f18)
+  call void @reset()
+  call void @word_scalar_upper(i32 -123456789, ptr %out)
+  %f20 = call i32 @verify(ptr @expected20, i32 21, i32 %f19)
+  call void @reset()
+  call void @word_nonzero_shuffle(i32 -123456789, ptr %out)
+  %f21 = call i32 @verify(ptr @expected21, i32 22, i32 %f20)
+  call void @reset()
+  call void @word_scalar_wide(i32 -123456789, ptr %out)
+  %f22 = call i32 @verify(ptr @expected22, i32 23, i32 %f21)
+  ret i32 %f22
 }
