@@ -80,6 +80,38 @@ impl Module {
     pub fn dominance_info(&self, function: FunctionId) -> Result<DominanceInfo<'_>, IrError> {
         self.control_flow_graph(function)?.dominance_info()
     }
+
+    /// The block where an instruction operand is used. Ordinary operands use
+    /// their owner's block; PHI operands use their incoming predecessor block.
+    /// Both value and label slots in a PHI pair denote that same edge. This
+    /// query permits unfilled value slots, but requires filled predecessor
+    /// slots and reciprocal owner links. Auxiliary/debug/constant owners return
+    /// InvalidDominanceUse. No CFG reachability or type compatibility is implied.
+    pub fn operand_use_block(&self, slot: OperandId) -> Result<BlockId, IrError> {
+        let operand = self.operand(slot)?;
+        let OperandOwner::Instruction(user) = operand.owner else {
+            return Err(IrError::InvalidDominanceUse);
+        };
+        let user = self.instruction(user)?;
+        if user.operands().get(operand.index) != Some(&slot) {
+            return Err(IrError::BrokenLink);
+        }
+        if user.opcode != Opcode::Phi {
+            return Ok(user.parent);
+        }
+        let incoming = *user
+            .operands()
+            .get(operand.index | 1)
+            .ok_or(IrError::InvalidPhi)?;
+        let incoming = self.operand(incoming)?.value.ok_or(IrError::BrokenLink)?;
+        let ValueKind::Block(block) = self.value(incoming)?.kind else {
+            return Err(IrError::InvalidPhi);
+        };
+        if self.block(block)?.parent != self.block(user.parent)?.parent {
+            return Err(IrError::CrossFunction);
+        }
+        Ok(block)
+    }
 }
 
 impl DominanceInfo<'_> {
@@ -290,6 +322,45 @@ impl DominanceInfo<'_> {
             < self.positions.get(&before).ok_or(IrError::BrokenLink)?)
     }
 
+    /// Whether a hypothetical ordinary result inserted immediately before
+    /// `before` would dominate this operand use. Unlike value_available_before,
+    /// the inserted result precedes the anchor itself. PHIs use incoming edges,
+    /// including a terminator anchor in that predecessor. This is a dominance
+    /// query only: it does not prove insertion legality or speculation safety.
+    /// Non-instruction use owners return InvalidDominanceUse. Unreachable uses
+    /// accept any point in the same function, matching value_dominates_use.
+    pub fn insertion_point_dominates_use(
+        &self,
+        before: InstructionId,
+        slot: OperandId,
+    ) -> Result<bool, IrError> {
+        let anchor = self.module.instruction(before)?;
+        let use_block = self.module.operand_use_block(slot)?;
+        if self.module.block(anchor.parent)?.parent != self.function
+            || self.module.block(use_block)?.parent != self.function
+        {
+            return Err(IrError::CrossFunction);
+        }
+        let tree = self.tree.as_ref().ok_or(IrError::InvalidDominanceUse)?;
+        if !tree.is_reachable(use_block) {
+            return Ok(true);
+        }
+        if !tree.is_reachable(anchor.parent) {
+            return Ok(false);
+        }
+        if anchor.parent != use_block {
+            return Ok(tree.dominates(anchor.parent, use_block));
+        }
+        let OperandOwner::Instruction(user) = self.module.operand(slot)?.owner else {
+            return Err(IrError::InvalidDominanceUse);
+        };
+        if self.module.instruction(user)?.opcode == Opcode::Phi {
+            return Ok(true);
+        }
+        Ok(self.positions.get(&before).ok_or(IrError::BrokenLink)?
+            <= self.positions.get(&user).ok_or(IrError::BrokenLink)?)
+    }
+
     /// Check whether a candidate value is available at an instruction operand.
     /// The slot need not be filled; this query does not check type compatibility.
     /// PHI operands use the end of their incoming predecessor (including label
@@ -311,29 +382,7 @@ impl DominanceInfo<'_> {
         {
             return Err(IrError::CrossFunction);
         }
-        if user.operands().get(operand.index) != Some(&slot) {
-            return Err(IrError::BrokenLink);
-        }
-        let use_block = if user.opcode == Opcode::Phi {
-            let incoming = *user
-                .operands()
-                .get(operand.index | 1)
-                .ok_or(IrError::InvalidPhi)?;
-            let incoming = self
-                .module
-                .operand(incoming)?
-                .value
-                .ok_or(IrError::BrokenLink)?;
-            let ValueKind::Block(block) = self.module.value(incoming)?.kind else {
-                return Err(IrError::InvalidPhi);
-            };
-            if self.module.block(block)?.parent != self.function {
-                return Err(IrError::CrossFunction);
-            }
-            block
-        } else {
-            user.parent
-        };
+        let use_block = self.module.operand_use_block(slot)?;
         let Some(tree) = &self.tree else {
             return Err(IrError::InvalidDominanceUse);
         };

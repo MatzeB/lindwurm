@@ -9667,3 +9667,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining work includes chains, reused-increment placement, critical/EH edges
   and broader parity. Detailed target costs remain deferred. The full IR goal
   and backend handoff have not been reached.
+
+## 2026-10-18 — Expose operand use locations and hypothetical insertion dominance
+
+- Added Module::operand_use_block for native instruction slots, including PHI
+  incoming-edge locations and repeated predecessor edges. Value slots may be
+  staged; predecessor slots must resolve. Auxiliary owners return a typed
+  InvalidDominanceUse. Reciprocal links and predecessor function scope are
+  checked. No reachability or type-equivalence claim is implied.
+- Added DominanceInfo::insertion_point_dominates_use to test a hypothetical
+  ordinary result immediately before an instruction. It handles the anchor's
+  own uses, predecessor terminators, bypasses and unreachable uses, separately
+  from operand availability, insertion legality and execution speculation.
+  An ordinary result before invoke can reach its unwind path; invoke's result
+  itself retains its normal-edge-only rule.
+- Existing value dominance, counter-use classification and invariant-fixup
+  collection now share the module use-location query instead of duplicating
+  PHI-edge decoding in the analyses. This supplies the next increment-placement
+  work item with native checks usable by other transformation clients too.
+- The 20-test focused gate passes (dominance, counter-use classification and
+  invariant collection), including over 400 comparisons between hypothetical
+  insertion queries and actual inserted-result dominance across all anchors
+  and operand slots of a CFG with loops, bypasses, parallel PHI edges and a dead
+  predecessor: /tmp/llparse_insertion_point_tests2.log. Staged/owner/scope errors
+  and source-graph immutability have separate cases. Final invoke assertion is
+  rechecked in /tmp/llparse_insertion_point_final_gate.log.
+- Library/affected-target Clippy with denied warnings passes:
+  /tmp/llparse_insertion_point_clippy.log. No Python or target-cost changes.
+  Reused-increment placement remains the active next transformation item;
+  overall IR coverage and backend handoff remain incomplete.

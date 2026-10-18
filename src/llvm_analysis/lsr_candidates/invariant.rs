@@ -56,26 +56,6 @@ fn modeled(module: &Module, id: InstructionId) -> Result<bool, RecurrenceError> 
         _ => false,
     })
 }
-fn edge_block(
-    module: &Module,
-    user: InstructionId,
-    slot: OperandId,
-) -> Result<BlockId, RecurrenceError> {
-    let instruction = module.instruction(user)?;
-    if instruction.opcode != Opcode::Phi {
-        return Ok(instruction.parent);
-    }
-    for edge in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
-        if edge.value == slot {
-            let ValueKind::Block(block) = module.value(input(module, edge.predecessor)?)?.kind
-            else {
-                return Err(IrError::InvalidPhi.into());
-            };
-            return Ok(block);
-        }
-    }
-    Err(IrError::InvalidPhi.into())
-}
 
 impl CandidatePlan {
     /// Account for invariant formula inputs also needed by a dominated,
@@ -313,7 +293,7 @@ impl CandidatePlan {
                     if input(module, slot)? != value {
                         continue;
                     }
-                    let block = edge_block(module, user, slot)?;
+                    let block = module.operand_use_block(slot)?;
                     if !dominated.contains(&block) {
                         continue;
                     }

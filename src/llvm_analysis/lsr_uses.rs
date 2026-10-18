@@ -122,7 +122,7 @@ pub fn classify_counter_uses(
             } else {
                 UseKind::Basic
             };
-            let block = operand_block(module, use_, slot)?;
+            let block = module.operand_use_block(slot)?;
             operands.push(ClassifiedOperand {
                 slot,
                 kind,
@@ -212,7 +212,7 @@ fn post_increment_decision(
         return Ok(NotDominated);
     }
     for &slot in &use_.slots {
-        let block = operand_block(module, use_, slot)?;
+        let block = module.operand_use_block(slot)?;
         if !tree.is_reachable(block) {
             return Ok(Unreachable);
         }
@@ -224,27 +224,6 @@ fn post_increment_decision(
 }
 fn input(module: &Module, slot: OperandId) -> Result<ValueId, RecurrenceError> {
     Ok(module.operand(slot)?.value.ok_or(IrError::BrokenLink)?)
-}
-fn operand_block(
-    module: &Module,
-    use_: &CounterUse,
-    slot: OperandId,
-) -> Result<BlockId, RecurrenceError> {
-    let instruction = module.instruction(use_.user)?;
-    if instruction.opcode != Opcode::Phi {
-        return Ok(instruction.parent);
-    }
-    for incoming in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
-        if incoming.value != slot {
-            continue;
-        }
-        let ValueKind::Block(block) = module.value(input(module, incoming.predecessor)?)?.kind
-        else {
-            return Err(IrError::InvalidPhi.into());
-        };
-        return Ok(block);
-    }
-    Err(IrError::InvalidPhi.into())
 }
 pub(crate) fn memory_access(
     module: &Module,

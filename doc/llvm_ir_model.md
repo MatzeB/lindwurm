@@ -483,6 +483,21 @@ separate operand-assignment check. PHIs use their incoming predecessor; label
 slots denote the same incoming-edge location. Non-instruction operand owners
 return `InvalidDominanceUse`; foreign/cross-function handles are rejected.
 
+`Module::operand_use_block(slot)` exposes this location without constructing a
+dominance analysis. Ordinary slots use their owner's block; PHI value/label
+pairs use the incoming predecessor. Value slots may remain unfilled, while
+predecessor slots must resolve. Reciprocal owner links and function scope are
+checked; this query does not imply reachability or type compatibility.
+Counter-use classification and invariant-fixup collection share this API.
+
+`insertion_point_dominates_use(before, slot)` asks whether an ordinary result
+inserted immediately before an instruction would dominate the use. A point
+before the user itself is sufficient; a point before a predecessor terminator
+can feed a PHI edge. Unlike an invoke result, an ordinary result before invoke
+can reach its unwind path. Unreachable uses follow the same policy as existing
+value queries. This proves dominance only, leaving insertion legality and
+speculation safety to the caller and checked editors.
+
 `value_available_on_edge(candidate, source, successor_index)` checks a proposed
 PHI input before any PHI exists. Successor indices distinguish parallel edges.
 An invoke's result is available on its own normal edge, even when a bypass

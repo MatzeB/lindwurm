@@ -105,6 +105,15 @@ fn invoke_normal_edge_checks_allow_dominated_backedges_and_ignore_dead_predecess
             .unwrap()
     );
     let resume = module.block(f.blocks()[3]).unwrap().instructions()[1];
+    // An ordinary result inserted before invoke is available on both paths;
+    // the invoke result itself is available only on its normal edge.
+    assert!(
+        info.insertion_point_dominates_use(
+            invoke,
+            module.instruction(resume).unwrap().operands()[0]
+        )
+        .unwrap()
+    );
     assert!(
         !info
             .value_dominates_use(result, module.instruction(resume).unwrap().operands()[0])
@@ -232,9 +241,39 @@ fn queries_accept_unfilled_body_slots_and_report_scope_and_owner_errors() {
     let aggregate_slot = slots[0];
     let other = module.add_function("other");
     let other_arg = module.add_argument(other, Type::Integer(32), None).unwrap();
+    let other_block = module.append_block(other, None).unwrap();
+    let other_anchor = module
+        .append_instruction(other_block, Opcode::Ret, None, 0)
+        .unwrap();
+    let declaration = module.add_function("declaration");
     let mut foreign = Module::new();
     let foreign_value = foreign.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let foreign_function = foreign.add_function("foreign");
+    let foreign_block = foreign.append_block(foreign_function, None).unwrap();
+    let foreign_anchor = foreign
+        .append_instruction(foreign_block, Opcode::Ret, None, 0)
+        .unwrap();
+    assert_eq!(module.operand_use_block(load_slot).unwrap(), entry);
+    assert_eq!(
+        module.operand_use_block(aggregate_slot),
+        Err(IrError::InvalidDominanceUse)
+    );
     let info = module.dominance_info(function).unwrap();
+    assert!(info.insertion_point_dominates_use(load, load_slot).unwrap());
+    assert!(!info.insertion_point_dominates_use(ret, load_slot).unwrap());
+    assert!(info.insertion_point_dominates_use(ret, ret_slot).unwrap());
+    assert_eq!(
+        info.insertion_point_dominates_use(load, aggregate_slot),
+        Err(IrError::InvalidDominanceUse)
+    );
+    assert_eq!(
+        info.insertion_point_dominates_use(other_anchor, ret_slot),
+        Err(IrError::CrossFunction)
+    );
+    assert_eq!(
+        info.insertion_point_dominates_use(foreign_anchor, ret_slot),
+        Err(IrError::ForeignHandle)
+    );
     assert!(info.value_dominates_use(pointer, load_slot).unwrap());
     assert!(info.value_dominates_use(loaded, ret_slot).unwrap());
     assert!(!info.value_dominates_use(loaded, load_slot).unwrap());
@@ -252,11 +291,107 @@ fn queries_accept_unfilled_body_slots_and_report_scope_and_owner_errors() {
     );
     assert!(
         module
-            .dominance_info(other)
+            .dominance_info(declaration)
             .unwrap()
             .dominator_tree()
             .is_none()
     );
+}
+
+#[test]
+fn phi_use_blocks_need_predecessors_but_not_filled_incoming_values() {
+    let mut module = Module::new();
+    let f = module.add_function("f");
+    let entry = module.append_block(f, None).unwrap();
+    let block = module.append_block(f, None).unwrap();
+    let phi = module
+        .append_instruction(block, Opcode::Phi, Some((Type::Integer(32), None)), 4)
+        .unwrap();
+    let slots = module.instruction(phi).unwrap().operands().to_vec();
+    module
+        .set_operand(slots[1], module.block(entry).unwrap().value)
+        .unwrap();
+    assert_eq!(module.operand_use_block(slots[0]), Ok(entry));
+    assert_eq!(module.operand_use_block(slots[1]), Ok(entry));
+    assert_eq!(module.operand_use_block(slots[2]), Err(IrError::BrokenLink));
+    assert_eq!(module.operand_use_block(slots[3]), Err(IrError::BrokenLink));
+}
+
+#[test]
+fn insertion_point_queries_match_actual_results_at_every_anchor_and_phi_edge() {
+    use llparse::llvm_ir::{InstructionData, IntegerFlags};
+    let mut module=llvm_parse::parse_module("define i32 @f(i1 %c, i32 %x) {\nentry:\n br i1 %c, label %left, label %right\nleft:\n %a = add i32 %x, 1\n switch i32 %x, label %join [i32 0, label %join]\nright:\n %b = sub i32 %x, 1\n br label %join\njoin:\n %p = phi i32 [%a, %left], [%a, %left], [%b, %right], [0, %dead]\n %sum = add i32 %p, %x\n br i1 %c, label %loop, label %exit\nloop:\n %iv = phi i32 [%sum, %join], [%next, %loop]\n %next = add i32 %iv, 1\n br i1 %c, label %loop, label %exit\nexit:\n %result = phi i32 [%sum, %join], [%next, %loop]\n ret i32 %result\ndead:\n %unused = add i32 %x, 5\n br label %join\n}\n").unwrap();
+    let (function, f) = module.functions().next().unwrap();
+    let blocks = f.blocks().to_vec();
+    let instructions: Vec<_> = blocks
+        .iter()
+        .flat_map(|&b| module.block(b).unwrap().instructions().iter().copied())
+        .collect();
+    let slots: Vec<_> = instructions
+        .iter()
+        .flat_map(|&i| module.instruction(i).unwrap().operands().iter().copied())
+        .collect();
+    let anchors: Vec<_> = instructions
+        .iter()
+        .copied()
+        .filter(|&i| module.instruction(i).unwrap().opcode != Opcode::Phi)
+        .collect();
+    for &slot in &slots {
+        let operand = module.operand(slot).unwrap();
+        let llparse::llvm_ir::OperandOwner::Instruction(owner) = operand.owner else {
+            unreachable!()
+        };
+        let instruction = module.instruction(owner).unwrap();
+        let expected = if instruction.opcode == Opcode::Phi {
+            let predecessor = module
+                .operand(instruction.operands()[operand.index | 1])
+                .unwrap()
+                .value
+                .unwrap();
+            let llparse::llvm_ir::ValueKind::Block(b) = module.value(predecessor).unwrap().kind
+            else {
+                unreachable!()
+            };
+            b
+        } else {
+            instruction.parent
+        };
+        assert_eq!(module.operand_use_block(slot).unwrap(), expected);
+    }
+    let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+    let mut checked = 0;
+    for anchor in anchors {
+        let before = llvm_print::print_module(&module).unwrap();
+        let info = module.dominance_info(function).unwrap();
+        let predicted: Vec<_> = slots
+            .iter()
+            .map(|&slot| info.insertion_point_dominates_use(anchor, slot).unwrap())
+            .collect();
+        assert_eq!(llvm_print::print_module(&module).unwrap(), before);
+        let inserted = module
+            .insert_instruction_with_operands_before(
+                anchor,
+                Opcode::Add,
+                Some((Type::Integer(32), None)),
+                InstructionData::IntegerArithmetic(IntegerFlags::default()),
+                &[one, one],
+            )
+            .unwrap();
+        module.verify().unwrap();
+        let result = module.instruction(inserted).unwrap().result.unwrap();
+        let info = module.dominance_info(function).unwrap();
+        for (&slot, &expected) in slots.iter().zip(&predicted) {
+            assert_eq!(
+                info.value_dominates_use(result, slot).unwrap(),
+                expected,
+                "{anchor:?} {slot:?}"
+            );
+            checked += 1;
+        }
+        module.erase_instruction(inserted).unwrap();
+    }
+    assert!(checked > 400);
+    stable(&module);
 }
 
 #[test]
