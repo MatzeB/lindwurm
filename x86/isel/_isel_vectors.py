@@ -1728,6 +1728,9 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             g.call_arguments(call)[0],
         )
     if rounding is not None:
+        folded = _fold_rounding_load(ctx, call, width, rounding)
+        if folded is not None:
+            return folded
         return _unary(
             ctx,
             block,
@@ -1961,6 +1964,30 @@ def _foldable_load(
     ):
         return None
     return match
+
+
+def _fold_rounding_load(
+    ctx: X86ISel, call: Operation, width: int, immediate: int
+) -> Value | None:
+    """`roundps`/`roundpd` reading its whole source from memory, as LLVM
+    folds it. The scalar forms are not folded: their memory form writes
+    only the low lane, which makes it wait for the register's last writer;
+    LLVM folds them only when optimizing for size."""
+    (source,) = g.call_arguments(call)
+    if vector_bits(g.value_type(source)) < 128:
+        return None
+    match = _foldable_load(ctx, source, hoist_consumer=call)
+    if match is None:
+        return None
+    load, address = match
+    op = _form(ctx, ins.I_ROUNDPSmi if width == 32 else ins.I_ROUNDPDmi)
+    operation = new_mi_operation(
+        op, isel_parent(ctx, call), op.properties_type(src2=immediate)
+    )
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+    isel._isel_address_op(ctx, operation, op.OP_src1, address)
+    isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _fold_load(ctx: X86ISel, value: Operation, op: MIOperationName) -> Value | None:

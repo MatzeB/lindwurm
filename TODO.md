@@ -602,8 +602,8 @@ time a change before keeping it.
     contraction and `rsqrt` (HACC).
     Done: `floor`, `ceil`, `trunc`, `rint`, `nearbyint` and `roundeven` as
     `roundsd`/`roundpd` with SSE4.1 instead of libm (mpeg2 IDCT; not yet
-    measured), and `round` as LLVM's `LowerFROUND`. Left: the memory forms
-    (`roundsd` with a load) are not folded.
+    measured), and `round` as LLVM's `LowerFROUND`; packed ones read their
+    load from memory.
 
 11. **`sqrt` with errno: hardware path plus cold libcall** (SmallPT
     `radiance`, +4.4e9 own Ir, 18.8e9 against 14.4e9; stack-reference

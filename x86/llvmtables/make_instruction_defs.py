@@ -248,6 +248,8 @@ def adjust(data: dict[str, Instance]) -> None:
             "SQRTPDr",
             "ROUNDPSri",
             "ROUNDPDri",
+            "ROUNDPSmi",
+            "ROUNDPDmi",
             "CVTDQ2PSrr",
             "CVTPS2PDrr",
             "CVTPD2PSrr",
@@ -279,7 +281,7 @@ def adjust(data: dict[str, Instance]) -> None:
     for name in scalar_fp + packed_fp + vex_fp + ymm_fp:
         instance = data[name]
         instance["Uses"] = [use for use in instance["Uses"] if use["def"] != "MXCSR"]
-        if name.endswith("rm"):
+        if name.endswith(("rm", "mi")):
             instance["mayLoad"] = 1
 
     # Like their SSE counterparts, the VEX scalar/vector moves must carry

@@ -1219,7 +1219,10 @@ this hook.
   instead, bit 3 no precision exception, so `floor` 9, `ceil` 10, `trunc`
   11, `rint` 4, `nearbyint` 12, `roundeven` 8 (`ROUNDING_IMMEDIATES` in
   x86/instruction_lists.py). Their vectors are `roundps`/`roundpd`
-  (doc/x86_vectors.md). `llvm.round`, halfway cases away from zero, is
+  (doc/x86_vectors.md), which read a whole vector load from memory where
+  `_foldable_load()` allows it. The scalar forms do not fold a load, as in
+  LLVM outside of `optsize`: `roundsd` from memory writes only the low
+  lane and so waits for the register's previous writer. `llvm.round`, halfway cases away from zero, is
   LLVM's LowerFROUND: `trunc(x + copysign(0.5 - ulp, x))`, the sign taken
   with `andps` and set into the constant with `orps`, then `roundsd $11`
   (`expand_round()` in x86/isel/lower_generic.py). One half exactly would

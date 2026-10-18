@@ -3,8 +3,8 @@
 // immediate the direction (9 floor, 10 ceil, 11 trunc, 4 rint, 12 nearbyint,
 // 8 roundeven), and with AVX the VEX form reading its source twice. round
 // adds 0.5 - ulp with the argument's sign (andps, orps) and truncates.
-// Vectors are roundps/roundpd, with AVX2 on YMM registers. rounding.ll is
-// the input, cg.rounding.t runs it.
+// Vectors are roundps/roundpd reading their load from memory, with AVX2 on
+// YMM registers. rounding.ll is the input, cg.rounding.t runs it.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -319,7 +319,7 @@ func @floor_v2f64 {
   ^loop(%5:state, %i:llvm<i64>):
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
-    %x:llvm<<2 x double>>, %6:state = g.load [align=4] %scevgep1, %5
+    %x:llvm<<2 x double>>, %6:state = g.load [align=16] %scevgep1, %5
     %r:llvm<<2 x double>>, %7:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %llvm.floor.v2f64, %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
@@ -339,8 +339,7 @@ func @floor_v2f64 {
 // 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB16_1:
-// 	movups	(%rsi,%rax,8), %xmm0
-// 	roundpd	$9, %xmm0, %xmm0
+// 	roundpd	$9, (%rsi,%rax,8), %xmm0
 // 	movups	%xmm0, (%rdi,%rax,8)
 // 	addq	$2, %rax
 // 	cmpq	%rdx, %rax
@@ -360,7 +359,7 @@ func @nearbyint_v4f32 {
   ^loop(%5:state, %i:llvm<i64>):
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
-    %x:llvm<<4 x float>>, %6:state = g.load [align=4] %scevgep1, %5
+    %x:llvm<<4 x float>>, %6:state = g.load [align=16] %scevgep1, %5
     %r:llvm<<4 x float>>, %7:state = g.call [function_type=llvm<"<4 x float> (<4 x float>)">] %llvm.nearbyint.v4f32, %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
@@ -380,8 +379,7 @@ func @nearbyint_v4f32 {
 // 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB17_1:
-// 	movups	(%rsi,%rax,4), %xmm0
-// 	roundps	$12, %xmm0, %xmm0
+// 	roundps	$12, (%rsi,%rax,4), %xmm0
 // 	movups	%xmm0, (%rdi,%rax,4)
 // 	addq	$4, %rax
 // 	cmpq	%rdx, %rax
@@ -421,8 +419,7 @@ func @trunc_v4f64 {
 // 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB18_1:
-// 	vmovups	(%rsi,%rax,8), %ymm0
-// 	vroundpd	$11, %ymm0, %ymm0
+// 	vroundpd	$11, (%rsi,%rax,8), %ymm0
 // 	vmovups	%ymm0, (%rdi,%rax,8)
 // 	addq	$4, %rax
 // 	cmpq	%rdx, %rax
@@ -463,8 +460,7 @@ func @roundeven_v8f32 {
 // 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB19_1:
-// 	vmovups	(%rsi,%rax,4), %ymm0
-// 	vroundps	$8, %ymm0, %ymm0
+// 	vroundps	$8, (%rsi,%rax,4), %ymm0
 // 	vmovups	%ymm0, (%rdi,%rax,4)
 // 	addq	$8, %rax
 // 	cmpq	%rdx, %rax
@@ -505,8 +501,7 @@ func @ceil_v2f64 {
 // 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB20_1:
-// 	vmovups	(%rsi,%rax,8), %xmm0
-// 	vroundpd	$10, %xmm0, %xmm0
+// 	vroundpd	$10, (%rsi,%rax,8), %xmm0
 // 	vmovups	%xmm0, (%rdi,%rax,8)
 // 	addq	$2, %rax
 // 	cmpq	%rdx, %rax
@@ -546,8 +541,7 @@ func @rint_v4f32 {
 // 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB21_1:
-// 	vmovups	(%rsi,%rax,4), %xmm0
-// 	vroundps	$4, %xmm0, %xmm0
+// 	vroundps	$4, (%rsi,%rax,4), %xmm0
 // 	vmovups	%xmm0, (%rdi,%rax,4)
 // 	addq	$4, %rax
 // 	cmpq	%rdx, %rax
@@ -567,7 +561,7 @@ func @round_v2f64 {
   ^loop(%5:state, %i:llvm<i64>):
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
-    %x:llvm<<2 x double>>, %6:state = g.load [align=4] %scevgep1, %5
+    %x:llvm<<2 x double>>, %6:state = g.load [align=16] %scevgep1, %5
     %r:llvm<<2 x double>>, %7:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %llvm.round.v2f64, %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl

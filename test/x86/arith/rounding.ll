@@ -1,7 +1,8 @@
 ; The rounding intrinsics as SSE4.1's roundss/roundsd/roundps/roundpd, round
 ; as trunc of the argument plus 0.5 - ulp with its sign, and
 ; in the AVX2 functions as their VEX forms, on YMM registers for 256-bit
-; vectors; rounding_check.ll compares them with libm.
+; vectors, reading an aligned (SSE) or any (VEX) vector load from memory;
+; rounding_check.ll compares them with libm.
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
@@ -92,7 +93,7 @@ entry:
 loop:
   %i = phi i64 [ 0, %entry ], [ %next, %loop ]
   %pa = getelementptr inbounds double, ptr %a, i64 %i
-  %x = load <2 x double>, ptr %pa, align 4
+  %x = load <2 x double>, ptr %pa, align 16
   %r = call <2 x double> @llvm.floor.v2f64(<2 x double> %x)
   %po = getelementptr inbounds double, ptr %o, i64 %i
   store <2 x double> %r, ptr %po, align 4
@@ -109,7 +110,7 @@ entry:
 loop:
   %i = phi i64 [ 0, %entry ], [ %next, %loop ]
   %pa = getelementptr inbounds float, ptr %a, i64 %i
-  %x = load <4 x float>, ptr %pa, align 4
+  %x = load <4 x float>, ptr %pa, align 16
   %r = call <4 x float> @llvm.nearbyint.v4f32(<4 x float> %x)
   %po = getelementptr inbounds float, ptr %o, i64 %i
   store <4 x float> %r, ptr %po, align 4
@@ -194,7 +195,7 @@ entry:
 loop:
   %i = phi i64 [ 0, %entry ], [ %next, %loop ]
   %pa = getelementptr inbounds double, ptr %a, i64 %i
-  %x = load <2 x double>, ptr %pa, align 4
+  %x = load <2 x double>, ptr %pa, align 16
   %r = call <2 x double> @llvm.round.v2f64(<2 x double> %x)
   %po = getelementptr inbounds double, ptr %o, i64 %i
   store <2 x double> %r, ptr %po, align 4
