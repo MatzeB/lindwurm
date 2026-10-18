@@ -4394,3 +4394,21 @@ initial poison inputs to be present in the following value's start. Binary
 algebra is traversed iteratively; recurrence terms stay atomic. Noundef
 arguments and freeze values are known non-poison. Failed proofs retain the
 actual SSA PHI as opaque, so transforms preserve its defined recovered reads.
+
+
+### IV-chain operand discovery
+
+`llvm_analysis::lsr_chains::collect_chain_uses` consumes the processed instruction
+set from native counter-use collection. It returns a `ChainUseInventory` with
+owned header/latch handles, the header-to-latch dominator path and ordered uses.
+`ChainUseKind` distinguishes body uses from latch inputs of header PHIs. Each
+record holds the source value, every exact repeated operand slot, one-level
+truncation source and the native recurrence expression from this analysis arena.
+Every backedge execution crosses the path; early exits can skip later blocks.
+
+Modeled expression producers share the SCEV operand-boundary helper with
+invariant-fixup discovery. Operand deduplication uses native identities and
+preserves operand order. Missing unique latches decline, invalid scope/handles error, and
+no IR edits occur. Rebuild the inventory and counter users after graph changes.
+This is input discovery for chain construction; grouping, near/far-user tracking,
+profitability, fixup suppression and chain generation remain separate work.

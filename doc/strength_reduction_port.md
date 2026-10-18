@@ -1219,3 +1219,23 @@ Tests execute a live invoke result through a newly prepared loop preheader,
 normal/exception paths, mixed normal/parallel predecessor groups and callbr
 fallthrough. Windows funclet preparation, indirect handling, IV chains and
 broader final-pass parity remain unfinished. Detailed costs stay deferred.
+
+
+## IV-chain candidate discovery
+
+The first native stage of the chain port is `lsr_chains::collect_chain_uses`.
+It walks processed terminal counter users on the header-to-latch dominator path,
+then offers header-PHI latch inputs. It preserves exact repeated operand slots
+and looks through exactly one truncation. Typed records and recurrence expressions
+refer directly to the native graph; there is no textual representation.
+
+The `lsr_chain_uses` inspector and `scripts/compare_lsr_chain_uses.py` compare this
+walk against the actual pinned Python `_collect_chains` routine with its chain
+construction hook instrumented to record accepted inputs. All seven fixture loops
+and 23 candidate operands match, including pointer byte GEPs after Python's
+required lowering. This does not test grouping or profitable-chain selection.
+
+Next: base-expression grouping, invariant increments and near/far user tracking;
+then profitability, source capture, fixup suppression and native chain generation.
+Detailed target costs remain deferred. The default pipeline does not use this
+inventory yet, and full strength-reduction parity remains incomplete.

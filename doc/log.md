@@ -9997,3 +9997,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining: sound indirect edge rewriting, Windows funclet preparation,
   IV chains, broader parity and full IR coverage. Detailed x86 costs remain
   deferred; no Python bug is claimed.
+
+## 2026-10-18 — Discover native IV-chain operand candidates
+
+- Started the IV-chain port with collect_chain_uses and typed ChainUseInventory /
+  ChainUse / ChainUseKind. Discovers progressing terminal counter uses on the
+  header-to-latch dominator path followed by header-PHI latch inputs. Records
+  exact slots, repeated operands, original/wide values and native expressions;
+  only one truncation is looked through. Missing unique latches decline.
+- Path semantics explicitly cover every backedge execution, not early-exiting
+  iterations. Body use order follows block/instruction/operand order; optional
+  branch blocks are excluded. Operand grouping is linear in instruction arity.
+  Foreign/cross-function processed handles and invalid headers have typed errors;
+  the native IR graph is unchanged. Expression handles belong to the analysis.
+- Shared the existing SCEV operand-boundary/callee helpers with invariant-fixup
+  collection instead of copying its opcode/constant rules. Focused invariant
+  tests still select/apply correctly after the extraction.
+- Added lsr_chain_uses inspector and a pinned Python comparison instrumenting
+  actual _collect_chains at the chain-construction hook. Seven loops and all 23
+  candidate operands/slot indices match: /tmp/llparse_chain_inventory_final_python.log.
+  Covers linear/diamond/early-exit paths, multiple latches, repeated operands,
+  nested truncations, constant versus variable masks and pointer byte GEPs.
+  Python receives its required GEP lowering before recurrence analysis.
+- All seven focused tests pass (three inventory, four invariant-fixup):
+  /tmp/llparse_chain_inventory_final_gate.log. Fixture LLVM verification passes.
+  Library/affected-target/inspector Clippy with denied warnings passes:
+  /tmp/llparse_chain_inventory_final_clippy.log. Inspector build and formatting/
+  diff checks pass. No default pipeline integration or new corpus replay is
+  claimed by this analysis-only chunk; no Python bug was found.
+- Next: chain grouping/base identity, invariant increments and near/far user
+  tracking, followed by profitability, source capture, fixup suppression and
+  generation. Windows funclet/indirect rewriting and broader parity also remain.
+  Detailed target costs stay deferred; the full IR goal remains active.
