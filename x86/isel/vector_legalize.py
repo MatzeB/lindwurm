@@ -47,13 +47,13 @@ from x86.isel.integer_minmax import folded_saturation_only, minmax_opcode
 from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import element_bits, require_vector_features
-from x86.isel.ymm_shuffle import Plan, plan_shuffle
-from x86.isel.ymm_shuffle import cost as shuffle_cost
 from x86.isel.vector_shifts import (
     scalar_splat,
     uniform_shift_opcode,
     variable_shift_opcode,
 )
+from x86.isel.ymm_shuffle import Plan, plan_shuffle
+from x86.isel.ymm_shuffle import cost as shuffle_cost
 from x86.policy import X86Policy
 
 

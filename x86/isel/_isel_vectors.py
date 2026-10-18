@@ -62,8 +62,8 @@ from ._isel_address import AddressMatch, match_address
 from .integer_minmax import clamp_bounds, minmax_opcode
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .legalize import vector_pool_entry
-from .ymm_shuffle import Halves, InLane, Permute, Plan, Source, plan_shuffle
 from .vector_shifts import scalar_splat, uniform_shift_opcode, variable_shift_opcode
+from .ymm_shuffle import Halves, InLane, Permute, Plan, Source, plan_shuffle
 
 
 def is_ymm_operation(operation: Operation) -> bool:
