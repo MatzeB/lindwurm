@@ -9377,3 +9377,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining: shadow IVs, chains, exit-value/invariant handling, critical/EH edges
   and broader corpus parity. Detailed costs remain deferred. Backend handoff is
   not yet reached; the overall native IR/transform goal remains active.
+
+## 2026-10-17 — Native exact integer-to-float constants for transforms
+
+- Preparing the shadow-counter port exposed a missing native numeric builder.
+  Added Module::add_exact_integer_float_constant: half/bfloat/float/double/x87/
+  IEEE-quad values encode directly from mathematical integers, without source
+  spelling or host floating arithmetic. It rejects rounding/overflow with None
+  and interns successful literals through the ordinary constant arena. Invalid
+  non-floating types are errors; aliases resolve before construction.
+- Type::floating_precision exposes scalar binary significand precision. PPC
+  double-double is explicitly nonuniform and is not handled by this exact
+  binary builder; its existing raw-bit representation is unaffected.
+- Moved the shared binary format definitions/encoding primitives from the text
+  codec into llvm_ir::floating. The reader/printer retain their existing codec
+  implementation and use those native definitions. Parser spelling is not a
+  construction dependency for a transform.
+- All 34 tests across the numeric-float, hex-float, native printing, constructor
+  normalization and typed-constant targets pass with LLVM_OPT configured:
+  /tmp/llparse_exact_float_final_tests.log. New regressions cover all six
+  precisions, sign/zero/interner identity, type aliases, sparse exact integers,
+  inexact values, largest finite integer values and exponent overflow. Failed
+  exactness checks preserve the module unchanged.
+- LLVM independently folds 54 integer conversions/bit comparisons against the
+  native constants to true, including x87/quad values beyond 53-bit precision
+  and integers near their maximum finite exponents. These are LLVM APFloat
+  checks rather than host/target execution assumptions about extended formats.
+- Library/new-target Clippy with denied warnings passes:
+  /tmp/llparse_exact_float_clippy.log. Shadow-counter pass wiring is next; this
+  commit provides the required native constant construction.

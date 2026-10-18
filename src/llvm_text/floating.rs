@@ -1,106 +1,12 @@
 //! Bit-exact LLVM floating constants. Values retain their encoding, including
 //! signed zero and NaN payloads; decimal spellings are converted with integer
 //! arithmetic and round-to-nearest-even.
-use crate::llvm_ir::{Type, floating::canonical_x86_fp80_bits};
+use crate::llvm_ir::{
+    Type,
+    floating::{BinaryFormat as Format, DOUBLE, binary_format as format, canonical_x86_fp80_bits},
+};
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
-
-#[derive(Clone, Copy)]
-struct Format {
-    exponent_bits: u32,
-    precision: u32,
-    explicit_integer_bit: bool,
-}
-
-impl Format {
-    fn bits(self) -> u32 {
-        1 + self.exponent_bits + self.precision - u32::from(!self.explicit_integer_bit)
-    }
-
-    fn field_bits(self) -> u32 {
-        self.precision - u32::from(!self.explicit_integer_bit)
-    }
-
-    fn bias(self) -> i32 {
-        (1 << (self.exponent_bits - 1)) - 1
-    }
-
-    fn max_exponent(self) -> u128 {
-        (1 << self.exponent_bits) - 1
-    }
-
-    fn pack(self, negative: bool, exponent: u128, field: u128) -> u128 {
-        (u128::from(negative) << (self.bits() - 1)) | (exponent << self.field_bits()) | field
-    }
-
-    fn infinity(self, negative: bool) -> u128 {
-        let field = if self.explicit_integer_bit {
-            1 << (self.precision - 1)
-        } else {
-            0
-        };
-        self.pack(negative, self.max_exponent(), field)
-    }
-
-    fn nan(self, negative: bool, payload: u128, signaling: bool) -> u128 {
-        let quiet_bit = 1 << (self.precision - 2);
-        let mut field = payload & (quiet_bit - 1);
-        if signaling {
-            if field == 0 {
-                field = quiet_bit >> 1;
-            }
-        } else {
-            field |= quiet_bit;
-        }
-        if self.explicit_integer_bit {
-            field |= 1 << (self.precision - 1);
-        }
-        self.pack(negative, self.max_exponent(), field)
-    }
-}
-
-const HALF: Format = Format {
-    exponent_bits: 5,
-    precision: 11,
-    explicit_integer_bit: false,
-};
-const BFLOAT: Format = Format {
-    exponent_bits: 8,
-    precision: 8,
-    explicit_integer_bit: false,
-};
-const SINGLE: Format = Format {
-    exponent_bits: 8,
-    precision: 24,
-    explicit_integer_bit: false,
-};
-const DOUBLE: Format = Format {
-    exponent_bits: 11,
-    precision: 53,
-    explicit_integer_bit: false,
-};
-const X87: Format = Format {
-    exponent_bits: 15,
-    precision: 64,
-    explicit_integer_bit: true,
-};
-const QUAD: Format = Format {
-    exponent_bits: 15,
-    precision: 113,
-    explicit_integer_bit: false,
-};
-
-fn format(ty: &Type) -> Option<Format> {
-    match ty {
-        Type::Half => Some(HALF),
-        Type::BFloat => Some(BFLOAT),
-        Type::Float => Some(SINGLE),
-        Type::Double => Some(DOUBLE),
-        Type::X86Fp80 => Some(X87),
-        Type::Fp128 => Some(QUAD),
-        _ => None,
-    }
-}
 
 fn binary_ratio(
     mut numerator: BigUint,

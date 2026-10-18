@@ -977,6 +977,16 @@ owned or borrowed BigInt values, and IntegerValue directly. Values wrap to their
 declared scalar width and i1 constants normalize to booleans before interning.
 `add_constant_value` handles typed undef, poison, null, exact floating bits and
 zero initializers; scalar zero normalization uses typed rules without parsing.
+`add_exact_integer_float_constant(type, value)` accepts a mathematical BigInt or
+Rust integer and interns it only when it is finite and exactly representable.
+It uses native half/bfloat/float/double/x87/IEEE-quad encodings, including x87
+integers above the host double precision limit. Inexact/overflowing values and
+nonuniform PPC double-double return None; non-floating destinations are errors.
+No constant is created on None, and integer zero becomes positive floating zero.
+Module-owned type aliases resolve before encoding. `Type::floating_precision`
+returns scalar binary significand precision, including the leading bit; PPC
+and non-binary/non-scalar types have no uniform result. Format definitions now
+live in the IR and are shared with the reader/printer codecs.
 IntegerValue stores a BigInt directly; numeric construction and arithmetic need
 no representation conversion or decimal parsing. `as_bigint` borrows it, while
 `to_bigint` returns an owned copy. `is_zero` and `is_negative` expose numeric

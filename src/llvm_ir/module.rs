@@ -30,6 +30,7 @@ mod debug_expressions;
 mod declaration_erasure;
 mod dominance_queries;
 mod effect_queries;
+mod floating_constants;
 mod function_definitions;
 mod function_profiles;
 mod function_queries;

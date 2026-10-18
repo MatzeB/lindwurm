@@ -79,6 +79,13 @@ impl Type {
         }
     }
 
+    /// Significand precision of a scalar binary floating format, including its
+    /// implicit/explicit leading bit. PPC double-double has nonuniform precision
+    /// and returns None, as do vectors and non-floating types.
+    pub fn floating_precision(&self) -> Option<u32> {
+        super::floating::binary_format(self).map(|format| format.precision)
+    }
+
     /// Storage representation used by the local LLVM target extension rules.
     /// Unknown extensions have a void (unsized) layout. Non-extension types
     /// return None.
