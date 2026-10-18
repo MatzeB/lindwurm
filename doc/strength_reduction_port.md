@@ -61,9 +61,11 @@ case. Those numbers do not establish general strength-reduction parity.
    llvm_analysis::iv_users now collects counter users over native reverse links,
    ordered by reverse function layout, with precise OperandIds and processed
    instruction sets. Repeated operands retain separate slots in one user/value
-   record. Next port typed use/fixup categories, post-increment exit handling,
-   maximum and shadow-IV preparation. Compare expression, offset and post-inc
-   decisions as well as use order and final printed functions.
+   record. lsr_uses now classifies post-increment reads, exact memory roles,
+   compare-to-zero expressions and PHI-edge placement. Next port register/
+   immediate operations and target offset legality for fixup grouping, followed
+   by exit-condition, maximum and shadow-IV preparation. Compare expression,
+   offset and post-inc decisions as well as use order and final functions.
 
 4. **Formulas and x86 policy.**
    Port register operations, Formula, legality and Cost, followed by all candidate
@@ -296,7 +298,8 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 
 Shifted PHIs are now supported as described below. Further known-nonnegative
 normalization remains; interesting-use collection is now available as described
-below. Its next stage is post-increment classification and fixup grouping.
+below. Post-increment classification is also available; fixup grouping follows
+register/immediate operations and target offset legality.
 The general formula/cost/expansion solver is still unported, and this analysis
 is not yet connected to transformation execution.
 
@@ -353,7 +356,7 @@ are snapshots; expression terms belong to the supplied recurrence arena and
 operand links require revalidation after graph edits.
 
 The diagnostic runs scalar-GEP preparation before collection. Pinned Python
-expectations cover 61 uses and processed sets for 37 loops (98 observations),
+expectations cover 80 uses and processed sets for 42 loops (122 observations),
 all matching exactly. Tests include both loop orders, repeated operand roles,
 debug metadata wrappers, variant expression terms, seed/cycle/error behavior,
 explicit use-list reordering and an 8,192-instruction side chain. Python's
@@ -365,6 +368,50 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
 ```
 
-Next come address/basic/compare use categories, post-increment decisions and
-normalized fixup groups, followed by formula generation and search. The general
-strength-reduction transformation still is not connected to this collector.
+Address/basic/compare categories and post-increment decisions are now available
+as described below. Target-aware normalized fixup groups, formula generation and
+search follow. The general transformation still is not connected to this collector.
+
+
+## Initial use classification and post-increment reads
+
+`lsr_uses::classify_counter_uses` consumes collected snapshots and returns owned
+ClassifiedCounterUse records. It validates function/arena scope, scalar widths,
+source types and the complete set of repeated source slots before classifying.
+The input records and IR remain unchanged. Existing post marks are preserved.
+
+Uses inside the loop stay pre-increment. An outside use can read a post-increment
+value when the latch dominates its block, or when a PHI's matching incoming
+edges are all dominated by the latch. A noncanonical loop without one latch
+gets no inferred post mark; unreachable dominance lookups decline. Normalization
+subtracts the step from the start, retaining the original expression in the
+counter-use snapshot. These are initial decisions before exit-condition moving
+or shadow-counter preparation.
+
+Each exact operand slot has a typed UseKind, optional memory access Type and
+fully_outside_loop flag. Load/store/atomicrmw/cmpxchg address slots carry their
+actual accessed type. The value slot of a store remains Basic even if the same
+pointer is also its address. EQ/NE comparisons with an independently invariant
+bound use bound minus normalized counter as IcmpZero when pointer bases cancel
+or the operands are integers. Pointer comparisons retain their native layout
+width. Self-comparisons and incompatible pointer bases remain Basic. Special is
+reserved for later candidate generation. PHI placement uses each predecessor
+edge, allowing one group to retain both inside and outside occurrences.
+
+The classification inventory covers 80 uses across 42 loops (122 observations).
+Post flags, expressions and placement follow the actual Python helpers; two
+explicit slot-role refinements preserve store-value roles that Python's pair
+classification treats as addresses. The manifest records those differences.
+Native tests check both loop orders, independent modular comparison/post-read
+execution, mixed PHI edges, all four memory instruction families, 32-bit pointer
+layout, retained marks, invalid snapshots and unreachable users (Python PY-015).
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example iv_users
+~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --classify --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
+```
+
+Offset extraction, foldability and grouping depend on register-expression
+operations and target policy, which are next. Exit preparation and the general
+formula/cost/search/expansion solver remain unported; this classification does
+not yet rewrite the graph.

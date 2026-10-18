@@ -8696,3 +8696,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Transformation execution is not yet connected to these new analyses, so no
   broad final-pass corpus or full-suite replay was repeated for this chunk and
   final-pass output coverage is unchanged.
+
+
+## 2026-10-17 — Post-increment and exact-slot LSR classification
+
+- Added lsr_uses with typed use categories, post-increment decisions and owned
+  classified snapshots. Every snapshot's source/user scope, arena roots, types,
+  widths and complete repeated operand slots are checked against the current
+  graph. Input records and IR are unchanged; existing post marks are retained.
+- Outside uses are post-increment when the unique latch dominates the user or
+  every matching PHI incoming edge. In-loop uses remain pre-increment; missing
+  unique latches and unreachable dominance lookups decline inference. Native
+  normalization subtracts the stride from the start without modifying the
+  retained raw expression. PHI placement records each predecessor edge.
+- Exact load/store/atomicrmw/cmpxchg address slots carry their accessed type.
+  Repeated store-value slots remain Basic. EQ/NE with an invariant bound becomes
+  a typed compare-to-zero difference when compatible bases cancel. Self compares
+  and incompatible pointer bases remain Basic. Special is reserved for later
+  formula candidates; target-aware offset extraction/grouping are still open.
+- Added an LLVM 21.1.8-verified fixture. Raw IVUsers expectations grow from
+  61 uses/37 loops to 80 uses/42 loops (122 observations); the new classified
+  inventory also has 122 observations, checked in both loop orders. Classified
+  expressions/post flags follow actual Python helpers. Two explicit per-slot
+  role refinements correct the pair-level classification of stored pointers;
+  the manifest preserves their provenance rather than claiming exact parity.
+- Independent tests cover modular EQ/NE differences and post-read execution,
+  PHIs with mixed incoming placement, nonunique latches, all memory families,
+  same/different pointer bases, a 32-bit pointer layout with i64 memory accesses,
+  existing-mark idempotence, stale/foreign snapshot errors and unreachable users.
+  Confirmed PY-015: a legal dead-block counter use raises KeyError in Python's
+  post-increment helper, with a reachable positive control. The committed
+  read-only reproducer records /tmp/llparse_post_increment_unreachable_python.json;
+  an end-to-end pipeline failure was not claimed. No Python source was modified.
+- Focused gates pass 64 tests across seven targets:
+  /tmp/llparse_lsr_uses_focused_tests.log. All-target Clippy with warnings denied
+  passes: /tmp/llparse_lsr_uses_clippy.log. Formatting/diff checks pass. Main and
+  validation analysis examples were rebuilt; raw and classified live checks
+  pass: /tmp/llparse_lsr_uses_raw_live.log and
+  /tmp/llparse_lsr_uses_classified_live.log. Existing recurrence/extension/range
+  live checks and all 924 algebra expectations remain current.
+- These APIs prepare native inputs for fixup grouping. Register/immediate
+  operations and target offset legality are next, followed by exit preparation
+  and the general solver. Full-suite/final-pass corpus replay was not repeated
+  for this analysis-only chunk; transformation execution/output coverage is
+  unchanged.

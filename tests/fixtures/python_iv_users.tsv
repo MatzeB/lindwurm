@@ -96,3 +96,27 @@ iv_users.ll	prepared	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
 iv_users.ll	unsupported	loop	processed	loop:0,loop:1,loop:2
 iv_users.ll	debug	loop	use	0	loop:0	loop:2	1,2	false	-	64:0:	64:1:
 iv_users.ll	debug	loop	processed	loop:0,loop:1,loop:2
+lsr_uses.ll	edge_exit	loop	use	0	loop:0	exit:0	2	false	-	64:0:start=1	64:0:step=1
+lsr_uses.ll	edge_exit	loop	use	1	latch:0	exit:0	4	false	-	64:0:start=1;step=1	64:0:step=1
+lsr_uses.ll	edge_exit	loop	use	2	latch:0	latch:1	0	false	-	64:0:start=1;step=1	64:0:step=1
+lsr_uses.ll	edge_exit	loop	use	3	loop:0	loop:2	0	false	-	64:0:start=1	64:0:step=1
+lsr_uses.ll	edge_exit	loop	use	4	loop:0	loop:1	0,1	false	-	64:0:start=1	64:0:step=1
+lsr_uses.ll	edge_exit	loop	processed	loop:0,loop:1,loop:2,latch:0,latch:1
+lsr_uses.ll	after_latch	loop	use	0	exit:0	exit:1	0	false	-	64:6:	64:1:
+lsr_uses.ll	after_latch	loop	processed	loop:0,latch:0,exit:0,exit:1
+lsr_uses.ll	memory	loop	use	0	loop:0	exit:0	0	false	base	64:0:	64:0:step=1
+lsr_uses.ll	memory	loop	use	1	loop:0	loop:5	0	false	base	64:0:	64:0:step=1
+lsr_uses.ll	memory	loop	use	2	loop:0	loop:4	0	false	base	64:0:	64:0:step=1
+lsr_uses.ll	memory	loop	use	3	loop:0	loop:3	0,1	false	base	64:0:	64:0:step=1
+lsr_uses.ll	memory	loop	use	4	loop:0	loop:2	1	false	base	64:0:	64:0:step=1
+lsr_uses.ll	memory	loop	use	5	loop:0	loop:1	0	false	base	64:0:	64:0:step=1
+lsr_uses.ll	memory	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,exit:0
+lsr_uses.ll	pointer_compare	loop	use	0	loop:0	exit:0	0	false	base	64:0:	64:0:step=1
+lsr_uses.ll	pointer_compare	loop	use	1	loop:0	loop:3	0,1	false	base	64:0:	64:0:step=1
+lsr_uses.ll	pointer_compare	loop	use	2	loop:0	loop:2	0	false	base	64:0:	64:0:step=1
+lsr_uses.ll	pointer_compare	loop	use	3	loop:0	loop:1	0	false	base	64:0:	64:0:step=1
+lsr_uses.ll	pointer_compare	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
+lsr_uses.ll	mixed_phi	loop	use	0	loop:0	exit:0	0,2	false	-	64:0:start=1	64:1:
+lsr_uses.ll	mixed_phi	loop	use	1	loop:0	after:0	1	false	-	64:0:start=1	64:1:
+lsr_uses.ll	mixed_phi	loop	use	2	loop:0	loop:1	0	false	-	64:0:start=1	64:1:
+lsr_uses.ll	mixed_phi	loop	processed	loop:0,loop:1,latch:0,after:0

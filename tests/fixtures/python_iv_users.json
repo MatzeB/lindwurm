@@ -17,10 +17,11 @@
     "recurrence_enclosing.ll": "33c1e26f1cdecde18ee614dab50bc207d0cac0a90438cb222da0ed7d76cfc7ff",
     "recurrence_extensions.ll": "3a91ed4572e60b8cf723a515a0704816c733f3cd84dbc68326a362fce9bd24aa",
     "recurrence_shifted.ll": "2c150e3afb713816683e36d48f23b68522726fc8e4073a2780a8514c3c014708",
-    "iv_users.ll": "7cd1549c4e49ff7cfde8ce2c3017407c2e6fcc215e1cab124a346682a4dfb454"
+    "iv_users.ll": "7cd1549c4e49ff7cfde8ce2c3017407c2e6fcc215e1cab124a346682a4dfb454",
+    "lsr_uses.ll": "64266e682fda089f0dd9544925764398dd7d9be52f3d81315961bb7a12f95c93"
   },
-  "observations": 98,
-  "uses": 61,
-  "loops": 37,
-  "output_sha256": "889757857598eaf189009fca5377909989a72e407f08cca04235419a72a11072"
+  "observations": 122,
+  "uses": 80,
+  "loops": 42,
+  "output_sha256": "c4c8744ed10d7b7a90faf6eb175ddd2a1417eddda10658546bde19f645a55bd0"
 }

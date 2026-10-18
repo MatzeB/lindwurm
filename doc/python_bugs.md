@@ -441,6 +441,35 @@ precomputed instruction layout order. The 8,192-addition regression completes,
 reports the final call's single source value/operand slot, and visits all 8,195
 relevant instructions. No Python source was modified.
 
+## PY-015: Post-increment classification looks up an unreachable dominator node
+
+**Reproduced:** 2026-10-17 against the reference revision above.
+**Affected:** isel/strength_reduction.py, _Instance._should_use_post_increment.
+
+The LLVM-verified tests/fixtures/lsr_use_unreachable.ll has an ordinary counted
+loop, a reachable exit reading its counter and an unreachable block that also
+reads that counter. collect_uses records both returns. Calling the actual
+post-increment helper on the dead-block use raises KeyError for its absent
+dominator-tree node. The reachable exit use is the positive control and returns
+True. This demonstrates the helper failure; an end-to-end pipeline failure was
+not tested, and prior dead-block cleanup may avoid it in some pipelines.
+
+Reproduce from the Rust root:
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_post_increment_unreachable.py --opt /path/to/opt
+```
+
+The committed script reads Python source, parses an in-memory module and calls
+the reference helper with its actual loop membership/latch/dominator tree.
+The LLVM 21.1.8 observation is in
+/tmp/llparse_post_increment_unreachable_python.json.
+
+**Rust status:** classification checks reachability before dominance queries,
+returns an explicit Unreachable decision for the dead user and still marks the
+reachable exit post-increment. Native tests cover both. No Python source was
+modified.
+
 ## Reproduce PY-001 through PY-004
 
 Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.
