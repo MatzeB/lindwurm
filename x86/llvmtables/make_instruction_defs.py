@@ -738,6 +738,10 @@ from x86.gen import registers
 """
     )
 
+    # The properties classes of instructions with the same fields subclass
+    # one dataclass of those fields: `@dataclass` takes long, and an
+    # instruction's own class only has to be its own type.
+    layouts: dict[str, str] = {}
     for name, instance in data.items():
         if not is_a(instance, "X86Inst"):
             continue
@@ -755,19 +759,21 @@ from x86.gen import registers
         properties = opinfo.properties
         if properties:
             data_type = f"{name}Properties"
-            out.write(
-                f"""\
-@dataclass(slots=True, unsafe_hash=True)
-class {data_type}(MIOperationProperties):
-"""
+            body = "".join(
+                f"    {property.name}: {property.python_type}"
+                + (f" = {property.field_spec}" if property.field_spec else "")
+                + "\n"
+                for property in properties
             )
-            for property in properties:
-                out.write(f"    {property.name}: {property.python_type}")
-                field_spec = property.field_spec
-                if field_spec is not None:
-                    out.write(f" = {field_spec}")
-                out.write("\n")
-            out.write("\n")
+            layout = layouts.get(body)
+            if layout is None:
+                layout = f"_Layout{len(layouts)}"
+                layouts[body] = layout
+                out.write(
+                    "@dataclass(slots=True, unsafe_hash=True)\n"
+                    f"class {layout}(MIOperationProperties):\n{body}\n"
+                )
+            out.write(f"class {data_type}({layout}):\n    __slots__ = ()\n\n")
         else:
             data_type = "MIOperationProperties"
 
