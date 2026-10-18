@@ -11,6 +11,7 @@ mod linked_phi_cleanup;
 mod linked_pipeline;
 mod linked_recurrence;
 mod linked_scaled_address;
+mod linked_shadow_iv;
 pub mod lsr_expand;
 use crate::llvm_ir::{Alignment, DataLayout, FunctionId, ManglingMode, Module, PointerLayout};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
@@ -32,6 +33,9 @@ pub use linked_pipeline::{
 };
 pub use linked_recurrence::{AffineRecurrence, analyze_affine_recurrences};
 pub use linked_scaled_address::{reduce_scaled_address_in_loop, reduce_scaled_address_loop};
+pub use linked_shadow_iv::{
+    ShadowInduction, ShadowInductionError, reduce_shadow_induction_in_loop,
+};
 
 /// Shared x86 target defaults, built from validated semantic properties.
 pub fn x86_default_data_layout() -> &'static DataLayout {
@@ -76,6 +80,7 @@ pub enum StrengthReduceError {
     Pipeline(GepPreparationError),
     Solution(LsrSolutionError),
     ExitPreparation(ExitPreparationError),
+    ShadowInduction(ShadowInductionError),
 }
 impl From<GepPreparationError> for StrengthReduceError {
     fn from(error: GepPreparationError) -> Self {
@@ -92,6 +97,11 @@ impl From<LsrSolutionError> for StrengthReduceError {
         Self::Solution(error)
     }
 }
+impl From<ShadowInductionError> for StrengthReduceError {
+    fn from(error: ShadowInductionError) -> Self {
+        Self::ShadowInduction(error)
+    }
+}
 impl From<ExitPreparationError> for StrengthReduceError {
     fn from(error: ExitPreparationError) -> Self {
         Self::ExitPreparation(error)
@@ -103,6 +113,7 @@ impl std::fmt::Display for StrengthReduceError {
             Self::Pipeline(error) => error.fmt(f),
             Self::Solution(error) => error.fmt(f),
             Self::ExitPreparation(error) => error.fmt(f),
+            Self::ShadowInduction(error) => error.fmt(f),
         }
     }
 }
@@ -112,6 +123,7 @@ impl std::error::Error for StrengthReduceError {
             Self::Pipeline(error) => error,
             Self::Solution(error) => error,
             Self::ExitPreparation(error) => error,
+            Self::ShadowInduction(error) => error,
         })
     }
 }

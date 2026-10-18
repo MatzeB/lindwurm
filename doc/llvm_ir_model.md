@@ -2735,6 +2735,29 @@ reverse uses. LLVM needs its own module ownership and value producers for
 globals, constants, arguments, and blocks, so the first slice follows that
 pattern without tying LLVM to Machine IR properties.
 
+### Floating shadow counters
+
+`reduce_shadow_induction_in_loop(module, header, layout, policy)` replaces at
+most one eligible header-PHI integer-to-float conversion per call with a typed
+floating PHI and fadd/fsub update. Native exact constants initialize it; no
+assembly spelling or host floating conversion is involved. The source width
+must fit the destination significand, a backedge upper bound must be proved,
+and source reads must not wrap (range or widened arithmetic-flag proof).
+Targets opt in through `StrengthReductionPolicy::legal_shadow_float_type`;
+the x86 policy currently allows float, double and x87. Strict-FP functions are
+declined because a final unused update could alter exception flags.
+
+Emission stages a two-instruction cycle, then verifies conversion-user changes
+transactionally before retiring the cast. Debug/metadata users keep their
+operand slots. Stable handles distinguish shadows whose debug names coincide;
+the printer allocates unique assembly names. `ShadowInduction` reports are
+snapshots: the conversion is retired and later DCE may remove reported counters.
+Failures retain `ShadowInductionError` and the driver has a distinct
+`StrengthReduceError::ShadowInduction` cause. The default pipeline runs this
+stage after LCSSA, before its countdown/address and exit preparation stages.
+The standalone API can also handle a cast outside the loop; a cast whose source
+has already become an exit LCSSA PHI is not a header-PHI candidate.
+
 ### Exit-test preparation
 
 `prepare_lsr_exit_conditions(module, header, layout, policy)` analyzes exiting
@@ -2770,7 +2793,7 @@ rows without running formula application.
 
 `x86_strength_reduce(&mut Module, FunctionId)` resolves the module target layout,
 falling back to the x86 default when no layout is present. It returns a typed
-`StrengthReduceError` with a loop/GEP preparation, exit-test preparation or
+`StrengthReduceError` with a loop/GEP preparation, shadow induction, exit-test preparation or
 formula-solution cause. The explicit-
 layout `x86_strength_reduce_with_layout` returns the same report and error types. Reports expose per-loop partial coverage and change
 information; successful earlier edits remain when a later stage declines.

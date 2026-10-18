@@ -1,10 +1,10 @@
 //! Orchestration of the migrated LSR stages over innermost natural loops.
 use super::{
-    ExitConditionPreparation, GepPreparationError, LsrSolutionReport, SolutionOutcome,
-    StrengthReduceError, eliminate_dead_code, form_lcssa,
+    ExitConditionPreparation, GepPreparationError, LsrSolutionReport, ShadowInduction,
+    SolutionOutcome, StrengthReduceError, eliminate_dead_code, form_lcssa,
     linked_lsr_solution::materialize_lsr_solution_in_loop, lower_scalar_geps,
-    prepare_lsr_exit_conditions, reduce_scaled_address_in_loop, reduce_simple_countdown_in_loop,
-    remove_trivial_phis, simplify_loop,
+    prepare_lsr_exit_conditions, reduce_scaled_address_in_loop, reduce_shadow_induction_in_loop,
+    reduce_simple_countdown_in_loop, remove_trivial_phis, simplify_loop,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
 use crate::llvm_ir::{BlockId, DataLayout, FunctionId, IrError, Module};
@@ -27,6 +27,7 @@ pub struct LoopStageReport {
     pub removed_phis: usize,
     pub countdown_reduced: bool,
     pub scaled_address_reduced: bool,
+    pub shadow_induction: Option<ShadowInduction>,
     pub formula_solution: Option<LsrSolutionReport>,
     pub exit_preparation: Option<ExitConditionPreparation>,
 }
@@ -36,6 +37,7 @@ impl LoopStageReport {
             || self.temporary_phis != 0
             || self.countdown_reduced
             || self.scaled_address_reduced
+            || self.shadow_induction.is_some()
             || self.formula_changed()
             || self
                 .exit_preparation
@@ -79,6 +81,7 @@ pub fn run_lsr_stages(
         Ok(Reduction {
             countdown: reduce_simple_countdown_in_loop(module, header)?,
             scaled_address: reduce_scaled_address_in_loop(module, header)?,
+            shadow: None,
             formula: None,
             exit: None,
         })
@@ -98,6 +101,7 @@ pub fn run_lsr_pipeline(
     options: SelectionOptions,
 ) -> Result<LsrPipelineReport, StrengthReduceError> {
     run_stages(module, function, layout, |module, header| {
+        let shadow = reduce_shadow_induction_in_loop(module, header, layout, policy)?;
         let countdown = reduce_simple_countdown_in_loop(module, header)?;
         let scaled_address = reduce_scaled_address_in_loop(module, header)?;
         let exit = prepare_lsr_exit_conditions(module, header, layout, policy)?;
@@ -106,6 +110,7 @@ pub fn run_lsr_pipeline(
         Ok(Reduction {
             countdown,
             scaled_address,
+            shadow,
             formula: Some(formula),
             exit: Some(exit),
         })
@@ -114,6 +119,7 @@ pub fn run_lsr_pipeline(
 struct Reduction {
     countdown: bool,
     scaled_address: bool,
+    shadow: Option<ShadowInduction>,
     formula: Option<LsrSolutionReport>,
     exit: Option<ExitConditionPreparation>,
 }
@@ -142,6 +148,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             removed_phis: 0,
             countdown_reduced: false,
             scaled_address_reduced: false,
+            shadow_induction: None,
             formula_solution: None,
             exit_preparation: None,
         };
@@ -160,6 +167,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
         let reduction = reduce(module, header)?;
         entry.countdown_reduced = reduction.countdown;
         entry.scaled_address_reduced = reduction.scaled_address;
+        entry.shadow_induction = reduction.shadow;
         entry.formula_solution = reduction.formula;
         entry.exit_preparation = reduction.exit;
         entry.removed_phis = remove_trivial_phis(module, &temporary)?;
@@ -168,7 +176,11 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
         {
             solution.removed_instructions = eliminate_dead_code(module, function)?;
         }
-        if entry.countdown_reduced || entry.scaled_address_reduced || entry.formula_changed() {
+        if entry.countdown_reduced
+            || entry.scaled_address_reduced
+            || entry.shadow_induction.is_some()
+            || entry.formula_changed()
+        {
             entry.outcome = LoopStageOutcome::Reduced;
         }
         report.loops.push(entry);

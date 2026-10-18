@@ -178,8 +178,9 @@ layout variant is `x86_strength_reduce_with_layout`. Both return an
 `LsrPipelineReport`: per-loop outcomes distinguish reductions, preparation-only
 results and declined preparation/LCSSA. Earlier successful edits remain if a
 later stage fails. The stages include GEP lowering, loop preparation, LCSSA,
-countdown/address rewrites, exit-test preparation, general formula application,
-temporary-PHI cleanup and DCE. Per-loop `formula_solution` reports choices,
+shadow counters, countdown/address rewrites, exit-test preparation, general formula application,
+temporary-PHI cleanup and DCE. Per-loop `shadow_induction` reports converted
+integer-to-float reads; `formula_solution` reports choices,
 provisional cost and search-limit status. `exit_preparation` reports moved/cloned
 compares, maximum-bound rewrites and post-increment reads.
 `simplify_lsr_maximum_bounds` exposes maximum-bound preparation separately. Detailed x86 costs and remaining

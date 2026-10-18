@@ -9406,3 +9406,53 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Library/new-target Clippy with denied warnings passes:
   /tmp/llparse_exact_float_clippy.log. Shadow-counter pass wiring is next; this
   commit provides the required native constant construction.
+
+## 2026-10-18 — Floating shadow induction preparation
+
+- Added reduce_shadow_induction_in_loop: native sitofp/uitofp header-PHI reads
+  become typed floating PHIs and fadd/fsub updates, one per invocation. Native
+  exact integer-to-float constants initialize the cycle; source widths must fit
+  the destination significand. A real backedge upper bound and nonwrapping
+  range or widened flag proofs establish the integer progression. No textual
+  matching or host floating conversion is used.
+- Added StrengthReductionPolicy::legal_shadow_float_type (generic default off,
+  x86 float/double/x87). Strict-FP functions are declined, including attributes
+  supplied through groups. The unused final FP update could otherwise change
+  exception flags. New instructions carry no fast math assumptions.
+- Two-instruction emission rolls back on failure; conversion users change
+  through verified operand transactions. Debug users retain operand slots and
+  owner identities. Repeated calls emit distinct handles independently of
+  coinciding debug names; the printer resolves assembly-name collisions.
+- Default pipeline runs shadow preparation after LCSSA and reports it through
+  shadow_induction, changed()/Reduced outcomes, and typed ShadowInductionError /
+  StrengthReduceError::ShadowInduction causes. Standalone outside-loop casts
+  work when their source is the header PHI; casts already rewritten to exit
+  LCSSA PHIs remain for future exit-value handling.
+- The six-target gate passes 36 tests: /tmp/llparse_shadow_final_gate.log.
+  Final six-test shadow suite, including an additional unsigned-flag fixture,
+  also passes: /tmp/llparse_shadow_unsigned_flag_tests.log. Execution checks
+  compare 104 defined original/native pairs after standalone preparation and
+  another 104 after the full pipeline. nsw/nuw poison executions are excluded;
+  unflagged wrapping cases must retain the cast. Other cases cover target
+  precision/type declines, reverse subtraction, unknown counts, nonconstant
+  starts, invalid headers, grouped strictfp, multiple casts and debug uses.
+- x87 2^64-8 receives an exact initial-bit assertion and LLVM verification. The
+  ARM macOS JIT cannot compile x87; execution modules remove extended-format
+  functions through the native function-erasure API. No x87 runtime claim is
+  made. The separate exact-float constructor gate verifies large encodings
+  against LLVM's APFloat folding.
+- Actual pinned Python helper agrees on 15/17 cases including exact encodings:
+  /tmp/llparse_shadow_python_helpers_final.log. Native additionally proves the
+  unsigned decrement safe and declines strict-FP. These are recorded decision
+  differences, not additional claimed Python miscompilations. No Python source
+  was edited and no new Python bug number was assigned.
+- All 46 pinned corpus functions still succeed/LLVM-verify:
+  /tmp/llparse_shadow_corpus.log. Fixed Python unit-source comparison remains
+  7 exact matches, 16 structural differences and zero failures:
+  /tmp/llparse_shadow_unit_comparison.log.
+- All-target Clippy with denied warnings passes:
+  /tmp/llparse_shadow_final_clippy.log. Rebuilt x86_strength_reduce, native_lsr
+  and the new lsr_shadow_iv inspector: /tmp/llparse_shadow_final_build.log.
+  Formatting/diff checks pass. Detailed costs remain deferred. Chains,
+  exit-value/invariant handling, critical/EH edges and broader corpus parity
+  remain; backend handoff and overall goal completion are still pending.

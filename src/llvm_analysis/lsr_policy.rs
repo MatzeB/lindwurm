@@ -21,6 +21,12 @@ pub struct Cost {
     pub scale_cost: i64,
 }
 pub trait StrengthReductionPolicy {
+    /// Whether replacing int-to-float reads with a scalar floating counter is
+    /// legal for this target. Detailed profitability remains backend work.
+    fn legal_shadow_float_type(&self, _ty: &Type) -> bool {
+        false
+    }
+
     fn legal_addressing_mode(
         &self,
         module: &Module,
@@ -48,6 +54,10 @@ pub struct X86StrengthReductionPolicy {
     pub branch_fusion: bool,
 }
 impl StrengthReductionPolicy for X86StrengthReductionPolicy {
+    fn legal_shadow_float_type(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Float | Type::Double | Type::X86Fp80)
+    }
+
     fn legal_addressing_mode(
         &self,
         module: &Module,

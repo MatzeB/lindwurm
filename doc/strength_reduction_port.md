@@ -1079,3 +1079,48 @@ records the LLVM-verified/executed reproducer. The native implementation decline
 that shape. Shadow IVs, chains, exit-value/invariant handling and critical/EH
 edge preparation remain; costs are still provisional and backend handoff is
 pending.
+
+## Floating shadow induction variables
+
+`reduce_shadow_induction_in_loop` now replaces eligible sitofp/uitofp header-PHI
+reads with exact floating PHIs and fadd/fsub updates, one per loop invocation.
+It uses native numeric constants, stable values, precise incoming edges and
+verified operand replacement. Source widths fit the target format precision;
+actual backedge bounds and either nonwrapping ranges or widened flag proofs
+establish the integer progression. Positive constant add/sub steps and commuted
+addition are covered. Negative add steps, reverse subtraction, nonconstant
+starts and casts of nonheader PHIs remain outside this preparation rule.
+
+The target policy explicitly opts into supported scalar types; x86 currently
+allows float/double/x87. Strict-FP attributes, including grouped attributes,
+prevent this transformation. New instructions have no fast math promises.
+Debug uses remain linked to the shadow through their original operand slots.
+Repeated invocations use distinct handles even when debug names coincide.
+
+The default pipeline records `shadow_induction` and typed shadow errors before
+running countdown/address/exit/formula stages. Standalone casts outside a loop
+are supported when their source is the header PHI. After pipeline LCSSA repair,
+an exit-PHI source no longer satisfies that rule; it is deliberately left for
+future exit-value handling. Generic policies default to no legal shadow types.
+
+Live comparison with fixed Python preparation agrees on 15/17 cases, including
+exact initial/step encodings. Native range proofs additionally permit the
+unsigned decrement; native preparation declines strict-FP functions that the
+Python helper currently accepts. These are documented decision differences,
+not new claimed Python miscompilation reproductions.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_target cargo build --example lsr_shadow_iv
+~/dev/llparse/.venv/bin/python scripts/compare_lsr_shadow_iv.py --rust-binary ../llparse_rusty_target/debug/examples/lsr_shadow_iv
+```
+
+Regressions execute 104 defined float/double input pairs after standalone
+preparation and another 104 after the full pipeline. Source executions with
+nsw/nuw overflow are excluded; unflagged wrapping cases must retain the cast.
+x87's 2^64-8 initial value receives an exact-bit assertion and native/LLVM
+verification, rather than a host JIT execution claim. The ARM macOS JIT cannot
+compile x87 operations, so execution modules exclude extended-format functions.
+All 46 pinned functions still LLVM-verify. Python unit-source comparison remains
+7 exact / 16 structurally different, without failures. Detailed costs remain
+deferred. Chains, exit-value/invariant handling, critical/EH edge preparation
+and broader parity remain before a backend handoff.
