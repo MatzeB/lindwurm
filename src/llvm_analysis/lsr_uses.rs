@@ -246,7 +246,7 @@ fn operand_block(
     }
     Err(IrError::InvalidPhi.into())
 }
-fn memory_access(
+pub(crate) fn memory_access(
     module: &Module,
     user: crate::llvm_ir::InstructionId,
     slot: OperandId,

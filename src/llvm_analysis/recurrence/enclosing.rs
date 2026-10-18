@@ -216,6 +216,11 @@ impl<'m> RecurrenceExpressions<'m> {
                     .collect(),
             ));
         }
+        // A resumed expansion context retains term IDs but rebuilds its
+        // module-borrowing loop cache lazily.
+        for (header, _, _) in &recs {
+            self.ensure_loop(*header)?;
+        }
         let inner_index = recs
             .iter()
             .enumerate()

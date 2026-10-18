@@ -1,6 +1,7 @@
 //! Transformation passes over module-owned LLVM values and operand handles.
 mod dce;
 mod linked_countdown;
+mod linked_exit_conditions;
 mod linked_gep;
 mod linked_lcssa;
 mod linked_loop_simplify;
@@ -13,6 +14,9 @@ pub mod lsr_expand;
 use crate::llvm_ir::{Alignment, DataLayout, FunctionId, ManglingMode, Module, PointerLayout};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
 pub use linked_countdown::{reduce_simple_countdown, reduce_simple_countdown_in_loop};
+pub use linked_exit_conditions::{
+    ExitConditionPreparation, ExitPreparationError, prepare_lsr_exit_conditions,
+};
 pub use linked_gep::lower_scalar_geps as prepare_scalar_geps_with_layout;
 pub use linked_gep::{GepPreparationError, lower_scalar_geps, lower_scalar_geps_in_module};
 pub use linked_lcssa::form_lcssa;
@@ -69,6 +73,7 @@ pub fn x86_default_data_layout() -> &'static DataLayout {
 pub enum StrengthReduceError {
     Pipeline(GepPreparationError),
     Solution(LsrSolutionError),
+    ExitPreparation(ExitPreparationError),
 }
 impl From<GepPreparationError> for StrengthReduceError {
     fn from(error: GepPreparationError) -> Self {
@@ -85,11 +90,17 @@ impl From<LsrSolutionError> for StrengthReduceError {
         Self::Solution(error)
     }
 }
+impl From<ExitPreparationError> for StrengthReduceError {
+    fn from(error: ExitPreparationError) -> Self {
+        Self::ExitPreparation(error)
+    }
+}
 impl std::fmt::Display for StrengthReduceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Pipeline(error) => error.fmt(f),
             Self::Solution(error) => error.fmt(f),
+            Self::ExitPreparation(error) => error.fmt(f),
         }
     }
 }
@@ -98,6 +109,7 @@ impl std::error::Error for StrengthReduceError {
         Some(match self {
             Self::Pipeline(error) => error,
             Self::Solution(error) => error,
+            Self::ExitPreparation(error) => error,
         })
     }
 }

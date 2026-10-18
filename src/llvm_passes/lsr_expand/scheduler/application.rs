@@ -62,6 +62,7 @@ pub struct ApplicationPlan {
     header: BlockId,
     selected: Vec<SelectedGroup>,
     expected: Vec<(OperandId, ValueId)>,
+    increment_position: Option<InstructionId>,
 }
 impl ApplicationPlan {
     pub fn prepare(
@@ -219,7 +220,39 @@ impl ApplicationPlan {
             header,
             selected: prepared,
             expected,
+            increment_position: None,
         })
+    }
+
+    /// Prepare a solution whose new current-loop counters update before this
+    /// anchor. The anchor must belong to the loop and dominate its latch.
+    pub fn prepare_with_increment_position(
+        analysis: &mut LoopRecurrences<'_>,
+        header: BlockId,
+        selected: &[(FixupGroup, Formula)],
+        policy: &impl StrengthReductionPolicy,
+        position: InstructionId,
+    ) -> Result<Self, ApplicationError> {
+        let mut plan = Self::prepare(analysis, header, selected, policy)?;
+        let instruction = analysis.module().instruction(position)?;
+        let natural = analysis
+            .loop_info()
+            .loop_for_header(header)?
+            .ok_or(RecurrenceError::InvalidLoop(header))?;
+        let valid = natural.contains(instruction.parent)
+            && instruction.opcode != Opcode::Phi
+            && natural.latch().is_some_and(|latch| {
+                analysis
+                    .loop_info()
+                    .dominance_info()
+                    .dominator_tree()
+                    .is_some_and(|tree| tree.dominates(instruction.parent, latch))
+            });
+        if !valid {
+            return Err(ExpansionError::InvalidAnchor(position).into());
+        }
+        plan.increment_position = Some(position);
+        Ok(plan)
     }
 }
 #[derive(Debug)]
@@ -285,6 +318,7 @@ impl ExpressionExpander<'_, '_, '_> {
         group: &SelectedGroup,
         fixup: &PreparedFixup,
         header: BlockId,
+        increment_position: Option<InstructionId>,
     ) -> Result<(ValueId, Option<ValueId>), ExpansionError> {
         let formula = &group.formula;
         let before = fixup.before;
@@ -297,7 +331,9 @@ impl ExpressionExpander<'_, '_, '_> {
             } else {
                 HashSet::new()
             },
-            ..Default::default()
+            increment_positions: increment_position
+                .map(|position| HashMap::from([(header, position)]))
+                .unwrap_or_default(),
         };
         let option = self
             .options
@@ -435,7 +471,8 @@ impl ExpressionExpander<'_, '_, '_> {
             let mut assignments = Vec::new();
             for group in &plan.selected {
                 for fixup in &group.fixups {
-                    let (value, other) = self.materialize(group, fixup, plan.header)?;
+                    let (value, other) =
+                        self.materialize(group, fixup, plan.header, plan.increment_position)?;
                     assignments.push((fixup.source.slot, value));
                     if let Some(slot) = fixup.other {
                         assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));

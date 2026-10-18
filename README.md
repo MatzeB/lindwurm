@@ -178,9 +178,10 @@ layout variant is `x86_strength_reduce_with_layout`. Both return an
 `LsrPipelineReport`: per-loop outcomes distinguish reductions, preparation-only
 results and declined preparation/LCSSA. Earlier successful edits remain if a
 later stage fails. The stages include GEP lowering, loop preparation, LCSSA,
-countdown/address rewrites, general formula generation/selection/application,
+countdown/address rewrites, exit-test preparation, general formula application,
 temporary-PHI cleanup and DCE. Per-loop `formula_solution` reports choices,
-provisional cost and search-limit status. Detailed x86 costs and remaining
+provisional cost and search-limit status. `exit_preparation` reports moved/cloned
+compares and post-increment reads. Detailed x86 costs and remaining
 exit/chain/edge preparation are incomplete; this does not establish Python
 final-pass parity. Both entry points return typed `StrengthReduceError` causes.
 Generated x86 instruction/register definitions are not needed for these stages.

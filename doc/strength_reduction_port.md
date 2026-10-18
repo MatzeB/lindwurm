@@ -14,7 +14,8 @@ See [Python fix status](python_bugs.md#fix-status-2026-10-17).
 ## What currently runs
 
 The native x86 entry point runs scalar GEP lowering, loop preparation, LCSSA,
-countdown/scaled-address rewrites, all eight candidate stages, provisional
+countdown/scaled-address rewrites, rotated exit-test preparation, all eight
+candidate stages, provisional
 selection, verified formula application, temporary-PHI cleanup and DCE.
 `run_lsr_pipeline` exposes policy and selection-budget arguments; the x86
 wrappers use default policy/options. `run_lsr_stages` retains the independently
@@ -977,3 +978,66 @@ comparison; provisional costs and missing preparation prevent a parity claim.
 Remaining work includes exit/chain/invariant preparation, critical/EH edges,
 flag-only even-scale proofs and broad LLVM/benchmark corpus validation. Detailed
 x86 costs remain deferred. The backend handoff point is still pending.
+
+
+## Rotated exit tests and counter update placement
+
+`prepare_lsr_exit_conditions` now implements the placement/post-read portion of
+Python's `OptimizeLoopTermCond`. When the latch exits, eligible exit tests are
+marked as post-increment reads. An earlier exiting block must dominate the latch
+and must not have a potentially shared counter use requiring its pre-increment
+value. Exact stride ratios, signed width normalization and target-legal address
+scales implement that reuse check. Nonrotated loops retain a latch-terminator
+update anchor without marking their header exit tests.
+
+Integer comparisons move next to their branches when singly used. Shared
+comparisons are cloned with typed properties/metadata retained; the original's
+other users remain linked. Use counts are checked as edits progress, allowing a
+comparison shared by two exits to be cloned for one and moved for the other.
+Non-compare conditions (such as truncations) can also be marked without moving
+or cloning them. The earliest dominating condition determines the anchor for
+new counter updates. Maximum/select-bound simplification is still separate.
+
+The full pipeline rebuilds recurrence/use analysis after these edits, normalizes
+the marked reads, and passes the anchor through `ApplicationPlan` into expansion.
+Custom anchors must be non-PHI loop instructions dominating the latch. Per-loop
+`exit_preparation` reports retain the preparation facts; they are snapshots,
+not a promise their instruction handles survive later DCE. `changed()` records
+moves/clones, not analysis-only markings. Preparation and application failures
+retain distinct typed causes, with earlier verified phase edits preserved.
+
+Native preparation decisions match the actual fixed Python helper on ten loops
+(after Python's normal GEP preparation). Source revision and the committed
+candidate manifest's input hashes are checked:
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_target cargo build --example lsr_exit_conditions
+~/dev/llparse/.venv/bin/python scripts/compare_lsr_exit_conditions.py --rust-binary ../llparse_rusty_target/debug/examples/lsr_exit_conditions
+```
+
+New full-pipeline executions cover 160 scalar/pointer/early-exit cases and every
+i8 bit pattern for a truncation-controlled branch (256 more checks). The full
+pinned inventory still LLVM-verifies in all 46 functions. The 23 Python unit
+sources now give 6 exact matches and 17 differing outputs, with no failures.
+Chains, shadow IVs, maximum-bound/exit-value/invariant preparation, critical/EH
+edges and remaining cleanup still need work. Detailed costs remain deferred;
+this does not establish full strength-reduction parity or the backend handoff.
+
+### Poison-safe post reads
+
+Normalized post reads may contain `start-step` even when their actual first
+value is independent of a possibly poison stride. Expansion canonicalizes
+`start+step` in a private, resumable algebra fork before emitting a new counter;
+its PHI then represents the actual current read. Term IDs/order are retained,
+new private terms never escape, and repeated shifts are cached. Other loops'
+post-read options and custom increment anchors remain in the cache key.
+Existing SSA increments can still be reused when shifting retains all initial
+terms. If it cancels an initial term, expansion uses the shifted form instead.
+Source PHI initial values and updates are checked separately for dependencies
+lost by canonicalization, with the source PHI a boundary only for its update.
+
+Regressions include simple/factored strides, unused equivalent PHIs whose
+initial values are poison, and a full-pass noundef exit call with a poison
+stride. The actual fixed Python full pass still introduces poison on that
+case; see PY-021 and `scripts/reproduce_python_poison_stride.py`. This deliberate
+correctness difference is separate from structural output parity.

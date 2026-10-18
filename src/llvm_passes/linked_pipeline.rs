@@ -1,8 +1,9 @@
 //! Orchestration of the migrated LSR stages over innermost natural loops.
 use super::{
-    GepPreparationError, LsrSolutionReport, SolutionOutcome, StrengthReduceError,
-    eliminate_dead_code, form_lcssa, linked_lsr_solution::materialize_lsr_solution_in_loop,
-    lower_scalar_geps, reduce_scaled_address_in_loop, reduce_simple_countdown_in_loop,
+    ExitConditionPreparation, GepPreparationError, LsrSolutionReport, SolutionOutcome,
+    StrengthReduceError, eliminate_dead_code, form_lcssa,
+    linked_lsr_solution::materialize_lsr_solution_in_loop, lower_scalar_geps,
+    prepare_lsr_exit_conditions, reduce_scaled_address_in_loop, reduce_simple_countdown_in_loop,
     remove_trivial_phis, simplify_loop,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
@@ -27,6 +28,7 @@ pub struct LoopStageReport {
     pub countdown_reduced: bool,
     pub scaled_address_reduced: bool,
     pub formula_solution: Option<LsrSolutionReport>,
+    pub exit_preparation: Option<ExitConditionPreparation>,
 }
 impl LoopStageReport {
     pub fn changed(&self) -> bool {
@@ -35,6 +37,10 @@ impl LoopStageReport {
             || self.countdown_reduced
             || self.scaled_address_reduced
             || self.formula_changed()
+            || self
+                .exit_preparation
+                .as_ref()
+                .is_some_and(ExitConditionPreparation::changed)
     }
     fn formula_changed(&self) -> bool {
         self.formula_solution.as_ref().is_some_and(|s| {
@@ -74,6 +80,7 @@ pub fn run_lsr_stages(
             countdown: reduce_simple_countdown_in_loop(module, header)?,
             scaled_address: reduce_scaled_address_in_loop(module, header)?,
             formula: None,
+            exit: None,
         })
     })
 }
@@ -91,12 +98,16 @@ pub fn run_lsr_pipeline(
     options: SelectionOptions,
 ) -> Result<LsrPipelineReport, StrengthReduceError> {
     run_stages(module, function, layout, |module, header| {
+        let countdown = reduce_simple_countdown_in_loop(module, header)?;
+        let scaled_address = reduce_scaled_address_in_loop(module, header)?;
+        let exit = prepare_lsr_exit_conditions(module, header, layout, policy)?;
+        let formula =
+            materialize_lsr_solution_in_loop(module, header, layout, policy, options, Some(&exit))?;
         Ok(Reduction {
-            countdown: reduce_simple_countdown_in_loop(module, header)?,
-            scaled_address: reduce_scaled_address_in_loop(module, header)?,
-            formula: Some(materialize_lsr_solution_in_loop(
-                module, header, layout, policy, options,
-            )?),
+            countdown,
+            scaled_address,
+            formula: Some(formula),
+            exit: Some(exit),
         })
     })
 }
@@ -104,6 +115,7 @@ struct Reduction {
     countdown: bool,
     scaled_address: bool,
     formula: Option<LsrSolutionReport>,
+    exit: Option<ExitConditionPreparation>,
 }
 fn run_stages<E: From<GepPreparationError> + From<IrError>>(
     module: &mut Module,
@@ -131,6 +143,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             countdown_reduced: false,
             scaled_address_reduced: false,
             formula_solution: None,
+            exit_preparation: None,
         };
         let Some(added) = simplify_loop(module, header)? else {
             entry.outcome = LoopStageOutcome::UnsupportedPreparation;
@@ -148,6 +161,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
         entry.countdown_reduced = reduction.countdown;
         entry.scaled_address_reduced = reduction.scaled_address;
         entry.formula_solution = reduction.formula;
+        entry.exit_preparation = reduction.exit;
         entry.removed_phis = remove_trivial_phis(module, &temporary)?;
         if let Some(solution) = &mut entry.formula_solution
             && solution.outcome == SolutionOutcome::Applied

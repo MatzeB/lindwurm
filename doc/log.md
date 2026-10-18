@@ -9283,3 +9283,52 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   need work. Costs remain provisional; backend handoff is not yet reached.
 - Formatting/diff checks pass. Rebuilt x86_strength_reduce, native_lsr and
   lsr_apply in the main target: /tmp/llparse_pipeline_build.log.
+
+## 2026-10-17 — Prepare rotated exit tests and counter update anchors
+
+- Added prepare_lsr_exit_conditions over native counter uses and CFG/dominance.
+  It marks eligible rotated exit reads post-increment, checks possible earlier
+  counter reuse through exact strides/target address scales, and finds their
+  earliest dominating update anchor. Nonrotated loops retain the latch anchor.
+  Compare placement recomputes sharing as edits progress: single-use compares
+  move; shared compares clone with properties/metadata and original users intact.
+  Non-compare conditions receive read/anchor facts without being moved/cloned.
+- Added Module::move_instruction_before_and_verify. Failed whole-module
+  verification restores source/destination layouts, debug-item order, parent
+  links and use-order-hint activity exactly. New regressions cover ordinary SSA,
+  PHI-edge and terminator failures, foreign anchors and self-move noops.
+- The default pipeline prepares exits after pattern rewrites, then rebuilds
+  analysis and applies marked fixups. ApplicationPlan accepts a validated
+  increment position, included in expansion options/cache keys. Per-loop
+  exit_preparation reports and StrengthReduceError::ExitPreparation retain
+  diagnostics. Custom anchors reject PHIs, outside blocks and bypassable paths.
+- Added lsr_exit_conditions and a live fixed-Python helper comparison. All ten
+  loop cases match in markings, moves/clones and anchor identity:
+  /tmp/llparse_exit_prep_python.log. The oracle performs Python's normal GEP
+  preparation and checks the reference revision/input hashes; native graph
+  analysis already handles the fixture's byte GEPs.
+- A poison-stride check found a full-pass bug also present on fixed Python main
+  (PY-021, now documented with an executable reproducer). Native expansion now
+  canonicalizes post-read start+step before emission, using a private algebra
+  fork that retains term IDs/order. Existing increment reuse remains available
+  when shifting preserves initial dependencies. PHI reuse validates initial
+  and update provenance separately, preventing canceled stride dependencies
+  from poisoning a defined initial value. Simple/factored strides and unrelated
+  poisonous matching counters have focused regressions.
+- All 102 tests across 12 relevant targets pass with LLVM_OPT configured:
+  /tmp/llparse_exit_poison_final_gate.log. These include the movement rollback,
+  algebra/recurrence/range/register, expansion/application, native pipeline and
+  exit preparation suites. New executions compare 160 original/native cases,
+  every i8 input for a truncation branch (256 checks), and two poison-stride exits;
+  the poison regressions also assert exact native operand/PHI provenance.
+  Both reusable and flagged (freshly emitted) source counters pass:
+  /tmp/llparse_exit_poison_fresh_counter.log.
+- Default output succeeds and LLVM-verifies on all 46 pinned functions:
+  /tmp/llparse_exit_poison_corpus.log. Fixed Python unit-source comparison improves
+  from 3 to 6 exact matches, with 17 output mismatches and zero failures:
+  /tmp/llparse_exit_poison_unit_comparison.log. Costs remain provisional.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_exit_poison_clippy.log.
+- Remaining: maximum-bound simplification, shadow IVs, chains, exit-value and
+  invariant handling, critical/EH edges and broader corpus parity. The backend
+  handoff point is still pending.

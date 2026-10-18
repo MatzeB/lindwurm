@@ -828,3 +828,38 @@ fn an_outer_post_increment_changes_an_inner_counters_start_and_prevents_reuse() 
         llvm_check(&text, true);
     }
 }
+
+#[test]
+fn cancelled_poison_strides_do_not_taint_initial_or_post_increment_reads() {
+    for name in ["simple", "factored"] {
+        for post in [false, true] {
+            let mut m =
+                llvm_parse::parse_module(include_str!("fixtures/lsr_poison_stride.ll")).unwrap();
+            let f = function(&m, name);
+            let header = block(&m, f, "loop");
+            let ret = terminator(&m, block(&m, f, "exit"));
+            let iv = value(&m, f, "iv");
+            let mut analysis =
+                LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+            let mut expression = analysis.describe(header, iv).unwrap().unwrap();
+            let mut options = ExpansionOptions::default();
+            if post {
+                expression.start = analysis
+                    .expressions_mut()
+                    .add(&expression.start, &expression.step, -1)
+                    .unwrap();
+                options.post_increment.insert(header);
+            }
+            let inputs = ExpansionInputs::capture(analysis).unwrap();
+            let mut expander =
+                ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
+                    .unwrap();
+            let replacement = expander.expand(&expression, header, ret, &options).unwrap();
+            // Both source counters before iv have the same modular algebra,
+            // but poison b/step makes their initial value poison. iv is defined.
+            assert_eq!(replacement, iv, "{name}, post={post}");
+            assert!(expander.inserted().is_empty());
+            llvm_check(&stable(expander.module()), false);
+        }
+    }
+}

@@ -50,6 +50,7 @@ mod metadata_edits;
 mod metadata_payload_edits;
 mod metadata_uses;
 mod module_flags;
+mod movement;
 mod named_metadata;
 mod noalias_declarations;
 mod noalias_dominance;

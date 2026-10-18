@@ -1221,6 +1221,16 @@ needs target endianness. These scalar/lane queries have explicit gaps for
 broader constant evaluation. Non-integer/non-constant roots, foreign
 handles, and missing supported input links have explicit errors.
 
+### Verified instruction movement
+
+`move_instruction_before_and_verify(instruction, anchor)` wraps native movement
+with complete source/output verification. Failed dominance, PHI, terminator or
+ownership checks restore both affected blocks' exact instruction/debug-item
+layouts, the instruction parent and active use-order hints. Result/operand/debug
+handles and reverse uses remain stable. A self-move remains a no-op. This checks
+IR legality; callers still prove that reordering execution is valid. The staged
+`move_instruction_before` API remains available for coordinated construction.
+
 ### Complete instruction construction
 
 `clone_instruction_before(source, anchor, name, remap)` and
@@ -2715,11 +2725,31 @@ reverse uses. LLVM needs its own module ownership and value producers for
 globals, constants, arguments, and blocks, so the first slice follows that
 pattern without tying LLVM to Machine IR properties.
 
+### Exit-test preparation
+
+`prepare_lsr_exit_conditions(module, header, layout, policy)` analyzes exiting
+counter reads using typed SSA/CFG links. It sinks single-use integer compares or
+clones shared ones before their branches, preserving properties and metadata.
+Eligible rotated exit reads become post-increment fixups; the earliest condition
+dominating the latch anchors newly materialized counter updates. Earlier exits
+with potentially shared pre-increment uses are excluded. Nonrotated loops retain
+the latch terminator as anchor. Maximum/select-bound rewriting remains separate.
+
+The default pipeline rebuilds analysis after preparation. Its report owns the
+marked user/value pairs and moved/cloned identities, with no borrowed analysis
+or syntax data. These are preparation snapshots; later DCE may erase reported
+instructions. `ApplicationPlan::prepare_with_increment_position` validates a
+custom non-PHI loop anchor dominating the latch and preserves it in expansion
+options/cache keys. The standalone application API can still use default latch
+placement. The `lsr_exit_conditions` example prints prepared IR or fixture-summary
+rows without running formula application.
+
 ### Primary pass API migration
 
 `x86_strength_reduce(&mut Module, FunctionId)` resolves the module target layout,
 falling back to the x86 default when no layout is present. It returns a typed
-`StrengthReduceError` with a preparation or formula-solution cause. The explicit-
+`StrengthReduceError` with a loop/GEP preparation, exit-test preparation or
+formula-solution cause. The explicit-
 layout `x86_strength_reduce_with_layout` returns the same report and error types. Reports expose per-loop partial coverage and change
 information; successful earlier edits remain when a later stage declines.
 `prepare_scalar_geps_with_layout` now names the native `lower_scalar_geps`

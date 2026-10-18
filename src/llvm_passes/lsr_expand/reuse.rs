@@ -146,10 +146,45 @@ impl ExpansionInputs {
                 ) => continue,
                 Err(error) => return Err(error),
             };
-            if !matches!(nodes.node(node).kind, Kind::Counter { .. }) {
+            let Kind::Counter { start, step, .. } = nodes.node(node).kind else {
                 continue;
+            };
+            let ValueKind::Instruction(phi) = e.module.value(candidate.counter.phi)?.kind else {
+                return Err(IrError::InvalidPhi.into());
+            };
+            let mut safe = true;
+            for incoming in e
+                .module
+                .instruction(phi)?
+                .phi_incomings()
+                .ok_or(IrError::InvalidPhi)?
+            {
+                if input(e.module, incoming.predecessor)?
+                    == e.module
+                        .block(
+                            e.placement.loops[&candidate.header]
+                                .preheader
+                                .ok_or(IrError::InvalidPhi)?,
+                        )?
+                        .value
+                {
+                    safe &= dependencies_preserve_definedness(
+                        input(e.module, incoming.value)?,
+                        start,
+                        None,
+                        nodes,
+                        e.module,
+                    )?;
+                }
             }
-            if dependencies_preserve_definedness(candidate.counter.phi, node, nodes, e.module)? {
+            safe &= dependencies_preserve_definedness(
+                candidate.counter.increment,
+                step,
+                Some(candidate.counter.phi),
+                nodes,
+                e.module,
+            )?;
+            if safe {
                 indexed.entry(node).or_insert(candidate.counter);
             }
         }
@@ -186,12 +221,13 @@ fn plain_properties(i: &Instruction) -> bool {
 /// Opaque leaves are already part of the requested expression, so their exact
 /// original value (including poison) is retained and is a traversal boundary.
 fn dependencies_preserve_definedness(
-    phi: ValueId,
+    value: ValueId,
     root: NodeId,
+    boundary: Option<ValueId>,
     nodes: &Nodes,
     module: &Module,
 ) -> Result<bool, ExpansionError> {
-    let mut opaque = HashSet::new();
+    let mut opaque: HashSet<_> = boundary.into_iter().collect();
     let mut pending = vec![root];
     let mut seen = HashSet::new();
     while let Some(id) = pending.pop() {
@@ -203,7 +239,7 @@ fn dependencies_preserve_definedness(
         }
         pending.extend(nodes.node(id).kind.children());
     }
-    let mut pending = vec![phi];
+    let mut pending = vec![value];
     let mut seen = HashSet::new();
     while let Some(value) = pending.pop() {
         if opaque.contains(&value) || !seen.insert(value) {
@@ -216,6 +252,49 @@ fn dependencies_preserve_definedness(
                 if !plain_properties(instruction) {
                     return Ok(false);
                 }
+                // Freeze guarantees a non-poison result independently of its
+                // operand. Other unmodeled producers must remain opaque leaves;
+                // their algebraically cancelled result may still be poison.
+                if instruction.opcode == Opcode::Freeze {
+                    continue;
+                }
+                let plain_minmax = if instruction.opcode == Opcode::Call {
+                    let call = instruction.call_operands().ok_or(IrError::InvalidCall)?;
+                    let callee = module.strip_constant_identities(input(module, call.callee)?)?;
+                    let name = module.name(callee)?.unwrap_or("");
+                    call.arguments.len() == 2
+                        && ["llvm.smin.i", "llvm.smax.i", "llvm.umin.i", "llvm.umax.i"]
+                            .iter()
+                            .any(|prefix| {
+                                name.strip_prefix(prefix)
+                                    .is_some_and(|bits| bits.parse::<u32>().is_ok())
+                            })
+                } else {
+                    false
+                };
+                if !plain_minmax
+                    && !matches!(
+                        instruction.opcode,
+                        Opcode::Phi
+                            | Opcode::Add
+                            | Opcode::Sub
+                            | Opcode::Mul
+                            | Opcode::And
+                            | Opcode::Or
+                            | Opcode::Xor
+                            | Opcode::Trunc
+                            | Opcode::ZExt
+                            | Opcode::SExt
+                            | Opcode::GetElementPtr
+                            | Opcode::PtrToInt
+                            | Opcode::IntToPtr
+                            | Opcode::BitCast
+                            | Opcode::ICmp
+                            | Opcode::Select
+                    )
+                {
+                    return Ok(false);
+                }
                 pending.extend(
                     instruction
                         .operands()
@@ -224,6 +303,9 @@ fn dependencies_preserve_definedness(
                         .collect::<Result<Vec<_>, _>>()?,
                 );
             }
+            // An argument absent from the canonical expression is a cancelled
+            // dependency. Its poison must not be reintroduced through a PHI.
+            ValueKind::Argument { .. } => return Ok(false),
             ValueKind::Function(id) => {
                 let f = module.function(id)?;
                 if poison_attributes(f.return_attributes())

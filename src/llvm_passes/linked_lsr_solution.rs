@@ -87,7 +87,8 @@ pub fn apply_lsr_solution_in_loop(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
-    let mut report = materialize_lsr_solution_in_loop(module, header, layout, policy, options)?;
+    let mut report =
+        materialize_lsr_solution_in_loop(module, header, layout, policy, options, None)?;
     if report.outcome == SolutionOutcome::Applied {
         let function = module.block(header)?.parent;
         report.removed_instructions = eliminate_dead_code(module, function)?;
@@ -103,11 +104,27 @@ pub(super) fn materialize_lsr_solution_in_loop(
     layout: &DataLayout,
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
+    exit: Option<&super::ExitConditionPreparation>,
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
     module.verify()?;
     let function = module.block(header)?.parent;
     let mut analysis = LoopRecurrences::new(module, function, layout)?;
-    let raw = collect_counter_uses(&mut analysis, header)?;
+    let mut raw = collect_counter_uses(&mut analysis, header)?;
+    if let Some(exit) = exit {
+        if exit.header() != header {
+            return Err(IrError::BrokenLink.into());
+        }
+        let mut pending: std::collections::HashSet<_> =
+            exit.post_increment_uses().iter().copied().collect();
+        for use_ in &mut raw.uses {
+            if pending.remove(&(use_.user, use_.operand)) {
+                use_.post_increment = true;
+            }
+        }
+        if !pending.is_empty() {
+            return Err(IrError::BrokenLink.into());
+        }
+    }
     let uses = classify_counter_uses(&mut analysis, header, &raw.uses)?;
     let groups = group_fixups(&mut analysis, header, &uses, policy)?;
     let inputs = CandidateInputs::collect(&mut analysis, header, &uses)?;
@@ -142,7 +159,17 @@ pub(super) fn materialize_lsr_solution_in_loop(
     if selection.selected().is_empty() {
         return Ok(report);
     }
-    let plan = ApplicationPlan::prepare(&mut analysis, header, selection.selected(), policy)?;
+    let plan = if let Some(position) = exit.and_then(|e| e.increment_position()) {
+        ApplicationPlan::prepare_with_increment_position(
+            &mut analysis,
+            header,
+            selection.selected(),
+            policy,
+            position,
+        )?
+    } else {
+        ApplicationPlan::prepare(&mut analysis, header, selection.selected(), policy)?
+    };
     let inputs = ExpansionInputs::capture(analysis)?;
     let applied = ExpressionExpander::new(module, function, layout, &inputs)?.apply(&plan)?;
     report.rewritten_slots = applied.rewritten_slots;

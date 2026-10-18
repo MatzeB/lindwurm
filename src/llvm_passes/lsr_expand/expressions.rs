@@ -63,8 +63,32 @@ pub(super) struct Nodes {
     interned: HashMap<Node, NodeId>,
     projected: HashMap<ProjectionKey, NodeId>,
     lowered: HashMap<NodeId, NodeId>,
+    counter_forms: HashMap<NodeId, (BlockId, Expression)>,
 }
 impl Nodes {
+    pub fn counter_form(&self, id: NodeId) -> Option<&(BlockId, Expression)> {
+        self.counter_forms.get(&id)
+    }
+    fn counter(
+        &mut self,
+        expression: &Expression,
+        header: BlockId,
+        start: NodeId,
+        step: NodeId,
+        e: &InstructionEmitter<'_, '_>,
+    ) -> Result<NodeId, ExpansionError> {
+        let id = self.make(
+            expression.ty.clone(),
+            Kind::Counter {
+                header,
+                start,
+                step,
+            },
+            e,
+        )?;
+        self.counter_forms.insert(id, (header, expression.clone()));
+        Ok(id)
+    }
     pub fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id.0].node
     }
@@ -330,18 +354,26 @@ impl Nodes {
                 };
                 self.make(ty, Kind::Sum(operands), e)
             }
-            ProjectionKey::PointerRec(id, _, ty) => {
-                let Term::Recurrence { header, .. } = data.term(*id)? else {
+            ProjectionKey::PointerRec(id, base, ty) => {
+                let Term::Recurrence {
+                    header,
+                    start,
+                    step,
+                } = data.term(*id)?
+                else {
                     unreachable!()
                 };
                 let deps = self.dependencies(key, data, e)?;
-                self.make(
-                    ty.clone(),
-                    Kind::Counter {
-                        header: *header,
-                        start: self.projected[&deps[0]],
-                        step: self.projected[&deps[1]],
+                self.counter(
+                    &Expression {
+                        ty: ty.clone(),
+                        start: start.clone(),
+                        step: step.clone(),
+                        base: Some(*base),
                     },
+                    *header,
+                    self.projected[&deps[0]],
+                    self.projected[&deps[1]],
                     e,
                 )
             }
@@ -353,13 +385,20 @@ impl Nodes {
                     Term::Value(value) => {
                         self.make(e.module.value(*value)?.ty.clone(), Kind::Unknown(*value), e)
                     }
-                    Term::Recurrence { header, .. } => self.make(
-                        ty,
-                        Kind::Counter {
-                            header: *header,
-                            start: operands[0],
-                            step: operands[1],
+                    Term::Recurrence {
+                        header,
+                        start,
+                        step,
+                    } => self.counter(
+                        &Expression {
+                            ty,
+                            start: start.clone(),
+                            step: step.clone(),
+                            base: None,
                         },
+                        *header,
+                        operands[0],
+                        operands[1],
                         e,
                     ),
                     Term::Extended { signed, .. } => self.make(
@@ -456,15 +495,7 @@ impl Nodes {
         let root = if expression.step.is_zero() {
             start
         } else {
-            self.make(
-                expression.ty.clone(),
-                Kind::Counter {
-                    header,
-                    start,
-                    step: self.projected[&step],
-                },
-                e,
-            )?
+            self.counter(expression, header, start, self.projected[&step], e)?
         };
         if e.pointer(&expression.ty)?.is_some() && !self.nodes[root.0].pointer {
             self.make(expression.ty.clone(), Kind::Cast(Opcode::IntToPtr, root), e)

@@ -173,10 +173,13 @@ impl Linear {
 /// Owned term arena retained after analysis, for expansion with a mutable
 /// module. Handles remain snapshots: callers must revalidate/recompute after
 /// edits that change or retire the values being described.
+#[derive(Clone)]
 pub struct ExpressionData {
     owner: u64,
     terms: Vec<Term>,
     widths: Vec<u32>,
+    interned: HashMap<Term, TermId>,
+    ranks: HashMap<Factor, usize>,
 }
 impl ExpressionData {
     pub fn term_count(&self) -> usize {
@@ -206,8 +209,6 @@ pub struct RecurrenceExpressions<'m> {
     module: &'m Module,
     layout: &'m DataLayout,
     data: ExpressionData,
-    interned: HashMap<Term, TermId>,
-    ranks: HashMap<Factor, usize>,
     loop_forests: HashMap<FunctionId, LoopInfo<'m>>,
 }
 impl<'m> RecurrenceExpressions<'m> {
@@ -225,9 +226,9 @@ impl<'m> RecurrenceExpressions<'m> {
                 owner,
                 terms: vec![],
                 widths: vec![],
+                interned: HashMap::new(),
+                ranks: HashMap::new(),
             },
-            interned: HashMap::new(),
-            ranks: HashMap::new(),
             loop_forests: HashMap::new(),
         }
     }
@@ -235,6 +236,21 @@ impl<'m> RecurrenceExpressions<'m> {
     /// term arena without cloning it. Existing owned Linear roots stay valid.
     pub fn into_data(self) -> ExpressionData {
         self.data
+    }
+    /// Resume a private expansion fork while preserving the source term IDs
+    /// and canonical ordering. Newly interned forms stay within that fork;
+    /// expansion exposes native SSA results, not its private term IDs.
+    pub(crate) fn for_expansion(
+        module: &'m Module,
+        layout: &'m DataLayout,
+        data: ExpressionData,
+    ) -> Self {
+        Self {
+            module,
+            layout,
+            data,
+            loop_forests: HashMap::new(),
+        }
     }
     pub fn term_count(&self) -> usize {
         self.data.term_count()
@@ -264,14 +280,14 @@ impl<'m> RecurrenceExpressions<'m> {
             .expect("checked integer width")
     }
     fn intern(&mut self, term: Term, bits: u32) -> TermId {
-        if let Some(&id) = self.interned.get(&term) {
+        if let Some(&id) = self.data.interned.get(&term) {
             return id;
         }
         let id = TermId {
             owner: self.data.owner,
             index: self.data.terms.len(),
         };
-        self.interned.insert(term.clone(), id);
+        self.data.interned.insert(term.clone(), id);
         self.data.terms.push(term);
         self.data.widths.push(bits);
         id
@@ -416,8 +432,8 @@ impl<'m> RecurrenceExpressions<'m> {
         )
     }
     fn rank(&mut self, factor: Factor) -> usize {
-        let next = self.ranks.len();
-        *self.ranks.entry(factor).or_insert(next)
+        let next = self.data.ranks.len();
+        *self.data.ranks.entry(factor).or_insert(next)
     }
     fn factors(&mut self, value: &Linear) -> Result<(BigInt, Vec<Factor>), RecurrenceError> {
         if !value.constant.is_zero() || value.terms.len() != 1 {

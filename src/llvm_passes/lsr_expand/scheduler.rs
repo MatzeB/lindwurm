@@ -2,7 +2,8 @@
 use super::expressions::{Kind, NodeId, Nodes};
 use super::reuse::ExistingCounter;
 use super::*;
-use crate::llvm_analysis::recurrence::{Expression, ExpressionData};
+use crate::llvm_analysis::recurrence::{Expression, ExpressionData, RecurrenceExpressions};
+use std::borrow::Cow;
 mod application;
 pub use application::{ApplicationError, ApplicationPlan, ApplicationReport};
 
@@ -46,11 +47,13 @@ enum Action {
 /// use is replaced here; callers select and update exact operand slots separately.
 pub struct ExpressionExpander<'m, 'd, 'l> {
     emitter: InstructionEmitter<'m, 'l>,
-    data: &'d ExpressionData,
+    data: Cow<'d, ExpressionData>,
+    source_data: &'d ExpressionData,
     nodes: Nodes,
     options: Vec<ExpansionOptions>,
     expanded: HashMap<Key, ValueId>,
     existing: HashMap<NodeId, ExistingCounter>,
+    post_shifted: HashMap<NodeId, (NodeId, bool)>,
 }
 impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     pub fn new(
@@ -64,15 +67,54 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         let existing = inputs.index(&mut nodes, &emitter)?;
         Ok(Self {
             emitter,
-            data: &inputs.data,
+            data: Cow::Borrowed(&inputs.data),
+            source_data: &inputs.data,
             nodes,
             options: Vec::new(),
             expanded: HashMap::new(),
             existing,
+            post_shifted: HashMap::new(),
         })
     }
     pub fn module(&self) -> &Module {
         self.emitter.module()
+    }
+    fn shifted_post_counter(&mut self, node: NodeId) -> Result<(NodeId, bool), ExpansionError> {
+        if let Some(&shifted) = self.post_shifted.get(&node) {
+            return Ok(shifted);
+        }
+        let (header, mut expression) = self
+            .nodes
+            .counter_form(node)
+            .cloned()
+            .ok_or(IrError::BrokenLink)?;
+        // Keep canonical algebra in an expansion-private fork. Cancelling a
+        // normalized -step + step before emission prevents a poison stride
+        // from tainting an otherwise defined first-iteration value.
+        let data = match std::mem::replace(&mut self.data, Cow::Borrowed(self.source_data)) {
+            Cow::Borrowed(data) => data.clone(),
+            Cow::Owned(data) => data,
+        };
+        let mut algebra =
+            RecurrenceExpressions::for_expansion(self.emitter.module, self.emitter.layout, data);
+        let start = algebra.add(&expression.start, &expression.step, 1);
+        self.data = Cow::Owned(algebra.into_data());
+        let start = start?;
+        // Reusing the unshifted source PHI is only safe if shifting does not
+        // cancel a strict dependency of its initial value. Otherwise a poison
+        // stride in that PHI could taint a defined first post-increment read.
+        let preserves_start = expression
+            .start
+            .terms()
+            .iter()
+            .all(|(term, _)| start.terms().iter().any(|(shifted, _)| term == shifted));
+        expression.start = start;
+        let shifted = self
+            .nodes
+            .project(&expression, header, &self.data, &self.emitter)?;
+        let result = (shifted, preserves_start);
+        self.post_shifted.insert(node, result);
+        Ok(result)
     }
     pub fn inserted(&self) -> &[InstructionId] {
         self.emitter.inserted()
@@ -137,7 +179,15 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                         continue;
                     }
                     let node = self.nodes.node(key.node).clone();
+                    let shifted = if let Kind::Counter { header, .. } = node.kind
+                        && self.options[key.options].post_increment.contains(&header)
+                    {
+                        Some(self.shifted_post_counter(key.node)?)
+                    } else {
+                        None
+                    };
                     if let Some(&counter) = self.existing.get(&key.node)
+                        && shifted.is_none_or(|(_, preserves_start)| preserves_start)
                         && !self.nodes.children_read_post_increment(
                             key.node,
                             &self.options[key.options].post_increment,
@@ -164,6 +214,26 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                             work.push(Work::Finish(key, Action::ReusedPost { counter, step }));
                             work.push(Work::Visit(step));
                         }
+                        continue;
+                    }
+                    if let Some((shifted, _)) = shifted {
+                        let Kind::Counter { header, .. } = node.kind else {
+                            unreachable!()
+                        };
+                        let mut options = self.options[key.options].clone();
+                        options.post_increment.remove(&header);
+                        let option = self
+                            .options
+                            .iter()
+                            .position(|known| known == &options)
+                            .unwrap_or_else(|| {
+                                let id = self.options.len();
+                                self.options.push(options);
+                                id
+                            });
+                        let child = self.key(shifted, key.before, option)?;
+                        work.push(Work::Finish(key, Action::Alias(child)));
+                        work.push(Work::Visit(child));
                         continue;
                     }
                     let (action, children) = if let Kind::Counter {
@@ -343,7 +413,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 .anchor(self.emitter.module, before, false)?;
             let root = self
                 .nodes
-                .project(expression, header, self.data, &self.emitter)?;
+                .project(expression, header, &self.data, &self.emitter)?;
             let option = if let Some(id) = self.options.iter().position(|known| known == options) {
                 id
             } else {

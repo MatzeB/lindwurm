@@ -16,7 +16,7 @@ Python source paths below are relative to
 Python `main` now contains fixes through
 `af583f584cd339bab94fe36ddfd19d3b73b85670`. The checkout at `~/dev/llparse`
 was updated with the user's authorization. The following commits address the
-recorded findings; individual bug descriptions below retain their historical
+PY-001–020 findings; individual bug descriptions below retain their historical
 reproduction details.
 
 | Findings | Fix commit |
@@ -35,7 +35,8 @@ reproduction details.
 Verification on this revision: 63 focused Python unit tests and two parser
 transcript tests pass. The PY-019 and PY-020 scripts now accept `--expect-fixed`;
 the actual helpers preserve the original truth tables under LLVM verification
-and execution. This is targeted fix verification, not full-pass parity.
+and execution. This is targeted fix verification, not full-pass parity. PY-021 below is a new
+open finding on this fixed revision.
 
 The historical pin remains available at `~/dev/llparse_reference_25e56113`.
 These two scripts choose it by default when present; `--expect-fixed` chooses
@@ -726,3 +727,38 @@ zero preservation of the complete comparison equation, including offsets.
 Range proofs use the original expression and include one extra iteration for
 post-increment reads. Odd factors are units modulo 2^bits and remain valid even
 without range bounds. The Python checkout remains unchanged.
+
+## PY-021: Post-increment normalization makes the first value depend on a poison stride
+
+**Affected:** `isel/strength_reduction.py::_normalized` and
+`isel/lsr_expand.py::Expander._add_rec` / counter initialization. Reproduced
+2026-10-17 with the full `x86_strength_reduce` pass on fixed main
+`af583f584cd339bab94fe36ddfd19d3b73b85670`; this finding remains open.
+
+Fixture: `tests/fixtures/lsr_poison_exit.ll`. The source PHI is `{0,+,step}`.
+Its first value is zero even if the argument `step` is poison. A call taking
+that value as `noundef` may return false immediately, after which the function
+returns zero. The unused update on that exit path may be poison without UB.
+
+The pass marks the call/exit read post-increment and normalizes the recurrence
+to `{-step,+,step}`. Expansion emits a strict `sub 0, step` initial value and
+an `add phi, step` for the first call argument. With a poison stride, that
+argument is poison rather than zero; passing it as `noundef` introduces UB.
+This does not depend on selecting an unusual formula or on wrap flags.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_poison_stride.py --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+The script runs the actual full Python pass, checks first-iteration strict
+poison propagation directly over its native operands, and optionally asks LLVM
+to verify both modules. It supports `--expect-fixed` for a future fix. This is
+not a runtime poison detector: LLVM execution/optimization can refine poison
+and therefore may conceal the problem.
+
+Rust canonicalizes the shifted start before emitting a new post-increment
+counter. Existing-PHI reuse separately checks initial-value and stride
+provenance and declines an unshifted reuse when shifting cancels an initial
+term. Regressions cover the full default pipeline plus simple and factored
+symbolic strides with unrelated poisonous matching PHIs:
+`tests/llvm_exit_conditions.rs` and `tests/llvm_lsr_expansion.rs`.
