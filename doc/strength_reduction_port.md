@@ -69,10 +69,9 @@ case. Those numbers do not establish general strength-reduction parity.
 
 4. **Formulas and x86 policy.**
    Basic register arithmetic and x86 address/immediate legality hooks are present.
-   Register decomposition and exact division are now available. Port extension
-   helpers, Formula and
-   candidate generation. Keep costs provisional: cost tuning and detailed target
-   modeling are deferred until more of the x86 backend exists. Full instruction/
+   Register decomposition, exact division, typed Formula, initial matching and
+   target legality are available. Port extension helpers and candidate generation.
+   Keep costs provisional: cost tuning and detailed target modeling are deferred until more of the x86 backend exists. Full instruction/
    register definitions are not needed for the current legality hooks.
 
 5. **Search and native expansion.**
@@ -492,8 +491,48 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ~/dev/llparse/.venv/bin/python scripts/generate_lsr_register_expectations.py --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/lsr_registers
 ```
 
-The next consumer is native Formula construction/canonicalization and legality,
-followed by candidate generation and expansion. Any-extension still needs its
+Native Formula construction/canonicalization and legality are now available as
+described below; candidate generation and expansion remain. Any-extension still needs its
 range-based normalization helper. Costs remain provisional. These register APIs
 are not yet wired to a general rewrite, so the final-pass parity numbers above
 remain unchanged.
+
+
+## Typed formulas and initial matching
+
+`lsr_formula::Formula` represents global/base/unfolded offsets, base registers
+and an optional scaled register. A NonZeroI64 scale is paired with its register,
+so a scale without an operand cannot be constructed. Base-register presence is
+derived from the operand list. Canonicalization preserves repeated registers,
+moves a recurrence into a unit-scaled slot when appropriate, and supports the
+reference unscale and last-element deletion operations. Register counts retain
+multiplicity for later candidate uniquing.
+
+`initial_formula` partitions each expression into modeled progression/invariant
+terms and opaque loop-local terms, including local pointer bases. The resulting
+one/two-register formula is canonical. Formula target foldability checks the
+whole group's offset interval and the unit-scale base-sum fallback. A separate
+reconstruction helper combines typed register arithmetic without editing IR,
+validates context/scope and declines incompatible pointer scales/combinations.
+Target foldability is not itself proof that the expander can place a computation.
+
+The pinned diagnostic contains 77 initial formulas, 98 exact-slot fixups and
+44 loop processed sets (380 observations including formula register operands).
+It uses actual Python initial matching, canonicalization and legal_use helpers,
+with the already documented stored-pointer slot refinements. Both loop orders
+match. Tests also reconstruct each group's expression, check canonicalization
+idempotence and operand multiplicity, exercise local pointer bases, signed offset
+endpoints/overflow and the unit-scale fallback, and reject foreign expressions
+and incompatible widths. The additional local-base fixture passes LLVM 21.1.8
+verification. No new Python correctness defect was established.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example iv_users
+~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --formulas --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
+```
+
+Candidate generation/selection and native expansion remain unported. Initial
+formulas and register operations are analysis APIs; the general transformation
+still does not execute them. Any-extension and remaining exit preparation remain
+open. Cost tuning stays deferred, and this is not yet the x86 backend handoff
+point described above.

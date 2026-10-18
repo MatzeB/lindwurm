@@ -8808,3 +8808,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   repeated. Next are typed formulas, initial construction and legality, then
   candidate generation and native expansion. Any-extension remains open, and
   detailed cost modeling stays deferred per user direction.
+
+## 2026-10-17 — Typed formulas, initial matching and target legality
+
+- Added native Formula and ScaledRegister. Nonzero scales are paired with their
+  operands; base-register presence is derived from the operand list. Formula
+  canonicalization, unscaling and last-element deletion retain repeated operands.
+  Register-count maps preserve multiplicity for later candidate uniquing.
+- Initial matching partitions modeled progression/invariant terms and opaque
+  loop-local terms, including local pointer bases, then canonicalizes the result.
+  Formula legality checks target foldability over complete offset intervals and
+  the reference unit-scale base-sum fallback. Reconstruction validates scope and
+  arena ownership and uses typed register arithmetic without graph edits.
+  Target foldability alone is not an instruction-placement proof.
+- Added iv_users --formulas and actual Python initial-match/canonicalization/
+  legal_use expectations: 77 formulas, 98 exact-slot fixups and 44 processed
+  sets, totaling 380 observations including formula operands. Both loop orders
+  match with the existing documented store-slot refinements. Every group formula
+  reconstructs its original expression. Additional tests exercise opaque local
+  integer/pointer operands, canonicalization idempotence/multiplicity, malformed
+  context/width/pointer combinations, globals, signed offset endpoints/overflow
+  and unit-scale fallback. The new fixture passes LLVM 21.1.8 verification.
+- All 80 focused tests across ten targets pass:
+  /tmp/llparse_initial_formula_focused_tests.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_initial_formula_clippy.log. Formatting/diff checks
+  pass. The affected diagnostic was rebuilt in the main target; all four live
+  modes pass: /tmp/llparse_initial_formula_live_{0,1,2,3}.log. No new Python bug
+  was established. The Python checkout remains unchanged.
+- Formula APIs are not connected to general rewrite execution. Candidate
+  generation/selection, native expansion, any-extension and remaining exit
+  preparation still need work; detailed cost tuning remains deferred. Full-suite
+  and broad final-pass corpus replay were not repeated for this analysis-only
+  chunk, and final-pass parity numbers remain unchanged. The backend handoff
+  criterion has not yet been met.

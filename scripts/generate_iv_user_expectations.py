@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = [*DESCRIPTION_FIXTURES, "iv_users.ll", "lsr_uses.ll"]
 
 
-def generate(python_root: Path, classify: bool = False, groups: bool = False):
+def generate(python_root: Path, classify: bool = False, groups: bool = False, formulas: bool = False):
+    groups = groups or formulas
     sys.path.insert(0, str(python_root))
     from llvm_analysis.loops import function_loops
     from llvm_analysis.recurrence import Extended, Product, Quotient, MinMax, Rec, Linear, LoopRecurrences, type_bits
@@ -25,7 +26,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False):
     from llvm_parse.parser import parse
     from isel.preparation import lower_geps
     from isel.strength_reduction import collect_uses, _Instance, _access_type, dominator_tree
-    from isel.lsr_formula import Registers, UseKind
+    from isel.lsr_formula import Registers, UseKind, legal_use
     from llvm_print.print import print_context, print_type
     from types import SimpleNamespace, MethodType
     from x86.strength_reduction import X86StrengthReductionPolicy
@@ -34,7 +35,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False):
     lines = []
     hashes = {}
     role_refinements = []
-    for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if groups else [])]:
+    for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if groups else []), *(["lsr_formulas.ll"] if formulas else [])]:
         source = (ROOT / "tests/fixtures" / fixture).read_text()
         hashes[fixture] = hashlib.sha256(source.encode()).hexdigest()
         module = parse(StringIO(source))
@@ -72,7 +73,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False):
                 uses = collect_uses(manager.of(loop.header), processed)
                 prefix = [fixture, function.name, loop.header.name]
                 latches = [block for block in loop.header.predecessors() if block in loop.blocks]
-                scope = SimpleNamespace(blocks=loop.blocks, latch=latches[0] if len(latches) == 1 else None, dominators=dominator_tree(function), recurrences=manager.of(loop.header))
+                scope = SimpleNamespace(loop=loop, blocks=loop.blocks, latch=latches[0] if len(latches) == 1 else None, dominators=dominator_tree(function), recurrences=manager.of(loop.header))
                 registers = Registers(scope.recurrences)
                 def type_text(ty):
                     if ty is None:
@@ -80,6 +81,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False):
                     out = StringIO()
                     print_type(print_context(out, module), ty)
                     return out.getvalue()
+                scope._dominating_split = MethodType(_Instance._dominating_split, scope)
                 scope.registers = registers
                 scope.policy = X86StrengthReductionPolicy(SimpleNamespace(features=X86Feature(0)))
                 scope.uses, scope.use_map = [], {}
@@ -134,6 +136,18 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False):
                         lines.append("\t".join([*prefix, "group", str(index), group.kind.name.lower(), type_text(group.access), str(group.min_offset), str(group.max_offset), str(outside).lower(), base, encode(expression.start), encode(expression.step)]))
                         for use, slot, offset, outside in fixups:
                             lines.append("\t".join([*prefix, "fixup", str(index), labels[use.operand][1], labels[use.user][1], str(slot), str(use.post_increment).lower(), str(offset), str(outside).lower()]))
+                if formulas:
+                    for index, (expression, _) in enumerate(grouped):
+                        group = scope.uses[index]
+                        formula = _Instance._initial_formula(scope, expression)
+                        legal = legal_use(scope.policy, group.min_offset, group.max_offset, group.kind, group.access, formula)
+                        lines.append("\t".join([*prefix, "formula", str(index), str(formula.is_canonical()).lower(), str(legal).lower(), str(formula.has_base_reg).lower(), str(formula.scale), formula.base_global.name if formula.base_global is not None else "-", str(formula.base_offset), str(formula.unfolded_offset), str(len(formula.base_regs))]))
+                        def encode_register(value):
+                            return [type_text(value.type), value.base.name if value.base is not None else "-", encode(value.start), encode(value.step)]
+                        for slot, value in enumerate(formula.base_regs):
+                            lines.append("\t".join([*prefix, "base_reg", str(index), str(slot), *encode_register(value)]))
+                        if formula.scaled_reg is not None:
+                            lines.append("\t".join([*prefix, "scaled_reg", str(index), *encode_register(formula.scaled_reg)]))
                 visited = ",".join(labels[value][1] for value in sorted(processed, key=lambda value: labels[value][0])) or "-"
                 lines.append("\t".join([*prefix, "processed", visited]))
     text = "\n".join(lines) + "\n"
@@ -156,6 +170,9 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False):
         manifest["groups"] = sum(row.split("\t")[3] == "group" for row in lines)
         manifest["fixups"] = sum(row.split("\t")[3] == "fixup" for row in lines)
         manifest["slot_semantics"] = "Invoke actual _get_use/_reconcile_new_offset once per exact operand role; repeated operands remain separate fixups."
+    if formulas:
+        manifest["phase"] = "initial formulas before candidate generation, search or expansion"
+        manifest["formulas"] = sum(row.split("\t")[3] == "formula" for row in lines)
     return text, json.dumps(manifest, indent=2) + "\n"
 
 
@@ -166,9 +183,11 @@ def main():
     parser.add_argument("--rust-binary", type=Path)
     parser.add_argument("--classify", action="store_true")
     parser.add_argument("--groups", action="store_true")
+    parser.add_argument("--formulas", action="store_true")
     args = parser.parse_args()
-    text, manifest = generate(args.python_root.resolve(), args.classify, args.groups)
-    stem = "python_lsr_fixups" if args.groups else "python_lsr_uses" if args.classify else "python_iv_users"
+    args.groups = args.groups or args.formulas
+    text, manifest = generate(args.python_root.resolve(), args.classify, args.groups, args.formulas)
+    stem = "python_lsr_formulas" if args.formulas else "python_lsr_fixups" if args.groups else "python_lsr_uses" if args.classify else "python_iv_users"
     for name, content in [(f"{stem}.tsv", text), (f"{stem}.json", manifest)]:
         path = ROOT / "tests/fixtures" / name
         if args.check:
@@ -177,13 +196,15 @@ def main():
         else:
             path.write_text(content)
     if args.rust_binary:
-        for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if args.groups else [])]:
+        for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if args.groups else []), *(["lsr_formulas.ll"] if args.formulas else [])]:
             expected = "\n".join("\t".join(row.split("\t")[1:]) for row in text.splitlines() if row.split("\t")[0] == fixture) + "\n"
-            result = subprocess.run([str(args.rust_binary.resolve(strict=True)), str(ROOT / "tests/fixtures" / fixture), *(["--groups"] if args.groups else ["--classify"] if args.classify else [])], capture_output=True, text=True, timeout=30)
+            result = subprocess.run([str(args.rust_binary.resolve(strict=True)), str(ROOT / "tests/fixtures" / fixture), *(["--formulas"] if args.formulas else ["--groups"] if args.groups else ["--classify"] if args.classify else [])], capture_output=True, text=True, timeout=30)
             if result.returncode or result.stderr or result.stdout != expected:
                 difference = "".join(difflib.unified_diff(expected.splitlines(True), result.stdout.splitlines(True), fromfile="Python", tofile="Rust"))
                 raise SystemExit(f"IV user mismatch: {fixture}\n{result.stderr}\n{difference}")
-        if args.groups:
+        if args.formulas:
+            print(f"live native initial formulas match {len(text.splitlines())} Python observations with documented per-slot roles")
+        elif args.groups:
             print(f"live native fixup groups match {len(text.splitlines())} Python observations with documented per-slot roles")
         elif args.classify:
             refinements = len(json.loads(manifest)["slot_role_refinements"])

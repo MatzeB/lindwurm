@@ -9,12 +9,15 @@ use llparse::{llvm_parse, llvm_passes};
 use std::collections::HashMap;
 #[path = "support/fixups.rs"]
 mod fixup_format;
+#[path = "support/initial_formulas.rs"]
+mod initial_formulas;
 use fixup_format::recurrence_format;
 fn main() -> Result<(), String> {
     let path = std::env::args()
         .nth(1)
-        .ok_or("usage: iv_users FILE.ll [--classify|--groups]")?;
-    let groups = std::env::args().nth(2).as_deref() == Some("--groups");
+        .ok_or("usage: iv_users FILE.ll [--classify|--groups|--formulas]")?;
+    let formulas = std::env::args().nth(2).as_deref() == Some("--formulas");
+    let groups = formulas || std::env::args().nth(2).as_deref() == Some("--groups");
     let classify = std::env::args().nth(2).as_deref() == Some("--classify");
     let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut module = llvm_parse::parse_module(&source).map_err(|e| e.to_string())?;
@@ -46,6 +49,13 @@ fn main() -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
                 for row in fixup_format::rows(&analysis, &grouped, &labels) {
                     println!("{function_name}\t{name}\t{row}");
+                }
+                if formulas {
+                    for row in initial_formulas::formula_rows(&mut analysis, &grouped)
+                        .map_err(|e| e.to_string())?
+                    {
+                        println!("{function_name}\t{name}\t{row}");
+                    }
                 }
             } else if classify {
                 let classified = classify_counter_uses(&mut analysis, header, &report.uses)
