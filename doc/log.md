@@ -9775,3 +9775,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   rebuilding recurrence/candidate/application snapshots. IV chains, specialized
   EH/indirect handling and broader parity remain unfinished. Target costs stay
   deferred; the full IR goal remains active.
+
+## 2026-10-18 — Prepare selected PHI edges before rebuilding LSR analysis
+
+- Added prepare_lsr_phi_edges over native operand slots. It validates every
+  supplied slot/function before mutation, ignores ordinary instruction slots,
+  and prepares supported non-header critical edges plus result-producing
+  invoke/callbr normal edges. Shared fixups split once; parallel occurrences
+  retain independent blocks and original PHI slot identities. Normal-result
+  edges are conservatively prepared even if the eventual formula needs no
+  instruction reading that result. Unwind/indirect edges remain unchanged.
+- Automatic formula application now selects, identifies required edge edits,
+  drops all recurrence/candidate/selection state, prepares the CFG, then
+  rebuilds analysis and selection before expansion. No expression arena is
+  carried across mutation. Each pass through preparation removes the selected
+  edge's need for preparation. The same path serves standalone automatic
+  application and the default pipeline.
+- LsrSolutionReport records prepared_edges. Initial no-use/no-solution outcomes
+  still avoid graph edits; a new selection can decline after preparation and
+  those verified edges remain reported. Pipeline changed() accounts for these
+  edits without calling an edge-only preparation a completed reduction.
+  Individual splits roll back failures; earlier successful splits remain.
+- Added five preparation tests: shared fixups, validation before mutation,
+  parallel occurrences, retained header/indirect edges, cross-function errors,
+  normal invoke/callbr edges and repeated noops. Actual automatic selection
+  prepares a critical exit edge, rebuilds analysis and executes equivalently
+  on twelve inputs under both normal and zero-budget selection (24 comparisons).
+  The existing widened invoke expansion now uses the preparation pass and still
+  verifies/executes equivalently; unwind preparation retains the original graph.
+- All 23 focused tests pass across preparation, selection, native pipeline and
+  raw PHI edges: /tmp/llparse_auto_edges_final_gate2.log. Final budget coverage:
+  /tmp/llparse_auto_edges_budget.log; final unwind assertions:
+  /tmp/llparse_auto_edges_final_unwind.log. All-target Clippy passes:
+  /tmp/llparse_auto_edges_final_clippy.log; final focused Clippy also passes:
+  /tmp/llparse_auto_edges_final_focused_clippy.log. Formatting/diff checks pass.
+- Rebuilt drivers and replayed all 46 pinned functions: all transform and
+  LLVM-verify (/tmp/llparse_auto_edges_corpus.log). Python inline comparison
+  remains 7 exact / 16 structural differences / zero failures across 23 inputs:
+  /tmp/llparse_auto_edges_unit_comparison.log. No new Python bug is claimed.
+- Remaining: specialized EH/indirect application, IV chains, broader parity and
+  continued general IR coverage. Detailed x86 costs stay deferred. The full IR
+  goal remains active; backend handoff is still pending.

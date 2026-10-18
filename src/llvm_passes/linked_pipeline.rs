@@ -45,6 +45,10 @@ impl LoopStageReport {
             || self.shadow_induction.is_some()
             || self.formula_changed()
             || self
+                .formula_solution
+                .as_ref()
+                .is_some_and(|s| !s.prepared_edges.is_empty())
+            || self
                 .increment_placement
                 .as_ref()
                 .is_some_and(IncrementPlacementReport::changed)

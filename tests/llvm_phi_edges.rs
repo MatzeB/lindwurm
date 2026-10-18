@@ -307,9 +307,9 @@ fn invoke_results_can_feed_real_expansion_after_normal_edge_preparation() {
         )
     ));
     assert_eq!(stable(&m), before);
-    let split = m
-        .split_phi_incoming_edge(slot, Some("invoke.edge".into()))
-        .unwrap();
+    let prepared = llvm_passes::prepare_lsr_phi_edges(&mut m, f, &[slot]).unwrap();
+    assert_eq!(prepared.len(), 1);
+    let split = prepared[0];
     assert_eq!(m.successors(source).unwrap(), [split, unwind]);
     let anchor = *m.block(split).unwrap().instructions().last().unwrap();
     assert!(
@@ -349,11 +349,19 @@ fn unwind_phi_edges_are_resolved_and_rejected_without_mutation() {
         .functions()
         .find(|(_, f)| m.name(f.value).unwrap() == Some("f"))
         .unwrap()
-        .1;
-    let phi = m.block(f.blocks()[3]).unwrap().instructions()[0];
+        .0;
+    let phi = m
+        .block(m.function(f).unwrap().blocks()[3])
+        .unwrap()
+        .instructions()[0];
     let slot = m.instruction(phi).unwrap().operands()[0];
     assert_eq!(m.phi_incoming_edge(slot).unwrap().successor_index, 1);
     let before = format!("{m:?}");
+    assert!(
+        llvm_passes::prepare_lsr_phi_edges(&mut m, f, &[slot])
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         m.split_phi_incoming_edge(slot, None),
         Err(IrError::InvalidEdgeSplit)

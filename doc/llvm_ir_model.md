@@ -937,8 +937,20 @@ specialized transformations. Analyses must be rebuilt after successful edits.
 This creates a legal expansion point after an invoke on its normal edge, even
 when its destination PHI has only one incoming pair. Before-invoke expansion
 cannot read that result. Native application uses phi_incoming_edge to validate
-PHI value anchors and treats edge preparation as an explicit caller phase.
-The IR helper does not imply automatic whole-pipeline critical-edge preparation.
+PHI value anchors. Low-level application callers explicitly prepare edges before
+capturing analyses. `prepare_lsr_phi_edges(module, function, slots)` accepts mixed
+ordinary instruction and PHI value slots, validates every request before edits,
+and prepares supported non-header critical edges and result-producing
+invoke/callbr normal edges. Shared fixups split one occurrence once; parallel
+occurrences retain separate blocks and stable PHI slots. Unwind/indirect edges
+remain unchanged for specialized handling.
+
+Automatic LSR application invokes this phase for selected fixups, then rebuilds
+recurrences, candidates, selection and expansion inputs after CFG changes.
+`LsrSolutionReport::prepared_edges` records the added blocks. Initial no-use or
+no-solution outcomes leave the CFG untouched. A subsequent selection can decline
+after preparation; those verified CFG edits remain and contribute to pipeline
+change reporting. Detailed target costs remain provisional.
 `split_predecessors(destination, predecessors, name)` groups all edges from
 selected branch/switch sources through a new block immediately before the
 destination. Each original PHI retains its result identity and metadata; a

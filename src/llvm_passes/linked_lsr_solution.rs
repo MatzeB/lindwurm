@@ -12,7 +12,7 @@ use crate::llvm_analysis::{
     lsr_uses::classify_counter_uses,
     recurrence::{LoopRecurrences, RecurrenceError},
 };
-use crate::llvm_ir::{BlockId, DataLayout, IrError, Module};
+use crate::llvm_ir::{BlockId, DataLayout, IrError, Module, OperandId};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LsrSolutionError {
     Ir(IrError),
@@ -73,13 +73,18 @@ pub struct LsrSolutionReport {
     pub rewritten_slots: usize,
     pub emitted_instructions: usize,
     pub removed_instructions: usize,
+    pub prepared_edges: Vec<BlockId>,
 }
 /// Generate candidates, select using provisional costs, apply one whole solution
 /// and remove dead instructions. Input loops must already have the required GEP,
-/// preheader/latch and edge preparation. The x86 pipeline shares materialization
-/// but defers DCE until its temporary LCSSA handles have been cleaned up.
-/// No-use/no-solution outcomes leave the graph untouched. Application verifies
-/// its operand transaction; subsequent DCE is a separate verified transformation.
+/// preheader/latch preparation. Selected PHI edges are prepared automatically;
+/// analyses and formula selection are rebuilt after those CFG edits. The x86
+/// pipeline shares materialization but defers DCE until its temporary LCSSA
+/// handles have been cleaned up.
+/// Initial no-use/no-solution outcomes leave the graph untouched. A new selection
+/// after edge preparation may decline; prepared edges remain in the report.
+/// Application verifies its operand transaction; subsequent DCE is a separate
+/// verified transformation.
 pub fn apply_lsr_solution_in_loop(
     module: &mut Module,
     header: BlockId,
@@ -106,6 +111,34 @@ pub(super) fn materialize_lsr_solution_in_loop(
     options: SelectionOptions,
     exit: Option<&super::ExitConditionPreparation>,
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
+    let mut prepared_edges = Vec::new();
+    loop {
+        match select_and_materialize(module, header, layout, policy, options, exit)? {
+            Materialization::Prepare(slots) => {
+                let function = module.block(header)?.parent;
+                prepared_edges.extend(super::prepare_lsr_phi_edges(module, function, &slots)?);
+            }
+            Materialization::Done(mut report) => {
+                report.prepared_edges = prepared_edges;
+                return Ok(report);
+            }
+        }
+    }
+}
+
+enum Materialization {
+    Prepare(Vec<OperandId>),
+    Done(LsrSolutionReport),
+}
+
+fn select_and_materialize(
+    module: &mut Module,
+    header: BlockId,
+    layout: &DataLayout,
+    policy: &impl StrengthReductionPolicy,
+    options: SelectionOptions,
+    exit: Option<&super::ExitConditionPreparation>,
+) -> Result<Materialization, LsrSolutionError> {
     module.verify()?;
     let function = module.block(header)?.parent;
     let mut analysis = LoopRecurrences::new(module, function, layout)?;
@@ -132,7 +165,7 @@ pub(super) fn materialize_lsr_solution_in_loop(
     candidates.collect_invariant_fixups(&mut analysis, policy)?;
     while candidates.generate_next(&mut analysis, policy)?.is_some() {}
     let Some(selection) = select_formulas(&mut analysis, &candidates, policy, options)? else {
-        return Ok(LsrSolutionReport {
+        return Ok(Materialization::Done(LsrSolutionReport {
             outcome: SolutionOutcome::NoSolution,
             selection_status: SelectionStatus::Complete,
             examined: None,
@@ -141,7 +174,8 @@ pub(super) fn materialize_lsr_solution_in_loop(
             rewritten_slots: 0,
             emitted_instructions: 0,
             removed_instructions: 0,
-        });
+            prepared_edges: vec![],
+        }));
     };
     let mut report = LsrSolutionReport {
         outcome: if selection.selected().is_empty() {
@@ -156,9 +190,19 @@ pub(super) fn materialize_lsr_solution_in_loop(
         rewritten_slots: 0,
         emitted_instructions: 0,
         removed_instructions: 0,
+        prepared_edges: vec![],
     };
     if selection.selected().is_empty() {
-        return Ok(report);
+        return Ok(Materialization::Done(report));
+    }
+    let slots: Vec<_> = selection
+        .selected()
+        .iter()
+        .flat_map(|(group, _)| group.fixups.iter().map(|fixup| fixup.slot))
+        .collect();
+    let pending = super::linked_phi_edges::phi_edges_to_prepare(module, function, &slots)?;
+    if !pending.is_empty() {
+        return Ok(Materialization::Prepare(pending));
     }
     let plan = if let Some(position) = exit.and_then(|e| e.increment_position()) {
         ApplicationPlan::prepare_with_increment_position(
@@ -175,5 +219,5 @@ pub(super) fn materialize_lsr_solution_in_loop(
     let applied = ExpressionExpander::new(module, function, layout, &inputs)?.apply(&plan)?;
     report.rewritten_slots = applied.rewritten_slots;
     report.emitted_instructions = applied.inserted.len();
-    Ok(report)
+    Ok(Materialization::Done(report))
 }

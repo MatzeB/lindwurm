@@ -1177,3 +1177,27 @@ operand order. This does not establish full strength-reduction parity.
 Remaining work includes chains, invariant handling/tested-value reuse,
 congruent-PHI/increment cleanup, critical/EH edge preparation and broader parity.
 Detailed costs remain provisional. Backend handoff remains pending.
+
+
+## Automatic PHI edge preparation
+
+`prepare_lsr_phi_edges` prepares native operand slots before expansion snapshots
+are captured. It splits supported non-header critical edges and result-producing
+invoke/callbr normal edges, including single-input destination PHIs. Each original
+PHI value/label slot and result retains its identity. Shared fixups prepare an
+occurrence once, while parallel occurrences remain separate. Header backedges
+are retained by the critical-edge rule; unwind and indirect destinations remain
+for specialized handling.
+
+The automatic solution driver first selects formulas, prepares their needed
+edges, then rebuilds recurrence analysis, candidate generation and selection.
+No expression from the old arena survives CFG mutation. Low-level application
+callers still invoke preparation before creating their own analysis/plan.
+`LsrSolutionReport::prepared_edges` records CFG edits, including when a new
+selection declines after preparation. Initial no-use/no-solution outcomes do
+not prepare edges. Each edge split is transactional; earlier verified splits
+remain if a later transformation errors.
+
+This covers ordinary critical-edge scheduling and normal-edge availability.
+Specialized EH/indirect application, IV chains and broader final-pass parity
+remain unfinished. Detailed costs stay deferred.
