@@ -943,37 +943,12 @@ fn call_argument(
         return Ok(((ty, rest.to_string()), attributes));
     }
     loop {
-        let first = rest
-            .as_bytes()
-            .first()
-            .copied()
-            .ok_or_else(|| error(line, "missing call argument value"))?;
-        let word = rest
-            .split(|ch: char| ch.is_whitespace() || ch == '(')
-            .next()
-            .unwrap_or("");
-        if matches!(
-            first,
-            b'%' | b'@' | b'!' | b'[' | b'{' | b'<' | b'-' | b'+' | b'0'..=b'9'
-        ) || rest.starts_with("c\"")
-            || matches!(
-                word,
-                "true"
-                    | "false"
-                    | "null"
-                    | "none"
-                    | "undef"
-                    | "poison"
-                    | "zeroinitializer"
-                    | "blockaddress"
-                    | "dso_local_equivalent"
-                    | "no_cfi"
-                    | "ptrauth"
-                    | "asm"
-                    | "splat"
-            )
-            || Opcode::from_keyword(word).is_some()
-        {
+        if rest.is_empty() {
+            return Err(error(line, "missing call argument value"));
+        }
+        // Consume only attribute tokens. The ordinary value reader owns the
+        // remaining syntax, including s0x/u0x literals and constant expressions.
+        if !rest.starts_with('"') && keyword_prefix(rest).0.parse::<AttributeKind>().is_err() {
             break;
         }
         let (attribute, tail) = take_leading_attribute(rest, line, spaces)?;
@@ -2903,21 +2878,30 @@ fn parse_instruction(
         Opcode::Unreachable if rest.is_empty() => (None, Vec::new()),
         Opcode::Ret if rest == "void" => (None, Vec::new()),
         Opcode::Ret => (None, vec![typed_value(rest, line)?]),
-        Opcode::Br if rest.starts_with("label ") => {
-            (None, vec![(Type::Label, rest[6..].trim().to_string())])
-        }
-        Opcode::Br if rest.starts_with("i1 ") => {
+        Opcode::Br => {
             let fields = split_top_level(rest, ',');
-            let [condition, yes, no] = fields.as_slice() else {
-                return Err(error(line, "expected conditional branch operands"));
-            };
-            let condition = typed_value(condition.trim(), line)?;
-            let yes = typed_value(yes.trim(), line)?;
-            let no = typed_value(no.trim(), line)?;
-            if condition.0 != Type::Integer(1) || yes.0 != Type::Label || no.0 != Type::Label {
-                return Err(error(line, "branch operand types are invalid"));
+            match fields.as_slice() {
+                [target] => {
+                    let target = typed_value(target.trim(), line)?;
+                    if target.0 != Type::Label {
+                        return Err(error(line, "branch destination must be a label"));
+                    }
+                    (None, vec![target])
+                }
+                [condition, yes, no] => {
+                    let condition = typed_value(condition.trim(), line)?;
+                    let yes = typed_value(yes.trim(), line)?;
+                    let no = typed_value(no.trim(), line)?;
+                    if condition.0 != Type::Integer(1)
+                        || yes.0 != Type::Label
+                        || no.0 != Type::Label
+                    {
+                        return Err(error(line, "branch operand types are invalid"));
+                    }
+                    (None, vec![condition, yes, no])
+                }
+                _ => return Err(error(line, "expected branch operands")),
             }
-            (None, vec![condition, yes, no])
         }
         Opcode::Switch => {
             let (header, cases) = split_once_top_level(rest, '[')

@@ -10415,3 +10415,56 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Broader native IR coverage, complete intrinsic schemas/implicit attributes
   and final strength-reduction parity remain open. This closes the identified
   valid raw-input failures without declaring the overall IR goal complete.
+
+
+## 2026-10-18 — Parse branch and call operands by their own grammar
+
+- Reviewed native lifecycle/cloning/edit APIs and sampled previously untested
+  input coverage before choosing another representation change. ThinLTO's 134
+  eligible positive, unique-name files all native-roundtrip:
+  /tmp/llparse_thinlto_ir_probe.{json,log}. This sample does not establish full
+  summary-schema coverage.
+- A fresh seed 20261020 CodeGen/Transforms sample initially passed 691/700
+  verified stable roundtrips. LLVM21 accepts two of the nine failures:
+  Attributor/dereferenceable-1.ll and AMDGPU/llvm.amdgcn.bitreplicate.ll.
+  Reports: /tmp/llparse_ir_next_probe.{json,log} and
+  /tmp/llparse_ir_next_llvm_audit.json.
+- Reproduced both failures with new regressions before changing the reader
+  (/tmp/llparse_reader_operands_before.log). Branch dispatch tested literal
+  `i1 ` / `label ` prefixes, rejecting the valid token boundary `i1%c`.
+  Call argument scanning treated s0x/u0x integers as attribute names because
+  they were absent from a parallel whitelist of value spellings.
+- Branch parsing now splits the one/three typed operands and checks their
+  native types/roles, independent of whitespace between type and local name.
+  Call arguments consume only bounded attribute kinds/quoted attributes, then
+  delegate the remaining operand to the ordinary value reader. Removed the
+  duplicated list of value spellings/opcodes instead of adding hex prefixes
+  to it. Unknown attributes/malformed values still fail native input parsing.
+- Two regression tests cover compact/tabbed/quoted branch operands with actual
+  condition and predecessor/successor links, invalid types/counts, and signed/
+  unsigned hex call constants through i129. Calls with/without noundef/signext
+  retain their native attributes and normalized integer values. Both reader
+  modes handle the constants. Sources and canonical output LLVM-verify when
+  LLVM_OPT is set (explicitly enabled in this gate).
+- All 204 affected tests pass across reader spacing/tokens/text boundaries,
+  calls/implicit intrinsics/immargs, operand bundles, attribute placement and
+  signatures, modern attributes and the primary value-graph suite. Logs:
+  /tmp/llparse_reader_operands_{gate,calls}.log. Library/changed-test Clippy with
+  denied warnings passes (/tmp/llparse_reader_operands_clippy.log).
+- Exact 700-file replay improves to 693/700, with no prior successes lost:
+  /tmp/llparse_ir_next_probe_after.{json,log}. Both repaired files' printed
+  output independently LLVM21-verifies. Remaining raw failures are five iXLen
+  templates, one CODE_OBJECT_VERSION template, and a file using icmp constant
+  expressions rejected by LLVM21. Expanded the five templates to i32/i64 and
+  the AMDGPU version template to its RUN-command 400/500/600 variants; all 13
+  LLVM-verify and native-roundtrip. Report:
+  /tmp/llparse_reader_operands_templates.json. No current raw-input acceptance
+  claim is made for those unexpanded templates or the obsolete constexpr file.
+- Python accepts both repaired originals and Rust output. AMDGPU output matches;
+  Attributor differs only because Python retains two undefined empty #0 group
+  references that Rust and LLVM's assembler omit. No semantic difference or new
+  Python bug is claimed. Comparison: /tmp/llparse_reader_operands_python.log;
+  LLVM canonical output: /tmp/llparse_reader_operands_attributor_llvm.ll.
+- This fixes reader boundaries while preserving the existing typed model and
+  native transformation APIs. Full IR support and intrinsic schemas remain
+  broader goals; green sampling is not proof that those goals are complete.

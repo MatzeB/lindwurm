@@ -20,6 +20,13 @@ exception clauses may span physical lines. Instruction suffixes use the parsed
 opcode and bounded attribute kinds; a following instruction or block label is
 kept separate. Source errors retain the starting physical line. These temporary
 reader strings are discarded; the module stores structured data and links.
+Branch parsing uses typed operand counts and roles, allowing `i1%condition`
+and `label%destination` without relying on literal spaces after the type.
+Call-argument attributes are consumed from the bounded attribute catalogue;
+the ordinary value reader handles the remaining operand, including signed and
+unsigned hexadecimal integer tokens. Attributes therefore do not need a second
+list of supported value spellings. Both forms produce the same native operand
+links/constants as their spaced/decimal equivalents.
 Top-level global definitions can share a physical line or follow another module
 item without a newline. A lexical fragment pass tracks comments, quotes, and
 delimiter depth before assembling continuations. Definition lookahead crosses
