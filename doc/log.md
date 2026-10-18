@@ -9456,3 +9456,56 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Formatting/diff checks pass. Detailed costs remain deferred. Chains,
   exit-value/invariant handling, critical/EH edges and broader corpus parity
   remain; backend handoff and overall goal completion are still pending.
+
+## 2026-10-18 — Closed-form exit values and shared DCE liveness
+
+- Added rewrite_lsr_exit_values over native PHIs, operand slots, CFG and
+  recurrence algebra. Unit-stride equality supplies a backedge-count residue;
+  same-width constant-stride target counters can use their invariant exit value
+  even when the controlling counter wraps. Both current and updated reads,
+  negative unit control strides and matching-base pointer comparisons work.
+- Plan all live exit-PHI uses of each otherwise unused counter pair together.
+  Multiple PHIs and multiple exiting predecessors into one exit block are
+  supported; an unprovable edge declines the complete group. Live body uses,
+  missing preheaders/latches, multiple exit blocks, nonunit tests, differing
+  widths and non-integral pointer controllers/results decline without edits.
+  The existing small expansion-budget heuristic limits materialization.
+- Extracted DCE's read-only conservative liveness walk for shared use. Pure
+  already-dead arithmetic users no longer block the exit optimization, without
+  erasing temporary LCSSA handles before the pipeline cleans them up. DCE's
+  mutation order and metadata/effect roots are retained.
+- Native expansion stages instructions; one verified operand transaction commits
+  the selected slots. Failure removes emitted instructions, although constants
+  and invalidated formatting hints may remain. CFG, exit-PHI results/operand
+  slots and predecessor links are unchanged. Normal DCE salvages debug values
+  when it removes the dead counter pair.
+- Default driver runs exit-value rewriting after formula application and before
+  temporary-PHI cleanup/DCE. exit_values reports and typed ExitValueError /
+  StrengthReduceError::ExitValues causes expose the phase. Shared DCE counts
+  remain in formula_solution's removed-instruction field even when selection
+  itself made no replacements. Added the lsr_exit_values inspector.
+- All 50 tests in eight focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_exit_values_final_gate.log. The exit-value suite performs 6,672
+  original/native execution comparisons across standalone/full-pipeline runs,
+  plus 16 store/LCSSA pipeline checks that assert actual counter elimination.
+  Cases include i8 wrap boundaries, multiple edges/PHIs, poison bounds on skipped
+  entry, pointer counts/results, grouped decline, invalid headers, i257 output,
+  non-integral pointers, live-use retention, dead users and debug salvage.
+  Existing DCE metadata/effect/debug/cycle regressions pass too.
+- Actual pinned Python edge expressions agree in 13/16 cases after GEP prep:
+  /tmp/llparse_exit_values_python_helpers_final.log. Native additionally handles
+  commuted updates, dead arithmetic users and grouped current/update exit PHIs.
+  These are extra optimization cases, not new claimed Python miscompilations.
+  No Python source or bug ledger entry changed in this chunk.
+- All 46 pinned functions still succeed and LLVM-verify:
+  /tmp/llparse_exit_values_final_corpus.log. The Python inline-source comparison
+  remains 7 exact / 16 structural differences / zero failures:
+  /tmp/llparse_exit_values_final_unit_comparison.log. Its trip-count exit-value
+  example now removes the unused counter and differs only in equality operand
+  order; earlier it still carried that counter through the loop.
+- All-target Clippy with denied warnings passes:
+  /tmp/llparse_exit_values_final_clippy.log. Rebuilt x86_strength_reduce,
+  native_lsr and lsr_exit_values: /tmp/llparse_exit_values_final_build.log.
+  Formatting/diff checks pass. Remaining: chains, invariant/tested-value reuse,
+  congruent-PHI/increment cleanup, critical/EH edges and broader parity. Costs
+  remain provisional, and backend handoff/overall goal completion are pending.

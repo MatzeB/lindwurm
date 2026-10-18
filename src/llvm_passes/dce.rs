@@ -38,19 +38,22 @@ pub fn eliminate_dead_code_in_module(module: &mut Module) -> Result<usize, IrErr
     Ok(removed)
 }
 
-fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {
+/// Shared conservative root walk. Analysis users can ignore pure dead users
+/// without erasing LCSSA handles that a surrounding pipeline still owns.
+pub(super) fn live_instructions(
+    module: &Module,
+    function: FunctionId,
+) -> Result<HashSet<InstructionId>, IrError> {
     let data = module.function(function)?;
     if data.declaration {
-        return Ok(0);
+        return Ok(HashSet::new());
     }
-    let mut instructions = Vec::new();
     let mut work = Vec::new();
     for attachment in data.metadata() {
         work.push(Reference::Metadata(attachment.node));
     }
     for &block in data.blocks() {
         for &id in module.block(block)?.instructions() {
-            instructions.push(id);
             if !module.instruction_is_removable_if_unused(id)? {
                 work.push(Reference::Instruction(id));
             }
@@ -117,10 +120,22 @@ fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result
             }
         }
     }
-    let dead: Vec<_> = instructions
-        .into_iter()
-        .filter(|id| !live.contains(id))
-        .collect();
+    Ok(live)
+}
+
+fn eliminate_dead_code_impl(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {
+    let live = live_instructions(module, function)?;
+    let mut dead = Vec::new();
+    for &block in module.function(function)?.blocks() {
+        dead.extend(
+            module
+                .block(block)?
+                .instructions()
+                .iter()
+                .copied()
+                .filter(|id| !live.contains(id)),
+        );
+    }
     for &id in &dead {
         if let Some(result) = module.instruction(id)?.result {
             let ty = module.value(result)?.ty.clone();

@@ -1124,3 +1124,56 @@ All 46 pinned functions still LLVM-verify. Python unit-source comparison remains
 7 exact / 16 structurally different, without failures. Detailed costs remain
 deferred. Chains, exit-value/invariant handling, critical/EH edge preparation
 and broader parity remain before a backend handoff.
+
+## Exit-value rewriting for otherwise unused induction pairs
+
+`rewrite_lsr_exit_values` reconstructs the live exit-PHI reads of an affine
+counter whose ordinary live users are only its update/PHI and those exits.
+For an observed unit-stride equality exit, the backedge-count residue is
+`(bound-start)*step`, modulo that counter's width. Substituting it into a
+same-width target recurrence is valid even after wraps; no absolute trip-count
+or no-wrap claim is needed. Pointer bases must agree for pointer comparisons,
+and non-integral pointer controllers/results are declined.
+
+The phase handles current and updated values, negative unit control strides,
+commuted equality/addition, multiple exit PHIs, multiple exiting edges into one
+exit block, outside predecessors, and byte-pointer offsets. Every needed edge
+of one counter pair must be provable and fit the small expansion budget before
+that group is accepted. Missing preheaders/latches, multiple exit blocks,
+nonunit equality strides, differing widths and live loop-body uses are declined.
+Cost is the existing small expansion-budget heuristic; detailed x86 ranking
+remains deferred.
+
+The native expander materializes invariant expressions and all selected operand
+replacements commit in one verified transaction. Exit PHI/result/operand and
+CFG identities remain stable. The caller owns ordinary DCE; the default driver
+runs the phase after formula application and before temporary LCSSA cleanup.
+A shared read-only DCE liveness walk ignores pure dead arithmetic users without
+prematurely deleting cleanup handles. Debug operands stay linked until normal
+DCE salvages removed counters. Typed exit-value errors and per-loop reports
+remain available through the public driver.
+
+The live Python comparison agrees on edge expressions in 13/16 cases after
+Python's required GEP preparation. Native additionally handles commuted
+updates, dead arithmetic users and grouped current/update exit PHIs. No new
+Python miscompilation is claimed for these extra optimization opportunities.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_target cargo build --example lsr_exit_values
+~/dev/llparse/.venv/bin/python scripts/compare_lsr_exit_values.py --rust-binary ../llparse_rusty_target/debug/examples/lsr_exit_values
+```
+
+Tests perform 6,672 original/native execution comparisons across standalone and
+full-pipeline runs, plus 16 store/LCSSA pipeline cases that assert the unused
+counter is actually eliminated. They cover wrapping i8 counters, both induction
+phases, multiple edges/PHIs, bypassed entry with a poison unused bound, pointer
+controllers/results, nonunit/width/live-use declines, grouped all-or-none
+behavior, i257 output, non-integral pointers, invalid headers and debug salvage.
+All 46 pinned functions still LLVM-verify. The 23 Python inline sources remain
+7 exact matches / 16 structural differences. The exit-value unit example now
+eliminates its unused counter; its remaining output difference is equality
+operand order. This does not establish full strength-reduction parity.
+
+Remaining work includes chains, invariant handling/tested-value reuse,
+congruent-PHI/increment cleanup, critical/EH edge preparation and broader parity.
+Detailed costs remain provisional. Backend handoff remains pending.

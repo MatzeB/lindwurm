@@ -2,6 +2,7 @@
 mod dce;
 mod linked_countdown;
 mod linked_exit_conditions;
+mod linked_exit_values;
 mod linked_gep;
 mod linked_lcssa;
 mod linked_loop_simplify;
@@ -19,6 +20,7 @@ pub use linked_countdown::{reduce_simple_countdown, reduce_simple_countdown_in_l
 pub use linked_exit_conditions::{
     ExitConditionPreparation, ExitPreparationError, prepare_lsr_exit_conditions,
 };
+pub use linked_exit_values::{ExitValueError, ExitValueReport, rewrite_lsr_exit_values};
 pub use linked_gep::lower_scalar_geps as prepare_scalar_geps_with_layout;
 pub use linked_gep::{GepPreparationError, lower_scalar_geps, lower_scalar_geps_in_module};
 pub use linked_lcssa::form_lcssa;
@@ -81,6 +83,7 @@ pub enum StrengthReduceError {
     Solution(LsrSolutionError),
     ExitPreparation(ExitPreparationError),
     ShadowInduction(ShadowInductionError),
+    ExitValues(ExitValueError),
 }
 impl From<GepPreparationError> for StrengthReduceError {
     fn from(error: GepPreparationError) -> Self {
@@ -95,6 +98,11 @@ impl From<crate::llvm_ir::IrError> for StrengthReduceError {
 impl From<LsrSolutionError> for StrengthReduceError {
     fn from(error: LsrSolutionError) -> Self {
         Self::Solution(error)
+    }
+}
+impl From<ExitValueError> for StrengthReduceError {
+    fn from(error: ExitValueError) -> Self {
+        Self::ExitValues(error)
     }
 }
 impl From<ShadowInductionError> for StrengthReduceError {
@@ -114,6 +122,7 @@ impl std::fmt::Display for StrengthReduceError {
             Self::Solution(error) => error.fmt(f),
             Self::ExitPreparation(error) => error.fmt(f),
             Self::ShadowInduction(error) => error.fmt(f),
+            Self::ExitValues(error) => error.fmt(f),
         }
     }
 }
@@ -124,6 +133,7 @@ impl std::error::Error for StrengthReduceError {
             Self::Solution(error) => error,
             Self::ExitPreparation(error) => error,
             Self::ShadowInduction(error) => error,
+            Self::ExitValues(error) => error,
         })
     }
 }

@@ -179,10 +179,11 @@ layout variant is `x86_strength_reduce_with_layout`. Both return an
 results and declined preparation/LCSSA. Earlier successful edits remain if a
 later stage fails. The stages include GEP lowering, loop preparation, LCSSA,
 shadow counters, countdown/address rewrites, exit-test preparation, general formula application,
-temporary-PHI cleanup and DCE. Per-loop `shadow_induction` reports converted
+exit-value rewriting, temporary-PHI cleanup and DCE. Per-loop `shadow_induction` reports converted
 integer-to-float reads; `formula_solution` reports choices,
 provisional cost and search-limit status. `exit_preparation` reports moved/cloned
-compares, maximum-bound rewrites and post-increment reads.
+compares, maximum-bound rewrites and post-increment reads. `exit_values`
+reports closed-form exit-PHI replacements.
 `simplify_lsr_maximum_bounds` exposes maximum-bound preparation separately. Detailed x86 costs and remaining
 exit/chain/edge preparation are incomplete; this does not establish Python
 final-pass parity. Both entry points return typed `StrengthReduceError` causes.

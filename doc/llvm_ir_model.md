@@ -2789,11 +2789,37 @@ options/cache keys. The standalone application API can still use default latch
 placement. The `lsr_exit_conditions` example prints prepared IR or fixture-summary
 rows without running formula application.
 
+### Unused induction exit values
+
+`rewrite_lsr_exit_values(module, header, layout)` replaces a counter pair's live
+exit-PHI operands with invariant expressions derived from the observed equality
+exit. Unit-stride equality supplies an iteration-count residue modulo the
+arithmetic width; same-width affine exit values remain correct even when the
+control counter wraps. This is not a general exact trip-count query.
+
+All live ordinary in-loop uses must belong to the PHI/update pair. Multiple exit
+PHIs and predecessor edges are planned together; one unprovable edge declines
+the whole pair. A shared conservative DCE liveness walk excludes already dead
+arithmetic users without deleting the pipeline's temporary LCSSA handles.
+Prepared preheader/unique-latch loops with one exit block, constant target
+strides, matching widths and pointer bases are supported. Non-integral pointers
+are outside this address model. Live recurrence uses keep their counters.
+
+Expansion stages native SSA instructions, then commits exact operand slots in
+one verified transaction. CFG, exit-PHI/result identities and predecessor slots
+stay unchanged. Failure removes emitted instructions; constants and invalidated
+formatting hints may remain. Ordinary DCE belongs to the caller and salvages
+retired counter debug values. The default pipeline runs this stage before
+LCSSA cleanup/DCE, reports `exit_values`, and retains typed `ExitValueError` /
+`StrengthReduceError::ExitValues` causes. Formula reports' removed-instruction
+counts include this shared pipeline cleanup, independently of selection status.
+The `lsr_exit_values` inspector exposes the standalone materialization phase.
+
 ### Primary pass API migration
 
 `x86_strength_reduce(&mut Module, FunctionId)` resolves the module target layout,
 falling back to the x86 default when no layout is present. It returns a typed
-`StrengthReduceError` with a loop/GEP preparation, shadow induction, exit-test preparation or
+`StrengthReduceError` with a loop/GEP preparation, shadow induction, exit-test preparation, exit-value rewriting or
 formula-solution cause. The explicit-
 layout `x86_strength_reduce_with_layout` returns the same report and error types. Reports expose per-loop partial coverage and change
 information; successful earlier edits remain when a later stage declines.
