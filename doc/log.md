@@ -10322,3 +10322,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   fixture now prepares its required immediate attribute before renaming into
   the intrinsic family. The new edit regression also checks the successful
   prepared-rename path, in addition to rejection without the contract.
+
+
+## 2026-10-18 — Preflight intrinsic constraints during parameter edits
+
+- Reviewed native editing against the newly installed immediate contracts.
+  Reproduced a gap in set_function_parameters: removing localrecover's required
+  immediate returned success and retired the argument, leaving a declaration
+  that final verification would reject. Pre-fix native regression:
+  /tmp/llparse_intrinsic_parameter_preflight_before.log.
+- Extracted the immediate-attribute checker so final verification, renaming and
+  parameter-list preflight use one rule. Planned parameter attributes are now
+  checked at their new indices before the edit commits groups, arguments or
+  value kinds. Ordinary parameter edits retain their existing behavior and
+  call-site repair remains the caller's separate responsibility.
+- Added native regressions for dropping/moving a required immediate and for
+  permitted reorders. The internal case includes allocsize group remapping:
+  rejection must leave value/operand/group/item counts, group-number mappings,
+  names and all source state untouched. Successful pointer-argument reordering
+  preserves the existing group handle and updates surviving Argument indices.
+- The integration case reorders compatible AMDGPU export parameters while
+  retaining immediate positions, checks surviving identities/attributes,
+  rejects invalid subsequent edits, and LLVM-verifies the resulting declaration.
+  These modules are constructed with native APIs, without source parsing.
+- All 67 focused tests pass with LLVM_OPT: 47 library units, five intrinsic,
+  eight parameter-edit and seven signature-attribute tests:
+  /tmp/llparse_intrinsic_parameter_preflight_gate.log. Library/affected-target
+  Clippy with denied warnings, formatting and diff checks pass:
+  /tmp/llparse_intrinsic_parameter_preflight_clippy.log and
+  /tmp/llparse_intrinsic_parameter_preflight_fmt.log.
+- No reader/printer or corpus acceptance changes are claimed for this edit
+  invariant fix. Broader IR coverage, intrinsic signatures/other implicit
+  attributes and final strength-reduction parity remain open.

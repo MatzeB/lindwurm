@@ -58,7 +58,8 @@ impl Module {
     /// Allocsize indices follow argument identity; the attribute is dropped if
     /// a referenced argument is removed. A changed shared attribute group is
     /// cloned for this function; other users and unchanged groups keep identity.
-    /// Position-sensitive parameter attributes are checked before any mutation.
+    /// Position-sensitive parameter attributes and known intrinsic immediate
+    /// requirements are checked at their new indices before any mutation.
     /// A no-op preserves use hints; real edits invalidate them conservatively.
     ///
     /// Return type, function value, body, metadata and other properties remain
@@ -160,6 +161,10 @@ impl Module {
         for (attributes, ty) in parameter_attributes.iter().zip(&parameter_types) {
             self.check_value_attributes(attributes, AttributePosition::Parameter, ty)?;
         }
+        super::intrinsic_uses::check_immediate_parameter_attributes(
+            self.value_name(original.value)?,
+            &parameter_attributes,
+        )?;
         // Check the planned effective list without allocating any group handles.
         self.check_function_attribute_set(&effective, &[], Some(&parameter_types), true, None)?;
 
@@ -248,5 +253,99 @@ mod tests {
         assert_eq!(module.function(f).unwrap().arguments, args);
         assert_eq!(module.function(f).unwrap().attribute_groups, groups);
         assert_eq!(crate::llvm_print::print_module(&module).unwrap(), before);
+    }
+
+    #[test]
+    fn intrinsic_parameter_reordering_checks_immediates_before_committing_groups_or_handles() {
+        let mut module = Module::new();
+        let f = module
+            .add_function_signature(
+                "llvm.localrecover",
+                Type::Pointer { address_space: 0 },
+                false,
+                true,
+            )
+            .unwrap();
+        let first = module
+            .add_argument(
+                f,
+                Type::Pointer { address_space: 0 },
+                Some("function".into()),
+            )
+            .unwrap();
+        let second = module
+            .add_argument(f, Type::Pointer { address_space: 0 }, Some("frame".into()))
+            .unwrap();
+        let index = module
+            .add_argument(f, Type::Integer(32), Some("index".into()))
+            .unwrap();
+        let group = module
+            .define_attribute_group(
+                17,
+                vec![
+                    Attribute::AllocationSize {
+                        element_size_argument: 2,
+                        number_of_elements_argument: None,
+                    },
+                    Attribute::Flag(AttributeKind::NoUnwind),
+                ],
+            )
+            .unwrap();
+        module.add_function_attribute_group(f, group).unwrap();
+        module.verify().unwrap();
+        let before = format!("{module:?}");
+        let counts = (
+            module.values.len(),
+            module.operands.len(),
+            module.attribute_groups.len(),
+            module.items.len(),
+        );
+        let numbers = module.attribute_group_numbers.clone();
+        // Removing the immediate would remap allocsize away and copy the
+        // remaining nounwind group. Reordering would move ImmArg to slot zero.
+        for arguments in [vec![first, second], vec![index, first, second]] {
+            assert_eq!(
+                module.set_function_parameters(f, &arguments, false),
+                Err(IrError::InvalidAttribute)
+            );
+            assert_eq!(format!("{module:?}"), before);
+            assert_eq!(
+                (
+                    module.values.len(),
+                    module.operands.len(),
+                    module.attribute_groups.len(),
+                    module.items.len()
+                ),
+                counts
+            );
+            assert_eq!(module.attribute_group_numbers, numbers);
+            module.verify().unwrap();
+        }
+        assert_eq!(
+            module
+                .set_function_parameters(f, &[second, first, index], false)
+                .unwrap(),
+            vec![Some(1), Some(0), Some(2)]
+        );
+        assert_eq!(module.function(f).unwrap().attribute_groups(), &[group]);
+        assert_eq!(
+            module.function(f).unwrap().arguments(),
+            &[second, first, index]
+        );
+        assert_eq!(
+            module.value(first).unwrap().kind,
+            ValueKind::Argument {
+                function: f,
+                index: 1
+            }
+        );
+        assert_eq!(
+            module.value(second).unwrap().kind,
+            ValueKind::Argument {
+                function: f,
+                index: 0
+            }
+        );
+        module.verify().unwrap();
     }
 }

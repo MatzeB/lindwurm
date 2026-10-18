@@ -235,3 +235,77 @@ fn native_construction_installs_constraints_and_checked_edits_preserve_them() {
     );
     llvm_check(&stable(&m));
 }
+
+#[test]
+fn native_parameter_edits_preserve_fixed_immediate_positions_and_valid_reorders() {
+    let mut m = Module::new();
+    let intrinsic = m
+        .add_function_signature("llvm.amdgcn.exp.f32", Type::Void, false, true)
+        .unwrap();
+    let mut arguments = Vec::new();
+    for ty in [
+        Type::Integer(32),
+        Type::Integer(32),
+        Type::Float,
+        Type::Float,
+        Type::Float,
+        Type::Float,
+        Type::Integer(1),
+        Type::Integer(1),
+    ] {
+        arguments.push(m.add_argument(intrinsic, ty, None).unwrap());
+    }
+    let reordered = [
+        arguments[1],
+        arguments[0],
+        arguments[3],
+        arguments[2],
+        arguments[5],
+        arguments[4],
+        arguments[7],
+        arguments[6],
+    ];
+    assert_eq!(
+        m.set_function_parameters(intrinsic, &reordered, false)
+            .unwrap(),
+        [
+            Some(1),
+            Some(0),
+            Some(3),
+            Some(2),
+            Some(5),
+            Some(4),
+            Some(7),
+            Some(6)
+        ]
+    );
+    for (index, &argument) in reordered.iter().enumerate() {
+        assert_eq!(
+            m.value(argument).unwrap().kind,
+            ValueKind::Argument {
+                function: intrinsic,
+                index
+            }
+        );
+        assert_eq!(
+            m.function(intrinsic)
+                .unwrap()
+                .argument_attributes(index)
+                .unwrap()
+                .iter()
+                .any(|a| a.kind() == Some(AttributeKind::ImmArg)),
+            [0, 1, 6, 7].contains(&index)
+        );
+    }
+    let before = stable(&m);
+    let mut bad = reordered;
+    bad.swap(0, 2);
+    for arguments in [&reordered[..7], &bad[..]] {
+        assert_eq!(
+            m.set_function_parameters(intrinsic, arguments, false),
+            Err(IrError::InvalidAttribute)
+        );
+        assert_eq!(stable(&m), before);
+    }
+    llvm_check(&before);
+}

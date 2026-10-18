@@ -84,6 +84,29 @@ impl InvokeIntrinsic {
     }
 }
 
+/// Shared by final verification, renaming and parameter-list preflight.
+pub(super) fn check_immediate_parameter_attributes(
+    name: Option<&ValueName>,
+    attributes: &[Vec<Attribute>],
+) -> Result<(), IrError> {
+    let Some(facts) = name
+        .and_then(ValueName::as_str)
+        .and_then(crate::llvm_ir::IntrinsicImmediateParameters::lookup)
+    else {
+        return Ok(());
+    };
+    for index in facts.indices() {
+        if !attributes.get(index).is_some_and(|attrs| {
+            attrs
+                .iter()
+                .any(|a| a.kind() == Some(AttributeKind::ImmArg))
+        }) {
+            return Err(IrError::InvalidAttribute);
+        }
+    }
+    Ok(())
+}
+
 impl Module {
     /// Generated immediate-parameter facts for this function's intrinsic family.
     /// Other intrinsic attributes and full signatures are outside this query.
@@ -102,23 +125,7 @@ impl Module {
         function: FunctionId,
         name: Option<&ValueName>,
     ) -> Result<(), IrError> {
-        let Some(facts) = name
-            .and_then(ValueName::as_str)
-            .and_then(crate::llvm_ir::IntrinsicImmediateParameters::lookup)
-        else {
-            return Ok(());
-        };
-        let function = self.function(function)?;
-        for index in facts.indices() {
-            if !function.argument_attributes(index).is_some_and(|attrs| {
-                attrs
-                    .iter()
-                    .any(|a| a.kind() == Some(AttributeKind::ImmArg))
-            }) {
-                return Err(IrError::InvalidAttribute);
-            }
-        }
-        Ok(())
+        check_immediate_parameter_attributes(name, &self.function(function)?.argument_attributes)
     }
 
     fn intrinsic_annotation_receiver(
