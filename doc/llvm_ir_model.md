@@ -942,8 +942,11 @@ capturing analyses. `prepare_lsr_phi_edges(module, function, slots)` accepts mix
 ordinary instruction and PHI value slots, validates every request before edits,
 and prepares supported non-header critical edges and result-producing
 invoke/callbr normal edges. Shared fixups split one occurrence once; parallel
-occurrences retain separate blocks and stable PHI slots. Unwind/indirect edges
-remain unchanged for specialized handling.
+occurrences retain separate blocks and stable PHI slots. Critical invoke unwind
+edges into landingpads use split_landingpad_predecessors. Shared fixups group by
+landingpad destination before any edits, so splitting all its predecessors does
+not invalidate later requests. Windows funclet and indirect edges remain
+unchanged for specialized handling.
 
 Automatic LSR application invokes this phase for selected fixups, then rebuilds
 recurrences, candidates, selection and expansion inputs after CFG changes.
@@ -979,7 +982,9 @@ reverse uses and active use-order hints. Empty predecessor sets, non-landingpad
 destinations and non-invoke-unwind incoming edges are rejected. Windows funclet
 pads need a different transformation. Analyses must be rebuilt. This API
 preserves exception dispatch; insertion clients separately establish that their
-code can run on an unwind path. It is not yet used by automatic LSR preparation.
+code can run on an unwind path. Automatic LSR preparation uses this API for
+selected critical landingpad inputs and rebuilds all analyses afterward. Loop
+canonicalization that needs dedicated shared EH exits remains a separate gap.
 
 `select_successor` turns a branch or switch into an unconditional branch to
 one existing successor occurrence. The caller proves that choosing the edge

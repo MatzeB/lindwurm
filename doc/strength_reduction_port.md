@@ -1186,8 +1186,12 @@ are captured. It splits supported non-header critical edges and result-producing
 invoke/callbr normal edges, including single-input destination PHIs. Each original
 PHI value/label slot and result retains its identity. Shared fixups prepare an
 occurrence once, while parallel occurrences remain separate. Header backedges
-are retained by the critical-edge rule; unwind and indirect destinations remain
-for specialized handling.
+are retained by the critical-edge rule. Critical invoke unwind edges into
+landingpads are split through split_landingpad_predecessors, preserving existing
+PHI slots and the original exception result. All predecessors of a selected pad
+are split together. Owned destination plans group shared requests before edits;
+ordinary normal-edge slots remain valid when preparation is interleaved. Windows
+funclet and indirect destinations remain for specialized handling.
 
 The automatic solution driver first selects formulas, prepares their needed
 edges, then rebuilds recurrence analysis, candidate generation and selection.
@@ -1198,6 +1202,11 @@ selection declines after preparation. Initial no-use/no-solution outcomes do
 not prepare edges. Each edge split is transactional; earlier verified splits
 remain if a later transformation errors.
 
-This covers ordinary critical-edge scheduling and normal-edge availability.
-Specialized EH/indirect application, IV chains and broader final-pass parity
-remain unfinished. Detailed costs stay deferred.
+This covers ordinary critical-edge scheduling, normal-edge availability and
+critical landingpad inputs. Tests execute both standalone and default-pipeline
+solutions with actual C++ throws, under normal and zero-budget selection, and
+also materialize a caller-selected widened formula after a copied landingpad.
+These cases start with canonical loops whose landingpad predecessors are all in
+the loop. Loop preparation still declines shared EH exits that need dedicated
+exit construction. Windows funclet/indirect handling, IV chains and broader
+final-pass parity remain unfinished. Detailed costs stay deferred.

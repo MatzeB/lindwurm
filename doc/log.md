@@ -9849,3 +9849,40 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   with this new API is the next separate work item. Windows funclet and indirect
   edges, IV chains, broader parity and general IR completeness remain pending.
   Detailed x86 costs remain deferred; no new Python bug is claimed.
+
+## 2026-10-18 — Prepare critical landingpad inputs for native LSR
+
+- Extended prepare_lsr_phi_edges to use the specialized landingpad splitter for
+  selected critical invoke unwind edges. It plans shared landingpad destinations
+  once before any mutation, then prepares all their unwind predecessors. Mixed
+  normal/unwind requests retain ordinary operand handles without consulting
+  changed predecessor labels. Existing PHI/result identities remain stable.
+- Standalone automatic application and the default pipeline share the existing
+  select/prepare/rebuild path. The new fixture has canonical loops with both
+  invoke predecessors inside the loop; normal and zero-budget selections each
+  prepare two pad blocks, rebuild analysis and apply complete solutions.
+- Actual C++ throw execution compares original/native behavior and independent
+  expected values on 240 cases: standalone/default pipeline under both budgets,
+  plus an equivalent caller-selected widened formula. The latter emits a trunc
+  after the copied landingpad, proving low-level PHI expansion uses a legal EH
+  insertion point. Inputs include both predecessor paths, early/later throws,
+  normal completion and signed integer boundaries. Requires LLVM_OPT and
+  LLVM_CXX; this run uses LLVM21 opt/lli and /usr/bin/clang++.
+- Added shared-pad/duplicate-fixup, prevalidation-without-mutation, mixed normal
+  and unwind request order, repeated-noop and Windows-funclet preservation
+  checks. The 26-test gate passes across unwind preparation, ordinary edge
+  preparation, raw edges, selection and native pipeline:
+  /tmp/llparse_lsr_unwind_final_gate.log. Final four-test unwind target including
+  the extra Windows case passes: /tmp/llparse_lsr_unwind_final_funclet.log.
+  Library/new-target Clippy with denied warnings passes:
+  /tmp/llparse_lsr_unwind_final_clippy.log. Formatting/diff checks pass.
+- Rebuilt the default driver. All 46 pinned functions transform and LLVM-verify:
+  /tmp/llparse_lsr_unwind_corpus.log. The 23 Python inline cases remain 7 exact /
+  16 structural differences / zero failures:
+  /tmp/llparse_lsr_unwind_comparison.log. Python can instead expand before the
+  invoke on these unwind inputs; no new Python bug is claimed for this different
+  legal placement strategy.
+- Remaining: loop canonicalization for shared EH exits with outside
+  predecessors, Windows funclet and indirect edge handling, IV chains and broader
+  final-pass parity. Detailed x86 costs remain deferred. Full IR completeness
+  and backend handoff remain unfinished.
