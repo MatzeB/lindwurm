@@ -55,7 +55,7 @@ def pytest_collection_modifyitems(
         module = item.path.name
         if module not in SPREAD_MODULES:
             item.add_marker(pytest.mark.xdist_group(str(item.path)))
-    cache = config.cache
+    cache = getattr(config, "cache", None)
     durations = cache.get(DURATIONS_KEY, {}) if cache is not None else {}
     groups = [_group(item.nodeid) for item in items]
     if durations:
@@ -95,9 +95,11 @@ class DurationRecorder:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    # The controller records; an xdist worker only runs tests.
-    if config.cache is not None and not hasattr(config, "workerinput"):
-        config.pluginmanager.register(DurationRecorder(config.cache))
+    # The controller records; an xdist worker only runs tests. Without the
+    # cache plugin (`-p no:cacheprovider`) there is no `config.cache`.
+    cache = getattr(config, "cache", None)
+    if cache is not None and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(DurationRecorder(cache))
 
 
 def pytest_collect_file(parent: pytest.Collector, file_path: Path) -> MIFile | None:
