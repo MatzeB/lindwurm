@@ -3,7 +3,9 @@ use super::{
     lsr_scev::modeled,
     recurrence::{Expression, LoopRecurrences, RecurrenceError},
 };
-use crate::llvm_ir::{BlockId, InstructionId, IrError, Opcode, OperandId, ValueId, ValueKind};
+use crate::llvm_ir::{
+    BlockId, InstructionId, IrError, Module, Opcode, OperandId, ValueId, ValueKind,
+};
 use std::collections::{HashMap, HashSet};
 mod grouping;
 pub use grouping::{Chain, ChainBase, ChainCollection, ChainIncrement, MAX_CHAINS, collect_chains};
@@ -174,18 +176,7 @@ fn chain_use(
     operand: ValueId,
     slots: Vec<OperandId>,
 ) -> Result<Option<ChainUse>, RecurrenceError> {
-    let module = analysis.module();
-    let wide_operand = match module.value(operand)?.kind {
-        ValueKind::Instruction(id) if module.instruction(id)?.opcode == Opcode::Trunc => {
-            let slot = *module
-                .instruction(id)?
-                .operands()
-                .first()
-                .ok_or(IrError::BrokenLink)?;
-            module.operand(slot)?.value.ok_or(IrError::BrokenLink)?
-        }
-        _ => operand,
-    };
+    let wide_operand = wide_operand(analysis.module(), operand)?;
     Ok(analysis
         .describe(header, wide_operand)?
         .map(|expression| ChainUse {
@@ -220,4 +211,18 @@ fn scev_described(
         _ => false,
     };
     Ok(!opaque || (instruction.opcode != Opcode::Phi && modeled(analysis.module(), user)?))
+}
+
+pub(crate) fn wide_operand(module: &Module, value: ValueId) -> Result<ValueId, RecurrenceError> {
+    Ok(match module.value(value)?.kind {
+        ValueKind::Instruction(id) if module.instruction(id)?.opcode == Opcode::Trunc => {
+            let slot = *module
+                .instruction(id)?
+                .operands()
+                .first()
+                .ok_or(IrError::BrokenLink)?;
+            module.operand(slot)?.value.ok_or(IrError::BrokenLink)?
+        }
+        _ => value,
+    })
 }

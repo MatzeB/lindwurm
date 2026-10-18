@@ -380,7 +380,7 @@ fn poison_attributes(attributes: &[Attribute]) -> bool {
         )
     })
 }
-fn plain_properties(i: &Instruction) -> bool {
+pub(super) fn plain_properties(i: &Instruction) -> bool {
     !i.has_poison_generating_flags_or_metadata()
         && i.gep_properties().is_none_or(|p| p.inrange.is_none())
         && i.call_properties().is_none_or(|p| {

@@ -12,13 +12,15 @@ use num_traits::ToPrimitive;
 use std::collections::{HashMap, HashSet};
 mod placement;
 use placement::Placement;
+mod chain_definedness;
 mod expressions;
 mod reuse;
 mod scheduler;
 mod tested;
 pub use reuse::ExpansionInputs;
 pub use scheduler::{
-    ApplicationError, ApplicationPlan, ApplicationReport, ExpansionOptions, ExpressionExpander,
+    ApplicationError, ApplicationPlan, ApplicationReport, ChainExpansionError, ChainExpansionPlan,
+    ChainExpansionReport, ExpansionOptions, ExpressionExpander,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]

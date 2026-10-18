@@ -4421,5 +4421,23 @@ head-relative alternatives and expensive quotient/non-existing recurrence
 increments follow the reference's rejection rules. The register-count heuristic
 marks survivors and captures sources before ordinary fixups can change head
 operands. `ChainCollection` retains rejected chains for inspection. Its terms and
-expressions belong to this analysis arena; no IR mutation occurs. Fixup
-suppression, generation and pipeline integration remain unfinished.
+expressions belong to this analysis arena; no IR mutation occurs.
+
+`llvm_passes::lsr_expand::ChainExpansionPlan::prepare` validates retained
+sources, exact operand slots, invariant increments and analysis ownership before
+preparing chain links. Folding can select a previously computed base while
+retaining the unmaterialized offset for later links. Capture `ExpansionInputs`
+after preparation, then call `ExpressionExpander::apply_chains` to materialize
+and commit all non-head operand replacements in one verified transaction.
+The expansion session can describe newly emitted SSA bases using private native
+algebra storage; no printed syntax or external expression-arena mutation is used.
+Raw wide values remain available to subsequent links before consumer truncation.
+
+Reuse must preserve definedness as well as modular recurrence equality. A
+conservative strict-dependency check rejects extra poison-producing sources;
+novel symbolic increment expansion also needs a fixed defined value, for example
+a noundef argument or frozen value. Failure removes emitted instructions and
+leaves original operand slots intact. Already-interned constants may remain.
+Additional congruent-header-PHI normalization remains the responsibility of the
+separate checked cleanup. Ordinary-fixup suppression and pipeline integration
+remain unfinished.

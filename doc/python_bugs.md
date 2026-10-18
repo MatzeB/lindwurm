@@ -35,7 +35,7 @@ reproduction details.
 Verification on this revision: 63 focused Python unit tests and two parser
 transcript tests pass. The PY-019 and PY-020 scripts now accept `--expect-fixed`;
 the actual helpers preserve the original truth tables under LLVM verification
-and execution. This is targeted fix verification, not full-pass parity. PY-021–025 below are new
+and execution. This is targeted fix verification, not full-pass parity. PY-021–026 below are new
 open findings on this fixed revision.
 
 The historical pin remains available at `~/dev/llparse_reference_25e56113`.
@@ -893,3 +893,33 @@ regression in `tests/llvm_phi_edges.rs` LLVM-verifies and executes original and
 transformed loops at eight i32 boundaries. Unwind/indirect splitting remains
 explicitly unsupported; automatic default-pipeline edge preparation is separate
 remaining work, not claimed as implemented by this fix.
+
+## PY-026: Chain generation introduces poison from an overflowing head
+
+**Affected:** `isel/strength_reduction.py::_generate_chain`. Reproduced on
+`af583f584cd339bab94fe36ddfd19d3b73b85670` on 2026-10-18; remains open.
+
+Fixture: `tests/fixtures/lsr_chain_poison.ll`. Two counters have equal modular
+recurrences, but the chosen chain head is `mul nsw i32 %i, 2`. On the first
+iteration `%i` is 2147483647, making the head poison. Its original consumer
+freezes it and masks it to zero. Independent counter `%j` starts at -2 and
+produces defined stores of 2 and 6. Actual chain collection retains the head;
+generation rewrites these stores as head+4 and then +4, introducing poison.
+Algebraic recurrence equality alone does not establish safe source reuse.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_chain_poison.py --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+The script checks the original constants and the transformed strict def-use
+paths through the actual helpers. Both modules LLVM-verify; verification does
+not prove semantic equivalence. This is a helper-level finding, not a claim
+about automatic full-pass selection or an observed runtime poison detector.
+`--expect-fixed` checks that a future fix avoids these dependencies.
+
+Native chain expansion rejects the unsafe source with `UnprovenDefinedness`
+and rolls back emitted instructions and operand edits. The regression is in
+`tests/llvm_lsr_chain_expansion.rs`. A separate conservative guard also declines
+unproven symbolic increments: splitting an unfrozen undef-bearing expression
+into repeated uses needs more than modular algebra. Such a decline alone is
+not recorded as another Python bug.

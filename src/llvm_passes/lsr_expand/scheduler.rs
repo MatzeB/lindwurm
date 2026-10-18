@@ -5,7 +5,9 @@ use super::*;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData, RecurrenceExpressions};
 use std::borrow::Cow;
 mod application;
+mod chains;
 pub use application::{ApplicationError, ApplicationPlan, ApplicationReport};
+pub use chains::{ChainExpansionError, ChainExpansionPlan, ChainExpansionReport};
 
 /// Per-expansion recurrence reads and update positions. These are part of the
 /// cache key: reading a recurrence before/after its increment is not equivalent.

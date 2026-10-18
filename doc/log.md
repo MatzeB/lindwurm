@@ -10067,3 +10067,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   with selection/application and cleanup. Default-pipeline corpus parity is not
   newly claimed by this analysis-only chunk. Detailed x86 costs remain deferred;
   Windows funclet/indirect rewriting and full IR/LSR completion remain pending.
+
+
+## 2026-10-18 — Expand retained native IV chains independently
+
+- Added ChainExpansionPlan and apply_chains: validate captured sources,
+  expression ownership, consecutive invariant deltas and exact source slots;
+  materialize non-head links and commit all replacements in one verified
+  transaction. Prior bases and pending offsets follow the reference generation
+  algorithm. Keep wide intermediate values before narrowing consumer operands.
+- Expansion-private native algebra can refer to newly emitted SSA values without
+  changing the caller's expression arena. No textual representation is involved.
+  Failures remove emitted instructions and preserve original slots; interned
+  constants can remain. Source instructions and head slots retain their IDs.
+- Added conservative strict-dependency and symbolic-increment definedness guards.
+  Modular equality cannot justify introducing overflow poison or duplicating
+  unfrozen undef-bearing values. Exact already-chained reuse remains possible.
+  Symbolic fixture parameters now state noundef where the contract is required.
+- Confirmed and recorded PY-026: actual Python collection/generation rewrites two
+  defined stores to depend on an overflowing nsw head. The permanent reproducer
+  checks constants and strict SSA paths; both modules LLVM-verify. This is a
+  helper-stage finding, not an automatic-pipeline or runtime-poison claim.
+- All 24 focused integration tests pass: seven chain expansion, five chain
+  inventory/grouping, eight ordinary application and four invariant-fixup tests.
+  Expansion execution checks cover 50 original/transformed pairs, including
+  symbolic strides, pointer offsets, wrapping narrow values and prior-base
+  selection with pending offsets. Internal failure-after-emission rollback test
+  also passes. Logs: /tmp/llparse_chain_resume_tests.log and
+  /tmp/llparse_chain_resume_rollback.log.
+- Rebuilt inspector: Python comparison still matches 14 loops / 69 candidate
+  operands and 33 chains / 65 links / three retained sources. Constant deltas and
+  near/far sets agree; symbolic deltas remain tagged rather than structurally
+  compared. These are collection results, not full generation parity.
+- Library, expansion test and inspector Clippy with denied warnings passes;
+  formatting and diff checks pass. Logs: /tmp/llparse_chain_resume_clippy.log
+  and /tmp/llparse_chain_resume_fmt.log.
+- Next: ordinary non-head fixup suppression, chain-register accounting and
+  combined default-pipeline application with safe fallback. Additional congruent
+  PHI tail normalization remains with checked cleanup. Detailed x86 costs remain
+  deferred; default-pipeline corpus baseline is not newly rerun in this chunk.

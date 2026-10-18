@@ -137,16 +137,19 @@ loop:
 exit:
   ret void
 }
-define void @symbolic(ptr %base, i64 %stride, i64 %n) {
+define void @symbolic(ptr %base, i64 noundef %stride, i64 %n) {
 entry:
+  %twice = mul i64 %stride, 2
+  %three = mul i64 %stride, 3
+  %four = mul i64 %stride, 4
   br label %loop
 loop:
   %p = phi ptr [%base, %entry], [%next, %loop]
   %i = phi i64 [0, %entry], [%next_i, %loop]
   %a = getelementptr i8, ptr %p, i64 %stride
-  %b = getelementptr i8, ptr %a, i64 %stride
-  %c = getelementptr i8, ptr %b, i64 %stride
-  %d = getelementptr i8, ptr %c, i64 %stride
+  %b = getelementptr i8, ptr %p, i64 %twice
+  %c = getelementptr i8, ptr %p, i64 %three
+  %d = getelementptr i8, ptr %p, i64 %four
   call void @consume_ptr(ptr %p, ptr %a)
   call void @consume_ptr(ptr %b, ptr %c)
   call void @consume_ptr(ptr %d, ptr %d)

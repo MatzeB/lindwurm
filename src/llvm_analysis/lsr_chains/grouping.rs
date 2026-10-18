@@ -349,24 +349,7 @@ fn source(
         if described.has_zero_step() {
             continue;
         }
-        let wide = match analysis.module().value(operand)?.kind {
-            ValueKind::Instruction(id)
-                if analysis.module().instruction(id)?.opcode == Opcode::Trunc =>
-            {
-                let slot = *analysis
-                    .module()
-                    .instruction(id)?
-                    .operands()
-                    .first()
-                    .ok_or(IrError::BrokenLink)?;
-                analysis
-                    .module()
-                    .operand(slot)?
-                    .value
-                    .ok_or(IrError::BrokenLink)?
-            }
-            _ => operand,
-        };
+        let wide = wide_operand(analysis.module(), operand)?;
         if described == head.increment
             || analysis.describe(header, wide)?.as_ref() == Some(&head.increment)
         {

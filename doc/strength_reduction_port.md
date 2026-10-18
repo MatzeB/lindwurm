@@ -1250,6 +1250,17 @@ these are not generation or execution-equivalence results. Native tests also
 check invariant deltas, repeatability, foreign expression arenas and graph
 preservation.
 
-Next: fixup suppression, chain expansion and default-pipeline integration.
+Standalone chain expansion is implemented through `ChainExpansionPlan` and
+`ExpressionExpander::apply_chains`. It supports prior-base selection, deferred
+offsets, pointer arithmetic and narrow consumers, committing exact slots in one
+verified transaction. Native execution tests compare integer, pointer, symbolic,
+wrapping and narrow cases. Definedness checks conservatively reject poison or
+undef dependencies not justified by the original computation (see PY-026).
+This is not a claim of full Python generation parity: additional congruent-PHI
+tail normalization is left to the separately checked cleanup.
+
+Next: suppress ordinary non-head fixups and integrate chains into formula
+selection and the default application transaction, with safe fallback for
+declined chains. Then compare the integrated pipeline against the corpus.
 Detailed target costs remain deferred; full strength-reduction parity remains
 incomplete.
