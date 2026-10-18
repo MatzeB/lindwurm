@@ -4,7 +4,9 @@
 // and vpermpd/vpermq, a lane carried over from the vector before as
 // vperm2f128/vperm2i128 and vshufpd/vpalignr, reversals as vpermq/vpermd,
 // half swaps and joins as vperm2f128/vperm2i128, a swap within the halves as
-// vpshufd. ymm_shuffle_check.ll runs them (cg.ymm_shuffle.t).
+// vpshufd. Qword lanes truncate to dwords as the even dwords, and sums only
+// truncated are dword sums of the truncation. Qword lane 1 of a half is
+// stored by vmovhps. ymm_shuffle_check.ll runs them (cg.ymm_shuffle.t).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -22,6 +24,11 @@ declare void @swap_halves_v8f32(ptr, ptr) #0
 declare void @low_halves_v4i64(ptr, ptr) #0
 declare void @interleave_v4f64(ptr, ptr) #0
 declare void @in_lane_v8i32(ptr, ptr) #0
+declare void @trunc_v8i64(ptr, ptr) #0
+declare void @trunc_v4i64(ptr, ptr) #0
+declare void @trunc_sum_v8i64(ptr, ptr) #0
+declare void @lanes_v4f64(ptr, ptr) #0
+declare void @lane_v2i64(ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
 }
 g = import generic
@@ -364,5 +371,142 @@ func @in_lane_v8i32 {
 // 	vpaddd	%ymm0, %ymm1, %ymm1
 // 	vmovups	%ymm1, (%rsi)
 // 	vzeroupper
+// 	retq
+// ```
+func @trunc_v8i64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %a:llvm<<8 x i64>>, %2:state = g.load [align=8] %p, %0
+    %t:llvm<<8 x i32>> = g.trunc %a
+    %s:llvm<<8 x i32>> = g.add %t, %1
+    %3:state = g.store [align=4] %s, %q, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// trunc_v8i64:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vshufps	$136, %ymm1, %ymm0, %ymm0
+// 	vpermq	$216, %ymm0, %ymm0
+// 	vpaddd	.Lconst.trunc_v8i64.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.trunc_v8i64.v256.0000000100000001000000010000000100000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// ```
+func @trunc_v4i64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x i64>>, %1:state = g.load [align=8] %p, %0
+    %t:llvm<<4 x i32>> = g.trunc %a
+    %2:state = g.store [align=4] %t, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// trunc_v4i64:
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	16(%rdi), %xmm1
+// 	vshufps	$136, %xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// ```
+func @trunc_sum_v8i64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 4294967297, i64 4294967297, i64 4294967297, i64 4294967297, i64 4294967297, i64 4294967297, i64 4294967297, i64 4294967297>"]
+    %a:llvm<<8 x i64>>, %2:state = g.load [align=8] %p, %0
+    %s:llvm<<8 x i64>> = g.add %a, %1
+    %t:llvm<<8 x i32>> = g.trunc %s
+    %u:llvm<<8 x i32>> = g.trunc %s
+    %m:llvm<<8 x i32>> = g.mul %t, %u
+    %3:state = g.store [align=4] %m, %q, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// trunc_sum_v8i64:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vshufps	$136, %ymm1, %ymm0, %ymm0
+// 	vpermq	$216, %ymm0, %ymm0
+// 	vpaddd	.Lconst.trunc_sum_v8i64.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm0, %ymm0
+// 	vpmulld	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.trunc_sum_v8i64.v256.0000000100000001000000010000000100000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// 	.quad	4294967297
+// ```
+func @lanes_v4f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 24"]
+    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %3:llvm<i64> = g.constant [constant="i64 8"]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i64> = g.constant [constant="i64 2"]
+    %6:llvm<i64> = g.constant [constant="i64 1"]
+    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %a:llvm<<4 x double>>, %8:state = g.load [align=8] %p, %0
+    %b:llvm<<4 x double>> = g.fadd %a, %a
+    %e0:llvm<double> = g.extract_element %b, %7
+    %e1:llvm<double> = g.extract_element %b, %6
+    %e2:llvm<double> = g.extract_element %b, %5
+    %e3:llvm<double> = g.extract_element %b, %4
+    %q1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %q, %3
+    %q2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %q, %2
+    %q3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %q, %1
+    %9:state = g.store [align=8] %e0, %q3, %8
+    %10:state = g.store [align=8] %e1, %q2, %9
+    %11:state = g.store [align=8] %e2, %q1, %10
+    %12:state = g.store [align=8] %e3, %q, %11
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// lanes_v4f64:
+// 	vmovups	(%rdi), %ymm0
+// 	vaddpd	%ymm0, %ymm0, %ymm0
+// 	vmovsd	%xmm0, 24(%rsi)
+// 	vmovhps	%xmm0, 16(%rsi)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vmovsd	%xmm0, 8(%rsi)
+// 	vmovhps	%xmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @lane_v2i64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %a:llvm<<2 x i64>>, %2:state = g.load [align=8] %p, %0
+    %b:llvm<<2 x i64>> = g.add %a, %a
+    %e:llvm<i64> = g.extract_element %b, %1
+    %3:state = g.store [align=8] %e, %q, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// lane_v2i64:
+// 	vmovups	(%rdi), %xmm0
+// 	vpaddq	%xmm0, %xmm0, %xmm0
+// 	vmovhps	%xmm0, (%rsi)
 // 	retq
 // ```

@@ -229,6 +229,7 @@ VEX_MOVES: dict[MIOperationName, MIOperationName] = {
     ins.I_MOVSSmr: ins.I_VMOVSSmr,
     ins.I_MOVSDmr: ins.I_VMOVSDmr,
     ins.I_MOVUPSmr: ins.I_VMOVUPSmr,
+    ins.I_MOVHPSmr: ins.I_VMOVHPSmr,
     ins.I_MOV64toPQIrr: ins.I_VMOV64toPQIrr,
     ins.I_MOVPQIto64rr: ins.I_VMOVPQIto64rr,
     ins.I_MOVDI2PDIrr: ins.I_VMOVDI2PDIrr,

@@ -830,6 +830,39 @@ def _emit_plan(
     return result
 
 
+def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
+    """A store of qword lane 1 of a 128-bit half that only the store reads,
+    as `movhps` of that half (`vextracti128 $1` first for the upper half of
+    a YMM register): no shift down before a `movsd`. Returns the store's
+    state, or `None` for other stores."""
+    value, pointer = (operand.value for operand in store.operands[:2])
+    if len(value.uses) != 1 or not g.matches(value, generic_ops.I_ExtractElement):
+        return None
+    extract = g.operation(value)
+    source = extract.operands[0].value
+    typ = g.value_type(source)
+    index = _index(extract)
+    if (
+        not isinstance(typ, VectorType)
+        or element_bits(typ) != 64
+        or vector_bits(typ) not in (128, 256)
+        or index is None
+        or index % 2 != 1
+    ):
+        return None
+    block = isel_parent(ctx, store)
+    half = source
+    if vector_bits(typ) == 256:
+        half = _extract_half(ctx, block, source, index >= 2)
+    op = ins.I_MOVHPSmr
+    operation = new_mi_operation(op, block, op.properties_type())
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, store))
+    _reg_op(ctx, operation, op.OP_src, half)
+    address = match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses)
+    isel._isel_address_op(ctx, operation, op.OP_dst, address)
+    return add_state_res(operation, op.RES_state)
+
+
 def _extract_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Value:
     extract = ins.I_VEXTRACTI128rri
     operation = new_mi_operation(

@@ -145,4 +145,42 @@ define void @trunc_v4i64(ptr %p, ptr %q) #0 {
   ret void
 }
 
+; puzzle: sums of qword lanes only truncated: the truncation goes first and
+; the sums are dwords.
+define void @trunc_sum_v8i64(ptr %p, ptr %q) #0 {
+  %a = load <8 x i64>, ptr %p, align 8
+  %s = add <8 x i64> %a, splat (i64 4294967297)
+  %t = trunc <8 x i64> %s to <8 x i32>
+  %u = trunc <8 x i64> %s to <8 x i32>
+  %m = mul <8 x i32> %t, %u
+  store <8 x i32> %m, ptr %q, align 4
+  ret void
+}
+
+; s128: lanes stored one by one, lane 1 of each half by vmovhps.
+define void @lanes_v4f64(ptr %p, ptr %q) #0 {
+  %a = load <4 x double>, ptr %p, align 8
+  %b = fadd <4 x double> %a, %a
+  %e0 = extractelement <4 x double> %b, i64 0
+  %e1 = extractelement <4 x double> %b, i64 1
+  %e2 = extractelement <4 x double> %b, i64 2
+  %e3 = extractelement <4 x double> %b, i64 3
+  %q1 = getelementptr inbounds i8, ptr %q, i64 8
+  %q2 = getelementptr inbounds i8, ptr %q, i64 16
+  %q3 = getelementptr inbounds i8, ptr %q, i64 24
+  store double %e0, ptr %q3, align 8
+  store double %e1, ptr %q2, align 8
+  store double %e2, ptr %q1, align 8
+  store double %e3, ptr %q, align 8
+  ret void
+}
+
+define void @lane_v2i64(ptr %p, ptr %q) #0 {
+  %a = load <2 x i64>, ptr %p, align 8
+  %b = add <2 x i64> %a, %a
+  %e = extractelement <2 x i64> %b, i64 1
+  store i64 %e, ptr %q, align 8
+  ret void
+}
+
 attributes #0 = { nounwind "target-cpu"="x86-64-v3" }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ir.ir import Operation, OpOperand, Value
+from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
@@ -19,8 +20,15 @@ from isel.vector_legalize import (
     rejects,
 )
 from isel.vector_masks import MaskTarget, lower_vector_masks
-from llvm_ir.constants import ConstantInt, ConstantVector, PoisonValue
+from llvm_ir.constants import (
+    Constant,
+    ConstantInt,
+    ConstantVector,
+    PoisonValue,
+    UndefValue,
+)
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.gep import signed_index
 from llvm_ir.instructions import FLAG_NNEG, Predicate
 from llvm_ir.types import (
     IntegerType,
@@ -911,6 +919,7 @@ def legalize_x86_vectors(
                 expanded = expand_round(operation, policy) or expanded
     vectors = X86VectorLegalization(policy.features)
     _step_casts(function, layout, vectors)
+    _narrow_truncated_arithmetic(function)
     _truncations_as_shuffles(function)
     changed = lower_vector_masks(
         function,
@@ -978,6 +987,70 @@ def _step_casts(
         )
         operation.operands[0].set(result)
         pending.extend((operation, middle))
+
+
+# Operations whose low bits depend only on the low bits of their operands.
+_NARROWABLE = (ops.I_Add, ops.I_Sub, ops.I_Mul, ops.I_And, ops.I_Or, ops.I_Xor)
+
+
+def _truncated_constant(value: Value, typ: VectorType) -> ConstantVector | None:
+    """The integer vector constant `value` truncated to `typ`, or `None`."""
+    constant = g.payload(value)
+    if not isinstance(constant, ConstantVector):
+        return None
+    bits = typ.element_type.bits  # ty: ignore[unresolved-attribute]
+    lanes: list[Constant] = []
+    for lane in constant.operands:
+        if isinstance(lane, ConstantInt):
+            lanes.append(ConstantInt(typ.element_type, signed_index(lane.value, bits)))
+        elif isinstance(lane, (UndefValue, PoisonValue)):
+            lanes.append(UndefValue(typ.element_type))
+        else:
+            return None
+    return ConstantVector(typ, lanes)
+
+
+def _narrow_truncated_arithmetic(function: MIFunction) -> None:
+    """Truncate before arithmetic with a constant whose result is only
+    truncated: `trunc (add <8 x i64> %x, C)` to `<8 x i32>` becomes `add
+    (trunc %x), (trunc C)`, as LLVM's DAG combiner narrows a binary
+    operation under a truncation when one operand is a constant. The
+    truncations of `%x` are the same wherever such a sum was (an unrolled
+    loop adds steps to one induction variable: puzzle), and the dword sum
+    takes one instruction where the qword one takes one per piece and the
+    truncation follows it."""
+    for block in function:
+        for operation in list(block.operations):
+            if operation.name not in _NARROWABLE or not operation.results:
+                continue
+            result = operation.results[0]
+            users = [use.owner for use in result.uses if isinstance(use, OpOperand)]
+            if (
+                not users
+                or len(users) != len(result.uses)
+                or any(user.name is not ops.I_Trunc for user in users)
+            ):
+                continue
+            typ = g.value_type(users[0].results[0])
+            if not isinstance(typ, VectorType) or any(
+                g.value_type(user.results[0]) != typ for user in users
+            ):
+                continue
+            inputs = [o.value for o in operation.operands[:2]]
+            constants = [_truncated_constant(v, typ) for v in inputs]
+            if constants[0] is None and constants[1] is None:
+                continue
+            for user in users:
+                narrowed = [
+                    emit_before(user, ops.I_Trunc, typ, (value,), flags=0)
+                    if constant is None
+                    else constant
+                    for value, constant in zip(inputs, constants, strict=True)
+                ]
+                replace_pure(
+                    user, emit_before(user, operation.name, typ, narrowed, flags=0)
+                )
+            invalidate_operation(operation)
 
 
 def _truncations_as_shuffles(function: MIFunction) -> None:

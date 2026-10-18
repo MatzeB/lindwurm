@@ -4932,6 +4932,10 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
     read_modify_write = _match_read_modify_write(ctx, llvm_store)
     if read_modify_write is not None:
         return _isel_read_modify_write(ctx, read_modify_write)
+    if g.attr(llvm_store, "ordering") is None and not g.attr(llvm_store, "volatile"):
+        lane = _isel_vectors.select_lane_store(ctx, llvm_store)
+        if lane is not None:
+            return lane
     llvm_store_value = llvm_store.operands[0].value
     llvm_ptr = llvm_store.operands[1].value
     source_type = g.value_type(llvm_store_value)

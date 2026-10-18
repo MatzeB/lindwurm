@@ -429,6 +429,11 @@ Truncations of qword lanes to dwords are a shuffle of the low dwords before
 legalization (`_truncations_as_shuffles()`), as in LLVM's
 `combineVectorTruncation()`: the even lanes of `<16 x i32>` for
 `<8 x i64>`, `vshufps` and `vpermq` (below).
+Before that, arithmetic with a constant whose result is only truncated
+takes the truncated operands (`_narrow_truncated_arithmetic()`), as LLVM's
+DAG combiner narrows binary operations under a truncation: the sums of an
+unrolled loop's steps and a qword induction variable truncate the variable
+once and add dwords.
 
 Selection takes the lower half out with `vextracti128 $0` and puts one in
 with `vinserti128 $0` into a zeroed register; `x86_combine` removes both, as
@@ -449,7 +454,9 @@ together. A splat of one lane of a wide vector, which the SLP vectorizer
 makes for GSM's products, reads a single piece of it.
 
 An extract takes the lane out of the 128-bit half that holds it
-(`vextracti128`, then as for 128 bits). A chain of inserts, each read only
+(`vextracti128`, then as for 128 bits). A store of qword lane 1 of a half
+that only the store reads is `vmovhps` of the half (`select_lane_store()`),
+as llc's `vmovhpd`, rather than a shift down and `vmovsd`. A chain of inserts, each read only
 by the next, builds each half it sets in an XMM register as for 128 bits,
 from that half of the chain's first vector or from nothing, and puts it in
 place with `vinserti128` (`_insert_ymm()`).

@@ -42,6 +42,12 @@ declare i32 @printf(ptr, ...)
 @trunc_v8i64.expected = private constant [32 x i8] [i8 2, i8 0, i8 0, i8 0, i8 3, i8 0, i8 0, i8 0, i8 4, i8 0, i8 0, i8 0, i8 5, i8 0, i8 0, i8 0, i8 6, i8 0, i8 0, i8 0, i8 7, i8 0, i8 0, i8 0, i8 8, i8 0, i8 0, i8 0, i8 9, i8 0, i8 0, i8 0], align 32
 @trunc_v4i64.in = private constant [64 x i8] [i8 1, i8 0, i8 0, i8 0, i8 7, i8 0, i8 0, i8 0, i8 2, i8 0, i8 0, i8 0, i8 8, i8 0, i8 0, i8 0, i8 3, i8 0, i8 0, i8 0, i8 9, i8 0, i8 0, i8 0, i8 4, i8 0, i8 0, i8 0, i8 10, i8 0, i8 0, i8 0, i8 5, i8 0, i8 0, i8 0, i8 11, i8 0, i8 0, i8 0, i8 6, i8 0, i8 0, i8 0, i8 12, i8 0, i8 0, i8 0, i8 7, i8 0, i8 0, i8 0, i8 13, i8 0, i8 0, i8 0, i8 8, i8 0, i8 0, i8 0, i8 14, i8 0, i8 0, i8 0], align 32
 @trunc_v4i64.expected = private constant [16 x i8] [i8 1, i8 0, i8 0, i8 0, i8 2, i8 0, i8 0, i8 0, i8 3, i8 0, i8 0, i8 0, i8 4, i8 0, i8 0, i8 0], align 32
+@trunc_sum_v8i64.in = private constant [64 x i8] [i8 1, i8 0, i8 0, i8 0, i8 7, i8 0, i8 0, i8 0, i8 2, i8 0, i8 0, i8 0, i8 8, i8 0, i8 0, i8 0, i8 3, i8 0, i8 0, i8 0, i8 9, i8 0, i8 0, i8 0, i8 4, i8 0, i8 0, i8 0, i8 10, i8 0, i8 0, i8 0, i8 5, i8 0, i8 0, i8 0, i8 11, i8 0, i8 0, i8 0, i8 6, i8 0, i8 0, i8 0, i8 12, i8 0, i8 0, i8 0, i8 7, i8 0, i8 0, i8 0, i8 13, i8 0, i8 0, i8 0, i8 8, i8 0, i8 0, i8 0, i8 14, i8 0, i8 0, i8 0], align 32
+@trunc_sum_v8i64.expected = private constant [32 x i8] [i8 4, i8 0, i8 0, i8 0, i8 9, i8 0, i8 0, i8 0, i8 16, i8 0, i8 0, i8 0, i8 25, i8 0, i8 0, i8 0, i8 36, i8 0, i8 0, i8 0, i8 49, i8 0, i8 0, i8 0, i8 64, i8 0, i8 0, i8 0, i8 81, i8 0, i8 0, i8 0], align 32
+@lanes_v4f64.in = private constant [64 x i8] [i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 -16, i8 63, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 8, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 16, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 20, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 24, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 28, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 32, i8 64], align 32
+@lanes_v4f64.expected = private constant [32 x i8] [i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 32, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 24, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 16, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 64], align 32
+@lane_v2i64.in = private constant [64 x i8] [i8 1, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 2, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 3, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 4, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 5, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 6, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 7, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 8, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0], align 32
+@lane_v2i64.expected = private constant [8 x i8] [i8 4, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0], align 32
 
 declare void @even_v4f64(ptr, ptr)
 declare void @odd_v4f64(ptr, ptr)
@@ -59,6 +65,9 @@ declare void @interleave_v4f64(ptr, ptr)
 declare void @in_lane_v8i32(ptr, ptr)
 declare void @trunc_v8i64(ptr, ptr)
 declare void @trunc_v4i64(ptr, ptr)
+declare void @trunc_sum_v8i64(ptr, ptr)
+declare void @lanes_v4f64(ptr, ptr)
+declare void @lane_v2i64(ptr, ptr)
 
 define internal i32 @check(i32 %number, ptr %expected, i64 %size) {
   %c = call i32 @memcmp(ptr @out, ptr %expected, i64 %size)
@@ -136,7 +145,19 @@ define i32 @main() {
   call void @trunc_v4i64(ptr @trunc_v4i64.in, ptr @out)
   %r15 = call i32 @check(i32 15, ptr @trunc_v4i64.expected, i64 16)
   %s15 = add i32 %s14, %r15
-  ret i32 %s15
+  call void @llvm.memset.p0.i64(ptr @out, i8 0, i64 64, i1 false)
+  call void @trunc_sum_v8i64(ptr @trunc_sum_v8i64.in, ptr @out)
+  %r16 = call i32 @check(i32 16, ptr @trunc_sum_v8i64.expected, i64 32)
+  %s16 = add i32 %s15, %r16
+  call void @llvm.memset.p0.i64(ptr @out, i8 0, i64 64, i1 false)
+  call void @lanes_v4f64(ptr @lanes_v4f64.in, ptr @out)
+  %r17 = call i32 @check(i32 17, ptr @lanes_v4f64.expected, i64 32)
+  %s17 = add i32 %s16, %r17
+  call void @llvm.memset.p0.i64(ptr @out, i8 0, i64 64, i1 false)
+  call void @lane_v2i64(ptr @lane_v2i64.in, ptr @out)
+  %r18 = call i32 @check(i32 18, ptr @lane_v2i64.expected, i64 8)
+  %s18 = add i32 %s17, %r18
+  ret i32 %s18
 }
 
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
