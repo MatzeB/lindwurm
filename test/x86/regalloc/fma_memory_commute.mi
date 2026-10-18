@@ -1,0 +1,363 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// Memory FMA may retie its accumulator without moving its load or address.
+// Cover scalar and packed widths, negative products, both directions, and
+// the case where both register inputs remain live and neither may be lost.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfmadd_ss scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFMADD132SSm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDSSrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfmadd_ss scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFMADD231SSm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDSSrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfnmadd_ss scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFNMADD132SSm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDSSrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfnmadd_ss scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFNMADD231SSm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDSSrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfmadd_sd scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFMADD132SDm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDSDrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfmadd_sd scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFMADD231SDm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDSDrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfnmadd_sd scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFNMADD132SDm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDSDrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfnmadd_sd scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFNMADD231SDm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDSDrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfmadd_ps scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFMADD132PSm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDPSrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfmadd_ps scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFMADD231PSm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDPSrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfnmadd_ps scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFNMADD132PSm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDPSrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfnmadd_ps scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFNMADD231PSm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDPSrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfmadd_pd scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFMADD132PDm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDPDrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfmadd_pd scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFMADD231PDm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDPDrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfnmadd_pd scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFNMADD132PDm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDPDrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfnmadd_pd scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFNMADD231PDm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDPDrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfmadd_psy scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.ymm0, %sum:x.ymm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr256 = x.VFMADD132PSYm [(#3)] %s:state, %factor:x.vr256, %sum:x.vr256, %ptr:x.gr64
+    %out:x.vr256 = x.VADDPSYrr %f:x.vr256, %factor:x.vr256
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfmadd_psy scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.ymm0, %sum:x.ymm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr256[x.ymm1] = x.VFMADD231PSYm [(#3)] %s:state, %sum:x.vr256, %factor:x.vr256, %ptr:x.gr64
+//     %out:x.vr256[x.ymm0] = x.VADDPSYrr %f:x.vr256, %factor:x.vr256
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfnmadd_psy scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.ymm0, %sum:x.ymm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr256 = x.VFNMADD132PSYm [(#3)] %s:state, %factor:x.vr256, %sum:x.vr256, %ptr:x.gr64
+    %out:x.vr256 = x.VADDPSYrr %f:x.vr256, %factor:x.vr256
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfnmadd_psy scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.ymm0, %sum:x.ymm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr256[x.ymm1] = x.VFNMADD231PSYm [(#3)] %s:state, %sum:x.vr256, %factor:x.vr256, %ptr:x.gr64
+//     %out:x.vr256[x.ymm0] = x.VADDPSYrr %f:x.vr256, %factor:x.vr256
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfmadd_pdy scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.ymm0, %sum:x.ymm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr256 = x.VFMADD132PDYm [(#3)] %s:state, %factor:x.vr256, %sum:x.vr256, %ptr:x.gr64
+    %out:x.vr256 = x.VADDPDYrr %f:x.vr256, %factor:x.vr256
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfmadd_pdy scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.ymm0, %sum:x.ymm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr256[x.ymm1] = x.VFMADD231PDYm [(#3)] %s:state, %sum:x.vr256, %factor:x.vr256, %ptr:x.gr64
+//     %out:x.vr256[x.ymm0] = x.VADDPDYrr %f:x.vr256, %factor:x.vr256
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// Retie 132 to the dying addend; retain the live multiplicand.
+func @factor_live_vfnmadd_pdy scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.ymm0, %sum:x.ymm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr256 = x.VFNMADD132PDYm [(#3)] %s:state, %factor:x.vr256, %sum:x.vr256, %ptr:x.gr64
+    %out:x.vr256 = x.VADDPDYrr %f:x.vr256, %factor:x.vr256
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @factor_live_vfnmadd_pdy scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.ymm0, %sum:x.ymm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr256[x.ymm1] = x.VFNMADD231PDYm [(#3)] %s:state, %sum:x.vr256, %factor:x.vr256, %ptr:x.gr64
+//     %out:x.vr256[x.ymm0] = x.VADDPDYrr %f:x.vr256, %factor:x.vr256
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// 231: addend live across the FMA; preserve every live value.
+func @live_addend_231 scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFMADD231SDm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDSDrr %f:x.vr128, %sum:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @live_addend_231 scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm0] = x.VFMADD132SDm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDSDrr %f:x.vr128, %sum:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// 132: both live across the FMA; preserve every live value.
+func @live_both_132 scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFMADD132SDm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %kept:x.vr128 = x.VADDSDrr %factor:x.vr128, %sum:x.vr128
+    %out:x.vr128 = x.VADDSDrr %f:x.vr128, %kept:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @live_both_132 scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %0:x.vr128[x.xmm2] = x.VMOVAPSrr %factor:x.vr128
+//     %next:state, %f:x.vr128[x.xmm2] = x.VFMADD132SDm [(#3)] %s:state, %0:x.vr128, %sum:x.vr128, %ptr:x.gr64
+//     %kept:x.vr128[x.xmm0] = x.VADDSDrr %factor:x.vr128, %sum:x.vr128
+//     %out:x.vr128[x.xmm0] = x.VADDSDrr %f:x.vr128, %kept:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+// 213: factor live across the FMA; preserve every live value.
+func @live_factor_213 scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %next:state, %f:x.vr128 = x.VFMADD213SDm [(#3)] %s:state, %factor:x.vr128, %sum:x.vr128, %ptr:x.gr64
+    %out:x.vr128 = x.VADDSDrr %f:x.vr128, %factor:x.vr128
+    x.RET64
+    > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @live_factor_213 scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %factor:x.xmm0, %sum:x.xmm1, %ptr:x.rdi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %next:state, %f:x.vr128[x.xmm1] = x.VFMADD213SDm [(#3)] %s:state, %sum:x.vr128, %factor:x.vr128, %ptr:x.gr64
+//     %out:x.vr128[x.xmm0] = x.VADDSDrr %f:x.vr128, %factor:x.vr128
+//     x.RET64
+//     > ^exit %next, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.xmm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```
+
+func @ymm_register_addend_dies scheduled {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %a:x.ymm0, %b:x.ymm1, %c:x.ymm2, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %f:x.vr256 = x.VFMADD213PDYr %a:x.vr256, %b:x.vr256, %c:x.vr256
+    %kept:x.vr256 = x.VADDPDYrr %a:x.vr256, %b:x.vr256
+    %out:x.vr256 = x.VADDPDYrr %f:x.vr256, %kept:x.vr256
+    x.RET64
+    > ^exit %s, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+}
+// ```output
+// func @ymm_register_addend_dies scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %a:x.ymm0, %b:x.ymm1, %c:x.ymm2, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %f:x.vr256[x.ymm2] = x.VFMADD231PDYr %c:x.vr256, %b:x.vr256, %a:x.vr256
+//     %kept:x.vr256[x.ymm0] = x.VADDPDYrr %a:x.vr256, %b:x.vr256
+//     %out:x.vr256[x.ymm0] = x.VADDPDYrr %f:x.vr256, %kept:x.vr256
+//     x.RET64
+//     > ^exit %s, %out, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%es:state, %ret:x.ymm0, %esp:x.rsp, %ebx:x.rbx, %ebp:x.rbp, %er12:x.r12, %er13:x.r13, %er14:x.r14, %er15:x.r15):
+// }
+// ```

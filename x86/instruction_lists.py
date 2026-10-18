@@ -557,47 +557,6 @@ FMA_FORMS: dict[
     ),
 }
 
-# The `213` multiply-adds, whose tied first operand is a multiplicand like the
-# second: swapping the two computes the same with the same opcode, so the tie
-# can go to a dying multiplicand, the partial sum of a Horner step say
-# (x86/mutate.py).
-FMA_SWAPPED_FACTORS: frozenset[MIOperationName] = frozenset(
-    {
-        ins.I_VFMADD213SSr,
-        ins.I_VFMADD213SDr,
-        ins.I_VFMADD213PSr,
-        ins.I_VFMADD213PDr,
-        ins.I_VFNMADD213SSr,
-        ins.I_VFNMADD213SDr,
-        ins.I_VFNMADD213PSr,
-        ins.I_VFNMADD213PDr,
-    }
-)
-
-# Fused multiply-adds that compute the same with their tied first and
-# their third operand swapped as the other form: `213` multiplies the first
-# two operands and adds the third, `231` multiplies the last two and adds the
-# first (x86/mutate.py). So the tie can go to a dying addend.
-FMA_COMMUTED: dict[MIOperationName, MIOperationName] = {
-    ins.I_VFMADD213SSr: ins.I_VFMADD231SSr,
-    ins.I_VFMADD231SSr: ins.I_VFMADD213SSr,
-    ins.I_VFMADD213SDr: ins.I_VFMADD231SDr,
-    ins.I_VFMADD231SDr: ins.I_VFMADD213SDr,
-    ins.I_VFMADD213PSr: ins.I_VFMADD231PSr,
-    ins.I_VFMADD231PSr: ins.I_VFMADD213PSr,
-    ins.I_VFMADD213PDr: ins.I_VFMADD231PDr,
-    ins.I_VFMADD231PDr: ins.I_VFMADD213PDr,
-    ins.I_VFNMADD213SSr: ins.I_VFNMADD231SSr,
-    ins.I_VFNMADD231SSr: ins.I_VFNMADD213SSr,
-    ins.I_VFNMADD213SDr: ins.I_VFNMADD231SDr,
-    ins.I_VFNMADD231SDr: ins.I_VFNMADD213SDr,
-    ins.I_VFNMADD213PSr: ins.I_VFNMADD231PSr,
-    ins.I_VFNMADD231PSr: ins.I_VFNMADD213PSr,
-    ins.I_VFNMADD213PDr: ins.I_VFNMADD231PDr,
-    ins.I_VFNMADD231PDr: ins.I_VFNMADD213PDr,
-}
-
-
 # Scalar and integer register forms and the form reading the second operand
 # from memory.
 _SECOND_OPERAND_MEMORY_FORMS: list[
@@ -718,6 +677,41 @@ def _named_form(op: MIOperationName | None, wide: bool) -> MIOperationName | Non
         stem = "V" + stem
     found = getattr(ins, f"I_{stem}{'Y' if wide else ''}{form}", None)
     return found if isinstance(found, MIOperationName) else None
+
+
+def _fma_swapped_factors() -> frozenset[MIOperationName]:
+    """213 forms can swap their two register multiplicands, including when
+    their addend is in memory. Include packed XMM and YMM forms alike."""
+    return frozenset(
+        form
+        for register, addend, _factor in FMA_FORMS.values()
+        for base in (register, addend)
+        for wide in (False, True)
+        if (form := _named_form(base, wide)) is not None
+    )
+
+
+def _fma_commuted() -> dict[MIOperationName, MIOperationName]:
+    """Retie register 213/231 or memory 132/231 to the addend/factor.
+
+    Register forms swap src1/src3; memory forms swap src1/src2, keeping the
+    address and its state operand in place. Derive widths from FMA_FORMS.
+    """
+    result: dict[MIOperationName, MIOperationName] = {}
+    for register, _addend, factor in FMA_FORMS.values():
+        for base in (register, factor):
+            other_name = base.name.replace("213", "231").replace("132", "231")
+            other = getattr(ins, f"I_{other_name}")
+            assert isinstance(other, MIOperationName)
+            for wide in (False, True):
+                left, right = _named_form(base, wide), _named_form(other, wide)
+                if left is not None and right is not None:
+                    result[left], result[right] = right, left
+    return result
+
+
+FMA_SWAPPED_FACTORS = _fma_swapped_factors()
+FMA_COMMUTED = _fma_commuted()
 
 
 # Instructions whose register operand, by name, can read a stack slot instead

@@ -188,34 +188,56 @@ _COMMUTATE_CMP = CommutateCmp(*_commutation(COMPARISONS))
 
 
 class CommutateFMA(CommutationInfo):
-    """Swap the tied multiplicand and the addend, and switch between the
-    `213` and `231` forms, so the product and the sum stay the same."""
+    """Retie a register 213/231 or memory 132/231 form, preserving the
+    product, addend, state chain and memory operand."""
 
     def commute(self, operation: Operation) -> None:
         super().commute(operation)
         name = operation.name
         assert isinstance(name, MIOperationName)
-        operation.name = FMA_COMMUTED[name]
+        target = FMA_COMMUTED[name]
+        if name.properties_type is not target.properties_type:
+            # Memory forms have distinct generated property classes with the
+            # same fields. Retain their address and the allocator's current
+            # operand-constraint list while changing that class.
+            properties = target.properties_type()
+            assert isinstance(operation.properties, MIOperationProperties)
+            for field in fields(operation.properties):
+                setattr(
+                    properties, field.name, getattr(operation.properties, field.name)
+                )
+            operation.properties = properties
+        operation.name = target
 
 
-def _fma_commutation() -> tuple[int, int]:
-    positions = {
-        (
-            cast(ReadRegister, op.OP_src1).operand_index,
-            cast(ReadRegister, op.OP_src3).operand_index,
-        )
-        for op in FMA_COMMUTED
-    }
-    assert len(positions) == 1, positions
-    for op in FMA_COMMUTED:
+def _fma_commutations() -> dict[MIOperationName, tuple[CommutationInfo, ...]]:
+    result: dict[MIOperationName, tuple[CommutationInfo, ...]] = {}
+    for op in FMA_SWAPPED_FACTORS | FMA_COMMUTED.keys():
+        first = cast(ReadRegister, op.OP_src1)
         dst = cast(WriteRegister, op.RES_dst)
-        assert dst.tied_to == cast(ReadRegister, op.OP_src1).operand_index
-        assert op.properties_type is FMA_COMMUTED[op].properties_type
-    return positions.pop()
+        assert dst.tied_to == first.operand_index
+        swaps: list[CommutationInfo] = []
+        if op in FMA_SWAPPED_FACTORS:
+            second = cast(ReadRegister, op.OP_src2)
+            swaps.append(CommutationInfo(first.operand_index, second.operand_index))
+        if op in FMA_COMMUTED:
+            other = op.OP_src3
+            if not isinstance(other, ReadRegister):
+                other = op.OP_src2
+            assert isinstance(other, ReadRegister)
+            target = FMA_COMMUTED[op]
+            assert issubclass(op.properties_type, MIOperationProperties)
+            assert issubclass(target.properties_type, MIOperationProperties)
+            assert tuple(field.name for field in fields(op.properties_type)) == tuple(
+                field.name for field in fields(target.properties_type)
+            )
+            assert op.operands_results == target.operands_results
+            swaps.append(CommutateFMA(first.operand_index, other.operand_index))
+        result[op] = tuple(swaps)
+    return result
 
 
-_COMMUTATE_FMA = CommutateFMA(*_fma_commutation())
-_SWAP_FMA_FACTORS = CommutationInfo(*_commutation(FMA_SWAPPED_FACTORS))
+_FMA_COMMUTATIONS = _fma_commutations()
 
 
 def can_commute(operation: Operation) -> tuple[CommutationInfo, ...]:
@@ -232,11 +254,9 @@ def can_commute(operation: Operation) -> tuple[CommutationInfo, ...]:
         if can_invert_ccode_uses(operation.results[spec.result_index]):
             return (_COMMUTATE_CMP,)
         return ()
-    if op in FMA_SWAPPED_FACTORS:
-        # The tie can go to the other multiplicand, or to the addend.
-        return (_SWAP_FMA_FACTORS, _COMMUTATE_FMA)
-    if op in FMA_COMMUTED:
-        return (_COMMUTATE_FMA,)
+    if op in _FMA_COMMUTATIONS:
+        assert isinstance(op, MIOperationName)
+        return _FMA_COMMUTATIONS[op]
     # TODO: SubXX without value user, LEA
     return ()
 

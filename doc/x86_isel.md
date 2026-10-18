@@ -795,7 +795,15 @@ for one variable, which it does, where llc calls again.
   include FMA, using the shared subtarget model (including CPU defaults and
   feature implications). A negated factor makes it `vfnmadd213`
   (`fmuladd_factors()`, `FMA_FORMS`); with FMA, preparation moves negations
-  out to such factors. Otherwise, `expand_fmuladd()` supplies generic `fmul` and
+  out to such factors. Selection folds the memory operand in a 213 form
+  (loaded addend) or a 132 form (loaded factor). Allocation chooses the tie
+  using last uses: it can swap the two factors of 213 or retie 132/231 to
+  the dying factor/addend while keeping the memory address and state in
+  place. Register 213/231 reties and factor swaps likewise cover scalar,
+  packed XMM and packed YMM forms. Live operands remain intact; when both
+  register inputs live on, the required copy stays. The registry derives
+  the forms from `FMA_FORMS` (`x86/instruction_lists.py`, `x86/mutate.py`).
+  Otherwise, `expand_fmuladd()` supplies generic `fmul` and
   `fadd` expressions for ordinary selection. Conversions to and from unsigned
   64-bit integers use the
   usual branch-free sequences. Single-use, ordinary i32/i64 loads fold
