@@ -182,6 +182,15 @@ Implemented operations:
   the usual state ordering and SSE alignment rules. Shared intermediates
   remain available for other users. Currently only whole XMM and AVX2 YMM
   shapes match; wider and short shapes keep ordinary legalization.
+- Qword multiplies whose factors fit signed dwords use PMULDQ with
+  SSE4.1, or PMULUDQ when both fit unsigned dwords. Explicit extensions
+  and constant arithmetic/logical right shifts by at least 32 establish
+  these bounds. The existing extended operands supply the low dwords, so
+  this removes cross-product arithmetic without changing their meaning.
+  Mixed signed/unsigned and full-width factors retain modulo-i64
+  multiplication. Native dword multiplication tries its memory form before
+  returning the PMULLD register form; short vectors cannot read a whole
+  register from memory, and legacy SSE memory operands require alignment.
 - Exact-size unaligned loads/stores; 128-bit accesses use MOVUPS, shorter
   accesses use MOVSS/MOVSD. Atomic vector accesses are rejected.
 - Constant vectors, splats and zero/undef/poison constants. Zero is `xorps`

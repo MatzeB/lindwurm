@@ -12,6 +12,7 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import declare_function, emit_before, replace_pure
+from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType
 from mir.mifunction import MIFunction
 from x86.gen.features import X86Feature
@@ -20,6 +21,49 @@ PMADD_INTRINSICS = {
     "llvm.x86.sse2.pmadd.wd": 4,
     "llvm.x86.avx2.pmadd.wd": 8,
 }
+
+
+def _fits_dwords(value: Value, *, signed: bool) -> bool:
+    """Every qword is an exact signed/unsigned extension of a dword."""
+    operation = g.defining_op(value)
+    if operation is None:
+        return False
+    if operation.name in (ops.I_SExt, ops.I_ZExt):
+        source = g.value_type(operation.operands[0].value)
+        if not isinstance(source, VectorType) or not isinstance(
+            source.element_type, IntegerType
+        ):
+            return False
+        width = source.element_type.bits
+        return width <= 32 and (
+            (operation.name is ops.I_SExt and signed)
+            or (operation.name is ops.I_ZExt and (not signed or width < 32))
+        )
+    if operation.name is (ops.I_AShr if signed else ops.I_LShr):
+        counts = g.payload(operation.operands[1].value)
+        return isinstance(counts, ConstantVector) and all(
+            isinstance(lane, ConstantInt) and 32 <= lane.value < 64
+            for lane in counts.operands
+        )
+    return False
+
+
+def qword_product_opcode(a: Value, b: Value, features: X86Feature) -> str | None:
+    """Multiply bounded qword lanes with one widening dword multiply.
+
+    The selected instruction reads each qword's low dword, interpreting it
+    according to the proven extension. Full-width and mixed signed/unsigned
+    factors retain the ordinary modulo-i64 sequence.
+    """
+    if (
+        X86Feature.FeatureSSE41 in features
+        and _fits_dwords(a, signed=True)
+        and _fits_dwords(b, signed=True)
+    ):
+        return "PMULDQ"
+    if _fits_dwords(a, signed=False) and _fits_dwords(b, signed=False):
+        return "PMULUDQ"
+    return None
 
 
 def _word_lanes(value: Value, lanes: int) -> tuple[Value, int] | None:

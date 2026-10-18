@@ -60,7 +60,7 @@ from ..operands import (
 )
 from ._isel_address import AddressMatch, match_address
 from .integer_minmax import clamp_bounds, minmax_opcode
-from .integer_multiply import PMADD_INTRINSICS
+from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .legalize import vector_pool_entry
 
 
@@ -1068,8 +1068,15 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     if element_bits(typ) == 8:
         return _byte_multiply(ctx, block, a, b)
     if element_bits(typ) == 32:
+        if X86Feature.FeatureSSE41 in ctx.policy.features:
+            folded = _fold_load(ctx, instruction, ins.I_PMULLDrr)
+            if folded is not None:
+                return folded
         return _multiply_dwords(ctx, block, a, b)
     assert element_bits(typ) == 64
+    narrowed = qword_product_opcode(a, b, ctx.policy.features)
+    if narrowed is not None:
+        return _binary(ctx, block, getattr(ins, f"I_{narrowed}rr"), a, b)
     factor = _splat_lane(a)
     if factor is not None:
         a, b = b, a

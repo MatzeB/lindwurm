@@ -26,25 +26,28 @@ def multiply_library(
     if "avx2" not in Path("/proc/cpuinfo").read_text(encoding="utf-8"):
         pytest.skip("execution cases include AVX2")
     directory = tmp_path_factory.mktemp("vector-multiply")
-    assembly = directory / "multiply.s"
-    if request.param == "llvm":
-        clang = shutil.which("clang")
-        if clang is None:
-            pytest.skip("differential check requires clang")
-        command = [clang, "-O2", "-S", "-x", "ir", str(INPUT), "-o", str(assembly)]
-    else:
-        command = [
-            sys.executable,
-            str(INPUT.parents[3] / "cg_test.py"),
-            str(INPUT),
-            "--check-regalloc",
-            "-o",
-            str(assembly),
-        ]
-    subprocess.run(command, check=True, capture_output=True)
+    assemblies = []
+    for source in (INPUT, INPUT.with_name("multiply_narrow.ll")):
+        assembly = directory / (source.stem + ".s")
+        assemblies.append(str(assembly))
+        if request.param == "llvm":
+            clang = shutil.which("clang")
+            if clang is None:
+                pytest.skip("differential check requires clang")
+            command = [clang, "-O2", "-S", "-x", "ir", str(source), "-o", str(assembly)]
+        else:
+            command = [
+                sys.executable,
+                str(INPUT.parents[3] / "cg_test.py"),
+                str(source),
+                "--check-regalloc",
+                "-o",
+                str(assembly),
+            ]
+        subprocess.run(command, check=True, capture_output=True)
     library = directory / "multiply.so"
     subprocess.run(
-        [cc, "-shared", "-fPIC", str(assembly), "-o", str(library)],
+        [cc, "-shared", "-fPIC", *assemblies, "-o", str(library)],
         check=True,
         capture_output=True,
     )
@@ -116,3 +119,99 @@ def test_word_products(multiply_library: ctypes.CDLL, name: str, lanes: int) -> 
             assert extra.raw[1 : 4 * lanes + 1] == struct.pack(
                 "<" + "I" * lanes, *(x & 0xFFFFFFFF for x in even)
             )
+
+
+@pytest.mark.parametrize(
+    "name,lanes,width,casts,shift",
+    [
+        ("signed2", 2, 32, "ss", 0),
+        ("signed4", 4, 32, "ss", 0),
+        ("unsigned2", 2, 32, "uu", 0),
+        ("unsigned4", 4, 32, "uu", 0),
+        ("signed_sse2", 2, 32, "ss", 0),
+        ("mixed", 2, 32, "su", 0),
+        ("full", 2, 64, "uu", 0),
+        ("shift48", 2, 64, "ss", 48),
+        ("shift31", 2, 64, "ss", 31),
+    ],
+)
+def test_qword_products(
+    multiply_library: ctypes.CDLL,
+    name: str,
+    lanes: int,
+    width: int,
+    casts: str,
+    shift: int,
+) -> None:
+    function = getattr(multiply_library, "qmul_" + name)
+    function.argtypes = [ctypes.c_void_p] * 3
+    function.restype = None
+    rng = random.Random(31)  # noqa: S311 - deterministic test data
+    mask = (1 << width) - 1
+    edges = [0, 1, (1 << (width - 1)) - 1, 1 << (width - 1), mask - 1, mask]
+    for trial in range(80):
+        a = [
+            edges[trial] if trial < len(edges) else rng.getrandbits(width)
+            for _ in range(lanes)
+        ]
+        b = [
+            edges[trial] if trial < len(edges) else rng.getrandbits(width)
+            for _ in range(lanes)
+        ]
+        fmt = "<" + ("I" if width == 32 else "Q") * lanes
+        first = ctypes.create_string_buffer(b"!" + struct.pack(fmt, *a))
+        second = ctypes.create_string_buffer(b"!" + struct.pack(fmt, *b))
+        output = ctypes.create_string_buffer(b"!" * (8 * lanes + 3))
+        function(
+            ctypes.byref(first, 1), ctypes.byref(second, 1), ctypes.byref(output, 1)
+        )
+        for values, cast in ((a, casts[0]), (b, casts[1])):
+            for i, value in enumerate(values):
+                if cast == "s" and value >> (width - 1):
+                    value -= 1 << width
+                values[i] = value >> shift
+        expected = [(x * y) & ((1 << 64) - 1) for x, y in zip(a, b, strict=True)]
+        assert output.raw[1 : 8 * lanes + 1] == struct.pack(
+            "<" + "Q" * lanes, *expected
+        )
+        assert (
+            output.raw[:1] == b"!"
+            and output.raw[8 * lanes + 1 : 8 * lanes + 3] == b"!!"
+        )
+
+
+@pytest.mark.parametrize(
+    "name,lanes",
+    [("aligned", 4), ("unaligned", 4), ("avx2", 8), ("short", 2), ("volatile", 4)],
+)
+def test_dword_memory_products(
+    multiply_library: ctypes.CDLL, name: str, lanes: int
+) -> None:
+    function = getattr(multiply_library, "dmul_" + name)
+    function.argtypes = [ctypes.c_void_p] * 3
+    function.restype = None
+    rng = random.Random(37)  # noqa: S311 - deterministic test data
+    for _ in range(40):
+        a, b = ([rng.getrandbits(32) for _ in range(lanes)] for _ in range(2))
+        buffers = [ctypes.create_string_buffer(4 * lanes + 32) for _ in range(2)]
+        pointers = []
+        for buffer, values in zip(buffers, (a, b), strict=True):
+            offset = (-ctypes.addressof(buffer)) % 16
+            if name in ("unaligned", "avx2"):
+                offset += 1
+            ctypes.memmove(
+                ctypes.addressof(buffer) + offset,
+                struct.pack("<" + "I" * lanes, *values),
+                4 * lanes,
+            )
+            pointers.append(ctypes.byref(buffer, offset))
+        output = ctypes.create_string_buffer(b"!" * (4 * lanes + 3))
+        function(*pointers, ctypes.byref(output, 1))
+        expected = [(x * y) & 0xFFFFFFFF for x, y in zip(a, b, strict=True)]
+        assert output.raw[1 : 4 * lanes + 1] == struct.pack(
+            "<" + "I" * lanes, *expected
+        )
+        assert (
+            output.raw[:1] == b"!"
+            and output.raw[4 * lanes + 1 : 4 * lanes + 3] == b"!!"
+        )
