@@ -52,7 +52,7 @@ from x86.isel.vector_shifts import (
     uniform_shift_opcode,
     variable_shift_opcode,
 )
-from x86.isel.ymm_shuffle import Plan, plan_shuffle
+from x86.isel.ymm_shuffle import Plan, lane_splat, plan_shuffle
 from x86.isel.ymm_shuffle import cost as shuffle_cost
 from x86.policy import X86Policy
 
@@ -388,10 +388,11 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
 
 def _shuffle_plans(operation: Operation) -> list[Plan] | None:
     """The plans of a shuffle whose result and inputs are whole 256-bit
-    pieces, one per result piece (`plan_shuffle()`), or `None` where a
-    piece reads more than two pieces, leaves its upper half undefined (128-
-    bit pieces serve what reads it better) or has no plan. A piece reads the pieces
-    in the order generic legalization gives them (`_shuffle()` of
+    pieces, one per result piece and for one that reads more than two pieces
+    one per two-input shuffle of `_fold_steps()` (`plan_shuffle()`), or
+    `None` where a piece leaves its upper half undefined (128-bit pieces
+    serve what reads it better) or has no plan. A piece reads the pieces in
+    the order generic legalization gives them (`_shuffle()` of
     isel/vector_legalize.py): the first it reads is `a`."""
     result_type = g.value_type(operation.results[0])
     inputs = g.data_inputs(operation)[:2]
@@ -423,15 +424,41 @@ def _shuffle_plans(operation: Operation) -> list[Plan] | None:
             if piece not in pieces:
                 pieces.append(piece)
             piece_mask.append(lane % lanes + lanes * pieces.index(piece))
-        if len(pieces) > 2 or all(lane is None for lane in piece_mask[lanes // 2 :]):
+        if all(lane is None for lane in piece_mask[lanes // 2 :]):
             # An undefined upper half: what reads it needs the lower half
             # only, which 128-bit pieces give, as a reduction tree's steps.
             return None
-        plan = plan_shuffle(piece_mask, width)
-        if plan is None:
-            return None
-        plans.append(plan)
+        for step in _fold_steps(piece_mask, lanes):
+            plan = plan_shuffle(step, width)
+            if plan is None:
+                return None
+            plans.append(plan)
     return plans
+
+
+def _fold_steps(mask: list[int | None], lanes: int) -> list[tuple[int | None, ...]]:
+    """The masks of the two-input shuffles that generic legalization makes of
+    a result piece reading `mask`'s pieces (lane `lanes * k + i` is lane i
+    of the k-th piece it reads, `_fold_sources()` of isel/vector_legalize.py):
+    the first two pieces, then each further one into the lanes placed."""
+    count = max((lane // lanes for lane in mask if lane is not None), default=0) + 1
+    if count <= 2:
+        return [tuple(mask)]
+    steps = [
+        tuple(None if lane is None or lane >= 2 * lanes else lane for lane in mask)
+    ]
+    for piece in range(2, count):
+        steps.append(
+            tuple(
+                None
+                if lane is None or lane // lanes > piece
+                else lanes + lane % lanes
+                if lane // lanes == piece
+                else i
+                for i, lane in enumerate(mask)
+            )
+        )
+    return steps
 
 
 def _whole_ymm(value: Value) -> bool:
@@ -454,18 +481,26 @@ def _broadcast_source(operation: Operation) -> bool:
 
 def _broadcast(operation: Operation) -> bool:
     """Whether `operation` repeats lane 0 of such an insert in all lanes of a
-    256-bit vector: `vpbroadcast`/`vbroadcastss` of the scalar."""
+    256-bit vector: `vpbroadcast`/`vbroadcastss` of the scalar; or one lane
+    of a vector of at most 128 bits (`lane_splat()`)."""
     if operation.name is not ops.I_ShuffleVector or not _whole_ymm(
         operation.results[0]
     ):
         return False
     source = g.data_inputs(operation)[0]
     mask = g.vector_mask(operation.results[0])
-    return (
-        mask is not None
-        and all(lane in (None, 0) for lane in mask)
+    if mask is None:
+        return False
+    if (
+        all(lane in (None, 0) for lane in mask)
         and isinstance(source.owner, Operation)
         and _broadcast_source(source.owner)
+    ):
+        return True
+    typ = g.value_type(source)
+    return (
+        isinstance(typ, VectorType)
+        and lane_splat(mask, element_bits(typ), typ.num_elements) is not None
     )
 
 

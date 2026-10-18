@@ -183,9 +183,10 @@ define void @lane_v2i64(ptr %p, ptr %q) #0 {
   ret void
 }
 
-; s293: lane 0 of a 128-bit vector in all eight lanes. Both halves are the
-; same 128-bit splat; the one that becomes the low half of the YMM value
-; (x86_combine) must not merge with the other in CSE.
+; s293: lane 0 of a 128-bit vector in all eight lanes, one vbroadcastss
+; (from memory here). When it was two 128-bit splats, the one that became
+; the low half of the YMM value (x86_combine) must not merge with the other
+; in CSE.
 define void @splat_v8f32(ptr %p, ptr %q) #0 {
   %v = load <4 x float>, ptr %p, align 16
   %s = shufflevector <4 x float> %v, <4 x float> poison, <8 x i32> zeroinitializer

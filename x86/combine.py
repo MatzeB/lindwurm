@@ -363,12 +363,15 @@ def _owner(use: Operand) -> object:
 
 
 def _read_low_half(use: Operand, value: Value) -> None:
-    """Let `use` read the low half of the 256-bit `value` in place."""
+    """Let `use` read the low half of the 256-bit `value` in place; one that
+    reads the YMM register around its XMM value reads `value` whole."""
     assert isinstance(use, OpOperand)
     constraint = operand_constraints(use.owner)[use.number]
     assert isinstance(constraint, RegisterClassOperand)
     constraint.register_class = CLS_VR256
-    constraint.subregister_index = X86SubReg.sub_xmm
+    if constraint.outer_class is None:
+        constraint.subregister_index = X86SubReg.sub_xmm
+    constraint.outer_class = None
     use.set(value)
 
 
@@ -389,6 +392,17 @@ def _zeroes_upper_half(value: Value) -> bool:
     )
 
 
+def _whole_operand(operation: Operation, spec: MIOperandSpec) -> bool:
+    """Whether operand `spec` reads a whole YMM register as it is."""
+    constraint = operand_constraints(operation)[spec.operand_index]  # ty: ignore[unresolved-attribute]
+    return (
+        isinstance(constraint, RegisterClassOperand)
+        and constraint.register_class is CLS_VR256
+        and constraint.subregister_index is None
+        and constraint.outer_class is None
+    )
+
+
 def _combine_low_half(operation: Operation) -> None:
     """`vextracti128 $0` copies the low half of a YMM register out; the
     instructions that read the copy read it in place (`x.vr256<sub_xmm>`), as
@@ -402,6 +416,20 @@ def _combine_low_half(operation: Operation) -> None:
         for use in list(result(operation, I_VEXTRACTI128rri.RES_dst).uses):
             if _reads_low_half(use):
                 _read_low_half(use, source)
+        return
+    if op is I_VINSERTI128rri and operation.properties.src3 == 1:
+        # The upper half put back where it came from.
+        whole = operand_value(operation, I_VINSERTI128rri.OP_src1)
+        half = operand_value(operation, I_VINSERTI128rri.OP_src2).owner
+        if (
+            isinstance(half, Operation)
+            and half.name is I_VEXTRACTI128rri
+            and half.properties.src2 == 1
+            and operand_value(half, I_VEXTRACTI128rri.OP_src1) is whole
+            and _whole_operand(operation, I_VINSERTI128rri.OP_src1)
+        ):
+            replace_uses_with(result(operation, I_VINSERTI128rri.RES_dst), whole)
+            invalidate_operation(operation)
         return
     if op is not I_VINSERTI128rri or operation.properties.src3 != 0:
         return

@@ -6,9 +6,9 @@
 // half swaps and joins as vperm2f128/vperm2i128, a swap within the halves as
 // vpshufd. Qword lanes truncate to dwords as the even dwords, and sums only
 // truncated are dword sums of the truncation. Qword lane 1 of a half is
-// stored by vmovhps. A splat of a 128-bit lane keeps its two halves apart
-// in CSE, one of them the low half of the YMM value. ymm_shuffle_check.ll
-// runs them (cg.ymm_shuffle.t).
+// stored by vmovhps. A splat of lane 0 of a loaded 128-bit vector is one
+// vbroadcastss from memory. ymm_shuffle_check.ll runs them
+// (cg.ymm_shuffle.t).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -529,12 +529,9 @@ func @splat_v8f32 {
 }
 // ```output
 // splat_v8f32:
-// 	vmovups	(%rdi), %xmm0
-// 	vpshufd	$0, %xmm0, %xmm1
-// 	vpshufd	$0, %xmm0, %xmm0
-// 	vinserti128	$1, %xmm0, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rsi)
-// 	vmovups	%ymm1, 32(%rsi)
+// 	vbroadcastss	(%rdi), %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vmovups	%ymm0, 32(%rsi)
 // 	vzeroupper
 // 	retq
 // ```

@@ -64,7 +64,15 @@ from .integer_minmax import clamp_bounds, minmax_opcode
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .legalize import vector_pool_entry
 from .vector_shifts import scalar_splat, uniform_shift_opcode, variable_shift_opcode
-from .ymm_shuffle import Halves, InLane, Permute, Plan, Source, plan_shuffle
+from .ymm_shuffle import (
+    Halves,
+    InLane,
+    Permute,
+    Plan,
+    Source,
+    lane_splat,
+    plan_shuffle,
+)
 
 
 def is_ymm_operation(operation: Operation) -> bool:
@@ -417,6 +425,16 @@ def _zero_other_lanes(source: Value) -> bool:
 _BLENDS = {typ_double: ins.I_VBLENDPDYrri, typ_float: ins.I_VBLENDPSYrri}
 
 
+def _read_around(operation: Operation) -> None:
+    """Let the last operand of `operation`, of class `x.vr256`, read an XMM
+    value as the YMM register around it (`x.vr128<in x.vr256>`), where the
+    instruction never reads the upper half."""
+    constraint = operand_constraints(operation)[-1]
+    assert isinstance(constraint, RegisterClassOperand)
+    constraint.register_class = CLS_VR128
+    constraint.outer_class = CLS_VR256
+
+
 def _blend_lane_zero(
     ctx: X86ISel, block: Block, source: Value, scalar: Value, typ: VectorType
 ) -> Value:
@@ -427,10 +445,7 @@ def _blend_lane_zero(
     operation = new_mi_operation(op, block, op.properties_type(src3=1))
     _reg_op(ctx, operation, op.OP_src1, source)
     _reg_op(ctx, operation, op.OP_src2, scalar)
-    constraint = operand_constraints(operation)[-1]
-    assert isinstance(constraint, RegisterClassOperand)
-    constraint.register_class = CLS_VR128
-    constraint.outer_class = CLS_VR256
+    _read_around(operation)
     return add_reg_res(operation, op.RES_dst)
 
 
@@ -781,6 +796,11 @@ def _ymm_shuffle(
         return _broadcast(ctx, block, a, typ)
     source_bits = vector_bits(typ)
     result_bits = element_bits(typ) * len(mask)
+    if (
+        result_bits == 256
+        and (lane := lane_splat(mask, element_bits(typ), lanes)) is not None
+    ):
+        return _lane_splat(ctx, block, a, lane, typ)
     if source_bits == 256 and result_bits == 256:
         # Lanes of an undefined input are undefined.
         mask = tuple(
@@ -835,13 +855,13 @@ def _ymm_shuffle(
             ):
                 packed = _binary(ctx, block, ins.I_PACKSSDWrr, left, right)
                 return _pack_lane_order(block, packed)
-        # The lower half in a zeroed register, then the upper one.
+        # The upper half put into the YMM register around the lower one,
+        # whose upper bits it replaces (LLVM: INSERT_SUBREG into an
+        # undefined register, then vinserti128).
         insert = ins.I_VINSERTI128rri
-        low = new_mi_operation(insert, block, insert.properties_type(src3=0))
-        add_reg_op(low, insert.OP_src1, constant_bits(ctx, 0, 256))
-        isel._isel_reg_op(ctx, low, insert.OP_src2, a)
         both = new_mi_operation(insert, block, insert.properties_type(src3=1))
-        add_reg_op(both, insert.OP_src1, add_reg_res(low, insert.RES_dst))
+        isel._isel_reg_op(ctx, both, insert.OP_src1, a)
+        _read_around(both)
         isel._isel_reg_op(ctx, both, insert.OP_src2, b)
         return add_reg_res(both, insert.RES_dst)
     raise ValueError(f"Unsupported 256-bit shuffle {mask} in {instruction.name.name}")
@@ -1062,6 +1082,52 @@ def _broadcast(ctx: X86ISel, block: Block, insert: Value, typ: VectorType) -> Va
         64: ins.I_VPBROADCASTQYrr,
     }[width]
     return isel._register_move(ctx, block, op, low)
+
+
+def _lane_splat(
+    ctx: X86ISel, block: Block, source: Value, lane: int, typ: VectorType
+) -> Value:
+    """Lane `lane` of the vector `source` of at most 128 bits in all lanes of
+    a YMM register: `vbroadcastss`, `vpbroadcastd` and the others from the
+    XMM register, or from memory where `source` is a load only this reads.
+    Another lane than 0 moves down by `vpshufd` first."""
+    width = element_bits(typ)
+    floating = typ.element_type in (typ_float, typ_double)
+    match = isel._match_load_address_operand(ctx, source) if lane == 0 else None
+    if match is not None:
+        load, address = match
+        op = {
+            8: ins.I_VPBROADCASTBYrm,
+            16: ins.I_VPBROADCASTWYrm,
+            32: ins.I_VBROADCASTSSYrm if floating else ins.I_VPBROADCASTDYrm,
+            64: ins.I_VBROADCASTSDYrm if floating else ins.I_VPBROADCASTQYrm,
+        }[width]
+        operation = new_mi_operation(op, block)
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+        isel._isel_address_op(ctx, operation, op.OP_src, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+        return add_reg_res(operation, op.RES_dst)
+    low: Value = source
+    if lane:
+        # The lane's dwords at the bottom.
+        immediate = lane * 0x55 if width == 32 else 0xEE
+        outer = ctx.ymm
+        ctx.ymm = False
+        try:
+            moved = _unary(ctx, block, ins.I_PSHUFDri, source, immediate)
+        finally:
+            ctx.ymm = outer
+        assert isinstance(moved, Value)
+        low = moved
+    op = {
+        8: ins.I_VPBROADCASTBYrr,
+        16: ins.I_VPBROADCASTWYrr,
+        32: ins.I_VBROADCASTSSYrr if floating else ins.I_VPBROADCASTDYrr,
+        64: ins.I_VBROADCASTSDYrr if floating else ins.I_VPBROADCASTQYrr,
+    }[width]
+    operation = new_mi_operation(op, block)
+    _reg_op(ctx, operation, op.OP_src, low)
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _byte_shuffle(

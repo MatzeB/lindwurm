@@ -163,17 +163,14 @@ func @strided {
 // 	vxorps	%xmm5, %xmm5, %xmm5
 // 	vpcmpeqd	%xmm6, %xmm6, %xmm6
 // 	vpgatherqd	%xmm6, (%rdi,%ymm1,4), %xmm5
-// 	vxorps	%xmm6, %xmm6, %xmm6
-// 	vpcmpeqd	%xmm7, %xmm7, %xmm7
-// 	vpgatherqd	%xmm7, 4(%rdi,%ymm0,4), %xmm6
+// 	vinserti128	$1, %xmm5, %ymm4, %ymm4
+// 	vxorps	%xmm5, %xmm5, %xmm5
+// 	vpcmpeqd	%xmm6, %xmm6, %xmm6
+// 	vpgatherqd	%xmm6, 4(%rdi,%ymm0,4), %xmm5
 // 	vpgatherqd	%xmm3, 4(%rdi,%ymm1,4), %xmm2
-// 	vxorps	%ymm0, %ymm0, %ymm0
-// 	vinserti128	$0, %xmm4, %ymm0, %ymm1
-// 	vinserti128	$1, %xmm5, %ymm1, %ymm1
-// 	vinserti128	$0, %xmm6, %ymm0, %ymm0
-// 	vinserti128	$1, %xmm2, %ymm0, %ymm0
-// 	vpaddd	%ymm0, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rdx)
+// 	vinserti128	$1, %xmm2, %ymm5, %ymm0
+// 	vpaddd	%ymm0, %ymm4, %ymm4
+// 	vmovups	%ymm4, (%rdx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -560,10 +557,8 @@ func @strided_where {
 // 	vextracti128	$1, %ymm0, %xmm0
 // 	vextracti128	$1, %ymm3, %xmm1
 // 	vpgatherqd	%xmm1, (%rdi,%ymm2,4), %xmm0
-// 	vxorps	%ymm1, %ymm1, %ymm1
-// 	vinserti128	$0, %xmm4, %ymm1, %ymm1
-// 	vinserti128	$1, %xmm0, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rcx)
+// 	vinserti128	$1, %xmm0, %ymm4, %ymm0
+// 	vmovups	%ymm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

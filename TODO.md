@@ -595,8 +595,11 @@ time a change before keeping it.
 8. **YMM shuffle leftovers**: cross-half shuffles have plans
    (x86/isel/ymm_shuffle.py), the low half is read in place, `trunc(add C)`
    narrows, qword lane 1 stores by `vmovhps`, a float lane 0 inserts by
-   `vblendpd`/`vblendps` and byte and word lanes within the halves shuffle
-   by `vpshufb`. Left: integer lane-0 inserts as
+   `vblendpd`/`vblendps`, byte and word lanes within the halves shuffle by
+   `vpshufb`, a lane of an XMM vector splats by `vbroadcastss` and the like,
+   and shuffles reading more than two pieces have plans. Left: lane splats
+   other than lane 0 as one `vpermps`/`vpermpd` of the XMM register read as
+   YMM; integer lane-0 inserts as
    `vmovq`+`vpblendd`; s116's `vmulsd` folds the wrong operand's load (llc
    commutes to fold the one with no other reader).
 9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects

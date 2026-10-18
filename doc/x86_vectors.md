@@ -414,7 +414,10 @@ between vectors, conversions between `i32` and `float` lanes (`vcvtdq2ps`,
 `vcvttps2dq`), the native lane-wise intrinsics, and splats of a scalar
 (an insert into lane 0 of an undefined vector, shuffled into all lanes),
 which are one `vpbroadcast`/`vbroadcastss`/`vbroadcastsd`, from memory where
-the scalar is loaded. Integer add/and/or/xor reductions fold the upper half
+the scalar is loaded, and splats of a lane of a vector of at most 128 bits
+(`lane_splat()`): the same from the XMM register or from memory where the
+vector is a load only the splat reads, a dword or qword lane other than 0
+moved down by `vpshufd` first. Integer add/and/or/xor reductions fold the upper half
 onto the lower one with `vextracti128` and one 128-bit instruction and go
 on as for 128 bits. That instruction reads the lower half where it is: an
 operand of class `x.vr256` with the `sub_xmm` subregister index, the XMM
@@ -463,6 +466,11 @@ DAG combiner narrows binary operations under a truncation: the sums of an
 unrolled loop's steps and a qword induction variable truncate the variable
 once and add dwords.
 
+Two 128-bit values join as one `vinserti128 $1` of the upper one into the
+YMM register around the lower one, an operand of `x.vr128<in x.vr256>`, as
+LLVM's INSERT_SUBREG into an undefined register. `x86_combine` drops a
+`vinserti128 $1` that puts back the upper half `vextracti128 $1` took out of
+the same register.
 Selection takes the lower half out with `vextracti128 $0` and puts one in
 with `vinserti128 $0` into a zeroed register; `x86_combine` removes both, as
 LLVM's EXTRACT_SUBREG and SUBREG_TO_REG need no instruction
@@ -523,6 +531,13 @@ undefined, only need the lower half, which 128-bit pieces give), and
   qword, then `vpermq` (the even lanes of two vectors, s128: `vshufpd $0`,
   `vpermpd $0xd8`, where LLVM takes three instructions);
 - two permutes and a blend, which take any shuffle of 32- or 64-bit lanes.
+
+A result piece that reads more than two pieces is the two-input shuffles
+that generic legalization makes of it (`_fold_sources()`): the lanes of the
+first two pieces, then each further piece into the lanes placed so far, a
+permute and a blend. `_shuffle_plans()` plans each (`_fold_steps()`), so
+TSVC s351's interleave of five vectors stays in YMM registers, and its
+gathers with it, four lanes each from a YMM register of qword indices.
 
 Byte and word lanes take the plans of the half, qword, dword or word lanes
 their mask moves together, or `vpshufb` by a vector of byte indices where
