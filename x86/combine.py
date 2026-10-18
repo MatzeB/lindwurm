@@ -3,7 +3,9 @@
 Combine arithmetic and expose compared LEA differences for subtraction CSE.
 Turn low-byte/word masks into untied zero extensions, remove redundant
 extensions and fold byte condition stores while retaining the original
-memory-state dependencies.
+memory-state dependencies. Read the low half of a YMM register in place
+instead of copying it out, and let a VEX instruction's XMM result serve as
+the low half of a YMM value instead of inserting it into a zeroed one.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from ir.ir import (
     KEEP,
     TERMINATOR,
     Block,
+    Operand,
     Operation,
     OpOperand,
     Region,
@@ -35,14 +38,19 @@ from mir.mioperation import (
     MIOperandSpec,
     ReadRegister,
     ReadState,
+    RegisterClassOperand,
+    RegisterClassResult,
     WriteRegister,
     WriteState,
+    is_mi_operation,
     new_mi_operation,
+    operand_constraints,
 )
 from scheduler.schedule import block_rpo
 
 from .extension import x86_extension_rule
 from .gen.instructions import (
+    I_AVX_SET0,
     I_AND32ri,
     I_AND32rr,
     I_AND64ri32,
@@ -65,8 +73,11 @@ from .gen.instructions import (
     I_SUB32ri,
     I_SUB32rr,
     I_SUB64ri32,
+    I_VEXTRACTI128rri,
+    I_VINSERTI128rri,
     MOV32riProperties,
 )
+from .gen.registers import CLS_VR128, CLS_VR256, X86SubReg
 from .instruction_lists import REGISTER_EXTENSIONS
 from .operands import (
     RelocationType,
@@ -333,6 +344,87 @@ def _combine_byte_store(operation: Operation) -> Operation | None:
     return combined
 
 
+def _reads_low_half(use: Operand) -> bool:
+    """Whether `use` reads a whole XMM register, untied, so that it can read
+    the XMM register inside a YMM one instead."""
+    if not isinstance(use, OpOperand) or not is_mi_operation(use.owner):
+        return False
+    constraint = operand_constraints(use.owner)[use.number]
+    return (
+        isinstance(constraint, RegisterClassOperand)
+        and constraint.register_class is CLS_VR128
+        and constraint.subregister_index is None
+        and constraint.tied_to is None
+    )
+
+
+def _owner(use: Operand) -> object:
+    return use.owner if isinstance(use, OpOperand) else None
+
+
+def _read_low_half(use: Operand, value: Value) -> None:
+    """Let `use` read the low half of the 256-bit `value` in place."""
+    assert isinstance(use, OpOperand)
+    constraint = operand_constraints(use.owner)[use.number]
+    assert isinstance(constraint, RegisterClassOperand)
+    constraint.register_class = CLS_VR256
+    constraint.subregister_index = X86SubReg.sub_xmm
+    use.set(value)
+
+
+def _zeroes_upper_half(value: Value) -> bool:
+    """Whether `value` is the XMM result of a VEX instruction, which zeroes
+    the upper half of the YMM register around it, untied and read only
+    whole."""
+    producer = value.owner
+    constraint = value.type
+    return (
+        isinstance(producer, Operation)
+        and is_mi_operation(producer)
+        and producer.name.asmstring.startswith("v")  # ty: ignore[unresolved-attribute]
+        and isinstance(constraint, RegisterClassResult)
+        and constraint.register_class is CLS_VR128
+        and constraint.subregister_index is None
+        and constraint.tied_to is None
+    )
+
+
+def _combine_low_half(operation: Operation) -> None:
+    """`vextracti128 $0` copies the low half of a YMM register out; the
+    instructions that read the copy read it in place (`x.vr256<sub_xmm>`), as
+    LLVM's EXTRACT_SUBREG does. `vinserti128 $0` puts an XMM value into a
+    zeroed YMM register; a VEX instruction that computes the value zeroes
+    the upper half anyway, so its result becomes the 256-bit value, written
+    through its XMM register, as LLVM's SUBREG_TO_REG."""
+    op = operation.name
+    if op is I_VEXTRACTI128rri and operation.properties.src2 == 0:
+        source = operand_value(operation, I_VEXTRACTI128rri.OP_src1)
+        for use in list(result(operation, I_VEXTRACTI128rri.RES_dst).uses):
+            if _reads_low_half(use):
+                _read_low_half(use, source)
+        return
+    if op is not I_VINSERTI128rri or operation.properties.src3 != 0:
+        return
+    zero = operand_value(operation, I_VINSERTI128rri.OP_src1).owner
+    low = operand_value(operation, I_VINSERTI128rri.OP_src2)
+    if not (
+        isinstance(zero, Operation)
+        and zero.name is I_AVX_SET0
+        and _zeroes_upper_half(low)
+        and all(_reads_low_half(use) or _owner(use) is operation for use in low.uses)
+    ):
+        return
+    for use in list(low.uses):
+        if _owner(use) is not operation:
+            _read_low_half(use, low)
+    constraint = low.type
+    assert isinstance(constraint, RegisterClassResult)
+    constraint.register_class = CLS_VR256
+    constraint.subregister_index = X86SubReg.sub_xmm
+    replace_uses_with(result(operation, I_VINSERTI128rri.RES_dst), low)
+    invalidate_operation(operation)
+
+
 def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation | None:
     if operation.block is INVALID_BLOCK:
         # Removed by an earlier rewrite of this round.
@@ -348,6 +440,9 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
         return combined
     if combined := _combine_compared_lea(operation):
         return combined
+    _combine_low_half(operation)
+    if operation.block is INVALID_BLOCK:
+        return None
 
     no_use = True
     for result in operation.results:

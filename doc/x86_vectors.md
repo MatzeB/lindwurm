@@ -418,15 +418,24 @@ shift up and an arithmetic shift down for a signed pack), then
 `vextracti128` and the 128-bit `punpcklqdq` or pack that joins the halves
 (`_halve_ymm()`), the rest as for 128 bits. Wider vectors convert in pieces
 of 256 bits, which piece mode puts together from or takes apart into halves:
-`vextracti128` takes a half out (`$0` copies the lower one, where LLVM reads
-it in place), and two halves join by `vinserti128` into a zeroed register
-(`_ymm_shuffle()`), as no instruction reads an XMM value as the low half of
-a YMM operand in our register model. An extension that widens four or eight
-times takes quarters or eighths of a 256-bit source: `vpsrldq` of the low
-half read in place, or of the upper half after `vextracti128`, then one
+`vextracti128` takes a half out, and two halves join by `vinserti128`
+(`_ymm_shuffle()`). An extension that widens four or eight times takes
+quarters or eighths of a 256-bit source: `vpsrldq` of the low half read in
+place, or of the upper half after `vextracti128`, then one
 `vpmovsx`/`vpmovzx` to a YMM register (`_quarter()`), as LLVM's
 `vextracti128` and `vpshufd`. A source that is a load loads each of them on
 its own instead. So GSM's words multiplied as longs stay in YMM registers.
+
+Selection takes the lower half out with `vextracti128 $0` and puts one in
+with `vinserti128 $0` into a zeroed register; `x86_combine` removes both, as
+LLVM's EXTRACT_SUBREG and SUBREG_TO_REG need no instruction
+(`_combine_low_half()` in x86/combine.py). An instruction that reads a
+whole XMM register, untied, reads the copy's source in place instead, an
+operand of `x.vr256<sub_xmm>`. A VEX instruction zeroes the upper half of
+the YMM register its XMM result is in, so the value it inserts into zeros
+becomes the 256-bit value itself, its result of class `x.vr256` written
+through `sub_xmm`, and the instructions that read it whole read that
+subregister. Such a value has a clean upper half for `vzeroupper`.
 
 The choice between YMM and 128-bit pieces estimates each shuffle by what
 it builds rather than by its widest operand (`_shuffle_cost()`): one

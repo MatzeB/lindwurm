@@ -68,10 +68,13 @@ def x86_insert_vzeroupper(function: MIFunction) -> None:
 
 
 def _is_ymm(value: Value) -> bool:
+    """Whether `value` may have a nonzero upper half: not a VEX instruction's
+    XMM result serving as a 256-bit value (`sub_xmm`), which zeroes it."""
     constraint = value.type
     return (
         isinstance(constraint, RegisterClassResult)
         and constraint.register_class is CLS_VR256
+        and constraint.subregister_index is None
     ) or (
         isinstance(constraint, FixedRegisterResult) and constraint.register in CLS_VR256
     )
