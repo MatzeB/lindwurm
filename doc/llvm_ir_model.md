@@ -4478,3 +4478,25 @@ rewrites. These preparation edits persist if formula solving has no uses or no
 solution, and trigger cleanup/changed reporting independently. Other verified
 preparation edits already had this persistence behavior. The standalone helper
 does not run DCE and is idempotent on unchanged graphs.
+
+### Native instruction representation comparisons
+
+`Module::instructions_have_same_operation` compares opcode, typed properties,
+result presence/type, operand count and operand types. It ignores operand value
+identities, names, placement and metadata. Native type/property equality is used;
+the query does not expand attribute groups or compare algebraic expressions.
+
+`Module::instructions_are_identical` additionally compares ordered operand value
+identities and every metadata attachment except dbg. Attachment order is ignored;
+metadata nodes retain their identities, including distinct nodes. Annotation and
+unknown metadata are included. Debug records, debug names and result IDs are
+excluded. Commuted inputs and reordered PHI pairs deliberately do not match.
+Foreign/stale handles error, and matching shapes require filled operand slots,
+even when an instruction is compared with itself. Neither query mutates IR.
+
+These are representation queries, not substitution proofs. Separate calls,
+allocations, mutable loads and freezes can have identical representations and
+different results. Effects, dominance, poison provenance and CFG context still
+need their own checks. Congruent-IV matching now uses the operation query for
+native type/property comparison while retaining its own cyclic SSA matching,
+PHI-edge alignment, metadata policy and definedness rules.

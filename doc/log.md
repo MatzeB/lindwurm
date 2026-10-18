@@ -10223,3 +10223,38 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining: classify other final-output differences, broader corpus coverage,
   unsupported indirect/Windows-funclet preparation and full IR coverage.
   Detailed target costs remain deferred; the overall goal remains incomplete.
+
+
+## 2026-10-18 — Add native instruction representation comparisons
+
+- Investigated repeated scaling in the unrolled-offset comparison. Python also
+  emits repeated shifts; this is not evidence of missing Rust-only CSE. The
+  outputs choose different pointer bases/offsets, whose selection remains a
+  separate final-pass comparison question. No cost-model work was introduced.
+- Added Module::instructions_have_same_operation for opcode, typed properties,
+  result type/presence, operand count and operand types. Operand value identity,
+  names, placement and metadata are deliberately outside this shape query.
+- Added Module::instructions_are_identical for operation shape plus ordered
+  operand value IDs and non-dbg metadata. Attachment order is ignored using
+  native metadata identities; annotation/unknown attachments remain significant.
+  Commuted operands and reordered PHI pairs do not become identical. Native
+  types/property annotations are compared directly, without textual rendering,
+  algebraic equality or attribute-group expansion.
+- Both queries validate handles, including self-comparison, and require filled
+  slots when comparing matching shapes. They are representation queries, not
+  CSE/substitution proofs: matching calls, allocations, loads and freezes can
+  produce different values. Tests include loads separated by writes and native
+  metadata distinctness, in addition to regular instruction fields.
+- Congruent-IV cyclic matching now calls the operation query instead of manually
+  comparing result types/opcodes/data. Its PHI-edge alignment, allowed-producer
+  whitelist, metadata policy and definedness proofs remain separate.
+- All 22 focused tests pass (four new comparison, seven congruent-IV, eleven
+  expansion): /tmp/llparse_instruction_comparison_final_gate.log. The fixture
+  LLVM-verifies. Tests cover flags, input/output types, GEP/atomic properties,
+  allocation types/alignment, aggregate indices, shuffle masks, call attributes
+  and bundle values/tags, void stores/branches, PHI order, cross-block identity,
+  debug/annotation/custom metadata and foreign/stale/unfilled handles.
+- Library/affected-target Clippy with denied warnings passes:
+  /tmp/llparse_instruction_comparison_clippy.log. Formatting and diff checks
+  pass. No new final-pass corpus/parity result is claimed for this API/refactor
+  chunk. Broader native IR coverage and strength-reduction parity remain open.

@@ -512,16 +512,13 @@ fn structurally_congruent(module: &Module, left: ValueId, right: ValueId) -> Res
         if a == b || !seen.insert((a, b)) {
             continue;
         }
-        if module.value(a)?.ty != module.value(b)?.ty {
-            return Ok(false);
-        }
         let (ValueKind::Instruction(a_id), ValueKind::Instruction(b_id)) =
             (module.value(a)?.kind, module.value(b)?.kind)
         else {
             return Ok(false);
         };
         let (a_i, b_i) = (module.instruction(a_id)?, module.instruction(b_id)?);
-        if a_i.opcode != b_i.opcode || a_i.data() != b_i.data() {
+        if !module.instructions_have_same_operation(a_id, b_id)? {
             return Ok(false);
         }
         let metadata = |i: &Instruction| {

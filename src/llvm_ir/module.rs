@@ -41,6 +41,7 @@ mod global_edits;
 mod global_queries;
 mod inalloca;
 mod indirect_queries;
+mod instruction_comparison;
 mod integer_folding;
 mod intrinsic_upgrade;
 mod intrinsic_uses;
