@@ -35,6 +35,18 @@ fn render_term(
             if *signed { "s" } else { "u" },
             encode(context, module, value)
         ),
+        Term::MinMax {
+            kind,
+            bits,
+            operands,
+        } => {
+            let mut operands: Vec<_> = operands
+                .iter()
+                .map(|operand| encode(context, module, operand))
+                .collect();
+            operands.sort();
+            format!("{}{}({})", kind.as_str(), bits, operands.join(","))
+        }
         Term::Quotient { numerator, divisor } => {
             format!("q{}({})", divisor, encode(context, module, numerator))
         }
@@ -84,6 +96,25 @@ fn evaluate_term(
                 result += BigInt::from(1) << value.bits();
             }
             result
+        }
+        Term::MinMax {
+            kind,
+            bits,
+            operands,
+        } => {
+            let values = operands.iter().map(|operand| {
+                let value = evaluate(context, operand, values);
+                if kind.is_signed() {
+                    value
+                } else {
+                    value & ((BigInt::from(1) << bits) - 1)
+                }
+            });
+            if kind.is_maximum() {
+                values.max().unwrap()
+            } else {
+                values.min().unwrap()
+            }
         }
         Term::Quotient { numerator, divisor } => {
             let signed = evaluate(context, numerator, values);
@@ -619,4 +650,107 @@ fn quotient_nodes_preserve_widths_intern_identity_and_check_ownership_before_sho
         Err(E::ForeignExpression)
     );
     assert_eq!(context.term_count(), before);
+}
+
+#[test]
+fn minmax_comparisons_match_all_eight_bit_signed_and_unsigned_inputs() {
+    use llparse::llvm_analysis::recurrence::MinMaxKind as K;
+    let mut module = Module::new();
+    let f = module
+        .add_function_signature("compare", Type::Void, false, true)
+        .unwrap();
+    let x = module.add_argument(f, Type::Integer(8), None).unwrap();
+    let y = module.add_argument(f, Type::Integer(8), None).unwrap();
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let a = context.unknown(x).unwrap().unwrap();
+    let b = context.unknown(y).unwrap().unwrap();
+    for &kind in K::ALL {
+        let form = context.min_max(kind, &[a.clone(), b.clone()]).unwrap();
+        assert_eq!(
+            context.min_max(kind, &[b.clone(), a.clone()]).unwrap(),
+            form
+        );
+        for left in 0..256 {
+            for right in 0..256 {
+                let signed = |value: i32| if value >= 128 { value - 256 } else { value };
+                let (aa, bb) = if kind.is_signed() {
+                    (signed(left), signed(right))
+                } else {
+                    (left, right)
+                };
+                let expected = if kind.is_maximum() {
+                    aa.max(bb)
+                } else {
+                    aa.min(bb)
+                };
+                assert_eq!(
+                    evaluate(&context, &form, &[(x, left.into()), (y, right.into())]),
+                    wrap(BigInt::from(expected), 8)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn minmax_normalization_folds_constants_deduplicates_and_preserves_truncation_barriers() {
+    use llparse::llvm_analysis::recurrence::MinMaxKind as K;
+    let mut module = Module::new();
+    let f = module
+        .add_function_signature("widths", Type::Void, false, true)
+        .unwrap();
+    let x = module.add_argument(f, Type::Integer(16), None).unwrap();
+    let y = module.add_argument(f, Type::Integer(16), None).unwrap();
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let a = context.unknown(x).unwrap().unwrap();
+    let b = context.unknown(y).unwrap().unwrap();
+    let negative = context.constant(16, -1).unwrap();
+    let positive = context.constant(16, 7).unwrap();
+    for (kind, expected) in [(K::SMax, 7), (K::UMax, -1), (K::SMin, -1), (K::UMin, 7)] {
+        let folded = context
+            .min_max(kind, &[negative.clone(), positive.clone()])
+            .unwrap();
+        assert_eq!(folded.constant().to_bigint(), BigInt::from(expected));
+        let count = context.term_count();
+        assert_eq!(context.min_max(kind, &[a.clone(), a.clone()]).unwrap(), a);
+        assert_eq!(context.term_count(), count);
+    }
+    let wide = context.min_max(K::UMax, &[a.clone(), b.clone()]).unwrap();
+    let flattened = context
+        .min_max(K::UMax, &[wide.clone(), a.clone(), positive])
+        .unwrap();
+    let Term::MinMax { operands, .. } = context.term(flattened.terms()[0].0).unwrap() else {
+        panic!()
+    };
+    assert_eq!(operands.len(), 3);
+    assert!(operands[0].is_constant());
+    let narrow = context.truncate(&wide, 8).unwrap();
+    let seven = context.constant(8, 7).unwrap();
+    let outer = context.min_max(K::UMax, &[narrow.clone(), seven]).unwrap();
+    assert_eq!(
+        evaluate(&context, &outer, &[(x, 256.into()), (y, 255.into())]),
+        BigInt::from(7)
+    );
+    let Term::MinMax { bits, operands, .. } = context.term(outer.terms()[0].0).unwrap() else {
+        panic!()
+    };
+    assert_eq!(*bits, 8);
+    assert!(operands.iter().all(|operand| operand.bits() == 8));
+    assert!(operands.iter().any(|operand| operand == &narrow));
+    let mut other = RecurrenceExpressions::new(&module, &layout);
+    let foreign = other.constant(16, 0).unwrap();
+    let small = context.constant(8, 1).unwrap();
+    let count = context.term_count();
+    assert_eq!(context.min_max(K::SMax, &[]), Err(E::EmptyOperands));
+    assert_eq!(
+        context.min_max(K::SMax, &[a.clone(), foreign]),
+        Err(E::ForeignExpression)
+    );
+    assert_eq!(
+        context.min_max(K::SMax, &[a, small]),
+        Err(E::WidthMismatch { left: 16, right: 8 })
+    );
+    assert_eq!(context.term_count(), count);
 }

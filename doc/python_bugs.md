@@ -331,6 +331,35 @@ and independently evaluates it. Native term ranks stay deterministic but do not
 reproduce allocations of unused reference subproducts. No Python source was
 modified.
 
+## PY-011: Min/max flattening crosses a truncation and loses operand widths
+
+**Reproduced:** 2026-10-17 against the reference revision above.
+**Affected:** llvm_analysis/recurrence.py, LoopRecurrences.min_max and min/max
+node construction; isel/lsr_expand.py, Expander._min_max.
+
+The LLVM-verified reproducer is tests/fixtures/recurrence_minmax_truncation.ll:
+an i16 unsigned maximum is truncated to i8, then combined with i8 7 using
+llvm.umax.i8. Python flattens the nested same-kind maximum without checking its
+width, describing the outer value as `(7 umax a umax b)`. The descriptor is i8,
+but its operands have widths [8, 16, 16]. Passing node_of's result to
+Expander.expand produces an i16 result for the requested i8 expression.
+
+Truncation cannot commute with this maximum. For a=256 and b=255 the original
+expression returns 7; truncating each input before comparison would return 255,
+and truncating the flattened maximum afterward would return 0. These examples
+show the lost semantics; an end-to-end machine-code miscompile was not tested.
+The observed reference defect is the mixed-width description and expansion.
+
+Reproduce by parsing the fixture, constructing function_loops and LoopRecurrences,
+describing `%outer`, then calling node_of and Expander.expand at that instruction.
+The recorded input, LLVM verification status, description, node and actual
+expanded result width are in /tmp/llparse_minmax_truncation_python.json.
+
+**Rust status:** same-kind min/max flattening requires equal widths. Native
+algebra and loop-description regressions retain the i16 maximum behind its i8
+truncation and preserve the outer i8 result. This intentional difference is kept
+separate from ordinary Python parity fixtures. No Python source was modified.
+
 ## Reproduce PY-001 through PY-004
 
 Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.

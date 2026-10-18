@@ -1,8 +1,8 @@
 //! Iterative value description with provisional header-PHI evaluation.
 use super::*;
 use crate::llvm_ir::{
-    BlockId, Constant, FunctionId, InstructionId, IntegerConstantFold, LoopInfo, Opcode, OperandId,
-    ValueKind,
+    BlockId, Constant, FunctionId, IcmpPredicate, InstructionId, InstructionOperands,
+    IntegerConstantFold, LoopInfo, Opcode, OperandId, ValueKind,
 };
 use num_traits::ToPrimitive;
 use std::collections::HashSet;
@@ -96,6 +96,11 @@ impl<'m> LoopRecurrences<'m> {
             match self.expressions.term(term)? {
                 Term::Value(value) if self.local(header, *value)? => varies = true,
                 Term::Value(_) => {}
+                Term::MinMax { operands, .. } => {
+                    for operand in operands {
+                        pending.extend(operand.terms.iter().map(|(term, _)| *term));
+                    }
+                }
                 Term::Quotient { numerator, .. } => {
                     pending.extend(numerator.terms.iter().map(|(term, _)| *term))
                 }
@@ -242,6 +247,126 @@ impl<'m> LoopRecurrences<'m> {
             base: None,
         }))
     }
+    fn min_max_operands(
+        &self,
+        id: InstructionId,
+    ) -> Result<Option<(MinMaxKind, ValueId, ValueId)>, RecurrenceError> {
+        let module = self.expressions.module;
+        let instruction = module.instruction(id)?;
+        let Some(result) = instruction.result else {
+            return Ok(None);
+        };
+        let Type::Integer(bits) = module.resolve_type(&module.value(result)?.ty)? else {
+            return Ok(None);
+        };
+        if instruction.opcode == Opcode::Call {
+            let Some(properties) = instruction.call_properties() else {
+                return Ok(None);
+            };
+            let call = instruction.call_operands().ok_or(IrError::InvalidCall)?;
+            if call.arguments.len() != 2 {
+                return Ok(None);
+            }
+            let Some(callee) = module.operand(call.callee)?.value else {
+                return Ok(None);
+            };
+            let target = match module.strip_constant_identities(callee) {
+                Err(IrError::BrokenLink) => return Ok(None),
+                result => result?,
+            };
+            let ValueKind::Function(function) = module.value(target)?.kind else {
+                return Ok(None);
+            };
+            let Some(name) = module.value_name(target)?.and_then(|name| name.as_bytes()) else {
+                return Ok(None);
+            };
+            let Some(kind) = MinMaxKind::ALL
+                .iter()
+                .copied()
+                .find(|kind| name == format!("llvm.{}.i{}", kind.as_str(), bits).as_bytes())
+            else {
+                return Ok(None);
+            };
+            if properties.forward_varargs {
+                return Ok(None);
+            }
+            if let Some(function_type) = &properties.function_type {
+                let Type::Function {
+                    result,
+                    parameters,
+                    variadic: false,
+                } = module.resolve_type(function_type)?
+                else {
+                    return Ok(None);
+                };
+                if parameters.len() != 2 || module.resolve_type(result)? != &Type::Integer(*bits) {
+                    return Ok(None);
+                }
+                for parameter in parameters {
+                    if module.resolve_type(parameter)? != &Type::Integer(*bits) {
+                        return Ok(None);
+                    }
+                }
+            }
+            for &argument in call.arguments {
+                if module.resolve_type(&module.value(self.input(argument)?)?.ty)?
+                    != &Type::Integer(*bits)
+                {
+                    return Ok(None);
+                }
+            }
+            let function = module.function(function)?;
+            if !function.declaration
+                || function.variadic
+                || function.arguments().len() != 2
+                || module.resolve_type(&function.return_type)? != &Type::Integer(*bits)
+            {
+                return Ok(None);
+            }
+            for &argument in function.arguments() {
+                if module.resolve_type(&module.value(argument)?.ty)? != &Type::Integer(*bits) {
+                    return Ok(None);
+                }
+            }
+            return Ok(Some((
+                kind,
+                self.input(call.arguments[0])?,
+                self.input(call.arguments[1])?,
+            )));
+        }
+        let Some(InstructionOperands::Select {
+            condition,
+            true_value,
+            false_value,
+        }) = instruction.operand_roles()
+        else {
+            return Ok(None);
+        };
+        let condition = self.input(condition)?;
+        let ValueKind::Instruction(compare) = module.value(condition)?.kind else {
+            return Ok(None);
+        };
+        let compare = module.instruction(compare)?;
+        let kind = match compare.icmp_predicate() {
+            Some(IcmpPredicate::Sgt | IcmpPredicate::Sge) => MinMaxKind::SMax,
+            Some(IcmpPredicate::Slt | IcmpPredicate::Sle) => MinMaxKind::SMin,
+            Some(IcmpPredicate::Ugt | IcmpPredicate::Uge) => MinMaxKind::UMax,
+            Some(IcmpPredicate::Ult | IcmpPredicate::Ule) => MinMaxKind::UMin,
+            _ => return Ok(None),
+        };
+        let [lhs, rhs] = compare.operands() else {
+            return Err(IrError::InvalidOperandCount.into());
+        };
+        let (lhs, rhs) = (self.input(*lhs)?, self.input(*rhs)?);
+        let (yes, no) = (self.input(true_value)?, self.input(false_value)?);
+        if (yes, no) == (lhs, rhs) {
+            Ok(Some((kind, lhs, rhs)))
+        } else if (yes, no) == (rhs, lhs) {
+            Ok(Some((kind.opposite(), lhs, rhs)))
+        } else {
+            Ok(None)
+        }
+    }
     fn structural(
         &mut self,
         header: BlockId,
@@ -255,6 +380,29 @@ impl<'m> LoopRecurrences<'m> {
         let Some(a) = inputs.first().and_then(Option::as_ref) else {
             return Ok(None);
         };
+        if let Some((kind, _, _)) = self.min_max_operands(id)? {
+            let Some(b) = inputs.get(1).and_then(Option::as_ref) else {
+                return Ok(None);
+            };
+            if !a.has_zero_step()
+                || !b.has_zero_step()
+                || a.base.is_some()
+                || b.base.is_some()
+                || self.has_variant_terms(header, a)?
+                || self.has_variant_terms(header, b)?
+            {
+                return Ok(None);
+            }
+            let start = self
+                .expressions
+                .min_max(kind, &[a.start.clone(), b.start.clone()])?;
+            return Ok(Some(Expression {
+                ty,
+                start,
+                step: self.expressions.constant(bits, 0)?,
+                base: None,
+            }));
+        }
         match instruction.opcode {
             Opcode::UDiv | Opcode::LShr | Opcode::And => {
                 if !a.has_zero_step() || a.base.is_some() || self.has_variant_terms(header, a)? {
@@ -398,6 +546,9 @@ impl<'m> LoopRecurrences<'m> {
         }
     }
     fn dependencies(&self, id: InstructionId) -> Result<Option<Vec<ValueId>>, RecurrenceError> {
+        if let Some((_, lhs, rhs)) = self.min_max_operands(id)? {
+            return Ok(Some(vec![lhs, rhs]));
+        }
         let instruction = self.expressions.module.instruction(id)?;
         let modeled = match instruction.opcode {
             Opcode::UDiv
@@ -686,6 +837,11 @@ impl<'m> LoopRecurrences<'m> {
             match self.expressions.term(term).expect("owned expression") {
                 Term::Value(value) if *value == wanted => return true,
                 Term::Value(_) => {}
+                Term::MinMax { operands, .. } => {
+                    for operand in operands {
+                        pending.extend(operand.terms.iter().map(|(term, _)| *term));
+                    }
+                }
                 Term::Quotient { numerator, .. } => {
                     pending.extend(numerator.terms.iter().map(|(term, _)| *term))
                 }

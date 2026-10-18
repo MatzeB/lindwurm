@@ -19,6 +19,18 @@ fn render_term(
             if *signed { "s" } else { "u" },
             linear(context, module, value)
         ),
+        Term::MinMax {
+            kind,
+            bits,
+            operands,
+        } => {
+            let mut operands: Vec<_> = operands
+                .iter()
+                .map(|operand| linear(context, module, operand))
+                .collect();
+            operands.sort();
+            format!("{}{}({})", kind.as_str(), bits, operands.join(","))
+        }
         Term::Quotient { numerator, divisor } => {
             format!("q{}({})", divisor, linear(context, module, numerator))
         }

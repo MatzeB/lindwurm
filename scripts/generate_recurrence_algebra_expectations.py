@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def generate(python_root: Path):
     sys.path.insert(0, str(python_root))
-    from llvm_analysis.recurrence import Extended, Product, Quotient, Linear, LoopRecurrences, type_bits
+    from llvm_analysis.recurrence import Extended, Product, Quotient, MinMax, Linear, LoopRecurrences, type_bits
     from llvm_ir.values import Value
     from llvm_parse.parser import parse
     from isel.lsr_formula import linear_quotient
@@ -31,6 +31,8 @@ def generate(python_root: Path):
         def term(value):
             if isinstance(value, Value):
                 return value.name
+            if isinstance(value, MinMax):
+                return f"{value.kind}{value.bits}(" + ",".join(sorted(encode(operand) for operand in value.operands)) + ")"
             if isinstance(value, Quotient):
                 return f"q{value.divisor}({encode(value.numerator)})"
             if isinstance(value, Product):

@@ -20,6 +20,7 @@ pub enum RecurrenceError {
     Layout(LayoutError),
     Type(TypeQueryError),
     InvalidWidth(u32),
+    EmptyOperands,
     InvalidLoop(crate::llvm_ir::BlockId),
     WidthMismatch { left: u32, right: u32 },
     ForeignExpression,
@@ -63,6 +64,40 @@ pub struct TermId {
     index: usize,
 }
 
+/// The four scalar integer min/max operations, independent of source spelling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MinMaxKind {
+    SMax,
+    UMax,
+    SMin,
+    UMin,
+}
+impl MinMaxKind {
+    pub const ALL: &'static [Self] = &[Self::SMax, Self::UMax, Self::SMin, Self::UMin];
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SMax => "smax",
+            Self::UMax => "umax",
+            Self::SMin => "smin",
+            Self::UMin => "umin",
+        }
+    }
+    pub const fn is_signed(self) -> bool {
+        matches!(self, Self::SMax | Self::SMin)
+    }
+    pub const fn is_maximum(self) -> bool {
+        matches!(self, Self::SMax | Self::UMax)
+    }
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::SMax => Self::SMin,
+            Self::SMin => Self::SMax,
+            Self::UMax => Self::UMin,
+            Self::UMin => Self::UMax,
+        }
+    }
+}
+
 /// A product factor. A sum stays whole instead of distributing multiplication.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Factor {
@@ -76,6 +111,11 @@ pub enum Factor {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Term {
     Value(ValueId),
+    MinMax {
+        kind: MinMaxKind,
+        bits: u32,
+        operands: Vec<Linear>,
+    },
     Quotient {
         numerator: Linear,
         divisor: BigInt,
@@ -517,6 +557,90 @@ impl<'m> RecurrenceExpressions<'m> {
                 }
             }
         }
+    }
+
+    /// Flatten same-kind, same-width min/max forms, combine constants and
+    /// remove duplicate operands. A truncation is a semantic flattening barrier.
+    pub fn min_max(
+        &mut self,
+        kind: MinMaxKind,
+        operands: &[Linear],
+    ) -> Result<Linear, RecurrenceError> {
+        let first = operands.first().ok_or(RecurrenceError::EmptyOperands)?;
+        let bits = first.bits;
+        for operand in operands {
+            self.check(operand)?;
+            if operand.bits != bits {
+                return Err(RecurrenceError::WidthMismatch {
+                    left: bits,
+                    right: operand.bits,
+                });
+            }
+        }
+        let mut flat = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut constant: Option<BigInt> = None;
+        for operand in operands {
+            let nested = match operand.terms.as_slice() {
+                [(term, coefficient)]
+                    if operand.constant.is_zero() && coefficient.to_bigint() == BigInt::from(1) =>
+                {
+                    match self.term(*term)? {
+                        Term::MinMax {
+                            kind: nested_kind,
+                            bits: nested_bits,
+                            operands,
+                        } if *nested_kind == kind && *nested_bits == bits => Some(operands.clone()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            for item in nested.unwrap_or_else(|| vec![operand.clone()]) {
+                if !item.is_constant() {
+                    if seen.insert(item.clone()) {
+                        flat.push(item);
+                    }
+                } else {
+                    let number = if kind.is_signed() {
+                        item.constant.to_bigint()
+                    } else {
+                        Self::unsigned(item.constant.to_bigint(), bits)
+                    };
+                    if constant.as_ref().is_none_or(|old| {
+                        if kind.is_maximum() {
+                            number > *old
+                        } else {
+                            number < *old
+                        }
+                    }) {
+                        constant = Some(number);
+                    }
+                }
+            }
+        }
+        let mut ordered = Vec::new();
+        if let Some(constant) = constant {
+            ordered.push(self.constant(bits, constant)?);
+        }
+        if flat.len() + ordered.len() == 1 {
+            return Ok(flat.into_iter().chain(ordered).next().expect("one operand"));
+        }
+        let mut ranked: Vec<_> = flat
+            .into_iter()
+            .map(|value| (self.rank(Factor::Sum(value.clone())), value))
+            .collect();
+        ranked.sort_by_key(|(rank, _)| *rank);
+        ordered.extend(ranked.into_iter().map(|(_, value)| value));
+        let term = self.intern(
+            Term::MinMax {
+                kind,
+                bits,
+                operands: ordered,
+            },
+            bits,
+        );
+        self.linear(bits, BigInt::zero(), [(term, BigInt::from(1))])
     }
 
     fn unsigned(value: BigInt, bits: u32) -> BigInt {

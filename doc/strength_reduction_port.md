@@ -30,9 +30,10 @@ case. Those numbers do not establish general strength-reduction parity.
    target layout. The 924 pinned Python expectations cover widths 1–257 and
    widening beyond them, signed boundaries, cancellation and quotient failures.
    Invariant products now flatten nested products, retain sums as factors and
-   extract common factors. Unsigned quotients and contiguous masks now have exact typed forms; the
-   remaining term catalogue includes min/max and enclosing recurrences. Algebra operations can intern terms during
-   canonicalization and therefore take a mutable expression context.
+   extract common factors. Unsigned quotients, contiguous masks and signed/unsigned
+   min/max now have typed forms. Enclosing recurrences remain to be ported.
+   Algebra operations can intern terms during canonicalization and therefore
+   take a mutable expression context.
 
 2. **Per-loop expression analysis — started.**
    LoopRecurrences now describes Expression (type, start, step, pointer base),
@@ -43,10 +44,11 @@ case. Those numbers do not establish general strength-reduction parity.
    GEPs with matching pointer/index widths. describe_any retains opaque terms;
    describe filters loop-local opaque terms. has_zero_step, has_variant_terms and
    is_loop_invariant distinguish modeled progress from unmodeled local values.
-   The 107 Python reference descriptions are checked in both query orders;
+   The 156 Python reference descriptions are checked in both query orders;
    native 8,192-instruction update evaluation is stack safe (Python PY-008).
-   Next complete min/max, guarded/no-wrap
-   extensions, shifted PHIs and enclosing-loop recurrence terms. General GEPs
+   Invariant min/max intrinsics and ordered compare/select forms are modeled.
+   Next complete guarded/no-wrap extensions, shifted PHIs and enclosing-loop
+   recurrence terms. General GEPs
    still belong to preparation; unmatched expressions stay opaque rather than
    becoming false affine facts. The new analysis is not wired into pass execution.
 
@@ -155,3 +157,22 @@ Term walkers preserve scope/variant checks through quotient numerators, and
 products rank quotient factors between sums and opaque values. Independent native
 tests cover all 8-bit numerators/divisors, mask/shift boundaries, 257-bit values,
 wide divisors, interning, retained widths and foreign-context rejection.
+
+
+## Integer min/max
+
+MinMaxKind distinguishes signed/unsigned minimum/maximum. The shared algebra
+folds constants with the appropriate comparison, removes duplicates and flattens
+same-kind operands only at the same width. Truncated wider maxima remain explicit
+terms: flattening across that boundary loses semantics (Python PY-011).
+
+Loop descriptions recognize the four scalar integer intrinsics with matching
+names, prototypes and argument widths, plus ordered integer compare/select
+idioms with either branch order. Both inputs must be fully modeled invariants;
+progressing inputs and local opaque terms remain unsupported. Unrelated calls,
+malformed intrinsic signatures and unrelated selects stay opaque.
+
+Independent tests exhaust all 8-bit operand pairs for each of the four kinds.
+The ordinary Python inventory has 156 descriptions, checked in both query
+orders; the intentional truncation difference has separate native regressions.
+These analysis additions are not yet connected to transformation execution.

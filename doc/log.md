@@ -8462,3 +8462,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_quotients_live.log. Full-suite and broad transformation-output
   replay were not repeated because this new analysis is not connected to pass
   execution. No required validation process remains pending for this chunk.
+
+
+## 2026-10-17 — Invariant integer min/max recurrence terms
+
+- Added typed signed/unsigned minimum/maximum terms with constant folding,
+  duplicate removal, same-kind flattening and shared context ordering. Width and
+  ownership checks precede mutation. Truncation is a flattening barrier.
+- Loop descriptions recognize scalar min/max intrinsics with matching declaration,
+  call prototype and actual argument types, plus all eight ordered integer
+  compare/select predicates in either branch order. Progressing or opaque local
+  inputs, unrelated calls/selects and malformed intrinsic signatures stay opaque.
+  Term walkers inspect min/max operands for variation and PHI dependencies.
+- The ordinary pinned Python inventory grows from 107 to 156 descriptions, each
+  checked in both query orders (312 comparisons). Live native/Python comparison
+  matches all 156 values: /tmp/llparse_minmax_live.log. Existing 924 algebra
+  expectations remain current. No Python source was modified.
+- Confirmed PY-011: Python flattens a wider min/max through truncation, creating
+  mixed-width operands and an i16 expansion for a requested i8 expression. Added
+  a separately verified reproducer and native width/semantic regressions;
+  intentional correctness differences are excluded from ordinary parity cases.
+- Focused gates pass 32 tests across four targets, including 262,144 independent
+  8-bit min/max pair comparisons: /tmp/llparse_minmax_corrected_tests.log.
+  All-target Clippy with warnings denied passes: /tmp/llparse_minmax_clippy.log.
+  Main and validation description examples were rebuilt; both new fixtures
+  verify with LLVM 21.1.8. Formatting, diff checks and expectation checks pass.
+- This analysis is not wired into transformation execution. Full-suite and broad
+  pass-output replay were not repeated, and general solver/output coverage has
+  not changed. Enclosing recurrences, guarded extensions, uses/formulas, costs
+  and native expansion remain work toward the general strength-reduction port.

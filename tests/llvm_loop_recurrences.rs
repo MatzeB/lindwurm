@@ -62,6 +62,18 @@ fn render_term(
             if *signed { "s" } else { "u" },
             linear(context, module, value)
         ),
+        Term::MinMax {
+            kind,
+            bits,
+            operands,
+        } => {
+            let mut operands: Vec<_> = operands
+                .iter()
+                .map(|operand| linear(context, module, operand))
+                .collect();
+            operands.sort();
+            format!("{}{}({})", kind.as_str(), bits, operands.join(","))
+        }
         Term::Quotient { numerator, divisor } => {
             format!("q{}({})", divisor, linear(context, module, numerator))
         }
@@ -109,6 +121,10 @@ fn describe(
 #[test]
 fn symbolic_pointer_and_merged_recurrences_match_python_in_forward_and_reverse_query_order() {
     let cases = [
+        (
+            "recurrence_minmax.ll",
+            include_str!("fixtures/recurrence_minmax.ll"),
+        ),
         (
             "recurrence_quotients.ll",
             include_str!("fixtures/recurrence_quotients.ll"),
@@ -330,4 +346,93 @@ fn non_integral_pointer_casts_do_not_become_a_shared_invariant_integer() {
         .unwrap();
     assert!(same_integer.is_constant());
     assert!(same_integer.start.is_zero());
+}
+
+#[test]
+fn minmax_calls_require_actual_scalar_prototypes_and_expected_overloads() {
+    for (declaration, call) in [
+        (
+            "declare i32 @llvm.smax.i32(i64,i64)",
+            "call i32 @llvm.smax.i32(i64 %a,i64 %b)",
+        ),
+        (
+            "declare i32 @llvm.smax.i32(i32,i32)",
+            "call i32 @llvm.smax.i32(i64 %a,i64 %b)",
+        ),
+        (
+            "declare i32 @llvm.smax.i32(i32,i32)",
+            "call i32 (i32, ...) @llvm.smax.i32(i32 1,i32 2)",
+        ),
+        (
+            "declare i64 @llvm.smax.unrecognized(i64,i64)",
+            "call i64 @llvm.smax.unrecognized(i64 %a,i64 %b)",
+        ),
+    ] {
+        let source = format!(
+            "{declaration}\ndefine void @f(i64 %a,i64 %b,i1 %choose) {{ entry: br label %loop\nloop:\n %result = {call}\n br i1 %choose,label %loop,label %exit\nexit: ret void\n}}\n"
+        );
+        let module = llvm_parse::parse_module_unverified(&source).unwrap();
+        let f = function(&module, "f");
+        let header = block(&module, f, "loop");
+        let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+        assert_eq!(
+            analysis
+                .describe(header, value(&module, f, "result"))
+                .unwrap(),
+            None
+        );
+    }
+}
+
+#[test]
+fn unrelated_calls_stay_opaque_without_requiring_unused_argument_links() {
+    let source = "declare i32 @ordinary(i32,i32)\ndefine void @f(i1 %choose) {entry: br label %loop\nloop:\n %result = call i32 @ordinary(i32 1,i32 2)\n br i1 %choose,label %loop,label %exit\nexit: ret void\n}\n";
+    let mut module = llvm_parse::parse_module(source).unwrap();
+    let f = function(&module, "f");
+    let header = block(&module, f, "loop");
+    let result = value(&module, f, "result");
+    let ValueKind::Instruction(id) = module.value(result).unwrap().kind else {
+        panic!()
+    };
+    let slot = module
+        .instruction(id)
+        .unwrap()
+        .call_operands()
+        .unwrap()
+        .arguments[0];
+    module.clear_operand(slot).unwrap();
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    assert_eq!(analysis.describe(header, result).unwrap(), None);
+    assert!(analysis.describe_any(header, result).unwrap().is_some());
+}
+
+#[test]
+fn minmax_ir_description_keeps_the_narrow_value_as_one_operand() {
+    let module =
+        llvm_parse::parse_module(include_str!("fixtures/recurrence_minmax_truncation.ll")).unwrap();
+    let f = function(&module, "f");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let outer = analysis
+        .describe(header, value(&module, f, "outer"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(outer.ty, Type::Integer(8));
+    let Term::MinMax { bits, operands, .. } = analysis
+        .expressions()
+        .term(outer.start.terms()[0].0)
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(*bits, 8);
+    assert!(operands.iter().all(|operand| operand.bits() == 8));
+    let narrow = operands
+        .iter()
+        .find(|operand| !operand.is_constant())
+        .unwrap();
+    assert!(matches!(
+        analysis.expressions().term(narrow.terms()[0].0).unwrap(),
+        Term::MinMax { bits: 16, .. }
+    ));
 }

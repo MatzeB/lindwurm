@@ -11,8 +11,9 @@
     "recurrence_invariants.ll": "ec3d2bfcc254f2409a03511c4be9bb48a4e5d117bf5e5a2e5b1219a07e03b3b1",
     "recurrence_entries.ll": "f15e53133bda467f902ef801d87db7161d61a070a9c3a3f844aefbd94af94bbb",
     "recurrence_products.ll": "92c31c958da4a1107da327687765339540457aedf877874ecedd3f8017c3a823",
-    "recurrence_quotients.ll": "190ba276ad24e13d980a6c9e88d30c64224f8c6e0c4b683f0b0cc6b5e81233e0"
+    "recurrence_quotients.ll": "190ba276ad24e13d980a6c9e88d30c64224f8c6e0c4b683f0b0cc6b5e81233e0",
+    "recurrence_minmax.ll": "2b91a13d04a0b276340b0f78d8a47f5b3f9ce14c010c62bd2318feb05df9f408"
   },
-  "descriptions": 107,
-  "output_sha256": "a8d375d93e594fb6f34c9e2b7e00488584f7dcd426305b01df7c77024660c38f"
+  "descriptions": 156,
+  "output_sha256": "6063bde566da594688869c62689f610e55f10e024e9dad3770aaee2fd5b4737a"
 }
