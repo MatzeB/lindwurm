@@ -1,7 +1,7 @@
 //! Local formula reuse candidates. These are the reassociation, combination,
 //! symbol/constant-offset and exact-stride-scale stages of the reference pass.
 //! Widening and cross-use offset reuse follow these stages. Compare rescaling
-//! and search are not here yet.
+//! proves equivalence of the complete zero comparison before scaling its parts.
 use super::{
     lsr_fixups::{FixupGroup, FixupGroups},
     lsr_formula::{Formula, ScaledRegister, initial_formula},
@@ -128,16 +128,18 @@ pub enum GenerationStage {
     Combine,
     SymbolicOffset,
     ConstantOffset,
+    CompareScale,
     Scale,
     Widen,
     CrossUseOffset,
 }
 impl GenerationStage {
-    pub const ORDER: [Self; 7] = [
+    pub const ORDER: [Self; 8] = [
         Self::Reassociate,
         Self::Combine,
         Self::SymbolicOffset,
         Self::ConstantOffset,
+        Self::CompareScale,
         Self::Scale,
         Self::Widen,
         Self::CrossUseOffset,
@@ -148,9 +150,23 @@ impl GenerationStage {
             Self::Combine => "combine",
             Self::SymbolicOffset => "symbolic_offset",
             Self::ConstantOffset => "constant_offset",
+            Self::CompareScale => "compare_scale",
             Self::Scale => "scale",
             Self::Widen => "widen",
             Self::CrossUseOffset => "cross_use_offset",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct GenerationOptions {
+    /// May be disabled to replay the earlier seven-stage reference inventory.
+    /// Normal generation includes zero-preserving compare rescaling.
+    pub compare_scales: bool,
+}
+impl Default for GenerationOptions {
+    fn default() -> Self {
+        Self {
+            compare_scales: true,
         }
     }
 }
@@ -227,6 +243,7 @@ pub struct CandidatePlan {
     uses: Vec<UseCandidates>,
     register_uses: RegisterUses,
     next_stage: usize,
+    options: GenerationOptions,
 }
 impl CandidatePlan {
     pub fn header(&self) -> BlockId {
@@ -246,6 +263,21 @@ impl CandidatePlan {
         groups: &FixupGroups,
         inputs: CandidateInputs,
         policy: &impl StrengthReductionPolicy,
+    ) -> Result<Self, GenerationError> {
+        Self::new_with_options(
+            analysis,
+            groups,
+            inputs,
+            policy,
+            GenerationOptions::default(),
+        )
+    }
+    pub fn new_with_options(
+        analysis: &mut LoopRecurrences<'_>,
+        groups: &FixupGroups,
+        inputs: CandidateInputs,
+        policy: &impl StrengthReductionPolicy,
+        options: GenerationOptions,
     ) -> Result<Self, GenerationError> {
         Registers::new(analysis, groups.header)?;
         let mut uses = Vec::new();
@@ -303,6 +335,7 @@ impl CandidatePlan {
             uses,
             register_uses,
             next_stage: 0,
+            options,
         })
     }
     /// Generate each implemented local stage once in reference order. The plan
@@ -316,6 +349,11 @@ impl CandidatePlan {
         Registers::new(analysis, self.header)?;
         for use_ in &self.uses {
             Registers::new(analysis, self.header)?.check(&use_.group.expression)?;
+        }
+        if !self.options.compare_scales
+            && GenerationStage::ORDER.get(self.next_stage) == Some(&GenerationStage::CompareScale)
+        {
+            self.next_stage += 1;
         }
         let Some(stage) = GenerationStage::ORDER.get(self.next_stage).copied() else {
             return Ok(None);
@@ -352,6 +390,9 @@ impl CandidatePlan {
                     GenerationStage::Combine => generator.combine(&base)?,
                     GenerationStage::SymbolicOffset => generator.symbolic_offsets(&base)?,
                     GenerationStage::ConstantOffset => generator.constant_offsets(&base)?,
+                    GenerationStage::CompareScale => {
+                        generator.compare_scales(&base, &self.inputs.factors)?
+                    }
                     GenerationStage::Scale => generator.scales(&base, &self.inputs.factors)?,
                     GenerationStage::Widen => {
                         generator.widen(&base, &self.inputs.types, &shared)?;

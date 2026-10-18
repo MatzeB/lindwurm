@@ -1,7 +1,10 @@
 //! Inspect native counter-user order, operand slots and processed instructions.
 use llparse::llvm_analysis::{
-    iv_users::collect_counter_uses, lsr_candidates::CandidateInputs, lsr_fixups::group_fixups,
-    lsr_policy::X86StrengthReductionPolicy, lsr_uses::classify_counter_uses,
+    iv_users::collect_counter_uses,
+    lsr_candidates::{CandidateInputs, GenerationOptions},
+    lsr_fixups::group_fixups,
+    lsr_policy::X86StrengthReductionPolicy,
+    lsr_uses::classify_counter_uses,
     recurrence::LoopRecurrences,
 };
 use llparse::llvm_ir::{DataLayout, InstructionId, Module};
@@ -17,7 +20,7 @@ use fixup_format::recurrence_format;
 fn main() -> Result<(), String> {
     let path = std::env::args()
         .nth(1)
-        .ok_or("usage: iv_users FILE.ll [--classify|--groups|--formulas|--candidates]")?;
+        .ok_or("usage: iv_users FILE.ll [--classify|--groups|--formulas|--candidates] [--no-compare-scales]")?;
     let candidates = std::env::args().nth(2).as_deref() == Some("--candidates");
     let formulas = std::env::args().nth(2).as_deref() == Some("--formulas");
     let groups = candidates || formulas || std::env::args().nth(2).as_deref() == Some("--groups");
@@ -53,8 +56,16 @@ fn main() -> Result<(), String> {
                 if candidates {
                     let inputs = CandidateInputs::collect(&mut analysis, header, &classified)
                         .map_err(|e| e.to_string())?;
-                    for row in local_candidates::rows(&mut analysis, &grouped, inputs)
-                        .map_err(|e| e.to_string())?
+                    for row in local_candidates::rows(
+                        &mut analysis,
+                        &grouped,
+                        inputs,
+                        GenerationOptions {
+                            compare_scales: !std::env::args()
+                                .any(|arg| arg == "--no-compare-scales"),
+                        },
+                    )
+                    .map_err(|e| e.to_string())?
                     {
                         println!("{function_name}\t{name}\t{row}");
                     }

@@ -183,6 +183,8 @@ impl Formula {
     /// Reconstruct the expression without editing IR. Empty/immediate-only
     /// formulas use the caller's result width. Wider integers truncate to this
     /// width; narrower registers and pointer-width changes decline.
+    /// A rescaled IcmpZero candidate preserves the zero test after its fixup
+    /// offset is added; it need not preserve the original integer expression.
     pub fn reconstruct(
         &self,
         analysis: &mut LoopRecurrences<'_>,

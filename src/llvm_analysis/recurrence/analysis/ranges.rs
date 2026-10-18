@@ -230,6 +230,50 @@ impl LoopRecurrences<'_> {
         self.expressions
             .range_with(value, signed, &Guards::new(), &self.range_counts)
     }
+    /// A nonwrapping interval for a complete scalar expression across this
+    /// loop, including `extra_iterations` beyond its maximum backedge count.
+    /// One extra iteration covers a post-increment read. This is not a
+    /// termination assertion and does not infer no-wrap from modular products.
+    /// Pointer bases, opaque variant terms, missing bounds and possible wrap
+    /// return None. Invariant expressions do not require a trip-count bound.
+    pub fn expression_range(
+        &mut self,
+        header: BlockId,
+        value: &Expression,
+        signed: bool,
+        extra_iterations: u64,
+    ) -> Result<Option<ValueRange>, RecurrenceError> {
+        self.check_header(header)?;
+        let variant = self.has_variant_terms(header, value)?;
+        let bits = value.start.bits();
+        if value.step.bits() != bits || self.expressions.type_bits(&value.ty)? != Some(bits) {
+            return Err(IrError::TypeMismatch.into());
+        }
+        if value.base.is_some()
+            || !matches!(self.module().resolve_type(&value.ty)?, Type::Integer(_))
+            || variant
+        {
+            return Ok(None);
+        }
+        let Some(mut range) = self.value_range(header, &value.start, signed)? else {
+            return Ok(None);
+        };
+        if value.has_zero_step() {
+            return Ok(Some(range));
+        }
+        let Some(count) = self.max_backedge_count(header)? else {
+            return Ok(None);
+        };
+        // Steps are signed displacements even when the requested values are
+        // unsigned. All endpoint arithmetic remains arbitrary precision.
+        let Some(step) = self.value_range(header, &value.step, true)? else {
+            return Ok(None);
+        };
+        let last = step.scale(count + BigInt::from(extra_iterations));
+        range.low += last.low.min(BigInt::from(0));
+        range.high += last.high.max(BigInt::from(0));
+        Ok(range.fits(bits, signed).then_some(range))
+    }
     pub(super) fn prepare_ranges(&mut self) -> Result<(), RecurrenceError> {
         if self.ranges_prepared || self.ranges_preparing {
             return Ok(());

@@ -11,10 +11,10 @@ concrete needs; a complete LLVM verifier is not a prerequisite.
 The native x86 entry point runs scalar GEP lowering, loop preparation, LCSSA,
 selected countdown/scaled-address rewrites and temporary-PHI cleanup. Those are
 working subpasses; the general rewrite path still is not connected. Native
-formula/candidate APIs are available below. Selected solutions now execute
-through the application API and lsr_apply diagnostic, but automatic selection
-and connection to this default pipeline remain pending. Textual API removal is complete and this port uses only
-the module-owned LLVM value graph.
+formula/candidate APIs are available below. Automatic selection and native
+application run through `apply_lsr_solution_in_loop` and `lsr_apply --auto`,
+including compare rescaling. Connection to the default pipeline remains pending.
+Textual API removal is complete; this port uses the module-owned LLVM value graph.
 
 The curated Python comparison last retained 18/19 exact matches after ignoring
 local names, with only equivalent data-layout spelling remaining. The historical
@@ -73,8 +73,9 @@ case. Those numbers do not establish general strength-reduction parity.
 4. **Formulas and x86 policy.**
    Basic register arithmetic and x86 address/immediate legality hooks are present.
    Register decomposition, exact division, typed Formula, initial matching and
-   target legality and seven reuse stages, including widening and cross-use
-   offsets, are available. Compare rescaling remains.
+   target legality and eight reuse stages, including compare rescaling, widening
+   and cross-use offsets, are available. Compare rescaling proves equivalence of
+   the whole zero comparison; its even-factor proofs currently require ranges.
    Keep costs provisional: cost tuning and detailed target modeling are deferred until more of the x86 backend exists. Full instruction/
    register definitions are not needed for the current legality hooks.
 
@@ -881,6 +882,38 @@ and DCE for a prepared loop. The diagnostic also performs GEP/loop preparation:
 
 The new driver is opt-in. Its automatic rewrites pass 384 LLVM execution checks,
 including a useful register-sharing choice and the zero-budget fallback.
-Remaining work: default-pipeline integration, compare rescaling, exit/chain/
-invariant preparation, critical/EH edge scheduling and broad corpus validation.
+Remaining work: default-pipeline integration, exit/chain/invariant preparation,
+critical/EH edge scheduling and broad corpus validation.
 Samesign compares remain declined. The backend handoff point has not been met.
+
+
+## Zero-preserving compare rescaling
+
+Normal `CandidatePlan` generation now includes `CompareScale` between constant
+and ordinary scale generation. It scales every register and both offsets,
+adjusting the folded offset for the original fixup. The complete reconstructed
+comparison, including its fixup offset, must pass `scale_for_zero_compare`.
+Individual register products are insufficient to prove their sum safe.
+
+Odd factors preserve zero modulo 2^bits without range assumptions. Even factors
+require a mathematical interval for the original expression whose product fits
+the signed width. `LoopRecurrences::expression_range` includes enclosing-loop
+ranges, entry guards and the requested number of extra iterations. Compare
+rescaling requests one extra iteration for post-increment fixups. Arithmetic on
+range endpoints stays arbitrary precision; only the emitted expression is
+modular. Pointer/symbolic comparisons, widths above 64, differing fixup offsets
+and unproved ranges decline. Flag-only proofs for even scales remain an
+optimization opportunity; the reference helper's proof is not copied blindly.
+
+PY-020 records an actual Python candidate-generation/rewrite bug: scaling the
+i8 recurrence `{0,+,64}` by 4 collapses it to zero. Native generation declines
+that even scale. New tests exercise signed boundaries, all i8 bit patterns for
+odd scales, wide constants, sums, offset ranges and every new bounded Eq/Ne
+candidate through LLVM verification/execution (432 inputs).
+
+The existing seven-stage candidate and solver oracles retain their original
+inputs. `GenerationOptions { compare_scales: false }` and the diagnostics'
+`--no-compare-scales` flag explicitly replay that inventory; normal generation
+and the opt-in automatic driver include the new stage. The replay still matches
+6,535 actual Python observations and 50 actual `_solve` results with provisional
+costs. These are scoped oracle checks, not eight-stage or final-pass parity.

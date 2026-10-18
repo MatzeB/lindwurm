@@ -1,6 +1,6 @@
 use crate::recurrence_format;
 use llparse::llvm_analysis::{
-    lsr_candidates::{CandidateInputs, CandidatePlan, GenerationError},
+    lsr_candidates::{CandidateInputs, CandidatePlan, GenerationError, GenerationOptions},
     lsr_fixups::FixupGroups,
     lsr_policy::X86StrengthReductionPolicy,
     recurrence::LoopRecurrences,
@@ -76,6 +76,7 @@ pub fn rows(
     analysis: &mut LoopRecurrences<'_>,
     groups: &FixupGroups,
     inputs: CandidateInputs,
+    options: GenerationOptions,
 ) -> Result<Vec<String>, GenerationError> {
     let list = |values: Vec<String>| {
         if values.is_empty() {
@@ -90,7 +91,7 @@ pub fn rows(
         list(inputs.types.iter().map(ToString::to_string).collect())
     )];
     let policy = X86StrengthReductionPolicy::default();
-    let mut plan = CandidatePlan::new(analysis, groups, inputs, &policy)?;
+    let mut plan = CandidatePlan::new_with_options(analysis, groups, inputs, &policy, options)?;
     rows.extend(snapshot(analysis, &plan, "initial"));
     while let Some(stage) = plan.generate_next(analysis, &policy)? {
         rows.extend(snapshot(analysis, &plan, stage.as_str()));

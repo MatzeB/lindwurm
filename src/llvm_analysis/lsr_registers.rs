@@ -4,6 +4,7 @@ use crate::llvm_ir::{BlockId, IrError, Type, ValueId, ValueKind};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 pub type Register = Expression;
+mod compare;
 mod decomposition;
 mod division;
 mod extension;

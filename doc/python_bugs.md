@@ -660,3 +660,34 @@ and no full-pass miscompilation is claimed.
 Rust regression: `negative_scaled_compare_accounts_for_both_immediate_offsets`
 in `tests/llvm_lsr_application.rs`, using the same `lsr_apply.ll` fixture and
 checking both inputs with LLVM execution.
+
+## PY-020: Compare rescaling proves no-wrap after modular multiplication has already lost bits
+
+**Affected:** `isel/strength_reduction.py::_Instance._scalable_compare` and
+`_generate_icmp_zero_scales`, reproduced 2026-10-17 at the pinned revision.
+
+For an unflagged i8 recurrence `{0,+,64}`, scaling by 4 first constructs the
+modular product `{0,+,0}`. The helper then checks this collapsed product's range,
+rather than proving that multiplication of the original values is exact. It
+accepts the zero register even though the original recurrence is nonzero at
+iterations 1, 2 and 3.
+
+The reproducer invokes actual `_generate_icmp_zero_scales`, `_insert_formula`
+(including target legality), and `_rewrite`/`_expand_fixup` with interesting factor
+4. The generated formula replaces `iv == 0` with an always-true comparison.
+`collapse(2)` returns false before rewriting and true afterward. An independent
+iteration counter bounds execution; no overflow flags or poison assumptions
+are involved. LLVM verifies both modules and executes five inputs for each.
+The default collector/search has not been shown to select this factor/formula;
+this establishes a generator/rewrite-helper bug, not a full-pass miscompilation.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_compare_scale.py --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+Fixture: `tests/fixtures/lsr_compare_scales.ll`. Native regressions in
+`tests/llvm_lsr_compare_scales.rs` reject the collapsed even scale and require
+zero preservation of the complete comparison equation, including offsets.
+Range proofs use the original expression and include one extra iteration for
+post-increment reads. Odd factors are units modulo 2^bits and remain valid even
+without range bounds. The Python checkout remains unchanged.

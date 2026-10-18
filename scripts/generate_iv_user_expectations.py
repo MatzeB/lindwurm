@@ -246,7 +246,7 @@ def main():
     if args.rust_binary:
         for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if args.groups else []), *(["lsr_formulas.ll"] if args.formulas or args.candidates else []), *(["lsr_candidates.ll", "lsr_widening.ll", "lsr_cross_use.ll"] if args.candidates else [])]:
             expected = "\n".join("\t".join(row.split("\t")[1:]) for row in text.splitlines() if row.split("\t")[0] == fixture) + "\n"
-            result = subprocess.run([str(args.rust_binary.resolve(strict=True)), str(ROOT / "tests/fixtures" / fixture), *(["--candidates"] if args.candidates else ["--formulas"] if args.formulas else ["--groups"] if args.groups else ["--classify"] if args.classify else [])], capture_output=True, text=True, timeout=30)
+            result = subprocess.run([str(args.rust_binary.resolve(strict=True)), str(ROOT / "tests/fixtures" / fixture), *(["--candidates", "--no-compare-scales"] if args.candidates else ["--formulas"] if args.formulas else ["--groups"] if args.groups else ["--classify"] if args.classify else [])], capture_output=True, text=True, timeout=30)
             if result.returncode or result.stderr or result.stdout != expected:
                 difference = "".join(difflib.unified_diff(expected.splitlines(True), result.stdout.splitlines(True), fromfile="Python", tofile="Rust"))
                 raise SystemExit(f"IV user mismatch: {fixture}\n{result.stderr}\n{difference}")

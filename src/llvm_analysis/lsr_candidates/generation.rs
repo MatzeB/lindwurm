@@ -319,6 +319,89 @@ impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
                     ..mode
                 })?)
     }
+    pub(super) fn compare_scales(
+        &mut self,
+        base: &Formula,
+        factors: &[i64],
+    ) -> Result<(), GenerationError> {
+        let group = &self.use_.group;
+        if group.kind != UseKind::IcmpZero
+            || group.min_offset != group.max_offset
+            || base.base_global.is_some()
+        {
+            return Ok(());
+        }
+        let Some(first) = base.registers().next() else {
+            return Ok(());
+        };
+        let bits = first.start.bits();
+        if bits > 64 {
+            return Ok(());
+        }
+        for register in base.registers() {
+            if register.start.bits() != bits
+                || Registers::new(self.analysis, self.header)?.is_pointer(register)?
+            {
+                return Ok(());
+            }
+        }
+        let offset = group.min_offset;
+        let Some(expression) = base.reconstruct(self.analysis, self.header, bits)? else {
+            return Ok(());
+        };
+        let complete =
+            Registers::new(self.analysis, self.header)?.add_constant(&expression, offset)?;
+        let fits = |value: i64| {
+            let limit = BigInt::from(1) << (bits - 1);
+            let value = BigInt::from(value);
+            value >= -&limit && value < limit
+        };
+        for &factor in factors {
+            if factor == 0 || !fits(factor) {
+                continue;
+            }
+            let Some(base_offset) = base.base_offset.checked_mul(factor).filter(|v| fits(*v))
+            else {
+                continue;
+            };
+            let Some(scaled_offset) = offset.checked_mul(factor).filter(|v| fits(*v)) else {
+                continue;
+            };
+            let Some(unfolded_offset) = base
+                .unfolded_offset
+                .checked_mul(factor)
+                .filter(|v| fits(*v))
+            else {
+                continue;
+            };
+            // Prove the entire comparison, not its registers individually.
+            // Independent nonwrapping products may still wrap when summed.
+            if Registers::new(self.analysis, self.header)?
+                .scale_for_zero_compare(&complete, factor)?
+                .is_none()
+            {
+                continue;
+            }
+            let mut formula = base.clone();
+            formula.base_offset = base_offset.wrapping_add(scaled_offset).wrapping_sub(offset);
+            formula.unfolded_offset = unfolded_offset;
+            for register in &mut formula.base_regs {
+                *register = Registers::new(self.analysis, self.header)?
+                    .multiply(register, factor)?
+                    .expect("integer registers checked above");
+            }
+            if let Some(scaled) = &mut formula.scaled {
+                scaled.register = Registers::new(self.analysis, self.header)?
+                    .multiply(&scaled.register, factor)?
+                    .expect("integer registers checked above");
+            }
+            formula.canonicalize();
+            if self.legal(&formula)? {
+                self.insert(formula)?;
+            }
+        }
+        Ok(())
+    }
     pub(super) fn scales(
         &mut self,
         base: &Formula,

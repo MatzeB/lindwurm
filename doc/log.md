@@ -9145,3 +9145,50 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Strength reduction is not yet at the x86-backend handoff point.
 - All-target Clippy with warnings denied passes:
   /tmp/llparse_selection_clippy.log. Formatting and diff checks pass.
+
+## 2026-10-17 — Zero-preserving compare rescaling
+
+- Added LoopRecurrences::expression_range for a complete scalar expression,
+  with entry/enclosing-loop context, arbitrary-precision endpoints and an
+  explicit extra-iteration count. Signed displacements also support unsigned
+  value ranges. Pointer/opaque variant expressions, missing bounds and possible
+  wrap decline; invariant values need no trip count. ValueRange exposes checked
+  width containment and mathematical scaling, preserving invalid intervals.
+- Added Registers::scale_for_zero_compare. Odd factors are invertible modulo
+  2^bits. Even factors require bounds on the original expression/product,
+  including one extra iteration. A modular product that already lost bits is
+  not accepted as a no-wrap proof.
+- Added CompareScale to normal candidate generation before ordinary scales.
+  It proves the whole comparison equation, including its fixup offset, then
+  scales registers/offsets. Separate register products cannot certify a sum.
+  Existing seven-stage candidate/solver oracles explicitly replay their original
+  inventory using GenerationOptions/--no-compare-scales; normal automatic
+  generation includes the new stage. They still match 6,535 Python observations
+  and 50 actual solver choices with provisional costs. Logs:
+  /tmp/llparse_compare_scales_candidates_oracle.log and
+  /tmp/llparse_compare_scales_selection_oracle.log. No eight-stage parity claim.
+- Confirmed and recorded PY-020 with actual Python compare generation, legality
+  and rewrite helpers. Multiplying i8 {0,+,64} by 4 produces a zero recurrence,
+  making iv==0 always true. LLVM verification and ten executions demonstrate
+  the difference. Reproducer: scripts/reproduce_python_compare_scale.py;
+  log: /tmp/llparse_compare_scale_python_bug.log. No default-search/full-pass
+  miscompilation is claimed; Python source remains unchanged.
+- All 51 tests across seven focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_compare_scales_focused.log. Eight new tests cover source/post
+  bounds, signed boundaries, all i8 patterns for odd factors, wide constants,
+  ownership, complete sums and offset ranges. All twelve generated bounded
+  candidates execute correctly for both Eq and Ne over eighteen inputs each
+  (432 LLVM execution checks).
+- Opt-in automatic application succeeds and LLVM-verifies for all fifty pinned
+  loops: /tmp/llparse_compare_scales_auto_replay.json. This checks integration
+  and structural legality; it is not execution or final-pass differential parity.
+- Default-pipeline integration, exit/chain/invariant and critical/EH edge
+  preparation, broader corpus comparisons and even-scale flag-only proof
+  opportunities remain. Detailed costs stay deferred; backend handoff is pending.
+- All-target Clippy with warnings denied passes; the final interval-validity
+  change also passes focused Clippy and all eight compare-scale tests:
+  /tmp/llparse_compare_scales_clippy.log,
+  /tmp/llparse_compare_scales_final_clippy.log and
+  /tmp/llparse_compare_scales_final_tests.log. Formatting/diff checks pass.
+  Diagnostics rebuilt in the main target. Python main was subsequently updated
+  at the user's request; reference reconciliation is the next separate chunk.

@@ -122,7 +122,7 @@ def main():
     if args.rust_binary:
         for fixture in dict.fromkeys(prefix[0] for prefix in cases):
             expected = "\n".join("\t".join(row.split("\t")[1:]) for row in rows if row.split("\t")[0] == fixture) + "\n"
-            result = subprocess.run([str(args.rust_binary.resolve()), str(ROOT / "tests/fixtures" / fixture), "--unlimited"], text=True, capture_output=True, timeout=60)
+            result = subprocess.run([str(args.rust_binary.resolve()), str(ROOT / "tests/fixtures" / fixture), "--unlimited", "--no-compare-scales"], text=True, capture_output=True, timeout=60)
             if result.returncode or result.stderr or result.stdout != expected:
                 diff = "".join(difflib.unified_diff(expected.splitlines(True), result.stdout.splitlines(True), fromfile="Python", tofile="Rust"))
                 raise SystemExit(f"selection mismatch: {fixture}\n{result.stderr}\n{diff}")

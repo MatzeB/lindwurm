@@ -1,6 +1,6 @@
 use llparse::llvm_analysis::{
     iv_users::collect_counter_uses,
-    lsr_candidates::{CandidateInputs, CandidatePlan},
+    lsr_candidates::{CandidateInputs, CandidatePlan, GenerationOptions},
     lsr_fixups::group_fixups,
     lsr_policy::{Cost, X86StrengthReductionPolicy},
     lsr_selection::{SelectionOptions, SelectionStatus, select_formulas},
@@ -21,7 +21,16 @@ fn candidates<'a>(
     let uses = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
     let groups = group_fixups(&mut analysis, header, &uses, &policy).unwrap();
     let inputs = CandidateInputs::collect(&mut analysis, header, &uses).unwrap();
-    let mut plan = CandidatePlan::new(&mut analysis, &groups, inputs, &policy).unwrap();
+    let mut plan = CandidatePlan::new_with_options(
+        &mut analysis,
+        &groups,
+        inputs,
+        &policy,
+        GenerationOptions {
+            compare_scales: false,
+        },
+    )
+    .unwrap();
     while plan
         .generate_next(&mut analysis, &policy)
         .unwrap()

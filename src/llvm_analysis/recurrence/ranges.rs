@@ -26,9 +26,26 @@ impl ValueRange {
             }
         }
     }
-    pub(super) fn fits(&self, bits: u32, signed: bool) -> bool {
+    /// Whether this mathematical interval fits a nonzero LLVM integer width.
+    pub fn fits(&self, bits: u32, signed: bool) -> bool {
+        if bits == 0 {
+            return false;
+        }
         let full = Self::full(bits, signed);
         self.low <= self.high && self.low >= full.low && self.high <= full.high
+    }
+    /// Scale as mathematical integers, without truncating to an LLVM width.
+    pub fn scale(&self, factor: impl Into<BigInt>) -> Self {
+        if self.low > self.high {
+            return self.clone();
+        }
+        let factor = factor.into();
+        let a = &self.low * &factor;
+        let b = &self.high * factor;
+        Self {
+            low: a.clone().min(b.clone()),
+            high: a.max(b),
+        }
     }
     pub(super) fn point(value: BigInt) -> Self {
         Self {
