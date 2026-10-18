@@ -33,7 +33,7 @@ would miss these even though the useful computations fit XMM registers.
 | 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
 | 3 | 128-bit AVX forms of the supported SSE2 operations | Implemented |
 | 3 | SSE3/SSSE3/SSE4 selection and shuffle costing | Planned |
-| 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Scalar GEPs and all-active gathers; YMM for lane-wise graphs; other cases planned |
+| 4 | Vector GEPs, masked memory and gathers; wider registers and their ABI | Scalar GEPs and all-active gathers; AVX masked loads and stores; YMM for lane-wise graphs; other cases planned |
 
 Matrix's native IR needs vector pointers, masked gathers and reductions.
 Linpack additionally needs wide arithmetic and casts. These are separate steps;

@@ -555,12 +555,12 @@ time a change before keeping it.
    lane by lane (item 3, and `ashr` by a variable splat count, which
    `_unroll()` packs only for constant counts). Time the winners in a
    quiet window.
-2. **AVX masked loads and stores** (~6e10; TSVC ControlFlow, HACCKernels,
-   ReedSolomon, srad). The same hook in `expand_masked_memory`: promote the
-   mask to lane width (`isel/vector_masks.py`), teach `_ymm_operation()` and
-   the operation actions in `x86/isel/vector_legalize.py`, select
-   `VMASKMOVPS/PD` and `VPMASKMOVD/Q`, plus a blend for a passthru that is
-   not poison. Per-lane branches now also push the whole graph lane by lane.
+2. **Masked memory leftovers**: AVX masked loads and stores of whole XMM or
+   YMM registers are `vmaskmov*` now. Still expanded: those wider than 256
+   bits (LLVM splits them) or narrower than 128 (LLVM widens them), byte and
+   word lanes (AVX-512 only), and masks that `_lane_bound_masks()` keeps
+   `<N x i1>`. ReedSolomon `rsenc_204`'s remaining gap is its gathers under
+   a variable mask (1); `set_masked_mask()` shows the promotion they need.
 3. **Packed integer min/max and the saturating-truncate match** (~6.4e10;
    PAQ8p `contextModel2` 148 against 20 instructions per iteration, mpeg2
    IDCT). Select `pminsd`/`pmaxsd` and the rest; match clamp-to-i16 plus
@@ -607,8 +607,8 @@ time a change before keeping it.
     libcall sits on a cold path and the registers stay live on the hot one.
 
 Follow-up profiling maps JM/lencod to gathers, TSVC Expansion-dbl and
-InductionVariable-dbl to masked memory and cross-half shuffles, and SmallPT
-to `sqrt` libcall expansion. See doc/benchmark_log.md, "2026-10-17: shared
+InductionVariable-dbl to masked memory (done) and cross-half shuffles, and
+SmallPT to `sqrt` libcall expansion. See doc/benchmark_log.md, "2026-10-17: shared
 search masks and the remaining profile gaps".
 
 ## Smaller items

@@ -35,6 +35,69 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-17: AVX masked loads and stores
+
+**Change:** masked loads and stores as `vmaskmov*` (`e33b58c`, with the
+table fix `e23930b`), measured as `7e00d36` before the rebase onto the
+gathers; baseline `8969cb8`, the legality hook alone. With AVX,
+masked loads and stores of whole XMM or YMM registers of 32- or 64-bit lanes
+stay calls instead of a branch and scalar access per lane.
+
+Own-code callgrind Ir (the executable's own instructions, without shared
+libraries) of the 34 programs that contain masked loads or stores, from the
+same `clang -O3 -march=native` IR for all three configurations, with llc
+21.1.8 as the reference. All configurations passed the suite's output
+checks. Callgrind ran at low priority on CPUs 4–15, with one run per
+program. The state is `~/llparse_bench_state/claude2`. valgrind cannot run
+llc's GFNI and AVX-VNNI code in JM/lencod and MiBench/consumer-jpeg; neither
+changes with this commit. Programs omitted from the table changed by less
+than 0.01% or not at all: loop_unroll, chomp, lencod, Obsequi, smg2000,
+AMGmk, bullet, neural, consumer-jpeg, timberwolfmc, unix-tbl, pairlocalalign
+and cjpeg.
+
+| Program | Before Ir | After Ir | Change | llc Ir |
+|---|---:|---:|---:|---:|
+| TSVC/ControlFlow-flt | 39,680,625,373 | 7,729,618,723 | −80.52% | 7,288,202,715 |
+| TSVC/ControlFlow-dbl | 33,370,773,591 | 10,683,438,829 | −67.99% | 10,059,926,072 |
+| Misc/ReedSolomon | 31,413,809,934 | 27,053,793,210 | −13.88% | 17,503,078,325 |
+| TSVC/Expansion-flt | 8,461,558,750 | 5,333,242,905 | −36.97% | 4,175,474,796 |
+| TSVC/Expansion-dbl | 9,514,570,944 | 7,151,695,105 | −24.83% | 5,900,893,059 |
+| TSVC/InductionVariable-dbl | 14,904,567,193 | 12,920,767,193 | −13.31% | 11,397,107,675 |
+| TSVC/InductionVariable-flt | 12,336,111,267 | 10,461,511,267 | −15.20% | 9,067,598,259 |
+| DOE-ProxyApps-C++/HACCKernels | 3,208,653,063 | 1,543,136,254 | −51.91% | 1,325,325,739 |
+| BenchmarkGame/fannkuch | 10,314,015,101 | 9,491,357,641 | −7.98% | 9,378,163,574 |
+| DOE-ProxyApps-C++/CLAMR | 7,880,078,234 | 7,609,467,694 | −3.43% | 6,936,604,813 |
+| TSVC/ControlLoops-flt | 4,032,420,240 | 3,779,863,520 | −6.26% | 3,571,751,964 |
+| TSVC/ControlLoops-dbl | 5,182,876,783 | 4,999,200,063 | −3.54% | 4,721,504,714 |
+| nbench | 5,526,873,845 | 5,400,619,008 | −2.28% | 5,113,527,970 |
+| Rodinia/srad | 540,562,133 | 423,804,534 | −21.60% | 387,872,257 |
+| Stanford/Puzzle | 442,654,554 | 386,691,054 | −12.64% | 374,390,054 |
+| DOE-ProxyApps-C++/PENNANT | 2,421,383,365 | 2,396,169,285 | −1.04% | 2,168,045,067 |
+| MiBench/consumer-lame | 773,821,330 | 759,048,612 | −1.91% | 588,754,609 |
+| McCat/18-imp/imp | 369,945,128 | 363,626,941 | −1.71% | 384,508,736 |
+| sgefa | 270,104,056 | 264,427,504 | −2.10% | 213,394,470 |
+| MallocBench/espresso | 1,531,385,661 | 1,530,469,876 | −0.06% | 1,480,773,660 |
+| Stanford/Queens | 78,616,059 | 78,606,056 | −0.01% | 74,041,271 |
+
+The sum over all 34 programs is 356.6e9 before and 284.7e9 after (−71.9e9).
+The functions behind the largest changes:
+
+| Function | Before Ir | After Ir | llc Ir |
+|---|---:|---:|---:|
+| ControlFlow-flt `s2711` | 6,993,844,640 | 242,026,035 | 214,151,944 |
+| ControlFlow-flt `s2712` | 6,231,170,240 | 279,216,735 | 251,342,641 |
+| ControlFlow-flt `s271` | 5,496,544,640 | 242,026,035 | 214,151,944 |
+| Expansion-flt `s253` | 3,303,180,201 | 174,864,356 | 166,552,683 |
+| Expansion-dbl `s253` | 2,712,460,194 | 349,584,355 | 332,952,682 |
+| InductionVariable-dbl `s124` | 2,639,203,835 | 655,403,835 | 546,220,042 |
+| ReedSolomon `rsdec_204` | 21,021,207,984 | 17,840,099,637 | 14,713,271,464 |
+| ReedSolomon `rsenc_204` | 10,049,082,753 | 8,870,177,877 | 2,455,820,603 |
+| HACCKernels `GravityForceKernel4` | 999,314,111 | 438,554,502 | 384,493,314 |
+
+ReedSolomon's remaining gap is its masked gathers. No cycle check has been
+run yet: Ir overstates the cost of masked moves, and timing waits for a
+quiet window.
+
 ## 2026-10-17: AVX2 gathers and per-lane address arithmetic
 
 **Change:** gathers kept on CPUs with fast AVX2 gathers and selected as
