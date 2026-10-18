@@ -45,7 +45,7 @@ fn without_names(mut module: Module) -> String {
 }
 
 #[test]
-fn loads_and_stores_match_python_fixtures_with_stable_handles() {
+fn loads_and_stores_match_python_apart_from_reused_counter_flags() {
     for bits in [16, 32, 64] {
         for load in [false, true] {
             let source = SOURCE.replace("i32", &format!("i{bits}"));
@@ -93,6 +93,32 @@ fn loads_and_stores_match_python_fixtures_with_stable_handles() {
                 _ => unreachable!(),
             };
             let expected = llvm_parse::parse_module(expected).unwrap();
+            // Python's general expander drops flags when reusing this counter
+            // (PY-017). This pattern rewrite adds no counter uses, so retaining
+            // its source promises is valid. Check that exact difference before
+            // normalizing this one instruction for the remaining IR comparison.
+            let flags = module
+                .instruction(body[4])
+                .unwrap()
+                .integer_flags()
+                .unwrap();
+            assert!(flags.nuw && flags.nsw);
+            let expected_loop = expected.function(function(&expected)).unwrap().blocks()[1];
+            let expected_update = expected.block(expected_loop).unwrap().instructions()[4];
+            assert_eq!(
+                expected.instruction(expected_update).unwrap().opcode,
+                Opcode::Add
+            );
+            assert_eq!(
+                expected
+                    .instruction(expected_update)
+                    .unwrap()
+                    .integer_flags(),
+                Some(IntegerFlags::default())
+            );
+            module
+                .set_integer_flags(body[4], IntegerFlags::default())
+                .unwrap();
             assert_eq!(without_names(module), without_names(expected));
         }
     }

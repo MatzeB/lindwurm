@@ -15,7 +15,8 @@ import tempfile
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
-REFERENCE = "25e56113b6db2ba06884855ef1eb7b9d163d6f68"
+HISTORICAL_REFERENCE = "25e56113b6db2ba06884855ef1eb7b9d163d6f68"
+REFERENCE = "af583f584cd339bab94fe36ddfd19d3b73b85670"
 CASES = {"affine": "loop", "complex": "loop", "address": "loop", "nested": "inner", "pointer_nested": "inner"}
 
 

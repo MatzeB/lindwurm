@@ -1,16 +1,15 @@
 # General strength-reduction port
 
-Reference: Python llparse at `25e56113b6db2ba06884855ef1eb7b9d163d6f68`,
+Reference: Python llparse at `af583f584cd339bab94fe36ddfd19d3b73b85670`,
 especially llvm_analysis/recurrence.py, isel/lsr_formula.py,
 isel/strength_reduction.py, isel/lsr_expand.py and x86/strength_reduction.py.
 The Python checkout is read-only. Further IR changes should serve this port's
 concrete needs; a complete LLVM verifier is not a prerequisite.
 
-Python `main` has since advanced to `af583f58`, including fixes for PY-001
-through PY-020. The original frozen oracles still use `25e56113`; pass
-`--python-root ~/dev/llparse_reference_25e56113` to replay them. Targeted checks
-of the fixed revision pass; rebasing the frozen comparisons is a separate
-remaining step. See [Python fix status](python_bugs.md#fix-status-2026-10-17).
+The analysis, range, register, use, seven-stage candidate, solver and native-pass
+oracles now use this fixed revision. Historical bug reproducers retain the
+original `25e56113` pin, available at `~/dev/llparse_reference_25e56113`.
+See [Python fix status](python_bugs.md#fix-status-2026-10-17).
 
 ## What currently runs
 
@@ -797,7 +796,7 @@ An additional 64 nested-loop executions check that outer post-increment reads
 change the inner start correctly, for both pre/post reads of the inner counter.
 
 ```sh
-~/dev/llparse/.venv/bin/python scripts/compare_lsr_phi_reuse.py --rust-binary ../llparse_rusty_target/debug/examples/lsr_expand --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+~/dev/llparse/.venv/bin/python scripts/compare_lsr_phi_reuse.py --python-root ~/dev/llparse_reference_25e56113 --rust-binary ../llparse_rusty_target/debug/examples/lsr_expand --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
 ```
 
 General formula selection and fixup application are next. Compare rescaling and
@@ -923,3 +922,25 @@ inputs. `GenerationOptions { compare_scales: false }` and the diagnostics'
 and the opt-in automatic driver include the new stage. The replay still matches
 6,535 actual Python observations and 50 actual `_solve` results with provisional
 costs. These are scoped oracle checks, not eight-stage or final-pass parity.
+
+
+## Fixed-reference oracle refresh
+
+All current oracle manifests are regenerated from Python `af583f58`. Algebra,
+recurrence/range/register queries, use classification, grouping, seven-stage
+candidates and provisional solver choices have unchanged expected values.
+Live native diagnostics still match them, with the previously documented slot,
+constant-extension and precision refinements. Original/native/Python expansion
+comparisons pass all 640 LLVM executions on the fixed reference.
+
+The 16 native-pass snapshots also use the fixed Python revision. Six
+scaled-address outputs now drop counter `nuw`/`nsw` flags during general PHI
+reuse (PY-017). Rust's pattern rewrite preserves those source flags because it
+does not introduce counter uses. Its fixture comparison asserts both versions'
+exact flags before normalizing that one update; other IR still compares exactly.
+This is an explicit poison refinement, not byte-for-byte final-pass parity.
+
+The candidate/solver inventory still excludes the additional CompareScale stage;
+that stage has separate native zero-equivalence and LLVM execution coverage.
+Default-driver integration, remaining preparation and broader final-pass parity
+are still pending.

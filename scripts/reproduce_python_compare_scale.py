@@ -9,7 +9,7 @@ import sys
 import tempfile
 from types import MethodType, SimpleNamespace
 sys.dont_write_bytecode = True
-from compare_lsr_expansion import REFERENCE, ROOT
+from compare_lsr_expansion import HISTORICAL_REFERENCE as REFERENCE, ROOT
 
 
 def main():

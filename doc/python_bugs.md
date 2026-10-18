@@ -39,9 +39,10 @@ and execution. This is targeted fix verification, not full-pass parity.
 
 The historical pin remains available at `~/dev/llparse_reference_25e56113`.
 These two scripts choose it by default when present; `--expect-fixed` chooses
-`~/dev/llparse`. Other pinned oracle/reproducer scripts can use
-`--python-root ~/dev/llparse_reference_25e56113`. Their frozen expectations have
-not yet been rebased to the fixed implementation. Generated x86/asm2mir support
+`~/dev/llparse`. Historical reproducers (including the PHI-reuse comparison) can use
+`--python-root ~/dev/llparse_reference_25e56113`. Active algebra/analysis/use/
+candidate/solver and native-pass oracle manifests now use the fixed revision;
+the separate historical reproducers retain their original failure assertions. Generated x86/asm2mir support
 in the historical worktree links to the existing generated files; tracked
 source remains at the original pin.
 

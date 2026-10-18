@@ -1,5 +1,5 @@
 {
-  "python_revision": "25e56113b6db2ba06884855ef1eb7b9d163d6f68",
+  "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
   "phase": "Actual _solve with provisional shared-register/update/local-add cost callback; detailed target costs deferred",
   "candidates_sha256": "cca749590542b0eb72e019976520f83443f08aef9bb7b1787991732d6c6e7755",
   "fixtures": {
@@ -22,11 +22,11 @@
     "lsr_cross_use.ll": "40032d66af68df46099626397d4142b0f91b2b37a923b91fd98663822ee71745"
   },
   "inputs": {
-    "llvm_analysis/recurrence.py": "32b6df0fbcd87a788dc8b853d09adc79aae78b3c8580a58522e304f12fea41ea",
+    "llvm_analysis/recurrence.py": "f12491d352f608bcd26a4e7ce1699cab073b7f0f643d55545e20539baa8b1294",
     "llvm_analysis/loops.py": "97c91bce31e8a590ec2886b32e2e65c1755fe5d7ebc59c1090a4ee17edad07b7",
     "isel/preparation.py": "d3bde8ff0ecea3e15c89bd314b892b9ccf7ff8427f03ffc818285f4ff133e41c",
-    "isel/strength_reduction.py": "0e0dfe3df5294bfad79d80505e9b1c2bebcce6e8f1611eabcd9d7e806b2c5785",
-    "isel/lsr_formula.py": "6e6940a90a5e0ab39e42c35fccff413895f9cbe99668495e77a64f7e20a337d1",
+    "isel/strength_reduction.py": "f9b77195a6f1d88205d8e23538d4df293b178d7ba1f2c2b175d3b271ed069e7e",
+    "isel/lsr_formula.py": "8679a6a4b617cc1caf67eb1db77eeae6aabfdf8975f7aa5c8823605cf3c7cce0",
     "x86/strength_reduction.py": "3cdf809b17f5565d4f3dfc6fff93c55539ccfd482d0f74031a69f3b6a049c7c8"
   },
   "loops": 50,

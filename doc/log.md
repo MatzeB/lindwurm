@@ -9213,3 +9213,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   support linked from the current checkout. Existing frozen oracle hashes are
   unchanged. Rebasing those expectations and final-pass comparisons onto the
   fixed main revision remains the next reference-integration item.
+
+## 2026-10-17 — Rebase oracles onto fixed Python main
+
+- Regenerated all twelve algebra/recurrence/range/register/use/candidate/solver
+  manifests from af583f584cd339bab94fe36ddfd19d3b73b85670. Their TSV expectations
+  are unchanged; revision and source hashes now identify fixed Python main.
+  Current expansion/selection checks use the new pin; historical PHI-reuse and
+  bug reproducers explicitly retain HISTORICAL_REFERENCE.
+- Live native diagnostics pass against fixed Python: 381 ordinary descriptions,
+  690 extended queries, 625 range observations, 4,639 register operations,
+  1,467 extension operations, 122 IV users, 122 classified uses, 212 grouping
+  observations, 380 formula observations, 6,535 seven-stage candidate
+  observations and 50 actual solver results with provisional costs. Previously
+  documented constant/slot/range refinements remain explicit. Logs are
+  /tmp/llparse_fixed_live_*.log and /tmp/llparse_fixed_oracle_selection.log.
+- Original/native/fixed-Python expansion results match across all 640 LLVM
+  executions: /tmp/llparse_fixed_expansion_execution.log.
+- Regenerated all sixteen native-pass snapshots and complete imported-code
+  provenance. Six scaled-address cases now drop reused counter wrap flags due
+  to PY-017. The native pattern rewrite retains its source flags without adding
+  counter uses. Its comparison asserts the exact flag difference before
+  normalizing only that update; all remaining IR compares exactly.
+- All 62 tests across countdown, LCSSA, scaled-address and pass targets pass:
+  /tmp/llparse_fixed_pass_oracle_tests.log. Snapshot regeneration is reproducible:
+  /tmp/llparse_fixed_pass_oracle_check.log.
+- The refreshed candidate/solver inventory still has seven stages. CompareScale
+  is covered separately by native zero-equivalence and LLVM execution tests.
+  This refresh does not establish full eight-stage search or final-pass parity;
+  default-driver integration and remaining loop/edge preparation are next.
+- Focused Clippy with warnings denied passes for the changed comparison target:
+  /tmp/llparse_fixed_oracle_clippy.log. Formatting and diff checks pass.
