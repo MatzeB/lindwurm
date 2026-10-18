@@ -154,22 +154,7 @@ impl ApplicationPlan {
                     None
                 };
                 let before = if user.opcode == Opcode::Phi {
-                    let incoming = user
-                        .phi_incomings()
-                        .ok_or(IrError::InvalidPhi)?
-                        .find(|i| i.value == fixup.slot)
-                        .ok_or(ApplicationError::InvalidFixup)?;
-                    let ValueKind::Block(block) = module
-                        .value(
-                            module
-                                .operand(incoming.predecessor)?
-                                .value
-                                .ok_or(IrError::InvalidPhi)?,
-                        )?
-                        .kind
-                    else {
-                        return Err(IrError::InvalidPhi.into());
-                    };
+                    let block = module.phi_incoming_edge(fixup.slot)?.source;
                     *module
                         .block(block)?
                         .instructions()

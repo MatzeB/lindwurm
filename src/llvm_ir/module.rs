@@ -57,6 +57,7 @@ mod noalias_declarations;
 mod noalias_dominance;
 mod operand_views;
 mod parameter_edits;
+mod phi_edges;
 mod phi_edits;
 mod pointer_facts;
 mod pointer_metadata;
@@ -82,6 +83,7 @@ mod tail_calls;
 #[cfg(test)]
 mod target_extension_tests;
 mod traversal;
+pub use phi_edges::PhiIncomingEdge;
 mod type_aliases;
 mod type_binding;
 mod type_queries;

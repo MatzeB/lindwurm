@@ -9742,3 +9742,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_increment_placement_final_clippy2.log. Formatting/diff checks pass.
 - Remaining: IV chains, critical/EH-edge application and broader output parity.
   The full IR goal remains active; backend handoff has not been reached.
+
+## 2026-10-18 — Resolve and split exact PHI incoming edges
+
+- Added PhiIncomingEdge and phi_incoming_edge(value_slot), resolving native
+  operand handles to ordered CFG successor occurrences. Value slots are checked;
+  label/non-PHI slots are rejected. Parallel edges resolve independently of
+  other PHIs' incoming-pair ordering. Native formula application shares this
+  query instead of decoding PHI predecessor operands itself.
+- Added split_phi_incoming_edge with input/output verification and rollback of
+  allocations, block layout, names, operands, reverse-use order and use-order
+  hints. Original instruction/result/operand identities survive successful
+  splits. Branch/switch, invoke-normal and callbr-default edges are supported;
+  unwind/indirect edges explicitly reject without mutation. Analyses must be
+  rebuilt after CFG mutation.
+- A real equivalent widened formula reading an invoke result fails safely at
+  the original insertion point, then applies after normal-edge preparation.
+  LLVM verifies the output and eight boundary inputs execute identically.
+  Added native-construction, parallel-edge, callbr, staged-slot and unwind
+  cases, plus injected late-failure rollback with debug/use-order hints.
+- Recorded PY-025: the Python rewrite helper places casts before their defining
+  invoke for this caller-selected formula. The reproducer confirms LLVM's
+  rejection and verifies the same helper after explicit normal-edge splitting.
+  This does not establish that the automatic Python solver selects the formula.
+- The 38-test focused gate passes (CFG edits, dominance, application, native
+  pipeline and new PHI edges): /tmp/llparse_phi_edges_final_gate.log. The final
+  internal rollback test passes: /tmp/llparse_phi_edges_resume_unit.log.
+  Final library/new-target/application Clippy with denied warnings and fmt
+  pass: /tmp/llparse_phi_edges_resume_clippy.log and
+  /tmp/llparse_phi_edges_resume_fmt.log.
+- Automatic pipeline edge preparation is still pending: CFG edits must precede
+  rebuilding recurrence/candidate/application snapshots. IV chains, specialized
+  EH/indirect handling and broader parity remain unfinished. Target costs stay
+  deferred; the full IR goal remains active.

@@ -85,6 +85,7 @@ pub use module::FunctionEntryProfile;
 pub use module::MAX_ALIGNMENT;
 pub use module::NoAliasScopeConflict;
 pub use module::NoAliasScopeDeclaration;
+pub use module::PhiIncomingEdge;
 pub use module::PointerResultMetadata;
 pub use module::PostDominanceInfo;
 pub use module::RegionClone;

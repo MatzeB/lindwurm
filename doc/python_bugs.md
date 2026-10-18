@@ -35,7 +35,7 @@ reproduction details.
 Verification on this revision: 63 focused Python unit tests and two parser
 transcript tests pass. The PY-019 and PY-020 scripts now accept `--expect-fixed`;
 the actual helpers preserve the original truth tables under LLVM verification
-and execution. This is targeted fix verification, not full-pass parity. PY-021–024 below are new
+and execution. This is targeted fix verification, not full-pass parity. PY-021–025 below are new
 open findings on this fixed revision.
 
 The historical pin remains available at `~/dev/llparse_reference_25e56113`.
@@ -857,3 +857,39 @@ updates without equating independently produced opaque values. Regressions in
 poison sources, weaker/identical overflow promises and execution with poison x.
 The analogous flag-strength concern in cleanup is covered by native tests;
 the concrete Python reproducer above establishes canceled-input introduction.
+
+## PY-025: PHI widening expands an invoke result before its definition
+
+**Affected:** `isel/strength_reduction.py::_rewrite_phi` / `_expand_fixup` and
+`isel/lsr_expand.py::Expander`. Reproduced on fixed main
+`af583f584cd339bab94fe36ddfd19d3b73b85670` on 2026-10-18; remains open.
+
+Fixture: `tests/fixtures/lsr_invoke_phi_edge.ll`. A loop invokes an i32 identity
+function and feeds its result into a single-input PHI in the normal destination.
+A selected basic formula holds the same value zero-extended to i64 and truncates
+it back to i32 for the PHI, so it is equivalent for every input bit pattern.
+The actual rewrite helper only splits certain critical edges with multiple
+incoming pairs. For this single-input PHI it expands before the predecessor's
+terminator: the invoke itself. The emitted zext therefore reads the invoke
+result before it exists. LLVM verifies the original and rejects the transformed
+module with `Instruction does not dominate all uses!`.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_invoke_phi.py --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+This invokes the actual helpers with an equivalent selected formula; it does
+not establish that the automatic full-pass solver selects that formula.
+`--expect-fixed` checks a future fix. `--prepare-edge` first invokes the existing
+Python split helper on the normal edge, then the same rewrite LLVM-verifies.
+Thus the issue is result availability at the expansion point, independently of
+the usual source/destination successor-count definition of a critical edge.
+
+Native application rejects the unprepared point with UnavailableValue and leaves
+the source slots unchanged. The native `split_phi_incoming_edge` API prepares
+the precise normal edge while retaining PHI operand IDs. Rebuilding analysis
+and application snapshots then emits both casts in the new edge block. The
+regression in `tests/llvm_phi_edges.rs` LLVM-verifies and executes original and
+transformed loops at eight i32 boundaries. Unwind/indirect splitting remains
+explicitly unsupported; automatic default-pipeline edge preparation is separate
+remaining work, not claimed as implemented by this fix.

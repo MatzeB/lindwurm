@@ -918,6 +918,27 @@ repeated entries from one predecessor to reference the same value. Branches,
 switches, and invoke/callbr normal/default edges can be split this way. Indirect
 destinations and unwind edges require specialized transformations and are
 rejected before mutation. New branches inherit the source debug location.
+`phi_incoming_edge(value_slot)` resolves a native PHI value operand to
+`PhiIncomingEdge { source, destination, successor_index }`. Parallel occurrences
+follow that predecessor's incoming-pair order, independent of other PHIs' pair
+ordering. Label/non-PHI slots are rejected; a staged value is permitted when
+the predecessor and source CFG resolve. This is a handle query, not a parse or
+name lookup.
+
+`split_phi_incoming_edge(value_slot, name)` splits that precise occurrence and
+verifies input/output. It preserves every original PHI slot and result ID and
+repairs the matching label occurrence in all destination PHIs. Rejected edits
+restore block order, operands, reverse-use order, names, arena sizes and active
+use-order hints, including a failure after allocation. The transaction is limited
+to the existing edge splitter's allocations and CFG/PHI-label edits. Supported
+edge kinds are the same as split_edge; unwind/EH and indirect destinations need
+specialized transformations. Analyses must be rebuilt after successful edits.
+
+This creates a legal expansion point after an invoke on its normal edge, even
+when its destination PHI has only one incoming pair. Before-invoke expansion
+cannot read that result. Native application uses phi_incoming_edge to validate
+PHI value anchors and treats edge preparation as an explicit caller phase.
+The IR helper does not imply automatic whole-pipeline critical-edge preparation.
 `split_predecessors(destination, predecessors, name)` groups all edges from
 selected branch/switch sources through a new block immediately before the
 destination. Each original PHI retains its result identity and metadata; a
