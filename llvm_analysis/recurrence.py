@@ -467,10 +467,36 @@ def _exit_count(
         count = -((limit - start) // -step)
     else:
         return None
-    # The counter must not wrap on the way to its bound.
-    if not _fits(min(start, limit), max(start, limit), bits, signed):
+    count = max(count, 0)
+    # The counter must not wrap on the way to the first value that fails
+    # the test, which a step other than one may take past the bound.
+    end = start + count * step
+    if not _fits(min(start, end), max(start, end), bits, signed):
         return None
-    return max(count, 0)
+    return count
+
+
+def _dominates_latches(
+    block: BasicBlock,
+    header: BasicBlock,
+    latches: list[BasicBlock],
+    blocks: set[BasicBlock],
+) -> bool:
+    """Whether every path through the loop from `header` to one of its
+    `latches` passes `block`."""
+    if block is header:
+        return True
+    seen = {header, block}
+    stack = [header]
+    while stack:
+        current = stack.pop()
+        for successor in current.successors():
+            if successor in blocks and successor not in seen:
+                if successor in latches:
+                    return False
+                seen.add(successor)
+                stack.append(successor)
+    return True
 
 
 _SWAPPED = {
@@ -743,7 +769,9 @@ class LoopRecurrences:
         """The most times the loop can take its back edge, where an exit test
         at its header or latch compares a counter with a constant step with
         a bound of known range, as SCEV's `getConstantMaxBackedgeTakenCount`
-        finds it for such loops; the smallest over those exits."""
+        finds it for such loops; the smallest over those exits. An exit test
+        counts only where every iteration runs it: its block dominates all
+        latches."""
         if header in self._counts:
             return self._counts[header]
         self._counts[header] = None
@@ -752,6 +780,8 @@ class LoopRecurrences:
         latches = [p for p in header.predecessors() if p in loop.blocks]
         best: int | None = None
         for block in dict.fromkeys([header, *latches]):
+            if not _dominates_latches(block, header, latches, loop.blocks):
+                continue
             count = _exit_count(analysis, block, loop.blocks)
             if count is not None and (best is None or count < best):
                 best = count
@@ -887,7 +917,8 @@ class LoopRecurrences:
 
     def min_max(self, kind: str, bits: int, operands: Iterable[Linear]) -> Linear:
         """The maximum or minimum of `operands`, as SCEV folds it: nested ones
-        of the same kind flatten, constants combine, duplicates go."""
+        of the same kind and width flatten, constants combine, duplicates
+        go. A wider one is read truncated, which does not commute with it."""
         signed = kind[0] == "s"
         pick = max if kind.endswith("max") else min
         flat: list[Linear] = []
@@ -897,6 +928,7 @@ class LoopRecurrences:
             if (
                 isinstance(nested, MinMax)
                 and nested.kind == kind
+                and nested.bits == bits
                 and not operand.constant
                 and operand.terms[0][1] == 1
             ):

@@ -7,6 +7,8 @@ from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import (
     Extended,
     LoopRecurrences,
+    MinMax,
+    Rec,
     Recurrences,
     _own_range,
     format_expression,
@@ -881,3 +883,106 @@ def test_a_lone_product_is_not_factorized() -> None:
     assert format_linear(product, _name) == f"({names})"
     # The arguments and the products made along the way.
     assert len(manager._ranks) < 3 * count
+
+
+def test_min_max_does_not_flatten_through_a_truncation() -> None:
+    # umax(trunc(umax(a, b)), 7) is not umax(a, b, 7) in any width.
+    source = """
+declare i16 @llvm.umax.i16(i16, i16)
+declare i8 @llvm.umax.i8(i8, i8)
+define i8 @f(i16 %a, i16 %b, i1 %choose) {
+entry:
+  br label %loop
+loop:
+  %wide = call i16 @llvm.umax.i16(i16 %a, i16 %b)
+  %narrow = trunc i16 %wide to i8
+  %outer = call i8 @llvm.umax.i8(i8 %narrow, i8 7)
+  br i1 %choose, label %loop, label %exit
+exit:
+  ret i8 %outer
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    (loop,) = function_loops(function)
+    recurrences = LoopRecurrences([loop]).of(loop.header)
+    outer = loop.header.instructions[2]
+    described = recurrences.describe(outer)
+    assert described is not None
+    ((term, factor),) = described.start.terms
+    assert factor == 1
+    assert isinstance(term, MinMax)
+    assert term.bits == 8
+    assert [operand.bits for operand in term.operands] == [8, 8]
+    ((inner, _),) = term.operands[1].terms
+    assert isinstance(inner, MinMax)
+    assert inner.bits == 16
+
+
+def _counts(source: str) -> dict[str, int | None]:
+    module = parse(StringIO(source))
+    assert module is not None
+    counts: dict[str, int | None] = {}
+    for function in module.functions:
+        (loop,) = function_loops(function)
+        manager = LoopRecurrences([loop])
+        counts[function.name] = manager.max_backedge_count(loop.header)
+    return counts
+
+
+def test_a_step_past_the_bound_must_not_wrap() -> None:
+    # 0, 100, 200 pass `ult 250`; the next update wraps 300 to 44, which
+    # passes too. With bound 200 the counter stops at 200 unwrapped.
+    source = """
+define void @overshoot() {
+entry:
+  br label %loop
+loop:
+  %iv = phi i8 [ 0, %entry ], [ %next, %latch ]
+  %go = icmp ult i8 %iv, 250
+  br i1 %go, label %latch, label %exit
+latch:
+  %next = add i8 %iv, 100
+  br label %loop
+exit:
+  ret void
+}
+"""
+    assert _counts(source) == {"overshoot": None}
+    assert _counts(source.replace("250", "200")) == {"overshoot": 2}
+
+
+def test_an_exit_test_that_iterations_bypass_bounds_nothing() -> None:
+    source = """
+define void @bypass(i1 %choose) {
+entry:
+  br label %loop
+loop:
+  %iv = phi i8 [ 0, %entry ], [ %a, %fast ], [ %b, %slow ]
+  br i1 %choose, label %fast, label %slow
+fast:
+  %a = add i8 %iv, 1
+  %go = icmp ult i8 %a, 3
+  br i1 %go, label %loop, label %exit
+slow:
+  %b = add i8 %iv, 1
+  br label %loop
+exit:
+  ret void
+}
+"""
+    assert _counts(source) == {"bypass": None}
+    module = parse(StringIO(source))
+    assert module is not None
+    (function,) = module.functions
+    (loop,) = function_loops(function)
+    manager = LoopRecurrences([loop])
+    described = manager.of(loop.header).describe(loop.header.instructions[0])
+    assert described is not None
+    form = manager.linear(
+        8, 0, [(Rec(loop.header, described.start, described.step), 1)]
+    )
+    # Nothing bounds the counter: it takes on every value.
+    assert manager.value_range(form, False, loop.header) in (None, (0, 255))
