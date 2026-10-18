@@ -9,6 +9,7 @@ dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
 Zero moves can move before a local flags definition when their assigned
 register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed.
+Branch terminators and their ordered successor probabilities stay intact.
 Repeated vector zeroes reuse a prior zero in the same assigned register
 within a bounded window, following only unique predecessors and stopping
 at register writes, clobbers, block arguments, joins or cycles.

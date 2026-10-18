@@ -12,6 +12,9 @@ the block's operations read what the predecessor passed for its arguments, and
 the copied terminator gets its own edges to where the original's lead. A block
 left without predecessors is removed. Every instruction counts but those that
 emit nothing (`UNSCHEDULED`, `NO_CODE`, operations of no machine opcode).
+Conditional predecessors retain their terminators and ordered probabilities.
+The copied exits have one successor with implicit probability one; this pass
+never duplicates a multi-successor terminator.
 
 `clone_properties` is the target's copy of an operation's properties, `None`
 for one it cannot copy, which keeps that block as it is. A block is not

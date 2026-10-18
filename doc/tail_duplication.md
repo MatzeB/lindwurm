@@ -39,6 +39,10 @@ needs no SSA repair: it has no successors that could use its values, and
 its outgoing edge goes to the exit, which takes one more incoming edge per
 copy. The copies of its operations read what each predecessor passed on its
 edge for the block's arguments; the copied terminator gets edges of its own.
+Each copied exit has one successor with implicit probability one. The pass
+leaves conditional predecessors intact, including their ordered probability
+slots, both before allocation and after the epilogue. It never copies a
+multi-successor terminator.
 
 Not copied are:
 

@@ -1,0 +1,87 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine,x86.passes.x86_duplicate_return_blocks@2 --early-tail-duplication=0
+// Arithmetic replacement leaves the weighted conditional intact. Copy the
+// return with its exit slot while preserving the weighted branch.
+// The return has one successor and carries no explicit probability tuple.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @weighted_return scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %a:x.rdi):
+    %flags:x.eflags = x.TEST64rr %a:x.gr64, %a:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x10000000, 0x70000000)] %flags:x.eflags
+    > ^cold
+    > ^hot
+  ^cold:
+    %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+    x.JMP_1
+    > ^return %s, %zero
+  ^hot:
+    %value:x.gr64[x.rdi] = x.LEA64r [1(#0)] %a:x.gr64
+    %result:x.gr64[x.rax] = x.MOV64rr %value:x.gr64
+    x.JMP_1
+    > ^return %s, %result
+  ^return(%state:state, %result_join:x.gr64[x.rax]):
+    x.RET64
+    > ^exit %state, %result_join
+  ^exit(%s_exit:state, %r_exit:x.rax):
+}
+// ```output
+// func @weighted_return scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%s:state, %a:x.rdi):
+//     %flags:x.eflags = x.TEST64rr %a:x.gr64, %a:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x10000000, 0x70000000)] %flags:x.eflags
+//     > ^cold
+//     > ^hot
+//   ^cold:
+//     %0:x.gr64<sub_32bit>[x.rax], %1:x.eflags = x.MOV32r0
+//     x.RET64
+//     > ^exit %s, %0
+//   ^hot:
+//     %2:x.gr64[x.rdi], %3:x.eflags = x.INC64r %a:x.gr64
+//     %result:x.gr64[x.rax] = x.MOV64rr %2:x.gr64
+//     x.RET64
+//     > ^exit %s, %result
+//   ^exit(%s_exit:state, %r_exit:x.rax):
+// }
+// ```
+
+// Tail-call copies retain argument/result state and the predecessor branch.
+func @weighted_tail_call scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    %12:x.gr64[x.rdi] = x.LEA64r [1(#0)] %2:x.gr64
+    x.JCC_1 [$x.not_equal, probabilities=(0x70000000, 0x10000000)] %11:x.eflags
+    > ^a %0
+    > ^b %0
+  ^done(%13:state, %14:x.gr64[x.rdi]):
+    %15:state = x.TAILJMPd64 [@use@PLT] %13:state, %14:x.rdi, %0:state
+    > ^exit %15, %4, %5, %6, %7, %8, %9, %10
+  ^a(%16:state):
+    %copy:x.gr64[x.rdi] = x.LEA64r [2(#0)] %12:x.gr64
+    x.JMP_1
+    > ^done %16, %copy
+  ^b(%17:state):
+    %18:x.gr64[x.rdi] = x.LEA64r [(#0,#1,2)] %3:x.gr64, %3:x.gr64
+    x.JMP_1
+    > ^done %17, %18
+  ^exit(%19:state, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+}
+// ```output
+// func @weighted_tail_call scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     %12:x.gr64[x.rdi] = x.LEA64r [1(#0)] %2:x.gr64
+//     x.JCC_1 [$x.not_equal, probabilities=(0x70000000, 0x10000000)] %11:x.eflags
+//     > ^a %0
+//     > ^b %0
+//   ^a(%13:state):
+//     %14:x.gr64[x.rdi], %15:x.eflags = x.ADD64ri32 [2] %12:x.gr64
+//     %16:state = x.TAILJMPd64 [@use@PLT] %13:state, %14:x.rdi, %0:state
+//     > ^exit %16, %4, %5, %6, %7, %8, %9, %10
+//   ^b(%17:state):
+//     %18:x.gr64[x.rdi] = x.LEA64r [(#0,#1,2)] %3:x.gr64, %3:x.gr64
+//     %19:state = x.TAILJMPd64 [@use@PLT] %17:state, %18:x.rdi, %0:state
+//     > ^exit %19, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+// }
+// ```

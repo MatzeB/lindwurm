@@ -171,8 +171,13 @@ prices every rotation. (There is no `CompleteLoopWeight` in LLVM.)
   of the split edge, block layout retargets edges in place, and a pass that
   splits a block (select lowering, masked memory, cmov conversion, branch
   condition splitting) moves the terminator with its edges, probabilities
-  included. The MIR verifier checks that a terminator's probabilities
-  match its edge count and sum to 1 within rounding.
+  included. Late combining rewrites arithmetic without replacing branch
+  terminators. Return duplication replaces unconditional jumps with copies
+  of single-successor returns or tail calls; conditional predecessor
+  branches retain their terminators and ordered probability slots. Such
+  single-successor terminators need no explicit tuple: their probability
+  is implicit. The MIR verifier accepts explicit probabilities only for
+  multiple successors and checks the edge count and sum within rounding.
 - **New branches** get probabilities as LLVM's isel gives them:
   - x86 selection copies them onto `JCC_1`, the jump table's `JMP64r` and
     the invoking call, whose edges keep the generic order;
@@ -231,9 +236,12 @@ mislead on such loops; that needs measuring first.
 
 ## Not implemented
 
-- LLVM's machine passes update the probabilities when they duplicate tails
-  or rewrite branches; ours keep them where the terminator survives and
-  otherwise fall back to the local estimate.
+- LLVM's machine passes update probabilities for general tail duplication
+  and branch rewrites. Our return duplication copies only single-successor
+  exits; it does not duplicate a conditional terminator. Any future pass
+  replacing a multi-successor terminator must transfer its ordered
+  probabilities when the edges stay the same, or recompute them for the
+  new edges.
 - `BlockFrequencyInfoImpl`'s treatment of irreducible loops (header weights
   from `IrrLoopHeaderWeight`) and its infinite-loop scale of 4096: our
   frequencies solve the system (analysis/README.md) and cap at 10^6.

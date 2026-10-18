@@ -465,9 +465,12 @@ places to measure first.
   among existing incoming registers (doc/regalloc.md). This fixes nsieve's
   count changing register between its join and header under the zero
   heuristic. The live-through join-state vote above remains separate.
-- Passes that replace a terminator (late combine, tail duplication after
-  the epilogue) drop the probabilities to the local estimate; carry them
-  where the edges stay the same.
+- Audited late combine and tail duplication after the epilogue: late
+  combine keeps branch terminators, and return duplication copies only
+  single-successor EXIT terminators, which have no explicit probability
+  tuple. Neither drops valid probabilities; `late_branch_probabilities.mi`
+  guards their weighted branches through both passes. Future replacements
+  of multi-successor terminators must preserve unchanged edge slots.
 - `scripts/branch_probability_compare.py` checks the IR analysis against
   opt; nothing checks MIR's probabilities against llc's machine block
   probabilities (`llc -print-after=finalize-isel` prints them).
