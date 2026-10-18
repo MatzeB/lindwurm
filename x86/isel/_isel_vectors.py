@@ -41,6 +41,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
+from mir.symbol import SymbolName
 from x86 import isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
@@ -196,7 +197,7 @@ def constant_bits(ctx: X86ISel, bits: int, size: int) -> Value:
         ConstantAddress(
             offset=0,
             relocation=RelocationType.RIPREL,
-            symbol_or_stackaddress=entry.name,
+            symbol_or_stackaddress=SymbolName(entry.name),
         ),
         None,
         None,
@@ -1925,7 +1926,7 @@ def reverse_bits(ctx: X86ISel, block: Block, source: Value, width: int) -> Value
         add_address_op(
             operation,
             op.OP_src2,
-            ConstantAddress(0, RelocationType.RIPREL, entry.name),
+            ConstantAddress(0, RelocationType.RIPREL, SymbolName(entry.name)),
             None,
             None,
             0,

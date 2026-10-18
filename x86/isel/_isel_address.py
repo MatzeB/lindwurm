@@ -20,6 +20,7 @@ from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
+from mir.symbol import SymbolName
 
 from ..generic_ops import I_ThreadPointer, I_TLSOffset
 from ..operands import (
@@ -324,13 +325,17 @@ def _normalize_terms(
     return terms, offset
 
 
-def _tls_displacement(value: Value) -> tuple[str, RelocationType] | None:
+def _tls_displacement(value: Value) -> tuple[SymbolName, RelocationType] | None:
     """A thread-local variable's offset that is a link-time constant: from
     the thread pointer (local exec) or in its module's block (local dynamic)."""
     if not g.matches(value, I_TLSOffset):
         return None
     relocation = OFFSET_RELOCATIONS.get(g.attr(value, "model"))
-    return None if relocation is None else (g.attr(value, "symbol"), relocation)
+    return (
+        None
+        if relocation is None
+        else (SymbolName(g.attr(value, "symbol")), relocation)
+    )
 
 
 def _encode_terms(
@@ -345,7 +350,7 @@ def _encode_terms(
     # displacement, and the thread pointer as the %fs segment, where the
     # address is that of an access rather than of a LEA. A pointer in a
     # segment's address space has that segment already.
-    tls: tuple[str, RelocationType] | None = None
+    tls: tuple[SymbolName, RelocationType] | None = None
     segment = space_segment
     registers: list[tuple[Value, int]] = []
     for value, term_scale in terms:
@@ -396,7 +401,7 @@ def _encode_terms(
         # preemptable symbol), leave the symbol to be materialized separately.
         address = ConstantAddress(
             offset=offset,
-            symbol_or_stackaddress=g.attr(base, "name"),
+            symbol_or_stackaddress=SymbolName(g.attr(base, "name")),
             relocation=RelocationType.RIPREL,
         )
         base = None

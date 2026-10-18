@@ -412,6 +412,11 @@ other arguments, such as `-k` or `--update-mi`, go to pytest as well.
   Unsupported recovery and unspillable block arguments are rejected.
   `UNSPILLABLE_REGISTERS` in `x86/regalloc.py` lists the registers this applies
   to.
+- **Symbolic addresses**: `SymbolName` from `mir/symbol.py` distinguishes
+  global symbol references from arbitrary strings in address operands and
+  symbol-reference enumeration. Wrap decoded names at parser and LLVM-to-MIR
+  boundaries. It is a `typing.NewType`, so runtime values remain strings;
+  block labels, SSA names, and display text keep their existing types.
 - **State values order side effects**: every block also carries a leading
   argument of `StateType`, and side-effecting operations take a state operand
   and produce a state result. This chain is what keeps loads/stores/calls

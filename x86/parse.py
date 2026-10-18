@@ -44,6 +44,7 @@ from mir.scan import (
     OperandIndex,
 )
 from mir.state_join import STATE_JOIN
+from mir.symbol import SymbolName
 
 from . import generic_ops
 from .fp80 import OPCODES as FP80_OPCODES
@@ -244,7 +245,7 @@ def _parse_constant_address(parse: Parser) -> ConstantAddress:
     if isinstance(parse.token, Number):
         offset = parse.expect_number("an offset")
 
-    address = ConstantAddress(offset, relocation, symbol)
+    address = ConstantAddress(offset, relocation, SymbolName(symbol))
     if table is not None:
 
         def resolve_table() -> None:

@@ -12,6 +12,7 @@ import pytest
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, Property
 from mir.mioperation import RegisterClassResult
 from mir.print import print_function
+from mir.symbol import SymbolName
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
@@ -91,7 +92,9 @@ def test_ineligible_lea(case: str) -> None:
         assert isinstance(constraint, RegisterClassResult)
         constraint._register = R_RCX
     elif case == "symbol":
-        address.address = ConstantAddress(1, symbol_or_stackaddress="global")
+        address.address = ConstantAddress(
+            1, symbol_or_stackaddress=SymbolName("global")
+        )
     elif case == "scale":
         address.base, address.index, address.scale = -1, 0, 1
     elif case == "two_inputs":

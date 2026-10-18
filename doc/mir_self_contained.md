@@ -34,7 +34,10 @@ behave differently.
 **After selection nothing reads LLVM.** No pass from `x86_combine` through
 `x86_break_false_dependencies` imports `llvm_ir` or reads a payload. They
 read MIR and `function.policy`, an `X86Policy` of plain values. x86
-operation properties refer to globals by name strings (`ConstantAddress`).
+operation properties refer to globals by `SymbolName` references in
+`ConstantAddress`. `mir/symbol.py` defines this nominal string type;
+parsing and selection wrap decoded names at their construction boundaries.
+Its runtime representation remains a string.
 What is left after selection is in the driver and the emitter (part (b)
 below).
 
@@ -325,7 +328,8 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
      globals resolve against it, and `g.global` prints attributes only for a
      symbol outside it. `mir/module_data.py` collects what the functions
      refer to through `ReferencesSymbols`, which generic payloads and x86
-     addresses implement.
+     addresses implement. The interface yields `GlobalValue` objects or
+     `SymbolName` references, rather than arbitrary strings.
    - (done) The driver gives its module the LLVM module as data and
      writes, before each function, a data block with what that function
      needs past the earlier blocks.

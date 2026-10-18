@@ -24,6 +24,7 @@ from llvm_ir.globals import GlobalValue
 from llvm_ir.module import Module
 from llvm_print.print import DataPrinter, data_closure
 from mir.protocols import implements
+from mir.symbol import SymbolName
 
 from .mifunction import MIBlockProperties, MIFunction
 from .mimodule import MIModule
@@ -34,7 +35,9 @@ class ReferencesSymbols(Protocol):
     """Operation properties, or a field of them, that refer to globals: as
     objects of the module's data, or by name."""
 
-    def symbol_references(self, kind: OperationName) -> Iterable[GlobalValue | str]:
+    def symbol_references(
+        self, kind: OperationName
+    ) -> Iterable[GlobalValue | SymbolName]:
         """Those of an operation of `kind`, which these properties are of."""
         ...
 
@@ -51,7 +54,7 @@ def constant_globals(value: object) -> Iterator[GlobalValue]:
             yield from constant_globals(item)
 
 
-def _operation_references(operation: Operation) -> Iterator[GlobalValue | str]:
+def _operation_references(operation: Operation) -> Iterator[GlobalValue | SymbolName]:
     properties = operation.properties
     if implements(properties, ReferencesSymbols):
         yield from properties.symbol_references(operation.name)
@@ -62,18 +65,20 @@ def _operation_references(operation: Operation) -> Iterator[GlobalValue | str]:
                 yield from value.symbol_references(operation.name)
 
 
-def _function_references(function: MIFunction) -> Iterator[GlobalValue | str]:
+def _function_references(function: MIFunction) -> Iterator[GlobalValue | SymbolName]:
     for block in function:
         properties = block.properties
         if isinstance(properties, MIBlockProperties) and properties.actions:
             for clause in properties.actions.clauses:
-                yield from (name for name in clause.type_infos if name is not None)
+                yield from (
+                    SymbolName(name) for name in clause.type_infos if name is not None
+                )
         for operation in block:
             yield from _operation_references(operation)
     yield from constant_globals(function.personality)
     if function.exceptions is not None:
-        yield function.exceptions.personality
-        yield from (name for name in function.exceptions.type_infos if name)
+        yield SymbolName(function.exceptions.personality)
+        yield from (SymbolName(name) for name in function.exceptions.type_infos if name)
 
 
 def _pool_symbols(data: Module, function_name: str) -> Iterator[GlobalValue]:

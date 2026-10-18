@@ -26,6 +26,7 @@ from llvm_ir.visibility import Visibility
 from mir.jump_table import JUMP_TABLE_DISPATCH
 from mir.mioperation import MIOperationProperties, RegisterValueType
 from mir.module_data import constant_globals
+from mir.symbol import SymbolName
 
 from .abi_extensions import ABIExtension
 
@@ -199,7 +200,9 @@ class LLVMSource:
     # As `MIOperationProperties.successor_probabilities`, for a terminator.
     successor_probabilities: tuple[int, ...] | None = field(default=None, repr=False)
 
-    def symbol_references(self, _kind: OperationName) -> Iterable[GlobalValue | str]:
+    def symbol_references(
+        self, _kind: OperationName
+    ) -> Iterable[GlobalValue | SymbolName]:
         """The globals of a payload."""
         if isinstance(self.value, Constant):
             yield from constant_globals(self.value)
@@ -214,7 +217,9 @@ class GenericAttributes(MIOperationProperties):
     #: kind that a pass builds on them.
     kind: OperationName | None = field(default=None, repr=False)
 
-    def symbol_references(self, kind: OperationName) -> Iterable[GlobalValue | str]:
+    def symbol_references(
+        self, kind: OperationName
+    ) -> Iterable[GlobalValue | SymbolName]:
         """The globals that the attributes of an operation of `kind` name,
         as the printer writes them: those kept for that kind or for any,
         objects in constants and names in `symbol`."""
@@ -223,7 +228,7 @@ class GenericAttributes(MIOperationProperties):
             if attributes.kind is None or attributes.kind is kind:
                 for key, value in attributes.attributes.items():
                     if key == "symbol" and isinstance(value, str):
-                        yield value
+                        yield SymbolName(value)
                     else:
                         yield from constant_globals(value)
             attributes = attributes.source

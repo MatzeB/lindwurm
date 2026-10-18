@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from mir.register import Register, SubRegIndex, get_recursive_sub_register
+from mir.symbol import SymbolName
 from x86.gen import registers
 from x86.gen.registers import CLS_GR64, R_EFLAGS, X86SubReg
 from x86.operands import CCODE, ConstantAddress, RelocationType
@@ -69,7 +70,7 @@ def symbolic_immediate(text: str) -> ConstantAddress:
     return ConstantAddress(
         integer(match[2]) if match[2] else 0,
         RelocationType.ABSOLUTE,
-        match[1],
+        SymbolName(match[1]),
     )
 
 
@@ -78,7 +79,9 @@ def call_target(text: str) -> ConstantAddress:
     if match is None:
         raise AssemblyError(f"unsupported direct call target {text!r}")
     return ConstantAddress(
-        0, RelocationType.PLT if match[2] else RelocationType.RIPREL, match[1]
+        0,
+        RelocationType.PLT if match[2] else RelocationType.RIPREL,
+        SymbolName(match[1]),
     )
 
 
@@ -163,7 +166,7 @@ def address(text: str) -> Address:
             raise AssemblyError("RIP-relative addressing cannot have an index")
         if not rip and base is None and index is None:
             raise AssemblyError("empty address")
-    symbol = None
+    symbol: SymbolName | None = None
     offset = 0
     relocation = RelocationType.RIPREL if rip else RelocationType.ABSOLUTE
     if displacement:
@@ -176,7 +179,7 @@ def address(text: str) -> Address:
             )
             if symbolic is None:
                 raise AssemblyError(f"unsupported address {text!r}")
-            symbol = symbolic[1]
+            symbol = SymbolName(symbolic[1])
             if symbolic[2]:
                 if not rip:
                     raise AssemblyError("GOTPCREL requires %rip")

@@ -116,6 +116,7 @@ from mir.mistate import type_state
 from mir.register import RegisterClass
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
+from mir.symbol import SymbolName
 from x86.isel.abi_phases import ABIPlan
 from x86.isel.legalize import prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
@@ -1540,7 +1541,7 @@ def _constant_call_address(llvm_target: LLVMGlobalValue) -> ConstantAddress:
     return ConstantAddress(
         offset=0,
         relocation=relocation,
-        symbol_or_stackaddress=llvm_target.name,
+        symbol_or_stackaddress=SymbolName(llvm_target.name),
     )
 
 
@@ -1648,7 +1649,7 @@ def _isel_call(
         got_target = ConstantAddress(
             offset=0,
             relocation=RelocationType.GOTPCREL,
-            symbol_or_stackaddress=target.name,
+            symbol_or_stackaddress=SymbolName(target.name),
         )
         op = I_TAILJMPm64 if tail else I_CALL64m_INVOKE if invoke else I_CALL64m
         properties = (
@@ -4067,7 +4068,7 @@ def _isel_got_address(
     address = ConstantAddress(
         offset=0,
         relocation=RelocationType.GOTPCREL,
-        symbol_or_stackaddress=llvm_global_value.name,
+        symbol_or_stackaddress=SymbolName(llvm_global_value.name),
     )
     add_address_op(
         operation, op.OP_src, address=address, base=None, index=None, scale=0
@@ -4087,7 +4088,7 @@ def _isel_global_value(ctx: X86ISel, llvm_global_value: LLVMGlobalValue) -> Valu
         ConstantAddress(
             offset=0,
             relocation=RelocationType.RIPREL,
-            symbol_or_stackaddress=llvm_global_value.name,
+            symbol_or_stackaddress=SymbolName(llvm_global_value.name),
         ),
         None,
         None,

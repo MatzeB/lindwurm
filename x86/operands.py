@@ -45,6 +45,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.register import RegisterClass
+from mir.symbol import SymbolName
 
 from .gen.registers import (
     CLS_FR32,
@@ -100,13 +101,13 @@ SEGMENT_ADDRESS_SPACES = {256: Segment.GS, 257: Segment.FS, 258: Segment.SS}
 class ConstantAddress:
     offset: int
     relocation: RelocationType = RelocationType.ABSOLUTE
-    symbol_or_stackaddress: str | StackObject | MIJumpTable | None = None
+    symbol_or_stackaddress: SymbolName | StackObject | MIJumpTable | None = None
 
     def jump_table_references(self) -> Iterable[MIJumpTable]:
         if isinstance(self.symbol_or_stackaddress, MIJumpTable):
             yield self.symbol_or_stackaddress
 
-    def symbol_references(self, _kind: object = None) -> Iterable[str]:
+    def symbol_references(self, _kind: object = None) -> Iterable[SymbolName]:
         if isinstance(self.symbol_or_stackaddress, str):
             yield self.symbol_or_stackaddress
 
@@ -129,7 +130,7 @@ class AddressProperties:
         if self.address is not None:
             yield from self.address.jump_table_references()
 
-    def symbol_references(self, _kind: object = None) -> Iterable[str]:
+    def symbol_references(self, _kind: object = None) -> Iterable[SymbolName]:
         if self.address is not None:
             yield from self.address.symbol_references()
 
