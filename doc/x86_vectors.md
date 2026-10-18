@@ -200,10 +200,10 @@ Implemented operations:
   before reading the narrowed XMM result. Concatenating two narrowed YMM
   chunks instead uses one two-input pack and one permutation, keeping the
   result in a YMM register and avoiding separate XMM halves and inserts.
-  SSE2-only exact clamps may stay
-  packed without SSE4.1 min/max when their single-use chain is entirely
-  covered by the pack and has a power-of-two lane count of at least two;
-  escaping intermediates and other shapes retain scalar legalization.
+  SSE2-only exact clamps may stay packed without SSE4.1 min/max when their
+  single-use chain is entirely covered by the pack and has a power-of-two
+  lane count of at least two; escaping intermediates and other shapes
+  retain scalar legalization.
   Pure vector min/max calls shed their conservative state chain before
   selection, allowing the covered comparisons to disappear.
 - Shifts by a constant splat count: left/logical-right for 16/32/64-bit lanes,
@@ -689,8 +689,8 @@ Operations on legal types are legal where selection has a packed form
 | Operation | Now | Next |
 | --- | --- | --- |
 | target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | |
-| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd` | unroll | SSE4.1 min/max, saturating `padds`/`paddus` legal |
-| reductions | add/and/or/xor packed; products of words, and of dwords with SSE4.1, as a shuffle tree; the rest unroll | min/max as a shuffle tree once selection has packed min and max |
+| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, supported integer min/max | unroll | saturating `padds`/`paddus` legal |
+| reductions | add/and/or/xor packed; power-of-two products and integer min/max with a native packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
 | division by a variable or by differing constants | unroll | per-lane magic numbers |
 | conversions to or from integer lanes other than `i32` | unroll | expand through `i32` |

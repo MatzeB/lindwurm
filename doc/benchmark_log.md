@@ -172,6 +172,77 @@ GFNI without SSSE3, GFNI/AVX, and GFNI/SSSE3/AVX2. It checks every byte
 and pseudo-random wider values. Full revertBits timing and instruction
 measurements remain for the benchmark host.
 
+## 2026-10-17: packed integer min/max and saturating truncation
+
+**Change:** integer min/max selection, shuffle-tree reductions, and signed
+saturating packs (`79aca7a`); baseline `a8ffea8`. The equivalent rebased
+implementation is `5e3d48f2`; PAQ8p assembly is byte-identical between the
+two checkouts. SSE2 and SSE4.1 integer min/max families now stay packed,
+with AVX2 wide forms where available. A signed i32 clamp followed by i16
+truncation becomes `packssdw`; concatenated YMM chunks use one two-input
+pack and a `vpermq` to restore lane order.
+
+Callgrind 3.26.0 ran with low priority on CPUs 4–15, using LLVM 21.1.8
+and identical input IR for all configurations. The state and preserved
+profiles are in `~/bench_state_codex_2_minmax`. Both programs passed the
+suite's output checks. Counts below sum executable instructions from the
+annotated disassembly, excluding libraries.
+
+| Program | Before Ir | After Ir | Change | llc Ir |
+|---|---:|---:|---:|---:|
+| PAQ8p, retained parent profile | 124,301,097,897 | 62,773,905,425 | −49.50% | 43,836,149,398 |
+| mpeg2/mpeg2dec | 39,300,051 | 36,740,610 | −6.51% | 20,606,661 |
+
+PAQ8p runs as `paq8p -4 file1.in`. It forks a compression child and then
+checks decompression in its parent. The harness at measurement time let
+the parent overwrite the child's profile. Copies preserved before that
+overwrite (`before-compression.callgrind`, `after-compression.callgrind`,
+and `llc-compression.callgrind`) have executable-only Ir of
+124,314,175,420, 62,786,982,948, and 43,833,984,427, respectively. The
+parent-only table is therefore not an aggregate of the two processes.
+
+The cycle check used CPU 0, four offsets and three repetitions per offset,
+with the median at each offset averaged across offsets. Perf includes both
+fork phases and libraries, unlike the executable-only Callgrind table.
+Before used `a8ffea8`; after used `5e3d48f2` (the same PAQ8p assembly as
+`79aca7a`). No other benchmark or test processes were running.
+
+| PAQ8p counter | Before | After | llc |
+|---|---:|---:|---:|
+| Cycles | 109,397,686,238 | 61,254,650,509 | 47,441,456,545 |
+| Instructions | 248,815,966,032 | 125,758,515,763 | 87,867,166,894 |
+| Retired uop slots | 241,213,534,684 | 125,458,038,998 | 91,442,056,779 |
+| Branch misses | 286,354,697 | 257,457,036 | 266,609,233 |
+
+Cycles decrease by 44.01%, but **all three configurations have disturbed
+warnings**: maximum sibling activity is 7.30% before, 6.95% after and 9.17%
+for llc. Baseline offset 16 and after offset 48 are flagged. These are
+qualified timing results, not a clean quiet-window set. The before/after
+cycle ranges across offsets are 107.38–111.79G and 60.89–61.88G. The large
+improvement persists across positions; precise percentages need a clean
+rerun. The initial load-average warning was 1.7. Changes under 2–3% would
+be noise. Raw samples and warnings are in `perf-final.json` and the
+`work/run-8uwbtbhz` artifacts under the state directory. mpeg2 was checked
+with Callgrind only.
+
+`contextModel2` falls from 76,749,838,666 to 15,346,379,034 Ir; llc uses
+11,554,660,098. Its hottest loop falls from 148 executed instructions to
+27, against llc's 20. The scalar per-lane clamp branches disappear into
+`vpackssdw` and `vpermq`. Of the seven remaining instructions per
+iteration, six come from two wide loads, four half extractions and four
+register-source `vpmovsxwd` instructions versus llc's four memory-source
+`vpmovsxwd` instructions; the seventh reloads the loop limit. `Mixer::p`
+still takes 17,507,307,802 Ir versus llc's 4,678,824,203, leaving the
+multiply idiom and load folding to TODO item 5.
+
+mpeg2's `Reference_IDCT` falls from 22,432,144 to 19,908,940 Ir, against
+llc's 5,744,736. Its remaining scalar `floor` calls belong to TODO item 10.
+The input IR SHA256 hashes are
+`3ba011d44ec7d5ae5dffe455e3464c164c0bbe49094b18e8b49c80a4573c5edd`
+(PAQ8p) and
+`9b162bf23ce63102ab213be715cd4496ed1b6c9d7111520a2b6cb6df0c273503`
+(mpeg2).
+
 ## 2026-10-17: AVX masked loads and stores
 
 **Change:** masked loads and stores as `vmaskmov*` (`e33b58c`, with the

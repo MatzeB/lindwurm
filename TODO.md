@@ -561,11 +561,14 @@ time a change before keeping it.
    word lanes (AVX-512 only), and masks that `_lane_bound_masks()` keeps
    `<N x i1>`. ReedSolomon `rsenc_204`'s remaining gap is its gathers under
    a variable mask (1); `set_masked_mask()` shows the promotion they need.
-3. **Packed integer min/max and the saturating-truncate match** (~6.4e10;
-   PAQ8p `contextModel2` 148 against 20 instructions per iteration, mpeg2
-   IDCT). Select `pminsd`/`pmaxsd` and the rest; match clamp-to-i16 plus
-   trunc as `packssdw` (+ `vpermq`) like LLVM's saturating-truncation
-   combine (not in the list above).
+3. **Packed integer min/max and saturating truncation**: implemented for
+   SSE2 signed words/unsigned bytes, SSE4.1 byte/word/dword forms, and AVX2
+   wide forms. Supported power-of-two reductions expand as shuffle trees;
+   signed i32 clamps followed by i16 truncation use `packssdw` (+ `vpermq`
+   across YMM halves). See doc/x86_vectors.md and the benchmark log for
+   PAQ8p and mpeg2. Remaining: qword min/max and other reduction shapes
+   unroll; the narrowed YMM-to-XMM result still carries a register-view
+   copy. PAQ8p's multiply idioms belong to item 5 and mpeg2's `floor` to 10.
 5. **Vector multiply idioms and load folding** (~1.6e10): `pmaddwd` match
    (`Mixer::p` 59 against 11), `pmuldq` narrowing of sign-extended qword
    multiplies (gsm), `_multiply_dwords()` returns `PMULLDrr` before

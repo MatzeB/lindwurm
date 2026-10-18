@@ -406,8 +406,9 @@ What is left, beyond the notes of the steps: aggregates with members that
 split (step 5), lanes of odd integer widths (step 8), 256-bit types with
 AVX alone and the outliers of the YMM cost estimate (step 9), and what the
 operation table of doc/x86_vectors.md lists as unrolled for want of a
-packed form in selection: min/max, variable shifts, division by differing
-constants, conversions of other integer lanes, qword compares without
-SSE4.1/4.2 and vector GEPs. Quality work besides: building vectors from
+packed form in selection: qword min/max, unsupported reduction shapes,
+variable shifts, division by differing constants, conversions of other
+integer lanes, qword compares without SSE4.1/4.2 and vector GEPs. Quality
+work besides: building vectors from
 lanes by word pairs and `pinsrw` on SSE2, as LLVM's `LowerBUILD_VECTOR`
 does.
