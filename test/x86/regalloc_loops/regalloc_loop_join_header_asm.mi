@@ -83,35 +83,29 @@ func @sieve_count scheduled {
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 32
 // 	xorl	%eax, %eax
-// 	cmpq	$2, %rsi
-// 	jbe	.LBB0_8
-// 	movq	%rbx, (%rsp)
-// 	.cfi_offset %rbx, -32
 // 	movl	$2, %ecx
-// 	jmp	.LBB0_5
+// 	cmpq	$2, %rsi
+// 	ja	.LBB0_4
+// 	jmp	.LBB0_6
 // 	.p2align	4
-// .LBB0_2:
+// .LBB0_1:
 // 	addq	%rcx, %r8
 // 	cmpq	%rsi, %r8
-// 	jb	.LBB0_2
+// 	jb	.LBB0_1
+// .LBB0_2:
+// 	incl	%eax
 // .LBB0_3:
-// 	leal	1(%rax), %ebx
-// 	movq	%rbx, %rax
-// .LBB0_4:
 // 	incq	%rcx
 // 	cmpq	%rsi, %rcx
-// 	je	.LBB0_7
-// .LBB0_5:
+// 	je	.LBB0_6
+// .LBB0_4:
 // 	cmpl	$0, (%rdi,%rcx,4)
-// 	je	.LBB0_4
+// 	je	.LBB0_3
 // 	leaq	(%rcx,%rcx), %r8
 // 	cmpq	%rsi, %r8
-// 	jb	.LBB0_2
-// 	jmp	.LBB0_3
-// .LBB0_7:
-// 	movq	(%rsp), %rbx
-// .LBB0_8:
-// 	.cfi_restore %rbx
+// 	jb	.LBB0_1
+// 	jmp	.LBB0_2
+// .LBB0_6:
 // 	movq	%rax, (%rsp)
 // 	movq	%rdx, 8(%rsp)
 // 	callq	observe@PLT

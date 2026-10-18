@@ -1,0 +1,63 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc --no-carry-loop-invariants
+// Model an invariant already carried by an outer loop: it reaches the inner
+// header only in memory. A hot bound must displace a dormant outer value,
+// rather than reload at each compare. Other incoming registers stay resident.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @inner_bound scheduled {
+  ^entry(%s:state, %sp:x.rsp, %v0:x.rax, %v1:x.rcx, %v2:x.rdx, %v3:x.rbx, %v4:x.rbp, %v5:x.rsi, %v6:x.rdi, %v7:x.r8, %v8:x.r9, %v9:x.r10, %v10:x.r11, %v11:x.r12, %v12:x.r13, %v13:x.r14, %v14:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %replacement:x.rax = x.MOV64ri [42]
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %s, %zero
+  ^loop(%state:state, %index:x.gr64):
+    %next:x.gr64 = x.LEA64r [1(#0)] %index:x.gr64
+    %flags:x.eflags = x.CMP64rr %v0:x.gr64, %next:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x7c000000, 0x04000000)] %flags:x.eflags
+    > ^back
+    > ^done
+  ^back:
+    x.JMP_1
+    > ^loop %state, %next
+  ^done:
+    x.RET64
+    > ^exit %state, %sp, %replacement, %v1, %v2, %v3, %v4, %v5, %v6, %v7, %v8, %v9, %v10, %v11, %v12, %v13, %v14
+  ^exit(%out_state:state, %out_sp:x.rsp, %out0:x.rax, %out1:x.rcx, %out2:x.rdx, %out3:x.rbx, %out4:x.rbp, %out5:x.rsi, %out6:x.rdi, %out7:x.r8, %out8:x.r9, %out9:x.r10, %out10:x.r11, %out11:x.r12, %out12:x.r13, %out13:x.r14, %out14:x.r15):
+}
+// ```output
+// func @inner_bound scheduled registers_assigned {
+//   ^entry(%s:state, %sp:x.rsp, %v0:x.rax, %v1:x.rcx, %v2:x.rdx, %v3:x.rbx, %v4:x.rbp, %v5:x.rsi, %v6:x.rdi, %v7:x.r8, %v8:x.r9, %v9:x.r10, %v10:x.r11, %v11:x.r12, %v12:x.r13, %v13:x.r14, %v14:x.r15):
+//     %frame:state = g.frame_setup %s:state
+//     %0:state = x.MOV64mr [stack] %frame:state, %v0:x.gr64
+//     %replacement:x.rax = x.MOV64ri [42]
+//     %1:state = x.MOV64mr [stack.0] %frame:state, %replacement:x.gr64
+//     %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     %2:state = x.MOV64mr [stack.1] %frame:state, %v14:x.gr64
+//     %3:state, %4:x.gr64[x.r15] = x.MOV64rm [stack] %frame:state
+//     x.JMP_1
+//     > ^loop %s, %zero
+//   ^loop(%state:state, %index:x.gr64[x.rax]):
+//     %next:x.gr64[x.rax] = x.LEA64r [1(#0)] %index:x.gr64
+//     %flags:x.eflags = x.CMP64rr %4:x.gr64, %next:x.gr64
+//     x.JCC_1 [$x.above, probabilities=(0x7c000000, 0x04000000)] %flags:x.eflags
+//     > ^back
+//     > ^done
+//   ^back:
+//     x.JMP_1
+//     > ^loop %state, %next
+//   ^done:
+//     %5:state, %6:x.gr64[x.rax] = x.MOV64rm [stack.0] %frame:state
+//     %7:state, %8:x.gr64[x.r15] = x.MOV64rm [stack.1] %frame:state
+//     x.RET64
+//     > ^exit %state, %sp, %6, %v1, %v2, %v3, %v4, %v5, %v6, %v7, %v8, %v9, %v10, %v11, %v12, %v13, %8
+//   ^exit(%out_state:state, %out_sp:x.rsp, %out0:x.rax, %out1:x.rcx, %out2:x.rdx, %out3:x.rbx, %out4:x.rbp, %out5:x.rsi, %out6:x.rdi, %out7:x.r8, %out8:x.r9, %out9:x.r10, %out10:x.r11, %out11:x.r12, %out12:x.r13, %out13:x.r14, %out14:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

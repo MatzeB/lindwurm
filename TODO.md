@@ -586,8 +586,12 @@ time a change before keeping it.
    now fold, and VEX memory forms share the untouched-register policy for
    undefined upper lanes (doc/false_dependencies.md). Multi-exit latches
    now branch directly along the more probable edge when neither target
-   follows (doc/x86_emit.md). Left: hot-loop spill placement (netbench, LU,
-   mafft).
+   follows (doc/x86_emit.md). Hot-loop allocation now avoids evictions for
+   unavailable cross-PHI homes, keeps fixed-only invariants in memory when
+   their header register cannot survive, and restores hot memory live-ins
+   before simple inner loops by displacing dormant outer values. Netbench
+   search and LU's vector bound improve (doc/regalloc.md). Left: mafft's
+   complex alignment loop still reloads its bound on each iteration.
    Loop-carried copies and the shared LEA of seidel-2d are under "Smaller
    items".
 10. **Small items with large ratios**: `bitreverse` now uses GFNI or SSSE3

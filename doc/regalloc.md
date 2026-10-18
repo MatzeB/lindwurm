@@ -281,6 +281,13 @@ of a surviving register earlier can increase pressure on other values; this
 is a coalescing preference, not a guarantee of fewer spills throughout the
 function.
 
+Inside a loop, cross-PHI clobbers do not justify evicting a resident value
+when no surviving register is free and a free register is safe for the
+result's own SSA lifetime (`_fallback_clobbers()`). Choosing a different
+surviving register would still copy into the PHI's home. Actual clobbers of
+the result still constrain the choice; definitions outside loops retain
+their existing survival preference.
+
 A clobber after the loop does not disqualify the preferred register of a
 value defined inside it (`_loop_local_clobbers()`), neither for a result
 nor for the operand a tied result takes over. The loop entry already
@@ -311,6 +318,14 @@ edge inputs to the identities of its block arguments. Future clobbers or
 infrequent uses do not cause early eviction on a single-predecessor edge.
 Actual instruction constraints and pressure decide when a value must move
 or spill there.
+
+A simple inner loop (one instruction block plus any split jump backedges)
+may admit a hot memory-only live-in by evicting a resident value needed only
+after the loop. `_place_loop_live_in()` respects pending argument locations
+and loop register claims, and the normal deferred-store policy preserves the
+victim outside the loop. Complex control flow retains conservative
+residency: a local next-use ordering cannot price every path, and the newly
+admitted value may immediately spill again.
 
 At joins inside loops, `_lost_before_use()` rejects a candidate if its next
 instruction reads run less than a quarter as often as the join and either
@@ -909,6 +924,12 @@ hold the same bits. Slot coalescing pairs them first and ignores their
 interference, but checks everything else against both. Where that value is in
 memory at the end of the preheader, the argument starts out in memory too, so
 losing its register inside the loop needs a reload later but no store.
+
+If a carried invariant is read only by fixed or tied operands and cannot
+get a register surviving the loop, its header argument stays in memory.
+Restores belong at those reads, rather than on fast backedges that do not
+read the invariant. The shared-slot policy still fills its slot outside the
+loop; a surviving register remains preferable when one is available.
 
 A rematerializable value gets no header argument: a phi of a constant loses
 the recipe, and evicting it inside the loop would need a store. Its definition

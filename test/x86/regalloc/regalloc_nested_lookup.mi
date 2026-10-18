@@ -109,31 +109,31 @@ func @nested_lookup scheduled {
 //     > ^entry_none
 //     > ^entry_outer
 //   ^entry_outer:
-//     %12:state = x.MOV64mr [stack] %10:state, %6:x.gr64
-//     %13:state = x.MOV64mr [stack.0] %10:state, %4:x.gr64
-//     %14:state = x.MOV64mr [stack.1] %10:state, %9:x.gr64
-//     %15:state = x.MOV64mr [stack.2] %10:state, %8:x.gr64
+//     %12:state = x.MOV64mr [stack] %10:state, %9:x.gr64
+//     %13:state = x.MOV64mr [stack.0] %10:state, %8:x.gr64
+//     %14:state = x.MOV64mr [stack.1] %10:state, %7:x.gr64
+//     %15:state = x.MOV64mr [stack.2] %10:state, %6:x.gr64
 //     %16:x.gr64[x.r15] = x.MOV64rr %2:x.gr64
 //     %17:x.gr64[x.r14] = x.MOV64rr %1:x.gr64
 //     x.JMP_1
 //     > ^outer %0, %16, %17
 //   ^entry_none:
 //     x.JMP_1
-//     > ^none %0, %4, %6, %8, %9
+//     > ^none %0, %6, %7, %8, %9
 //   ^found(%18:state):
 //     %19:x.gr64[x.rax] = x.MOV64rr %39:x.gr64
-//     %20:state, %21:x.gr64[x.rbx] = x.MOV64rm [stack.0] %10:state
-//     %22:state, %23:x.gr64[x.r12] = x.MOV64rm [stack] %10:state
-//     %24:state, %25:x.gr64[x.r14] = x.MOV64rm [stack.2] %10:state
-//     %26:state, %27:x.gr64[x.r15] = x.MOV64rm [stack.1] %10:state
+//     %20:state, %21:x.gr64[x.r12] = x.MOV64rm [stack.2] %10:state
+//     %22:state, %23:x.gr64[x.r13] = x.MOV64rm [stack.1] %10:state
+//     %24:state, %25:x.gr64[x.r14] = x.MOV64rm [stack.0] %10:state
+//     %26:state, %27:x.gr64[x.r15] = x.MOV64rm [stack] %10:state
 //     x.RET64
-//     > ^exit %18, %19, %3, %21, %5, %23, %7, %25, %27
-//   ^none(%28:state, %29:x.gr64[x.rbx], %30:x.gr64[x.r12], %31:x.gr64[x.r14], %32:x.gr64[x.r15]):
+//     > ^exit %18, %19, %3, %4, %5, %21, %23, %25, %27
+//   ^none(%28:state, %29:x.gr64[x.r12], %30:x.gr64[x.r13], %31:x.gr64[x.r14], %32:x.gr64[x.r15]):
 //     %33:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
 //     x.RET64
-//     > ^exit %28, %33, %3, %29, %5, %30, %7, %31, %32
-//   ^inner(%34:state, %35:x.gr64[x.rbx], %36:x.gr64[x.r12], %37:x.gr64[x.r15]):
-//     %38:state, %39:x.gr64[x.rbx] = x.MOV64rm [16(#1)] %34:state, %35:x.gr64
+//     > ^exit %28, %33, %3, %4, %5, %29, %30, %31, %32
+//   ^inner(%34:state, %35:x.gr64[x.r15], %36:x.gr64[x.r13], %37:x.gr64[x.r12]):
+//     %38:state, %39:x.gr64[x.r15] = x.MOV64rm [16(#1)] %34:state, %35:x.gr64
 //     %40:state, %41:x.eflags = x.CMP16mi [2(#1), 1] %34:state, %36:x.gr64
 //     %42:state = g.state_join %38:state, %40:state
 //     x.JCC_1 [$x.equal] %41:x.eflags
@@ -148,7 +148,7 @@ func @nested_lookup scheduled {
 //     > ^found %44
 //     > ^cont %44
 //   ^cont(%46:state):
-//     %47:state, %48:x.gr64[x.r12] = x.MOV64rm [16(#1)] %46:state, %36:x.gr64
+//     %47:state, %48:x.gr64[x.r13] = x.MOV64rm [16(#1)] %46:state, %36:x.gr64
 //     %49:x.eflags = x.TEST64rr %48:x.gr64, %48:x.gr64
 //     x.JCC_1 [$x.equal] %49:x.eflags
 //     > ^inner.loopexit %47
@@ -174,45 +174,47 @@ func @nested_lookup scheduled {
 //     x.JMP_1
 //     > ^outer %57, %58, %52
 //   ^next_none:
-//     %60:state, %61:x.gr64[x.rbx] = x.MOV64rm [stack.0] %10:state
-//     %62:state, %63:x.gr64[x.r12] = x.MOV64rm [stack] %10:state
-//     %64:state, %65:x.gr64[x.r14] = x.MOV64rm [stack.2] %10:state
-//     %66:state, %67:x.gr64[x.r15] = x.MOV64rm [stack.1] %10:state
+//     %60:state, %61:x.gr64[x.r12] = x.MOV64rm [stack.2] %10:state
+//     %62:state, %63:x.gr64[x.r13] = x.MOV64rm [stack.1] %10:state
+//     %64:state, %65:x.gr64[x.r14] = x.MOV64rm [stack.0] %10:state
+//     %66:state, %67:x.gr64[x.r15] = x.MOV64rm [stack] %10:state
 //     x.JMP_1
 //     > ^none %57, %61, %63, %65, %67
 //   ^inner.preheader(%68:state):
 //     %69:state = x.MOV64mr [stack.3] %10:state, %51:x.gr64
-//     %70:x.gr64[x.r15] = x.MOV64rr %81:x.gr64
+//     %70:x.gr64[x.r15] = x.MOV64rr %83:x.gr64
+//     %71:x.gr64[x.r13] = x.MOV64rr %85:x.gr64
+//     %72:x.gr64[x.r12] = x.MOV64rr %83:x.gr64
 //     x.JMP_1
-//     > ^inner %68, %81, %83, %70
-//   ^inner.loopexit(%71:state):
-//     %72:state, %73:x.gr64[x.r15] = x.MOV64rm [stack.3] %10:state
+//     > ^inner %68, %70, %71, %72
+//   ^inner.loopexit(%73:state):
+//     %74:state, %75:x.gr64[x.r15] = x.MOV64rm [stack.3] %10:state
 //     x.JMP_1
-//     > ^next %71, %73
-//   ^bad2(%74:state):
-//     %75:x.gr64[x.rdi] = x.LEA64r [@msg2@RIPREL]
-//     %76:x.gr64[x.rsi] = x.MOV64rr %37:x.gr64
-//     %77:state, %78:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %74:state, %75:x.rdi, %76:x.rsi, %10:state
+//     > ^next %73, %75
+//   ^bad2(%76:state):
+//     %77:x.gr64[x.rdi] = x.LEA64r [@msg2@RIPREL]
+//     %78:x.gr64[x.rsi] = x.MOV64rr %37:x.gr64
+//     %79:state, %80:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %76:state, %77:x.rdi, %78:x.rsi, %10:state
 //     x.JMP_1
-//     > ^check %77
-//   ^"frame"(%79:state):
-//     %80:state, %81:x.gr64[x.rbx] = x.MOV64rm [8(#1)] %79:state, %51:x.gr64
-//     %82:state, %83:x.gr64[x.r12] = x.MOV64rm [8(#1)] %79:state, %81:x.gr64
-//     %84:state = g.state_join %80:state, %82:state
-//     %85:x.eflags = x.TEST64rr %83:x.gr64, %83:x.gr64
-//     x.JCC_1 [$x.equal] %85:x.eflags
+//     > ^check %79
+//   ^"frame"(%81:state):
+//     %82:state, %83:x.gr64[x.rax] = x.MOV64rm [8(#1)] %81:state, %51:x.gr64
+//     %84:state, %85:x.gr64[x.rcx] = x.MOV64rm [8(#1)] %81:state, %83:x.gr64
+//     %86:state = g.state_join %82:state, %84:state
+//     %87:x.eflags = x.TEST64rr %85:x.gr64, %85:x.gr64
+//     x.JCC_1 [$x.equal] %87:x.eflags
 //     > ^frame_next
-//     > ^inner.preheader %84
+//     > ^inner.preheader %86
 //   ^frame_next:
 //     x.JMP_1
-//     > ^next %84, %51
-//   ^bad(%86:state):
-//     %87:x.gr64[x.rdi] = x.LEA64r [@msg1@RIPREL]
-//     %88:x.gr64[x.rsi] = x.MOV64rr %51:x.gr64
-//     %89:state, %90:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %86:state, %87:x.rdi, %88:x.rsi, %10:state
+//     > ^next %86, %51
+//   ^bad(%88:state):
+//     %89:x.gr64[x.rdi] = x.LEA64r [@msg1@RIPREL]
+//     %90:x.gr64[x.rsi] = x.MOV64rr %51:x.gr64
+//     %91:state, %92:x.rax = x.CALL64pcrel32 [@err@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %88:state, %89:x.rdi, %90:x.rsi, %10:state
 //     x.JMP_1
-//     > ^"frame" %89
-//   ^exit(%91:state, %92:x.rax, %93:x.rsp, %94:x.rbx, %95:x.rbp, %96:x.r12, %97:x.r13, %98:x.r14, %99:x.r15):
+//     > ^"frame" %91
+//   ^exit(%93:state, %94:x.rax, %95:x.rsp, %96:x.rbx, %97:x.rbp, %98:x.r12, %99:x.r13, %100:x.r14, %101:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct

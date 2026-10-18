@@ -154,6 +154,64 @@ instruction savings are repeatable; these timings alone do not establish
 a cycle improvement. All output checks pass. The successful syrk run uses
 the suite's compile settings, including its PolyBench include path.
 
+||||||| parent of 4e5181cd (Keep hot loop invariants resident without speculative spill traffic)
+
+## 2026-10-18: hot-loop invariant residency
+
+Implementation: the commit adding this entry, based on `4366789b`.
+On vultr-1 (AMD EPYC Genoa), LLVM/clang 23.1.0 builds IR with `-O3
+-march=x86-64-v3 -DNDEBUG -fomit-frame-pointer`, disabling Nix hardening.
+Sources are llvm-test-suite `95569a773206d4ea96522bec400817478efa1511`.
+Valgrind 3.27.1 Callgrind totals below include shared libraries. No cycles
+were measured; these inputs and compiler differ from the October 17 survey.
+
+| Probe | Before Ir | After Ir |
+|---|---:|---:|
+| netbench-url, search.c with llpc, native support, medium_inputs 100 | 1,269,535,089 | 1,022,247,874 |
+| LU_factor, 64 factorizations of an 80-by-80 matrix, native checker | 30,931,747 | 30,762,787 |
+| mafft L__align11 with llpc, native support, first six input sequences | 385,230,195 | 385,230,195 |
+
+Netbench decreases 19.48%. Both runs print the same initialization and
+completion messages. In its search loop, choosing an arbitrary surviving
+register for the next position evicted the comparison length, despite a
+free caller-saved register safe for that SSA lifetime. The pattern pointer,
+read only by the slow bcmp call, also had a clobbered header register and
+was spilled and restored on the fast path. The fast cycle falls from 14 to
+11 instructions (llc uses 10); its former transfers included:
+
+```asm
+    movq %rdi, 16(%rsp)
+    movq %r14, %r12
+    movq (%rsp), %r14
+    movq %rcx, %r10
+    movq 16(%rsp), %rdi
+```
+
+Only the position transfers remain; the pointer reload is next to bcmp.
+The reduced search MIR and assembly tests guard both mechanisms.
+
+LU decreases 168,960 instructions (0.55%), with the same checked pivot
+ranges and diagonal checksum `51600.549236616`. The vector update loop's
+bound reload moves before the loop by admitting that hot memory live-in
+over a dormant outer value. Its latch changes from:
+
+```asm
+    addq $16, %r12
+    movq 176(%rsp), %r14
+    cmpq %r12, %r14
+    jne .LBB2_14
+```
+
+to `addq $16, %r12; cmpq %r12, %rsi; jne .LBB2_14`, with RSI filled at
+entry. The reduced bound-residency MIR/assembly tests isolate that tradeoff.
+
+An unrestricted version of dormant displacement raised the mafft probe to
+386,122,363 Ir (+0.23%); its complex loop immediately lost newly admitted
+registers. Limit this admission to one instruction block and split jump
+backedges. The final version leaves the probe unchanged, including its
+alignment output and hat2. Its remaining bound reload executes 4,772,978
+times in L__align11; resolving the complex loop's pressure remains open.
+
 ## 2026-10-18: summed live-through join bundles
 
 Implementation: the commit adding this entry, based on `f5f17843`.

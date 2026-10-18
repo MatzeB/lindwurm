@@ -568,6 +568,32 @@ def _avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     return ahead.may_clobber if rematerializable else ahead.affinity_clobbers
 
 
+def _fallback_clobbers(
+    state: RegAllocState,
+    value: Value,
+    register_class: RegisterClass,
+    avoid_units: RegisterUnits,
+) -> RegisterUnits:
+    """Keep cross-phi survival from evicting a loop invariant unnecessarily.
+
+    If no preferred survivor is free, use a free register safe for this SSA
+    lifetime. A different surviving register would still need a phi copy.
+    Keep the existing definition policy outside loops and where this value
+    itself faces the clobber.
+    """
+    flow = state.ctx.flow
+    if not avoid_units or flow is None or flow.loops.node2loop[state.block].depth == 0:
+        return avoid_units
+    free = _available_from_class(state.assigned_units, register_class, avoid_units)
+    if free is None or not _clobbered(avoid_units, free):
+        return avoid_units
+    actual = state.next_uses.lookahead(value).may_clobber
+    fallback = _available_from_class(state.assigned_units, register_class, actual)
+    if fallback is not None and not _clobbered(actual, fallback):
+        return actual
+    return avoid_units
+
+
 def _loop_local_clobbers(
     state: RegAllocState, clobbers: RegisterUnits
 ) -> RegisterUnits:
@@ -1593,6 +1619,9 @@ def _assign_results(
                     for value in occupants
                 ):
                     _displace_register(state, desired_register, operation, pinned)
+            avoid_units = _fallback_clobbers(
+                state, result, result_type.register_class, avoid_units
+            )
             reuse = next(
                 (
                     vacated_register
@@ -2567,11 +2596,23 @@ def _entry_state(
                     allocated,
                     reserved_units,
                 )
-        if register is None or (
-            len(block.ins) > 1
-            and carried is None
-            and _lost_before_use(
-                ctx, block, argument, register, next_uses.lookahead(argument)
+        # An invariant read only by fixed/tied operands gains nothing from
+        # a header register that the loop clobbers: it forces restoration on
+        # the fast backedges even when only the slow call needs its bits.
+        if (
+            register is None
+            or (
+                loop_entry
+                and carried is not None
+                and _clobbered(avoid_units, register)
+                and not _reads_in_place(argument, ctx.loop_members[carried.loop])
+            )
+            or (
+                len(block.ins) > 1
+                and carried is None
+                and _lost_before_use(
+                    ctx, block, argument, register, next_uses.lookahead(argument)
+                )
             )
         ):
             _demote_argument(ctx, block, argument)
@@ -2920,6 +2961,40 @@ def _place_loop_live_in(
             if unclaimed
             else None
         )
+    # A simple inner loop can restore a hot invariant once at entry by
+    # turning out a value needed only after it. Keep complex control flow's
+    # conservative residency policy, where local next use cannot price all
+    # paths and an admitted value may immediately lose its new register.
+    if (
+        register is None
+        and register_class is not None
+        and _next_use_distance(next_uses, value) < LOOP_EXIT_PENALTY
+        and all(
+            member is block
+            or (
+                isinstance(member, Block)
+                and len(member.operations) == 1
+                and isinstance(name := member.terminator().name, MIOperationName)
+                and name.control_flow is ControlFlowShape.JUMP
+            )
+            for member in loop.members
+        )
+    ):
+        displaced = _displaced_live_in(
+            ctx,
+            state,
+            next_uses,
+            register_class,
+            assigned,
+            avoid_units | reserved_units | claimed_units,
+            _next_use_distance(next_uses, value),
+        )
+        if displaced is not None:
+            victim, freed = displaced
+            if _next_use_distance(next_uses, victim) >= LOOP_EXIT_PENALTY:
+                del state.register[victim]
+                _yield_register(ctx, state, victim)
+                register = freed
     if register is None:
         if value not in state.in_memory:
             _yield_register(ctx, state, value)

@@ -763,7 +763,7 @@ func @hot_across_call scheduled {
 //     > ^loop %27, %31, %25, %32, %3
 //   ^exit.0(%33:state):
 //     %34:state, %35:x.gr64[x.rax] = x.MOV64rm [stack.6] %11:state
-//     %36:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %73:x.gr64, %35:x.gr64
+//     %36:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %72:x.gr64, %35:x.gr64
 //     %37:state, %38:x.gr64[x.rbx] = x.MOV64rm [stack] %11:state
 //     %39:state, %40:x.gr64[x.rbp] = x.MOV64rm [stack.5] %11:state
 //     %41:state, %42:x.gr64[x.r12] = x.MOV64rm [stack.3] %11:state
@@ -783,21 +783,19 @@ func @hot_across_call scheduled {
 //     %67:state = x.MOV64mr [stack.8] %11:state, %51:x.gr64
 //     %68:state, %69:x.rax = x.CALL64pcrel32 [@step@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %54:state, %64:x.rdi, %11:state
 //     %70:state, %71:x.gr64[x.rcx] = x.MOV64rm [stack.8] %11:state
-//     %72:state = x.MOV64mr [stack.9] %11:state, %55:x.gr64
-//     %73:x.gr64[x.rbx] = x.LEA64r [(#0,#1)] %71:x.gr64, %69:x.gr64
-//     %74:x.gr64[x.r13] = x.LEA64r [1(#0)] %50:x.gr64
-//     %75:state, %76:x.eflags = x.CMP64rm [stack.7] %11:state, %74:x.gr64
-//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %76:x.eflags
+//     %72:x.gr64[x.rcx] = x.LEA64r [(#0,#1)] %71:x.gr64, %69:x.gr64
+//     %73:x.gr64[x.r13] = x.LEA64r [1(#0)] %50:x.gr64
+//     %74:state, %75:x.eflags = x.CMP64rm [stack.7] %11:state, %73:x.gr64
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %75:x.eflags
 //     > ^loop_loop
 //     > ^exit.0 %68
 //   ^loop_loop:
-//     %77:state, %78:x.gr64[x.rax] = x.MOV64rm [stack.9] %11:state
-//     %79:state = x.MOV64mr [stack.6] %11:state, %78:x.gr64
-//     %80:x.gr64[x.rax] = x.MOV64rr %73:x.gr64
-//     %81:state, %82:x.gr64[x.rdx] = x.MOV64rm [stack.7] %11:state
+//     %76:state = x.MOV64mr [stack.6] %11:state, %55:x.gr64
+//     %77:x.gr64[x.rax] = x.MOV64rr %72:x.gr64
+//     %78:state, %79:x.gr64[x.rdx] = x.MOV64rm [stack.7] %11:state
 //     x.JMP_1
-//     > ^loop %68, %74, %80, %52, %82
-//   ^exit(%83:state, %84:x.rax, %85:x.rsp, %86:x.rbx, %87:x.rbp, %88:x.r12, %89:x.r13, %90:x.r14, %91:x.r15):
+//     > ^loop %68, %73, %77, %52, %79
+//   ^exit(%80:state, %81:x.rax, %82:x.rsp, %83:x.rbx, %84:x.rbp, %85:x.r12, %86:x.r13, %87:x.r14, %88:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct
@@ -809,7 +807,6 @@ func @hot_across_call scheduled {
 //     stack.6: size=8, align=8, does_not_escape=true, model=direct
 //     stack.7: size=8, align=8, does_not_escape=true, model=direct
 //     stack.8: size=8, align=8, does_not_escape=true, model=direct
-//     stack.9: size=8, align=8, does_not_escape=true, model=direct
 //   }
 // }
 // ```

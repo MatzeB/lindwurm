@@ -1,0 +1,213 @@
+// RUN: --start-before=x86_allocate_registers --emit --check-regalloc
+// Netbench search: a fast loop feeds a header whose slow arm calls bcmp.
+// Keep the length resident and reload the fixed-only pattern pointer at
+// the call, without spilling either value on the fast backedge.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @bcmp(ptr, ptr, i64)
+}
+g = import generic
+x = import x86
+func @boyer_moore scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    %13:state = g.frame_setup %0:state
+    %14:x.gr64 = x.MOV64ri32 [-1]
+    %15:x.eflags = x.CMP32rr %4:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.greater, probabilities=(0x40000000, 0x40000000)] %15:x.eflags
+    > ^entry_bb8
+    > ^bb1 %0
+  ^entry_bb8:
+    x.RET64
+    > ^exit %0, %14, %6, %7, %8, %9, %10, %11, %12
+  ^bb1(%16:state):
+    %17:x.gr64<sub_32bit> = x.LEA64_32r [-1(#0)] %4:x.gr64
+    %18:x.gr64 = x.MOVSX64rr32 %17:x.gr64<sub_32bit>
+    %19:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^bb2 %16, %19, %4
+  ^bb5.cond.split(%20:state):
+    %21:x.eflags = x.TEST32rr %33:x.gr64<sub_32bit>, %33:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x07c1f07c, 0x783e0f84)] %21:x.eflags
+    > ^bb5.cond.split_.loopexit
+    > ^bb5.cond.split_bb6
+  ^bb5.cond.split_bb6:
+    x.JMP_1
+    > ^bb6 %20
+  ^bb5.cond.split_.loopexit:
+    x.RET64
+    > ^exit %20, %36, %6, %7, %8, %9, %10, %11, %12
+  ^bb6(%22:state):
+    %23:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %36:x.gr64, %17:x.gr64
+    %24:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %23:x.gr64, %4:x.gr64
+    %25:x.eflags = x.CMP32rr %24:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.greater, probabilities=(0x04000000, 0x7c000000)] %25:x.eflags
+    > ^bb6_.loopexit
+    > ^bb6_bb4
+  ^bb6_bb4:
+    x.JMP_1
+    > ^bb4 %22, %23, %24
+  ^bb6_.loopexit:
+    x.RET64
+    > ^exit %22, %14, %6, %7, %8, %9, %10, %11, %12
+  ^bb4(%26:state, %27:x.gr64, %28:x.gr64):
+    x.JMP_1
+    > ^bb2 %26, %27, %28
+  ^bb5(%29:state):
+    %30:x.gr64 = x.MOVSX64rr32 %36:x.gr64<sub_32bit>
+    %31:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %30:x.gr64
+    %32:state, %33:x.rax = x.CALL64pcrel32 [@bcmp@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %3:x.rdi, %31:x.rsi, %18:x.rdx, %13:state
+    %34:x.eflags = x.CMP32rr %36:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.less, probabilities=(0x42000000, 0x3e000000)] %34:x.eflags
+    > ^bb5.cond.split %32
+    > ^bb5_bb6
+  ^bb5_bb6:
+    x.JMP_1
+    > ^bb6 %32
+  ^bb2(%35:state, %36:x.gr64, %37:x.gr64):
+    %38:x.gr64 = x.MOVSX64rr32 %37:x.gr64<sub_32bit>
+    %39:state, %40:x.gr64<sub_32bit> = x.MOVZX32rm8 [-1(#1,#2)] %35:state, %1:x.gr64, %38:x.gr64
+    %41:state, %42:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %35:state, %5:x.gr64, %40:x.gr64
+    %43:state = g.state_join %39:state, %41:state
+    %44:x.eflags = x.TEST32rr %42:x.gr64<sub_32bit>, %42:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %44:x.eflags
+    > ^bb2_bb5
+    > ^bb3 %43
+  ^bb2_bb5:
+    x.JMP_1
+    > ^bb5 %43
+  ^bb3(%45:state):
+    %46:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %42:x.gr64, %36:x.gr64
+    %47:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %46:x.gr64, %4:x.gr64
+    %48:x.eflags = x.CMP32rr %47:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.JCC_1 [$x.greater, probabilities=(0x40000000, 0x40000000)] %48:x.eflags
+    > ^bb3_bb5
+    > ^bb3_bb4
+  ^bb3_bb4:
+    x.JMP_1
+    > ^bb4 %45, %46, %47
+  ^bb3_bb5:
+    x.JMP_1
+    > ^bb5 %45
+  ^exit(%49:state, %50:x.rax, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
+}
+// ```output
+// boyer_moore:
+// 	.cfi_startproc
+// 	movq	$-1, %rax
+// 	cmpl	%esi, %ecx
+// 	jg	.LBB0_2
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	leal	-1(%rcx), %ebx
+// 	movslq	%ebx, %r14
+// 	movq	%rbx, (%rsp)
+// 	movq	%rdx, 8(%rsp)
+// 	xorl	%r12d, %r12d
+// 	movq	%rcx, %r10
+// 	movq	%rsi, %rbx
+// 	movq	%rdi, %r15
+// 	movq	%rcx, %rbp
+// 	movq	%r8, %r13
+// 	jmp	.LBB0_6
+// .LBB0_2:
+// 	.cfi_def_cfa_offset 8
+// 	.cfi_restore %rbp
+// 	.cfi_restore %r15
+// 	.cfi_restore %r14
+// 	.cfi_restore %r13
+// 	.cfi_restore %r12
+// 	.cfi_restore %rbx
+// 	retq
+// 	.p2align	4
+// .LBB0_3:
+// 	.cfi_def_cfa_offset 80
+// 	.cfi_offset %rbp, -16
+// 	.cfi_offset %r15, -24
+// 	.cfi_offset %r14, -32
+// 	.cfi_offset %r13, -40
+// 	.cfi_offset %r12, -48
+// 	.cfi_offset %rbx, -56
+// 	addl	%r12d, %r10d
+// 	leal	(%r10,%rbp), %ecx
+// 	cmpl	%ebx, %ecx
+// 	jg	.LBB0_7
+// 	movq	%r10, %r12
+// .LBB0_5:
+// 	movq	%rcx, %r10
+// .LBB0_6:
+// 	movslq	%r10d, %r10
+// 	movzbl	-1(%r15,%r10), %r10d
+// 	movl	(%r13,%r10,4), %r10d
+// 	testl	%r10d, %r10d
+// 	jne	.LBB0_3
+// .LBB0_7:
+// 	movslq	%r12d, %rax
+// 	leaq	(%r15,%rax), %rsi
+// 	movq	8(%rsp), %rdi
+// 	movq	%r14, %rdx
+// 	callq	bcmp@PLT
+// 	cmpl	%ebx, %r12d
+// 	jge	.LBB0_9
+// 	testl	%eax, %eax
+// 	je	.LBB0_11
+// .LBB0_9:
+// 	movq	(%rsp), %rax
+// 	addl	%eax, %r12d
+// 	leal	(%r12,%rbp), %ecx
+// 	cmpl	%ebx, %ecx
+// 	jle	.LBB0_5
+// 	movq	$-1, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_11:
+// 	.cfi_def_cfa_offset 80
+// 	movq	%r12, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
