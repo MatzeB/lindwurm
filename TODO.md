@@ -590,8 +590,10 @@ time a change before keeping it.
    unavailable cross-PHI homes, keeps fixed-only invariants in memory when
    their header register cannot survive, and restores hot memory live-ins
    before simple inner loops by displacing dormant outer values. Netbench
-   search and LU's vector bound improve (doc/regalloc.md). Left: mafft's
-   complex alignment loop still reloads its bound on each iteration.
+   search and LU's vector bound improve (doc/regalloc.md). Mafft's spilled
+   left-hand bound now folds into its comparison by swapping operands and
+   every condition user, removing a separate reload (doc/x86_isel.md).
+   Further pressure-dependent spills need whole-suite measurement.
    Loop-carried copies and the shared LEA of seidel-2d are under "Smaller
    items".
 10. **Small items with large ratios**: `bitreverse` now uses GFNI or SSSE3

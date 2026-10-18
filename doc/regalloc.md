@@ -482,6 +482,8 @@ folds reloads the same way after spilling, when a reload has one user in its
 block (`check_for_memory_operands()`); LLVM's inline spiller folds at the uses
 it spills around.
 
+Targets may commute an operation and adapt its users to expose a memory
+operand; the returned index mapping still refers to the original operands.
 Tied operands do not fold, since the result takes their register, nor do
 rematerializable values, which the allocator rebuilds instead. A value read
 again later in the block is reloaded as before, so that the reads share the

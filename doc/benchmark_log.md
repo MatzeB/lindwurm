@@ -158,6 +158,45 @@ the suite's compile settings, including its PolyBench include path.
 
 ||||||| parent of 0709951c (Preserve rotating loop values before defining their successors)
 ||||||| parent of 6540e684 (Coalesce disjoint loop carries and fold shared local addresses)
+||||||| parent of d49e3286 (Fold spilled left comparison operands through safe commutation)
+## 2026-10-18: mafft spilled-left comparison folding
+
+Implementation: the commit adding this entry, following `6540e684`.
+Use the same six-sequence mafft probe and host/toolchain as the hot-loop
+entry below: Lalign11.c compiled with llpc, all other translation units with
+clang, `-b 62 -g 0.100 -f 2.00 -h 0.100 -L`, stdin the first six records of
+pyruvate_decarboxylase.fasta. Both alignment output and hat2 match.
+
+| Version | Whole-process Callgrind Ir |
+|---|---:|
+| `6540e684` | 385,224,690 |
+| Commuted comparison fold | 380,486,054 |
+
+The reduction is 4,738,636 instructions (1.23%), without cycle timing.
+The alignment loop's `lgth2` bound is the left operand of CMP32rr and
+arrives only in memory. Before, it reloads into the just-freed RBX on every
+round, then compares with the next index:
+
+```asm
+    movq -96(%rbp), %rbx
+    cmpl %r11d, %ebx
+    je exit
+```
+
+The comparison now reads that slot directly as `cmpl -96(%rbp), %r11d`.
+Equality's condition stays the same; every signed or unsigned condition
+consumer changes to its reverse when operands swap. This removes the
+separate reload and its temporary register demand while the bound remains
+in memory. The original probe profile recorded 4,772,978 executions of
+that bound reload; surrounding layout and other folded comparisons account
+for the difference from the whole-process reduction.
+
+Reduced allocation and assembly tests cover signed/unsigned comparisons,
+multiple flags users, unchanged edge probabilities, all four scalar widths,
+and an SF-only user that cannot commute. The runtime oracle compares all
+signed/unsigned orderings and equality at 8, 16, 32 and 64 bits against C,
+including signed extremes and pseudo-random operand pairs across a call.
+
 ## 2026-10-18: seidel carries and shared addresses
 
 Implementation: the commit adding this entry, following `0709951c`.

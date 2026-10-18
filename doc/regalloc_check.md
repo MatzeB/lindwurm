@@ -51,7 +51,9 @@ allocated function or a spill slot.
 - An operation that replaced an original one, recognized by taking over its
   results, such as a memory form reading a folded reload, has its operands
   checked through `replacement_operands`, which says where it reads each of
-  the original's operands.
+  the original's operands. Several target-certified mappings can describe
+  commutation before folding; the checker accepts whichever preserves the
+  original values. The target owns the corresponding condition changes.
 
 At a block entry, a location holds what every incoming edge agrees on. It
 also holds an original argument of that block if every edge carries the

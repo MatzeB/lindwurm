@@ -1,0 +1,265 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// The call spills the left comparison operand while its returned right
+// operand stays in RAX. Swap supported conditions and use the memory form.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @signed_compare scheduled {
+  ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %flags:x.eflags = x.CMP64rr %x:x.gr64, %rhs:x.gr64
+    %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
+    %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
+    %u:x.gr64<sub_32bit> = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+    %e:x.gr64<sub_32bit> = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+    x.JCC_1 [$x.less, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+    > ^yes
+    > ^no
+  ^yes:
+    %one:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^no:
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.RET64
+    > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+}
+// ```output
+// func @signed_compare scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+//     %frame:state = g.frame_setup %s:state
+//     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %1:state, %flags:x.eflags = x.CMP64rm [stack] %frame:state, %rhs:x.gr64
+//     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.below] %flags:x.eflags
+//     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
+//     %u:x.gr64<sub_32bit>[x.rdx] = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+//     %e:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.greater, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+//     > ^yes
+//     > ^no
+//   ^yes:
+//     %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     x.RET64
+//     > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^no:
+//     %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+
+func @unsigned_compare32 scheduled {
+  ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %flags:x.eflags = x.CMP32rr %x:x.gr64<sub_32bit>, %rhs:x.gr64<sub_32bit>
+    %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
+    %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
+    %u:x.gr64<sub_32bit> = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+    %e:x.gr64<sub_32bit> = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+    x.JCC_1 [$x.above, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+    > ^yes
+    > ^no
+  ^yes:
+    %one:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^no:
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.RET64
+    > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+}
+// ```output
+// func @unsigned_compare32 scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+//     %frame:state = g.frame_setup %s:state
+//     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %1:state, %flags:x.eflags = x.CMP32rm [stack] %frame:state, %rhs:x.gr64<sub_32bit>
+//     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.below] %flags:x.eflags
+//     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
+//     %u:x.gr64<sub_32bit>[x.rdx] = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+//     %e:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.below, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+//     > ^yes
+//     > ^no
+//   ^yes:
+//     %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     x.RET64
+//     > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^no:
+//     %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+
+// SF alone has no condition for swapped integer comparison operands.
+func @sign_cannot_swap scheduled {
+  ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %flags:x.eflags = x.CMP64rr %x:x.gr64, %rhs:x.gr64
+    %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
+    %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
+    %u:x.gr64<sub_32bit> = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+    %e:x.gr64<sub_32bit> = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+    x.JCC_1 [$x.sign, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+    > ^yes
+    > ^no
+  ^yes:
+    %one:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^no:
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.RET64
+    > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+}
+// ```output
+// func @sign_cannot_swap scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+//     %frame:state = g.frame_setup %s:state
+//     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %1:state, %2:x.gr64[x.rcx] = x.MOV64rm [stack] %frame:state
+//     %flags:x.eflags = x.CMP64rr %2:x.gr64, %rhs:x.gr64
+//     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.above] %flags:x.eflags
+//     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
+//     %u:x.gr64<sub_32bit>[x.rdx] = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+//     %e:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.sign, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+//     > ^yes
+//     > ^no
+//   ^yes:
+//     %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     x.RET64
+//     > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^no:
+//     %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+
+func @signed_compare16 scheduled {
+  ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %flags:x.eflags = x.CMP16rr %x:x.gr64<sub_16bit>, %rhs:x.gr64<sub_16bit>
+    %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
+    %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
+    %u:x.gr64<sub_32bit> = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+    %e:x.gr64<sub_32bit> = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+    x.JCC_1 [$x.less, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+    > ^yes
+    > ^no
+  ^yes:
+    %one:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^no:
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.RET64
+    > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+}
+// ```output
+// func @signed_compare16 scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+//     %frame:state = g.frame_setup %s:state
+//     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %1:state, %2:x.gr64[x.rcx] = x.MOV64rm [stack] %frame:state
+//     %flags:x.eflags = x.CMP16rr %2:x.gr64<sub_16bit>, %rhs:x.gr64<sub_16bit>
+//     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.above] %flags:x.eflags
+//     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
+//     %u:x.gr64<sub_32bit>[x.rdx] = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+//     %e:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.less, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+//     > ^yes
+//     > ^no
+//   ^yes:
+//     %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     x.RET64
+//     > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^no:
+//     %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+
+func @signed_compare8 scheduled {
+  ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+    %frame:state = g.frame_setup %s:state
+    %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+    %flags:x.eflags = x.CMP8rr %x:x.gr64<sub_8bit>, %rhs:x.gr64<sub_8bit>
+    %unsigned:x.gr64<sub_8bit> = x.SETCCr [$x.above] %flags:x.eflags
+    %equal:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %flags:x.eflags
+    %u:x.gr64<sub_32bit> = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+    %e:x.gr64<sub_32bit> = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+    x.JCC_1 [$x.less, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+    > ^yes
+    > ^no
+  ^yes:
+    %one:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.RET64
+    > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^no:
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.RET64
+    > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+  ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+}
+// ```output
+// func @signed_compare8 scheduled registers_assigned {
+//   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+//     %frame:state = g.frame_setup %s:state
+//     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
+//     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
+//     %1:state, %2:x.gr64[x.rcx] = x.MOV64rm [stack] %frame:state
+//     %flags:x.eflags = x.CMP8rr %2:x.gr64<sub_8bit>, %rhs:x.gr64<sub_8bit>
+//     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.above] %flags:x.eflags
+//     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
+//     %u:x.gr64<sub_32bit>[x.rdx] = x.MOVZX32rr8 %unsigned:x.gr64<sub_8bit>
+//     %e:x.gr64<sub_32bit>[x.rcx] = x.MOVZX32rr8 %equal:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.less, probabilities=(0x30000000, 0x50000000)] %flags:x.eflags
+//     > ^yes
+//     > ^no
+//   ^yes:
+//     %one:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     x.RET64
+//     > ^exit %called, %one, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^no:
+//     %zero:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
+//   ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

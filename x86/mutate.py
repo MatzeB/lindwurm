@@ -469,6 +469,9 @@ def fold_reload(
     their identity, as values the allocator already
     knows. The slot is read at the operation, as a reload in front of it would
     have; the load depends on frame setup only, as reload() explains.
+    An integer comparison may swap operands to fold its left input when
+    every flags consumer has a corresponding condition. Returned operand
+    indices still refer to the original, unswapped operation.
     """
     function = operation.block.parent
     assert isinstance(function, MIFunction)
@@ -477,7 +480,25 @@ def fold_reload(
         relocation=RelocationType.STACK_ADDRESS,
         symbol_or_stackaddress=stack_address,
     )
-    return _fold_operand(operation, index, address, frame_setup(function))
+    state = frame_setup(function)
+    folded = _fold_operand(operation, index, address, state)
+    if folded is not None or operation.name not in COMPARISONS:
+        return folded
+    commutations = can_commute(operation)
+    if not commutations:
+        return None
+    swap = commutations[0]
+    if index not in (swap.index0, swap.index1):
+        return None
+    other = swap.index1 if index == swap.index0 else swap.index0
+    swap.commute(operation)
+    folded = _fold_operand(operation, other, address, state)
+    if folded is None:
+        swap.commute(operation)
+        return None
+    replacement, moved = folded
+    renamed = {swap.index0: swap.index1, swap.index1: swap.index0}
+    return replacement, {renamed.get(old, old): new for old, new in moved.items()}
 
 
 def _fold_operand(
@@ -785,4 +806,10 @@ def replacement_operands(
                     SlotRead(slot) if spec.name == folded else reads.get(spec.name)
                 )
         result.append(tuple(mapping))
+        if original in COMPARISONS and can_invert_ccode_uses(
+            operation.results[cast(WriteRegister, memory.RES_EFLAGS).result_index]
+        ):
+            first, second = _COMMUTATE_CMP.index0, _COMMUTATE_CMP.index1
+            mapping[first], mapping[second] = mapping[second], mapping[first]
+            result.append(tuple(mapping))
     return result

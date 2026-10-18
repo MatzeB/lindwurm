@@ -1147,6 +1147,15 @@ avoids carrying a `setne` boolean and combining it with another `setne`.
 The integer OR and logical-select forms follow the same decision; shared
 logical subtrees stay materialized rather than being duplicated.
 
+Spill folding of an integer register-register CMP can swap its operands to
+read a spilled left operand from memory. The existing comparison commutation
+hook first checks every flags user, then changes all its branch, CMOV and
+SETcc conditions to match the swapped comparison. Equality keeps its
+condition; signed and unsigned orderings use their corresponding reverse.
+Conditions such as SF alone have no reverse and keep the separate reload.
+Branch edges and probability slots stay in their original order. If the
+memory fold fails, the operand swap and condition changes are undone.
+
 Spill folding also recognizes `TEST x,x` at 8, 16, 32, or 64 bits when `x`
 is only in a private spill slot and dies at that instruction. It becomes
 a same-width memory `CMP` against zero, consuming both register inputs and
