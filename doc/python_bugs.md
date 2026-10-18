@@ -35,7 +35,7 @@ reproduction details.
 Verification on this revision: 63 focused Python unit tests and two parser
 transcript tests pass. The PY-019 and PY-020 scripts now accept `--expect-fixed`;
 the actual helpers preserve the original truth tables under LLVM verification
-and execution. This is targeted fix verification, not full-pass parity. PY-021–022 below are new
+and execution. This is targeted fix verification, not full-pass parity. PY-021–023 below are new
 open findings on this fixed revision.
 
 The historical pin remains available at `~/dev/llparse_reference_25e56113`.
@@ -791,3 +791,36 @@ require a signed no-overflow proof. `tests/llvm_maximum_bounds.rs` verifies the
 reversed-edge decline and executes all 256 n values through the native full
 pipeline against the original. Bypassable/changing/wrapping bound guards have
 separate native cases; they are not additional claimed Python reproductions.
+
+## PY-023: Shifted PHIs can recover from poison while equal strict recurrences cannot
+
+**Affected:** `llvm_analysis/recurrence.py::_shifted` and
+`isel/strength_reduction.py::_replace_congruent_phis` /
+`_replace_congruent_increment`. Reproduced on fixed main
+`af583f584cd339bab94fe36ddfd19d3b73b85670` on 2026-10-18; remains open.
+
+Fixture: `tests/fixtures/recurrence_poison_lag.ll`. With poison x, strict counter
+`s={x,+,-x}` stays poison. Counter q starts at zero, and lagged PHI t starts at x
+but reads q's previous value. On iteration one, t therefore recovers the defined
+initial zero from q, although its modular algebra also describes `{x,+,-x}`.
+A fixed independent counter exits after two iterations and returns that zero.
+The actual congruent-PHI helper replaces t with s, changing that defined return
+to poison. The fixture's add-zero backedge avoids any PHI placement violation;
+LLVM verifies both original and transformed modules.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_poison_lag.py --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+The reproducer invokes actual cleanup helpers and checks strict poison over two
+iterations. It supports `--expect-fixed`. This is not a full-pass selection
+claim or runtime poison detector; optimizers can refine poison and conceal it.
+
+Native analysis now keeps a lag opaque when its canonical initial expression
+requires poison inputs absent from its following value's start. Nested
+recurrences stay atomic: future-stride dependencies do not prove poison in a
+current initial value. Known noundef arguments and freeze results permit the
+otherwise safe description. Regressions in `tests/llvm_recurrence_poison_lags.rs`
+cover query order, nested loops, these non-poison cases and primary-pass
+execution with poison arguments. This was also an issue in native analysis,
+not solely in Python; cleanup development exposed it before commit.

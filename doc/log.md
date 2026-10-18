@@ -9509,3 +9509,28 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Formatting/diff checks pass. Remaining: chains, invariant/tested-value reuse,
   congruent-PHI/increment cleanup, critical/EH edges and broader parity. Costs
   remain provisional, and backend handoff/overall goal completion are pending.
+
+## 2026-10-18 — Preserve poison recovery in shifted recurrence analysis
+
+- Congruent-IV cleanup development exposed an unsafe shifted-PHI description:
+  `{x,+,-x}` may be a strict counter that stays poison, or a lag reading another
+  counter's defined initial zero on its second iteration. Equal modular algebra
+  does not permit replacing the recovered value with the strict counter.
+- Shifted analysis now compares canonical strict poison inputs of the initial
+  and following-start forms. Recurrences are atomic; their future stride inputs
+  do not establish current poison. Noundef arguments/freeze values preserve the
+  safe affine cases. Unproved lags stay opaque to transformation clients.
+- Confirmed the same issue through actual pinned Python cleanup helpers and
+  recorded PY-023 with a reproducer. It changes recovered return zero to poison;
+  both modules LLVM-verify. This is a two-iteration strict-poison dataflow check,
+  not a runtime detector or a full-pass selection claim:
+  /tmp/llparse_python_poison_lag_repro.log.
+- The 40-test gate covers new flat/nested recovery, safe non-poison cases,
+  primary-pass poison-input execution, existing shifted/extended/long-chain
+  recurrence descriptions, expansion and ranges:
+  /tmp/llparse_poison_lag_final_gate.log. One regression exercised the in-progress
+  congruent cleanup; the committed three-test analysis suite stands alone.
+  Library/new-target Clippy passes: /tmp/llparse_poison_lag_clippy.log.
+- Congruent-IV cleanup remains the active next work item. It uses the shared
+  expansion provenance proof and exact cyclic SSA congruence for promised
+  computations, with checked increment placement. No goal completion claimed.

@@ -1,8 +1,8 @@
 //! Iterative value description with provisional header-PHI evaluation.
 use super::*;
 use crate::llvm_ir::{
-    BlockId, Constant, FunctionId, IcmpPredicate, InstructionId, InstructionOperands,
-    IntegerConstantFold, LoopInfo, Opcode, OperandId, ValueKind,
+    AttributeKind, BlockId, Constant, FunctionId, IcmpPredicate, InstructionId,
+    InstructionOperands, IntegerConstantFold, LoopInfo, Opcode, OperandId, ValueKind,
 };
 use num_traits::ToPrimitive;
 use std::collections::HashSet;
@@ -1036,10 +1036,75 @@ impl<'m> LoopRecurrences<'m> {
         if self.expressions.add(&update.start, &update.step, -1)? != start.start {
             return Ok(None);
         }
+        // A lag can recover from poison that only its own initial expression
+        // demands. A strict {start,+,step} PHI would keep that poison forever.
+        // Preserve this temporal distinction rather than exposing an unsafe
+        // affine replacement. Recurrences remain atomic: their future stride
+        // dependencies do not imply poison in their current initial value.
+        let initial = self.strict_poison_inputs(&start.start)?;
+        let following = self.strict_poison_inputs(&update.start)?;
+        if !initial.is_subset(&following) {
+            return Ok(None);
+        }
         Ok(Some(Expression {
             step: update.step.clone(),
             ..start.clone()
         }))
+    }
+    fn strict_poison_inputs(&self, value: &Linear) -> Result<HashSet<TermId>, RecurrenceError> {
+        let mut pending: Vec<_> = value.terms.iter().map(|(term, _)| *term).collect();
+        let mut seen = HashSet::new();
+        let mut inputs = HashSet::new();
+        while let Some(term) = pending.pop() {
+            if !seen.insert(term) {
+                continue;
+            }
+            match self.expressions.term(term)? {
+                Term::Value(value) => {
+                    let non_poison = match self.module().value(*value)?.kind {
+                        ValueKind::Argument { function, index } => self
+                            .module()
+                            .function(function)?
+                            .argument_attributes(index)
+                            .is_some_and(|attrs| {
+                                attrs
+                                    .iter()
+                                    .any(|a| a.kind() == Some(AttributeKind::NoUndef))
+                            }),
+                        ValueKind::Instruction(id) => {
+                            self.module().instruction(id)?.opcode == Opcode::Freeze
+                        }
+                        _ => false,
+                    };
+                    if !non_poison {
+                        inputs.insert(term);
+                    }
+                }
+                Term::Recurrence { .. } => {
+                    inputs.insert(term);
+                }
+                Term::Extended { value, .. }
+                | Term::Quotient {
+                    numerator: value, ..
+                } => pending.extend(value.terms.iter().map(|(term, _)| *term)),
+                Term::MinMax { operands, .. } => {
+                    for value in operands {
+                        pending.extend(value.terms.iter().map(|(term, _)| *term));
+                    }
+                }
+                Term::Product { factors, .. } => {
+                    for factor in factors {
+                        match factor {
+                            Factor::Term(term) => pending.push(*term),
+                            Factor::Sum(value) => {
+                                pending.extend(value.terms.iter().map(|(term, _)| *term))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(inputs)
     }
     fn mentions(&self, expression: &Expression, wanted: ValueId) -> bool {
         if expression.base == Some(wanted) {

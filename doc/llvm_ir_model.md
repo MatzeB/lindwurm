@@ -4152,3 +4152,13 @@ module-flag Require equality: equivalence must also handle constant folding,
 field ordering/defaults, constructor semantics and identity-sensitive cyclic or
 distinct metadata. Independent cyclic graphs do not simply compare by
 bisimulation in LLVM. No graph uniquing or cross-flag validation is added here.
+
+### Shifted recurrence poison recovery
+
+A lagged PHI can read a defined earlier initial value after its own initial
+value was poison. Algebraic `{start,+,step}` equality alone does not preserve
+that temporal behavior. The shifted-PHI description now requires its canonical
+initial poison inputs to be present in the following value's start. Binary
+algebra is traversed iteratively; recurrence terms stay atomic. Noundef
+arguments and freeze values are known non-poison. Failed proofs retain the
+actual SSA PHI as opaque, so transforms preserve its defined recovered reads.
