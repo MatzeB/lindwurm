@@ -1,9 +1,10 @@
 // RUN: --start-before=isel.infinite_loops.end_infinite_loops
 // Keep: each rounding intrinsic is one roundss/roundsd with SSE4.1, its
 // immediate the direction (9 floor, 10 ceil, 11 trunc, 4 rint, 12 nearbyint,
-// 8 roundeven), and with AVX the VEX form reading its source twice. Vectors
-// are roundps/roundpd, with AVX2 on YMM registers. rounding.ll is the input,
-// cg.rounding.t runs it.
+// 8 roundeven), and with AVX the VEX form reading its source twice. round
+// adds 0.5 - ulp with the argument's sign (andps, orps) and truncates.
+// Vectors are roundps/roundpd, with AVX2 on YMM registers. rounding.ll is
+// the input, cg.rounding.t runs it.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -19,6 +20,8 @@ declare double @nearbyint_f64(double) #0
 declare float @nearbyint_f32(float) #0
 declare double @roundeven_f64(double) #0
 declare float @roundeven_f32(float) #0
+declare double @round_f64(double) #0
+declare float @round_f32(float) #0
 declare double @floor_f64_avx(double) #1
 declare float @nearbyint_f32_avx(float) #1
 declare void @floor_v2f64(ptr, ptr, i64) #0
@@ -27,6 +30,8 @@ declare void @trunc_v4f64(ptr, ptr, i64) #1
 declare void @roundeven_v8f32(ptr, ptr, i64) #1
 declare void @ceil_v2f64(ptr, ptr, i64) #1
 declare void @rint_v4f32(ptr, ptr, i64) #1
+declare void @round_v2f64(ptr, ptr, i64) #0
+declare void @round_v8f32(ptr, ptr, i64) #1
 declare double @llvm.floor.f64(double)
 declare float @llvm.floor.f32(float)
 declare double @llvm.ceil.f64(double)
@@ -39,12 +44,16 @@ declare double @llvm.nearbyint.f64(double)
 declare float @llvm.nearbyint.f32(float)
 declare double @llvm.roundeven.f64(double)
 declare float @llvm.roundeven.f32(float)
+declare double @llvm.round.f64(double)
+declare float @llvm.round.f32(float)
 declare <2 x double> @llvm.floor.v2f64(<2 x double>)
 declare <4 x float> @llvm.nearbyint.v4f32(<4 x float>)
 declare <4 x double> @llvm.trunc.v4f64(<4 x double>)
 declare <8 x float> @llvm.roundeven.v8f32(<8 x float>)
 declare <2 x double> @llvm.ceil.v2f64(<2 x double>)
 declare <4 x float> @llvm.rint.v4f32(<4 x float>)
+declare <2 x double> @llvm.round.v2f64(<2 x double>)
+declare <8 x float> @llvm.round.v8f32(<8 x float>)
 attributes #0 = { nounwind "target-features"="+sse4.1" }
 attributes #1 = { nounwind "target-features"="+avx2" }
 }
@@ -217,6 +226,58 @@ func @roundeven_f32 {
 // 	roundss	$8, %xmm0, %xmm0
 // 	retq
 // ```
+func @round_f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<double>):
+    %llvm.round.f64:llvm<ptr> = g.global [@llvm.round.f64]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.round.f64, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// round_f64:
+// 	movsd	.Lconst.round_f64.f64.8000000000000000(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	andps	%xmm1, %xmm2
+// 	movsd	.Lconst.round_f64.f64.3fdfffffffffffff(%rip), %xmm1
+// 	orps	%xmm1, %xmm2
+// 	addsd	%xmm2, %xmm0
+// 	roundsd	$11, %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.round_f64.f64.8000000000000000:
+// 	.quad	9223372036854775808
+// .section	.rodata
+// .Lconst.round_f64.f64.3fdfffffffffffff:
+// 	.quad	4602678819172646911
+// ```
+func @round_f32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %x:llvm<float>):
+    %llvm.round.f32:llvm<ptr> = g.global [@llvm.round.f32]
+    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.round.f32, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// round_f32:
+// 	movss	.Lconst.round_f32.f32.80000000(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	andps	%xmm1, %xmm2
+// 	movss	.Lconst.round_f32.f32.3effffff(%rip), %xmm1
+// 	orps	%xmm1, %xmm2
+// 	addss	%xmm2, %xmm0
+// 	roundss	$11, %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.round_f32.f32.80000000:
+// 	.long	2147483648
+// .section	.rodata
+// .Lconst.round_f32.f32.3effffff:
+// 	.long	1056964607
+// ```
 func @floor_f64_avx {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %x:llvm<double>):
@@ -277,13 +338,13 @@ func @floor_v2f64 {
 // floor_v2f64:
 // 	xorl	%eax, %eax
 // 	.p2align	4
-// .LBB14_1:
+// .LBB16_1:
 // 	movups	(%rsi,%rax,8), %xmm0
 // 	roundpd	$9, %xmm0, %xmm0
 // 	movups	%xmm0, (%rdi,%rax,8)
 // 	addq	$2, %rax
 // 	cmpq	%rdx, %rax
-// 	jb	.LBB14_1
+// 	jb	.LBB16_1
 // 	retq
 // ```
 func @nearbyint_v4f32 {
@@ -318,13 +379,13 @@ func @nearbyint_v4f32 {
 // nearbyint_v4f32:
 // 	xorl	%eax, %eax
 // 	.p2align	4
-// .LBB15_1:
+// .LBB17_1:
 // 	movups	(%rsi,%rax,4), %xmm0
 // 	roundps	$12, %xmm0, %xmm0
 // 	movups	%xmm0, (%rdi,%rax,4)
 // 	addq	$4, %rax
 // 	cmpq	%rdx, %rax
-// 	jb	.LBB15_1
+// 	jb	.LBB17_1
 // 	retq
 // ```
 func @trunc_v4f64 {
@@ -359,13 +420,13 @@ func @trunc_v4f64 {
 // trunc_v4f64:
 // 	xorl	%eax, %eax
 // 	.p2align	4
-// .LBB16_1:
+// .LBB18_1:
 // 	vmovups	(%rsi,%rax,8), %ymm0
 // 	vroundpd	$11, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdi,%rax,8)
 // 	addq	$4, %rax
 // 	cmpq	%rdx, %rax
-// 	jb	.LBB16_1
+// 	jb	.LBB18_1
 // 	vzeroupper
 // 	retq
 // ```
@@ -401,13 +462,13 @@ func @roundeven_v8f32 {
 // roundeven_v8f32:
 // 	xorl	%eax, %eax
 // 	.p2align	4
-// .LBB17_1:
+// .LBB19_1:
 // 	vmovups	(%rsi,%rax,4), %ymm0
 // 	vroundps	$8, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdi,%rax,4)
 // 	addq	$8, %rax
 // 	cmpq	%rdx, %rax
-// 	jb	.LBB17_1
+// 	jb	.LBB19_1
 // 	vzeroupper
 // 	retq
 // ```
@@ -443,13 +504,13 @@ func @ceil_v2f64 {
 // ceil_v2f64:
 // 	xorl	%eax, %eax
 // 	.p2align	4
-// .LBB18_1:
+// .LBB20_1:
 // 	vmovups	(%rsi,%rax,8), %xmm0
 // 	vroundpd	$10, %xmm0, %xmm0
 // 	vmovups	%xmm0, (%rdi,%rax,8)
 // 	addq	$2, %rax
 // 	cmpq	%rdx, %rax
-// 	jb	.LBB18_1
+// 	jb	.LBB20_1
 // 	retq
 // ```
 func @rint_v4f32 {
@@ -484,12 +545,126 @@ func @rint_v4f32 {
 // rint_v4f32:
 // 	xorl	%eax, %eax
 // 	.p2align	4
-// .LBB19_1:
+// .LBB21_1:
 // 	vmovups	(%rsi,%rax,4), %xmm0
 // 	vroundps	$4, %xmm0, %xmm0
 // 	vmovups	%xmm0, (%rdi,%rax,4)
 // 	addq	$4, %rax
 // 	cmpq	%rdx, %rax
-// 	jb	.LBB19_1
+// 	jb	.LBB21_1
 // 	retq
+// ```
+func @round_v2f64 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 2"]
+    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %llvm.round.v2f64:llvm<ptr> = g.global [@llvm.round.v2f64]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<2 x double>>, %6:state = g.load [align=4] %scevgep1, %5
+    %r:llvm<<2 x double>>, %7:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %llvm.round.v2f64, %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// round_v2f64:
+// 	xorl	%eax, %eax
+// 	movups	.Lconst.round_v2f64.v128.3fdfffffffffffff3fdfffffffffffff(%rip), %xmm0
+// 	movups	.Lconst.round_v2f64.v128.80000000000000008000000000000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB22_1:
+// 	movups	(%rsi,%rax,8), %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm1, %xmm3
+// 	orps	%xmm0, %xmm3
+// 	addpd	%xmm3, %xmm2
+// 	roundpd	$11, %xmm2, %xmm2
+// 	movups	%xmm2, (%rdi,%rax,8)
+// 	addq	$2, %rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB22_1
+// 	retq
+// .section	.rodata
+// .Lconst.round_v2f64.v128.3fdfffffffffffff3fdfffffffffffff:
+// 	.quad	4602678819172646911
+// 	.quad	4602678819172646911
+// .section	.rodata
+// .Lconst.round_v2f64.v128.80000000000000008000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	9223372036854775808
+// ```
+func @round_v8f32 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %llvm.round.v8f32:llvm<ptr> = g.global [@llvm.round.v8f32]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
+    %x:llvm<<8 x float>>, %6:state = g.load [align=4] %scevgep1, %5
+    %r:llvm<<8 x float>>, %7:state = g.call [function_type=llvm<"<8 x float> (<8 x float>)">] %llvm.round.v8f32, %x, %6
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
+    %8:state = g.store [align=4] %r, %scevgep, %7
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.uge] %next, %n
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// round_v8f32:
+// 	xorl	%eax, %eax
+// 	vmovups	.Lconst.round_v8f32.v256.3effffff3effffff3effffff3effffff3effffff3effffff3effffff3effffff(%rip), %ymm0
+// 	vmovups	.Lconst.round_v8f32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm1
+// 	.p2align	4
+// .LBB23_1:
+// 	vmovups	(%rsi,%rax,4), %ymm2
+// 	vandps	%ymm1, %ymm2, %ymm3
+// 	vorps	%ymm0, %ymm3, %ymm3
+// 	vaddps	%ymm3, %ymm2, %ymm2
+// 	vroundps	$11, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdi,%rax,4)
+// 	addq	$8, %rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB23_1
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.round_v8f32.v256.3effffff3effffff3effffff3effffff3effffff3effffff3effffff3effffff:
+// 	.quad	4539628421151457279
+// 	.quad	4539628421151457279
+// 	.quad	4539628421151457279
+// 	.quad	4539628421151457279
+// .section	.rodata
+// .Lconst.round_v8f32.v256.8000000080000000800000008000000080000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
 // ```

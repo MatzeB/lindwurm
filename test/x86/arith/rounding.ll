@@ -1,4 +1,5 @@
-; The rounding intrinsics as SSE4.1's roundss/roundsd/roundps/roundpd, and
+; The rounding intrinsics as SSE4.1's roundss/roundsd/roundps/roundpd, round
+; as trunc of the argument plus 0.5 - ulp with its sign, and
 ; in the AVX2 functions as their VEX forms, on YMM registers for 256-bit
 ; vectors; rounding_check.ll compares them with libm.
 
@@ -62,6 +63,16 @@ define double @roundeven_f64(double %x) #0 {
 
 define float @roundeven_f32(float %x) #0 {
   %r = call float @llvm.roundeven.f32(float %x)
+  ret float %r
+}
+
+define double @round_f64(double %x) #0 {
+  %r = call double @llvm.round.f64(double %x)
+  ret double %r
+}
+
+define float @round_f32(float %x) #0 {
+  %r = call float @llvm.round.f32(float %x)
   ret float %r
 }
 
@@ -177,6 +188,40 @@ exit:
   ret void
 }
 
+define void @round_v2f64(ptr %o, ptr %a, i64 %n) #0 {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %pa = getelementptr inbounds double, ptr %a, i64 %i
+  %x = load <2 x double>, ptr %pa, align 4
+  %r = call <2 x double> @llvm.round.v2f64(<2 x double> %x)
+  %po = getelementptr inbounds double, ptr %o, i64 %i
+  store <2 x double> %r, ptr %po, align 4
+  %next = add i64 %i, 2
+  %done = icmp uge i64 %next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret void
+}
+
+define void @round_v8f32(ptr %o, ptr %a, i64 %n) #1 {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %pa = getelementptr inbounds float, ptr %a, i64 %i
+  %x = load <8 x float>, ptr %pa, align 4
+  %r = call <8 x float> @llvm.round.v8f32(<8 x float> %x)
+  %po = getelementptr inbounds float, ptr %o, i64 %i
+  store <8 x float> %r, ptr %po, align 4
+  %next = add i64 %i, 8
+  %done = icmp uge i64 %next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret void
+}
+
 declare double @llvm.floor.f64(double)
 declare float @llvm.floor.f32(float)
 declare double @llvm.ceil.f64(double)
@@ -189,12 +234,16 @@ declare double @llvm.nearbyint.f64(double)
 declare float @llvm.nearbyint.f32(float)
 declare double @llvm.roundeven.f64(double)
 declare float @llvm.roundeven.f32(float)
+declare double @llvm.round.f64(double)
+declare float @llvm.round.f32(float)
 declare <2 x double> @llvm.floor.v2f64(<2 x double>)
 declare <4 x float> @llvm.nearbyint.v4f32(<4 x float>)
 declare <4 x double> @llvm.trunc.v4f64(<4 x double>)
 declare <8 x float> @llvm.roundeven.v8f32(<8 x float>)
 declare <2 x double> @llvm.ceil.v2f64(<2 x double>)
 declare <4 x float> @llvm.rint.v4f32(<4 x float>)
+declare <2 x double> @llvm.round.v2f64(<2 x double>)
+declare <8 x float> @llvm.round.v8f32(<8 x float>)
 
 attributes #0 = { nounwind "target-features"="+sse4.1" }
 attributes #1 = { nounwind "target-features"="+avx2" }

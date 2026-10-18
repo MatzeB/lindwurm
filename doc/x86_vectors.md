@@ -77,8 +77,9 @@ lowering after the pass then handles them as it would the source's own
 scalar calls: `fmuladd` as `vfmadd` or `mulsd`/`addsd`, min/max as `cmp`
 and `cmov`. The policy keeps floating `sqrt`, `fabs`, `fmuladd`, with
 SSE4.1 the floating roundings `floor`, `ceil`, `trunc`, `rint`,
-`nearbyint` and `roundeven` (`roundps`/`roundpd`), integer `bitreverse`
-with GFNI or SSSE3, and supported integer min/max packed.
+`nearbyint` and `roundeven` (`roundps`/`roundpd`; `round` expands into a
+truncation first, doc/x86_isel.md), integer `bitreverse` with GFNI or
+SSSE3, and supported integer min/max packed.
 SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
 unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
 YMM forms; without it, wide integer operations split into XMM pieces.

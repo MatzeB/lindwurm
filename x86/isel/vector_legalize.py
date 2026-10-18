@@ -35,6 +35,7 @@ from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel.integer_minmax import folded_saturation_only, minmax_opcode
+from x86.isel.lower_generic import expand_round
 from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
 
@@ -802,10 +803,17 @@ def legalize_x86_vectors(
     """Check vector features, then legalize the function's vectors with the
     x86 policy (doc/vector_legalization.md): vector intrinsics expand into
     other vector operations first, as LLVM expands them before type
-    legalization, then masks become integer lanes; the masked loads and
+    legalization, and `llvm.round` of vectors with SSE4.1 into a packed
+    truncation (`expand_round()`), then masks become integer lanes; the masked loads and
     stores the target keeps read them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
     expanded = expand_vector_intrinsics(function)
+    for block in function:
+        for operation in tuple(block.operations):
+            if operation.name is ops.I_Call and isinstance(
+                g.attr(operation, "function_type").return_type, VectorType
+            ):
+                expanded = expand_round(operation, policy) or expanded
     vectors = X86VectorLegalization(policy.features)
     _step_casts(function, layout, vectors)
     changed = lower_vector_masks(

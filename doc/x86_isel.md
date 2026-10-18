@@ -1209,9 +1209,9 @@ this hook.
   clobbers and frame setup, using the intrinsic's original state position.
   The unused pointer return is discarded. Volatile, inline and atomic variants
   and lengths wider than `size_t` require other lowering and are rejected.
-  `llvm.round` and the elementary functions such as `llvm.pow` call the
-  libm function of the same name (with `f` for `float`) the same way, and
-  so do `llvm.floor`, `ceil`, `trunc`, `rint` and `nearbyint` without
+  The elementary functions such as `llvm.pow` call the libm function of
+  the same name (with `f` for `float`) the same way, and so do
+  `llvm.floor`, `ceil`, `trunc`, `rint`, `nearbyint` and `round` without
   SSE4.1, as in LLVM. With SSE4.1 those and `llvm.roundeven` are one
   `roundss`/`roundsd`, the VEX form with AVX reading the source twice for
   its upper lanes as `vsqrtsd` does; the immediate is LLVM's: bits 1:0 the
@@ -1219,7 +1219,13 @@ this hook.
   instead, bit 3 no precision exception, so `floor` 9, `ceil` 10, `trunc`
   11, `rint` 4, `nearbyint` 12, `roundeven` 8 (`ROUNDING_IMMEDIATES` in
   x86/instruction_lists.py). Their vectors are `roundps`/`roundpd`
-  (doc/x86_vectors.md). `llvm.modf` calls `modf`
+  (doc/x86_vectors.md). `llvm.round`, halfway cases away from zero, is
+  LLVM's LowerFROUND: `trunc(x + copysign(0.5 - ulp, x))`, the sign taken
+  with `andps` and set into the constant with `orps`, then `roundsd $11`
+  (`expand_round()` in x86/isel/lower_generic.py). One half exactly would
+  round 0.49999999999999994 up, whose sum with 0.5 rounds to 1. Vectors
+  of it expand before vector legalization, with integer `and`/`or`, and
+  stay packed. `llvm.modf` calls `modf`
   or `modff` with a frame slot for the integral part, read back after the
   call, and rebuilds its pair with `insertvalue` (`_lower_modf()`).
 - **Invokes** (`x86/isel/_isel_eh.py`): the call becomes the terminator of its

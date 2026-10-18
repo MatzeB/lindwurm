@@ -620,6 +620,78 @@ def _split_struct_select(operation: Operation) -> bool:
     return True
 
 
+# The largest value below one half, by lane width: added with the sign of
+# the argument before truncating, it rounds halfway cases away from zero
+# and nothing else up (`expand_round()`).
+_BELOW_HALF = {32: 0x3EFFFFFF, 64: 0x3FDFFFFFFFFFFFFF}
+
+
+def _splat(typ: VectorType, bits: int, value: int) -> ConstantVector:
+    """`value`, an unsigned `bits`-bit pattern, in every lane of `typ`."""
+    lane = IntegerType(bits)
+    signed = value - (1 << bits) if value >> (bits - 1) else value
+    return ConstantVector(typ, [ConstantInt(lane, signed)] * typ.num_elements)
+
+
+def expand_round(operation: Operation, policy: X86Policy) -> bool:
+    """`llvm.round` of float or double, or of vectors of them, as LLVM's
+    x86 LowerFROUND does with SSE4.1: `trunc(x + copysign(0.5 - ulp, x))`,
+    the call retargeted to `llvm.trunc`, `roundsd`/`roundpd` with
+    immediate 11. Scalars take the sign through `FloatSign`/`FloatOr` in
+    an XMM register; vectors through integer `and`/`or`, which vector
+    legalization keeps packed."""
+    if (
+        operation.name is not ops.I_Call
+        or X86Feature.FeatureSSE41 not in policy.features
+    ):
+        return False
+    name = g.attr(operation.operands[0].value, "name", "") or ""
+    parts = name.split(".")
+    if len(parts) != 3 or parts[:2] != ["llvm", "round"]:
+        return False
+    function_type = g.attr(operation, "function_type")
+    typ = function_type.return_type
+    element = typ.element_type if isinstance(typ, VectorType) else typ
+    arguments = g.call_arguments(operation)
+    if (
+        element not in (typ_float, typ_double)
+        or len(arguments) != 1
+        or g.value_type(arguments[0]) != typ
+        or g.attr(operation, "bundles")
+    ):
+        return False
+    (x,) = arguments
+    bits = 32 if element is typ_float else 64
+    sign = 1 << (bits - 1)
+    if isinstance(typ, VectorType):
+        integer = VectorType(IntegerType(bits), typ.num_elements)
+        pattern = emit_before(operation, ops.I_BitCast, integer, (x,))
+        sign_bits = emit_before(
+            operation, ops.I_And, integer, (pattern, _splat(integer, bits, sign))
+        )
+        offset_bits = emit_before(
+            operation,
+            ops.I_Or,
+            integer,
+            (sign_bits, _splat(integer, bits, _BELOW_HALF[bits])),
+        )
+        offset = emit_before(operation, ops.I_BitCast, typ, (offset_bits,))
+    else:
+        sign_bit = emit_before(operation, I_FloatSign, typ, (x, ConstantFP(typ, sign)))
+        offset = emit_before(
+            operation, I_FloatOr, typ, (sign_bit, ConstantFP(typ, _BELOW_HALF[bits]))
+        )
+    total = emit_before(operation, ops.I_FAdd, typ, (x, offset))
+    trunc = as_value(
+        operation.block,
+        declare_function(operation, f"llvm.trunc.{parts[2]}", function_type),
+    )
+    insert_before(operation, trunc)
+    operation.operands[0].set(trunc)
+    operation.operands[1].set(g.result_value(total))
+    return True
+
+
 def x86_fast_sqrt(typ: Type) -> bool:
     """Whether `sqrtss`/`sqrtsd` compute the square root of `typ`: SSE2,
     always present on x86-64 (`X86TTIImpl::haveFastSqrt`)."""
@@ -638,6 +710,7 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
             for operation in tuple(block.operations):
                 if (
                     _lower_constant(operation, layout)
+                    or expand_round(operation, policy)
                     or _lower_call(operation, policy)
                     or _lower_float_helpers(operation)
                     or _lower_resume(operation)
