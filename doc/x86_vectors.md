@@ -181,6 +181,10 @@ Implemented operations:
   allocator turns into the `231` form to tie a dying addend, and a separate
   multiply/add without, which its contract allows; `llvm.fma` is not treated
   as fmuladd.
+  The same allocation choices cover YMM forms and folded loads: memory
+  `132`/`231` forms retie the dying factor or addend, and memory `213`
+  forms can swap their register factors. Both-live inputs retain the
+  required copy (see `doc/x86_isel.md`).
 - Packed integer add/subtract, and/or/xor, and 16-bit multiply. Bytes
   multiply as words: each half unpacked, PMULLW, the low bytes masked and
   packed back with PACKUSWB, as LLVM does. Low-32-bit

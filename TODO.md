@@ -575,10 +575,6 @@ time a change before keeping it.
    multiplies (gsm), `_multiply_dwords()` returns `PMULLDrr` before
    `_fold_load` (Shootout matrix), memory forms for `_insert_lane`
    (`PINSRDrm`, `MOVDI2PDIrm`, `vmovhpd`) in `x86/isel/_isel_vectors.py`.
-6. **FMA operand choice** (~1.1e10; SciMark SparseCompRow/LU, AMGmk, syrk):
-   use the 231 form or commute so that the tied operand is the one that
-   dies (`FMA_FORMS`, `fmuladd_factors()`; `isel_fmuladd_load` always ties
-   `a`); removes a `vmovaps` per FMA of an accumulation loop.
 7. **Remainder-loop scalar overhead** (~1.2e10; SciMark, AMGmk): the trip
    count and `test $7` are computed twice (reuse the flags of the `and`),
    the induction exit value is recomputed though the counter is live

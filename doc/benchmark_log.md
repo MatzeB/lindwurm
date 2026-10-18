@@ -35,6 +35,62 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: FMA ties follow the dying operand
+
+Implementation: `565745cf`. Measured snapshots are `885a9674` before and
+`1e95a46f` after, applying the FMA change alone, before the concurrent
+scalar-selection, branch-layout and allocator changes on main. Both use
+the same LLVM IR inputs from llvm-test-suite. On nix76 (Core i5-1340P),
+clang/llc 21.1.8 and Valgrind 3.26.0, `scripts/bench.py --callgrind -e ''`
+runs at nice 19 with affinity 4-15 in a separate state directory. These are
+own-executable instructions, summed by address from the profiles; shared
+libraries are excluded.
+
+| Program | Before Ir | FMA Ir | llc Ir | FMA / before |
+|---|---:|---:|---:|---:|
+| SciMark2-C | 204,786,328,450 | 197,057,648,199 | 183,306,665,147 | 0.9623 |
+| AMGmk | 46,248,147,473 | 42,745,647,473 | 37,933,707,327 | 0.9243 |
+| syrk | 2,851,214,106 | 2,671,514,106 | 3,197,806,003 | 0.9370 |
+
+SciMark's `SparseCompRow_matmult` falls from 68,161,668,474 to
+61,870,596,474 own Ir, and `LU_factor` from 14,134,041,348 to
+12,696,433,098. The other large kernels keep their counts.
+
+AMGmk's `hypre_CSRMatrixMatvec` falls from 19,540,220,004 to
+17,570,220,004 own Ir; `hypre_BoomerAMGSeqRelax` falls from 26,343,284,000
+to 24,873,284,000. The memory FMA in Matvec's scalar remainder loop
+previously overwrote its factor and copied the result back to the sum:
+
+```asm
+vfmadd132sd (%r9,%rdi,8), %xmm1, %xmm2
+vmovaps    %xmm2, %xmm1
+```
+
+The allocator now ties the dying sum directly:
+
+```asm
+vfmadd231sd (%r9,%rdi,8), %xmm2, %xmm1
+```
+
+The same commutation registry covers YMM register and memory forms and
+negative products. Copies remain when both register inputs stay live.
+
+In a quiet timing window on CPU 4 (a P-core), the controller excludes both
+CPU 4 and its SMT sibling, CPU 5. Each build uses four code offsets and
+three repetitions at each offset. These are mean user-space cycles, in
+millions; the disturbance column is the maximum sibling activity across
+all repetitions, ordered before/FMA/llc.
+
+| Program | Before Mcycles | FMA Mcycles | llc Mcycles | FMA / before | Disturbed |
+|---|---:|---:|---:|---:|---|
+| AMGmk | 14,761.383 | 14,607.069 | 14,114.811 | 0.9895 | 3.7% / 0.5% / 3.9% |
+| syrk | 3,273.178 | 3,209.612 | 3,266.844 | 0.9806 | 1.8% / 1.0% / 1.0% |
+
+Both reductions are below the usual 2-3% cycle-noise threshold. The
+instruction savings are repeatable; these timings alone do not establish
+a cycle improvement. All output checks pass. The successful syrk run uses
+the suite's compile settings, including its PolyBench include path.
+
 ## 2026-10-18: summed live-through join bundles
 
 Implementation: the commit adding this entry, based on `f5f17843`.
