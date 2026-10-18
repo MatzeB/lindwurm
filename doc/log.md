@@ -9925,3 +9925,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining: other special-terminator preheader/exit groups, Windows funclet and
   indirect handling, IV chains, broader final-pass parity and full general IR
   coverage. Detailed x86 costs stay deferred; backend handoff is not reached.
+
+## 2026-10-18 — Group invoke-normal and callbr-default predecessors
+
+- Added predecessor_split_slots, a read-only native query for complete supported
+  predecessor occurrences. Branch/switch, invoke-normal and callbr-default
+  slots share one capability rule. Non-predecessors and unwind/indirect edges
+  reject; a callbr destination shared by default and indirect occurrences rejects
+  as a whole because grouped splitting must route all occurrences. Scope errors
+  remain typed. The query does not claim whole-module/EH-placement validation.
+- Extended split_predecessors through that query. Grouped invoke results can
+  feed merge PHIs on their new normal edges; source operand IDs, call properties,
+  metadata and untouched unwind/indirect destinations survive. Existing PHI
+  results and positional operand slots retain the established guarantees.
+- Loop preparation uses the same query before mutation, supporting normal/default
+  predecessor groups as pure preheaders, latches or dedicated ordinary exits.
+  Updated regressions to accept invoke-normal splitting and retain an unsupported
+  indirect edge that actually needs preparation. Single-successor indirectbr
+  preheaders can already be valid; no LoopInfo behavior was changed.
+- Added mixed invoke/callbr/parallel-branch groups, live invoke-result merging,
+  preserved call state, foreign/unsupported no-mutation cases and the shared
+  default/indirect-destination guard. A callbr fallthrough loop gains a pure
+  branch preheader; a normal invoke exit gains a dedicated exit and LCSSA PHI.
+- Extended the shared-EH runtime fixture with a direct invoke-to-loop header and
+  a live invoke-produced seed. Simplification/LCSSA/cleanup, pattern stages and
+  both full-pipeline budgets execute correctly through entry and loop exceptions,
+  normal completion and wrapping arithmetic at signed boundaries. This adds 192
+  C++ comparisons to the existing 432, plus 24 mixed-edge/callbr comparisons.
+- All 36 focused tests pass with LLVM_OPT and LLVM_CXX configured:
+  /tmp/llparse_normal_groups_final_gate.log. This includes 648 edge-specific
+  execution comparisons in addition to existing selection execution coverage.
+  Library/affected-target Clippy with denied warnings passes:
+  /tmp/llparse_normal_groups_clippy.log. Formatting/diff checks pass.
+- Rebuilt the default driver; all 46 pinned functions transform and LLVM-verify:
+  /tmp/llparse_normal_groups_corpus.log. The 23 Python inline cases remain
+  7 exact / 16 structural differences / zero failures:
+  /tmp/llparse_normal_groups_comparison.log. No new Python bug is claimed.
+- Remaining: Windows funclet preparation, indirect edge rewriting, IV chains,
+  broader output parity and general IR completeness. Detailed target costs stay
+  deferred; backend handoff is not reached.

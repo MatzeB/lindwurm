@@ -114,12 +114,10 @@ pub fn simplify_loop(
             Opcode::CatchPad | Opcode::CleanupPad | Opcode::CatchSwitch => return Ok(None),
             _ => {
                 for &source in &plan.sources {
-                    let terminator = *module.block(source)?.instructions().last().unwrap();
-                    if !matches!(
-                        module.instruction(terminator)?.opcode,
-                        Opcode::Br | Opcode::Switch
-                    ) {
-                        return Ok(None);
+                    match module.predecessor_split_slots(source, plan.destination) {
+                        Ok(_) => {}
+                        Err(IrError::InvalidEdgeSplit) => return Ok(None),
+                        Err(error) => return Err(error),
                     }
                 }
                 checked.push(SplitPlan::Ordinary(plan));

@@ -140,10 +140,10 @@ fn automatic_selection_and_default_pipeline_rebuild_after_unwind_preparation() {
     let body = &transformed[transformed.find("define i32 @f").unwrap()..];
     text.push_str(&body.replace("@f(", &format!("@native{variants}(")));
     variants += 1;
-    check_execution(text, variants, false);
+    check_execution(text, variants, false, false);
 }
 
-fn check_execution(mut text: String, variants: usize, shared_exit: bool) {
+fn check_execution(mut text: String, variants: usize, shared_exit: bool, seed_result: bool) {
     text.push_str("\ndefine i32 @main() {\nentry:\n");
     let mut count = 0;
     for variant in 0..variants {
@@ -160,6 +160,9 @@ fn check_execution(mut text: String, variants: usize, shared_exit: bool) {
                                 .wrapping_add(if choice { 11 } else { 22 });
                             break;
                         }
+                    }
+                    if seed_result && trigger >= 0 {
+                        expected = expected.wrapping_add(trigger);
                     }
                     if shared_exit && trigger < 0 {
                         expected = trigger.wrapping_add(133);
@@ -403,78 +406,86 @@ handler:
 }
 
 #[test]
-fn shared_eh_exits_feed_lcssa_and_all_default_pipeline_stages() {
+fn shared_eh_exits_and_invoke_preheaders_feed_lcssa_and_pipeline_stages() {
     use llparse::llvm_passes::{form_lcssa, remove_trivial_phis, run_lsr_stages, simplify_loop};
     const SHARED: &str = include_str!("fixtures/lsr_shared_unwind.ll");
-    let mut text = SHARED.to_string();
-    for variant in 0..4 {
-        let mut m = llvm_parse::parse_module(SHARED).unwrap();
-        let header = block(&m, "loop");
-        let f = m.block(header).unwrap().parent;
-        let handler = block(&m, "handler");
-        let original = m.block(handler).unwrap().instructions()[..3].to_vec();
-        let slots: Vec<_> = original[..2]
-            .iter()
-            .map(|&id| m.instruction(id).unwrap().operands().to_vec())
-            .collect();
-        match variant {
-            0 => {
-                let added = simplify_loop(&mut m, header).unwrap().unwrap();
-                assert_eq!(added.len(), 3);
-                for (&id, old) in original[..2].iter().zip(&slots) {
-                    assert_eq!(m.instruction(id).unwrap().operands(), old);
+    for invoke_preheader in [false, true] {
+        let source = if invoke_preheader {
+            include_str!("fixtures/lsr_invoke_preheader.ll")
+        } else {
+            SHARED
+        };
+        let expected_blocks = 3 + usize::from(invoke_preheader);
+        let mut text = source.to_string();
+        for variant in 0..4 {
+            let mut m = llvm_parse::parse_module(source).unwrap();
+            let header = block(&m, "loop");
+            let f = m.block(header).unwrap().parent;
+            let handler = block(&m, "handler");
+            let original = m.block(handler).unwrap().instructions()[..3].to_vec();
+            let slots: Vec<_> = original[..2]
+                .iter()
+                .map(|&id| m.instruction(id).unwrap().operands().to_vec())
+                .collect();
+            match variant {
+                0 => {
+                    let added = simplify_loop(&mut m, header).unwrap().unwrap();
+                    assert_eq!(added.len(), expected_blocks);
+                    for (&id, old) in original[..2].iter().zip(&slots) {
+                        assert_eq!(m.instruction(id).unwrap().operands(), old);
+                    }
+                    let temporary = form_lcssa(&mut m, header).unwrap().unwrap();
+                    assert!(!temporary.is_empty());
+                    assert_eq!(
+                        remove_trivial_phis(&mut m, &temporary).unwrap(),
+                        temporary.len()
+                    );
                 }
-                let temporary = form_lcssa(&mut m, header).unwrap().unwrap();
-                assert!(!temporary.is_empty());
-                assert_eq!(
-                    remove_trivial_phis(&mut m, &temporary).unwrap(),
-                    temporary.len()
-                );
+                1 => {
+                    let report = run_lsr_stages(&mut m, f, x86_default_data_layout()).unwrap();
+                    assert!(report.changed());
+                    assert_eq!(report.loops[0].added_blocks.len(), expected_blocks);
+                    assert!(!matches!(
+                        report.loops[0].outcome,
+                        llparse::llvm_passes::LoopStageOutcome::UnsupportedPreparation
+                            | llparse::llvm_passes::LoopStageOutcome::UnsupportedLcssa
+                    ));
+                }
+                _ => {
+                    let options = if variant == 2 {
+                        SelectionOptions::default()
+                    } else {
+                        SelectionOptions { max_states: 0 }
+                    };
+                    let report = run_lsr_pipeline(
+                        &mut m,
+                        f,
+                        x86_default_data_layout(),
+                        &X86StrengthReductionPolicy::default(),
+                        options,
+                    )
+                    .unwrap();
+                    assert!(report.changed());
+                    assert_eq!(report.loops[0].added_blocks.len(), expected_blocks);
+                    assert!(report.loops[0].formula_solution.is_some());
+                }
             }
-            1 => {
-                let report = run_lsr_stages(&mut m, f, x86_default_data_layout()).unwrap();
-                assert!(report.changed());
-                assert_eq!(report.loops[0].added_blocks.len(), 3);
-                assert!(!matches!(
-                    report.loops[0].outcome,
-                    llparse::llvm_passes::LoopStageOutcome::UnsupportedPreparation
-                        | llparse::llvm_passes::LoopStageOutcome::UnsupportedLcssa
-                ));
-            }
-            _ => {
-                let options = if variant == 2 {
-                    SelectionOptions::default()
-                } else {
-                    SelectionOptions { max_states: 0 }
-                };
-                let report = run_lsr_pipeline(
-                    &mut m,
-                    f,
-                    x86_default_data_layout(),
-                    &X86StrengthReductionPolicy::default(),
-                    options,
-                )
-                .unwrap();
-                assert!(report.changed());
-                assert_eq!(report.loops[0].added_blocks.len(), 3);
-                assert!(report.loops[0].formula_solution.is_some());
-            }
+            assert!(
+                m.loop_info(f)
+                    .unwrap()
+                    .loop_for_header(header)
+                    .unwrap()
+                    .unwrap()
+                    .has_dedicated_exits()
+            );
+            let transformed = stable(&m);
+            llvm_check(&transformed);
+            let before = format!("{m:?}");
+            assert_eq!(simplify_loop(&mut m, header).unwrap(), Some(vec![]));
+            assert_eq!(format!("{m:?}"), before);
+            let body = &transformed[transformed.find("define i32 @f").unwrap()..];
+            text.push_str(&body.replace("@f(", &format!("@native{variant}(")));
         }
-        assert!(
-            m.loop_info(f)
-                .unwrap()
-                .loop_for_header(header)
-                .unwrap()
-                .unwrap()
-                .has_dedicated_exits()
-        );
-        let transformed = stable(&m);
-        llvm_check(&transformed);
-        let before = format!("{m:?}");
-        assert_eq!(simplify_loop(&mut m, header).unwrap(), Some(vec![]));
-        assert_eq!(format!("{m:?}"), before);
-        let body = &transformed[transformed.find("define i32 @f").unwrap()..];
-        text.push_str(&body.replace("@f(", &format!("@native{variant}(")));
+        check_execution(text, 4, true, invoke_preheader);
     }
-    check_execution(text, 4, true);
 }

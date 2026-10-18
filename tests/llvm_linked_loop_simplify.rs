@@ -158,8 +158,8 @@ fn parallel_entry_and_latch_occurrences_become_single_header_edges() {
 }
 
 #[test]
-fn special_terminators_are_not_treated_as_hoistable_preheaders() {
-    let source = "define void @f(i1 %c) {\nentry:\n callbr void asm \"\", \"\"() to label %loop []\nloop:\n br i1 %c, label %loop, label %exit\nexit:\n ret void\n}\n";
+fn indirect_edges_needing_preparation_decline_without_mutation() {
+    let source = "define void @f(i1 %c) {\nentry:\n indirectbr ptr blockaddress(@f, %loop), [label %loop, label %exit]\nloop:\n br i1 %c, label %loop, label %exit\nexit:\n ret void\n}\n";
     let mut module = llvm_parse::parse_module(source).unwrap();
     let header = block(&module, "loop");
     let before = stable(&module);

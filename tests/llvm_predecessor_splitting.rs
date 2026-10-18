@@ -203,7 +203,7 @@ fn shared_exits_without_phis_get_a_dedicated_loop_edge_block() {
 }
 
 #[test]
-fn unwind_targets_and_invoke_sources_require_specialized_splitting() {
+fn unwind_targets_decline_while_invoke_normal_sources_split() {
     let mut module =
         llvm_parse::parse_module(include_str!("fixtures/lcssa_invoke_result.ll")).unwrap();
     let (invoke, unwind, exit) = (
@@ -216,9 +216,9 @@ fn unwind_targets_and_invoke_sources_require_specialized_splitting() {
         module.split_predecessors(unwind, &[invoke], None),
         Err(IrError::InvalidEdgeSplit)
     );
-    assert_eq!(
-        module.split_predecessors(exit, &[invoke], None),
-        Err(IrError::InvalidEdgeSplit)
-    );
     assert_eq!(stable(&module), before);
+    let split = module.split_predecessors(exit, &[invoke], None).unwrap();
+    assert_eq!(module.successors(invoke).unwrap(), [split, unwind]);
+    assert_eq!(module.successors(split).unwrap(), [exit]);
+    stable(&module);
 }

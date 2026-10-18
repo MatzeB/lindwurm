@@ -1211,6 +1211,11 @@ each unwind predecessor gets its own pad, creating dedicated exits for the loop.
 The original exception result and PHI operands retain their identities. Tests
 exercise subsequent LCSSA/cleanup, pattern stages and both selection budgets,
 including throws before loop entry and from either loop invoke. Initial
-unsupported preparation still declines before any edits. Windows funclet and
-other unsupported terminator preparation, indirect handling, IV chains and
+unsupported preparation still declines before any edits. Normal invoke and
+callbr default predecessor groups now feed pure branch preheaders, merged
+latches or dedicated ordinary exits. The IR and pass share the same native
+successor-slot capability query; no opcode strings or printed syntax are used.
+Tests execute a live invoke result through a newly prepared loop preheader,
+normal/exception paths, mixed normal/parallel predecessor groups and callbr
+fallthrough. Windows funclet preparation, indirect handling, IV chains and
 broader final-pass parity remain unfinished. Detailed costs stay deferred.

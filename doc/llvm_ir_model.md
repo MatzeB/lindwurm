@@ -954,16 +954,25 @@ recurrences, candidates, selection and expansion inputs after CFG changes.
 no-solution outcomes leave the CFG untouched. A subsequent selection can decline
 after preparation; those verified CFG edits remain and contribute to pipeline
 change reporting. Detailed target costs remain provisional.
+`predecessor_split_slots(source, destination)` returns native successor operand
+slots for all supported occurrences from source to destination. It accepts
+branch/switch occurrences, invoke normal edges and callbr default edges. The
+query checks scope and edge kinds without verifying the whole module or EH
+placement. Non-predecessors and unsupported source/edge kinds return
+InvalidEdgeSplit. A callbr destination reached by both default and indirect
+occurrences is rejected as a whole; grouping must route every occurrence.
+
 `split_predecessors(destination, predecessors, name)` groups all edges from
-selected branch/switch sources through a new block immediately before the
+selected supported sources through a new block immediately before the
 destination. Each original PHI retains its result identity and metadata; a
 common moved value is forwarded, while differing values get a new merge PHI.
 Parallel occurrences remain separate merge-PHI inputs. Original block order,
-source operand slots and branch metadata (including weights) remain intact;
-destination PHI slots survive by position. Duplicate sources are deduplicated.
+source operand slots, call properties and metadata (including weights) remain
+intact. Invoke unwind and callbr indirect slots remain unchanged. Destination
+PHI slots survive by position. Duplicate sources are deduplicated.
 The helper verifies input and completed output, and rejects empty groups,
-non-predecessors, foreign/cross-function handles, other source terminators and
-EH-pad destinations before allocation. It supports the grouped PHI repair
+non-predecessors, foreign/cross-function handles, unsupported source/edge kinds
+and EH-pad destinations before allocation. It supports the grouped PHI repair
 needed for shared loop preheaders, latch merging and dedicated exits. The
 `split_predecessors` example exposes it for inspecting individual CFG edits.
 `split_landingpad_predecessors(destination)` handles Itanium-style unwind
@@ -2770,7 +2779,10 @@ before mutation. Windows funclets and unsupported source terminators still
 return None without edits, even after earlier plans were accepted.
 Analyses are rebuilt before later stages. Parallel entry/backedge occurrences
 are counted separately, following LLVM's preheader/latch queries rather than
-Python's distinct-block test. Special terminator preheaders decline.
+Python's distinct-block test. Normal invoke/default callbr predecessors can gain
+pure branch preheaders or dedicated exits through the shared native edge query.
+Indirect/funclet edges that need unsupported preparation still decline. Already
+valid preheaders do not require rewriting their terminators.
 The example and driver accept `--simplify` before LCSSA, optionally combined
 with `--cleanup`, to exercise all three native stages.
 

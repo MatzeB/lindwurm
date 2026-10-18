@@ -1,4 +1,4 @@
-//! Split a group of branch/switch predecessors and merge their PHI inputs.
+//! Group supported predecessor edges and merge their PHI inputs.
 use super::*;
 use crate::llvm_ir::ValueName;
 
@@ -9,9 +9,60 @@ struct PhiInputs {
 }
 
 impl Module {
+    /// Query all successor slots from source to destination that can be grouped
+    /// by split_predecessors. Supports branch/switch occurrences, invoke normal
+    /// and callbr default edges. Unwind/indirect occurrences, unsupported source
+    /// terminators and non-predecessors return InvalidEdgeSplit. A destination
+    /// reached by both default and indirect edges is rejected as a whole.
+    /// This read-only query checks edge kinds and scope; it does not verify the
+    /// whole graph, destination PHIs or EH placement.
+    pub fn predecessor_split_slots(
+        &self,
+        source: BlockId,
+        destination: BlockId,
+    ) -> Result<Vec<OperandId>, IrError> {
+        let target = self.block(destination)?;
+        let block = self.block(source)?;
+        if block.parent != target.parent {
+            return Err(IrError::CrossFunction);
+        }
+        let terminator = self.instruction(
+            *block
+                .instructions()
+                .last()
+                .ok_or(IrError::InvalidEdgeSplit)?,
+        )?;
+        let slots: Vec<_> = match terminator.operand_roles() {
+            Some(InstructionOperands::Branch(branch)) => branch.destinations().collect(),
+            Some(InstructionOperands::Switch(switch)) => switch.destinations().collect(),
+            Some(InstructionOperands::Call(call))
+                if matches!(terminator.opcode, Opcode::Invoke | Opcode::CallBr) =>
+            {
+                for &slot in call.destinations.iter().skip(1) {
+                    if self.operand(slot)?.value == Some(target.value) {
+                        return Err(IrError::InvalidEdgeSplit);
+                    }
+                }
+                vec![*call.destinations.first().ok_or(IrError::InvalidEdgeSplit)?]
+            }
+            _ => return Err(IrError::InvalidEdgeSplit),
+        };
+        let mut matching = Vec::new();
+        for slot in slots {
+            if self.operand(slot)?.value == Some(target.value) {
+                matching.push(slot);
+            }
+        }
+        if matching.is_empty() {
+            return Err(IrError::InvalidEdgeSplit);
+        }
+        Ok(matching)
+    }
+
     /// Route every edge from the selected predecessors to `destination` through
     /// a new block immediately before it. Duplicate predecessors are harmless;
-    /// an empty group, non-predecessor or non-branch/switch source is rejected.
+    /// an empty group or non-predecessor is rejected. Supports branch/switch,
+    /// invoke normal and callbr default edges. Unwind/indirect occurrences and
     /// EH-pad destinations require specialized splitting and are rejected.
     ///
     /// Original PHIs retain their result IDs and metadata. Moved inputs with
@@ -54,24 +105,7 @@ impl Module {
             if !selected.contains(&source) {
                 continue;
             }
-            let terminator = *self.block(source)?.instructions().last().unwrap();
-            let instruction = self.instruction(terminator)?;
-            let slots: Vec<_> = if let Some(branch) = instruction.branch_operands() {
-                branch.destinations().collect()
-            } else if let Some(switch) = instruction.switch_operands() {
-                switch.destinations().collect()
-            } else {
-                return Err(IrError::InvalidEdgeSplit);
-            };
-            let count = edges.len();
-            for slot in slots {
-                if self.operand(slot)?.value == Some(self.block(destination)?.value) {
-                    edges.push(slot);
-                }
-            }
-            if edges.len() == count {
-                return Err(IrError::InvalidEdgeSplit);
-            }
+            edges.extend(self.predecessor_split_slots(source, destination)?);
         }
         let mut plans = Vec::new();
         for &id in self.block(destination)?.instructions() {
