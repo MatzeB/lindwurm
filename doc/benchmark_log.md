@@ -35,7 +35,6 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
-
 ## 2026-10-18: PAQ8p pointer joins, word builds and narrow shifts
 
 Following the shared-address change, three independent instruction-count
@@ -182,6 +181,54 @@ Raw profiles and annotations are in `work/run-x8xqqmw7` (before),
 The remaining `mix1` work includes fixed field pointers held across joins,
 stack traffic, and scalar sign/boolean extension sequences.
 
+## 2026-10-18: gathers under variable masks; scalar-lane gathers dropped; lu load pacing
+
+**Change:** gathers under a variable mask (`391de216`) and vector GEP lanes
+that add their shared operands first (`6e238ddc`). A rule that expanded
+gathers of scalar lanes under a constant mask into scalar loads was measured
+and then dropped. It is kept on branch `claude_3_1c` (`1434b47d`). Ir as
+in "AVX2 gathers and per-lane address arithmetic", against the gathers of
+item 1 (`cd7334e`), from builds of the same code before the rebase onto
+`f73abf7`.
+
+| Program | item 1 | variable masks | + scalar lanes expanded (dropped) | llc |
+|---|---:|---:|---:|---:|
+| `Misc/ReedSolomon` | 33.96G | 19.98G | 19.98G | 20.16G |
+| `JM/lencod` | 28.11G | 28.11G | 28.12G | 20.87G (perf) |
+| `Polybench/.../lu` | 50.57G | 50.57G | 71.57G | 54.49G |
+| `Polybench/.../ludcmp` | 42.52G | 42.52G | 63.52G | 46.49G |
+| `Polybench/.../cholesky` | 24.72G | 24.72G | 35.22G | 26.65G |
+| `Polybench/.../syrk` | 2.85G | 2.85G | 4.83G | 3.20G |
+| `Polybench/.../syr2k` | 6.14G | 6.14G | 12.26G | 8.64G |
+| `Adobe-C++/loop_unroll` | 3.30G | 3.30G | 4.44G | 3.06G |
+| `TSVC/LoopRerolling-flt` | 15.99G | 15.99G | 19.93G | 9.07G |
+| `TSVC/LinearDependence-dbl` | 8.85G | 8.85G | 9.00G | 6.18G |
+
+Cycles with the gathers, with the scalar-lane rule, and of llc, in a quiet
+window, `--offsets 1 -r 2` on P-core CPU 2, no run disturbed:
+
+| Program | gathers | rule | llc |
+|---|---:|---:|---:|
+| `Polybench/.../syr2k` | 16.6G | 16.1G (0.97) | 16.4G (0.99) |
+| `Polybench/.../syrk` | 2.87G | 3.16G (1.10) | 2.97G (1.03) |
+| `Adobe-C++/loop_unroll` | 1.23G | 1.77G (1.44) | 1.18G (0.96) |
+| `TSVC/LoopRerolling-flt` | 10.0G | 12.1G (1.20) | 8.17G (0.81) |
+
+lu, one run each on CPU 4: 128.0G with the scalar loads before item 1
+(`8969cb8`), 135.0G with item 1's gathers, 133.0G with the rule, 134.4G for
+llc. The rule loses on three of the four programs above and gains little
+on lu, so it was dropped.
+
+**lu's load pacing.** `main` is the same in all builds; the difference is
+in `init_array`'s column walk, 32 loads 16000 bytes apart in a row, each on
+another page. The scalar base computes each address with
+`lea`+`imul`+`add`, the rule's code uses one register and displacements.
+The same assembly as the rule's with one `leaq` and an `imulq $1` (or an
+`addq $0`) in front of each of those loads, linked by hand, runs in 114.7G
+and 116.3G (115.3G and 117.3G with `addq`), against 131.5G and 138.6G
+unchanged: faster than the scalar base. Issuing these loads back to back
+is slower than spacing them out. TODO.md has it as a candidate item.
+
 ## 2026-10-18: YMM shuffles across the halves, the low half in place
 
 **Change:** `8a36166e` (reading the low half of a YMM register in place
@@ -257,9 +304,12 @@ The sum over all 67 programs is 992.4e9 before and 975.7e9 after
 | ReedSolomon `rsenc_204` | 8,869,727,795 | 8,225,302,187 | 2,455,820,603 |
 | ReedSolomon `rsdec_204` | 17,720,627,474 | 17,185,038,912 | 14,713,271,464 |
 
-s116 stays 0.76e9 above llc: llc loads the shifted vector and the scalar
-in its first lane with one load and puts the loop-carried lane in with
-`vblendpd`. No cycles were measured.
+s116 stays 0.76e9 above llc: llc puts the scalar into lane 0 of the
+`vpermpd` result with one `vblendpd`, where we take `vshufpd` and
+`vinserti128`, and it folds the load of the scalar product. (Corrected: this
+said that llc loaded the shifted vector and the scalar with one load; its
+loop has the vector load, `vpermpd` and `vblendpd`.) No cycles were
+measured.
 
 ## 2026-10-18: lencod runtime shifts and bounded gather indices
 

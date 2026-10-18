@@ -594,11 +594,8 @@ time a change before keeping it.
    residual register copies and stack traffic.
 8. **YMM shuffle leftovers**: cross-half shuffles have plans
    (x86/isel/ymm_shuffle.py), the low half is read in place, `trunc(add C)`
-   narrows and qword lane 1 stores by `vmovhps`. Left: s116's
-   `insertelement(shufflevector(load p+8, <u,0,1,2>), load p, 0)` as one
-   load from `p`, which needs the scalar's bytes unchanged by the stores
-   between the two loads (base and offset of each address along the state
-   chain); a lane-0 insert into a YMM register as `vblendpd` of the
+   narrows and qword lane 1 stores by `vmovhps`. Left: a lane-0 insert
+   into a YMM register (s116) as `vblendpd` of the
    scalar's register read as YMM (an operand of the YMM class around an XMM
    value, which the register model lacks); in-lane byte and word shuffles
    as one `vpshufb` (they work on halves now).
@@ -632,6 +629,17 @@ time a change before keeping it.
     (doc/isel.md, "Square roots that set errno"); SmallPT not yet
     measured. A `tail` library call right before the return is a tail jump
     (`duplicate_returns_for_tail_calls()`), as in llc.
+
+12. **Pacing loads that miss** (candidate; Polybench lu, ludcmp): lu's
+    `init_array` walks a column, with 32 loads in a row that are 16000
+    bytes apart. The same code runs 12-17% faster with a `leaq` and an
+    `imulq $1` or `addq $0` in front of each load, faster even than the
+    scalar code before gathers, whose `lea`+`imul`+`add` per address spaced
+    the loads out by accident (doc/benchmark_log.md, "gathers under
+    variable masks; scalar-lane gathers dropped; lu load pacing"). Find out
+    why: page walks or fill buffers, with perf's `dtlb_load_misses` and
+    `l1d_pend_miss` counters. Check what llc and gcc emit there, then
+    consider a scheduler or isel heuristic that spaces such loads out.
 
 Follow-up profiling maps JM/lencod to gathers, TSVC Expansion-dbl and
 InductionVariable-dbl to masked memory (done) and cross-half shuffles, and
