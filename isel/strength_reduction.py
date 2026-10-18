@@ -72,7 +72,7 @@ from llvm_analysis.recurrence import (
     wrap,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.constants import Constant, ConstantFP, ConstantInt
+from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue
 from llvm_ir.float_format import DOUBLE, SINGLE, X87_EXTENDED, FloatFormat
 from llvm_ir.float_format import FORMATS as FLOAT_FORMATS
 from llvm_ir.float_format import encode as float_encode
@@ -549,6 +549,7 @@ class _Instance:
         self.recurrences = manager.of(loop.header)
         self.registers = Registers(self.recurrences)
         self.counter_uses: list[CounterUse] = []
+        self.unreachable_uses: list[CounterUse] = []
         self.uses: list[LSRUse] = []
         self.use_map: dict[tuple[Register, UseKind], int] = {}
         self.reg_uses = _RegUses()
@@ -590,6 +591,40 @@ class _Instance:
         return block.terminator()
 
     # Post-increment uses.
+
+    def _unreachable_operands(self, use: CounterUse) -> list[int]:
+        """The operands of `use` that never run: all where its user is in an
+        unreachable block, and a phi's inputs from unreachable blocks."""
+        user = use.user
+        operands = user.operands
+        dominators = self.dominators
+        if not dominators.is_reachable(user.parent):
+            return [i for i, value in enumerate(operands) if value is use.operand]
+        if not isinstance(user, Phi):
+            return []
+        indices: list[int] = []
+        for index in range(0, len(operands), 2):
+            incoming = operands[index + 1]
+            assert isinstance(incoming, BasicBlock)
+            if operands[index] is use.operand and not dominators.is_reachable(incoming):
+                indices.append(index)
+        return indices
+
+    def _reachable_use(self, use: CounterUse) -> bool:
+        """Whether `use` can run. LLVM rewrites uses in unreachable blocks
+        too; here they read poison instead, since nothing dominates them."""
+        unreachable = len(self._unreachable_operands(use))
+        user = use.user
+        if isinstance(user, Phi) and self.dominators.is_reachable(user.parent):
+            return unreachable < user.operands[0::2].count(use.operand)
+        return not unreachable
+
+    def _poison_unreachable_operands(self, use: CounterUse, dead: list[Value]) -> None:
+        indices = self._unreachable_operands(use)
+        for index in indices:
+            set_operand(use.user, index, PoisonValue(use.operand.type))
+        if indices:
+            dead.append(use.operand)
 
     def _should_use_post_increment(self, use: CounterUse) -> bool:
         """`IVUseShouldUsePostIncValue`: a use after the loop that the latch
@@ -2594,7 +2629,13 @@ class _Instance:
 
     def plan(self) -> LSRPlan | None:
         processed: set[Instruction] = set()
-        self.counter_uses = collect_uses(self.recurrences, processed)
+        self.counter_uses = []
+        self.unreachable_uses = []
+        for use in collect_uses(self.recurrences, processed):
+            if self._reachable_use(use):
+                self.counter_uses.append(use)
+            else:
+                self.unreachable_uses.append(use)
         if not self.counter_uses or len(self.counter_uses) > MAX_IV_USERS:
             return None
         self._optimize_shadow_iv()
@@ -2648,6 +2689,8 @@ class _Instance:
         self.expander = expander
         self._remember_tested_invariants()
         dead: list[Value] = []
+        for use in [*self.unreachable_uses, *self.counter_uses]:
+            self._poison_unreachable_operands(use, dead)
         for use, formula in zip(self.uses, plan.solution, strict=True):
             for fixup in use.fixups:
                 self._rewrite(use, fixup, formula, dead)

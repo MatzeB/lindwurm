@@ -720,3 +720,34 @@ def test_long_chain_of_users() -> None:
         "stop %i.next: {1,+,1}",
         f"Call %{previous}: {{{length},+,1}}",
     ]
+
+
+def test_uses_in_unreachable_blocks_read_poison() -> None:
+    # Nothing dominates an unreachable block or the end of one; such uses
+    # are left out of the plan and must not keep the old counter alive.
+    source = """
+declare void @g(i64)
+define i64 @f(i1 %again, i1 %c) {
+entry:
+  br label %loop
+loop:
+  %iv = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %next = add i64 %iv, 1
+  br i1 %again, label %loop, label %exit
+exit:
+  br i1 %c, label %join, label %other
+other:
+  br label %join
+dead:
+  %late = add i64 %iv, 3
+  call void @g(i64 %late)
+  br label %join
+join:
+  %r = phi i64 [ %iv, %exit ], [ %iv, %dead ], [ 5, %other ]
+  ret i64 %r
+}
+"""
+    text = _reduced(source)
+    assert "%iv" not in text
+    assert "call void @g(i64 poison)" in text
+    assert "[poison, %dead]" in text
