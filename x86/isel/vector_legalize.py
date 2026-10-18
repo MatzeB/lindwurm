@@ -384,7 +384,8 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
 def _shuffle_plans(operation: Operation) -> list[Plan] | None:
     """The plans of a shuffle whose result and inputs are whole 256-bit
     pieces, one per result piece (`plan_shuffle()`), or `None` where a
-    piece reads more than two pieces or has none. A piece reads the pieces
+    piece reads more than two pieces, leaves its upper half undefined (128-
+    bit pieces serve what reads it better) or has no plan. A piece reads the pieces
     in the order generic legalization gives them (`_shuffle()` of
     isel/vector_legalize.py): the first it reads is `a`."""
     result_type = g.value_type(operation.results[0])
@@ -417,7 +418,9 @@ def _shuffle_plans(operation: Operation) -> list[Plan] | None:
             if piece not in pieces:
                 pieces.append(piece)
             piece_mask.append(lane % lanes + lanes * pieces.index(piece))
-        if len(pieces) > 2:
+        if len(pieces) > 2 or all(lane is None for lane in piece_mask[lanes // 2 :]):
+            # An undefined upper half: what reads it needs the lower half
+            # only, which 128-bit pieces give, as a reduction tree's steps.
             return None
         plan = plan_shuffle(piece_mask, width)
         if plan is None:

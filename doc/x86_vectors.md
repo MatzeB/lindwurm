@@ -462,7 +462,9 @@ from that half of the chain's first vector or from nothing, and puts it in
 place with `vinserti128` (`_insert_ymm()`).
 
 A shuffle whose result and inputs are whole 256-bit pieces stays in YMM
-registers where each result piece reads at most two input pieces and
+registers where each result piece reads at most two input pieces, defines
+lanes in its upper half (a reduction tree's steps, which leave it
+undefined, only need the lower half, which 128-bit pieces give), and
 `plan_shuffle()` (x86/isel/ymm_shuffle.py) has a plan for it, as LLVM's
 `lowerV4F64Shuffle()` and its siblings choose one:
 
