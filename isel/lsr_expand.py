@@ -7,7 +7,10 @@ extensions, quotients, opaque values), as LLVM IR instructions and returns
 the value. `node_of()` builds the tree of an `Expression`.
 
 - A recurrence of a loop reuses a header phi that computes it and increments
-  itself with a plain add, sub or byte PtrAdd; otherwise it becomes a new
+  itself with a plain add, sub or byte PtrAdd, unless its start or step
+  reads a recurrence of an enclosing loop after its increment; the reused
+  increments lose their `nsw` and `nuw`, which the descriptions do not
+  model and new uses may not keep. Otherwise it becomes a new
   phi, `lsr.iv`, with its start expanded in the preheader and its increment
   `lsr.iv.next` placed at the increment position. A post-increment use reads
   the increment.
@@ -46,6 +49,8 @@ from llvm_analysis.recurrence import (
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantInt, ConstantPointerNull
 from llvm_ir.instructions import (
+    FLAG_NSW,
+    FLAG_NUW,
     Add,
     ICmp,
     IntToPtr,
@@ -158,6 +163,16 @@ def _contains_recurrence(node: Node) -> bool:
         ):
             pending.append(current.operand)
     return False
+
+
+def _children(node: Node) -> tuple[Node, ...]:
+    if isinstance(node, (AddNode, ProductNode, MinMaxNode)):
+        return node.operands
+    if isinstance(node, AddRecNode):
+        return node.start, node.step
+    if isinstance(node, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)):
+        return (node.operand,)
+    return ()
 
 
 def _integer(bits: int) -> IntegerType:
@@ -674,6 +689,10 @@ class Expander:
         """`getAddRecExprPHILiterally`'s reuse: a header phi with this very
         recurrence whose increment is a plain step, `isExpandedAddRecExprPHI`."""
         header = node.header
+        if self._reads_post_increment(node):
+            # The phi's start or step read the enclosing recurrence before
+            # its increment.
+            return None
         latch = self._latch(header)
         analysis = self.manager.of(header)
         preheader_end = self._preheader(header).terminator()
@@ -685,8 +704,23 @@ class Expander:
                 continue
             increment = phi.operands[phi.operands.index(latch) - 1]
             if self._plain_increment_of(phi, increment, preheader_end):
+                _drop_wrap_flags(phi, increment)
                 return phi
         return None
+
+    def _reads_post_increment(self, node: AddRecNode) -> bool:
+        """Whether the start or step of `node` contain a recurrence that
+        post-increment uses read incremented."""
+        post_increment = self.post_increment
+        if not post_increment:
+            return False
+        stack = [node.start, node.step]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, AddRecNode) and current.header in post_increment:
+                return True
+            stack.extend(_children(current))
+        return False
 
     def _plain_increment_of(
         self, phi: Phi, increment: Value, preheader_end: Instruction
@@ -761,6 +795,17 @@ class Expander:
             step = self.convert(step, _integer(64), before)
             return self._emit(PtrAdd(None, phi, step), before, "scevgep")
         return self._emit(Add(None, node.type, phi, step), before, "lsr.iv.next")
+
+
+def _drop_wrap_flags(phi: Phi, increment: Value) -> None:
+    """Clear `nsw` and `nuw` on the increments from `phi` to `increment`,
+    which `_plain_increment_of()` accepted: a phi reused for a recurrence
+    computes it modulo its width, also where a flag would make it poison."""
+    current = increment
+    while current is not phi:
+        assert isinstance(current, (Add, Sub, PtrAdd))
+        current.flags &= ~(FLAG_NSW | FLAG_NUW)
+        current = current.operands[0]
 
 
 def _fold(kind: type, lhs: int, rhs: int, bits: int) -> int | None:
