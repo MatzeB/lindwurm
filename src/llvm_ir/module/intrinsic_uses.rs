@@ -85,6 +85,42 @@ impl InvokeIntrinsic {
 }
 
 impl Module {
+    /// Generated immediate-parameter facts for this function's intrinsic family.
+    /// Other intrinsic attributes and full signatures are outside this query.
+    pub fn intrinsic_immediate_parameters(
+        &self,
+        function: FunctionId,
+    ) -> Result<Option<crate::llvm_ir::IntrinsicImmediateParameters>, IrError> {
+        let value = self.function(function)?.value;
+        Ok(self
+            .name(value)?
+            .and_then(crate::llvm_ir::IntrinsicImmediateParameters::lookup))
+    }
+
+    pub(super) fn check_intrinsic_immediate_parameters(
+        &self,
+        function: FunctionId,
+        name: Option<&ValueName>,
+    ) -> Result<(), IrError> {
+        let Some(facts) = name
+            .and_then(ValueName::as_str)
+            .and_then(crate::llvm_ir::IntrinsicImmediateParameters::lookup)
+        else {
+            return Ok(());
+        };
+        let function = self.function(function)?;
+        for index in facts.indices() {
+            if !function.argument_attributes(index).is_some_and(|attrs| {
+                attrs
+                    .iter()
+                    .any(|a| a.kind() == Some(AttributeKind::ImmArg))
+            }) {
+                return Err(IrError::InvalidAttribute);
+            }
+        }
+        Ok(())
+    }
+
     fn intrinsic_annotation_receiver(
         &self,
         id: InstructionId,
@@ -352,6 +388,7 @@ impl Module {
         {
             return Ok(());
         }
+        self.check_intrinsic_immediate_parameters(function, name)?;
         let old = self.value_name(value)?;
         if !intrinsic_name(old)
             && !intrinsic_name(name)

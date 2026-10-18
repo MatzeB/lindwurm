@@ -349,6 +349,11 @@ mod tests {
         let slots = instruction.operands.clone();
         let metadata = instruction.metadata.clone();
         let bundle = instruction.bundle_inputs(0).unwrap()[0];
+        // Renaming into a known intrinsic now requires its immediate
+        // contract to be present, including this legacy alignment position.
+        module
+            .set_argument_attributes(old, 3, vec![Attribute::Flag(AttributeKind::ImmArg)])
+            .unwrap();
         module
             .set_name(old_value, Some("llvm.memset.p0.i64".into()))
             .unwrap();

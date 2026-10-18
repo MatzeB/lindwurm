@@ -10258,3 +10258,67 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_instruction_comparison_clippy.log. Formatting and diff checks
   pass. No new final-pass corpus/parity result is claimed for this API/refactor
   chunk. Broader native IR coverage and strength-reduction parity remain open.
+
+
+## 2026-10-18 — Generate native intrinsic immediate-parameter contracts
+
+- Revalidated broader reader/printer coverage with new seed 20261018: 498/500
+  annotated positive LLVM CodeGen/Transforms files and 250/250 benchmark files
+  initially passed verified stable roundtrips. Selection uses unique basenames,
+  a 500 kB limit and the existing probe. Reports:
+  /tmp/llparse_ir_coverage_20261018_{llvm,bench}.json.
+- One LLVM failure is a lit template with iXLen substituted by its RUN commands.
+  Materialized both i32/i64 variants: both Rust-roundtrip and LLVM21-verify.
+  The other failure, CodeGen/AMDGPU/llvm.amdgcn.kill.ll, is valid under LLVM21
+  and accepted by Python, but Rust rejected it with InvalidAttribute. Isolated
+  a minimal exp.f32 call: LLVM supplies omitted declaration immarg attributes,
+  whereas Rust previously required those constraints to be explicitly stored.
+- Added generate_intrinsic_immargs.py using llvm-tblgen --dump-json and the
+  pinned checkout 096d061c1c2f91edef7186bd8b61067020f49898. From 13,644 intrinsic
+  names it emits 2,959 immediate families plus nine non-immediate descendants
+  which block shorter overloaded prefixes. The manifest records source hashes,
+  revision and generated-data hash. No TableGen dependency is needed to build
+  Rust from the checked-in data. --check regenerates and verifies the files.
+- Added IntrinsicImmediateParameters and Module::intrinsic_immediate_parameters.
+  Family lookup observes overloaded/non-overloaded names and longest-prefix
+  precedence. This describes immediate indices only, not full intrinsic
+  signatures, mangling validation or all implicit attributes. Names are actual
+  intrinsic symbol data; no opcode/text representation is introduced.
+- Native argument construction installs required ImmArg attributes. The reader
+  normalizes required declaration positions, including omitted or other source
+  attributes there; inferred declarations use the same native builder path.
+  Ordinary attribute queries and immediate-call verification now see explicit
+  native facts. Attribute removal and renaming into a family are checked, and
+  final verification requires the stored constraints. Native construction and
+  rejected operand edits are tested without a source parser.
+- Updated the modern memcpy inline/atomic regression to retain its original
+  classification/prototype assertions while expecting its newly modeled immediate
+  parameters. Four new tests cover generic/target positions, overload/shadow
+  boundaries, all generated families, missing/inferred declaration attributes,
+  dynamic/poison/undef rejection, native construction, attribute removal,
+  rename rejection and verified operand rollback.
+- All 84 focused tests pass across intrinsic, call, attribute, parameter editing,
+  implicit-declaration and legacy memory/AMDGPU upgrade targets with LLVM_OPT:
+  /tmp/llparse_intrinsic_immargs_final_gate.log. Five native entrypoint tests
+  also pass in /tmp/llparse_intrinsic_immargs_gate2.log. A minimal source and
+  native-built output LLVM-verify. Python accepts the AMDGPU reproducer:
+  /tmp/llparse_intrinsic_immargs_python.log; no Python bug is claimed.
+- Library/affected-target Clippy with denied warnings passes:
+  /tmp/llparse_intrinsic_immargs_clippy.log. Regeneration --check, formatting and
+  diff checks pass (/tmp/llparse_intrinsic_immargs_regenerate.log and
+  /tmp/llparse_intrinsic_immargs_fmt.log).
+- Replayed the exact corpus selections: 499/500 raw LLVM files and 250/250 bench
+  files now roundtrip, with only the iXLen template remaining as raw input.
+  Reports: /tmp/llparse_ir_coverage_20261018_{llvm,bench}_after.json.
+  Expanded-template checks: /tmp/llparse_intrinsic_template.log. These are Rust
+  verification/stability results; the two template variants and AMDGPU source
+  were also checked with LLVM21, not the entire 750-file sample.
+- Remaining: full intrinsic signatures/other implicit attributes, broader native
+  IR coverage and final strength-reduction parity. This closes the concrete
+  acceptance bug without claiming the whole IR goal is complete.
+
+- Final library gate: all 46 unit tests pass, plus the four new intrinsic tests
+  (/tmp/llparse_intrinsic_immargs_lib_final.log). The staged native legacy-upgrade
+  fixture now prepares its required immediate attribute before renaming into
+  the intrinsic family. The new edit regression also checks the successful
+  prepared-rename path, in addition to rejection without the contract.

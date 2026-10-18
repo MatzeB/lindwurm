@@ -90,8 +90,8 @@ impl Module {
     /// Whether an ordinary call argument has this attribute at the call site
     /// or on its direct function declaration with a matching prototype. Bundle
     /// inputs and destinations are not arguments. Aliases and indirect callees
-    /// contribute no attributes; intrinsic attributes are not inferred from
-    /// names. Operand bundles can weaken inherited readnone/readonly/writeonly
+    /// contribute no attributes. Known intrinsic immediate constraints are
+    /// installed as ordinary parameter attributes during construction/import. Operand bundles can weaken inherited readnone/readonly/writeonly
     /// promises, while explicit call-site promises survive. Unlinked callees
     /// are errors.
     pub fn call_argument_has_attribute(

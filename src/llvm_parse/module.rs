@@ -11,11 +11,12 @@ use crate::llvm_ir::{
     DebugRecordId, DebugRecordKind, DllStorage, FastMathFlags, FcmpPredicate, FcmpProperties,
     FenceProperties, FunctionDataKind, FunctionProperties, GepInRange, GepProperties,
     GlobalProperties, GlobalSanitizer, IcmpPredicate, IcmpProperties, IndirectSymbolKind,
-    IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags, LandingPadClause,
-    LandingPadProperties, Linkage, MemoryProperties, MetadataAsValueData, MetadataId, MetadataName,
-    MetadataNodeData, MetadataValue, Module, Opcode, OperandBundle, OperandId, SummaryKind,
-    SymbolModifierKind, TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId,
-    UseListTarget, ValueId, ValueKind, Visibility,
+    IndirectSymbolProperties, InlineAsmProperties, InstructionId, IntegerFlags,
+    IntrinsicImmediateParameters, LandingPadClause, LandingPadProperties, Linkage,
+    MemoryProperties, MetadataAsValueData, MetadataId, MetadataName, MetadataNodeData,
+    MetadataValue, Module, Opcode, OperandBundle, OperandId, SummaryKind, SymbolModifierKind,
+    TailCallKind, ThreadLocalMode, Type, UnnamedAddr, UseListOrderId, UseListTarget, ValueId,
+    ValueKind, Visibility,
 };
 use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
@@ -1641,6 +1642,17 @@ fn parse_header(text: &str, line: usize, graph: &Module) -> Result<ParsedHeader,
             _ => {
                 index -= 1;
                 attributes.push(take_attribute(&tokens, &mut index, line, spaces)?);
+            }
+        }
+    }
+    // LLVM supplies intrinsic parameter contracts even when the declaration
+    // omits them. Keep the native graph explicit, so ordinary attribute queries,
+    // verification and checked call editing all see the same facts.
+    if declaration && let Some(facts) = name.as_str().and_then(IntrinsicImmediateParameters::lookup)
+    {
+        for (index, (_, _, attributes)) in parameters.iter_mut().enumerate() {
+            if facts.requires_immediate(index) {
+                *attributes = vec![Attribute::Flag(AttributeKind::ImmArg)];
             }
         }
     }

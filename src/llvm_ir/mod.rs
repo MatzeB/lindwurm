@@ -50,6 +50,7 @@ mod debug_metadata;
 pub(crate) mod floating;
 mod gep;
 mod integer_range;
+mod intrinsic_immargs;
 mod module;
 mod names;
 mod opcode;
@@ -78,6 +79,7 @@ pub use debug_metadata::{
 };
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use integer_range::{IntegerRangeError, IntegerRangeSet};
+pub use intrinsic_immargs::IntrinsicImmediateParameters;
 pub use module::AlignmentQueryError;
 pub use module::BlockAddressTargets;
 pub use module::BlockClone;

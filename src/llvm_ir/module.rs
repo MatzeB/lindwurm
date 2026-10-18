@@ -3155,6 +3155,15 @@ impl Module {
         let attributes = self.prepare_attributes(attributes)?;
         let data = self.function(function)?;
         let argument = *data.arguments.get(index).ok_or(IrError::InvalidHandle)?;
+        if self
+            .intrinsic_immediate_parameters(function)?
+            .is_some_and(|facts| facts.requires_immediate(index))
+            && !attributes
+                .iter()
+                .any(|a| a.kind() == Some(AttributeKind::ImmArg))
+        {
+            return Err(IrError::InvalidAttribute);
+        }
         self.check_value_attributes(
             &attributes,
             AttributePosition::Parameter,
@@ -5040,6 +5049,8 @@ impl Module {
         }
     }
 
+    /// Add a typed parameter. Known intrinsic immediate positions receive an
+    /// explicit ImmArg attribute, just as imported intrinsic declarations do.
     pub fn add_argument(
         &mut self,
         function: FunctionId,
@@ -5052,13 +5063,21 @@ impl Module {
             return Err(IrError::InvalidType);
         }
         let index = self.function(function)?.arguments.len();
+        let initial_attributes = if self
+            .intrinsic_immediate_parameters(function)?
+            .is_some_and(|facts| facts.requires_immediate(index))
+        {
+            vec![Attribute::Flag(AttributeKind::ImmArg)]
+        } else {
+            Vec::new()
+        };
         if !self.defer_type_binding {
             let data = self.function(function)?;
             let mut parameters = self.function_parameter_types(function)?;
             parameters.push(&ty);
             let mut attributes: Vec<_> =
                 data.argument_attributes.iter().map(Vec::as_slice).collect();
-            attributes.push(&[]);
+            attributes.push(&initial_attributes);
             self.check_parameter_attribute_signature(
                 &data.return_type,
                 &parameters,
@@ -5086,7 +5105,7 @@ impl Module {
             .as_mut()
             .unwrap()
             .argument_attributes
-            .push(Vec::new());
+            .push(initial_attributes);
         Ok(value)
     }
 
@@ -8727,6 +8746,9 @@ impl Module {
     pub fn verify(&self) -> Result<(), IrError> {
         self.verify_links()?;
         self.verify_noalias_scope_intrinsic_signatures()?;
+        for (function, data) in self.functions() {
+            self.check_intrinsic_immediate_parameters(function, self.value_name(data.value)?)?;
+        }
         if self
             .attribute_groups
             .iter()
