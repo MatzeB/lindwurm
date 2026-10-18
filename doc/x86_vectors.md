@@ -187,7 +187,7 @@ Implemented operations:
   and constant arithmetic/logical right shifts by at least 32 establish
   these bounds. The existing extended operands supply the low dwords, so
   this removes cross-product arithmetic without changing their meaning.
-  Mixed signed/unsigned and full-width factors retain modulo-i64
+  Factors without a proven common dword interpretation retain modulo-i64
   multiplication. Native dword multiplication tries its memory form before
   returning the PMULLD register form; short vectors cannot read a whole
   register from memory, and legacy SSE memory operands require alignment.

@@ -35,6 +35,89 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-17: packed multiply idioms and scalar lane loads
+
+**Change:** adjacent signed word products as PMADDWD, bounded qword
+products as PMULDQ/PMULUDQ, and memory forms for dword multiplies and scalar
+lane inserts. The measured final snapshot is `e278af28`, based on
+`4366789b`; the implementation was subsequently rebased onto `14a44847`.
+The comparison isolates item 5 from the intervening main changes.
+
+LLVM/clang 21.1.8 and Valgrind 3.26.0 ran the same llvm-test-suite inputs
+before and after, at low priority on CPUs 4–15, without perf timing during
+concurrent work. All outputs matched. The state is
+`~/bench_state_codex_2_multiply`, with clean comparison checkouts
+`before-4366789b` and `after-final`. Counts below sum the executable's
+annotated disassembly, excluding libraries. PAQ8p counts both compression
+and decompression with the aggregate fork-profile collector.
+
+| Program | Before Ir | After Ir | Change | llc Ir |
+|---|---:|---:|---:|---:|
+| PAQ8p | 124,635,683,667 | 101,415,647,665 | −18.63% | 87,669,260,216 |
+| MiBench/telecomm-gsm | 1,139,247,579 | 783,480,327 | −31.23% | 479,193,622 |
+| mediabench/gsm/toast | 144,038,455 | 98,760,695 | −31.43% | 59,400,818 |
+| Shootout/matrix | 11,580,000,522 | 8,880,000,522 | −23.32% | 8,454,000,484 |
+| Shootout-C++/matrix | 5,136,903,018 | 4,563,803,015 | −11.16% | 3,216,702,528 |
+
+Native llc uses GFNI instructions that Valgrind cannot execute in GSM,
+toast and C++ matrix. For those three rows, a supplementary
+`--march haswell` sweep supplies the llc reference; both backend checkouts
+use the same Haswell inputs, and their executable-only counts match their
+native counts exactly. PAQ8p and C matrix use the native inputs throughout.
+The native input hashes match between the two configurations; JSON reports
+and raw annotations are in `before-all.json`, `after-final.json`,
+`before-haswell.json` and `after-final-haswell.json` under the state.
+
+PAQ8p runs `-4 file1.in`, with the same input IR hash
+`3ba011d44ec7d5ae5dffe455e3464c164c0bbe49094b18e8b49c80a4573c5edd`
+as item 3. Aggregate `Mixer::p` Ir falls from 34,465,151,860 to
+11,245,115,858; llc uses 9,357,648,406. The hot dot-product loop falls
+from 59 instructions to 13, against llc's 11: even/odd shuffles, widening,
+products and pairwise sums become two memory `vpmaddwd` instructions.
+Two address LEAs remain in our loop where llc folds base/index/displacement
+into the loads. `contextModel2` and `ContextMap::mix1` counts are unchanged.
+
+GSM's `Gsm_Long_Term_Predictor` falls from 610,140,436 to 273,207,508 Ir;
+llc uses 111,266,991. The equivalent toast function falls from 77,659,611
+to 34,775,547, against llc's 14,166,008. A hot loop falls from 241
+instructions to 98: twenty qword products formerly used sixty
+`vpmuludq` instructions plus cross-product shifts/adds; they now use twenty
+`vpmuldq`, also reducing spill traffic. The remaining XMM choice is a
+verified legalization restriction: the 27-operation component costs 208
+with XMM pieces versus 199 with YMM, but direct `sext <32 x i16>` to
+`<32 x i64>` would require quarter extraction from a YMM source, which
+`_ymm_conversion()` rejects. Staged widening or folded PMOVSX loads could
+remove that restriction. Separate widening loads and other multiply-add
+shapes remain in TODO item 5.
+
+The XMM memory multiply forms need explicit VEX mappings: AVX permits
+unaligned folded operands, while the legacy instructions require alignment.
+The final code includes those mappings and unaligned XMM execution cases;
+the earlier `48352ce2` intermediate is not the final measured code. Its
+C++ matrix count was 4,857,803,015 before untied VEX destinations removed
+additional copies. Benchmarks and records here use the corrected snapshot.
+
+A serialized quiet-window cycle check used CPU 0 (P-core, sibling CPU 1),
+`--offsets 4 --all-offsets -r 3`, the same before/after snapshots, native
+llc, and events `cycles,instructions,uops_retired.slots,branch-misses`.
+The controller stayed on CPUs 4–15. Each number is the mean of the four
+per-offset medians, in billions of user-space cycles:
+
+| Program | Before cycles | After cycles | llc cycles | After/before | After/llc |
+|---|---:|---:|---:|---:|---:|
+| PAQ8p | 57.451847 | 48.284612 | 44.193957 | 0.8404 | 1.0926 |
+| MiBench/telecomm-gsm | 0.318522 | 0.217839 | 0.152014 | 0.6839 | 1.4330 |
+| Shootout/matrix | 3.566901 | 2.309079 | 2.142986 | 0.6474 | 1.0775 |
+
+No result crossed the harness's 5% sibling-activity disturbance threshold.
+Maximum sibling activity was 0.46% for PAQ8p, 0% for GSM, and 1.64% for
+matrix; reported cycle spreads were at most 1%. Retired uop slots fell
+from 124.463G to 99.212G in PAQ8p, 1.155G to 0.799G in GSM, and
+13.354G to 10.962G in matrix. PAQ8p branch misses stayed near 260M,
+consistent with the improvement coming from the shorter vector sequence.
+The complete run took less than ten minutes. Results and all offset samples
+are in `perf-final.json` and `work/run-946w950l` under the state directory.
+
 ## 2026-10-18: nsieve join-register cycle check
 
 Compare `2f991995` with `f5f17843`, adding only the preference for an

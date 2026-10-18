@@ -570,11 +570,16 @@ time a change before keeping it.
    PAQ8p and mpeg2. Remaining: qword min/max and other reduction shapes
    unroll; the narrowed YMM-to-XMM result still carries a register-view
    copy. PAQ8p's multiply idioms belong to item 5 and mpeg2's `floor` to 10.
-5. **Vector multiply idioms and load folding** (~1.6e10): `pmaddwd` match
-   (`Mixer::p` 59 against 11), `pmuldq` narrowing of sign-extended qword
-   multiplies (gsm), `_multiply_dwords()` returns `PMULLDrr` before
-   `_fold_load` (Shootout matrix), memory forms for `_insert_lane`
-   (`PINSRDrm`, `MOVDI2PDIrm`, `vmovhpd`) in `x86/isel/_isel_vectors.py`.
+5. **Vector multiply idioms and load folding**: adjacent signed word
+   products from even/odd shuffles now use `pmaddwd` (whole XMM/AVX2 YMM
+   shapes), and qword factors proven to fit dwords use `pmuldq`/`pmuludq`.
+   Native `pmulld` tries load folding, and scalar loads fold into lane
+   inserts and `movd`/`movq` builds with exact access widths. See
+   doc/x86_vectors.md and the benchmark log. Left: other multiply-add
+   arrangements and shapes, and folding widening loads into `pmovsx`/
+   `pmovzx` rather than keeping separate loads and casts. Direct wide
+   i16-to-i64 extensions still block YMM component selection; staging
+   them through i32 or folding the widening loads could remove that gap.
 8. **YMM cross-half shuffles and lane-0 extract/insert** (~1e10; TSVC
    s116/s128/s254, PAQ8p, ReedSolomon, puzzle, loop_unroll): select
    `vpermpd`/`vpermps`/`vperm2f128`/`vpermd`/`vpblendd`/`vpalignr`, use the
