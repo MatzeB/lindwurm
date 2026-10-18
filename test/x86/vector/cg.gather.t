@@ -16,6 +16,11 @@ cc and AVX2.
   > masked 4e7d4a8324fbdd91
   > pointers ee5813a41fc78a59
   > expanded 3921b298ebe2dc18
+  > variable_mask a8d54a950e4892ed
+  > lookup_where aeb2d14b49640186
+  > floats_where dd52e84578a5c44e
+  > two_floats_where 2081dc8fa09b6c3d
+  > strided_where a94bc298afd24c21
   > EXPECTED
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v cc > /dev/null && grep -qw avx2 /proc/cpuinfo; then
   >   cg_test.py -o gather.s ${TESTDIR}/gather.ll &&

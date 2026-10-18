@@ -498,8 +498,8 @@ entries").
 ## Gathers
 
 `isel/gather.py` forms the generic gather, vector legalization splits it,
-and `x86/isel/_isel_gather.py` selects it. Gathers with a variable mask
-are still expanded lane by lane, as are all gathers on other CPUs.
+and `x86/isel/_isel_gather.py` selects it. Gathers on other CPUs are
+expanded lane by lane.
 
 ### When a gather is kept
 
@@ -508,10 +508,10 @@ allows it. That is with AVX-512, or with AVX2 on a CPU that has fast
 gathers (`TuningFastGather`: Skylake and later, Alder Lake, Raptor Lake),
 unless its tuning prefers to avoid them (`TuningPreferNoGather`). The lanes
 must be float, double, i32, i64 or pointers, and there must be more than
-one; we also require a power of two of them. ScalarizeMaskedMemIntrin expands every other gather, as we do. The
-target answers this through the legality hook of `expand_masked_memory()`
-(`MaskedAccess`, x86's `_legal_gather_scatter()` in `x86/isel/memops.py`),
-with these rules.
+one; we also require a power of two of them. ScalarizeMaskedMemIntrin
+expands every other gather, as we do. The target answers this through the
+legality hook of `expand_masked_memory()` (`MaskedAccess`, x86's
+`_legal_gather_scatter()` in `x86/isel/memops.py`), with these rules.
 
 Scatters, and the AVX-512 forms of gathers, need the `k` mask registers
 and EVEX encodings, and the backend has neither. A CPU with AVX-512 also
@@ -541,9 +541,12 @@ splitting of GEPs do, but for any number of indices:
 - A pointer vector that is no GEP of a scalar base gets no base. Its
   pointers become integers and serve as the index.
 
-Only constant masks are kept at first. A variable mask needs the lane
-width of the data, the promotion that masked loads and stores need too
-(`isel/vector_masks.py`). Until that exists, such a gather is expanded.
+A gather under a variable mask stays a call until the mask pass has given
+the mask the lane width of the data, as it does for masked loads and
+stores (`isel/vector_masks.py`, `set_masked_mask()`).
+`lower_masked_memory_masks()` then forms the gather with that mask, whose
+sign bits say which lanes load, or expands it where the mask stayed
+`<N x i1>` because its other readers go lane by lane.
 
 ### Legalization
 
@@ -577,10 +580,17 @@ The form follows from the element and index width:
   that is the same value as the index.
 - **Pass-through.** Where the pass-through is poison or undef, or the mask
   is all ones, it is a zeroing idiom (`vpxor`), as LLVM does, so that the
-  destination does not depend on the register's previous value.
+  destination does not depend on the register's previous value. Otherwise
+  the pass-through value starts the destination, and the lanes the mask
+  turns off keep it: no blend.
 - **Mask.** A mask of all ones is a `vpcmpeqd` for each gather, because
-  each gather clears its own. Another constant mask is a pool constant with
-  the sign bit of each active lane set.
+  each gather clears its own. The lanes of the register a form ignores,
+  the upper half of `vgatherqps`' XMM mask, are set too, so that a mask of
+  all ones stays the idiom. Another constant mask is a pool constant with
+  the sign bit of each active lane set. A variable mask is the register as
+  it is, copied by register allocation where it lives on; for a gather of
+  two dword lanes from the four a dword-index form loads, `vmovq` first
+  clears the mask's other two lanes.
 - **Address.** The address is a VSIB one: a base register, the index
   register, the scale and a displacement (`XMMIndexAddress`,
   `YMMIndexAddress` in `x86/operands.py`). VSIB has no RIP-relative form,
@@ -733,7 +743,7 @@ Operations on legal types are legal where selection has a packed form
 | vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
 | masked loads and stores | with AVX, legal on whole XMM or YMM registers of 32- or 64-bit lanes (`vmaskmov*`), in halves without YMM pieces; the rest expanded before legalization | wider ones split and short ones widened, as LLVM does |
-| gathers | with fast AVX2 gathers and a constant mask, kept as `g.gather` and split; otherwise expanded before legalization (`expand_masked_memory()`) | variable masks at the lane width of the data |
+| gathers | with fast AVX2 gathers, kept as `g.gather` and split; otherwise expanded before legalization (`expand_masked_memory()`) | |
 | scatters | expanded before legalization | |
 
 ## Validation and future quality work

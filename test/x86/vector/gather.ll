@@ -121,14 +121,65 @@ define void @pointers(ptr %pointers, ptr %out) #0 {
   ret void
 }
 
-; A variable mask needs the lane width of the data, which only compares
-; give it: such a gather is still expanded, a branch per lane.
+; A variable mask: the compare's dword lanes are the mask, their sign bits
+; say which lanes load (vpgatherdd), and the zero pass-through stays where
+; they are clear.
 define void @variable_mask(ptr %base, ptr %indices, ptr %out) #0 {
   %i = load <4 x i32>, ptr %indices, align 4
   %mask = icmp sgt <4 x i32> %i, splat (i32 -1)
   %p = getelementptr inbounds i32, ptr %base, <4 x i32> %i
   %v = call <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr> %p, i32 4, <4 x i1> %mask, <4 x i32> zeroinitializer)
   store <4 x i32> %v, ptr %out, align 4
+  ret void
+}
+
+; ReedSolomon's encoder: a table lookup where a key is not -1, the last
+; lane off whatever the key, a pass-through of zeros with a poison lane.
+define void @lookup_where(ptr %keys, ptr %indices, ptr %out) #0 {
+  %k = load <8 x i32>, ptr %keys, align 4
+  %valid = icmp ne <8 x i32> %k, splat (i32 -1)
+  %mask = insertelement <8 x i1> %valid, i1 false, i64 7
+  %i = load <8 x i32>, ptr %indices, align 4
+  %wide = sext <8 x i32> %i to <8 x i64>
+  %p = getelementptr inbounds [256 x i32], ptr @table, i64 0, <8 x i64> %wide
+  %v = call <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr> %p, i32 4, <8 x i1> %mask, <8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 poison>)
+  store <8 x i32> %v, ptr %out, align 4
+  ret void
+}
+
+; Floats where a float compare holds, the old values elsewhere: the
+; pass-through is the destination's start, no blend needed (vgatherdps).
+define void @floats_where(ptr %base, ptr %indices, ptr %limits, ptr %out) #0 {
+  %i = load <8 x i32>, ptr %indices, align 4
+  %l = load <8 x float>, ptr %limits, align 4
+  %old = load <8 x float>, ptr %out, align 4
+  %mask = fcmp olt <8 x float> %l, %old
+  %p = getelementptr inbounds float, ptr %base, <8 x i32> %i
+  %v = call <8 x float> @llvm.masked.gather.v8f32.v8p0(<8 x ptr> %p, i32 4, <8 x i1> %mask, <8 x float> %old)
+  store <8 x float> %v, ptr %out, align 4
+  ret void
+}
+
+; Two floats at dword indices under a variable mask: the form gathers four
+; lanes, so `vmovq` clears the mask's other two.
+define void @two_floats_where(ptr %base, ptr %indices, ptr %out) #0 {
+  %i = load <2 x i32>, ptr %indices, align 4
+  %mask = icmp slt <2 x i32> %i, splat (i32 64)
+  %p = getelementptr inbounds float, ptr %base, <2 x i32> %i
+  %v = call <2 x float> @llvm.masked.gather.v2f32.v2p0(<2 x ptr> %p, i32 4, <2 x i1> %mask, <2 x float> splat (float 1.5))
+  store <2 x float> %v, ptr %out, align 4
+  ret void
+}
+
+; Eight dwords at qword indices under a dword compare's mask: chunks of
+; four lanes, the mask's halves with them (vpgatherqd).
+define void @strided_where(ptr %base, ptr %indices, ptr %keys, ptr %out) #0 {
+  %i = load <8 x i64>, ptr %indices, align 8
+  %k = load <8 x i32>, ptr %keys, align 4
+  %mask = icmp ugt <8 x i32> %k, splat (i32 100)
+  %p = getelementptr inbounds i32, ptr %base, <8 x i64> %i
+  %v = call <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr> %p, i32 4, <8 x i1> %mask, <8 x i32> %k)
+  store <8 x i32> %v, ptr %out, align 4
   ret void
 }
 

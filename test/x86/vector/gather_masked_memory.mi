@@ -5,7 +5,8 @@
 // in the base, @lookup's sign-extended dwords keep their width with scale
 // 4 from the global, @strided's GEP of the pointer vector adds 4 to the
 // base, and @pointers has a null base with the pointers as the index.
-// @variable_mask and @expanded, on the generic CPU, are expanded.
+// The gathers under a variable mask stay calls for the mask pass;
+// @expanded, on the generic CPU, is expanded.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -21,6 +22,10 @@ declare void @qwords(ptr, ptr, ptr, ptr) #0
 declare void @masked(ptr, ptr, ptr) #0
 declare void @pointers(ptr, ptr) #0
 declare void @variable_mask(ptr, ptr, ptr) #0
+declare void @lookup_where(ptr, ptr, ptr) #0
+declare void @floats_where(ptr, ptr, ptr, ptr) #0
+declare void @two_floats_where(ptr, ptr, ptr) #0
+declare void @strided_where(ptr, ptr, ptr, ptr) #0
 declare void @expanded(ptr, ptr, ptr)
 declare <4 x double> @llvm.masked.gather.v4f64.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x double>)
 declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, i32, <8 x i1>, <8 x i32>)
@@ -448,75 +453,167 @@ func @variable_mask {
 //     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
 //     %mask:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %i, %3
 //     %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
-//     %5:llvm<i32> = g.constant [constant="i32 0"]
-//     %6:llvm<i1> = g.extract_element %mask, %5
-//     %7:llvm<i1> = g.freeze %6
-//     %8:llvm<i32> = g.constant [constant="i32 0"]
-//     g.br %7
-//     > ^masked.lane0 %4
-//     > ^masked.next0 %4, %8
-//   ^masked.lane0(%9:state):
-//     %10:llvm<i32> = g.constant [constant="i32 0"]
-//     %11:llvm<ptr> = g.extract_element %p, %10
-//     %12:llvm<i32>, %13:state = g.load [align=4] %11, %9
-//     g.br
-//     > ^masked.next0 %13, %12
-//   ^masked.next0(%14:state, %15:llvm<i32>):
-//     %16:llvm<i32> = g.constant [constant="i32 1"]
-//     %17:llvm<i1> = g.extract_element %mask, %16
-//     %18:llvm<i1> = g.freeze %17
-//     %19:llvm<i32> = g.constant [constant="i32 0"]
-//     g.br %18
-//     > ^masked.lane1 %14
-//     > ^masked.next1 %14, %19
-//   ^masked.lane1(%20:state):
-//     %21:llvm<i32> = g.constant [constant="i32 1"]
-//     %22:llvm<ptr> = g.extract_element %p, %21
-//     %23:llvm<i32>, %24:state = g.load [align=4] %22, %20
-//     g.br
-//     > ^masked.next1 %24, %23
-//   ^masked.next1(%25:state, %26:llvm<i32>):
-//     %27:llvm<i32> = g.constant [constant="i32 2"]
-//     %28:llvm<i1> = g.extract_element %mask, %27
-//     %29:llvm<i1> = g.freeze %28
-//     %30:llvm<i32> = g.constant [constant="i32 0"]
-//     g.br %29
-//     > ^masked.lane2 %25
-//     > ^masked.next2 %25, %30
-//   ^masked.lane2(%31:state):
-//     %32:llvm<i32> = g.constant [constant="i32 2"]
-//     %33:llvm<ptr> = g.extract_element %p, %32
-//     %34:llvm<i32>, %35:state = g.load [align=4] %33, %31
-//     g.br
-//     > ^masked.next2 %35, %34
-//   ^masked.next2(%36:state, %37:llvm<i32>):
-//     %38:llvm<i32> = g.constant [constant="i32 3"]
-//     %39:llvm<i1> = g.extract_element %mask, %38
-//     %40:llvm<i1> = g.freeze %39
-//     %41:llvm<i32> = g.constant [constant="i32 0"]
-//     g.br %40
-//     > ^masked.lane3 %36
-//     > ^masked.end %36, %41
-//   ^masked.lane3(%42:state):
-//     %43:llvm<i32> = g.constant [constant="i32 3"]
-//     %44:llvm<ptr> = g.extract_element %p, %43
-//     %45:llvm<i32>, %46:state = g.load [align=4] %44, %42
-//     g.br
-//     > ^masked.end %46, %45
-//   ^masked.end(%47:state, %48:llvm<i32>):
-//     %49:llvm<<4 x i32>> = g.poison
-//     %50:llvm<i32> = g.constant [constant="i32 0"]
-//     %51:llvm<<4 x i32>> = g.insert_element %49, %15, %50
-//     %52:llvm<i32> = g.constant [constant="i32 1"]
-//     %53:llvm<<4 x i32>> = g.insert_element %51, %26, %52
-//     %54:llvm<i32> = g.constant [constant="i32 2"]
-//     %55:llvm<<4 x i32>> = g.insert_element %53, %37, %54
-//     %56:llvm<i32> = g.constant [constant="i32 3"]
-//     %57:llvm<<4 x i32>> = g.insert_element %55, %48, %56
-//     %58:state = g.store [align=4] %57, %out, %47
+//     %v:llvm<<4 x i32>>, %5:state = g.call [function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.gather.v4i32.v4p0, %p, %2, %mask, %1, %4
+//     %6:state = g.store [align=4] %v, %out, %5
 //     g.return
-//     > ^exit %58
-//   ^exit(%59:state):
+//     > ^exit %6
+//   ^exit(%7:state):
+// }
+// ```
+func @lookup_where {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %keys:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 poison>"]
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %table:llvm<ptr> = g.global [@table]
+    %4:llvm<i64> = g.constant [constant="i64 7"]
+    %5:llvm<i1> = g.constant [constant="i1 false"]
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %k:llvm<<8 x i32>>, %7:state = g.load [align=4] %keys, %0
+    %valid:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %k, %6
+    %mask:llvm<<8 x i1>> = g.insert_element %valid, %5, %4
+    %i:llvm<<8 x i32>>, %8:state = g.load [align=4] %indices, %0
+    %wide:llvm<<8 x i64>> = g.sext %i
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[256 x i32]>] %table, %3, %wide
+    %v:llvm<<8 x i32>>, %9:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %p, %2, %mask, %1, %11
+    %10:state = g.store [align=4] %v, %out, %9
+    %11:state = g.state_join %7:state, %8:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+// ```output
+// func @lookup_where {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%0:state, %keys:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 poison>"]
+//     %2:llvm<i32> = g.constant [constant="i32 4"]
+//     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+//     %3:llvm<i64> = g.constant [constant="i64 0"]
+//     %table:llvm<ptr> = g.global [@table]
+//     %4:llvm<i64> = g.constant [constant="i64 7"]
+//     %5:llvm<i1> = g.constant [constant="i1 false"]
+//     %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+//     %k:llvm<<8 x i32>>, %7:state = g.load [align=4] %keys, %0
+//     %valid:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %k, %6
+//     %mask:llvm<<8 x i1>> = g.insert_element %valid, %5, %4
+//     %i:llvm<<8 x i32>>, %8:state = g.load [align=4] %indices, %0
+//     %wide:llvm<<8 x i64>> = g.sext %i
+//     %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[256 x i32]>] %table, %3, %wide
+//     %v:llvm<<8 x i32>>, %9:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %p, %2, %mask, %1, %11
+//     %10:state = g.store [align=4] %v, %out, %9
+//     %11:state = g.state_join %7:state, %8:state
+//     g.return
+//     > ^exit %10
+//   ^exit(%12:state):
+// }
+// ```
+func @floats_where {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %limits:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8f32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8f32.v8p0]
+    %i:llvm<<8 x i32>>, %2:state = g.load [align=4] %indices, %0
+    %l:llvm<<8 x float>>, %3:state = g.load [align=4] %limits, %0
+    %old:llvm<<8 x float>>, %4:state = g.load [align=4] %out, %0
+    %mask:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %l, %old
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+    %v:llvm<<8 x float>>, %5:state = g.call [function_type=llvm<"<8 x float> (<8 x ptr>, i32, <8 x i1>, <8 x float>)">] %llvm.masked.gather.v8f32.v8p0, %p, %1, %mask, %old, %7
+    %6:state = g.store [align=4] %v, %out, %5
+    %7:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+// ```output
+// func @floats_where {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %limits:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.constant [constant="i32 4"]
+//     %llvm.masked.gather.v8f32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8f32.v8p0]
+//     %i:llvm<<8 x i32>>, %2:state = g.load [align=4] %indices, %0
+//     %l:llvm<<8 x float>>, %3:state = g.load [align=4] %limits, %0
+//     %old:llvm<<8 x float>>, %4:state = g.load [align=4] %out, %0
+//     %mask:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %l, %old
+//     %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+//     %v:llvm<<8 x float>>, %5:state = g.call [function_type=llvm<"<8 x float> (<8 x ptr>, i32, <8 x i1>, <8 x float>)">] %llvm.masked.gather.v8f32.v8p0, %p, %1, %mask, %old, %7
+//     %6:state = g.store [align=4] %v, %out, %5
+//     %7:state = g.state_join %2:state, %3:state, %4:state
+//     g.return
+//     > ^exit %6
+//   ^exit(%8:state):
+// }
+// ```
+func @two_floats_where {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x float>> = g.constant [constant="<2 x float> <float 1.500000e+00, float 1.500000e+00>"]
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
+    %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 64, i32 64>"]
+    %i:llvm<<2 x i32>>, %4:state = g.load [align=4] %indices, %0
+    %mask:llvm<<2 x i1>> = g.icmp [pred=$g.slt] %i, %3
+    %p:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+    %v:llvm<<2 x float>>, %5:state = g.call [function_type=llvm<"<2 x float> (<2 x ptr>, i32, <2 x i1>, <2 x float>)">] %llvm.masked.gather.v2f32.v2p0, %p, %2, %mask, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// func @two_floats_where {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<<2 x float>> = g.constant [constant="<2 x float> <float 1.500000e+00, float 1.500000e+00>"]
+//     %2:llvm<i32> = g.constant [constant="i32 4"]
+//     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
+//     %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 64, i32 64>"]
+//     %i:llvm<<2 x i32>>, %4:state = g.load [align=4] %indices, %0
+//     %mask:llvm<<2 x i1>> = g.icmp [pred=$g.slt] %i, %3
+//     %p:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+//     %v:llvm<<2 x float>>, %5:state = g.call [function_type=llvm<"<2 x float> (<2 x ptr>, i32, <2 x i1>, <2 x float>)">] %llvm.masked.gather.v2f32.v2p0, %p, %2, %mask, %1, %4
+//     %6:state = g.store [align=4] %v, %out, %5
+//     g.return
+//     > ^exit %6
+//   ^exit(%7:state):
+// }
+// ```
+func @strided_where {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100>"]
+    %i:llvm<<8 x i64>>, %3:state = g.load [align=8] %indices, %0
+    %k:llvm<<8 x i32>>, %4:state = g.load [align=4] %keys, %0
+    %mask:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %k, %2
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
+    %v:llvm<<8 x i32>>, %5:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %p, %1, %mask, %k, %7
+    %6:state = g.store [align=4] %v, %out, %5
+    %7:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+// ```output
+// func @strided_where {
+//   attributes "target-cpu"="skylake"
+//   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<i32> = g.constant [constant="i32 4"]
+//     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+//     %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100>"]
+//     %i:llvm<<8 x i64>>, %3:state = g.load [align=8] %indices, %0
+//     %k:llvm<<8 x i32>>, %4:state = g.load [align=4] %keys, %0
+//     %mask:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %k, %2
+//     %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
+//     %v:llvm<<8 x i32>>, %5:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %p, %1, %mask, %k, %7
+//     %6:state = g.store [align=4] %v, %out, %5
+//     %7:state = g.state_join %3:state, %4:state
+//     g.return
+//     > ^exit %6
+//   ^exit(%8:state):
 // }
 // ```
 func @expanded {

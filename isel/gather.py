@@ -7,7 +7,8 @@ legality hook keeps (`expand_masked_memory()`) with the generic operation
                                                  %passthru, %state
 
 which loads lane `i` from `base + sext(index[i]) * S` where the mask is set
-and takes the pass-through operand's lane elsewhere, as LLVM's `MGATHER`
+(a true `i1` lane, or an integer lane with its sign bit set) and takes the
+pass-through operand's lane elsewhere, as LLVM's `MGATHER`
 node does. `%base` is a scalar pointer, null for none, and `%index` a vector
 of i32 or i64 lanes.
 
@@ -24,8 +25,11 @@ GEPs do, but for any number of indices:
 - pointers that are no GEP of a scalar base become the index as integers,
   with no base.
 
-Only constant masks with an active lane are kept so far: a variable mask
-needs the lane width of the data (doc/x86_vectors.md, "Gathers").
+`expand_masked_memory()` forms a gather under a constant mask at once,
+with that `<N x i1>` constant. One under a variable mask waits for the mask
+pass to give the mask the lane width of the data
+(`lower_masked_memory_masks()`), and then reads it as integers whose sign
+bits say which lanes load.
 """
 
 from __future__ import annotations

@@ -24,9 +24,14 @@ from isel.isel import (
     isel_parent,
     isel_set_or_enqueue,
 )
-from llvm_ir.constants import ConstantInt, ConstantPointerNull, ConstantVector
+from llvm_ir.constants import (
+    ConstantAggregateZero,
+    ConstantInt,
+    ConstantPointerNull,
+    ConstantVector,
+)
 from llvm_ir.instructions import FLAG_NSW
-from llvm_ir.types import IntegerType, PointerType, VectorType
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
 from mir.mioperation import (
     MIOperationName,
     RegisterClassOperand,
@@ -82,10 +87,19 @@ def _data_bits(lane_bits: int, index_bits: int, ymm: bool) -> int:
     return _lanes(lane_bits, index_bits, ymm) * lane_bits if ymm else 128
 
 
-def _mask_lanes(mask: Value, lanes: int) -> list[bool]:
-    payload = g.payload(mask)
-    assert isinstance(payload, ConstantVector), "gathers have constant masks"
-    active = [isinstance(c, ConstantInt) and c.value != 0 for c in payload.operands]
+def _mask_lanes(mask: Value, lanes: int) -> list[bool] | None:
+    """Which lanes a constant mask loads: true `i1` lanes, integer lanes
+    with the sign bit set; None for a variable mask."""
+    payload = g.payload(mask) if g.matches(mask, ops.I_Constant) else None
+    if isinstance(payload, ConstantAggregateZero):
+        return [False] * lanes
+    if not isinstance(payload, ConstantVector):
+        return None
+    active = [
+        isinstance(c, ConstantInt)
+        and (c.value != 0 if c.type == typ_i1 else c.value < 0)
+        for c in payload.operands
+    ]
     assert len(active) == lanes
     return active
 
@@ -193,17 +207,34 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
     # The destination starts as the pass-through value; where no lane keeps
     # it, a zeroing idiom, so that it does not wait for the register's last
     # writer.
-    if all(active) or g.is_undef_or_poison(passthru):
+    if (active is not None and all(active)) or g.is_undef_or_poison(passthru):
         add_reg_op(operation, op.OP_src1, constant_bits(ctx, 0, data_bits))
     elif passthru is index:
         add_reg_op(operation, op.OP_src1, _copy(ctx, block, passthru, data_bits))
     else:
         isel._isel_reg_op(ctx, operation, op.OP_src1, passthru)
-    mask_bits = 0
-    for lane in range(width):
-        if lane < lanes and active[lane]:
-            mask_bits |= ((1 << lane_bits) - 1) << (lane * lane_bits)
-    add_reg_op(operation, op.OP_mask, constant_bits(ctx, mask_bits, data_bits))
+    if active is not None:
+        # The lanes of the register beyond those the form gathers (the
+        # upper half of `vgatherqps`' XMM mask) are ignored: set, they let
+        # a mask of all ones be the `pcmpeqd` idiom.
+        mask_bits = 0
+        for lane in range(data_bits // lane_bits):
+            if lane >= width or (lane < lanes and active[lane]):
+                mask_bits |= ((1 << lane_bits) - 1) << (lane * lane_bits)
+        add_reg_op(operation, op.OP_mask, constant_bits(ctx, mask_bits, data_bits))
+    elif lanes < width:
+        # Two dword lanes of the four a dword-index form gathers: `vmovq`
+        # clears the lanes the mask does not have.
+        clear = new_mi_operation(ins.I_VMOVZPQILo2PQIrr, block)
+        isel._isel_reg_op(ctx, clear, ins.I_VMOVZPQILo2PQIrr.OP_src, mask)
+        cleared = add_reg_res(clear, ins.I_VMOVZPQILo2PQIrr.RES_dst)
+        add_reg_op(operation, op.OP_mask, cleared)
+    elif mask is index or mask is passthru:
+        add_reg_op(operation, op.OP_mask, _copy(ctx, block, mask, data_bits))
+    else:
+        # The instruction clears the mask; register allocation copies it
+        # first where it lives on.
+        isel._isel_reg_op(ctx, operation, op.OP_mask, mask)
 
     name = op.OP_src2.name
     assert name is not None

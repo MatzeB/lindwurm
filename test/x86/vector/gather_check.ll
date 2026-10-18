@@ -25,6 +25,11 @@ target triple = "x86_64-unknown-linux-gnu"
 @masked.name = private constant [7 x i8] c"masked\00"
 @pointers.name = private constant [9 x i8] c"pointers\00"
 @expanded.name = private constant [9 x i8] c"expanded\00"
+@variable_mask.name = private constant [14 x i8] c"variable_mask\00"
+@lookup_where.name = private constant [13 x i8] c"lookup_where\00"
+@floats_where.name = private constant [13 x i8] c"floats_where\00"
+@two_floats_where.name = private constant [17 x i8] c"two_floats_where\00"
+@strided_where.name = private constant [14 x i8] c"strided_where\00"
 
 @lookup.indices = private constant [8 x i32] [i32 0, i32 255, i32 7, i32 128, i32 3, i32 3, i32 200, i32 64]
 @strided.indices = private constant [8 x i64] [i64 0, i64 9, i64 -4, i64 30, i64 -100, i64 77, i64 1, i64 -1]
@@ -34,6 +39,15 @@ target triple = "x86_64-unknown-linux-gnu"
 @two.dword.indices = private constant [2 x i32] [i32 17, i32 -2]
 @qwords.indices = private constant [4 x i64] [i64 5, i64 -5, i64 120, i64 -127]
 @qwords.narrow = private constant [2 x i32] [i32 -64, i32 63]
+; Variable masks: every lane they turn off has an index far outside any
+; object.
+@variable.indices = private constant [4 x i32] [i32 9, i32 -2147483648, i32 0, i32 -5]
+@where.keys = private constant [8 x i32] [i32 3, i32 -1, i32 17, i32 -1, i32 0, i32 99, i32 -1, i32 4]
+@where.indices = private constant [8 x i32] [i32 1, i32 2147483647, i32 200, i32 -2147483648, i32 255, i32 7, i32 2147483647, i32 2147483647]
+@limits = private constant [8 x float] [float 0.0, float 1.0e9, float -1.0e9, float 5.0, float 3.0e9, float -3.0e9, float 0.0, float 1.0]
+@two.where.indices = private constant [2 x i32] [i32 5, i32 2000000000]
+@strided.keys = private constant [8 x i32] [i32 101, i32 5, i32 200, i32 100, i32 1000, i32 0, i32 4000000000, i32 77]
+@strided.where.indices = private constant [8 x i64] [i64 3, i64 4611686018427387904, i64 -90, i64 -4611686018427387904, i64 12, i64 1152921504606846976, i64 -1, i64 2305843009213693952]
 ; Lane 1 is off: its index points 8 GiB past the base.
 @masked.indices = private constant [4 x i32] [i32 4, i32 2147483647, i32 -9, i32 0]
 
@@ -48,6 +62,12 @@ declare void @qwords(ptr, ptr, ptr, ptr)
 declare void @masked(ptr, ptr, ptr)
 declare void @pointers(ptr, ptr)
 declare void @expanded(ptr, ptr, ptr)
+declare void @variable_mask(ptr, ptr, ptr)
+declare void @lookup_where(ptr, ptr, ptr)
+declare void @floats_where(ptr, ptr, ptr, ptr)
+declare void @two_floats_where(ptr, ptr, ptr)
+declare void @strided_where(ptr, ptr, ptr, ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare i32 @printf(ptr, ...)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 
@@ -146,5 +166,16 @@ define i32 @main() {
   call void @report(ptr @pointers.name, i64 32)
   call void @expanded(ptr %dwords.middle, ptr @floats.indices, ptr @out)
   call void @report(ptr @expanded.name, i64 16)
+  call void @variable_mask(ptr %dwords.middle, ptr @variable.indices, ptr @out)
+  call void @report(ptr @variable_mask.name, i64 16)
+  call void @lookup_where(ptr @where.keys, ptr @where.indices, ptr @out)
+  call void @report(ptr @lookup_where.name, i64 28)
+  call void @llvm.memcpy.p0.p0.i64(ptr @out, ptr %floats.middle, i64 32, i1 false)
+  call void @floats_where(ptr %floats.middle, ptr @floats.indices, ptr @limits, ptr @out)
+  call void @report(ptr @floats_where.name, i64 32)
+  call void @two_floats_where(ptr %floats.middle, ptr @two.where.indices, ptr @out)
+  call void @report(ptr @two_floats_where.name, i64 8)
+  call void @strided_where(ptr %dwords.middle, ptr @strided.where.indices, ptr @strided.keys, ptr @out)
+  call void @report(ptr @strided_where.name, i64 32)
   ret i32 0
 }

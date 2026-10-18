@@ -544,11 +544,12 @@ def expand_masked_memory(
         mask = _constant_mask(lanes.mask)
         plain = mask is not None and all(mask) and not lanes.scattered
         if not plain and legal(MaskedAccess(kind, lanes.typ, lanes.align)):
-            if kind is not MaskedKind.GATHER:
+            if kind is not MaskedKind.GATHER or mask is None:
+                # A gather under a variable mask stays a call until the mask
+                # pass gives the mask the data's lane width
+                # (`lower_masked_memory_masks()`).
                 continue
-            if mask is not None and any(mask):
-                # Variable masks need the lanes' width first, which only
-                # constant ones have (doc/x86_vectors.md, "Gathers").
+            if any(mask):
                 assert lanes.passthru is not None
                 form_gather(
                     call,
@@ -576,7 +577,8 @@ def lower_masked_memory_masks(function: MIFunction, layout: DataLayout) -> bool:
     """After `lower_vector_masks()`: give the masked calls left with a
     constant `<N x i1>` mask its lanes as integers of the data's width, and
     expand those whose variable mask stayed `<N x i1>`, as the mask pass
-    leaves a group whose other readers go lane by lane."""
+    leaves a group whose other readers go lane by lane. A gather left with
+    an integer mask becomes `g.gather` (`form_gather()`)."""
     changed = False
     blocks = BlockNames(function)
     calls = [op for block in function for op in block if masked_kind(op)]
@@ -603,4 +605,12 @@ def lower_masked_memory_masks(function: MIFunction, layout: DataLayout) -> bool:
             ],
         )
         set_masked_mask(call, _constant(block, integer, call))
+    for block in function:
+        for call in list(block.operations):
+            if masked_kind(call) is not MaskedKind.GATHER:
+                continue
+            _, pointer, align, mask, passthru, typ = masked_parts(call)
+            assert passthru is not None
+            form_gather(call, layout, pointer, align or 1, mask, passthru, typ)
+            changed = True
     return changed

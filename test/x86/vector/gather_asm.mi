@@ -7,7 +7,10 @@
 // the second pair with displacement 4; gathers of two lanes clear the
 // mask in the lanes the register has beyond them; @masked keeps the
 // pass-through value in its turned-off lane; @pointers has no base.
-// @variable_mask and @expanded are expanded.
+// Under a variable mask the mask is the compare's lanes: @floats_where
+// starts from the old values, which the turned-off lanes keep, and
+// @two_floats_where clears the two mask lanes it has not with vmovq.
+// @expanded is expanded.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -23,6 +26,10 @@ declare void @qwords(ptr, ptr, ptr, ptr) #0
 declare void @masked(ptr, ptr, ptr) #0
 declare void @pointers(ptr, ptr) #0
 declare void @variable_mask(ptr, ptr, ptr) #0
+declare void @lookup_where(ptr, ptr, ptr) #0
+declare void @floats_where(ptr, ptr, ptr, ptr) #0
+declare void @two_floats_where(ptr, ptr, ptr) #0
+declare void @strided_where(ptr, ptr, ptr, ptr) #0
 declare void @expanded(ptr, ptr, ptr)
 declare <4 x double> @llvm.masked.gather.v4f64.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x double>)
 declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, i32, <8 x i1>, <8 x i32>)
@@ -245,15 +252,11 @@ func @two_floats {
 // 	.cfi_startproc
 // 	vmovups	(%rsi), %xmm0
 // 	vxorps	%xmm1, %xmm1, %xmm1
-// 	vmovups	.Lconst.two_floats.v128.0000000000000000ffffffffffffffff(%rip), %xmm2
+// 	vpcmpeqd	%xmm2, %xmm2, %xmm2
 // 	vgatherqps	%xmm2, (%rdi,%xmm0,4), %xmm1
 // 	vmovsd	%xmm1, (%rdx)
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.two_floats.v128.0000000000000000ffffffffffffffff:
-// 	.quad	18446744073709551615
-// 	.zero	8
 // ```
 func @two_floats_dword {
   attributes "target-cpu"="skylake"
@@ -406,43 +409,176 @@ func @variable_mask {
 // ```output
 // variable_mask:
 // 	.cfi_startproc
-// 	movslq	12(%rsi), %rax
-// 	movslq	8(%rsi), %rcx
-// 	movslq	4(%rsi), %r8
-// 	movslq	(%rsi), %rsi
-// 	xorl	%r9d, %r9d
-// 	testl	%esi, %esi
-// 	js	.LBB10_2
-// 	movl	(%rdi,%rsi,4), %esi
-// 	jmp	.LBB10_3
-// .LBB10_2:
-// 	xorl	%esi, %esi
-// .LBB10_3:
-// 	testl	%r8d, %r8d
-// 	js	.LBB10_5
-// 	movl	(%rdi,%r8,4), %r8d
-// 	jmp	.LBB10_6
-// .LBB10_5:
-// 	xorl	%r8d, %r8d
-// .LBB10_6:
-// 	testl	%ecx, %ecx
-// 	js	.LBB10_8
-// 	movl	(%rdi,%rcx,4), %ecx
-// 	jmp	.LBB10_9
-// .LBB10_8:
-// 	xorl	%ecx, %ecx
-// .LBB10_9:
-// 	testl	%eax, %eax
-// 	js	.LBB10_11
-// 	movl	(%rdi,%rax,4), %r9d
-// .LBB10_11:
-// 	vmovd	%esi, %xmm0
-// 	vpinsrd	$1, %r8d, %xmm0, %xmm0
-// 	vpinsrd	$2, %ecx, %xmm0, %xmm0
-// 	vpinsrd	$3, %r9d, %xmm0, %xmm0
-// 	vmovups	%xmm0, (%rdx)
+// 	vmovups	(%rsi), %xmm0
+// 	vpcmpeqd	%xmm1, %xmm1, %xmm1
+// 	vpcmpgtd	%xmm1, %xmm0, %xmm1
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vpgatherdd	%xmm1, (%rdi,%xmm0,4), %xmm2
+// 	vmovups	%xmm2, (%rdx)
 // 	retq
 // 	.cfi_endproc
+// ```
+func @lookup_where {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %keys:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 poison>"]
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %table:llvm<ptr> = g.global [@table]
+    %4:llvm<i64> = g.constant [constant="i64 7"]
+    %5:llvm<i1> = g.constant [constant="i1 false"]
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %k:llvm<<8 x i32>>, %7:state = g.load [align=4] %keys, %0
+    %valid:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %k, %6
+    %mask:llvm<<8 x i1>> = g.insert_element %valid, %5, %4
+    %i:llvm<<8 x i32>>, %8:state = g.load [align=4] %indices, %0
+    %wide:llvm<<8 x i64>> = g.sext %i
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[256 x i32]>] %table, %3, %wide
+    %v:llvm<<8 x i32>>, %9:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %p, %2, %mask, %1, %11
+    %10:state = g.store [align=4] %v, %out, %9
+    %11:state = g.state_join %7:state, %8:state
+    g.return
+    > ^exit %10
+  ^exit(%12:state):
+}
+// ```output
+// lookup_where:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
+// 	vpcmpeqd	%ymm1, %ymm0, %ymm0
+// 	vxorps	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	xorl	%eax, %eax
+// 	vpinsrd	$3, %eax, %xmm1, %xmm1
+// 	vinserti128	$1, %xmm1, %ymm0, %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vxorps	%ymm2, %ymm2, %ymm2
+// 	leaq	table(%rip), %rax
+// 	vpgatherdd	%ymm0, (%rax,%ymm1,4), %ymm2
+// 	vmovups	%ymm2, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @floats_where {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %limits:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8f32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8f32.v8p0]
+    %i:llvm<<8 x i32>>, %2:state = g.load [align=4] %indices, %0
+    %l:llvm<<8 x float>>, %3:state = g.load [align=4] %limits, %0
+    %old:llvm<<8 x float>>, %4:state = g.load [align=4] %out, %0
+    %mask:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %l, %old
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+    %v:llvm<<8 x float>>, %5:state = g.call [function_type=llvm<"<8 x float> (<8 x ptr>, i32, <8 x i1>, <8 x float>)">] %llvm.masked.gather.v8f32.v8p0, %p, %1, %mask, %old, %7
+    %6:state = g.store [align=4] %v, %out, %5
+    %7:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+// ```output
+// floats_where:
+// 	.cfi_startproc
+// 	vmovups	(%rdx), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmovups	(%rcx), %ymm2
+// 	vcmpps	$1, %ymm2, %ymm0, %ymm0
+// 	vgatherdps	%ymm0, (%rdi,%ymm1,4), %ymm2
+// 	vmovups	%ymm2, (%rcx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_floats_where {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x float>> = g.constant [constant="<2 x float> <float 1.500000e+00, float 1.500000e+00>"]
+    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
+    %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 64, i32 64>"]
+    %i:llvm<<2 x i32>>, %4:state = g.load [align=4] %indices, %0
+    %mask:llvm<<2 x i1>> = g.icmp [pred=$g.slt] %i, %3
+    %p:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
+    %v:llvm<<2 x float>>, %5:state = g.call [function_type=llvm<"<2 x float> (<2 x ptr>, i32, <2 x i1>, <2 x float>)">] %llvm.masked.gather.v2f32.v2p0, %p, %2, %mask, %1, %4
+    %6:state = g.store [align=4] %v, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// two_floats_where:
+// 	.cfi_startproc
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovups	.Lconst.two_floats_where.v128.00000000000000000000004000000040(%rip), %xmm1
+// 	vpcmpgtd	%xmm0, %xmm1, %xmm1
+// 	vmovq	%xmm1, %xmm1
+// 	vmovups	.Lconst.two_floats_where.v128.00000000000000003fc000003fc00000(%rip), %xmm2
+// 	vgatherdps	%xmm1, (%rdi,%xmm0,4), %xmm2
+// 	vmovsd	%xmm2, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.two_floats_where.v128.00000000000000003fc000003fc00000:
+// 	.quad	4593671620987453440
+// 	.zero	8
+// .section	.rodata
+// .Lconst.two_floats_where.v128.00000000000000000000004000000040:
+// 	.quad	274877907008
+// 	.zero	8
+// ```
+func @strided_where {
+  attributes "target-cpu"="skylake"
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100>"]
+    %i:llvm<<8 x i64>>, %3:state = g.load [align=8] %indices, %0
+    %k:llvm<<8 x i32>>, %4:state = g.load [align=4] %keys, %0
+    %mask:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %k, %2
+    %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
+    %v:llvm<<8 x i32>>, %5:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %p, %1, %mask, %k, %7
+    %6:state = g.store [align=4] %v, %out, %5
+    %7:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+// ```output
+// strided_where:
+// 	.cfi_startproc
+// 	vmovups	(%rdx), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmovups	32(%rsi), %ymm2
+// 	vxorps	.Lconst.strided_where.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0, %ymm3
+// 	vpcmpgtd	.Lconst.strided_where.v256.8000006480000064800000648000006480000064800000648000006480000064(%rip), %ymm3, %ymm3
+// 	vextracti128	$0, %ymm0, %xmm4
+// 	vextracti128	$0, %ymm3, %xmm5
+// 	vpgatherqd	%xmm5, (%rdi,%ymm1,4), %xmm4
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vextracti128	$1, %ymm3, %xmm1
+// 	vpgatherqd	%xmm1, (%rdi,%ymm2,4), %xmm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vinserti128	$0, %xmm4, %ymm1, %ymm1
+// 	vinserti128	$1, %xmm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rcx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.strided_where.v256.8000000080000000800000008000000080000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// .section	.rodata
+// .Lconst.strided_where.v256.8000006480000064800000648000006480000064800000648000006480000064:
+// 	.quad	9223372468498989156
+// 	.quad	9223372468498989156
+// 	.quad	9223372468498989156
+// 	.quad	9223372468498989156
 // ```
 func @expanded {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
