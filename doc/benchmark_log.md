@@ -36,6 +36,94 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-18: PAQ8p pointer joins, word builds and narrow shifts
+
+Following the shared-address change, three independent instruction-count
+reductions target `ContextMap::mix1`, the largest remaining source of extra
+Ir. Implementations are `3bd21c1f` (common-base pointer joins), `5128903e`
+and `10291178` (word builds and shuffles), and `157c3bee` (extending narrow
+loads for promoted shifts). The setup, input and process aggregation match
+the shared-address entry below. Counts exclude libraries.
+
+| Stage | Executable Ir | `ContextMap::mix1` Ir | `Mixer::p` Ir |
+|---|---:|---:|---:|
+| Shared-address baseline | 91,401,675,635 | 48,091,180,082 | 10,037,137,470 |
+| Common-base pointer joins | 90,927,048,597 | 47,616,553,044 | 10,037,137,470 |
+| Word builds and shuffles | 90,681,252,253 | 47,383,339,860 | 10,024,554,318 |
+| Extending narrow loads | 90,307,953,323 | 47,010,040,930 | 10,024,554,318 |
+| llc | 87,669,260,216 | 45,018,740,310 | 9,357,648,406 |
+
+Pointer joins save 474,627,038 instructions (0.52%). Field pointers derived
+from one base no longer remain live through joins: edges pass constant
+byte offsets and the joined address folds into its memory uses. The
+`mix1` frame falls from 136 to 104 bytes, with the same six callee-save
+pushes; executed stack MOVs fall from 4,496,888,446 to 3,642,245,430.
+Some edge immediates are added, so the net saving is smaller than the
+reduction in stack traffic.
+
+Word selection saves 245,796,344 instructions (0.27%). In `mix1`,
+`MOVD; VPSHUFLW $8` builds `<v,0,v,v>` directly: MOVD clears source word 2,
+which supplies the zero lane without needing an explicit extension of
+source word 0. This removes two rematerialized vector constants on each
+of 116,606,592 executions. An intermediate immediate-shuffle-only version
+saved only 62,406,500 instructions because zero-extending the scalar
+introduced extra work on another path; the measured final version includes
+the scalar-build/shuffle match. Defined lanes and nonzero scalar carrier
+bits are checked by the LLVM IR oracle.
+
+The narrow-load change saves 373,298,930 instructions (0.41%), all in
+`mix1`. Its repeated `movzwl; movswl; sar` becomes `movswl; sar`.
+Arithmetic shifts count as signed-extension users, logical shifts as
+zero-extension users; mixed-use ties retain zero extension. The LLVM IR
+checker covers every i8 and i16 value against wider reference operations.
+
+The annotated hot blocks explain the priority order. Before these three
+changes, the null-state StateMap update executes 183,389,844 times and
+contains 48 instructions, versus 40 in llc. It includes the redundant
+narrow extension and extra stack copies. The other update path executes
+189,909,086 times and has 71 instructions versus llc's 73; its local
+instruction count alone would therefore give the wrong diagnosis.
+Different fallthrough and footer layouts also prevent attributing the
+whole function gap to a single corresponding basic block. `contextModel2`
+is unchanged at 23,549,748,160 Ir versus llc's 23,109,320,196; its packed
+training loop already has folded widening loads and the same instruction
+count as llc. Remaining work includes scalar boolean-mask/flag sequences
+and copies around joins and loop edges.
+
+A subsequent serialized quiet window compared the shared-address baseline,
+pointer joins alone, and word builds plus narrow shifts on top of joins.
+CPU 0, controller CPUs 4–15, four code offsets and three repetitions per
+offset used the mean of per-offset medians. All output checks passed.
+Counters are billions:
+
+| Counter | Shared addresses | Pointer joins | Final |
+|---|---:|---:|---:|
+| Cycles | 44.200467 | 44.955286 | 44.373830 |
+| Instructions | 91.599254 | 91.126728 | 90.503887 |
+| Retired uop slots | 94.329274 | 93.952346 | 93.020861 |
+| Branch misses | 0.258814 | 0.257319 | 0.258755 |
+
+Pointer joins alone are 1.0171 times baseline cycles (+1.71%); final is
+1.0039 times baseline (+0.39%) and 0.9871 times joins (−1.29%). These
+changes are within the 2–3% noise threshold: the instruction reduction
+has no demonstrated cycle win. Word builds and narrow shifts were timed
+together, so this run does not assign an individual cycle effect to them.
+Per-offset cycle medians span 43.987–44.421G, 44.664–45.332G and
+44.157–44.635G, respectively. No disturbed warning fired; maximum sibling
+activity was 0.245%, 0.243% and 1.230%. After the requested 20-second
+settling period there was no startup load warning. The earlier llc timing
+belongs to a different window and is not a contemporaneous cycle reference.
+The report is `paq-final-perf.json`, with raw artifacts in
+`work/run-p093hrj8` and the command in `/tmp/codex2-paq-final-timing.sh`.
+
+Frozen snapshots under `~/bench_state_codex_2_multiply` are
+`paq-join-prototype` (`eedc7d58`, same code as `3bd21c1f`),
+`paq-after-words-final` (`10291178`) and `paq-after-narrow` (`157c3bee`).
+Reports are `paq-joins.json`, `paq-words-final.json` and `paq-narrow.json`;
+annotations are in `work/run-az2tq0pf`, `work/run-izlnp8ms` and
+`work/run-e93_tbsp`, respectively. The original llc reference remains
+`work/run-8em5prfi`.
+
 ## 2026-10-18: PAQ8p shared address descendants
 
 Implementation `9afa5263` follows constant-offset pointer descendants when

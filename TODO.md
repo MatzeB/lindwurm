@@ -586,8 +586,12 @@ time a change before keeping it.
    `sext <32 x i16>` to `<32 x i64>` now stays in YMM registers, with the
    widening loads folded into `vpmovsxwq` from memory. Shared pointers whose
    constant-offset descendants only address memory now fold into those
-   memory operands, reducing PAQ8p's address temporaries and spills. Remaining
-   PAQ8p work includes fixed field-pointer joins and scalar mask extensions.
+   memory operands, reducing PAQ8p's address temporaries and spills. Common-base
+   field-pointer joins now carry constant offsets instead of full pointers.
+   Scalar word builds and half-word shuffles use MOVD and immediate shuffles;
+   promoted arithmetic right shifts prefer sign-extending narrow loads.
+   Remaining PAQ8p work includes scalar boolean-mask/flag sequences and
+   residual register copies and stack traffic.
 8. **YMM shuffle leftovers**: cross-half shuffles have plans
    (x86/isel/ymm_shuffle.py), the low half is read in place, `trunc(add C)`
    narrows and qword lane 1 stores by `vmovhps`. Left: s116's
