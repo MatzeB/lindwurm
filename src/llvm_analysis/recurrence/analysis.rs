@@ -60,6 +60,16 @@ impl<'m> LoopRecurrences<'m> {
             ranges_preparing: false,
         })
     }
+    /// The immutable graph underlying these descriptions.
+    pub fn module(&self) -> &'m Module {
+        self.expressions.module
+    }
+    pub fn function(&self) -> FunctionId {
+        self.loops.function()
+    }
+    pub fn loop_info(&self) -> &LoopInfo<'m> {
+        &self.loops
+    }
     /// Extend the shared algebra without changing cached descriptions or IR.
     pub fn expressions_mut(&mut self) -> &mut RecurrenceExpressions<'m> {
         &mut self.expressions

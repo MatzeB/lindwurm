@@ -1,0 +1,98 @@
+recurrence_expressions.ll	f	loop	use	0	loop:9	exit:0	0	false	-	64:10:start=1;stride=1	64:3:stride=1
+recurrence_expressions.ll	f	loop	use	1	loop:9	loop:12	0	false	-	64:10:start=1;stride=1	64:3:stride=1
+recurrence_expressions.ll	f	loop	use	2	loop:3	loop:10	0	false	base	64:28:start=3	64:12:stride=4
+recurrence_expressions.ll	f	loop	use	3	loop:4	loop:5	0,1	false	-	64:28:base=1;start=3	64:12:stride=4
+recurrence_expressions.ll	f	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,loop:11,loop:12,exit:0
+recurrence_merges.ll	merge	loop	use	0	right:0	exit:0	0	false	-	32:0:start=1;stride=1	32:0:stride=1
+recurrence_merges.ll	merge	loop	processed	loop:0,left:0,right:0
+recurrence_merges.ll	pointer	loop	use	0	loop:2	loop:4	1	false	-	64:0:base=1	64:0:stride=1
+recurrence_merges.ll	pointer	loop	use	1	loop:3	loop:4	0	false	-	64:0:base=1;stride=1	64:0:stride=1
+recurrence_merges.ll	pointer	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4
+recurrence_invariants.ll	f	loop	use	0	loop:0	loop:5	0	false	-	64:0:s64(8:0:seed=1)=1	64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	use	1	loop:2	loop:6	0	false	-	64:256:s64(8:0:seed=1)=1;u64(8:0:seed=1)=1	64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	use	2	loop:3	loop:4	0	false	base	64:0:s64(8:0:seed=1)=4	64:1024:u64(8:0:seed=1)=4
+recurrence_invariants.ll	f	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6
+recurrence_entries.ll	multiple	loop	use	0	loop:1	exit:0	0	false	-	32:7:stride=1	32:0:stride=1
+recurrence_entries.ll	multiple	loop	processed	loop:0,loop:1,exit:0
+recurrence_entries.ll	conflicting	loop	processed	loop:0
+recurrence_entries.ll	constant	loop	processed	loop:0
+recurrence_products.ll	products	loop	use	0	loop:0	loop:7	0	false	-	64:0:start=1	64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	use	1	loop:6	loop:7	1	false	-	64:0:p64(b,c)=1;start=1	64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	use	2	loop:0	loop:5	0	false	-	64:0:start=1	64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	use	3	loop:1	exit:0	0	false	-	64:0:p64(a,start)=1	64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	use	4	loop:2	loop:3	0	false	base	64:0:p64(a,start)=1	64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:5,loop:6,loop:7,exit:0
+recurrence_quotients.ll	quotients	loop	use	0	loop:0	loop:20	0	false	-	64:0:	64:0:q3(64:9:a=1)=1
+recurrence_quotients.ll	quotients	loop	use	1	loop:14	exit:0	0	false	-	64:0:	64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=16
+recurrence_quotients.ll	quotients	loop	processed	loop:0,loop:14,loop:15,loop:20,loop:21,exit:0
+recurrence_quotients.ll	narrow	loop	processed	-
+recurrence_minmax.ll	minmax	loop	use	0	loop:41	exit:0	0	false	-	64:0:	64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=1
+recurrence_minmax.ll	minmax	loop	use	1	loop:0	loop:38	1	false	-	64:0:	64:0:smin64(64:0:a=1,64:0:b=1)=1
+recurrence_minmax.ll	minmax	loop	processed	loop:0,loop:38,loop:41,loop:42,exit:0
+recurrence_enclosing.ll	nested	outer	use	0	outer:0	inner:8	1	false	-	64:0:start=1	64:0:stride=1
+recurrence_enclosing.ll	nested	outer	use	1	outer:0	inner:7	0	false	-	64:0:start=1	64:0:stride=1
+recurrence_enclosing.ll	nested	outer	use	2	inner:5	inner:6	0	false	-	8:0:start=1	8:0:stride=1
+recurrence_enclosing.ll	nested	outer	use	3	outer:0	inner:3	0	false	-	64:0:start=1	64:0:stride=1
+recurrence_enclosing.ll	nested	outer	use	4	inner:1	exit:0	0	false	-	64:0:j=1;start=1	64:0:stride=1
+recurrence_enclosing.ll	nested	outer	use	5	outer:1	inner:3	1	false	-	64:11:	64:0:stride=1
+recurrence_enclosing.ll	nested	outer	processed	outer:0,outer:1,inner:1,inner:2,inner:3,inner:4,inner:5,inner:6,inner:7,inner:8,latch:0,latch:1,exit:0
+recurrence_enclosing.ll	nested	inner	use	0	inner:1	exit:0	0	false	-	64:0:router(64:0:start=1;64:0:stride=1)=1	64:0:stride=1
+recurrence_enclosing.ll	nested	inner	processed	inner:0,inner:1,inner:9,exit:0
+recurrence_enclosing.ll	three_levels	outer	use	0	inner:5	exit:0	0	false	q	64:0:j=1;k=1	64:2:
+recurrence_enclosing.ll	three_levels	outer	use	1	outer:1	middle:1	0	false	base	64:0:	64:16:
+recurrence_enclosing.ll	three_levels	outer	processed	outer:0,outer:1,middle:1,inner:1,inner:2,inner:3,inner:4,inner:5,outer_latch:0,outer_latch:1,exit:0
+recurrence_enclosing.ll	three_levels	middle	use	0	inner:5	exit:0	0	false	base	64:0:k=1;router(64:3:;64:18:)=1	64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	use	1	middle:1	inner:5	0	false	base	64:0:router(64:0:;64:16:)=1	64:8:
+recurrence_enclosing.ll	three_levels	middle	processed	middle:0,middle:1,inner:1,inner:2,inner:3,inner:4,inner:5,middle_latch:0,middle_latch:1,exit:0
+recurrence_enclosing.ll	three_levels	inner	use	0	inner:5	exit:0	0	false	base	64:0:rmiddle(64:0:router(64:3:;64:18:)=1;64:8:stride=1)=1	64:1:
+recurrence_enclosing.ll	three_levels	inner	processed	inner:0,inner:3,inner:5,inner:6,exit:0
+recurrence_extensions.ll	flagged	loop	use	0	loop:15	loop:16	0	false	-	8:1:start=1	8:0:stride=1
+recurrence_extensions.ll	flagged	loop	use	1	loop:7	exit:0	0	false	-	64:0:s64(8:0:start=1)=1	64:0:s64(8:0:stride=1)=1
+recurrence_extensions.ll	flagged	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,loop:11,loop:12,loop:13,loop:14,loop:15,loop:16,loop:17,exit:0
+recurrence_extensions.ll	bounded	loop	use	0	loop:7	loop:8	0	false	-	8:5:	8:2:
+recurrence_extensions.ll	bounded	loop	use	1	loop:3	exit:0	0	false	-	64:3:	64:2:
+recurrence_extensions.ll	bounded	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,exit:0
+recurrence_extensions.ll	falling_bounded	loop	use	0	loop:3	loop:4	0	false	-	8:98:	8:-2:
+recurrence_extensions.ll	falling_bounded	loop	use	1	loop:0	loop:2	0	false	-	8:100:	8:-2:
+recurrence_extensions.ll	falling_bounded	loop	use	2	loop:1	exit:0	0	false	-	64:100:	64:-2:
+recurrence_extensions.ll	falling_bounded	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
+recurrence_extensions.ll	flagged_falling	loop	use	0	loop:1	exit:0	0	false	-	64:100:	64:-2:
+recurrence_extensions.ll	flagged_falling	loop	processed	loop:0,loop:1,loop:2,exit:0
+recurrence_extensions.ll	sign_boundary	loop	use	0	loop:3	loop:4	0	false	-	8:121:	8:1:
+recurrence_extensions.ll	sign_boundary	loop	use	1	loop:0	loop:1	0	false	-	8:120:	8:1:
+recurrence_extensions.ll	sign_boundary	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4
+recurrence_extensions.ll	nested_extension	outer	use	0	latch:0	latch:1	0	false	-	8:1:	8:1:
+recurrence_extensions.ll	nested_extension	outer	use	1	inner:1	exit:0	0	false	-	64:0:	64:1:
+recurrence_extensions.ll	nested_extension	outer	processed	outer:0,inner:1,inner:2,latch:0,latch:1,exit:0
+recurrence_extensions.ll	nested_extension	inner	processed	inner:0,inner:3
+recurrence_extensions.ll	cast_chain	loop	processed	-
+recurrence_shifted.ll	scalar	loop	use	0	loop:0	exit:0	0	false	-	32:0:start=1	32:0:stride=1
+recurrence_shifted.ll	scalar	loop	processed	loop:0,loop:1,loop:2,exit:0
+recurrence_shifted.ll	chain	loop	use	0	loop:3	exit:0	0	false	-	64:0:u64(8:0:start=1)=1	64:0:u64(8:0:stride=1)=1
+recurrence_shifted.ll	chain	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,exit:0
+recurrence_shifted.ll	pointer	loop	use	0	loop:2	exit:0	0	false	base	64:3:	64:0:stride=1
+recurrence_shifted.ll	pointer	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
+recurrence_shifted.ll	mismatch	loop	processed	loop:0,loop:1,loop:2
+recurrence_shifted.ll	multiple_backedges	loop	processed	loop:0,loop:1,loop:2
+recurrence_shifted.ll	zero_stride	loop	processed	loop:0,loop:1
+recurrence_shifted.ll	mutual	loop	processed	loop:0,loop:1
+recurrence_shifted.ll	bounded	loop	use	0	loop:0	exit:0	0	false	-	8:0:	8:1:
+recurrence_shifted.ll	bounded	loop	use	1	loop:1	loop:5	0	false	-	8:1:	8:1:
+recurrence_shifted.ll	bounded	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5
+iv_users.ll	users	loop	use	0	loop:0	exit:3	0	false	-	64:0:start=1	64:0:stride=1
+iv_users.ll	users	loop	use	1	loop:8	loop:9	0	false	-	64:0:start=1;stride=1	64:0:stride=1
+iv_users.ll	users	loop	use	2	loop:0	loop:7	1	false	-	64:0:start=1	64:0:stride=1
+iv_users.ll	users	loop	use	3	loop:0	loop:6	1,2	false	-	64:0:start=1	64:0:stride=1
+iv_users.ll	users	loop	use	4	exit:1	exit:2	1	false	-	64:17:start=4	64:0:stride=4
+iv_users.ll	users	loop	use	5	loop:5	exit:0	0	false	-	64:0:load=2;start=8	64:0:stride=8
+iv_users.ll	users	loop	use	6	loop:2	loop:3	0	false	base	64:0:start=4	64:0:stride=4
+iv_users.ll	users	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,exit:1,exit:2,exit:3
+iv_users.ll	pointers	loop	use	0	loop:0	loop:2	0	false	base	64:0:	64:0:stride=1
+iv_users.ll	pointers	loop	use	1	loop:0	loop:1	0,1	false	base	64:0:	64:0:stride=1
+iv_users.ll	pointers	loop	processed	loop:0,loop:1,loop:2,loop:3
+iv_users.ll	prepared	loop	use	0	loop:0	exit:0	0	false	-	64:0:	64:0:stride=1
+iv_users.ll	prepared	loop	use	1	loop:2	loop:3	0	false	base	64:0:	64:0:stride=4
+iv_users.ll	prepared	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
+iv_users.ll	unsupported	loop	processed	loop:0,loop:1,loop:2
+iv_users.ll	debug	loop	use	0	loop:0	loop:2	1,2	false	-	64:0:	64:1:
+iv_users.ll	debug	loop	processed	loop:0,loop:1,loop:2

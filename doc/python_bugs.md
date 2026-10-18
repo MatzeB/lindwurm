@@ -411,6 +411,36 @@ with opt. The recorded LLVM 21.1.8 run is
 /tmp/llparse_recurrence_range_python_bugs.json. Native regressions are in
 llvm_recurrence_ranges.rs. No Python source was modified.
 
+## PY-014: IVUsers traversal overflows after recurrence descriptions are warmed
+
+**Reproduced:** 2026-10-17 against the reference revision above.
+**Affected:** isel/strength_reduction.py, collect_uses.add_users_if_interesting.
+
+A loop has one i64 induction PHI and an independent simple increment. A side
+chain of 8,192 additions consumes that PHI and ends at a void call. Describing
+all 8,198 instructions first succeeds at the default recursion limit of 1,000;
+collect_uses then raises RecursionError after entering 998 instructions. This
+isolates the recursive user walk from PY-008's deep recurrence evaluation.
+The same program shape with 32 additions succeeds and reports one terminal use.
+
+Reproduce from the Rust root:
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_iv_user_depth.py --opt /path/to/opt
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_iv_user_depth.py --length 32 --opt /path/to/opt
+```
+
+The script constructs the program in memory, optionally verifies it with LLVM,
+warms every instruction description and records collection's result without
+changing the recursion limit or Python source. LLVM 21.1.8 verifies both runs:
+/tmp/llparse_iv_user_python_depth.json and
+/tmp/llparse_iv_user_python_depth_control.json.
+
+**Rust status:** counter-user collection uses an explicit event stack and a
+precomputed instruction layout order. The 8,192-addition regression completes,
+reports the final call's single source value/operand slot, and visits all 8,195
+relevant instructions. No Python source was modified.
+
 ## Reproduce PY-001 through PY-004
 
 Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.

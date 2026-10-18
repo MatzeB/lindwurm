@@ -8655,3 +8655,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   execution; final-pass output coverage is unchanged. Next is interesting-use
   collection, with additional nonnegative refinements driven by concrete cases;
   the general formula/cost/expansion solver remains unported.
+
+
+## 2026-10-17 — Native IVUsers collection and exact operand snapshots
+
+- Added llvm_analysis::iv_users with iterative depth-first collection from loop
+  header PHIs. Native reverse links discover users; precomputed reverse function
+  layout orders them. Legal integer/pointer widths and describe_any progression,
+  escaping PHIs, already processed users and PHI cycle boundaries match Python.
+- CounterUse groups a native user/source ValueId and retains every matching
+  OperandId in operand-index order, plus its expression and an initially false
+  post-increment flag. Repeated call arguments and store value/address roles
+  stay distinct. Metadata/debug wrappers are ignored as noninstruction users.
+  CounterUses exposes processed instructions; seeded walks validate function
+  scope and preserve the caller's set on error. LoopRecurrences now provides
+  immutable module/function/loop-info views to native analysis clients.
+- Added iv_users diagnostic, scalar-GEP preparation integration and pinned
+  expectations: 61 uses and processed sets for 37 loops, totaling 98 exact
+  Python observations. Native tests check both loop orders (196 comparisons).
+  Shared the diagnostic expression codec with recurrence_descriptions.
+- Independent tests cover repeated slots, debug-only users, variant terms,
+  escaping PHIs, processed seeds, invalid scope/links, error rollback and an
+  explicit use-list permutation that changes links' order without changing the
+  collection. An 8,192-addition side chain completes on the native event stack.
+- Confirmed and recorded PY-014: after all 8,198 instruction descriptions warm
+  successfully, Python's recursive collector overflows at limit 1,000 after
+  entering 998 instructions. A 32-addition control succeeds. Both inputs verify
+  with LLVM 21.1.8; the read-only reproduction script records
+  /tmp/llparse_iv_user_python_depth.json and its _control counterpart. No Python
+  checkout source was modified.
+- Focused gates pass 57 tests across six targets:
+  /tmp/llparse_iv_users_frozen_tests.log. All-target Clippy with warnings denied
+  passes: /tmp/llparse_iv_users_frozen_clippy.log. Formatting/diff checks pass. The new
+  corpus fixture verifies with LLVM 21.1.8. Main/validation analysis examples
+  were rebuilt and live IVUsers comparison passes:
+  /tmp/llparse_iv_users_final_live.log. Existing ordinary/extended/range live
+  checks and all 924 algebra expectations remain current.
+- Collection is ready for native consumers; post-increment classification,
+  typed use/fixup grouping and the formula/cost/search/expansion solver remain.
+  Transformation execution is not yet connected to these new analyses, so no
+  broad final-pass corpus or full-suite replay was repeated for this chunk and
+  final-pass output coverage is unchanged.

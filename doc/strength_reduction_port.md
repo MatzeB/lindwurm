@@ -57,11 +57,13 @@ case. Those numbers do not establish general strength-reduction parity.
    still belong to preparation; unmatched expressions stay opaque rather than
    becoming false affine facts. The new analysis is not wired into pass execution.
 
-3. **Interesting uses and exit preparation.**
-   Port collect_uses and typed use/fixup categories with precise OperandIds and
-   native reverse-use ordering. Port post-increment exit handling, maximum and
-   shadow-IV preparation. Compare use order, expression, offset and post-inc
-   decisions, not only final printed functions.
+3. **Interesting uses and exit preparation — started.**
+   llvm_analysis::iv_users now collects counter users over native reverse links,
+   ordered by reverse function layout, with precise OperandIds and processed
+   instruction sets. Repeated operands retain separate slots in one user/value
+   record. Next port typed use/fixup categories, post-increment exit handling,
+   maximum and shadow-IV preparation. Compare expression, offset and post-inc
+   decisions as well as use order and final printed functions.
 
 4. **Formulas and x86 policy.**
    Port register operations, Formula, legality and Cost, followed by all candidate
@@ -293,7 +295,8 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ```
 
 Shifted PHIs are now supported as described below. Further known-nonnegative
-normalization remains; the next port stage is interesting-use collection.
+normalization remains; interesting-use collection is now available as described
+below. Its next stage is post-increment classification and fixup grouping.
 The general formula/cost/expansion solver is still unported, and this analysis
 is not yet connected to transformation execution.
 
@@ -321,3 +324,47 @@ whose narrow description still carries a recurrence retains an opaque extended
 exit value; it must not be assigned the body counter's progression. The bounded
 shifted-loop fixture exercises this boundary for casts and explicit API reads.
 No new Python correctness defect was found in these cases.
+
+
+## Interesting counter users
+
+`llvm_analysis::iv_users::collect_counter_uses` follows header PHIs through
+interesting integer/pointer recurrences. The collector accepts scalar integers
+of widths 8/16/32/64 and pointers, matching the reference's legal-width filter.
+It retains describe_any expressions with unmodeled local terms when they still
+have a modeled nonzero step. Unsupported/zero-step users terminate that path;
+escaping PHIs are recorded directly, and already processed PHIs stop cycles.
+An explicit event stack preserves Python's depth-first record order while
+supporting deep use chains. LoopRecurrences exposes immutable module/function/
+loop-info views for native consumers.
+
+CounterUse contains the native user, source ValueId, every matching OperandId in
+instruction order, the source expression and an initially false post_increment
+flag. Records group one user/source pair, preserving repeated call arguments or
+a store using the same pointer as both its value and address. These exact slots
+will support role-specific fixups. Metadata/debug users are omitted. User order
+is reverse function layout rather than operand insertion order; explicit
+uselistorder permutations do not affect it.
+
+CounterUses also returns entered instructions, including rejected terminals.
+Escaping PHIs are recorded without being entered. The seeded variant validates
+function ownership and commits processed-set changes only on success. Results
+are snapshots; expression terms belong to the supplied recurrence arena and
+operand links require revalidation after graph edits.
+
+The diagnostic runs scalar-GEP preparation before collection. Pinned Python
+expectations cover 61 uses and processed sets for 37 loops (98 observations),
+all matching exactly. Tests include both loop orders, repeated operand roles,
+debug metadata wrappers, variant expression terms, seed/cycle/error behavior,
+explicit use-list reordering and an 8,192-instruction side chain. Python's
+collector hits its recursion limit even after all descriptions are warmed
+(PY-014). The diagnostic expression renderer is shared with recurrence_descriptions.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example iv_users
+~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
+```
+
+Next come address/basic/compare use categories, post-increment decisions and
+normalized fixup groups, followed by formula generation and search. The general
+strength-reduction transformation still is not connected to this collector.
