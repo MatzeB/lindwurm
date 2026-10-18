@@ -7,9 +7,17 @@ from __future__ import annotations
 from io import StringIO
 from pathlib import Path
 
-from isel.lsr_formula import Registers
+from isel.lsr_expand import Expander
+from isel.lsr_formula import Formula, Registers, UseKind, legal_use
 from isel.preparation import lower_geps
-from isel.strength_reduction import collect_uses, plan_loop, strength_reduce
+from isel.strength_reduction import (
+    Fixup,
+    LSRUse,
+    _prepare,
+    collect_uses,
+    plan_loop,
+    strength_reduce,
+)
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import (
     Expression,
@@ -21,6 +29,7 @@ from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
+from llvm_ir.instructions import Add
 from llvm_ir.names import Namer
 from llvm_ir.types import IntegerType
 from llvm_ir.values import Value
@@ -783,3 +792,44 @@ exit:
         immediate, rest = registers.extract_immediate(register)
         assert immediate == expected
         assert rest.start.constant + immediate == constant
+
+
+def test_negated_scale_compare_with_both_offsets() -> None:
+    # The formula -%iv - 5 + 5 with the fixup's offset 42 is 42 - %iv: the
+    # compare tests %iv == 42. With %iv on the left, the unfolded offset
+    # changes sign: %iv - 5 == 37.
+    function = _function("""
+define i1 @f(i8 %start) {
+entry:
+  br label %loop
+loop:
+  %iv = phi i8 [ %start, %entry ], [ %next, %loop ]
+  %test = icmp eq i8 %iv, 42
+  %next = add i8 %iv, 1
+  br i1 false, label %loop, label %exit
+exit:
+  ret i1 %test
+}
+""")
+    (loop,) = function_loops(function)
+    isa, tune = CPUS["generic"]
+    policy = X86StrengthReductionPolicy(X86Policy(features=isa | tune))
+    instance = _prepare(function, loop, policy, Namer(function))
+    assert instance is not None
+    iv, test = loop.header.instructions[:2]
+    register = instance.recurrences.describe(iv)
+    assert register is not None
+    formula = Formula(base_offset=-5, scale=-1, scaled_reg=register, unfolded_offset=5)
+    use = LSRUse(UseKind.ICMP_ZERO, None)
+    fixup = Fixup(test, iv, False, 42)
+    use.push_fixup(fixup)
+    assert legal_use(policy, use.min_offset, use.max_offset, use.kind, None, formula)
+    instance.expander = Expander(
+        instance.recurrences.manager, instance.dominators, Namer(function)
+    )
+    instance._rewrite(use, fixup, formula, [])
+    left, right = test.operands
+    assert isinstance(right, ConstantInt) and right.value == 37
+    assert isinstance(left, Add) and left.operands[0] is iv
+    constant = left.operands[1]
+    assert isinstance(constant, ConstantInt) and constant.value == -5

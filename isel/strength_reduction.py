@@ -2952,6 +2952,8 @@ class _Instance:
             flushed = expander.expand(total(operands, type), before)
             operands = [unknown(flushed)]
         offset = i64(formula.base_offset + fixup.offset)
+        # Whether this side of the compare is the formula negated.
+        negated = False
         if offset:
             if use.kind is UseKind.ICMP_ZERO:
                 # A negated immediate on the compare's other side.
@@ -2960,12 +2962,18 @@ class _Instance:
                         type=integer, value=wrap(-offset, bits)
                     )
                 else:
+                    # -scaled + offset + unfolded == 0 compares as
+                    # scaled - unfolded == offset; legality rules out a base
+                    # register here.
+                    assert not operands
                     operands.append(unknown(compare_scaled))
                     compare_scaled = ConstantInt(type=integer, value=wrap(offset, bits))
+                    negated = True
             else:
                 operands.append(ConstantNode(integer, wrap(offset, bits)))
         if formula.unfolded_offset:
-            operands.append(ConstantNode(integer, wrap(formula.unfolded_offset, bits)))
+            unfolded = -formula.unfolded_offset if negated else formula.unfolded_offset
+            operands.append(ConstantNode(integer, wrap(unfolded, bits)))
         if not operands:
             operands.append(ConstantNode(integer, 0))
         full = expander.expand(total(operands, type), before)
