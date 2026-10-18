@@ -85,7 +85,6 @@ pub use module::FunctionEntryProfile;
 pub use module::MAX_ALIGNMENT;
 pub use module::NoAliasScopeConflict;
 pub use module::NoAliasScopeDeclaration;
-pub use module::PhiIncomingEdge;
 pub use module::PointerResultMetadata;
 pub use module::PostDominanceInfo;
 pub use module::RegionClone;
@@ -114,6 +113,7 @@ pub use module::{
     UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind, ValueUse, Visibility,
 };
 pub use module::{AssumeFact, AssumeStringAttribute};
+pub use module::{LandingPadSplit, PhiIncomingEdge};
 pub use module::{MetadataClass, MetadataUse, MetadataUseOwner};
 pub use module::{PointerDereferenceability, PointerQueryError};
 pub use names::{ComdatName, MetadataName, TypeName, ValueName};

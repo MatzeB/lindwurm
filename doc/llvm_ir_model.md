@@ -963,6 +963,24 @@ non-predecessors, foreign/cross-function handles, other source terminators and
 EH-pad destinations before allocation. It supports the grouped PHI repair
 needed for shared loop preheaders, latch merging and dedicated exits. The
 `split_predecessors` example exposes it for inspecting individual CFG edits.
+`split_landingpad_predecessors(destination)` handles Itanium-style unwind
+predecessors. Each invoke gets a new landingpad/branch block with copied cleanup,
+catch/filter clauses and attachments. `LandingPadSplit` records its source,
+block and copied landingpad. All predecessors are split, rather than selecting
+a subset. The original landingpad becomes a PHI of copied exception results;
+its instruction/result/name and existing uses survive. Existing destination PHI
+value/label slots are preserved and their labels change to the new blocks.
+Original landingpad clause slots can be repurposed or retired. The merged PHI
+retains dbg/annotation attachments; copies retain complete pad attachments.
+
+New blocks precede the destination in source function order. Input and output
+are verified; failure restores layout, original pad/operand state, arena sizes,
+reverse uses and active use-order hints. Empty predecessor sets, non-landingpad
+destinations and non-invoke-unwind incoming edges are rejected. Windows funclet
+pads need a different transformation. Analyses must be rebuilt. This API
+preserves exception dispatch; insertion clients separately establish that their
+code can run on an unwind path. It is not yet used by automatic LSR preparation.
+
 `select_successor` turns a branch or switch into an unconditional branch to
 one existing successor occurrence. The caller proves that choosing the edge
 is appropriate. It repairs successor PHIs, preserves the terminator and

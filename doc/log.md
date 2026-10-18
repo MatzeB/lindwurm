@@ -9816,3 +9816,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining: specialized EH/indirect application, IV chains, broader parity and
   continued general IR coverage. Detailed x86 costs stay deferred. The full IR
   goal remains active; backend handoff is still pending.
+
+## 2026-10-18 — Split landingpad unwind predecessors natively
+
+- Added split_landingpad_predecessors and LandingPadSplit. Each invoke unwind
+  predecessor gets an anonymous landingpad/branch block in function source
+  order before the original destination. Clones preserve cleanup/catch/filter
+  clauses and pad attachments. Every predecessor is split, rather than grouping
+  a selected subset. Windows funclets and empty predecessor sets are rejected.
+- The original landingpad becomes a PHI of the copied exception values while
+  retaining its instruction/result/name and existing uses. Existing destination
+  PHI value/label slots and invoke operand slots remain stable. Only original
+  landingpad clause slots can be repurposed/retired. Valid dbg/annotation facts
+  remain on the merged PHI, while copied pads retain full attachments.
+- Verified input/output with dedicated rollback of layout, original pad and
+  operand state, arena sizes, exact reverse uses and active use-order hints.
+  The injected failure after completed splitting restores the whole Debug
+  snapshot and permits a subsequent successful split. No text/name matching
+  participates in the implementation; callers must rebuild analyses.
+- All 22 focused integration tests pass (landingpad splitting, PHI edges, LSR
+  preparation and predecessor grouping): /tmp/llparse_landingpad_final_gate.log.
+  Includes actual C++ exceptions executed through both original/transformed
+  functions at fourteen branch/input combinations, checking both parity and
+  independent expected results, including signed integer boundaries. This run
+  enables LLVM_OPT and LLVM_CXX=/usr/bin/clang++; execution coverage is optional
+  when those tools are absent. Native LLVM verification and print/reparse checks
+  cover single/multiple predecessors, catch/filter clauses and metadata facts.
+- Internal late rollback test passes: /tmp/llparse_landingpad_rollback.log.
+  Library/new-target Clippy with denied warnings passes:
+  /tmp/llparse_landingpad_clippy.log. Formatting/diff checks pass.
+- Automatic LSR preparation still leaves unwind edges unchanged; integration
+  with this new API is the next separate work item. Windows funclet and indirect
+  edges, IV chains, broader parity and general IR completeness remain pending.
+  Detailed x86 costs remain deferred; no new Python bug is claimed.
