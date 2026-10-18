@@ -836,6 +836,9 @@ def _cost(
         types = _vector_types(operation)
         if not types or rejects(policy, operation, layout):
             continue
+        if operation.name is ops.I_BitCast and len(types) == 2:
+            # Between vectors: the same register.
+            continue
         if operation.name is ops.I_ShuffleVector:
             plans = (
                 _shuffle_plans(operation)

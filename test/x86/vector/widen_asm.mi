@@ -129,8 +129,7 @@ func @zext_v32i8_i64_avx2 {
 // zext_v32i8_i64_avx2:
 // 	vpmovzxbw	(%rdi), %ymm0
 // 	vpmovzxbw	16(%rdi), %ymm1
-// 	vextracti128	$0, %ymm0, %xmm2
-// 	vpmovzxwq	%xmm2, %ymm2
+// 	vpmovzxwq	%xmm0, %ymm2
 // 	vmovups	%ymm2, (%rsi)
 // 	vpsrldq	$8, %xmm0, %xmm2
 // 	vpmovzxwq	%xmm2, %ymm2
@@ -141,8 +140,7 @@ func @zext_v32i8_i64_avx2 {
 // 	vpsrldq	$8, %xmm0, %xmm0
 // 	vpmovzxwq	%xmm0, %ymm0
 // 	vmovups	%ymm0, 96(%rsi)
-// 	vextracti128	$0, %ymm1, %xmm0
-// 	vpmovzxwq	%xmm0, %ymm0
+// 	vpmovzxwq	%xmm1, %ymm0
 // 	vmovups	%ymm0, 128(%rsi)
 // 	vpsrldq	$8, %xmm1, %xmm0
 // 	vpmovzxwq	%xmm0, %ymm0
@@ -190,8 +188,7 @@ func @zext_add_v16i16_i64_avx2 {
 // zext_add_v16i16_i64_avx2:
 // 	vmovups	(%rdi), %ymm0
 // 	vpaddw	%ymm0, %ymm0, %ymm0
-// 	vextracti128	$0, %ymm0, %xmm1
-// 	vpmovzxwq	%xmm1, %ymm1
+// 	vpmovzxwq	%xmm0, %ymm1
 // 	vmovups	%ymm1, (%rsi)
 // 	vpsrldq	$8, %xmm0, %xmm1
 // 	vpmovzxwq	%xmm1, %ymm1
@@ -220,10 +217,8 @@ func @sext_add_v32i8_i64_avx2 {
 // sext_add_v32i8_i64_avx2:
 // 	vmovups	(%rdi), %ymm0
 // 	vpaddb	%ymm0, %ymm0, %ymm0
-// 	vextracti128	$0, %ymm0, %xmm1
-// 	vpmovsxbw	%xmm1, %ymm1
-// 	vextracti128	$0, %ymm1, %xmm2
-// 	vpmovsxwq	%xmm2, %ymm2
+// 	vpmovsxbw	%xmm0, %ymm1
+// 	vpmovsxwq	%xmm1, %ymm2
 // 	vmovups	%ymm2, (%rsi)
 // 	vpsrldq	$8, %xmm1, %xmm2
 // 	vpmovsxwq	%xmm2, %ymm2
@@ -236,8 +231,7 @@ func @sext_add_v32i8_i64_avx2 {
 // 	vmovups	%ymm1, 96(%rsi)
 // 	vextracti128	$1, %ymm0, %xmm0
 // 	vpmovsxbw	%xmm0, %ymm0
-// 	vextracti128	$0, %ymm0, %xmm1
-// 	vpmovsxwq	%xmm1, %ymm1
+// 	vpmovsxwq	%xmm0, %ymm1
 // 	vmovups	%ymm1, 128(%rsi)
 // 	vpsrldq	$8, %xmm0, %xmm1
 // 	vpmovsxwq	%xmm1, %ymm1
@@ -302,8 +296,7 @@ func @copy_v16i16_i64_avx2 {
 // ```output
 // copy_v16i16_i64_avx2:
 // 	vmovups	(%rdi), %ymm0
-// 	vextracti128	$0, %ymm0, %xmm1
-// 	vpmovsxwq	%xmm1, %ymm1
+// 	vpmovsxwq	%xmm0, %ymm1
 // 	vmovups	%ymm1, (%rsi)
 // 	vpsrldq	$8, %xmm0, %xmm1
 // 	vpmovsxwq	%xmm1, %ymm1
