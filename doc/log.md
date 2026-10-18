@@ -10106,3 +10106,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   combined default-pipeline application with safe fallback. Additional congruent
   PHI tail normalization remains with checked cleanup. Detailed x86 costs remain
   deferred; default-pipeline corpus baseline is not newly rerun in this chunk.
+
+
+## 2026-10-18 — Integrate IV chains into native solution application
+
+- Added apply_with_chains: ordinary formulas and retained chains materialize
+  against the same source graph, then replace their disjoint exact slots in one
+  verified transaction. Mismatched loop/function plans and overlapping slots are
+  rejected. Failure after ordinary counter emission and a later chain link
+  removes both stages' emissions and leaves source operands intact.
+- Automatic loop application and the default pipeline now collect/prepare chains
+  before grouping ordinary fixups. Reserve non-head slots from ordinary uses and
+  invariant-fixup discovery; retain all original interesting widths/factors.
+  Retained head registers have zero marginal register/update cost and qualify as
+  widening reuse inputs. Detailed x86 costs remain deliberately provisional.
+- An unproven chain definedness check rolls back all materialization and reruns
+  collection, grouping, generation and selection without chains. No suppressed
+  fixup is lost. Symbolic cross-width deltas without proven extension similarly
+  fall back before emission. Reports expose applied and declined chain counts.
+  Fallback currently declines all retained chains for that loop rather than
+  searching subsets. PHI edge preparation includes chain slots and rebuilds
+  analyses after CFG changes, as ordinary application already does.
+- Eleven expansion tests now pass, including 128 additional original/native
+  execution comparisons through automatic application and the default pipeline
+  with normal and zero search budgets. Existing standalone 50 comparisons remain.
+  Added overlap rejection, zero marginal cost/foreign-arena tests, and poison
+  fallback with independently expected stores; symbolic undefinedness fallback
+  is also checked. Logs: /tmp/llparse_chain_pipeline_final_execution.log and
+  /tmp/llparse_chain_pipeline_final_gate.log (seven candidate and four invariant
+  tests also pass). Expanded internal combined rollback test passes:
+  /tmp/llparse_chain_combined_rollback.log.
+- Existing selection, PHI/unwind-edge, normal-predecessor, predecessor-splitting
+  and extension tests pass with LLVM_OPT and LLVM_CXX configured:
+  /tmp/llparse_chain_pipeline_gate.log. Library/affected tests/default driver
+  Clippy with denied warnings passes: /tmp/llparse_chain_pipeline_clippy.log.
+  Formatting and diff checks pass.
+- Rebuilt the default driver and replayed all 46 pinned file/function pairs:
+  all transform and LLVM-verify (/tmp/llparse_chain_pipeline_corpus.log).
+  Python inline comparison remains seven exact / sixteen structural differences
+  / zero failures out of 23 (/tmp/llparse_chain_pipeline_comparison.log).
+  These checks establish no new full-output parity or larger-corpus result.
+- Remaining: classify/reduce broader final-output differences, additional
+  congruent-PHI tail normalization and unsupported indirect/Windows-funclet
+  preparation. Detailed costs stay deferred. Chain generation is now integrated;
+  this does not by itself establish the full strength-reduction handoff goal.

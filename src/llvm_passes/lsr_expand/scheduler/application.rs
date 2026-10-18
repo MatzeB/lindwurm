@@ -13,10 +13,16 @@ use crate::llvm_ir::{IcmpPredicate, OperandId, OperandOwner};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApplicationError {
     Expansion(ExpansionError),
+    Chain(ChainExpansionError),
     IllegalFormula,
     InvalidFixup,
     ConflictingFixups,
     UnsupportedComparePromise,
+}
+impl From<ChainExpansionError> for ApplicationError {
+    fn from(e: ChainExpansionError) -> Self {
+        Self::Chain(e)
+    }
 }
 impl From<ExpansionError> for ApplicationError {
     fn from(e: ExpansionError) -> Self {
@@ -242,6 +248,7 @@ impl ApplicationPlan {
 }
 #[derive(Debug)]
 pub struct ApplicationReport {
+    pub chains: usize,
     pub rewritten_slots: usize,
     pub inserted: Vec<InstructionId>,
 }
@@ -442,7 +449,24 @@ impl ExpressionExpander<'_, '_, '_> {
     /// operands change. No CFG edits or dead-code cleanup occur here. PHI values
     /// are emitted in their incoming predecessor; edge preparation is separate.
     /// Failure restores the original operands and removes this call's new IR.
-    pub fn apply(mut self, plan: &ApplicationPlan) -> Result<ApplicationReport, ApplicationError> {
+    pub fn apply(self, plan: &ApplicationPlan) -> Result<ApplicationReport, ApplicationError> {
+        self.apply_solution(plan, None)
+    }
+    /// Materialize selected formulas and chains against the same unchanged
+    /// source graph, then commit their disjoint exact slots together. Either
+    /// stage failing rolls back all newly emitted instructions. No DCE occurs.
+    pub fn apply_with_chains(
+        self,
+        plan: &ApplicationPlan,
+        chains: &ChainExpansionPlan,
+    ) -> Result<ApplicationReport, ApplicationError> {
+        self.apply_solution(plan, Some(chains))
+    }
+    fn apply_solution(
+        mut self,
+        plan: &ApplicationPlan,
+        chains: Option<&ChainExpansionPlan>,
+    ) -> Result<ApplicationReport, ApplicationError> {
         let mark = self.emitter.inserted.len();
         let result = (|| {
             if plan.function != self.emitter.function() {
@@ -451,6 +475,15 @@ impl ExpressionExpander<'_, '_, '_> {
             for &(slot, expected) in &plan.expected {
                 if self.emitter.module.operand(slot)?.value != Some(expected) {
                     return Err(ApplicationError::InvalidFixup);
+                }
+            }
+            if let Some(chains) = chains {
+                if chains.function != plan.function || chains.header != plan.header {
+                    return Err(ChainExpansionError::InvalidChain.into());
+                }
+                let claimed: HashSet<_> = plan.expected.iter().map(|&(s, _)| s).collect();
+                if chains.slots().any(|s| claimed.contains(&s)) {
+                    return Err(ApplicationError::ConflictingFixups);
                 }
             }
             let mut assignments = Vec::new();
@@ -463,6 +496,9 @@ impl ExpressionExpander<'_, '_, '_> {
                         assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
                     }
                 }
+            }
+            if let Some(chains) = chains {
+                assignments.extend(self.materialize_chains(chains)?);
             }
             let rewritten_slots = assignments
                 .iter()
@@ -478,6 +514,7 @@ impl ExpressionExpander<'_, '_, '_> {
         })();
         match result {
             Ok(rewritten_slots) => Ok(ApplicationReport {
+                chains: chains.map_or(0, ChainExpansionPlan::chain_count),
                 rewritten_slots,
                 inserted: self.emitter.into_inserted(),
             }),

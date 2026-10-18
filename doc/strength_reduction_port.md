@@ -1259,8 +1259,20 @@ undef dependencies not justified by the original computation (see PY-026).
 This is not a claim of full Python generation parity: additional congruent-PHI
 tail normalization is left to the separately checked cleanup.
 
-Next: suppress ordinary non-head fixups and integrate chains into formula
-selection and the default application transaction, with safe fallback for
-declined chains. Then compare the integrated pipeline against the corpus.
+The automatic solver and default pipeline now reserve non-head chain slots
+from ordinary and invariant fixups. Interesting widths/factors still come from
+all counter uses. Retained source registers have zero marginal register cost
+and are eligible widening reuse inputs. `apply_with_chains` emits both stages
+against the unchanged source graph and commits their disjoint slots together.
+Definedness declines roll back and rebuild the complete ordinary solution;
+reports expose applied and declined chain counts. Symbolic cross-width deltas
+without a proven extension also fall back to ordinary solving.
+
+Integrated execution tests cover normal and zero search budgets, and the pinned
+46-function corpus still transforms and LLVM-verifies. The broader Python inline
+comparison remains seven exact matches and sixteen structural differences out
+of 23, with no failures. Next: investigate those differences and broaden final
+pipeline comparison; additional congruent-PHI normalization and unsupported
+control-flow preparation remain optimization/coverage gaps.
 Detailed target costs remain deferred; full strength-reduction parity remains
 incomplete.

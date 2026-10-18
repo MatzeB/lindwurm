@@ -184,10 +184,13 @@ fn stale_slots_and_foreign_expression_snapshots_are_rejected_before_rewriting() 
 const RUNTIME: &str = include_str!("fixtures/lsr_chain_runtime.ll");
 #[test]
 fn integer_pointer_and_symbolic_chains_execute_like_the_originals() {
+    execution_comparison(|m, f| assert_eq!(expand(m, f), 1));
+}
+fn execution_comparison(mut transform: impl FnMut(&mut Module, FunctionId)) {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();
     for name in ["linear", "pointer_cycle", "symbolic"] {
         let f = function(&m, name);
-        assert_eq!(expand(&mut m, f), 1);
+        transform(&mut m, f);
     }
     let mut text = stable(&m)
         .lines()
@@ -472,4 +475,195 @@ fn unfrozen_symbolic_increments_need_a_definedness_contract() {
         .unwrap_err();
     assert!(matches!(error, ChainExpansionError::UnprovenDefinedness(_)));
     assert_eq!(stable(&m), before);
+}
+
+#[test]
+fn automatic_and_default_pipeline_chains_execute_with_full_and_zero_search_budgets() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    let layout = llvm_passes::x86_default_data_layout();
+    for max_states in [0, 100_000] {
+        for pipeline in [false, true] {
+            execution_comparison(|m, f| {
+                let options = SelectionOptions { max_states };
+                let policy = X86StrengthReductionPolicy::default();
+                if pipeline {
+                    let report =
+                        llvm_passes::run_lsr_pipeline(m, f, layout, &policy, options).unwrap();
+                    let chains: usize = report
+                        .loops
+                        .iter()
+                        .filter_map(|l| l.formula_solution.as_ref())
+                        .map(|s| s.chains)
+                        .sum();
+                    assert_eq!(
+                        chains,
+                        1,
+                        "{}: {report:?}",
+                        m.name(m.function(f).unwrap().value).unwrap().unwrap()
+                    );
+                } else {
+                    let header = LoopRecurrences::new(m, f, layout)
+                        .unwrap()
+                        .loop_info()
+                        .loops()[0]
+                        .header();
+                    let report = llvm_passes::apply_lsr_solution_in_loop(
+                        m, header, layout, &policy, options,
+                    )
+                    .unwrap();
+                    assert_eq!(report.chains, 1, "{report:?}");
+                    assert_eq!(report.declined_chains, 0);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn automatic_chain_declines_rebuild_the_ordinary_solution() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    let poison = include_str!("fixtures/lsr_chain_poison.ll");
+    // Make successful execution return zero after checking the defined stores.
+    let poison = poison.replace(
+        "ret i32 %sum",
+        "%ok=icmp eq i32 %sum,8\n %status=select i1 %ok,i32 0,i32 1\n ret i32 %status",
+    );
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(&poison).unwrap();
+        let f = function(&m, "f");
+        let layout = llvm_passes::x86_default_data_layout();
+        let header = LoopRecurrences::new(&m, f, layout)
+            .unwrap()
+            .loop_info()
+            .loops()[0]
+            .header();
+        let report = llvm_passes::apply_lsr_solution_in_loop(
+            &mut m,
+            header,
+            layout,
+            &X86StrengthReductionPolicy::default(),
+            SelectionOptions { max_states },
+        )
+        .unwrap();
+        assert_eq!(report.chains, 0);
+        assert_eq!(report.declined_chains, 1);
+        assert_eq!(report.outcome, llvm_passes::SolutionOutcome::Applied);
+        llvm_check(&stable(&m), true);
+    }
+    let source = SOURCE.replace("i64 noundef %stride", "i64 %stride");
+    let mut m = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&m, "symbolic");
+    let layout = llvm_passes::x86_default_data_layout();
+    let header = LoopRecurrences::new(&m, f, layout)
+        .unwrap()
+        .loop_info()
+        .loops()[0]
+        .header();
+    let report = llvm_passes::apply_lsr_solution_in_loop(
+        &mut m,
+        header,
+        layout,
+        &X86StrengthReductionPolicy::default(),
+        SelectionOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(report.chains, 0);
+    assert_eq!(report.declined_chains, 1);
+    llvm_check(&stable(&m), false);
+}
+
+#[test]
+fn combined_application_rejects_overlapping_chain_and_ordinary_slots() {
+    use llparse::llvm_analysis::{
+        lsr_fixups::group_fixups, lsr_formula::initial_formula, lsr_uses::classify_counter_uses,
+    };
+    use llparse::llvm_passes::lsr_expand::{ApplicationError, ApplicationPlan};
+    let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+    let f = function(&m, "linear");
+    let layout = llvm_passes::x86_default_data_layout();
+    let policy = X86StrengthReductionPolicy::default();
+    let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+    let header = analysis.loop_info().loops()[0].header();
+    let counter = collect_counter_uses(&mut analysis, header).unwrap();
+    let collection = collect_chains(&mut analysis, header, &counter.processed)
+        .unwrap()
+        .unwrap();
+    let chains = ChainExpansionPlan::prepare(&mut analysis, &collection, &policy).unwrap();
+    let uses = classify_counter_uses(&mut analysis, header, &counter.uses).unwrap();
+    let groups = group_fixups(&mut analysis, header, &uses, &policy).unwrap();
+    let selected: Vec<_> = groups
+        .groups
+        .into_iter()
+        .map(|g| {
+            let formula = initial_formula(&mut analysis, header, &g.expression).unwrap();
+            (g, formula)
+        })
+        .collect();
+    let ordinary = ApplicationPlan::prepare(&mut analysis, header, &selected, &policy).unwrap();
+    let inputs = ExpansionInputs::capture(analysis).unwrap();
+    let before = stable(&m);
+    let error = ExpressionExpander::new(&mut m, f, layout, &inputs)
+        .unwrap()
+        .apply_with_chains(&ordinary, &chains)
+        .unwrap_err();
+    assert_eq!(error, ApplicationError::ConflictingFixups);
+    assert_eq!(stable(&m), before);
+}
+
+#[test]
+fn retained_chain_registers_have_zero_marginal_cost_and_reject_foreign_arenas() {
+    use llparse::llvm_analysis::{
+        lsr_candidates::{CandidateInputs, CandidatePlan},
+        lsr_fixups::group_fixups,
+        lsr_selection::{SelectionOptions, select_formulas},
+        lsr_uses::classify_counter_uses,
+    };
+    let m = llvm_parse::parse_module(SOURCE).unwrap();
+    let f = function(&m, "linear");
+    let layout = llvm_passes::x86_default_data_layout();
+    let policy = X86StrengthReductionPolicy::default();
+    let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+    let header = analysis.loop_info().loops()[0].header();
+    let counter = collect_counter_uses(&mut analysis, header).unwrap();
+    let chains = collect_chains(&mut analysis, header, &counter.processed)
+        .unwrap()
+        .unwrap();
+    let uses = classify_counter_uses(&mut analysis, header, &counter.uses).unwrap();
+    let inputs = CandidateInputs::collect(&mut analysis, header, &uses).unwrap();
+    let groups = group_fixups(&mut analysis, header, &uses, &policy).unwrap();
+    let mut candidates = CandidatePlan::new(&mut analysis, &groups, inputs, &policy).unwrap();
+    let options = SelectionOptions { max_states: 0 };
+    let before = select_formulas(&mut analysis, &candidates, &policy, options)
+        .unwrap()
+        .unwrap();
+    let register = chains
+        .chains
+        .iter()
+        .find(|c| c.profitable)
+        .unwrap()
+        .increments[0]
+        .increment
+        .clone();
+    candidates
+        .set_chain_registers(&mut analysis, std::slice::from_ref(&register))
+        .unwrap();
+    let after = select_formulas(&mut analysis, &candidates, &policy, options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.indices(), before.indices());
+    assert_eq!(after.cost().num_regs + 1, before.cost().num_regs);
+    assert_eq!(after.cost().addrec_cost + 1, before.cost().addrec_cost);
+    let mut foreign = LoopRecurrences::new(&m, f, layout).unwrap();
+    assert!(
+        candidates
+            .set_chain_registers(&mut foreign, &[register])
+            .is_err()
+    );
+    assert_eq!(candidates.chain_registers().len(), 1);
+    while candidates
+        .generate_next(&mut analysis, &policy)
+        .unwrap()
+        .is_some()
+    {}
+    assert!(candidates.set_chain_registers(&mut analysis, &[]).is_err());
 }

@@ -57,10 +57,10 @@ struct PreparedChain {
     steps: Vec<Step>,
 }
 pub struct ChainExpansionPlan {
-    function: FunctionId,
-    header: BlockId,
+    pub(super) function: FunctionId,
+    pub(super) header: BlockId,
     chains: Vec<PreparedChain>,
-    expected: Vec<(OperandId, ValueId)>,
+    pub(super) expected: Vec<(OperandId, ValueId)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChainExpansionReport {
@@ -69,6 +69,12 @@ pub struct ChainExpansionReport {
     pub inserted: Vec<InstructionId>,
 }
 impl ChainExpansionPlan {
+    pub fn chain_count(&self) -> usize {
+        self.chains.len()
+    }
+    pub fn slots(&self) -> impl Iterator<Item = OperandId> + '_ {
+        self.expected.iter().map(|&(slot, _)| slot)
+    }
     /// Prepare profitable chains from this analysis against current native
     /// operands and recurrence descriptions. Algebra and folding decisions are
     /// completed before mutation. Capture ExpansionInputs from this same arena
@@ -317,6 +323,67 @@ impl ExpressionExpander<'_, '_, '_> {
         self.data = Cow::Owned(algebra.into_data());
         self.expand(&result?, header, before, &ExpansionOptions::default())
     }
+    pub(super) fn materialize_chains(
+        &mut self,
+        plan: &ChainExpansionPlan,
+    ) -> Result<Vec<(OperandId, ValueId)>, ChainExpansionError> {
+        if plan.function != self.emitter.function() {
+            return Err(IrError::CrossFunction.into());
+        }
+        for &(slot, value) in &plan.expected {
+            if self.emitter.module.operand(slot)?.value != Some(value) {
+                return Err(ChainExpansionError::InvalidChain);
+            }
+        }
+        let mut assignments = Vec::new();
+        for chain in &plan.chains {
+            let mut values = Vec::new();
+            for step in &chain.steps {
+                let base = match step.base {
+                    Base::Source => chain.source,
+                    Base::Step(index) => {
+                        *values.get(index).ok_or(ChainExpansionError::InvalidChain)?
+                    }
+                };
+                let (value, defined_delta) = if let Some(delta) = &step.delta {
+                    let delta_value = self.expand(
+                        delta,
+                        plan.header,
+                        step.before,
+                        &ExpansionOptions::default(),
+                    )?;
+                    let defined = super::super::chain_definedness::guaranteed(
+                        self.emitter.module,
+                        delta_value,
+                    )?;
+                    (
+                        self.chain_add(base, delta, plan.header, step.before)?,
+                        defined,
+                    )
+                } else {
+                    self.emitter.available(base, step.before)?;
+                    (base, true)
+                };
+                let value = self.emitter.convert(value, chain.ty.clone(), step.before)?;
+                values.push(value);
+                let converted =
+                    self.emitter
+                        .convert(value, step.operand_type.clone(), step.before)?;
+                if converted != step.original && !defined_delta {
+                    return Err(ChainExpansionError::UnprovenDefinedness(step.original));
+                }
+                if !super::super::chain_definedness::preserves(
+                    self.emitter.module,
+                    step.original,
+                    converted,
+                )? {
+                    return Err(ChainExpansionError::UnprovenDefinedness(step.original));
+                }
+                assignments.extend(step.slots.iter().map(|&slot| (slot, converted)));
+            }
+        }
+        Ok(assignments)
+    }
     /// Consume the session, expand retained chains and replace all non-head
     /// slots in one verified transaction. Failure restores source operands and
     /// removes this call's emitted instructions. Prior successful roots remain.
@@ -327,61 +394,7 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<ChainExpansionReport, ChainExpansionError> {
         let mark = self.emitter.inserted.len();
         let result = (|| {
-            if plan.function != self.emitter.function() {
-                return Err(IrError::CrossFunction.into());
-            }
-            for &(slot, value) in &plan.expected {
-                if self.emitter.module.operand(slot)?.value != Some(value) {
-                    return Err(ChainExpansionError::InvalidChain);
-                }
-            }
-            let mut assignments = Vec::new();
-            for chain in &plan.chains {
-                let mut values = Vec::new();
-                for step in &chain.steps {
-                    let base = match step.base {
-                        Base::Source => chain.source,
-                        Base::Step(index) => {
-                            *values.get(index).ok_or(ChainExpansionError::InvalidChain)?
-                        }
-                    };
-                    let (value, defined_delta) = if let Some(delta) = &step.delta {
-                        let delta_value = self.expand(
-                            delta,
-                            plan.header,
-                            step.before,
-                            &ExpansionOptions::default(),
-                        )?;
-                        let defined = super::super::chain_definedness::guaranteed(
-                            self.emitter.module,
-                            delta_value,
-                        )?;
-                        (
-                            self.chain_add(base, delta, plan.header, step.before)?,
-                            defined,
-                        )
-                    } else {
-                        self.emitter.available(base, step.before)?;
-                        (base, true)
-                    };
-                    let value = self.emitter.convert(value, chain.ty.clone(), step.before)?;
-                    values.push(value);
-                    let converted =
-                        self.emitter
-                            .convert(value, step.operand_type.clone(), step.before)?;
-                    if converted != step.original && !defined_delta {
-                        return Err(ChainExpansionError::UnprovenDefinedness(step.original));
-                    }
-                    if !super::super::chain_definedness::preserves(
-                        self.emitter.module,
-                        step.original,
-                        converted,
-                    )? {
-                        return Err(ChainExpansionError::UnprovenDefinedness(step.original));
-                    }
-                    assignments.extend(step.slots.iter().map(|&slot| (slot, converted)));
-                }
-            }
+            let assignments = self.materialize_chains(plan)?;
             let rewritten_slots = assignments
                 .iter()
                 .filter(|&&(slot, value)| {
@@ -449,6 +462,45 @@ mod tests {
         // The first link reuses the existing add, the second emits a new add.
         // Make the third link unavailable after that successful materialization.
         plan.chains[0].steps[2].before = entry;
+        // Force an ordinary formula to emit a widened counter before the
+        // deliberately broken chain fails. Both stages must roll back together.
+        let head = &chains.chains[0].increments[0].use_;
+        let register = Registers::new(&mut analysis, header)
+            .unwrap()
+            .any_extend(&head.expression, 64)
+            .unwrap()
+            .unwrap();
+        let group = crate::llvm_analysis::lsr_fixups::FixupGroup {
+            expression: head.expression.clone(),
+            kind: UseKind::Basic,
+            access: None,
+            min_offset: 0,
+            max_offset: 0,
+            all_fixups_outside_loop: false,
+            fixups: head
+                .slots
+                .iter()
+                .map(|&slot| crate::llvm_analysis::lsr_fixups::Fixup {
+                    user: head.user,
+                    operand: head.operand,
+                    slot,
+                    post_increment: false,
+                    offset: 0,
+                    fully_outside_loop: false,
+                })
+                .collect(),
+        };
+        let formula = crate::llvm_analysis::lsr_formula::Formula {
+            base_regs: vec![register],
+            ..Default::default()
+        };
+        let ordinary = ApplicationPlan::prepare(
+            &mut analysis,
+            header,
+            &[(group, formula)],
+            &X86StrengthReductionPolicy::default(),
+        )
+        .unwrap();
         let inputs = ExpansionInputs::capture(analysis).unwrap();
         let before = crate::llvm_print::print_module(&module).unwrap();
         let original: Vec<_> = module
@@ -478,10 +530,22 @@ mod tests {
                 .collect::<Vec<_>>(),
             original
         );
+        let error = ExpressionExpander::new(&mut module, f, layout, &inputs)
+            .unwrap()
+            .apply_with_chains(&ordinary, &plan)
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            ApplicationError::Chain(ChainExpansionError::Expansion(
+                ExpansionError::UnavailableValue { .. }
+            ))
+        ));
+        module.verify().unwrap();
+        assert_eq!(crate::llvm_print::print_module(&module).unwrap(), before);
         plan.chains[0].steps[2].before = original_anchor;
         let report = ExpressionExpander::new(&mut module, f, layout, &inputs)
             .unwrap()
-            .apply_chains(&plan)
+            .apply_with_chains(&ordinary, &plan)
             .unwrap();
         assert!(report.rewritten_slots > 0);
         module.verify().unwrap();

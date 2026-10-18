@@ -111,6 +111,9 @@ fn problem(
     policy: &impl StrengthReductionPolicy,
 ) -> Result<Problem, SelectionError> {
     Registers::new(analysis, plan.header())?;
+    for register in plan.chain_registers() {
+        Registers::new(analysis, plan.header())?.check(register)?;
+    }
     let mut ids = HashMap::<Register, usize>::new();
     let mut registers = Vec::new();
     let mut uses = Vec::new();
@@ -129,11 +132,15 @@ fn problem(
                 let id = *ids.entry(register.clone()).or_insert_with(|| {
                     let id = registers.len();
                     let addrec = i64::from(!register.has_zero_step());
-                    registers.push(Cost {
-                        num_regs: 1,
-                        addrec_cost: addrec,
-                        insns: addrec,
-                        ..Default::default()
+                    registers.push(if plan.chain_registers().contains(register) {
+                        Cost::default()
+                    } else {
+                        Cost {
+                            num_regs: 1,
+                            addrec_cost: addrec,
+                            insns: addrec,
+                            ..Default::default()
+                        }
                     });
                     id
                 });

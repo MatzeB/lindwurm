@@ -29,6 +29,15 @@ impl CandidatePlan {
         analysis: &mut LoopRecurrences<'_>,
         policy: &impl StrengthReductionPolicy,
     ) -> Result<usize, GenerationError> {
+        self.collect_invariant_fixups_excluding(analysis, policy, &[])
+    }
+    /// As above, reserving exact slots for independently prepared IV chains.
+    pub fn collect_invariant_fixups_excluding(
+        &mut self,
+        analysis: &mut LoopRecurrences<'_>,
+        policy: &impl StrengthReductionPolicy,
+        reserved: &[OperandId],
+    ) -> Result<usize, GenerationError> {
         if self.next_stage != 0 {
             return Err(GenerationError::CollectionAfterGeneration);
         }
@@ -55,6 +64,7 @@ impl CandidatePlan {
             .iter()
             .flat_map(|u| u.group.fixups.iter().map(|f| f.slot))
             .collect();
+        claimed.extend(reserved.iter().copied());
         for (register, fixups) in collected {
             let fixups: Vec<_> = fixups
                 .into_iter()

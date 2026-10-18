@@ -4439,5 +4439,16 @@ novel symbolic increment expansion also needs a fixed defined value, for example
 a noundef argument or frozen value. Failure removes emitted instructions and
 leaves original operand slots intact. Already-interned constants may remain.
 Additional congruent-header-PHI normalization remains the responsibility of the
-separate checked cleanup. Ordinary-fixup suppression and pipeline integration
-remain unfinished.
+separate checked cleanup.
+
+`ExpressionExpander::apply_with_chains` combines ordinary formulas and chains
+from the same analysis, rejecting overlapping slots and mismatched loop/function
+plans. Both stages materialize before a single verified operand update; a later
+failure removes emissions from both. The automatic loop solver and default
+pipeline now collect chains, reserve non-head slots (also during invariant-fixup
+discovery), and account for retained source registers during widening and cost
+selection. Candidate factors and widths still include all original counter uses.
+If chain expansion cannot establish definedness, the transaction rolls back and
+the solver rebuilds ordinary fixups and costs without chains. Reports include
+applied and declined chain counts. Unsupported symbolic cross-width deltas also
+fall back to ordinary solving. Detailed target costs remain deferred.

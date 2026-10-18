@@ -244,12 +244,37 @@ pub struct CandidatePlan {
     inputs: CandidateInputs,
     uses: Vec<UseCandidates>,
     register_uses: RegisterUses,
+    chain_registers: HashSet<Register>,
     next_stage: usize,
     options: GenerationOptions,
 }
 impl CandidatePlan {
     pub fn header(&self) -> BlockId {
         self.header
+    }
+    /// Registers whose source values retained chains already require. Set
+    /// before generation; their marginal register cost is zero and widening
+    /// may reuse them even when no other ordinary fixup needs them.
+    pub fn set_chain_registers(
+        &mut self,
+        analysis: &mut LoopRecurrences<'_>,
+        registers: &[Register],
+    ) -> Result<(), GenerationError> {
+        if self.next_stage != 0 {
+            return Err(GenerationError::CollectionAfterGeneration);
+        }
+        Registers::new(analysis, self.header)?;
+        for use_ in &self.uses {
+            Registers::new(analysis, self.header)?.check(&use_.group.expression)?;
+        }
+        for register in self.chain_registers.iter().chain(registers) {
+            Registers::new(analysis, self.header)?.check(register)?;
+        }
+        self.chain_registers = registers.iter().cloned().collect();
+        Ok(())
+    }
+    pub fn chain_registers(&self) -> &HashSet<Register> {
+        &self.chain_registers
     }
     pub fn inputs(&self) -> &CandidateInputs {
         &self.inputs
@@ -336,6 +361,7 @@ impl CandidatePlan {
             inputs,
             uses,
             register_uses,
+            chain_registers: HashSet::new(),
             next_stage: 0,
             options,
         })
@@ -371,6 +397,7 @@ impl CandidatePlan {
                     .registers()
                     .iter()
                     .filter(|r| self.register_uses.used_by_others(r, index))
+                    .chain(self.chain_registers.iter())
                     .cloned()
                     .collect()
             } else {

@@ -1,11 +1,15 @@
 //! General formula selection/application for a prepared native loop.
 use super::{
     eliminate_dead_code,
-    lsr_expand::{ApplicationError, ApplicationPlan, ExpansionInputs, ExpressionExpander},
+    lsr_expand::{
+        ApplicationError, ApplicationPlan, ChainExpansionError, ChainExpansionPlan,
+        ExpansionInputs, ExpressionExpander,
+    },
 };
 use crate::llvm_analysis::{
     iv_users::collect_counter_uses,
     lsr_candidates::{CandidateInputs, CandidatePlan, GenerationError},
+    lsr_chains::collect_chains,
     lsr_fixups::group_fixups,
     lsr_policy::{Cost, StrengthReductionPolicy},
     lsr_selection::{SelectionError, SelectionOptions, SelectionStatus, select_formulas},
@@ -20,6 +24,7 @@ pub enum LsrSolutionError {
     Generation(GenerationError),
     Selection(SelectionError),
     Application(ApplicationError),
+    Chain(ChainExpansionError),
 }
 impl From<IrError> for LsrSolutionError {
     fn from(e: IrError) -> Self {
@@ -39,6 +44,11 @@ impl From<GenerationError> for LsrSolutionError {
 impl From<SelectionError> for LsrSolutionError {
     fn from(e: SelectionError) -> Self {
         Self::Selection(e)
+    }
+}
+impl From<ChainExpansionError> for LsrSolutionError {
+    fn from(e: ChainExpansionError) -> Self {
+        Self::Chain(e)
     }
 }
 impl From<ApplicationError> for LsrSolutionError {
@@ -70,6 +80,8 @@ pub struct LsrSolutionReport {
     pub examined: Option<usize>,
     pub formula_indices: Vec<usize>,
     pub cost: Option<Cost>,
+    pub chains: usize,
+    pub declined_chains: usize,
     pub rewritten_slots: usize,
     pub emitted_instructions: usize,
     pub removed_instructions: usize,
@@ -112,14 +124,21 @@ pub(super) fn materialize_lsr_solution_in_loop(
     exit: Option<&super::ExitConditionPreparation>,
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
     let mut prepared_edges = Vec::new();
+    let mut allow_chains = true;
+    let mut declined_chains = 0;
     loop {
-        match select_and_materialize(module, header, layout, policy, options, exit)? {
+        match select_and_materialize(module, header, layout, policy, options, exit, allow_chains)? {
+            Materialization::WithoutChains(count) => {
+                allow_chains = false;
+                declined_chains += count;
+            }
             Materialization::Prepare(slots) => {
                 let function = module.block(header)?.parent;
                 prepared_edges.extend(super::prepare_lsr_phi_edges(module, function, &slots)?);
             }
             Materialization::Done(mut report) => {
                 report.prepared_edges = prepared_edges;
+                report.declined_chains = declined_chains;
                 return Ok(report);
             }
         }
@@ -127,6 +146,7 @@ pub(super) fn materialize_lsr_solution_in_loop(
 }
 
 enum Materialization {
+    WithoutChains(usize),
     Prepare(Vec<OperandId>),
     Done(LsrSolutionReport),
 }
@@ -138,6 +158,7 @@ fn select_and_materialize(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
     exit: Option<&super::ExitConditionPreparation>,
+    allow_chains: bool,
 ) -> Result<Materialization, LsrSolutionError> {
     module.verify()?;
     let function = module.block(header)?.parent;
@@ -158,11 +179,52 @@ fn select_and_materialize(
             return Err(IrError::BrokenLink.into());
         }
     }
+    let chains = if allow_chains {
+        collect_chains(&mut analysis, header, &raw.processed)?
+    } else {
+        None
+    };
+    let chain_count = chains.as_ref().map_or(0, |c| {
+        c.chains
+            .iter()
+            .filter(|c| c.profitable && c.source.is_some())
+            .count()
+    });
+    let chain_plan = match chains.as_ref().filter(|_| chain_count != 0) {
+        Some(chains) => match ChainExpansionPlan::prepare(&mut analysis, chains, policy) {
+            Ok(plan) => Some(plan),
+            // A symbolic increment across widths has no proven extension yet.
+            // Retain the ordinary solution instead of suppressing its fixups.
+            Err(ChainExpansionError::InvalidChain) => {
+                return Ok(Materialization::WithoutChains(chain_count));
+            }
+            Err(error) => return Err(error.into()),
+        },
+        None => None,
+    };
+    let reserved: Vec<_> = chain_plan
+        .as_ref()
+        .map_or_else(Vec::new, |p| p.slots().collect());
+    let reserved_set: std::collections::HashSet<_> = reserved.iter().copied().collect();
     let uses = classify_counter_uses(&mut analysis, header, &raw.uses)?;
-    let groups = group_fixups(&mut analysis, header, &uses, policy)?;
+    // Interesting factors and widths include chained uses, as in the reference.
     let inputs = CandidateInputs::collect(&mut analysis, header, &uses)?;
+    let ordinary: Vec<_> = uses
+        .into_iter()
+        .filter(|u| !u.counter_use.slots.iter().all(|s| reserved_set.contains(s)))
+        .collect();
+    let groups = group_fixups(&mut analysis, header, &ordinary, policy)?;
     let mut candidates = CandidatePlan::new(&mut analysis, &groups, inputs, policy)?;
-    candidates.collect_invariant_fixups(&mut analysis, policy)?;
+    if let Some(chains) = &chains {
+        let registers: Vec<_> = chains
+            .chains
+            .iter()
+            .filter(|c| c.profitable && c.source.is_some())
+            .map(|c| c.increments[0].increment.clone())
+            .collect();
+        candidates.set_chain_registers(&mut analysis, &registers)?;
+    }
+    candidates.collect_invariant_fixups_excluding(&mut analysis, policy, &reserved)?;
     while candidates.generate_next(&mut analysis, policy)?.is_some() {}
     let Some(selection) = select_formulas(&mut analysis, &candidates, policy, options)? else {
         return Ok(Materialization::Done(LsrSolutionReport {
@@ -171,6 +233,8 @@ fn select_and_materialize(
             examined: None,
             formula_indices: vec![],
             cost: None,
+            chains: 0,
+            declined_chains: 0,
             rewritten_slots: 0,
             emitted_instructions: 0,
             removed_instructions: 0,
@@ -178,7 +242,7 @@ fn select_and_materialize(
         }));
     };
     let mut report = LsrSolutionReport {
-        outcome: if selection.selected().is_empty() {
+        outcome: if selection.selected().is_empty() && chain_count == 0 {
             SolutionOutcome::NoUses
         } else {
             SolutionOutcome::Applied
@@ -187,19 +251,22 @@ fn select_and_materialize(
         examined: Some(selection.examined()),
         formula_indices: selection.indices().to_vec(),
         cost: Some(selection.cost()),
+        chains: 0,
+        declined_chains: 0,
         rewritten_slots: 0,
         emitted_instructions: 0,
         removed_instructions: 0,
         prepared_edges: vec![],
     };
-    if selection.selected().is_empty() {
+    if selection.selected().is_empty() && chain_count == 0 {
         return Ok(Materialization::Done(report));
     }
-    let slots: Vec<_> = selection
+    let mut slots: Vec<_> = selection
         .selected()
         .iter()
         .flat_map(|(group, _)| group.fixups.iter().map(|fixup| fixup.slot))
         .collect();
+    slots.extend(reserved);
     let pending = super::linked_phi_edges::phi_edges_to_prepare(module, function, &slots)?;
     if !pending.is_empty() {
         return Ok(Materialization::Prepare(pending));
@@ -216,7 +283,21 @@ fn select_and_materialize(
         ApplicationPlan::prepare(&mut analysis, header, selection.selected(), policy)?
     };
     let inputs = ExpansionInputs::capture(analysis)?;
-    let applied = ExpressionExpander::new(module, function, layout, &inputs)?.apply(&plan)?;
+    let expander = ExpressionExpander::new(module, function, layout, &inputs)?;
+    let applied = if let Some(chains) = &chain_plan {
+        match expander.apply_with_chains(&plan, chains) {
+            Ok(applied) => applied,
+            Err(ApplicationError::Chain(ChainExpansionError::UnprovenDefinedness(_))) => {
+                // All emissions and source edits rolled back. Rebuild ordinary
+                // uses, candidates and costs without suppressing any chain link.
+                return Ok(Materialization::WithoutChains(chain_count));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        expander.apply(&plan)?
+    };
+    report.chains = applied.chains;
     report.rewritten_slots = applied.rewritten_slots;
     report.emitted_instructions = applied.inserted.len();
     Ok(Materialization::Done(report))
