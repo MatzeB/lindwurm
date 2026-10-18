@@ -57,3 +57,21 @@ def get_recursive_sub_register(
         if not sub_registers:
             return None
         register = next(iter(sub_registers.values()))
+
+
+def outer_register(register: Register, register_class: RegisterClass) -> Register:
+    """The member of `register_class` that contains `register`, as the YMM
+    register contains its XMM register."""
+    units = register.register_units
+    for member in register_class:
+        if member.register_units & units == units and (
+            member is register or _contains(member, register)
+        ):
+            return member
+    raise ValueError(f"no register of {register_class.name} contains {register.name}")
+
+
+def _contains(register: Register, part: Register) -> bool:
+    return any(
+        sub is part or _contains(sub, part) for sub in register.sub_registers.values()
+    )

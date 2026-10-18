@@ -45,7 +45,7 @@ from mir.symbol import SymbolName
 from x86 import isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
-from x86.gen.registers import CLS_VR256, X86SubReg
+from x86.gen.registers import CLS_VR128, CLS_VR256, X86SubReg
 from x86.isel.isel_context import X86ISel
 from x86.isel.vector import element_bits, lane_index, vector_bits
 
@@ -365,6 +365,9 @@ def _insert_ymm(
         indices = [i for i in scalars if (i >= lanes) == upper]
         if not indices:
             continue
+        if indices == [0] and result is None and typ.element_type in _BLENDS:
+            result = _blend_lane_zero(ctx, block, source, scalars[0], typ)
+            continue
         outer = ctx.ymm
         ctx.ymm = False
         try:
@@ -409,6 +412,26 @@ def _zero_other_lanes(source: Value) -> bool:
         or (isinstance(lane, ConstantInt) and lane.value == 0)
         for lane in constant.operands[1:]
     )
+
+
+_BLENDS = {typ_double: ins.I_VBLENDPDYrri, typ_float: ins.I_VBLENDPSYrri}
+
+
+def _blend_lane_zero(
+    ctx: X86ISel, block: Block, source: Value, scalar: Value, typ: VectorType
+) -> Value:
+    """Lane 0 of the scalar's register, read as the YMM register around it,
+    over `source` (`vblendpd $1`), as LLVM's INSERT_SUBREG into an undefined
+    register: the other lanes of that register are never read."""
+    op = _BLENDS[typ.element_type]
+    operation = new_mi_operation(op, block, op.properties_type(src3=1))
+    _reg_op(ctx, operation, op.OP_src1, source)
+    _reg_op(ctx, operation, op.OP_src2, scalar)
+    constraint = operand_constraints(operation)[-1]
+    assert isinstance(constraint, RegisterClassOperand)
+    constraint.register_class = CLS_VR128
+    constraint.outer_class = CLS_VR256
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _insert_lane(

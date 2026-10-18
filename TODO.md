@@ -594,11 +594,11 @@ time a change before keeping it.
    residual register copies and stack traffic.
 8. **YMM shuffle leftovers**: cross-half shuffles have plans
    (x86/isel/ymm_shuffle.py), the low half is read in place, `trunc(add C)`
-   narrows and qword lane 1 stores by `vmovhps`. Left: a lane-0 insert
-   into a YMM register (s116) as `vblendpd` of the
-   scalar's register read as YMM (an operand of the YMM class around an XMM
-   value, which the register model lacks); in-lane byte and word shuffles
-   as one `vpshufb` (they work on halves now).
+   narrows, qword lane 1 stores by `vmovhps` and a float lane 0 inserts by
+   `vblendpd`/`vblendps`. Left: in-lane byte and word shuffles as one
+   `vpshufb` (they work on halves now); integer lane-0 inserts as
+   `vmovq`+`vpblendd`; s116's `vmulsd` folds the wrong operand's load (llc
+   commutes to fold the one with no other reader).
 9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
    in XMM registers (doc/x86_isel.md). Signed `cvtsi2ss`/`cvtsi2sd` loads
    now fold, and VEX memory forms share the untouched-register policy for

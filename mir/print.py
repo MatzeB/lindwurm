@@ -137,6 +137,8 @@ def print_operand_constraint(out: PrintContext, type: Type | None) -> None:
     elif isinstance(type, RegisterClassOperand):
         out.write(f":{format_register_class(type.register_class)}")
         print_subregister_index(out, type.subregister_index)
+        if type.outer_class is not None:
+            out.write(f"<in {format_register_class(type.outer_class)}>")
     elif isinstance(type, StateType):
         out.write(":state")
     elif isinstance(type, StackContentsType):

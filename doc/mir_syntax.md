@@ -198,6 +198,14 @@ parameter, then an optional assigned-register bracket:
 - class, subregister, and assigned register: `x.gr64<sub_32bit>[x.rax]`
 - fixed register alone: `x.rdi`
 - fixed register plus subregister: `x.rdi<sub_32bit>`
+- operand class read through the register of a larger class around it:
+  `x.vr128<in x.vr256>`
+
+The last form is for operands only (`RegisterClassOperand.outer_class`):
+the value is of the first class and gets a register of it, but the
+instruction reads the register of the second class that contains that
+register, its other bits undefined, as a YMM blend takes lane 0 of the
+YMM register around an XMM value. Emission prints the outer register.
 
 Generic value types tell LLVM's types from the carriers that scalar
 legalization assigns. `llvm<...>` holds an unlegalized LLVM type in LLVM

@@ -236,6 +236,15 @@ def _check_operand_constraint(
         if register is not None and ctx.registers_assigned:
             _check_register_class(ctx, register, constraint.register_class)
             _check_subregister(ctx, register, constraint.subregister_index)
+            outer = constraint.outer_class
+            if outer is not None and not any(
+                member.register_units & register.register_units
+                == register.register_units
+                for member in outer
+            ):
+                ctx.error(
+                    f"No register of x.{outer.name.lower()} around {register.name}"
+                )
         return
 
 

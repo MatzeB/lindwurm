@@ -148,6 +148,10 @@ def _parse_subregister_index(parse: Parser) -> X86SubReg | None:
                 "subregister indices use '<sub_32bit>' after the constraint"
             )
         return None
+    return _parse_subregister_name(parse)
+
+
+def _parse_subregister_name(parse: Parser) -> X86SubReg:
     name = parse.expect_name("a subregister index")
     subregister_index = X86SubReg.__members__.get(name)
     if subregister_index is None:
@@ -197,7 +201,20 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
         raise parse.fail(
             f"unknown register class '{name}'; use a qualified name such as 'x.gr64'"
         )
-    subregister_index = _parse_subregister_index(parse)
+    subregister_index = None
+    outer_class = None
+    if parse.maybe(LESS):
+        if not for_result and parse.maybe_name("in"):
+            # `x.vr128<in x.vr256>`: the register of that class around it.
+            outer = parse.expect_name("a register class")
+            outer_class = lookup_register_class(parse, outer)
+            if outer_class is None:
+                raise parse.fail(f"unknown register class '{outer}'")
+            parse.expect(GREATER)
+        else:
+            subregister_index = _parse_subregister_name(parse)
+    elif parse.token is COLON:
+        raise parse.fail("subregister indices use '<sub_32bit>' after the constraint")
     register = None
     if parse.maybe(LBRACKET):
         if not for_result:
@@ -219,6 +236,7 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
         return result
     operand = RegisterClassOperand(register_class)
     operand.subregister_index = subregister_index
+    operand.outer_class = outer_class
     return operand
 
 

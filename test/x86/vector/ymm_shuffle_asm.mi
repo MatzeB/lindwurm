@@ -220,8 +220,7 @@ func @shift_v4f64 {
 // shift_v4f64:
 // 	vmovups	(%rdi), %ymm1
 // 	vpermpd	$144, %ymm1, %ymm2
-// 	vshufpd	$2, %xmm2, %xmm0, %xmm0
-// 	vinserti128	$0, %xmm0, %ymm2, %ymm2
+// 	vblendpd	$1, %ymm0, %ymm2, %ymm2
 // 	vmulpd	%ymm1, %ymm2, %ymm2
 // 	vmovups	%ymm2, (%rsi)
 // 	vzeroupper

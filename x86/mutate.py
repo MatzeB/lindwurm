@@ -549,6 +549,9 @@ def _fold_operand(
     ):
         # That byte is at offset 1 in the slot; the fold reads offset 0.
         return None
+    if isinstance(constraint, RegisterClassOperand) and constraint.outer_class:
+        # The memory form would read past the value's slot.
+        return None
     properties_type = memory.properties_type
     assert issubclass(properties_type, MIOperationProperties)
     # Immediates, such as the one a `cmp` or `test` compares with; a

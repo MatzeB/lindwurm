@@ -476,6 +476,16 @@ subregister. Such a value has a clean upper half for `vzeroupper`. CSE
 compares the register classes of results too (x86/cse.py): the same
 instruction with a result of `x.vr128` is no replacement for it.
 
+An insert of a float or double into lane 0 of a 256-bit vector is one
+`vblendps $1`/`vblendpd $1` (`_blend_lane_zero()`), as in LLVM, which puts
+the scalar into an undefined YMM register with INSERT_SUBREG: the blend
+reads the scalar's XMM register as the YMM register around it, an operand of
+`x.vr128<in x.vr256>` (doc/mir_syntax.md). Neither a reload nor the scalar's
+load folds into that operand, whose memory form would read 32 bytes. TSVC
+s116 puts the scalar carried from the last iteration into its shifted vector
+so. Inserts into other lanes still build the half in an XMM register and put
+it back with `vinserti128`.
+
 The choice between YMM and 128-bit pieces estimates each shuffle by what
 it builds rather than by its widest operand (`_shuffle_cost()`): one
 instruction per result piece, and narrowed, one per 128-bit chunk, one per

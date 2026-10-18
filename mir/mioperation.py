@@ -56,6 +56,10 @@ class RegisterClassOperand(Type):
     subregister_index: SubRegIndex | None = field(init=False, default=None)
     register_class: RegisterClass
     tied_to: int | None = None
+    # The instruction reads the register of this class that contains the
+    # value's register (`x.vr128<in x.vr256>`: the YMM register around an
+    # XMM value); the bits outside the value's register are undefined.
+    outer_class: RegisterClass | None = field(init=False, default=None)
 
 
 @dataclass(slots=True)

@@ -47,7 +47,7 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from mir.register import Register, get_recursive_sub_register
+from mir.register import Register, get_recursive_sub_register, outer_register
 from mir.traits import NO_CODE
 
 from .gen.instructions import (
@@ -410,6 +410,8 @@ def _operand_register(operation: MIOperation, operand_index: int) -> str:
         sub_register = get_recursive_sub_register(register, subregister_index)
         assert sub_register is not None
         register = sub_register
+    if isinstance(constraint, RegisterClassOperand) and constraint.outer_class:
+        register = outer_register(register, constraint.outer_class)
     return _att_register(register)
 
 
