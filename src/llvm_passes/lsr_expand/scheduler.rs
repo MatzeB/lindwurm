@@ -1,5 +1,6 @@
 //! Iterative expression scheduling with a transaction around each root.
 use super::expressions::{Kind, NodeId, Nodes};
+use super::reuse::ExistingCounter;
 use super::*;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData};
 
@@ -21,6 +22,10 @@ enum Work {
     Finish(Key, Action),
 }
 enum Action {
+    ReusedPost {
+        counter: ExistingCounter,
+        step: Key,
+    },
     Alias(Key),
     Emit(Kind, Vec<Key>),
     Counter {
@@ -30,7 +35,7 @@ enum Action {
         direction: IncrementDirection,
     },
 }
-/// Materializes expressions retained by LoopRecurrences::into_data. The module
+/// Materializes expressions retained by ExpansionInputs::capture. The module
 /// borrow prevents unrelated edits during expansion; ExpressionData is an owned
 /// analysis snapshot and must describe the module state at entry.
 ///
@@ -43,20 +48,25 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     nodes: Nodes,
     options: Vec<ExpansionOptions>,
     expanded: HashMap<Key, ValueId>,
+    existing: HashMap<NodeId, ExistingCounter>,
 }
 impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     pub fn new(
         module: &'m mut Module,
         function: FunctionId,
         layout: &'l DataLayout,
-        data: &'d ExpressionData,
+        inputs: &'d ExpansionInputs,
     ) -> Result<Self, ExpansionError> {
+        let emitter = InstructionEmitter::new(module, function, layout)?;
+        let mut nodes = Nodes::default();
+        let existing = inputs.index(&mut nodes, &emitter)?;
         Ok(Self {
-            emitter: InstructionEmitter::new(module, function, layout)?,
-            data,
-            nodes: Nodes::default(),
+            emitter,
+            data: &inputs.data,
+            nodes,
             options: Vec::new(),
             expanded: HashMap::new(),
+            existing,
         })
     }
     pub fn module(&self) -> &Module {
@@ -125,6 +135,35 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                         continue;
                     }
                     let node = self.nodes.node(key.node).clone();
+                    if let Some(&counter) = self.existing.get(&key.node)
+                        && !self.nodes.children_read_post_increment(
+                            key.node,
+                            &self.options[key.options].post_increment,
+                        )
+                    {
+                        let Kind::Counter { header, step, .. } = node.kind else {
+                            unreachable!()
+                        };
+                        if !self.options[key.options].post_increment.contains(&header) {
+                            self.emitter.available(counter.phi, key.before)?;
+                            self.expanded.insert(key, counter.phi);
+                        } else if self.emitter.placement.available(
+                            self.emitter.module,
+                            counter.increment,
+                            key.before,
+                        )? {
+                            self.expanded.insert(key, counter.increment);
+                        } else {
+                            let first = self
+                                .emitter
+                                .placement
+                                .first_insertion(self.emitter.module, header)?;
+                            let step = self.key(step, first, key.options)?;
+                            work.push(Work::Finish(key, Action::ReusedPost { counter, step }));
+                            work.push(Work::Visit(step));
+                        }
+                        continue;
+                    }
                     let (action, children) = if let Kind::Counter {
                         header,
                         start,
@@ -181,6 +220,15 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 Work::Finish(key, action) => {
                     let node = self.nodes.node(key.node);
                     let value = match action {
+                        Action::ReusedPost { counter, step } => {
+                            let step = self.expanded[&step];
+                            if self.emitter.pointer(&node.ty)?.is_some() {
+                                self.emitter.byte_gep(counter.phi, step, key.before)?
+                            } else {
+                                self.emitter
+                                    .binary(Opcode::Add, counter.phi, step, key.before)?
+                            }
+                        }
                         Action::Alias(child) => self.expanded[&child],
                         Action::Counter {
                             start,
@@ -259,7 +307,6 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     /// Counters require prepared loops with a preheader and a single latch.
     /// Pointer arithmetic requires equal pointer/index widths, matching the
     /// affine analysis domain; the lower-level emitter also accepts other GEPs.
-    /// Existing source PHIs are not yet matched to equivalent expression nodes.
     pub fn expand(
         &mut self,
         expression: &Expression,

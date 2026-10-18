@@ -13,7 +13,9 @@ use std::collections::{HashMap, HashSet};
 mod placement;
 use placement::Placement;
 mod expressions;
+mod reuse;
 mod scheduler;
+pub use reuse::ExpansionInputs;
 pub use scheduler::{ExpansionOptions, ExpressionExpander};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

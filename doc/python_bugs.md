@@ -554,3 +554,79 @@ with Python integer arithmetic; it does not change the reference checkout.
 This is a helper-level correctness bug; no end-to-end miscompilation is claimed.
 The native `llvm_lsr_fixups` regression reconstructs constants modulo widths
 1, 8, 32, 64, 128 and 257, retaining wide high bits in the remainder.
+
+## PY-017: Existing-counter reuse can introduce poison into a wrapping node
+
+**Affected:** `isel/lsr_expand.py::Expander._reusable_phi` and
+`_plain_increment_of`, reproduced 2026-10-17 at the pinned Python revision.
+
+The node model represents plain modular arithmetic; it carries no `nsw`, `nuw`,
+`exact`, range or other poison-generating promises. `_plain_increment_of` checks
+only instruction classes, operand order and step availability. It accepts an
+`Add` carrying `nsw`, and `_reusable_phi` compares descriptions that omit that
+promise. It also accepts promises in a counter's described start/step dependency
+slice, such as `lshr exact` or a modeled min/max call with a return `range`.
+
+`poison_counter` in `tests/fixtures/lsr_expand_reuse.ll` has an unused i8 PHI
+starting at 127 and incremented by `add nsw i8 ..., 1`. An independent index runs
+exactly two iterations, and the original function returns the defined constant
+-128. Requesting an unflagged AddRecNode with start 127 and step 1 should produce
+-128 at the exit. Python reuses the flagged PHI. Its first update computes
+127 + 1, outside the signed i8 range, so the PHI read in the second iteration is
+poison. The unchanged LLVM LangRef's add semantics specify poison on signed
+overflow with `nsw` (`llvm/docs/LangRef.rst`, add section, pinned checkout).
+
+Reproduce the actual Python helper decisions and inspect the selected update's
+flags with:
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/compare_lsr_phi_reuse.py --rust-binary ../llparse_rusty_target/debug/examples/lsr_expand --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+The script checks the Python revision and all 17 reuse cases. Five deliberately
+differ to avoid introducing poison; the other twelve match. Both diagnostics
+prepare scalar GEPs, which already weakens the inbounds fixture before reuse;
+Rust separately tests that an unprepared inbounds update cannot be reused.
+The overflow witness is a signed-range check plus inspection of the actual
+Python-selected update's `nsw` flag. LLVM verifies the outputs and reduces the
+native unflagged counter to -128. An optimizer's ability to refine poison to a
+defined value is not used as an oracle for the Python loop's definedness.
+
+This is an expansion-helper contract bug, not a demonstrated full LSR pipeline
+miscompilation. Rust's `flagged_unused_phi_cannot_poison_a_new_wrapping_counter`
+regression constructs the plain modular root, rejects the unrelated flagged
+PHI, and verifies/executes the generated loop with LLVM. Source PHIs and flags
+remain untouched. Reuse also checks modeled dependencies for poison-generating
+promises, stopping at opaque SSA leaves that are already inputs of the requested
+expression. Harmless metadata/function attributes and opaque flagged inputs are
+passing controls. The Python checkout has not been modified.
+
+## PY-018: Inner-counter reuse ignores post-increment reads in its start
+
+**Affected:** `isel/lsr_expand.py::Expander._reusable_phi`, reproduced
+2026-10-17 at the pinned Python revision.
+
+The reuse lookup compares the unqualified AddRecNode to the source PHI's node.
+It does not account for `post_increment` when the start or step contains an
+outer recurrence. Reusing the old inner PHI then bypasses expansion of the
+modified outer read.
+
+In `pointer_nested` from `tests/fixtures/lsr_expand_dag.ll`, outer `%p` starts at
+`%base` and advances 16 bytes; inner `%q` starts at the current `%p` and advances
+8 bytes. Request `%q` with `post_increment={outer}`. Its start must use `%p + 16`,
+while its own read remains pre-increment. Python returns the existing `%q`, whose
+start used the unincremented `%p`. With base 4096, two outer iterations and three
+inner iterations, the requested value is 4144; Python produces 4128.
+
+The same `compare_lsr_phi_reuse.py` command documented for PY-017 calls the actual
+Python Expander with that post-increment set. It asserts the reused-PHI identity,
+verifies both modules with LLVM, and executes them to check the exact values:
+4144 native and 4128 Python. This demonstrates an expansion-helper error; no
+full LSR pipeline miscompilation is claimed.
+
+Rust's `an_outer_post_increment_changes_an_inner_counters_start_and_prevents_reuse`
+regression declines the existing inner PHI when a counter in its start/step is
+read post-increment. It checks both pre/post reads of the inner counter, including
+64 LLVM executions across varying outer/inner trip counts. A default read still
+reuses the original PHI without emitting instructions. The dependency walk is
+iterative. The Python checkout has not been modified.

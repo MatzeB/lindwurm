@@ -4,13 +4,15 @@ use llparse::llvm_analysis::recurrence::LoopRecurrences;
 use llparse::llvm_ir::{DataLayout, Opcode};
 use llparse::llvm_passes::{
     self,
-    lsr_expand::{ExpansionOptions, ExpressionExpander},
+    lsr_expand::{ExpansionInputs, ExpansionOptions, ExpressionExpander},
 };
 use llparse::{llvm_parse, llvm_print};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 4 {
-        return Err("usage: lsr_expand FILE FUNCTION HEADER VALUE".into());
+    if args.len() < 4 {
+        return Err(
+            "usage: lsr_expand FILE FUNCTION HEADER VALUE [--post-increment=HEADER ...]".into(),
+        );
     }
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(&args[0])?)?;
     let layout =
@@ -57,13 +59,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .operands()
         .first()
         .ok_or("return has no value")?;
+    let mut options = ExpansionOptions::default();
+    for option in &args[4..] {
+        let name = option
+            .strip_prefix("--post-increment=")
+            .ok_or("unknown expansion option")?;
+        let header = blocks
+            .iter()
+            .copied()
+            .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+            .ok_or("post-increment header not found")?;
+        options.post_increment.insert(header);
+    }
     let mut analysis = LoopRecurrences::new(&module, function, &layout)?;
     let expression = analysis
         .describe_any(header, value)?
         .ok_or("no scalar expression for value")?;
-    let data = analysis.into_data();
+    let data = ExpansionInputs::capture(analysis)?;
     let mut expander = ExpressionExpander::new(&mut module, function, &layout, &data)?;
-    let replacement = expander.expand(&expression, header, ret, &ExpansionOptions::default())?;
+    let replacement = expander.expand(&expression, header, ret, &options)?;
     eprintln!("emitted {} instructions", expander.inserted().len());
     drop(expander);
     module.set_operand(slot, replacement)?;

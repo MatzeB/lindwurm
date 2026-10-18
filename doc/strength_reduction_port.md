@@ -10,7 +10,7 @@ concrete needs; a complete LLVM verifier is not a prerequisite.
 
 The native x86 entry point runs scalar GEP lowering, loop preparation, LCSSA,
 selected countdown/scaled-address rewrites and temporary-PHI cleanup. Those are
-working subpasses; general selection and expansion are still unported. Native
+working subpasses; the general rewrite path still is not connected. Native
 formula/candidate analysis APIs are available below, but are not connected to
 transformation execution. Textual API removal is complete and this port uses only
 the module-owned LLVM value graph.
@@ -749,3 +749,50 @@ formula selection and fixup application, compare rescaling and remaining
 exit/chain/invariant preparation. Detailed costs remain deferred. The expression
 API now emits real IR, but it is not yet wired into general strength reduction;
 the historical final-pass parity and x86-backend handoff status are unchanged.
+
+## Existing-PHI reuse and expansion inputs
+
+`ExpansionInputs::capture(analysis)` now consumes the finished LoopRecurrences
+analysis, retaining both its ExpressionData and original-counter descriptions.
+This keeps roots and reuse candidates in the same arena and ordering, with no
+second analysis context or textual matching. `ExpressionExpander::new` takes
+this snapshot. Hand-built algebra can use ExpansionInputs::from_data, which has
+no source-PHI inventory. Captured function identity is checked before use; the
+source graph must remain unchanged between capture and construction.
+
+Counter matching prefers the first equivalent header PHI in source order. A
+candidate must have a canonical preheader/latch and a plain first-operand chain
+of at most eight adds, subs or byte GEPs, with steps available in the preheader.
+A pre-increment read returns the original PHI without emitting instructions. A
+post-increment read uses the entire existing backedge update when available;
+otherwise it expands the full step and computes one local add/GEP. Requested
+increment positions apply to new counters, not an existing counter's update.
+
+Reuse must not reintroduce poison promises discarded by modular description.
+The native IR's poison-flag/metadata queries check the described dependency
+slice, along with typed call-site/declaration parameter and return attributes.
+Opaque leaves stop that traversal because their exact SSA values are already
+inputs of the requested expression. Debug/annotation metadata and harmless
+function attributes remain eligible. Source flags and uses are not weakened or
+changed. PY-017 records the confirmed Python helper difference. Reuse is also
+declined when a start/step counter is read post-increment: that changes the new
+counter's initialization. PY-018 records the Python helper's missing check and an
+LLVM execution witness (native 4144, Python 4128).
+
+The reuse comparison checks 17 cases against the actual pinned Python expander:
+twelve match, and five intentionally decline computations that could introduce
+poison. The native integration suite also covers raw inbounds updates, full-chain
+post reads, early post reads, first-PHI preference, snapshot ownership and rollback
+of completed new child counters while retaining reused counters. The original
+312-description inventory, 8,192-node DAG and execution comparisons still pass.
+An additional 64 nested-loop executions check that outer post-increment reads
+change the inner start correctly, for both pre/post reads of the inner counter.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/compare_lsr_phi_reuse.py --rust-binary ../llparse_rusty_target/debug/examples/lsr_expand --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+General formula selection and fixup application are next. Compare rescaling and
+remaining exit/chain/invariant preparation still remain. Cost tuning is deferred;
+the general driver and final-pass parity have not changed, so this is not yet the
+x86-backend handoff point.

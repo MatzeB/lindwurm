@@ -9028,3 +9028,47 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   compare rescaling and remaining preparation. General driver execution and
   broad final-pass parity are unchanged. Cost modeling remains deferred; the
   backend handoff threshold has not yet been reached.
+
+## 2026-10-17 — Existing-counter reuse with definedness and read-context checks
+
+- Added ExpansionInputs::capture to retain original PHI descriptions alongside
+  the consumed recurrence arena. Roots and source counters share one arena and
+  canonical ordering; no reanalysis context or textual comparison is needed.
+  The expander checks captured function identity. Algebra-only construction is
+  explicit through ExpansionInputs::from_data.
+- Added source-order matching of plain header counters with preheader-available
+  add/sub/byte-GEP update chains of up to eight instructions. Pre reads reuse
+  the PHI without emission; post reads use its complete backedge update where
+  available, or compute one full step locally. New-counter increment-position
+  requests do not alter existing counters. The diagnostic accepts post-increment
+  header options so these contexts can be inspected directly.
+- Reuse checks the modeled dependency slice with native poison-flag/metadata
+  queries and typed call/declaration attributes. It stops at opaque SSA inputs,
+  whose exact values already belong to the requested expression. Harmless
+  annotations and function attributes remain eligible; source flags/uses are
+  untouched. Start/step dependencies read post-increment prevent reuse because
+  they change the counter's initialization. Dependency walks are iterative.
+- Confirmed and documented PY-017/PY-018 in doc/python_bugs.md. Actual pinned
+  Python decisions match twelve of seventeen reuse cases; five intentionally
+  differ to avoid introducing poison from promises absent in wrapping nodes.
+  The i8 127+1 reproducer checks actual nsw reuse and signed overflow; no optimizer
+  refinement of poison is treated as a definedness oracle. A separate nested
+  outer-post example is verified and executed with LLVM: native returns the
+  requested address 4144, Python's reused inner PHI returns 4128. These are
+  expansion-helper findings, not claimed full-pass miscompilations.
+  Reproducer log: /tmp/llparse_reuse_python_comparison.log. Reference source is
+  unchanged; its existing untracked generated files were left alone.
+- All 58 tests across six focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_reuse_focused_tests.log. Coverage includes matching/tie order,
+  eight/nine-step chains, flagged and opaque inputs, raw inbounds updates,
+  early/full-chain post reads, wrong-function snapshots and rollback of newly
+  completed child counters while retaining reused counters. Existing 312 strict
+  descriptions and the 8,192-node DAG still pass. LLVM execution adds 64 nested
+  pre/post-inner cases; the separate common execution comparison still has all
+  320 native and 320 Python calls matching original loops:
+  /tmp/llparse_reuse_execution_comparison.log.
+- All-target Clippy with warnings denied, formatting and diff checks pass:
+  /tmp/llparse_reuse_clippy.log. Rebuilt the lsr_expand diagnostic in the main
+  target. General formula selection/fixup application, compare rescaling and
+  remaining preparation still need work. Cost modeling stays deferred. General
+  driver execution/final-pass parity and the backend handoff status are unchanged.
