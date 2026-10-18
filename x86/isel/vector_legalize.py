@@ -33,6 +33,7 @@ from llvm_ir.types import (
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
+from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel.integer_minmax import folded_saturation_only, minmax_opcode
 from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
@@ -77,9 +78,10 @@ def _call_target(operation: Operation) -> str:
 
 def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> bool:
     """Whether vector selection has a packed form of element-wise intrinsic
-    `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, integer
-    bitreverse with GFNI or SSSE3, and integer min/max where the CPU has
-    the lane width and signedness. Selection checks the rest.
+    `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, with SSE4.1
+    the floating roundings of `ROUNDING_IMMEDIATES`, integer bitreverse
+    with GFNI or SSSE3, and integer min/max where the CPU has the lane width
+    and signedness. Selection checks the rest.
     """
     typ = g.attr(operation, "function_type").return_type
     if (
@@ -98,10 +100,14 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
             )
             is not None
         )
+    base = name.removeprefix("llvm.").split(".")[0]
     return (
         isinstance(typ, VectorType)
         and typ.element_type in (typ_float, typ_double)
-        and name.removeprefix("llvm.").split(".")[0] in ("sqrt", "fabs", "fmuladd")
+        and (
+            base in ("sqrt", "fabs", "fmuladd")
+            or (base in ROUNDING_IMMEDIATES and X86Feature.FeatureSSE41 in features)
+        )
     )
 
 

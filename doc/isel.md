@@ -951,7 +951,12 @@ keeps its place in the chain.
 
 A call that writes no memory at all (`memory(none)` or `memory(read)`, or
 `readnone`/`readonly`, on the call or the callee) becomes `llvm.sqrt`
-alone, as SelectionDAGBuilder selects `FSQRT` for one. A call qualifies as
+alone, as SelectionDAGBuilder selects `FSQRT` for one. The same pass turns
+such calls of `floor`, `ceil`, `trunc`, `rint`, `nearbyint` and
+`roundeven`, and their `f` forms, into their intrinsics, as
+SelectionDAGBuilder's `visitUnaryFloatCall()` does; they never set
+`errno`, but one that is not declared to write no memory stays a call, as
+in LLVM. A call qualifies as
 TargetLibraryInfo would recognize it: a callee of external linkage named
 `sqrt` or `sqrtf` with the C prototype, a call that is neither `nobuiltin`
 (on the call, or on the callee without `builtin` on the call) nor

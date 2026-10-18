@@ -70,6 +70,7 @@ from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FPToUI64
+from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
 from x86.isel.thread_local import lower_thread_locals
 from x86.policy import X86Policy
@@ -139,6 +140,13 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         replace_call(operation, call)
         return True
     parts = name.split(".")
+    if (
+        len(parts) == 3
+        and parts[1] in ROUNDING_IMMEDIATES
+        and X86Feature.FeatureSSE41 in policy.features
+    ):
+        # `roundss`/`roundsd` (`_rounding_intrinsic()` in x86/isel).
+        return False
     if len(parts) == 3 and parts[1] in _LIBM and parts[2] in ("f32", "f64"):
         typ = typ_float if parts[2] == "f32" else typ_double
         arguments = g.call_arguments(operation)

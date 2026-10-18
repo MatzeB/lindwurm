@@ -77,7 +77,16 @@ def _unary(operation: Operation, vex: MIOperationName, upper: Value) -> None:
     # dependency; integer conversions leave them arbitrary instead.
     assert len(operation.operands) == len(operation.results) == 1
     source = operation.operands[0].value
-    replacement = Operation(vex, INVALID_BLOCK, vex.properties_type())
+    # The rounding immediate, the legacy form's second operand, is the VEX
+    # form's third.
+    immediate = getattr(operation.properties, "src2", None)
+    replacement = Operation(
+        vex,
+        INVALID_BLOCK,
+        vex.properties_type()
+        if immediate is None
+        else vex.properties_type(src3=immediate),
+    )
     inputs = [spec for spec in vex.operands_results if isinstance(spec, ReadRegister)]
     assert len(inputs) == 2
     add_reg_op(replacement, inputs[0], upper)

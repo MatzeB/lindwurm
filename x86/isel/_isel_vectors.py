@@ -48,7 +48,7 @@ from x86.gen.registers import CLS_VR256, X86SubReg
 from x86.isel.isel_context import X86ISel
 from x86.isel.vector import element_bits, lane_index, vector_bits
 
-from ..instruction_lists import FMA_FORMS, PACKED_MEMORY_FORMS
+from ..instruction_lists import FMA_FORMS, PACKED_MEMORY_FORMS, ROUNDING_IMMEDIATES
 from ..operands import (
     ConstantAddress,
     RelocationType,
@@ -1702,7 +1702,14 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         return None
     suffix = f"v{typ.num_elements}f{width}"
     base = name.removeprefix("llvm.").removesuffix(f".{suffix}")
-    if name != f"llvm.{base}.{suffix}" or base not in ("sqrt", "fabs", "fmuladd"):
+    rounding = (
+        ROUNDING_IMMEDIATES.get(base)
+        if X86Feature.FeatureSSE41 in ctx.policy.features
+        else None
+    )
+    if name != f"llvm.{base}.{suffix}" or (
+        base not in ("sqrt", "fabs", "fmuladd") and rounding is None
+    ):
         return None
     if (
         len(g.call_arguments(call)) != (3 if base == "fmuladd" else 1)
@@ -1719,6 +1726,14 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             block,
             ins.I_SQRTPSr if width == 32 else ins.I_SQRTPDr,
             g.call_arguments(call)[0],
+        )
+    if rounding is not None:
+        return _unary(
+            ctx,
+            block,
+            ins.I_ROUNDPSri if width == 32 else ins.I_ROUNDPDri,
+            g.call_arguments(call)[0],
+            rounding,
         )
     # fmuladd permits separate rounding; Nativefma does not and is unsupported.
     a, b, c = g.call_arguments(call)

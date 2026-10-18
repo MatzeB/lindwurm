@@ -75,8 +75,10 @@ element type, `llvm.fmuladd.v4f64` four calls of `llvm.fmuladd.f64`, and a
 scalar operand such as `abs`'s poison flag goes to every lane. Scalar
 lowering after the pass then handles them as it would the source's own
 scalar calls: `fmuladd` as `vfmadd` or `mulsd`/`addsd`, min/max as `cmp`
-and `cmov`. The policy keeps floating `sqrt`, `fabs`, `fmuladd`, integer
-`bitreverse` with GFNI or SSSE3, and supported integer min/max packed.
+and `cmov`. The policy keeps floating `sqrt`, `fabs`, `fmuladd`, with
+SSE4.1 the floating roundings `floor`, `ceil`, `trunc`, `rint`,
+`nearbyint` and `roundeven` (`roundps`/`roundpd`), integer `bitreverse`
+with GFNI or SSSE3, and supported integer min/max packed.
 SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
 unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
 YMM forms; without it, wide integer operations split into XMM pieces.
@@ -176,8 +178,9 @@ Implemented operations:
   every other 128-bit constant is a load from the function's constant pool,
   a private 16-byte aligned entry (`vector_pool_entry()`), as llc has it.
   Undefined lanes choose zero; `freeze` forwards this stable materialization.
-- Packed floating add/subtract/multiply/divide, bitwise fneg/fabs, sqrt, and
-  `llvm.fmuladd`. The latter is `vfmadd213ps/pd` with FMA, which the
+- Packed floating add/subtract/multiply/divide, bitwise fneg/fabs, sqrt, the
+  roundings with SSE4.1 (`roundps`/`roundpd` with the immediate of the
+  scalar `roundsd`, doc/x86_isel.md), and `llvm.fmuladd`. The latter is `vfmadd213ps/pd` with FMA, which the
   allocator turns into the `231` form to tie a dying addend, and a separate
   multiply/add without, which its contract allows; `llvm.fma` is not treated
   as fmuladd.
@@ -693,7 +696,7 @@ Operations on legal types are legal where selection has a packed form
 | Operation | Now | Next |
 | --- | --- | --- |
 | target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | |
-| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, supported integer min/max | unroll | saturating `padds`/`paddus` legal |
+| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, supported integer min/max | unroll | saturating `padds`/`paddus` legal |
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a native packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
 | division by a variable or by differing constants | unroll | per-lane magic numbers |

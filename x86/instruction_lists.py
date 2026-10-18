@@ -391,6 +391,8 @@ VEX_SAME_INPUTS: dict[MIOperationName, MIOperationName] = {
     ins.I_PMOVZXDQrr: ins.I_VPMOVZXDQrr,
     ins.I_SQRTPSr: ins.I_VSQRTPSr,
     ins.I_SQRTPDr: ins.I_VSQRTPDr,
+    ins.I_ROUNDPSri: ins.I_VROUNDPSri,
+    ins.I_ROUNDPDri: ins.I_VROUNDPDri,
     ins.I_CVTDQ2PSrr: ins.I_VCVTDQ2PSrr,
     ins.I_CVTDQ2PDrr: ins.I_VCVTDQ2PDrr,
     ins.I_CVTPS2PDrr: ins.I_VCVTPS2PDrr,
@@ -429,6 +431,22 @@ VEX_FP_UNARY: dict[MIOperationName, MIOperationName] = {
     ins.I_SQRTSDr: ins.I_VSQRTSDr,
     ins.I_CVTSS2SDrr: ins.I_VCVTSS2SDrr,
     ins.I_CVTSD2SSrr: ins.I_VCVTSD2SSrr,
+    ins.I_ROUNDSSri: ins.I_VROUNDSSri,
+    ins.I_ROUNDSDri: ins.I_VROUNDSDri,
+}
+
+# The rounding immediate of SSE4.1's `round*` for each LLVM intrinsic, as
+# LLVM's x86 lowering of FFLOOR, FCEIL, FTRUNC, FRINT, FNEARBYINT and
+# FROUNDEVEN sets it: bits 1:0 the direction (0 nearest even, 1 down, 2 up,
+# 3 toward zero), bit 2 the direction of MXCSR instead, bit 3 no precision
+# exception. `rint` may raise it, `nearbyint` not.
+ROUNDING_IMMEDIATES: dict[str, int] = {
+    "roundeven": 0x8,
+    "floor": 0x9,
+    "ceil": 0xA,
+    "trunc": 0xB,
+    "rint": 0x4,
+    "nearbyint": 0xC,
 }
 
 # Instructions that compute the same with their two register operands

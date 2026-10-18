@@ -4,8 +4,10 @@
 // as an unordered comparison. What reads the result moves into the join: the
 // second store of stores and, in join, the branch with its edges; the first
 // store stays in front. A call that writes no memory becomes llvm.sqrt alone.
-// A nobuiltin call, sqrtl, a sqrt of another prototype and a local function
-// named like the library's stay calls.
+// So do the roundings, floor_none, which never set errno; one that may write
+// memory all the same, ceil_memory, stays a call. A nobuiltin call, sqrtl, a
+// sqrt of another prototype and a local function named like the library's
+// stay calls.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -21,7 +23,12 @@ declare internal double @sqrt_local(double)
 declare double @sqrt(double) #0
 declare float @sqrtf(float) #0
 declare x86_fp80 @sqrtl(x86_fp80) #0
+declare double @floor(double) #1
+declare float @ceilf(float) #0
+declare double @floor_none(double)
+declare float @ceil_memory(float)
 attributes #0 = { mustprogress nocallback nofree nosync nounwind willreturn memory(errnomem: write) }
+attributes #1 = { mustprogress nocallback nofree nosync nounwind willreturn memory(none) }
 }
 g = import generic
 func @stores {
@@ -244,5 +251,45 @@ func @sqrt_local {
 //     g.return
 //     > ^exit %0, %x
 //   ^exit(%1:state, %2:llvm<double>):
+// }
+// data {
+// declare double @llvm.floor.f64(double)
+// }
+// ```
+func @floor_none {
+  ^entry(%0:state, %x:llvm<double>):
+    %floor:llvm<ptr> = g.global [@floor]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %floor, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// func @floor_none {
+//   ^entry(%0:state, %x:llvm<double>):
+//     %floor:llvm<ptr> = g.global [@floor]
+//     %1:llvm<ptr> = g.global [@llvm.floor.f64]
+//     %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double)">] %1, %x, %0
+//     g.return
+//     > ^exit %2, %r
+//   ^exit(%3:state, %4:llvm<double>):
+// }
+// ```
+func @ceil_memory {
+  ^entry(%0:state, %x:llvm<float>):
+    %ceilf:llvm<ptr> = g.global [@ceilf]
+    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %ceilf, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// func @ceil_memory {
+//   ^entry(%0:state, %x:llvm<float>):
+//     %ceilf:llvm<ptr> = g.global [@ceilf]
+//     %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %ceilf, %x, %0
+//     g.return
+//     > ^exit %1, %r
+//   ^exit(%2:state, %3:llvm<float>):
 // }
 // ```

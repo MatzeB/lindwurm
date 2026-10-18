@@ -17,13 +17,18 @@ What reads the call's result moves into the join (`split_after()` in
 isel/split_block.py). The library call branch is predicted as rarely taken
 as an unordered comparison, so that block layout puts it out of line and
 the register allocator its spills and reloads there (doc/isel.md, "Square
-roots that set errno"). A call that does not write memory, `errno`
-included, becomes the instruction alone.
+roots that set errno").
+
+A call that does not write memory, `errno` included, becomes the intrinsic
+alone, as SelectionDAGBuilder selects one: `sqrt` and `sqrtf`, and the
+roundings `floor`, `ceil`, `trunc`, `rint`, `nearbyint` and `roundeven`
+with their `f` forms, which never set `errno`.
 
 A call qualifies as LLVM's TargetLibraryInfo would recognize it: the
 callee has external linkage and the prototype of the C function, the call
-is not `nobuiltin`, `strictfp` or `musttail`, has no operand bundles, and
-the target has a fast square root of the type (`fast_sqrt`).
+is not `nobuiltin`, `strictfp` or `musttail` and has no operand bundles. A
+square root that may set `errno` needs a fast square root of the type in
+the target too (`fast_sqrt`).
 """
 
 from __future__ import annotations
@@ -60,9 +65,23 @@ from mir.mistate import StateType, type_state
 
 FastSqrt = Callable[[Type], bool]
 
-_SQRT: dict[str, tuple[Type, str]] = {
-    "sqrt": (typ_double, "llvm.sqrt.f64"),
-    "sqrtf": (typ_float, "llvm.sqrt.f32"),
+# The library functions that are an intrinsic where they write no memory:
+# the type and the intrinsic, by name.
+_INTRINSICS: dict[str, tuple[Type, str]] = {
+    f"{function}{suffix}": (typ, f"llvm.{function}.{intrinsic_suffix}")
+    for function in (
+        "sqrt",
+        "floor",
+        "ceil",
+        "trunc",
+        "rint",
+        "nearbyint",
+        "roundeven",
+    )
+    for suffix, typ, intrinsic_suffix in (
+        ("", typ_double, "f64"),
+        ("f", typ_float, "f32"),
+    )
 }
 
 _LOCAL = (Linkage.PRIVATE, Linkage.INTERNAL)
@@ -89,14 +108,15 @@ def _writes_no_memory(attributes: dict[str, object]) -> bool:
     )
 
 
-def _sqrt_call(call: Operation, fast_sqrt: FastSqrt) -> tuple[Type, str] | None:
-    """The type and the intrinsic of a `sqrt` library call to inline."""
+def _library_call(call: Operation) -> tuple[Type, str] | None:
+    """The type and the intrinsic of a call of a library function of
+    `_INTRINSICS`."""
     if call.name is not ops.I_Call or g.attr(call, "bundles"):
         return None
     callee = g.payload(call.operands[0].value)
     if not isinstance(callee, Function) or callee.linkage in _LOCAL:
         return None
-    entry = _SQRT.get(callee.name)
+    entry = _INTRINSICS.get(callee.name)
     if entry is None:
         return None
     typ = entry[0]
@@ -104,7 +124,6 @@ def _sqrt_call(call: Operation, fast_sqrt: FastSqrt) -> tuple[Type, str] | None:
     if (
         function_type != FunctionType(typ, (typ,), False)
         or callee.value_type != function_type
-        or not fast_sqrt(typ)
     ):
         return None
     if g.attr(call, "tail_kind") is TailCallKind.MUSTTAIL:
@@ -117,6 +136,15 @@ def _sqrt_call(call: Operation, fast_sqrt: FastSqrt) -> tuple[Type, str] | None:
     ):
         return None
     return entry
+
+
+def _writes_memory(call: Operation) -> bool:
+    callee = g.payload(call.operands[0].value)
+    assert isinstance(callee, Function)
+    attributes = _names(tuple(g.attr(call, "attributes") or ()))
+    return not (
+        _writes_no_memory(attributes) or _writes_no_memory(_callee_attributes(callee))
+    )
 
 
 def _state_result(call: Operation) -> Value:
@@ -182,28 +210,28 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
 
 
 def partially_inline_libcalls(function: MIFunction, fast_sqrt: FastSqrt) -> bool:
-    """Replace the `sqrt` and `sqrtf` calls of `function` by the square root
-    instruction, keeping the call for the arguments where it sets `errno`."""
+    """Replace the calls of `function` to library functions that are
+    intrinsics by the intrinsics; keep a `sqrt` or `sqrtf` call for the
+    arguments where it sets `errno`."""
     calls = [
         (operation, entry)
         for block in function
         for operation in block
-        if (entry := _sqrt_call(operation, fast_sqrt)) is not None
+        if (entry := _library_call(operation)) is not None
     ]
     names = BlockNames(function)
+    changed = False
     for call, (typ, intrinsic) in calls:
-        callee = g.payload(call.operands[0].value)
-        assert isinstance(callee, Function)
-        attributes = _names(tuple(g.attr(call, "attributes") or ()))
-        if _writes_no_memory(attributes) or _writes_no_memory(
-            _callee_attributes(callee)
-        ):
+        if not _writes_memory(call):
             function_type = g.attr(call, "function_type")
             target = as_value(
                 call.block, declare_function(call, intrinsic, function_type)
             )
             insert_before(call, target)
             call.operands[0].set(target)
+        elif intrinsic.startswith("llvm.sqrt.") and fast_sqrt(typ):
+            _inline(call, typ, intrinsic, names)
+        else:
             continue
-        _inline(call, typ, intrinsic, names)
-    return bool(calls)
+        changed = True
+    return changed

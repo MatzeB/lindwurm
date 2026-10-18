@@ -283,6 +283,8 @@ from ..gen.instructions import (
     I_ROR32ri,
     I_ROR64rCL,
     I_ROR64ri,
+    I_ROUNDSDri,
+    I_ROUNDSSri,
     I_SAR32rCL,
     I_SAR32ri,
     I_SAR64rCL,
@@ -376,6 +378,7 @@ from ..instruction_lists import (
     FLAG_PRODUCERS,
     FMA_FORMS,
     INT_TO_FP_MEMORY_FORMS,
+    ROUNDING_IMMEDIATES,
     VEX_INT_MEMORY_CONVERSIONS,
 )
 from ..mutate import make_jump as make_jump
@@ -1013,6 +1016,20 @@ def isel_arbitrary_state(ctx: X86ISel) -> Value:
     return value
 
 
+def _rounding_intrinsic(ctx: X86ISel, name: str | None) -> tuple[LLVMType, int] | None:
+    """The type and the `roundss`/`roundsd` immediate of a scalar rounding
+    intrinsic, `llvm.floor.f64` and the like, with SSE4.1."""
+    if name is None or X86Feature.FeatureSSE41 not in ctx.policy.features:
+        return None
+    parts = name.split(".")
+    if len(parts) != 3 or parts[0] != "llvm" or parts[1] not in ROUNDING_IMMEDIATES:
+        return None
+    typ = {"f32": typ_float, "f64": typ_double}.get(parts[2])
+    if typ is None:
+        return None
+    return typ, ROUNDING_IMMEDIATES[parts[1]]
+
+
 def _isel_builtin_state(ctx: X86ISel, llvm_call: Operation) -> Value | Forward:
     """Pass the state before `llvm_call` on: for an instruction in the state
     chain that turned out to need no ordering."""
@@ -1426,6 +1443,22 @@ def _isel_builtin(
         op = I_SQRTSSr if expected is typ_float else I_SQRTSDr
         operation = new_mi_operation(op, block)
         _isel_reg_op(ctx, operation, op.OP_src1, value)
+        result = add_reg_res(operation, op.RES_dst)
+        isel_map_value(ctx, llvm_call, result)
+        return _isel_builtin_state(ctx, llvm_call), result
+    if (rounding := _rounding_intrinsic(ctx, target_name)) is not None:
+        expected, immediate = rounding
+        if (
+            g.attr(llvm_call, "function_type").return_type is not expected
+            or len(g.call_arguments(llvm_call)) != 1
+            or g.value_type(g.call_arguments(llvm_call)[0]) is not expected
+            or g.attr(llvm_call, "function_type").variable_arguments
+        ):
+            raise ValueError(f"Invalid floating-point intrinsic {target_name}")
+        block = isel_parent(ctx, llvm_call)
+        op = I_ROUNDSSri if expected is typ_float else I_ROUNDSDri
+        operation = new_mi_operation(op, block, op.properties_type(src2=immediate))
+        _isel_reg_op(ctx, operation, op.OP_src1, g.call_arguments(llvm_call)[0])
         result = add_reg_res(operation, op.RES_dst)
         isel_map_value(ctx, llvm_call, result)
         return _isel_builtin_state(ctx, llvm_call), result
