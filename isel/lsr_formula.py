@@ -330,10 +330,13 @@ class Registers:
 
     def _extract_immediate(self, linear: Linear) -> tuple[int, Linear]:
         """The constant of `linear`, or where a recurrence is its operand of
-        lowest complexity, that of the recurrence's start."""
+        lowest complexity, that of the recurrence's start. As in LLVM, a
+        constant that does not fit 64 bits stays where it is."""
         rec = self.recurrences
         if linear.constant:
-            return i64(linear.constant), rec.linear(linear.bits, 0, linear.terms)
+            if i64(linear.constant) != linear.constant:
+                return 0, linear
+            return linear.constant, rec.linear(linear.bits, 0, linear.terms)
         recs = [t for t, f in linear.terms if isinstance(t, Rec) and f == 1]
         simpler = [t for t, f in linear.terms if f != 1 or isinstance(t, Extended)]
         if len(recs) != 1 or simpler:

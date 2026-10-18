@@ -11,12 +11,18 @@ from isel.lsr_formula import Registers
 from isel.preparation import lower_geps
 from isel.strength_reduction import collect_uses, plan_loop, strength_reduce
 from llvm_analysis.loops import function_loops
-from llvm_analysis.recurrence import LoopRecurrences, Recurrences, format_expression
+from llvm_analysis.recurrence import (
+    Expression,
+    LoopRecurrences,
+    Recurrences,
+    format_expression,
+)
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.names import Namer
+from llvm_ir.types import IntegerType
 from llvm_ir.values import Value
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
@@ -751,3 +757,29 @@ join:
     assert "%iv" not in text
     assert "call void @g(i64 poison)" in text
     assert "[poison, %dead]" in text
+
+
+def test_extract_immediate_keeps_wide_constants() -> None:
+    # As LLVM's ExtractImmediate: a constant takes part only where it fits
+    # 64 bits; an i128 2^80 + 7 is no 7 plus a remainder of zero.
+    source = """
+define void @f(i1 %again) {
+entry:
+  br label %loop
+loop:
+  br i1 %again, label %loop, label %exit
+exit:
+  ret void
+}
+"""
+    function = _function(source)
+    (loop,) = function_loops(function)
+    recurrences = Recurrences(loop.header, loop.blocks)
+    registers = Registers(recurrences)
+    for constant, expected in [(7, 7), ((1 << 80) + 7, 0), (-(1 << 63), -(1 << 63))]:
+        register = Expression(
+            IntegerType(128), recurrences.linear(128, constant), recurrences.linear(128)
+        )
+        immediate, rest = registers.extract_immediate(register)
+        assert immediate == expected
+        assert rest.start.constant + immediate == constant
