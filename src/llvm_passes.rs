@@ -1,5 +1,6 @@
 //! Transformation passes over module-owned LLVM values and operand handles.
 mod dce;
+mod linked_congruent_ivs;
 mod linked_countdown;
 mod linked_exit_conditions;
 mod linked_exit_values;
@@ -16,6 +17,7 @@ mod linked_shadow_iv;
 pub mod lsr_expand;
 use crate::llvm_ir::{Alignment, DataLayout, FunctionId, ManglingMode, Module, PointerLayout};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
+pub use linked_congruent_ivs::{CongruentIvError, CongruentIvReport, replace_congruent_ivs};
 pub use linked_countdown::{reduce_simple_countdown, reduce_simple_countdown_in_loop};
 pub use linked_exit_conditions::{
     ExitConditionPreparation, ExitPreparationError, prepare_lsr_exit_conditions,
@@ -84,6 +86,7 @@ pub enum StrengthReduceError {
     ExitPreparation(ExitPreparationError),
     ShadowInduction(ShadowInductionError),
     ExitValues(ExitValueError),
+    CongruentIvs(CongruentIvError),
 }
 impl From<GepPreparationError> for StrengthReduceError {
     fn from(error: GepPreparationError) -> Self {
@@ -98,6 +101,11 @@ impl From<crate::llvm_ir::IrError> for StrengthReduceError {
 impl From<LsrSolutionError> for StrengthReduceError {
     fn from(error: LsrSolutionError) -> Self {
         Self::Solution(error)
+    }
+}
+impl From<CongruentIvError> for StrengthReduceError {
+    fn from(error: CongruentIvError) -> Self {
+        Self::CongruentIvs(error)
     }
 }
 impl From<ExitValueError> for StrengthReduceError {
@@ -123,6 +131,7 @@ impl std::fmt::Display for StrengthReduceError {
             Self::ExitPreparation(error) => error.fmt(f),
             Self::ShadowInduction(error) => error.fmt(f),
             Self::ExitValues(error) => error.fmt(f),
+            Self::CongruentIvs(error) => error.fmt(f),
         }
     }
 }
@@ -134,6 +143,7 @@ impl std::error::Error for StrengthReduceError {
             Self::ExitPreparation(error) => error,
             Self::ShadowInduction(error) => error,
             Self::ExitValues(error) => error,
+            Self::CongruentIvs(error) => error,
         })
     }
 }

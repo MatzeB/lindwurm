@@ -9534,3 +9534,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Congruent-IV cleanup remains the active next work item. It uses the shared
   expansion provenance proof and exact cyclic SSA congruence for promised
   computations, with checked increment placement. No goal completion claimed.
+
+## 2026-10-18 — Share congruent PHIs and safely place their increments
+
+- Added native replace_congruent_ivs with typed errors and counts for folded
+  constant PHIs, shared PHIs/increments and moved updates. The default pipeline
+  runs it after formula materialization, before exit values and shared DCE.
+  The standalone lsr_congruent_ivs inspector preserves dead nodes for review.
+- Shared expansion's phase-specific source-definedness proof. Cleanup considers
+  every modeled header PHI, independently of expansion's eight-update cheap
+  reuse heuristic. A safe representative can refine stronger poison sources;
+  equal algebra alone cannot introduce canceled inputs or stronger promises.
+- Added exact cyclic SSA congruence when no canonical source is safe, retaining
+  properties, semantic metadata, predecessor identities and opaque input IDs.
+  Identical flagged computations can share; unrelated opaque producers cannot.
+  Non-integral pointers and cross-type merging remain outside this model.
+- Increment sharing proves dominance at all ordinary/PHI-edge users. Direct
+  add/subtract/GEP updates can move only when their step is available and
+  checked motion preserves SSA. Operand replacements include auxiliary/debug
+  users and use verified transactions. Dead nodes remain for ordinary DCE.
+- All 64 tests across eight focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_congruence_final_gate2.log. The new seven-test suite includes
+  3,328 original/transformed executions across standalone/full-pipeline modes,
+  plus a poison-input execution regression. It covers same/cross-block motion,
+  unavailable steps, flagged/weaker sources, canceled/different dependencies,
+  constants, invariants, pointers, long chains, debug users and repeat noops.
+- Actual pinned Python helper retirement/placement agrees in 10/13 fixtures:
+  /tmp/llparse_congruence_python_helpers.log. Native chooses weaker sources or
+  declines differing poison dependencies in the other three. Recorded PY-024:
+  actual Python cleanup can replace a defined counter with a poisoned initial
+  computation whose extra dependency canceled algebraically. Both modules
+  LLVM-verify; the reproducer evaluates strict poison, not runtime detection:
+  /tmp/llparse_python_poison_initial_repro.log. Python source was not modified.
+- Checked Python main with git pull --ff-only: already current at af583f58.
+  All 46 pinned corpus functions transform and LLVM-verify:
+  /tmp/llparse_congruence_final_corpus.log. The 23 Python inline-source cases
+  remain 7 exact / 16 structural differences / zero failures:
+  /tmp/llparse_congruence_final_unit_comparison.log.
+- All-target Clippy with denied warnings passes:
+  /tmp/llparse_congruence_final_clippy.log. Rebuilt primary drivers and cleanup
+  inspector: /tmp/llparse_congruence_final_build.log. Formatting/diff checks
+  pass. Remaining: chains, invariant/tested-value reuse, critical/EH edges and
+  broader parity. Costs stay provisional; backend handoff is not reached.

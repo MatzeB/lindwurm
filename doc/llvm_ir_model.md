@@ -2815,11 +2815,44 @@ LCSSA cleanup/DCE, reports `exit_values`, and retains typed `ExitValueError` /
 counts include this shared pipeline cleanup, independently of selection status.
 The `lsr_exit_values` inspector exposes the standalone materialization phase.
 
+### Congruent induction-variable cleanup
+
+`replace_congruent_ivs(module, header, layout)` folds constant integer header
+PHIs and shares equal same-type PHIs/increments. It consumes native recurrence
+analysis and exact operand identities. The private expansion expression
+projection is read-only here; it emits no instructions. Cleanup inventories
+every modeled header PHI rather than applying expansion's cheap eight-update
+reuse heuristic. Non-integral pointers remain outside the address model.
+
+A representative must pass expansion's shared phase-specific definedness proof:
+its initial value and stride may not reintroduce poison promises or canceled
+dependencies absent from the canonical expression. If no such source exists,
+exact cyclic SSA congruence can still prove sharing, preserving instruction
+properties, semantic metadata, predecessor identity and opaque SSA inputs.
+Equal modular algebra alone is insufficient. Identical flagged updates can be
+shared; different loads, calls and freeze results are not equated by syntax.
+Poison-recovering shifted PHIs remain opaque in recurrence analysis.
+
+Redundant increments are replaced only when the source reaches all target uses.
+Direct add/subtract/GEP updates may move before a redundant increment when
+their step is available and checked motion preserves all SSA dominance. A
+failed movement declines that increment merge. PHI-edge and auxiliary debug
+uses participate in verified operand replacement. CFG and surviving result/
+operand identities are retained. Dead instructions remain for caller DCE;
+earlier verified edits survive a later error.
+
+The default pipeline runs this stage after formula materialization and before
+exit-value rewriting/temporary-PHI cleanup/DCE. `congruent_ivs` reports constant
+PHIs, merged PHIs, merged increments and moved increments. Typed causes are
+`CongruentIvError` / `StrengthReduceError::CongruentIvs`; shared DCE counts
+remain in the formula solution report. The `lsr_congruent_ivs` example exposes
+standalone output before DCE for comparison with Python's actual helpers.
+
 ### Primary pass API migration
 
 `x86_strength_reduce(&mut Module, FunctionId)` resolves the module target layout,
 falling back to the x86 default when no layout is present. It returns a typed
-`StrengthReduceError` with a loop/GEP preparation, shadow induction, exit-test preparation, exit-value rewriting or
+`StrengthReduceError` with a loop/GEP preparation, shadow induction, exit-test preparation, congruent-IV cleanup, exit-value rewriting or
 formula-solution cause. The explicit-
 layout `x86_strength_reduce_with_layout` returns the same report and error types. Reports expose per-loop partial coverage and change
 information; successful earlier edits remain when a later stage declines.

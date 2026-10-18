@@ -1,10 +1,11 @@
 //! Orchestration of the migrated LSR stages over innermost natural loops.
 use super::{
-    ExitConditionPreparation, ExitValueReport, GepPreparationError, LsrSolutionReport,
-    ShadowInduction, SolutionOutcome, StrengthReduceError, eliminate_dead_code, form_lcssa,
-    linked_lsr_solution::materialize_lsr_solution_in_loop, lower_scalar_geps,
+    CongruentIvReport, ExitConditionPreparation, ExitValueReport, GepPreparationError,
+    LsrSolutionReport, ShadowInduction, SolutionOutcome, StrengthReduceError, eliminate_dead_code,
+    form_lcssa, linked_lsr_solution::materialize_lsr_solution_in_loop, lower_scalar_geps,
     prepare_lsr_exit_conditions, reduce_scaled_address_in_loop, reduce_shadow_induction_in_loop,
-    reduce_simple_countdown_in_loop, remove_trivial_phis, rewrite_lsr_exit_values, simplify_loop,
+    reduce_simple_countdown_in_loop, remove_trivial_phis, replace_congruent_ivs,
+    rewrite_lsr_exit_values, simplify_loop,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
 use crate::llvm_ir::{BlockId, DataLayout, FunctionId, IrError, Module};
@@ -31,6 +32,7 @@ pub struct LoopStageReport {
     pub formula_solution: Option<LsrSolutionReport>,
     pub exit_preparation: Option<ExitConditionPreparation>,
     pub exit_values: Option<ExitValueReport>,
+    pub congruent_ivs: Option<CongruentIvReport>,
 }
 impl LoopStageReport {
     pub fn changed(&self) -> bool {
@@ -40,6 +42,10 @@ impl LoopStageReport {
             || self.scaled_address_reduced
             || self.shadow_induction.is_some()
             || self.formula_changed()
+            || self
+                .congruent_ivs
+                .as_ref()
+                .is_some_and(CongruentIvReport::changed)
             || self
                 .exit_values
                 .as_ref()
@@ -90,6 +96,7 @@ pub fn run_lsr_stages(
             formula: None,
             exit: None,
             exit_values: None,
+            congruent: None,
         })
     })
 }
@@ -113,6 +120,7 @@ pub fn run_lsr_pipeline(
         let exit = prepare_lsr_exit_conditions(module, header, layout, policy)?;
         let formula =
             materialize_lsr_solution_in_loop(module, header, layout, policy, options, Some(&exit))?;
+        let congruent = replace_congruent_ivs(module, header, layout)?;
         let exit_values = rewrite_lsr_exit_values(module, header, layout)?;
         Ok(Reduction {
             countdown,
@@ -121,6 +129,7 @@ pub fn run_lsr_pipeline(
             formula: Some(formula),
             exit: Some(exit),
             exit_values: Some(exit_values),
+            congruent: Some(congruent),
         })
     })
 }
@@ -131,6 +140,7 @@ struct Reduction {
     formula: Option<LsrSolutionReport>,
     exit: Option<ExitConditionPreparation>,
     exit_values: Option<ExitValueReport>,
+    congruent: Option<CongruentIvReport>,
 }
 fn run_stages<E: From<GepPreparationError> + From<IrError>>(
     module: &mut Module,
@@ -161,6 +171,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             formula_solution: None,
             exit_preparation: None,
             exit_values: None,
+            congruent_ivs: None,
         };
         let Some(added) = simplify_loop(module, header)? else {
             entry.outcome = LoopStageOutcome::UnsupportedPreparation;
@@ -181,11 +192,16 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
         entry.formula_solution = reduction.formula;
         entry.exit_preparation = reduction.exit;
         entry.exit_values = reduction.exit_values;
+        entry.congruent_ivs = reduction.congruent;
         entry.removed_phis = remove_trivial_phis(module, &temporary)?;
         if entry
-            .formula_solution
+            .congruent_ivs
             .as_ref()
-            .is_some_and(|s| s.outcome == SolutionOutcome::Applied)
+            .is_some_and(CongruentIvReport::changed)
+            || entry
+                .formula_solution
+                .as_ref()
+                .is_some_and(|s| s.outcome == SolutionOutcome::Applied)
             || entry
                 .exit_values
                 .as_ref()
@@ -200,6 +216,10 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             || entry.scaled_address_reduced
             || entry.shadow_induction.is_some()
             || entry.formula_changed()
+            || entry
+                .congruent_ivs
+                .as_ref()
+                .is_some_and(CongruentIvReport::changed)
             || entry
                 .exit_values
                 .as_ref()

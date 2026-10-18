@@ -35,7 +35,7 @@ reproduction details.
 Verification on this revision: 63 focused Python unit tests and two parser
 transcript tests pass. The PY-019 and PY-020 scripts now accept `--expect-fixed`;
 the actual helpers preserve the original truth tables under LLVM verification
-and execution. This is targeted fix verification, not full-pass parity. PY-021–023 below are new
+and execution. This is targeted fix verification, not full-pass parity. PY-021–024 below are new
 open findings on this fixed revision.
 
 The historical pin remains available at `~/dev/llparse_reference_25e56113`.
@@ -824,3 +824,36 @@ otherwise safe description. Regressions in `tests/llvm_recurrence_poison_lags.rs
 cover query order, nested loops, these non-poison cases and primary-pass
 execution with poison arguments. This was also an issue in native analysis,
 not solely in Python; cleanup development exposed it before commit.
+
+## PY-024: Congruent-PHI cleanup introduces canceled initial poison dependencies
+
+**Affected:** `isel/strength_reduction.py::_replace_congruent_phis` /
+`_replace_congruent_increment`. Reproduced on fixed main
+`af583f584cd339bab94fe36ddfd19d3b73b85670` on 2026-10-18; remains open.
+
+Fixture: `tests/fixtures/lsr_congruent_poison_initial.ll`. Counter a starts at
+`(x-x)-1`, while b starts at literal -1. Both have stride one, so the modular
+recurrence descriptions agree. With poison x, a stays poison while b remains
+defined. The independent two-iteration control counter exits with b=0.
+The actual Python cleanup chooses the first PHI a and replaces b with it,
+changing that defined return zero to poison. Both modules LLVM-verify.
+Unlike PY-023, both PHIs here are ordinary strict self recurrences: the issue
+is choosing a representative with additional canceled initial dependencies.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_poison_lag.py --fixture tests/fixtures/lsr_congruent_poison_initial.ll --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+This invokes the actual cleanup helpers and evaluates strict poison over two
+iterations. It supports `--expect-fixed`. This is a helper-level correctness
+reproducer, not a claim that full-pass selection always reaches this case or
+an LLVM runtime poison detector.
+
+Native cleanup reuses expansion's separate initial/stride definedness proof
+to choose b instead, or declines when neither source is safe and their cyclic
+SSA computations differ. Exact cyclic congruence also permits identical flagged
+updates without equating independently produced opaque values. Regressions in
+`tests/llvm_congruent_ivs.rs` cover canceled initial dependencies, different
+poison sources, weaker/identical overflow promises and execution with poison x.
+The analogous flag-strength concern in cleanup is covered by native tests;
+the concrete Python reproducer above establishes canceled-input introduction.

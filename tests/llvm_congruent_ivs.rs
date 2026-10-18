@@ -1,0 +1,360 @@
+use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module};
+use llparse::{llvm_parse, llvm_passes};
+fn function(m: &Module, name: &str) -> FunctionId {
+    m.functions()
+        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .unwrap()
+        .0
+}
+fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
+    *m.function(f)
+        .unwrap()
+        .blocks()
+        .iter()
+        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .unwrap()
+}
+fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
+    m.function(f)
+        .unwrap()
+        .blocks()
+        .iter()
+        .flat_map(|&b| m.block(b).unwrap().instructions())
+        .copied()
+        .find(|&i| {
+            m.instruction(i)
+                .unwrap()
+                .result
+                .is_some_and(|v| m.name(v).unwrap() == Some(name))
+        })
+        .unwrap()
+}
+const POISON_LAG: &str = include_str!("fixtures/recurrence_poison_lag.ll");
+#[test]
+fn a_lag_that_recovers_from_poison_must_not_become_a_strict_self_recurrence() {
+    let mut m = llvm_parse::parse_module(POISON_LAG).unwrap();
+    let f = function(&m, "poison_lag");
+    let h = block(&m, f, "loop");
+    let t = m
+        .instruction(instruction(&m, f, "t"))
+        .unwrap()
+        .result
+        .unwrap();
+    llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout()).unwrap();
+    let ret = *m
+        .block(block(&m, f, "exit"))
+        .unwrap()
+        .instructions()
+        .last()
+        .unwrap();
+    assert_eq!(
+        m.operand(m.instruction(ret).unwrap().operands()[0])
+            .unwrap()
+            .value,
+        Some(t)
+    );
+}
+
+const SOURCE: &str = include_str!("fixtures/lsr_congruent_ivs.ll");
+#[test]
+fn cleanup_proves_poison_provenance_before_sharing_phis_and_updates() {
+    let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+    let cases: Vec<_> = m
+        .functions()
+        .map(|(f, data)| (f, m.name(data.value).unwrap().unwrap().to_owned()))
+        .collect();
+    for (f, name) in cases {
+        let h = block(&m, f, "loop");
+        let a = instruction(&m, f, "a");
+        let b = instruction(&m, f, "b");
+        let before = llparse::llvm_print::print_module(&m).unwrap();
+        let report =
+            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+        match name.as_str() {
+            "different_poison" | "different_start" | "different_step" => {
+                assert!(!report.changed(), "{name}: {report:?}");
+                assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
+            }
+            "constant" => assert_eq!(report.constant_phis, 2),
+            _ => {
+                assert_eq!(report.merged_phis, 1, "{name}: {report:?}");
+                assert_eq!(
+                    report.merged_increments,
+                    usize::from(name != "late_step"),
+                    "{name}: {report:?}"
+                );
+            }
+        }
+        assert_eq!(
+            report.moved_increments,
+            usize::from(matches!(name.as_str(), "hoist" | "cross_block")),
+            "{name}"
+        );
+        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        if name == "weaker_source" || name == "canceled_initial" {
+            assert!(m.instruction(a).is_err());
+            assert!(m.instruction(b).is_ok());
+        } else if report.merged_phis != 0 {
+            assert!(m.instruction(a).is_ok());
+            assert!(m.instruction(b).is_err());
+        }
+        assert!(
+            !llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+                .unwrap()
+                .changed(),
+            "{name}"
+        );
+    }
+    let text = llparse::llvm_print::print_module(&m).unwrap();
+    assert_eq!(
+        llparse::llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
+        text
+    );
+    llvm_check(&text, false);
+}
+fn llvm_check(text: &str, execute: bool) {
+    let Some(opt) = std::env::var_os("LLVM_OPT") else {
+        return;
+    };
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "llparse-congruent-{}-{}.ll",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::write(&path, text).unwrap();
+    let result = std::process::Command::new(&opt)
+        .args(["-passes=verify", "-disable-output"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    if execute {
+        let result = std::process::Command::new(std::path::Path::new(&opt).with_file_name("lli"))
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "exit {:?}: {}",
+            result.status.code(),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+}
+#[test]
+fn cleanup_executes_like_original_at_wrapping_and_defined_flagged_boundaries() {
+    for pipeline in [false, true] {
+        let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+        let functions: Vec<_> = m
+            .functions()
+            .map(|(f, data)| (f, m.name(data.value).unwrap().unwrap().to_owned()))
+            .collect();
+        for (f, _) in &functions {
+            let h = block(&m, *f, "loop");
+            if pipeline {
+                llvm_passes::x86_strength_reduce(&mut m, *f).unwrap();
+            } else {
+                llvm_passes::replace_congruent_ivs(
+                    &mut m,
+                    h,
+                    llvm_passes::x86_default_data_layout(),
+                )
+                .unwrap();
+                llvm_passes::eliminate_dead_code(&mut m, *f).unwrap();
+            }
+        }
+
+        let mut text = llparse::llvm_print::print_module(&m).unwrap();
+        text.push_str(&SOURCE.replace("@", "@original_"));
+        text.push_str("\ndefine i32 @main(){\nentry:\n");
+        let mut count = 0;
+        for (_, name) in functions {
+            for n in 0..8 {
+                for seed in 0..16 {
+                    let result = if name == "pointer" { "i64" } else { "i8" };
+                    let (start, step) = if matches!(name.as_str(), "flagged" | "weaker_source") {
+                        (seed - 8, 1)
+                    } else {
+                        (seed * 17 - 128, seed * 13 - 91)
+                    };
+                    let args = if name == "pointer" {
+                        format!("ptr inttoptr (i64 4096 to ptr), i8 {n}")
+                    } else {
+                        format!("i8 {start}, i8 {step}, i8 {n}")
+                    };
+                    text.push_str(&format!(" %old{count} = call {result} @original_{name}({args})\n %new{count} = call {result} @{name}({args})\n %ok{count} = icmp eq {result} %old{count}, %new{count}\n %all{count} = and i1 {}, %ok{count}\n",if count==0{"true".into()}else{format!("%all{}",count-1)}));
+                    count += 1;
+                }
+            }
+        }
+        text.push_str(&format!(
+            " %status = select i1 %all{}, i32 0, i32 1\n ret i32 %status\n}}\n",
+            count - 1
+        ));
+        assert_eq!(count, 1664);
+        llvm_check(&text, true);
+    }
+}
+
+#[test]
+fn cleanup_retargets_debug_operands_without_using_debug_names_as_identity() {
+    let source = SOURCE
+        .split("define i8 @hoist")
+        .next()
+        .unwrap()
+        .replace(
+            "@plain(i8 %start, i8 %step, i8 %n) {",
+            "@plain(i8 %start, i8 %step, i8 %n) !dbg !5 {",
+        )
+        .replace(
+            "  %a.next = add",
+            "  #dbg_value(i8 %b, !10, !DIExpression(), !7)\n  %a.next = add",
+        );
+    let debug = include_str!("fixtures/value_graph_rewrite.ll")
+        .split("!llvm.dbg.cu")
+        .nth(1)
+        .unwrap()
+        .replace("size: 32", "size: 8")
+        .replace("name: \"scale\"", "name: \"plain\"");
+    let mut m = llvm_parse::parse_module(&(source + "!llvm.dbg.cu" + &debug)).unwrap();
+    let f = function(&m, "plain");
+    let h = block(&m, f, "loop");
+    let a = m
+        .instruction(instruction(&m, f, "a"))
+        .unwrap()
+        .result
+        .unwrap();
+    let b = m
+        .instruction(instruction(&m, f, "b"))
+        .unwrap()
+        .result
+        .unwrap();
+    let debug: Vec<_> = m
+        .value_uses(b)
+        .unwrap()
+        .into_iter()
+        .filter(|u| {
+            matches!(
+                u.owner,
+                llparse::llvm_ir::OperandOwner::MetadataAsValue(_)
+                    | llparse::llvm_ir::OperandOwner::DebugRecord(_)
+            )
+        })
+        .collect();
+    assert_eq!(debug.len(), 1);
+    m.set_name(b, Some("a".into())).unwrap(); // Identical debug names remain distinct native IDs.
+    let report =
+        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+            .unwrap();
+    assert_eq!(report.merged_phis, 1);
+    for user in debug {
+        let slot = m.operand(user.operand).unwrap();
+        assert_eq!(slot.value, Some(a));
+        assert_eq!(slot.owner, user.owner);
+    }
+    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    llvm_check(&llparse::llvm_print::print_module(&m).unwrap(), false);
+}
+#[test]
+fn cleanup_is_not_limited_to_the_expanders_short_chain_heuristic() {
+    let mut source = SOURCE
+        .split("define i8 @hoist")
+        .next()
+        .unwrap()
+        .replace("%a.next = add i8 %a, %step", "%a.next = add i8 %a.9, 1")
+        .replace("%b.next = add i8 %b, %step", "%b.next = add i8 %b, 10");
+    let mut chain = String::new();
+    for i in 1..=9 {
+        chain.push_str(&format!(
+            "  %a.{i} = add i8 {}, 1\n",
+            if i == 1 {
+                "%a".into()
+            } else {
+                format!("%a.{}", i - 1)
+            }
+        ));
+    }
+    source = source.replace("  %a.next = add", &(chain + "  %a.next = add"));
+    let mut m = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&m, "plain");
+    let h = block(&m, f, "loop");
+    let report =
+        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+            .unwrap();
+    assert_eq!(report.merged_phis, 1);
+    assert_eq!(report.merged_increments, 1);
+    llvm_check(&llparse::llvm_print::print_module(&m).unwrap(), false);
+}
+#[test]
+fn nonintegral_pointer_congruence_and_invalid_headers_are_not_guessed() {
+    let source = SOURCE.split("define i64 @pointer").nth(1).unwrap();
+    let source = ("define i64 @pointer".to_owned() + source)
+        .replace("ptr", "ptr addrspace(1)")
+        .replace("getelementptr addrspace(1)", "getelementptr")
+        .replace("ptr addrspace(1)toint", "ptrtoint");
+    let mut m = llvm_parse::parse_module(
+        &("target datalayout = \"e-p1:64:64-ni:1\"\n".to_owned() + &source),
+    )
+    .unwrap();
+    let f = function(&m, "pointer");
+    let h = block(&m, f, "loop");
+    let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
+        &m,
+        llvm_passes::x86_default_data_layout(),
+    );
+    let before = format!("{m:?}");
+    assert!(
+        !llvm_passes::replace_congruent_ivs(&mut m, h, &layout)
+            .unwrap()
+            .changed()
+    );
+    assert_eq!(format!("{m:?}"), before);
+    let entry = block(&m, f, "entry");
+    let error = llvm_passes::replace_congruent_ivs(&mut m, entry, &layout).unwrap_err();
+    assert!(
+        matches!(error,llvm_passes::CongruentIvError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(b)) if b==entry)
+    );
+    assert!(matches!(
+        llvm_passes::StrengthReduceError::from(error),
+        llvm_passes::StrengthReduceError::CongruentIvs(_)
+    ));
+    assert_eq!(format!("{m:?}"), before);
+}
+#[test]
+fn a_canceled_initial_dependency_never_poisoned_a_previously_defined_counter() {
+    let mut m =
+        llvm_parse::parse_module(include_str!("fixtures/lsr_congruent_poison_initial.ll")).unwrap();
+    let f = function(&m, "poison_lag");
+    let h = block(&m, f, "loop");
+    let b = m
+        .instruction(instruction(&m, f, "b"))
+        .unwrap()
+        .result
+        .unwrap();
+    let report =
+        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+            .unwrap();
+    assert_eq!(report.merged_phis, 1);
+    let ret = *m
+        .block(block(&m, f, "exit"))
+        .unwrap()
+        .instructions()
+        .last()
+        .unwrap();
+    assert_eq!(
+        m.operand(m.instruction(ret).unwrap().operands()[0])
+            .unwrap()
+            .value,
+        Some(b)
+    );
+    let mut text = llparse::llvm_print::print_module(&m).unwrap();
+    text.push_str("\ndefine i32 @main(){\n %v = call i64 @poison_lag(i64 poison)\n %ok = icmp eq i64 %v, 0\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expose shifted-PHI poison recovery lost by congruent-IV replacement."""
+"""Expose defined values lost to poison by congruent-IV replacement."""
 from __future__ import annotations
 import argparse
 from io import StringIO
@@ -15,6 +15,10 @@ def main():
     parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
     parser.add_argument("--opt", type=Path)
     parser.add_argument("--expect-fixed", action="store_true")
+    parser.add_argument(
+        "--fixture", type=Path,
+        default=Path(__file__).resolve().parent.parent / "tests/fixtures/recurrence_poison_lag.ll",
+    )
     args = parser.parse_args()
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(args.python_root))
@@ -27,7 +31,7 @@ def main():
     from llvm_print.print import print_context, print_module
     from isel.lsr_expand import Expander
     from isel.strength_reduction import _Instance, dominator_tree
-    source = (Path(__file__).resolve().parent.parent / "tests/fixtures/recurrence_poison_lag.ll").read_text()
+    source = args.fixture.read_text()
     module = parse(StringIO(source))
 
     def evaluate(module):
@@ -39,6 +43,13 @@ def main():
         def get(value, environment):
             return value.value if isinstance(value, ConstantInt) else environment[value]
 
+        entry = next(b for b in function if b.name == "entry")
+        for instruction in entry:
+            if isinstance(instruction, (Add, Sub)):
+                a, b = (get(v, values) for v in instruction.operands)
+                values[instruction] = poison if a is poison or b is poison else (
+                    a + b if isinstance(instruction, Add) else a - b
+                ) % (1 << instruction.type.bits)
         for iteration in range(2):
             current = dict(values)
             for instruction in loop:

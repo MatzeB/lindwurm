@@ -10,7 +10,7 @@ pub(super) struct Candidate {
     counter: ExistingCounter,
 }
 #[derive(Clone, Copy)]
-pub(super) struct ExistingCounter {
+pub(crate) struct ExistingCounter {
     pub phi: ValueId,
     pub increment: ValueId,
 }
@@ -117,6 +117,161 @@ impl ExpansionInputs {
             function: Some(function),
         })
     }
+    /// Cleanup considers every modeled header PHI, rather than the expansion
+    /// inventory's bounded cheap update-chain heuristic. Legality still uses
+    /// the exact same phase-specific poison provenance proof.
+    pub(crate) fn capture_congruence(
+        mut analysis: LoopRecurrences<'_>,
+        header: BlockId,
+    ) -> Result<Self, ExpansionError> {
+        let module = analysis.module();
+        let function = analysis.function();
+        let natural = analysis
+            .loop_info()
+            .loop_for_header(header)?
+            .ok_or(crate::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(header))?;
+        let mut candidates = vec![];
+        if let (Some(_), Some(latch)) = (natural.preheader(), natural.latch()) {
+            let latch_value = module.block(latch)?.value;
+            let phis: Vec<_> = module
+                .block(header)?
+                .instructions()
+                .iter()
+                .copied()
+                .take_while(|&i| {
+                    module
+                        .instruction(i)
+                        .is_ok_and(|data| data.opcode == Opcode::Phi)
+                })
+                .collect();
+            for phi in phis {
+                let value = module.instruction(phi)?.result.ok_or(IrError::InvalidPhi)?;
+                if module.value(value)?.uses().is_empty() {
+                    continue;
+                }
+                let mut increments = HashSet::new();
+                for incoming in module
+                    .instruction(phi)?
+                    .phi_incomings()
+                    .ok_or(IrError::InvalidPhi)?
+                {
+                    if input(module, incoming.predecessor)? == latch_value {
+                        increments.insert(input(module, incoming.value)?);
+                    }
+                }
+                if increments.len() != 1 {
+                    continue;
+                }
+                if let Some(expression) = analysis.describe(header, value)? {
+                    candidates.push(Candidate {
+                        header,
+                        expression,
+                        counter: ExistingCounter {
+                            phi: value,
+                            increment: *increments.iter().next().unwrap(),
+                        },
+                    });
+                }
+            }
+        }
+        Ok(Self {
+            data: analysis.into_data(),
+            candidates,
+            function: Some(function),
+        })
+    }
+    /// Read-only graph projection; the emitter borrow prevents unrelated edits
+    /// while proving source candidates. This routine emits no instructions.
+    pub(crate) fn congruent_groups(
+        &self,
+        module: &mut Module,
+        function: FunctionId,
+        layout: &DataLayout,
+    ) -> Result<Vec<(ExistingCounter, Vec<ExistingCounter>)>, ExpansionError> {
+        let e = InstructionEmitter::new(module, function, layout)?;
+        if self.function != Some(function) {
+            return Err(IrError::CrossFunction.into());
+        }
+        let mut nodes = Nodes::default();
+        let mut groups: Vec<(Option<ExistingCounter>, Vec<ExistingCounter>)> = vec![];
+        let mut indices = HashMap::new();
+        for candidate in &self.candidates {
+            let ty = e
+                .module
+                .resolve_type(&e.module.value(candidate.counter.phi)?.ty)?;
+            if layout.is_non_integral_pointer_type(ty) {
+                continue;
+            }
+            if candidate.expression.is_constant() && matches!(ty, Type::Integer(_) | Type::Byte(_))
+            {
+                continue;
+            }
+            let root = match nodes.project(&candidate.expression, candidate.header, &self.data, &e)
+            {
+                Ok(node) => node,
+                Err(
+                    ExpansionError::PointerIndexWidth { .. } | ExpansionError::NonCanonicalLoop(_),
+                ) => continue,
+                Err(error) => return Err(error),
+            };
+            let (start, step) = if let Kind::Counter { start, step, .. } = nodes.node(root).kind {
+                (start, step)
+            } else if candidate.expression.step.is_zero() {
+                let zero = Expression {
+                    ty: Type::Integer(candidate.expression.step.bits()),
+                    start: candidate.expression.step.clone(),
+                    step: candidate.expression.step.clone(),
+                    base: None,
+                };
+                (
+                    root,
+                    nodes.project(&zero, candidate.header, &self.data, &e)?,
+                )
+            } else {
+                continue;
+            };
+            let safe = candidate_preserves_definedness(candidate, start, step, &nodes, &e)?;
+            let index = *indices.entry(root).or_insert_with(|| {
+                let index = groups.len();
+                groups.push((None, vec![]));
+                index
+            });
+            groups[index].1.push(candidate.counter);
+            if safe && groups[index].0.is_none() {
+                groups[index].0 = Some(candidate.counter);
+            }
+        }
+        let mut result = vec![];
+        for (representative, mut members) in groups {
+            if let Some(representative) = representative {
+                members.retain(|member| member.phi != representative.phi);
+                if !members.is_empty() {
+                    result.push((representative, members));
+                }
+                continue;
+            }
+            // Equal algebra alone is insufficient when every source has
+            // promises/cancelled dependencies. Exact cyclic SSA congruence
+            // still permits sharing when those poison conditions agree.
+            while !members.is_empty() {
+                let representative = members.remove(0);
+                let mut merged = vec![];
+                let mut remaining = vec![];
+                for member in members {
+                    if structurally_congruent(e.module, representative.phi, member.phi)? {
+                        merged.push(member)
+                    } else {
+                        remaining.push(member)
+                    }
+                }
+                if !merged.is_empty() {
+                    result.push((representative, merged));
+                }
+                members = remaining;
+            }
+        }
+        Ok(result)
+    }
     pub fn data(&self) -> &ExpressionData {
         &self.data
     }
@@ -149,41 +304,7 @@ impl ExpansionInputs {
             let Kind::Counter { start, step, .. } = nodes.node(node).kind else {
                 continue;
             };
-            let ValueKind::Instruction(phi) = e.module.value(candidate.counter.phi)?.kind else {
-                return Err(IrError::InvalidPhi.into());
-            };
-            let mut safe = true;
-            for incoming in e
-                .module
-                .instruction(phi)?
-                .phi_incomings()
-                .ok_or(IrError::InvalidPhi)?
-            {
-                if input(e.module, incoming.predecessor)?
-                    == e.module
-                        .block(
-                            e.placement.loops[&candidate.header]
-                                .preheader
-                                .ok_or(IrError::InvalidPhi)?,
-                        )?
-                        .value
-                {
-                    safe &= dependencies_preserve_definedness(
-                        input(e.module, incoming.value)?,
-                        start,
-                        None,
-                        nodes,
-                        e.module,
-                    )?;
-                }
-            }
-            safe &= dependencies_preserve_definedness(
-                candidate.counter.increment,
-                step,
-                Some(candidate.counter.phi),
-                nodes,
-                e.module,
-            )?;
+            let safe = candidate_preserves_definedness(candidate, start, step, nodes, e)?;
             if safe {
                 indexed.entry(node).or_insert(candidate.counter);
             }
@@ -191,6 +312,51 @@ impl ExpansionInputs {
         Ok(indexed)
     }
 }
+fn candidate_preserves_definedness(
+    candidate: &Candidate,
+    start: NodeId,
+    step: NodeId,
+    nodes: &Nodes,
+    e: &InstructionEmitter<'_, '_>,
+) -> Result<bool, ExpansionError> {
+    let ValueKind::Instruction(phi) = e.module.value(candidate.counter.phi)?.kind else {
+        return Err(IrError::InvalidPhi.into());
+    };
+    let mut safe = plain_properties(e.module.instruction(phi)?);
+    for incoming in e
+        .module
+        .instruction(phi)?
+        .phi_incomings()
+        .ok_or(IrError::InvalidPhi)?
+    {
+        if input(e.module, incoming.predecessor)?
+            == e.module
+                .block(
+                    e.placement.loops[&candidate.header]
+                        .preheader
+                        .ok_or(IrError::InvalidPhi)?,
+                )?
+                .value
+        {
+            safe &= dependencies_preserve_definedness(
+                input(e.module, incoming.value)?,
+                start,
+                None,
+                nodes,
+                e.module,
+            )?;
+        }
+    }
+    safe &= dependencies_preserve_definedness(
+        candidate.counter.increment,
+        step,
+        Some(candidate.counter.phi),
+        nodes,
+        e.module,
+    )?;
+    Ok(safe)
+}
+
 fn input(module: &Module, slot: crate::llvm_ir::OperandId) -> Result<ValueId, IrError> {
     module.operand(slot)?.value.ok_or(IrError::InvalidPhi)
 }
@@ -325,6 +491,110 @@ fn dependencies_preserve_definedness(
             }
             _ => {}
         }
+    }
+    Ok(true)
+}
+
+/// Exact cyclic SSA congruence, preserving all promises and opaque inputs.
+/// Unlike the canonical proof this can share identically flagged updates;
+/// it never equates loads/calls/freezes just from matching opcodes/arguments.
+fn structurally_congruent(module: &Module, left: ValueId, right: ValueId) -> Result<bool, IrError> {
+    let mut pending = vec![(left, right)];
+    let mut seen = HashSet::new();
+    while let Some((a, b)) = pending.pop() {
+        if a == b || !seen.insert((a, b)) {
+            continue;
+        }
+        if module.value(a)?.ty != module.value(b)?.ty {
+            return Ok(false);
+        }
+        let (ValueKind::Instruction(a_id), ValueKind::Instruction(b_id)) =
+            (module.value(a)?.kind, module.value(b)?.kind)
+        else {
+            return Ok(false);
+        };
+        let (a_i, b_i) = (module.instruction(a_id)?, module.instruction(b_id)?);
+        if a_i.opcode != b_i.opcode || a_i.data() != b_i.data() {
+            return Ok(false);
+        }
+        let metadata = |i: &Instruction| {
+            i.metadata()
+                .iter()
+                .filter(|m| !matches!(m.kind.as_bytes(), b"dbg" | b"annotation"))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        if metadata(a_i) != metadata(b_i) {
+            return Ok(false);
+        }
+        if a_i.opcode == Opcode::Phi {
+            if a_i.parent != b_i.parent {
+                return Ok(false);
+            }
+            let incoming = |i: &Instruction| -> Result<HashMap<ValueId, ValueId>, IrError> {
+                i.phi_incomings()
+                    .ok_or(IrError::InvalidPhi)?
+                    .map(|p| Ok((input(module, p.predecessor)?, input(module, p.value)?)))
+                    .collect()
+            };
+            let (a_inputs, b_inputs) = (incoming(a_i)?, incoming(b_i)?);
+            if a_inputs.len() != b_inputs.len() {
+                return Ok(false);
+            }
+            for (block, value) in a_inputs {
+                let Some(&other) = b_inputs.get(&block) else {
+                    return Ok(false);
+                };
+                pending.push((value, other));
+            }
+            continue;
+        }
+        if !matches!(
+            a_i.opcode,
+            Opcode::Add
+                | Opcode::Sub
+                | Opcode::Mul
+                | Opcode::Shl
+                | Opcode::LShr
+                | Opcode::AShr
+                | Opcode::UDiv
+                | Opcode::And
+                | Opcode::Or
+                | Opcode::Xor
+                | Opcode::Trunc
+                | Opcode::ZExt
+                | Opcode::SExt
+                | Opcode::GetElementPtr
+                | Opcode::PtrToInt
+                | Opcode::IntToPtr
+                | Opcode::BitCast
+                | Opcode::ICmp
+                | Opcode::Select
+        ) {
+            return Ok(false);
+        }
+        let a_inputs: Vec<_> = a_i
+            .operands()
+            .iter()
+            .map(|&p| input(module, p))
+            .collect::<Result<_, _>>()?;
+        let mut b_inputs: Vec<_> = b_i
+            .operands()
+            .iter()
+            .map(|&p| input(module, p))
+            .collect::<Result<_, _>>()?;
+        if a_inputs.len() != b_inputs.len() {
+            return Ok(false);
+        }
+        if matches!(
+            a_i.opcode,
+            Opcode::Add | Opcode::Mul | Opcode::And | Opcode::Or | Opcode::Xor
+        ) && a_inputs.len() == 2
+            && (a_inputs[0] == b_inputs[1] || (a_inputs[0] == left && b_inputs[1] == right))
+        {
+            b_inputs.swap(0, 1);
+        }
+        pending.extend(a_inputs.into_iter().zip(b_inputs));
     }
     Ok(true)
 }
