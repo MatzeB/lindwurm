@@ -42,6 +42,7 @@ from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
 from isel.masked_memory import expand_masked_memory
 from isel.partial_libcalls import partially_inline_libcalls
+from isel.tail_returns import duplicate_returns_for_tail_calls
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
@@ -433,6 +434,10 @@ def _stage_partially_inline_libcalls(state: StageContext) -> None:
     )
 
 
+def _stage_duplicate_returns_for_tail_calls(state: StageContext) -> None:
+    run_pass(state.codegen.pass_context, duplicate_returns_for_tail_calls, state.mir())
+
+
 def _stage_lower_memory_intrinsics(state: StageContext) -> None:
     run_pass(
         state.codegen.pass_context,
@@ -679,6 +684,10 @@ def pipeline_stages() -> tuple[Stage, ...]:
         Stage(pass_name(llvm2mir), _stage_llvm2mir),
         Stage(pass_name(end_infinite_loops), _stage_end_infinite_loops),
         Stage(pass_name(partially_inline_libcalls), _stage_partially_inline_libcalls),
+        Stage(
+            pass_name(duplicate_returns_for_tail_calls),
+            _stage_duplicate_returns_for_tail_calls,
+        ),
         Stage(pass_name(lower_memory_intrinsics), _stage_lower_memory_intrinsics),
         Stage(pass_name(expand_masked_memory), _stage_expand_masked_memory),
         Stage(pass_name(legalize_x86_vectors), _stage_legalize_x86_vectors),

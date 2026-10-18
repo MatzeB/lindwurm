@@ -21,6 +21,7 @@ from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
 from isel.masked_memory import expand_masked_memory
 from isel.partial_libcalls import partially_inline_libcalls
+from isel.tail_returns import duplicate_returns_for_tail_calls
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -118,6 +119,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         llvm2mir,
         end_infinite_loops,
         partially_inline_libcalls,
+        duplicate_returns_for_tail_calls,
         lower_memory_intrinsics,
         expand_masked_memory,
         legalize_x86_vectors,

@@ -1,8 +1,8 @@
 // RUN: --start-before=isel.infinite_loops.end_infinite_loops
 // Keep: sqrt and sqrtf as sqrtsd/sqrtss behind a ucomisd/jb against zero,
 // the library call out of line after the return, which alone saves the
-// values live across it (sqrt_live, sqrt_loop). sqrt_errno.ll is the input,
-// cg.sqrt_errno.t runs it.
+// values live across it (sqrt_live, sqrt_loop); sqrtf's tail call is a tail
+// jump there. sqrt_errno.ll is the input, cg.sqrt_errno.t runs it.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -57,12 +57,7 @@ func @sqrt_float {
 // 	sqrtss	%xmm0, %xmm0
 // 	retq
 // .LBB1_2:
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	callq	sqrtf@PLT
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 8
-// 	retq
+// 	jmp	sqrtf@PLT
 // 	.cfi_endproc
 // ```
 func @sqrt_live {
