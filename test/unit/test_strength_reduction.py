@@ -690,3 +690,33 @@ declare noalias ptr @malloc(i64 noundef)
     adds = [line.strip() for line in lines if line.strip().startswith("%lsr.add")]
     assert adds[0] == "%lsr.add = add i64 %3, 1"
     assert adds[1] == "%lsr.add1 = add i64 %lsr.add, 1"
+
+
+def test_long_chain_of_users() -> None:
+    # Far deeper than the recursion limit: the call is the only use.
+    length = 5000
+    lines = [
+        "declare void @use(i64)",
+        "define void @f(i64 %n) {",
+        "entry:",
+        "  br label %loop",
+        "loop:",
+        "  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]",
+    ]
+    previous = "i"
+    for index in range(length):
+        lines.append(f"  %s{index} = add i64 %{previous}, 1")
+        previous = f"s{index}"
+    lines += [
+        f"  call void @use(i64 %{previous})",
+        "  %i.next = add i64 %i, 1",
+        "  %stop = icmp eq i64 %i.next, %n",
+        "  br i1 %stop, label %exit, label %loop",
+        "exit:",
+        "  ret void",
+        "}",
+    ]
+    assert _uses("\n".join(lines)) == [
+        "stop %i.next: {1,+,1}",
+        f"Call %{previous}: {{{length},+,1}}",
+    ]

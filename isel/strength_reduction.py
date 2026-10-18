@@ -155,17 +155,44 @@ def _legal_integer(bits: int) -> bool:
     return bits in (8, 16, 32, 64)
 
 
-def collect_uses(
-    recurrences: Recurrences, processed: set[Instruction] | None = None
-) -> list[CounterUse]:
-    """LLVM's `IVUsers` for the loop of `recurrences`. `processed` collects
-    every instruction the walk looked at, users and operands."""
-    blocks = recurrences.blocks
-    uses: list[CounterUse] = []
-    if processed is None:
-        processed = set()
+@dataclass(slots=True)
+class _UserVisit:
+    """An interesting value whose users `collect_uses()` is walking."""
 
-    def add_users_if_interesting(value: Instruction) -> bool:
+    value: Instruction
+    expression: Expression
+    users: list[Instruction]
+    next: int = 0
+
+
+class _CounterUsers:
+    """The state of `collect_uses()`, which walks the users with an explicit
+    stack where `IVUsers::AddUsersIfInteresting` recurses: a long chain of
+    them must not exhaust Python's stack."""
+
+    def __init__(self, recurrences: Recurrences, processed: set[Instruction]) -> None:
+        self.recurrences = recurrences
+        self.blocks = recurrences.blocks
+        self.processed = processed
+        self.uses: list[CounterUse] = []
+        function = recurrences.header.parent
+        self.positions: dict[Instruction, tuple[int, int]] = {
+            instruction: (block_index, index)
+            for block_index, block in enumerate(function.basic_blocks)
+            for index, instruction in enumerate(block.instructions)
+        }
+
+    def _position(self, user: Instruction) -> tuple[int, int]:
+        position = self.positions.get(user)
+        if position is None:
+            block = user.parent
+            return -1, block.instructions.index(user)
+        return position
+
+    def _enter(self, value: Instruction) -> _UserVisit | bool:
+        """Mark `value` processed: True where it already was, False where it
+        is no interesting value, otherwise its users to walk."""
+        processed = self.processed
         if value in processed:
             return True
         processed.add(value)
@@ -176,7 +203,7 @@ def collect_uses(
             return False
         # A recurrence of the loop, plus values that vary in it: SCEV's add
         # with exactly one interesting operand.
-        expression = recurrences.describe_any(value)
+        expression = self.recurrences.describe_any(value)
         if expression is None or expression.is_invariant():
             return False
         # LLVM's use lists put the newest use first, which for parsed IR is
@@ -187,36 +214,57 @@ def collect_uses(
             user = use.user
             if isinstance(user, Instruction) and user not in users:
                 users.append(user)
-        users.sort(key=position, reverse=True)
-        for user in users:
-            if isinstance(user, DbgRecord):
+        users.sort(key=self._position, reverse=True)
+        return _UserVisit(value, expression, users)
+
+    def add_users_if_interesting(self, value: Instruction) -> None:
+        entered = self._enter(value)
+        if not isinstance(entered, _UserVisit):
+            return
+        processed = self.processed
+        stack = [entered]
+        while stack:
+            visit = stack[-1]
+            if visit.next == len(visit.users):
+                stack.pop()
+                if stack:
+                    # An interesting user is no use.
+                    stack[-1].next += 1
                 continue
-            if isinstance(user, Phi) and user in processed:
+            user = visit.users[visit.next]
+            if isinstance(user, DbgRecord) or (
+                isinstance(user, Phi) and user in processed
+            ):
+                visit.next += 1
                 continue
-            if user.parent not in blocks:
-                record = (
-                    isinstance(user, Phi)
-                    or user in processed
-                    or not add_users_if_interesting(user)
-                )
+            if user in processed or (
+                isinstance(user, Phi) and user.parent not in self.blocks
+            ):
+                record = True
             else:
-                record = user in processed or not add_users_if_interesting(user)
+                child = self._enter(user)
+                if isinstance(child, _UserVisit):
+                    stack.append(child)
+                    continue
+                record = not child
             if record:
-                uses.append(CounterUse(user, value, expression))
-        return True
+                self.uses.append(CounterUse(user, visit.value, visit.expression))
+            visit.next += 1
 
-    function = recurrences.header.parent
-    order = {block: index for index, block in enumerate(function.basic_blocks)}
 
-    def position(user: Instruction) -> tuple[int, int]:
-        block = user.parent
-        return order.get(block, -1), block.instructions.index(user)
-
+def collect_uses(
+    recurrences: Recurrences, processed: set[Instruction] | None = None
+) -> list[CounterUse]:
+    """LLVM's `IVUsers` for the loop of `recurrences`. `processed` collects
+    every instruction the walk looked at, users and operands."""
+    if processed is None:
+        processed = set()
+    walk = _CounterUsers(recurrences, processed)
     for phi in recurrences.header.instructions:
         if not isinstance(phi, Phi):
             break
-        add_users_if_interesting(phi)
-    return uses
+        walk.add_users_if_interesting(phi)
+    return walk.uses
 
 
 # ---------------------------------------------------------------- IV chains
