@@ -8,7 +8,8 @@ declare void @gather_avoid(ptr, ptr, ptr) "target-cpu"="znver4" "target-features
 declare void @gather_slow(ptr, ptr, ptr) "target-cpu"="znver2" "target-features"=""
 @row_table = external global [256 x i32]
 declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
-declare void @gather_rows(i64, ptr) "target-cpu"="znver4"
+declare void @gather_rows(i64, ptr) "target-cpu"="znver4" "target-features"="+fast-gather"
+declare void @gather_short(ptr, ptr, ptr) "target-cpu"="znver4"
 }
 g = import generic
 func @gather_zen4 {
@@ -133,7 +134,7 @@ func @gather_slow {
 // 	.cfi_endproc
 // ```
 func @gather_rows {
-  attributes "target-cpu"="znver4"
+  attributes "target-cpu"="znver4" "target-features"="+fast-gather"
   ^entry(%0:state, %group:llvm<i64>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.poison
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
@@ -168,4 +169,34 @@ func @gather_rows {
 // 	.quad	1
 // 	.quad	2
 // 	.quad	3
+// ```
+func @gather_short {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
+    %indices:llvm<<4 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %values:llvm<<4 x i32>>, %5:state = g.call [function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.gather.v4i32.v4p0, %pointers, %3, %2, %1, %4
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// gather_short:
+// 	.cfi_startproc
+// 	movslq	(%rsi), %rax
+// 	movslq	12(%rsi), %rcx
+// 	movslq	8(%rsi), %r8
+// 	movslq	4(%rsi), %rsi
+// 	vmovd	(%rdi,%rax,4), %xmm0
+// 	vpinsrd	$1, (%rdi,%rsi,4), %xmm0, %xmm0
+// 	vpinsrd	$2, (%rdi,%r8,4), %xmm0, %xmm0
+// 	vpinsrd	$3, (%rdi,%rcx,4), %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdx)
+// 	retq
+// 	.cfi_endproc
 // ```

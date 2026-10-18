@@ -5,13 +5,13 @@ data {
 declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, i32, <8 x i1>, <8 x i32>)
 declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
 declare <13 x i16> @llvm.masked.load.v13i16.p0(ptr, i32, <13 x i1>, <13 x i16>)
-declare void @gather_difference(ptr, ptr, ptr, ptr) "target-cpu"="znver4"
-declare void @gather_sparse_difference(ptr, ptr, ptr, ptr) "target-cpu"="znver4"
-declare void @gather_wide_difference(ptr, ptr, ptr, ptr) "target-cpu"="znver4"
+declare void @gather_difference(ptr, ptr, ptr, ptr) "target-cpu"="znver4" "target-features"="+fast-gather"
+declare void @gather_sparse_difference(ptr, ptr, ptr, ptr) "target-cpu"="znver4" "target-features"="+fast-gather"
+declare void @gather_wide_difference(ptr, ptr, ptr, ptr) "target-cpu"="znver4" "target-features"="+fast-gather"
 }
 g = import generic
 func @gather_difference {
-  attributes "target-cpu"="znver4"
+  attributes "target-cpu"="znver4" "target-features"="+fast-gather"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %table:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<8 x i32>> = g.poison
     %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
@@ -45,7 +45,7 @@ func @gather_difference {
 // 	.cfi_endproc
 // ```
 func @gather_sparse_difference {
-  attributes "target-cpu"="znver4"
+  attributes "target-cpu"="znver4" "target-features"="+fast-gather"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %table:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.poison
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
@@ -104,7 +104,7 @@ func @gather_sparse_difference {
 // 	.cfi_endproc
 // ```
 func @gather_wide_difference {
-  attributes "target-cpu"="znver4"
+  attributes "target-cpu"="znver4" "target-features"="+fast-gather"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %table:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.poison
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]

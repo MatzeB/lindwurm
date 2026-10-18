@@ -68,7 +68,8 @@ def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool
 
 def _legal_gather_scatter(features: X86Feature, access: MaskedAccess) -> bool:
     """AVX2's gathers, as LLVM's `isLegalMaskedGather()` keeps them: on a
-    CPU with fast gathers or AVX-512 that does not prefer to avoid them,
+    CPU with fast gathers, or AVX-512 for at least a YMM of data, without
+    explicit gather avoidance,
     for float, double, i32, i64 and pointer lanes, a power of two and more
     than one (doc/x86_vectors.md, "Gathers"). Scatters need AVX-512, and
     selection has none of its forms; CPUs with AVX-512 take AVX2's."""
@@ -88,7 +89,15 @@ def _legal_gather_scatter(features: X86Feature, access: MaskedAccess) -> bool:
         return False
     element = typ.element_type
     if isinstance(element, PointerType):
-        return element.address_space_id == 0
-    if isinstance(element, IntegerType):
-        return element.bits in (32, 64)
-    return element in (typ_float, typ_double)
+        if element.address_space_id != 0:
+            return False
+        bits = 64
+    elif isinstance(element, IntegerType) and element.bits in (32, 64):
+        bits = element.bits
+    elif element in (typ_float, typ_double):
+        bits = 32 if element is typ_float else 64
+    else:
+        return False
+    # These are AVX2 forms even on AVX-512 CPUs. Without fast-gather tuning,
+    # short vectors do not amortize their input packing and mask setup.
+    return X86Feature.TuningFastGather in features or lanes * bits >= 256

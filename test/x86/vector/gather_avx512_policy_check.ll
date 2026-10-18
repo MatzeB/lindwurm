@@ -12,6 +12,7 @@ declare i32 @puts(ptr)
 declare void @gather_zen4(ptr, ptr, ptr)
 declare void @gather_avoid(ptr, ptr, ptr)
 declare void @gather_slow(ptr, ptr, ptr)
+declare void @gather_short(ptr, ptr, ptr)
 define internal void @check(i1 %ok) {
 entry:
   br i1 %ok, label %done, label %failed
@@ -121,6 +122,16 @@ run:
   call void @test(ptr @gather_zen4, ptr %base)
   call void @test(ptr @gather_avoid, ptr %base)
   call void @test(ptr @gather_slow, ptr %base)
+  call void @gather_short(ptr %base, ptr @indices, ptr @output)
+  %ip = getelementptr i32, ptr @indices, i64 3
+  %idx = load volatile i32, ptr %ip
+  %wide = sext i32 %idx to i64
+  %tp = getelementptr i32, ptr %base, i64 %wide
+  %want = load volatile i32, ptr %tp
+  %op = getelementptr i32, ptr @output, i64 3
+  %got = load i32, ptr %op
+  %ok = icmp eq i32 %got, %want
+  call void @check(i1 %ok)
   call void @test_rows()
   %nfail = load i32, ptr @failures
   ret i32 %nfail

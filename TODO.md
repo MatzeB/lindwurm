@@ -550,7 +550,8 @@ time a change before keeping it.
 
 1. **AVX2 gathers**: kept and selected under constant or variable masks,
    with per-lane address rewrites (doc/x86_vectors.md, "Gathers"). AVX-512
-   CPUs are admitted even without FastGather tuning, matching LLVM;
+   CPUs are admitted even without FastGather tuning for at least a YMM
+   of data; shorter vectors still need that tuning with our AVX2 forms;
    explicit gather avoidance still wins. Runtime shared counts in lencod's
    weighted search paths now use packed shifts. The remaining byte and
    independent shift-count cases are under "Vector legalization: what is
