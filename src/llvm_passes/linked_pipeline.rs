@@ -67,7 +67,10 @@ impl LoopStageReport {
     }
     fn formula_changed(&self) -> bool {
         self.formula_solution.as_ref().is_some_and(|s| {
-            s.rewritten_slots != 0 || s.emitted_instructions != 0 || s.removed_instructions != 0
+            s.poisoned_unreachable_slots != 0
+                || s.rewritten_slots != 0
+                || s.emitted_instructions != 0
+                || s.removed_instructions != 0
         })
     }
 }
@@ -241,10 +244,9 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             .congruent_ivs
             .as_ref()
             .is_some_and(CongruentIvReport::changed)
-            || entry
-                .formula_solution
-                .as_ref()
-                .is_some_and(|s| s.outcome == SolutionOutcome::Applied)
+            || entry.formula_solution.as_ref().is_some_and(|s| {
+                s.outcome == SolutionOutcome::Applied || s.poisoned_unreachable_slots != 0
+            })
             || entry
                 .exit_values
                 .as_ref()

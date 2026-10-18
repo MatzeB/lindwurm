@@ -4463,3 +4463,18 @@ it, without weakening the general expansion inventory's definedness rules.
 Arbitrary expression producers still undergo expansion so expensive arithmetic
 can become counters. Source reuse does not apply to integerized pointer offsets
 whose register type differs from the original operand.
+
+`llvm_passes::poison_unreachable_counter_uses` prepares a loop without CFG edits
+or source instruction removal. It collects native counter uses and checks CFG
+reachability at each exact operand slot. For a PHI this includes its incoming
+predecessor, so a reachable PHI may keep its live input while the same value on
+a dead edge becomes same-typed poison. Repeated ordinary operands and uses in
+unreachable cycles are handled individually. All replacements use one verified
+operand transaction; results and operand handles retain their identities.
+
+Automatic solution materialization runs this preparation before fresh analysis
+and selection. The report's `poisoned_unreachable_slots` is separate from formula
+rewrites. These preparation edits persist if formula solving has no uses or no
+solution, and trigger cleanup/changed reporting independently. Other verified
+preparation edits already had this persistence behavior. The standalone helper
+does not run DCE and is idempotent on unchanged graphs.

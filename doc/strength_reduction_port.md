@@ -1293,3 +1293,26 @@ comparisons; own-slot flagged integer and inbounds-pointer reuse is also checked
 The pinned 46-function corpus LLVM-verifies. Exact Python comparison remains
 seven matches and sixteen differences: in the scaled-address case the remaining
 difference is only the order of equality operands.
+
+## Unreachable counter operands
+
+`poison_unreachable_counter_uses` replaces counter inputs that cannot execute
+with same-typed poison, following Python's unreachable-use handling. It checks
+individual PHI incoming edges as well as whole dead blocks, preserving live
+inputs which happen to read the same SSA value. It also handles repeated inputs
+and dead CFG cycles. Collection and the single verified operand transaction use
+native value/slot identities; no source instruction or CFG node is removed.
+
+Automatic loop application and the default pipeline run this preparation before
+rebuilding formula analyses. `poisoned_unreachable_slots` records the edits even
+when the solver subsequently has no uses or no solution. Such edits trigger DCE
+and pipeline change reporting; the standalone helper leaves cleanup to callers.
+The no-use loop with only dead consumers now loses its unused counter cycle.
+
+Tests cover exact slot/result preservation, live/dead mixed PHI inputs, repeated
+pointer operands, unreachable cycles, invalid/foreign headers and idempotence.
+Both automatic application and the default pipeline execute correctly under
+normal/zero budgets across 48 original/native comparisons. The pinned 46-function
+corpus still LLVM-verifies. Exact comparison remains seven matches and sixteen
+differences; the Python unreachable-use example now differs only in equivalent
+counter phase and PHI input order, with both outputs using poison in dead inputs.

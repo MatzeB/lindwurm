@@ -16,6 +16,7 @@ mod linked_pipeline;
 mod linked_recurrence;
 mod linked_scaled_address;
 mod linked_shadow_iv;
+mod linked_unreachable_uses;
 pub mod lsr_expand;
 use crate::llvm_ir::{Alignment, DataLayout, FunctionId, ManglingMode, Module, PointerLayout};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
@@ -46,6 +47,7 @@ pub use linked_scaled_address::{reduce_scaled_address_in_loop, reduce_scaled_add
 pub use linked_shadow_iv::{
     ShadowInduction, ShadowInductionError, reduce_shadow_induction_in_loop,
 };
+pub use linked_unreachable_uses::poison_unreachable_counter_uses;
 
 /// Shared x86 target defaults, built from validated semantic properties.
 pub fn x86_default_data_layout() -> &'static DataLayout {

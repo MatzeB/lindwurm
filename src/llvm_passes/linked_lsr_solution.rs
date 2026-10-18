@@ -82,6 +82,7 @@ pub struct LsrSolutionReport {
     pub cost: Option<Cost>,
     pub chains: usize,
     pub declined_chains: usize,
+    pub poisoned_unreachable_slots: usize,
     pub rewritten_slots: usize,
     pub emitted_instructions: usize,
     pub removed_instructions: usize,
@@ -93,8 +94,10 @@ pub struct LsrSolutionReport {
 /// analyses and formula selection are rebuilt after those CFG edits. The x86
 /// pipeline shares materialization but defers DCE until its temporary LCSSA
 /// handles have been cleaned up.
-/// Initial no-use/no-solution outcomes leave the graph untouched. A new selection
-/// after edge preparation may decline; prepared edges remain in the report.
+/// Unreachable counter operands are first replaced with poison in a verified
+/// preparation step. Formula no-use/no-solution outcomes retain these edits;
+/// their count is separate from solution rewrites. A new selection after edge
+/// preparation may decline; prepared edges also remain in the report.
 /// Application verifies its operand transaction; subsequent DCE is a separate
 /// verified transformation.
 pub fn apply_lsr_solution_in_loop(
@@ -106,7 +109,7 @@ pub fn apply_lsr_solution_in_loop(
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
     let mut report =
         materialize_lsr_solution_in_loop(module, header, layout, policy, options, None)?;
-    if report.outcome == SolutionOutcome::Applied {
+    if report.outcome == SolutionOutcome::Applied || report.poisoned_unreachable_slots != 0 {
         let function = module.block(header)?.parent;
         report.removed_instructions = eliminate_dead_code(module, function)?;
     }
@@ -123,6 +126,8 @@ pub(super) fn materialize_lsr_solution_in_loop(
     options: SelectionOptions,
     exit: Option<&super::ExitConditionPreparation>,
 ) -> Result<LsrSolutionReport, LsrSolutionError> {
+    let poisoned_unreachable_slots =
+        super::poison_unreachable_counter_uses(module, header, layout)?;
     let mut prepared_edges = Vec::new();
     let mut allow_chains = true;
     let mut declined_chains = 0;
@@ -139,6 +144,7 @@ pub(super) fn materialize_lsr_solution_in_loop(
             Materialization::Done(mut report) => {
                 report.prepared_edges = prepared_edges;
                 report.declined_chains = declined_chains;
+                report.poisoned_unreachable_slots = poisoned_unreachable_slots;
                 return Ok(report);
             }
         }
@@ -235,6 +241,7 @@ fn select_and_materialize(
             cost: None,
             chains: 0,
             declined_chains: 0,
+            poisoned_unreachable_slots: 0,
             rewritten_slots: 0,
             emitted_instructions: 0,
             removed_instructions: 0,
@@ -253,6 +260,7 @@ fn select_and_materialize(
         cost: Some(selection.cost()),
         chains: 0,
         declined_chains: 0,
+        poisoned_unreachable_slots: 0,
         rewritten_slots: 0,
         emitted_instructions: 0,
         removed_instructions: 0,

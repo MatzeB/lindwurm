@@ -10187,3 +10187,39 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   is now just the order of equality operands, rather than a second counter.
   No new Python bug is claimed. Detailed x86 costs remain deferred; broader
   final-output classification, preparation gaps and full IR coverage remain.
+
+
+## 2026-10-18 — Poison native counter operands on unreachable paths
+
+- Compared the remaining final-pass differences with Python's actual
+  _unreachable_operands/_poison_unreachable_operands. The Rust pipeline retained
+  dead consumers and dead PHI inputs which kept old counter cycles alive.
+- Added poison_unreachable_counter_uses over native IV-user snapshots, CFG
+  reachability and operand_use_block. Each PHI incoming edge is checked
+  individually; reachable slots sharing the same value remain intact. Repeated
+  pointer operands and dead cycles are covered. Same-typed poison replacements
+  commit in one verified operand transaction without CFG or instruction edits.
+- Integrated preparation before fresh formula analyses in automatic application
+  and the default pipeline. Reports expose poisoned_unreachable_slots separately
+  from solution rewrites. Preparation persists on NoUses/NoSolution; it triggers
+  cleanup and changed/outcome reporting independently. A counter used solely by
+  dead consumers can now be eliminated even when no formula solution is needed.
+- Four new tests verify exact source identities/live slots, expected poison
+  types/counts, idempotence, invalid/foreign headers, no-use cleanup and execution
+  through both automatic/default drivers at normal and zero search budgets.
+  Runtime compares 48 original/native calls, including actual multi-iteration
+  pointer counters and both reachable branch choices. All pass with LLVM_OPT:
+  /tmp/llparse_unreachable_initial.log. Existing selection/native-pipeline tests
+  also pass there. Related IV-user/use/chain/PHI-edge tests pass:
+  /tmp/llparse_unreachable_related_gate.log.
+- Library, new/affected tests and default driver Clippy with denied warnings
+  passes: /tmp/llparse_unreachable_clippy.log. Formatting/diff checks pass.
+- Rebuilt driver: all 46 pinned functions transform and LLVM-verify
+  (/tmp/llparse_unreachable_corpus.log). Python inline comparison remains seven
+  exact / sixteen differences / zero failures out of 23
+  (/tmp/llparse_unreachable_comparison.log). The unreachable-use example now
+  differs only in equivalent counter phase and PHI incoming order: both outputs
+  poison dead inputs and keep one live counter. No new Python bug is claimed.
+- Remaining: classify other final-output differences, broader corpus coverage,
+  unsupported indirect/Windows-funclet preparation and full IR coverage.
+  Detailed target costs remain deferred; the overall goal remains incomplete.
