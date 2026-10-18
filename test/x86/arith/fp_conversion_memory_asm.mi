@@ -1,0 +1,569 @@
+// RUN: --start-after=llvm2mir --emit
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @convert_sse2_i32_f32(ptr, ptr, i64, float) "target-features"="+sse2,-avx"
+declare void @convert_sse2_i32_f64(ptr, ptr, i64, double) "target-features"="+sse2,-avx"
+declare void @convert_sse2_i64_f32(ptr, ptr, i64, float) "target-features"="+sse2,-avx"
+declare void @convert_sse2_i64_f64(ptr, ptr, i64, double) "target-features"="+sse2,-avx"
+declare void @convert_avx_i32_f32(ptr, ptr, i64, float) "target-features"="+avx"
+declare void @convert_avx_i32_f64(ptr, ptr, i64, double) "target-features"="+avx"
+declare void @convert_avx_i64_f32(ptr, ptr, i64, float) "target-features"="+avx"
+declare void @convert_avx_i64_f64(ptr, ptr, i64, double) "target-features"="+avx"
+declare float @convert_volatile(ptr) "target-features"="+avx"
+declare double @convert_shared(ptr, ptr) "target-features"="+avx"
+declare float @convert_narrow(ptr) "target-features"="+avx"
+declare float @convert_unsigned(ptr) "target-features"="+avx"
+declare float @convert_nneg(ptr) "target-features"="+avx"
+declare float @convert_before_store(ptr, ptr, i32) "target-features"="+avx"
+}
+g = import generic
+func @convert_sse2_i32_f32 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<float>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
+    %x:llvm<i32>, %8:state = g.load [align=1] %scevgep1, %7
+    %f:llvm<float> = g.sitofp %x
+    %r:llvm<float> = g.fadd %f, %bias
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
+    %9:state = g.store [align=1] %r, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// convert_sse2_i32_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	je	.LBB0_2
+// 	.p2align	4
+// .LBB0_1:
+// 	xorps	%xmm1, %xmm1
+// 	cvtsi2ssl	(%rdi,%rax,4), %xmm1
+// 	addss	%xmm0, %xmm1
+// 	movss	%xmm1, (%rsi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB0_1
+// .LBB0_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_sse2_i32_f64 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<double>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
+    %x:llvm<i32>, %8:state = g.load [align=1] %scevgep1, %7
+    %f:llvm<double> = g.sitofp %x
+    %r:llvm<double> = g.fadd %f, %bias
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
+    %9:state = g.store [align=1] %r, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// convert_sse2_i32_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	je	.LBB1_2
+// 	.p2align	4
+// .LBB1_1:
+// 	xorps	%xmm1, %xmm1
+// 	cvtsi2sdl	(%rdi,%rax,4), %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rsi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB1_1
+// .LBB1_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_sse2_i64_f32 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<float>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
+    %x:llvm<i64>, %8:state = g.load [align=1] %scevgep1, %7
+    %f:llvm<float> = g.sitofp %x
+    %r:llvm<float> = g.fadd %f, %bias
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
+    %9:state = g.store [align=1] %r, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// convert_sse2_i64_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	je	.LBB2_2
+// 	.p2align	4
+// .LBB2_1:
+// 	xorps	%xmm1, %xmm1
+// 	cvtsi2ssq	(%rdi,%rax,8), %xmm1
+// 	addss	%xmm0, %xmm1
+// 	movss	%xmm1, (%rsi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB2_1
+// .LBB2_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_sse2_i64_f64 {
+  attributes "target-features"="+sse2,-avx"
+  ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<double>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
+    %x:llvm<i64>, %8:state = g.load [align=1] %scevgep1, %7
+    %f:llvm<double> = g.sitofp %x
+    %r:llvm<double> = g.fadd %f, %bias
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
+    %9:state = g.store [align=1] %r, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// convert_sse2_i64_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	je	.LBB3_2
+// 	.p2align	4
+// .LBB3_1:
+// 	xorps	%xmm1, %xmm1
+// 	cvtsi2sdq	(%rdi,%rax,8), %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rsi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB3_1
+// .LBB3_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_avx_i32_f32 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<float>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
+    %x:llvm<i32>, %8:state = g.load [align=1] %scevgep1, %7
+    %f:llvm<float> = g.sitofp %x
+    %r:llvm<float> = g.fadd %f, %bias
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
+    %9:state = g.store [align=1] %r, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// convert_avx_i32_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	je	.LBB4_2
+// 	.p2align	4
+// .LBB4_1:
+// 	vcvtsi2ssl	(%rdi,%rax,4), %xmm2, %xmm1
+// 	vaddss	%xmm0, %xmm1, %xmm1
+// 	vmovss	%xmm1, (%rsi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB4_1
+// .LBB4_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_avx_i32_f64 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<double>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
+    %x:llvm<i32>, %8:state = g.load [align=1] %scevgep1, %7
+    %f:llvm<double> = g.sitofp %x
+    %r:llvm<double> = g.fadd %f, %bias
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
+    %9:state = g.store [align=1] %r, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// convert_avx_i32_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	je	.LBB5_2
+// 	.p2align	4
+// .LBB5_1:
+// 	vcvtsi2sdl	(%rdi,%rax,4), %xmm2, %xmm1
+// 	vaddsd	%xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rsi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB5_1
+// .LBB5_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_avx_i64_f32 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<float>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
+    %x:llvm<i64>, %8:state = g.load [align=1] %scevgep1, %7
+    %f:llvm<float> = g.sitofp %x
+    %r:llvm<float> = g.fadd %f, %bias
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
+    %9:state = g.store [align=1] %r, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// convert_avx_i64_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	je	.LBB6_2
+// 	.p2align	4
+// .LBB6_1:
+// 	vcvtsi2ssq	(%rdi,%rax,8), %xmm2, %xmm1
+// 	vaddss	%xmm0, %xmm1, %xmm1
+// 	vmovss	%xmm1, (%rsi,%rax,4)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB6_1
+// .LBB6_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_avx_i64_f64 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %input:llvm<ptr>, %output:llvm<ptr>, %n:llvm<i64>, %bias:llvm<double>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^exit %0
+    > ^loop.preheader %0
+  ^loop.preheader(%6:state):
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %4
+    %scevgep1:llvm<ptr> = g.ptr_add %input, %lsr.shl1
+    %x:llvm<i64>, %8:state = g.load [align=1] %scevgep1, %7
+    %f:llvm<double> = g.sitofp %x
+    %r:llvm<double> = g.fadd %f, %bias
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %output, %lsr.shl
+    %9:state = g.store [align=1] %r, %scevgep, %8
+    %next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %9
+    > ^loop %9, %next
+  ^loop.loopexit(%10:state):
+    g.br
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// convert_avx_i64_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	je	.LBB7_2
+// 	.p2align	4
+// .LBB7_1:
+// 	vcvtsi2sdq	(%rdi,%rax,8), %xmm2, %xmm1
+// 	vaddsd	%xmm0, %xmm1, %xmm1
+// 	vmovsd	%xmm1, (%rsi,%rax,8)
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB7_1
+// .LBB7_2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_volatile {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i32>, %1:state = g.load [volatile=true] %p, %0
+    %f:llvm<float> = g.sitofp %x
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// convert_volatile:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	vcvtsi2ss	%edi, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_shared {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<i64>, %1:state = g.load %p, %0
+    %2:state = g.store %x, %out, %1
+    %f:llvm<double> = g.sitofp %x
+    g.return
+    > ^exit %2, %f
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// convert_shared:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, (%rsi)
+// 	vcvtsi2sd	%rdi, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_narrow {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i16>, %1:state = g.load [align=1] %p, %0
+    %f:llvm<float> = g.sitofp %x
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// convert_narrow:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	movswl	%di, %edi
+// 	vcvtsi2ss	%edi, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_unsigned {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i32>, %1:state = g.load %p, %0
+    %f:llvm<float> = g.uitofp %x
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// convert_unsigned:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	vcvtsi2ss	%rdi, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_nneg {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i32>, %1:state = g.load %p, %0
+    %f:llvm<float> = g.uitofp [flags=("nneg")] %x
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// convert_nneg:
+// 	.cfi_startproc
+// 	vcvtsi2ssl	(%rdi), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_before_store {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %replacement:llvm<i32>):
+    %x:llvm<i32>, %1:state = g.load %p, %0
+    %2:state = g.store %replacement, %q, %1
+    %f:llvm<float> = g.sitofp %x
+    g.return
+    > ^exit %2, %f
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// convert_before_store:
+// 	.cfi_startproc
+// 	vcvtsi2ssl	(%rdi), %xmm0, %xmm0
+// 	movl	%edx, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```

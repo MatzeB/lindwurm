@@ -798,7 +798,15 @@ for one variable, which it does, where llc calls again.
   out to such factors. Otherwise, `expand_fmuladd()` supplies generic `fmul` and
   `fadd` expressions for ordinary selection. Conversions to and from unsigned
   64-bit integers use the
-  usual branch-free sequences.
+  usual branch-free sequences. Single-use, ordinary i32/i64 loads fold
+  into signed `cvtsi2ss`/`cvtsi2sd` memory operands when the memory and
+  conversion widths agree. The state matcher also permits moving a pure
+  conversion to the load's original state across unrelated effects. Narrow,
+  volatile, atomic and shared loads retain their ordinary load selection;
+  unsigned i32 conversion still zero-extends to i64 unless `nneg` proves a
+  signed conversion valid. VEX memory conversions carry an ARBITRARY
+  upper-lane input, selected after allocation by the same clearance policy
+  as register conversions (doc/false_dependencies.md).
 - **Casts**: `sext`/`zext` use `movsx`/`movzx` for supported native widths.
   `sext` also handles odd widths by shifting; `zext` masks them. Both support
   scalar extensions up to 64 bits. An extension is free where its source's

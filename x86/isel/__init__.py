@@ -372,7 +372,12 @@ from ..generic_ops import (
     I_TLSOffset,
     I_TLVAddress,
 )
-from ..instruction_lists import FLAG_PRODUCERS, FMA_FORMS
+from ..instruction_lists import (
+    FLAG_PRODUCERS,
+    FMA_FORMS,
+    INT_TO_FP_MEMORY_FORMS,
+    VEX_INT_MEMORY_CONVERSIONS,
+)
 from ..mutate import make_jump as make_jump
 from ..operands import (
     CCODE,
@@ -2739,6 +2744,24 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         ]
     else:
         raise ValueError("Unsupported floating-point conversion")
+    if operand is source and (memory := INT_TO_FP_MEMORY_FORMS.get(op)) is not None:
+        match = _match_load_address_operand(ctx, source, hoist_consumer=instruction)
+        if match is not None:
+            load, address = match
+            assert isinstance(source_type, LLVMIntegerType)
+            if (g.attr(load, "memory_bits") or source_type.bits) == source_type.bits:
+                avx = X86Feature.FeatureAVX in ctx.policy.features
+                if avx:
+                    memory = VEX_INT_MEMORY_CONVERSIONS[memory]
+                operation = new_mi_operation(memory, block)
+                _isel_state_op(ctx, operation, memory.OP_state, _state_input(ctx, load))
+                if avx:
+                    add_reg_op(
+                        operation, memory.OP_src1, isel_undef_value(ctx, CLS_VR128)
+                    )
+                _isel_address_op(ctx, operation, memory.OP_src, address)
+                isel_map_state(ctx, load, add_state_res(operation, memory.RES_state))
+                return add_reg_res(operation, memory.RES_dst)
     return _register_move(ctx, block, op, operand)
 
 

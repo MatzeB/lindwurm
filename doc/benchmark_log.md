@@ -35,6 +35,24 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: integer-to-FP conversion memory operands
+
+Implementation: the commit adding this entry, following `4ae5206f`.
+`fp_conversion_memory.ll` converts an unaligned integer array, adds a
+floating bias and stores the results. For each i32/i64-to-float/double pair,
+the AVX loop falls from seven to six instructions: the integer MOV folds
+into VCVTSI2SS/SD. A single XMM register untouched by the loop supplies the
+undefined upper lanes, with no loop zeroing. The existing register-form
+clearance policy already found this register before the change; memory
+forms now participate too. SSE2 loops fall from eight to seven instructions
+and retain their destination clear. These are static loop-body counts,
+including the conditional branch; no neural/mafft Ir measurements were run.
+
+The execution checker compares all width pairs with C casts, using signed
+extremes, pseudo-random values and unaligned buffers. Assembly guards retain
+separate loads for volatile, shared and narrow inputs and for unsigned i32
+conversion without a nonnegative proof.
+
 ## 2026-10-18: shared floating-point select conditions
 
 Implementation: the commit adding this entry, following `f0a7b81e`.

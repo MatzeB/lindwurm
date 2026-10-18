@@ -586,13 +586,13 @@ time a change before keeping it.
    into a zero register), merge shuffle(load) + insert(load) into one load,
    and narrow `trunc(add C)` (puzzle).
 9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
-   in XMM registers (doc/x86_isel.md). Left: hot-loop spill placement
-   (netbench, LU, mafft);
-   the `cvtsi2ss` memory form and one undefined register not written in the
-   loop (`x86/false_dependencies.py`; neural, mafft); a multi-exit latch
-   emitted as `je exit` + `jmp header` (`_emit_conditional`, block layout;
-   em3d 3.5e9). Loop-carried copies and the shared LEA of seidel-2d are
-   under "Smaller items".
+   in XMM registers (doc/x86_isel.md). Signed `cvtsi2ss`/`cvtsi2sd` loads
+   now fold, and VEX memory forms share the untouched-register policy for
+   undefined upper lanes (doc/false_dependencies.md). Left: hot-loop spill
+   placement (netbench, LU, mafft); a multi-exit latch emitted as `je exit`
+   + `jmp header` (`_emit_conditional`, block layout; em3d 3.5e9).
+   Loop-carried copies and the shared LEA of seidel-2d are under "Smaller
+   items".
 10. **Small items with large ratios**: `bitreverse` now uses GFNI or SSSE3
     nibble tables for scalar and packed integers, retaining packed vectors
     through legalization (doc/x86_vectors.md). Left: `floor` as

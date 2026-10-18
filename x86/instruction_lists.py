@@ -396,6 +396,21 @@ VEX_INT_CONVERSIONS: dict[MIOperationName, MIOperationName] = {
     ins.I_CVTSI642SDrr: ins.I_VCVTSI642SDrr,
 }
 
+# Folded scalar integer conversions. Selection gives VEX forms an arbitrary
+# upper-lane source directly; the legacy forms only have the memory input.
+INT_TO_FP_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
+    ins.I_CVTSI2SSrr: ins.I_CVTSI2SSrm,
+    ins.I_CVTSI2SDrr: ins.I_CVTSI2SDrm,
+    ins.I_CVTSI642SSrr: ins.I_CVTSI642SSrm,
+    ins.I_CVTSI642SDrr: ins.I_CVTSI642SDrm,
+}
+VEX_INT_MEMORY_CONVERSIONS: dict[MIOperationName, MIOperationName] = {
+    ins.I_CVTSI2SSrm: ins.I_VCVTSI2SSrm,
+    ins.I_CVTSI2SDrm: ins.I_VCVTSI2SDrm,
+    ins.I_CVTSI642SSrm: ins.I_VCVTSI642SSrm,
+    ins.I_CVTSI642SDrm: ins.I_VCVTSI642SDrm,
+}
+
 # The same for floating-point sources, which supply the upper lanes themselves.
 VEX_FP_UNARY: dict[MIOperationName, MIOperationName] = {
     ins.I_SQRTSSr: ins.I_VSQRTSSr,

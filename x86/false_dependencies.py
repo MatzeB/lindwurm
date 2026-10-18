@@ -14,7 +14,8 @@ The preferred distance is LLVM's default `-partial-reg-update-clearance`,
 64 instructions. The break is `V_SET0`, written `xorps %x, %x`, which the
 processor recognizes as independent of %x and executes without a unit.
 
-Scalar VEX conversions may instead have an ARBITRARY upper-lane source.
+Scalar VEX conversions, from registers or memory, may instead have an
+ARBITRARY upper-lane source.
 After allocation and layout, pick a physical source with a true dependency
 or the greatest clearance (128 instructions preferred). A recent source
 gets a zero only if it is dead: live values must survive an undefined read.
@@ -48,6 +49,7 @@ from .instruction_lists import (
     PARTIAL_REGISTER_UPDATES,
     VEX_FP_UNARY,
     VEX_INT_CONVERSIONS,
+    VEX_INT_MEMORY_CONVERSIONS,
 )
 from .mutate import insert_before
 from .operands import add_reg_res
@@ -55,7 +57,11 @@ from .operands import add_reg_res
 PARTIAL_REGISTER_UPDATE_CLEARANCE = 64
 UNDEF_REGISTER_CLEARANCE = 128
 _UNDEF_SOURCE_INSTRUCTIONS = frozenset(
-    (*VEX_INT_CONVERSIONS.values(), *VEX_FP_UNARY.values())
+    (
+        *VEX_INT_CONVERSIONS.values(),
+        *VEX_INT_MEMORY_CONVERSIONS.values(),
+        *VEX_FP_UNARY.values(),
+    )
 )
 
 

@@ -54,16 +54,18 @@ instructions after them.
 
 ## Undefined VEX source lanes
 
-Scalar integer conversions represent their unused VEX upper-lane source with
-an ARBITRARY XMM value instead of a zero definition. After allocation and
+Scalar integer conversions, including their folded memory forms, represent
+their unused VEX upper-lane source with an ARBITRARY XMM value instead of a zero definition. After allocation and
 layout, `x86/false_dependencies.py` fixes each such operand to a physical
 register, following LLVM's
 [pickBestRegisterForUndef](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/BreakFalseDeps.cpp).
 It first reuses a defined floating input of the same class, when present:
 waiting for that register is already a true dependency. Otherwise it prefers
 the destination on ties and searches the class for the greatest clearance,
-stopping once it reaches 128 instructions. The distance accounts for
-predecessors, backedges, entry definitions, and call clobbers as above.
+stopping once it reaches 128 instructions. A register untouched in the loop
+can supply all its conversions without a zero in each iteration. The distance
+accounts for predecessors, backedges, entry definitions, and call clobbers as
+above.
 
 A source with less clearance gets a zero only when its register is dead
 before the conversion. Sparse SSA liveness, walked backwards within the
