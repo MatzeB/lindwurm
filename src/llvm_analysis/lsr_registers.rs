@@ -6,6 +6,7 @@ use num_traits::ToPrimitive;
 pub type Register = Expression;
 mod decomposition;
 mod division;
+mod extension;
 
 pub struct Registers<'a, 'm> {
     analysis: &'a mut LoopRecurrences<'m>,

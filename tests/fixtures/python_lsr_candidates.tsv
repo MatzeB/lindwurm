@@ -393,6 +393,128 @@ recurrence_expressions.ll	f	loop	candidate	scale	3	11	true	1	-	0	0	1	i64~-~64:28
 recurrence_expressions.ll	f	loop	candidate	scale	3	12	true	1	-	0	0	1	i64~-~64:28:start=3~64:0:|i64~-~64:0:base=1~64:12:stride=4
 recurrence_expressions.ll	f	loop	candidate	scale	3	13	true	1	-	0	0	1	i64~-~64:28:base=1~64:0:|i64~-~64:0:start=3~64:12:stride=4
 recurrence_expressions.ll	f	loop	candidate	scale	3	14	true	1	-	0	0	1	i64~-~64:0:base=1;start=3~64:0:|i64~-~64:28:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidates	widen	0	special	10	10
+recurrence_expressions.ll	f	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:7:start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	0	1	true	0	-	0	7	1	i64~-~64:0:start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	0	2	true	1	-	0	7	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	0	3	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:7:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	0	4	true	1	-	0	0	1	i64~-~64:7:start=1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	0	5	false	-1	-	0	0	0	i64~-~64:-7:start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	0	6	false	-1	-	0	7	0	i64~-~64:0:start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	0	7	true	-1	-	0	7	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	0	8	true	-1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:-7:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	0	9	true	-1	-	0	0	1	i64~-~64:7:start=1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidates	widen	1	icmp_zero	78	45
+recurrence_expressions.ll	f	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:-10:limit=1;start=-1;stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:start=-1~64:0:|i64~-~64:-10:limit=1;stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	2	true	1	-	0	-10	1	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1;stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	3	true	1	-	0	-10	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	4	true	1	-	0	-10	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	5	true	1	-	0	-10	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1;stride=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	6	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:-10:limit=1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	7	true	1	-	0	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-10:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	8	true	1	-	0	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:-10:limit=1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	9	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-10:stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	10	true	1	-	0	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-10:stride=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	11	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:-10:limit=1;stride=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	12	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:-10:limit=1;start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	13	true	1	-	0	-10	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1;start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	14	true	1	-	0	-10	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	15	true	1	-	0	-10	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	16	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-10:start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	17	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-10:start=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	18	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:-10:limit=1;start=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	19	true	1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:-10:start=-1;stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	20	true	1	-	0	-10	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1;stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	21	true	1	-	0	-10	2	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1;stride=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	22	true	1	-	0	0	2	i64~-~64:0:limit=1~64:0:|i64~-~64:-10:start=-1;stride=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	23	true	1	-	0	0	1	i64~-~64:-10:limit=1;start=-1;stride=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	24	true	1	-	0	-10	1	i64~-~64:0:limit=1;start=-1;stride=-1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	25	true	1	-	0	0	1	i64~-~64:-10:start=-1~64:0:|i64~-~64:0:limit=1;stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	26	true	1	-	0	-10	1	i64~-~64:0:start=-1;stride=-1~64:0:|i64~-~64:0:limit=1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	27	true	1	-	0	0	1	i64~-~64:-10:start=-1;stride=-1~64:0:|i64~-~64:0:limit=1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	28	true	1	-	0	-10	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	29	true	1	-	0	0	1	i64~-~64:-10:limit=1;start=-1~64:0:|i64~-~64:0:stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	30	true	1	-	0	0	1	i64~-~64:0:start=-1;stride=-1~64:0:|i64~-~64:-10:limit=1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	31	true	1	-	0	0	1	i64~-~64:0:limit=1;start=-1;stride=-1~64:0:|i64~-~64:-10:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	32	true	1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:-10:stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	33	true	1	-	0	0	1	i64~-~64:-10:stride=-1~64:0:|i64~-~64:0:limit=1;start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	34	true	1	-	0	-10	1	i64~-~64:0:limit=1;stride=-1~64:0:|i64~-~64:0:start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	35	true	1	-	0	0	1	i64~-~64:-10:limit=1;stride=-1~64:0:|i64~-~64:0:start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	36	true	1	-	0	0	1	i64~-~64:0:limit=1;stride=-1~64:0:|i64~-~64:-10:start=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	37	true	1	-	0	0	1	i64~-~64:-10:limit=1~64:0:|i64~-~64:0:start=-1;stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	38	true	0	-	-10	0	1	i64~-~64:0:limit=1;start=-1;stride=-1~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	39	true	1	-	-10	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:-3:stride=-1
+recurrence_expressions.ll	f	loop	candidate	widen	1	40	true	-1	-	0	0	1	i64~-~64:0:start=-1~64:0:|i64~-~64:10:limit=-1;stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	41	true	-1	-	0	-10	1	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=-1;stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	42	true	-1	-	0	-10	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=-1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	43	true	-1	-	0	-10	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	44	true	-1	-	0	-10	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1;stride=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	45	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:10:limit=-1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	46	true	-1	-	0	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:10:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	47	true	-1	-	0	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:-10:limit=1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	48	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:10:stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	49	true	-1	-	0	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-10:stride=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	50	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:-10:limit=1;stride=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	51	true	-1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:10:limit=-1;start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	52	true	-1	-	0	-10	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=-1;start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	53	true	-1	-	0	-10	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	54	true	-1	-	0	-10	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	55	true	-1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:10:start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	56	true	-1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-10:start=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	57	true	-1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:-10:limit=1;start=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	58	true	-1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:10:start=1;stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	59	true	-1	-	0	-10	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=1;stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	60	true	-1	-	0	-10	2	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1;stride=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	61	true	-1	-	0	0	2	i64~-~64:0:limit=1~64:0:|i64~-~64:-10:start=-1;stride=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	62	true	-1	-	0	0	1	i64~-~64:-10:limit=1;start=-1;stride=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	63	true	-1	-	0	-10	1	i64~-~64:0:limit=1;start=-1;stride=-1~64:0:|i64~-~64:0:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	64	true	-1	-	0	0	1	i64~-~64:-10:start=-1~64:0:|i64~-~64:0:limit=-1;stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	65	true	-1	-	0	-10	1	i64~-~64:0:start=-1;stride=-1~64:0:|i64~-~64:0:limit=-1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	66	true	-1	-	0	0	1	i64~-~64:-10:start=-1;stride=-1~64:0:|i64~-~64:0:limit=-1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	67	true	-1	-	0	-10	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	68	true	-1	-	0	0	1	i64~-~64:-10:limit=1;start=-1~64:0:|i64~-~64:0:stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	69	true	-1	-	0	0	1	i64~-~64:0:start=-1;stride=-1~64:0:|i64~-~64:10:limit=-1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	70	true	-1	-	0	0	1	i64~-~64:0:limit=1;start=-1;stride=-1~64:0:|i64~-~64:10:~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	71	true	-1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:10:stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	72	true	-1	-	0	0	1	i64~-~64:-10:stride=-1~64:0:|i64~-~64:0:limit=-1;start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	73	true	-1	-	0	-10	1	i64~-~64:0:limit=1;stride=-1~64:0:|i64~-~64:0:start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	74	true	-1	-	0	0	1	i64~-~64:-10:limit=1;stride=-1~64:0:|i64~-~64:0:start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	75	true	-1	-	0	0	1	i64~-~64:0:limit=1;stride=-1~64:0:|i64~-~64:10:start=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	76	true	-1	-	0	0	1	i64~-~64:-10:limit=1~64:0:|i64~-~64:0:start=1;stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidate	widen	1	77	false	-1	-	-10	0	0	i64~-~64:0:limit=-1;start=1;stride=1~64:3:stride=1
+recurrence_expressions.ll	f	loop	candidates	widen	2	address	15	14
+recurrence_expressions.ll	f	loop	candidate	widen	2	0	true	0	-	0	0	1	ptr~base~64:0:start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	1	true	1	-	0	0	1	i64~-~64:0:start=3~64:0:|ptr~base~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	2	true	1	-	0	0	2	i64~-~64:0:start=3~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	4	true	1	-	0	0	1	ptr~base~64:0:start=3~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	5	true	0	-	-28	0	1	ptr~base~64:28:start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	6	true	1	-	-28	0	1	i64~-~64:28:start=3~64:0:|ptr~base~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	7	true	1	-	-28	0	1	i64~-~64:0:start=3~64:0:|ptr~base~64:28:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	8	true	1	-	-28	0	2	i64~-~64:28:start=3~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	9	true	1	-	-28	0	2	i64~-~64:0:start=3~64:0:|ptr~base~64:28:~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	10	true	1	-	-28	0	2	i64~-~64:0:start=3~64:0:|ptr~base~64:0:~64:0:|i64~-~64:28:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	11	true	1	-	-28	0	1	ptr~base~64:28:~64:0:|i64~-~64:0:start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	12	true	1	-	-28	0	1	ptr~base~64:0:~64:0:|i64~-~64:28:start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	13	true	1	-	-28	0	1	ptr~base~64:28:start=3~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	2	14	true	1	-	-28	0	1	ptr~base~64:0:start=3~64:0:|i64~-~64:28:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidates	widen	3	basic	15	14
+recurrence_expressions.ll	f	loop	candidate	widen	3	0	true	0	-	0	0	1	i64~-~64:28:base=1;start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	1	true	0	-	0	28	1	i64~-~64:0:base=1;start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	2	true	1	-	0	28	1	i64~-~64:0:start=3~64:0:|i64~-~64:0:base=1~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	3	true	1	-	0	28	2	i64~-~64:0:start=3~64:0:|i64~-~64:0:base=1~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	4	true	1	-	0	28	1	i64~-~64:0:base=1~64:0:|i64~-~64:0:start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	5	true	1	-	0	28	1	i64~-~64:0:base=1;start=3~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	6	true	1	-	0	0	1	i64~-~64:0:start=3~64:0:|i64~-~64:28:base=1~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	7	true	1	-	0	0	2	i64~-~64:0:start=3~64:0:|i64~-~64:0:base=1~64:0:|i64~-~64:28:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	8	true	1	-	0	0	2	i64~-~64:0:start=3~64:0:|i64~-~64:28:base=1~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	9	true	1	-	0	0	1	i64~-~64:0:base=1~64:0:|i64~-~64:28:start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	10	true	1	-	0	0	2	i64~-~64:0:base=1~64:0:|i64~-~64:28:start=3~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	11	true	1	-	0	0	1	i64~-~64:28:base=1;start=3~64:0:|i64~-~64:0:~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	12	true	1	-	0	0	1	i64~-~64:28:start=3~64:0:|i64~-~64:0:base=1~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	13	true	1	-	0	0	1	i64~-~64:28:base=1~64:0:|i64~-~64:0:start=3~64:12:stride=4
+recurrence_expressions.ll	f	loop	candidate	widen	3	14	true	1	-	0	0	1	i64~-~64:0:base=1;start=3~64:0:|i64~-~64:28:~64:12:stride=4
 recurrence_expressions.ll	f	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,loop:11,loop:12,exit:0
 recurrence_merges.ll	merge	loop	inputs	-	-
 recurrence_merges.ll	merge	loop	candidates	initial	0	basic	1	1
@@ -427,6 +549,12 @@ recurrence_merges.ll	merge	loop	candidate	scale	0	1	true	1	-	0	0	1	i32~-~32:0:st
 recurrence_merges.ll	merge	loop	candidate	scale	0	2	true	1	-	0	0	2	i32~-~32:0:start=1~32:0:|i32~-~32:0:stride=1~32:0:|i32~-~32:0:~32:0:stride=1
 recurrence_merges.ll	merge	loop	candidate	scale	0	3	true	1	-	0	0	1	i32~-~32:0:stride=1~32:0:|i32~-~32:0:start=1~32:0:stride=1
 recurrence_merges.ll	merge	loop	candidate	scale	0	4	true	1	-	0	0	1	i32~-~32:0:start=1;stride=1~32:0:|i32~-~32:0:~32:0:stride=1
+recurrence_merges.ll	merge	loop	candidates	widen	0	basic	5	7
+recurrence_merges.ll	merge	loop	candidate	widen	0	0	true	0	-	0	0	1	i32~-~32:0:start=1;stride=1~32:0:stride=1
+recurrence_merges.ll	merge	loop	candidate	widen	0	1	true	1	-	0	0	1	i32~-~32:0:start=1~32:0:|i32~-~32:0:stride=1~32:0:stride=1
+recurrence_merges.ll	merge	loop	candidate	widen	0	2	true	1	-	0	0	2	i32~-~32:0:start=1~32:0:|i32~-~32:0:stride=1~32:0:|i32~-~32:0:~32:0:stride=1
+recurrence_merges.ll	merge	loop	candidate	widen	0	3	true	1	-	0	0	1	i32~-~32:0:stride=1~32:0:|i32~-~32:0:start=1~32:0:stride=1
+recurrence_merges.ll	merge	loop	candidate	widen	0	4	true	1	-	0	0	1	i32~-~32:0:start=1;stride=1~32:0:|i32~-~32:0:~32:0:stride=1
 recurrence_merges.ll	merge	loop	processed	loop:0,left:0,right:0
 recurrence_merges.ll	pointer	loop	inputs	-	-
 recurrence_merges.ll	pointer	loop	candidates	initial	0	basic	1	1
@@ -478,6 +606,15 @@ recurrence_merges.ll	pointer	loop	candidate	scale	1	1	true	1	-	0	0	1	i64~-~64:0:
 recurrence_merges.ll	pointer	loop	candidate	scale	1	2	true	1	-	0	0	2	i64~-~64:0:stride=1~64:0:|i64~-~64:0:base=1~64:0:|i64~-~64:0:~64:0:stride=1
 recurrence_merges.ll	pointer	loop	candidate	scale	1	3	true	1	-	0	0	1	i64~-~64:0:base=1~64:0:|i64~-~64:0:stride=1~64:0:stride=1
 recurrence_merges.ll	pointer	loop	candidate	scale	1	4	true	1	-	0	0	1	i64~-~64:0:base=1;stride=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_merges.ll	pointer	loop	candidates	widen	0	basic	2	3
+recurrence_merges.ll	pointer	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:base=1~64:0:stride=1
+recurrence_merges.ll	pointer	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:base=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_merges.ll	pointer	loop	candidates	widen	1	basic	5	7
+recurrence_merges.ll	pointer	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:0:base=1;stride=1~64:0:stride=1
+recurrence_merges.ll	pointer	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:stride=1~64:0:|i64~-~64:0:base=1~64:0:stride=1
+recurrence_merges.ll	pointer	loop	candidate	widen	1	2	true	1	-	0	0	2	i64~-~64:0:stride=1~64:0:|i64~-~64:0:base=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_merges.ll	pointer	loop	candidate	widen	1	3	true	1	-	0	0	1	i64~-~64:0:base=1~64:0:|i64~-~64:0:stride=1~64:0:stride=1
+recurrence_merges.ll	pointer	loop	candidate	widen	1	4	true	1	-	0	0	1	i64~-~64:0:base=1;stride=1~64:0:|i64~-~64:0:~64:0:stride=1
 recurrence_merges.ll	pointer	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4
 recurrence_invariants.ll	f	loop	inputs	-1	-
 recurrence_invariants.ll	f	loop	candidates	initial	0	basic	1	1
@@ -755,6 +892,94 @@ recurrence_invariants.ll	f	loop	candidate	scale	2	1	true	1	-	0	0	1	i64~-~64:0:s6
 recurrence_invariants.ll	f	loop	candidate	scale	2	2	true	1	-	0	0	2	i64~-~64:0:s64(8:0:seed=1)=4~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:1024:u64(8:0:seed=1)=4
 recurrence_invariants.ll	f	loop	candidate	scale	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:s64(8:0:seed=1)=4~64:1024:u64(8:0:seed=1)=4
 recurrence_invariants.ll	f	loop	candidate	scale	2	4	true	1	-	0	0	1	ptr~base~64:0:s64(8:0:seed=1)=4~64:0:|i64~-~64:0:~64:1024:u64(8:0:seed=1)=4
+recurrence_invariants.ll	f	loop	candidates	widen	0	basic	2	3
+recurrence_invariants.ll	f	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:s64(8:0:seed=1)=1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidates	widen	1	icmp_zero	78	45
+recurrence_invariants.ll	f	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:-256:limit=1;s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1;u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	2	true	1	-	0	-256	1	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1;u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	3	true	1	-	0	-256	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	4	true	1	-	0	-256	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	5	true	1	-	0	-256	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	6	true	1	-	0	0	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	7	true	1	-	0	0	3	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-256:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	8	true	1	-	0	0	3	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	9	true	1	-	0	0	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-256:u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	10	true	1	-	0	0	3	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-256:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	11	true	1	-	0	0	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	12	true	1	-	0	0	1	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1;s64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	13	true	1	-	0	-256	1	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1;s64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	14	true	1	-	0	-256	2	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:s64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	15	true	1	-	0	-256	2	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	16	true	1	-	0	0	2	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-256:s64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	17	true	1	-	0	0	3	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-256:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	18	true	1	-	0	0	2	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	19	true	1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:-256:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	20	true	1	-	0	-256	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	21	true	1	-	0	-256	2	i64~-~64:0:limit=1~64:0:|i64~-~64:0:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	22	true	1	-	0	0	2	i64~-~64:0:limit=1~64:0:|i64~-~64:-256:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	23	true	1	-	0	0	1	i64~-~64:-256:limit=1;s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	24	true	1	-	0	-256	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	25	true	1	-	0	0	1	i64~-~64:-256:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1;u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	26	true	1	-	0	-256	1	i64~-~64:0:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	27	true	1	-	0	0	1	i64~-~64:-256:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	28	true	1	-	0	-256	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	29	true	1	-	0	0	1	i64~-~64:-256:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	30	true	1	-	0	0	1	i64~-~64:0:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	31	true	1	-	0	0	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	32	true	1	-	0	0	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	33	true	1	-	0	0	1	i64~-~64:-256:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1;s64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	34	true	1	-	0	-256	1	i64~-~64:0:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:s64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	35	true	1	-	0	0	1	i64~-~64:-256:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:s64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	36	true	1	-	0	0	1	i64~-~64:0:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:s64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	37	true	1	-	0	0	1	i64~-~64:-256:limit=1~64:0:|i64~-~64:0:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	38	true	0	-	-256	0	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	39	true	1	-	-256	0	3	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:-256:u64(8:0:seed=1)=-1
+recurrence_invariants.ll	f	loop	candidate	widen	1	40	true	-1	-	0	0	1	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:256:limit=-1;u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	41	true	-1	-	0	-256	1	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=-1;u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	42	true	-1	-	0	-256	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=-1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	43	true	-1	-	0	-256	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	44	true	-1	-	0	-256	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	45	true	-1	-	0	0	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:256:limit=-1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	46	true	-1	-	0	0	3	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:256:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	47	true	-1	-	0	0	3	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	48	true	-1	-	0	0	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:256:u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	49	true	-1	-	0	0	3	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-256:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	50	true	-1	-	0	0	2	i64~-~64:0:s64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	51	true	-1	-	0	0	1	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:256:limit=-1;s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	52	true	-1	-	0	-256	1	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=-1;s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	53	true	-1	-	0	-256	2	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	54	true	-1	-	0	-256	2	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	55	true	-1	-	0	0	2	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:256:s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	56	true	-1	-	0	0	3	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-256:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	57	true	-1	-	0	0	2	i64~-~64:0:u64(8:0:seed=1)=-1~64:0:|i64~-~64:-256:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	58	true	-1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:256:s64(8:0:seed=1)=1;u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	59	true	-1	-	0	-256	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:s64(8:0:seed=1)=1;u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	60	true	-1	-	0	-256	2	i64~-~64:0:limit=1~64:0:|i64~-~64:0:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	61	true	-1	-	0	0	2	i64~-~64:0:limit=1~64:0:|i64~-~64:-256:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	62	true	-1	-	0	0	1	i64~-~64:-256:limit=1;s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	63	true	-1	-	0	-256	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	64	true	-1	-	0	0	1	i64~-~64:-256:s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=-1;u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	65	true	-1	-	0	-256	1	i64~-~64:0:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=-1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	66	true	-1	-	0	0	1	i64~-~64:-256:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=-1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	67	true	-1	-	0	-256	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	68	true	-1	-	0	0	1	i64~-~64:-256:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:0:u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	69	true	-1	-	0	0	1	i64~-~64:0:s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:256:limit=-1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	70	true	-1	-	0	0	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:256:~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	71	true	-1	-	0	0	1	i64~-~64:0:limit=1;s64(8:0:seed=1)=-1~64:0:|i64~-~64:256:u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	72	true	-1	-	0	0	1	i64~-~64:-256:u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:limit=-1;s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	73	true	-1	-	0	-256	1	i64~-~64:0:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	74	true	-1	-	0	0	1	i64~-~64:-256:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:0:s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	75	true	-1	-	0	0	1	i64~-~64:0:limit=1;u64(8:0:seed=1)=-1~64:0:|i64~-~64:256:s64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	76	true	-1	-	0	0	1	i64~-~64:-256:limit=1~64:0:|i64~-~64:0:s64(8:0:seed=1)=1;u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidate	widen	1	77	false	-1	-	-256	0	0	i64~-~64:0:limit=-1;s64(8:0:seed=1)=1;u64(8:0:seed=1)=1~64:256:u64(8:0:seed=1)=1
+recurrence_invariants.ll	f	loop	candidates	widen	2	address	5	7
+recurrence_invariants.ll	f	loop	candidate	widen	2	0	true	0	-	0	0	1	ptr~base~64:0:s64(8:0:seed=1)=4~64:1024:u64(8:0:seed=1)=4
+recurrence_invariants.ll	f	loop	candidate	widen	2	1	true	1	-	0	0	1	i64~-~64:0:s64(8:0:seed=1)=4~64:0:|ptr~base~64:0:~64:1024:u64(8:0:seed=1)=4
+recurrence_invariants.ll	f	loop	candidate	widen	2	2	true	1	-	0	0	2	i64~-~64:0:s64(8:0:seed=1)=4~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:1024:u64(8:0:seed=1)=4
+recurrence_invariants.ll	f	loop	candidate	widen	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:s64(8:0:seed=1)=4~64:1024:u64(8:0:seed=1)=4
+recurrence_invariants.ll	f	loop	candidate	widen	2	4	true	1	-	0	0	1	ptr~base~64:0:s64(8:0:seed=1)=4~64:0:|i64~-~64:0:~64:1024:u64(8:0:seed=1)=4
 recurrence_invariants.ll	f	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6
 recurrence_entries.ll	multiple	loop	inputs	-	-
 recurrence_entries.ll	multiple	loop	candidates	initial	0	basic	1	1
@@ -774,6 +999,9 @@ recurrence_entries.ll	multiple	loop	candidate	constant_offset	0	1	true	0	-	0	7	1
 recurrence_entries.ll	multiple	loop	candidates	scale	0	basic	2	2
 recurrence_entries.ll	multiple	loop	candidate	scale	0	0	true	0	-	0	0	1	i32~-~32:7:~32:0:stride=1
 recurrence_entries.ll	multiple	loop	candidate	scale	0	1	true	0	-	0	7	1	i32~-~32:0:~32:0:stride=1
+recurrence_entries.ll	multiple	loop	candidates	widen	0	basic	2	2
+recurrence_entries.ll	multiple	loop	candidate	widen	0	0	true	0	-	0	0	1	i32~-~32:7:~32:0:stride=1
+recurrence_entries.ll	multiple	loop	candidate	widen	0	1	true	0	-	0	7	1	i32~-~32:0:~32:0:stride=1
 recurrence_entries.ll	multiple	loop	processed	loop:0,loop:1,exit:0
 recurrence_entries.ll	conflicting	loop	inputs	-	-
 recurrence_entries.ll	conflicting	loop	processed	loop:0
@@ -878,6 +1106,24 @@ recurrence_products.ll	products	loop	candidate	scale	3	1	true	1	-	0	0	1	i64~-~64
 recurrence_products.ll	products	loop	candidate	scale	3	2	true	1	-	0	0	2	i64~-~64:0:p64(a,start)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:p64(a,b,c)=1
 recurrence_products.ll	products	loop	candidate	scale	3	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:p64(a,start)=1~64:0:p64(a,b,c)=1
 recurrence_products.ll	products	loop	candidate	scale	3	4	true	1	-	0	0	1	ptr~base~64:0:p64(a,start)=1~64:0:|i64~-~64:0:~64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	candidates	widen	0	basic	2	3
+recurrence_products.ll	products	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:start=1~64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	candidates	widen	1	basic	5	7
+recurrence_products.ll	products	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:0:p64(b,c)=1;start=1~64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:p64(b,c)=1~64:0:|i64~-~64:0:start=1~64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	1	2	true	1	-	0	0	2	i64~-~64:0:p64(b,c)=1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	1	3	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:p64(b,c)=1~64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	1	4	true	1	-	0	0	1	i64~-~64:0:p64(b,c)=1;start=1~64:0:|i64~-~64:0:~64:0:p64(b,c)=1
+recurrence_products.ll	products	loop	candidates	widen	2	basic	2	3
+recurrence_products.ll	products	loop	candidate	widen	2	0	true	0	-	0	0	1	i64~-~64:0:p64(a,l(64:0:p64(b,c)=-1;start=1))=1~64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	2	1	true	1	-	0	0	1	i64~-~64:0:p64(a,l(64:0:p64(b,c)=-1;start=1))=1~64:0:|i64~-~64:0:~64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	candidates	widen	3	address	5	7
+recurrence_products.ll	products	loop	candidate	widen	3	0	true	0	-	0	0	1	ptr~base~64:0:p64(a,start)=1~64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	3	1	true	1	-	0	0	1	i64~-~64:0:p64(a,start)=1~64:0:|ptr~base~64:0:~64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	3	2	true	1	-	0	0	2	i64~-~64:0:p64(a,start)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	3	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:p64(a,start)=1~64:0:p64(a,b,c)=1
+recurrence_products.ll	products	loop	candidate	widen	3	4	true	1	-	0	0	1	ptr~base~64:0:p64(a,start)=1~64:0:|i64~-~64:0:~64:0:p64(a,b,c)=1
 recurrence_products.ll	products	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:5,loop:6,loop:7,exit:0
 recurrence_quotients.ll	quotients	loop	inputs	-	-
 recurrence_quotients.ll	quotients	loop	candidates	initial	0	basic	1	1
@@ -909,6 +1155,11 @@ recurrence_quotients.ll	quotients	loop	candidate	scale	0	0	true	0	-	0	0	1	i64~-~
 recurrence_quotients.ll	quotients	loop	candidates	scale	1	basic	2	3
 recurrence_quotients.ll	quotients	loop	candidate	scale	1	0	true	0	-	0	0	1	i64~-~64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=-16~64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=16
 recurrence_quotients.ll	quotients	loop	candidate	scale	1	1	true	1	-	0	0	1	i64~-~64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=-16~64:0:|i64~-~64:0:~64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=16
+recurrence_quotients.ll	quotients	loop	candidates	widen	0	basic	1	1
+recurrence_quotients.ll	quotients	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:~64:0:q3(64:9:a=1)=1
+recurrence_quotients.ll	quotients	loop	candidates	widen	1	basic	2	3
+recurrence_quotients.ll	quotients	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=-16~64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=16
+recurrence_quotients.ll	quotients	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=-16~64:0:|i64~-~64:0:~64:0:p64(q3(64:9:a=1),u64(4:0:q16(64:0:a=1)=1))=16
 recurrence_quotients.ll	quotients	loop	processed	loop:0,loop:14,loop:15,loop:20,loop:21,exit:0
 recurrence_quotients.ll	narrow	loop	inputs	-	-
 recurrence_quotients.ll	narrow	loop	processed	-
@@ -942,6 +1193,11 @@ recurrence_minmax.ll	minmax	loop	candidate	scale	0	0	true	0	-	0	0	1	i64~-~64:0:p
 recurrence_minmax.ll	minmax	loop	candidate	scale	0	1	true	1	-	0	0	1	i64~-~64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=-1~64:0:|i64~-~64:0:~64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=1
 recurrence_minmax.ll	minmax	loop	candidates	scale	1	basic	1	1
 recurrence_minmax.ll	minmax	loop	candidate	scale	1	0	true	0	-	0	0	1	i64~-~64:0:~64:0:smin64(64:0:a=1,64:0:b=1)=1
+recurrence_minmax.ll	minmax	loop	candidates	widen	0	basic	2	3
+recurrence_minmax.ll	minmax	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=-1~64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=1
+recurrence_minmax.ll	minmax	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=-1~64:0:|i64~-~64:0:~64:0:p64(smin64(64:0:a=1,64:0:b=1),umax64(64:0:a=1,64:0:b=1))=1
+recurrence_minmax.ll	minmax	loop	candidates	widen	1	basic	1	1
+recurrence_minmax.ll	minmax	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:0:~64:0:smin64(64:0:a=1,64:0:b=1)=1
 recurrence_minmax.ll	minmax	loop	processed	loop:0,loop:38,loop:41,loop:42,exit:0
 recurrence_enclosing.ll	nested	outer	inputs	-	64,8
 recurrence_enclosing.ll	nested	outer	candidates	initial	0	basic	1	1
@@ -1027,6 +1283,23 @@ recurrence_enclosing.ll	nested	outer	candidate	scale	2	4	true	1	-	0	0	2	i64~-~64
 recurrence_enclosing.ll	nested	outer	candidates	scale	3	basic	2	2
 recurrence_enclosing.ll	nested	outer	candidate	scale	3	0	true	0	-	0	0	1	i64~-~64:11:~64:0:stride=1
 recurrence_enclosing.ll	nested	outer	candidate	scale	3	1	true	0	-	0	11	1	i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidates	widen	0	basic	2	3
+recurrence_enclosing.ll	nested	outer	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidates	widen	1	basic	4	6
+recurrence_enclosing.ll	nested	outer	candidate	widen	1	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	1	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	1	2	true	0	-	0	0	1	i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	1	3	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidates	widen	2	basic	5	8
+recurrence_enclosing.ll	nested	outer	candidate	widen	2	0	true	1	-	0	0	1	i64~-~64:0:j=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	2	1	true	1	-	0	0	2	i64~-~64:0:j=1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	2	2	true	1	-	0	0	3	i64~-~64:0:j=1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	2	3	true	1	-	0	0	2	i64~-~64:0:j=1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	2	4	true	1	-	0	0	2	i64~-~64:0:j=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidates	widen	3	basic	2	2
+recurrence_enclosing.ll	nested	outer	candidate	widen	3	0	true	0	-	0	0	1	i64~-~64:11:~64:0:stride=1
+recurrence_enclosing.ll	nested	outer	candidate	widen	3	1	true	0	-	0	11	1	i64~-~64:0:~64:0:stride=1
 recurrence_enclosing.ll	nested	outer	processed	outer:0,outer:1,inner:1,inner:2,inner:3,inner:4,inner:5,inner:6,inner:7,inner:8,latch:0,latch:1,exit:0
 recurrence_enclosing.ll	nested	inner	inputs	-	-
 recurrence_enclosing.ll	nested	inner	candidates	initial	0	basic	1	1
@@ -1108,6 +1381,22 @@ recurrence_enclosing.ll	nested	inner	candidate	scale	0	11	true	1	-	0	0	1	i64~-~6
 recurrence_enclosing.ll	nested	inner	candidate	scale	0	12	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
 recurrence_enclosing.ll	nested	inner	candidate	scale	0	13	true	1	-	0	0	1	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
 recurrence_enclosing.ll	nested	inner	candidate	scale	0	14	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidates	widen	0	basic	15	15
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	3	true	1	-	0	0	3	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	4	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	5	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	6	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	7	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	8	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	9	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	10	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	11	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	12	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:router(64:0:;64:0:stride=1)=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	13	true	1	-	0	0	1	i64~-~64:0:router(64:0:stride=-1;64:0:stride=1)=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+recurrence_enclosing.ll	nested	inner	candidate	widen	0	14	true	1	-	0	0	1	i64~-~64:0:router(64:0:start=1;64:0:stride=1)=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
 recurrence_enclosing.ll	nested	inner	processed	inner:0,inner:1,inner:9,exit:0
 recurrence_enclosing.ll	three_levels	outer	inputs	8	-
 recurrence_enclosing.ll	three_levels	outer	candidates	initial	0	basic	1	2
@@ -1144,6 +1433,12 @@ recurrence_enclosing.ll	three_levels	outer	candidate	scale	0	1	true	1	-	0	-2	1	p
 recurrence_enclosing.ll	three_levels	outer	candidates	scale	1	basic	2	3
 recurrence_enclosing.ll	three_levels	outer	candidate	scale	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:16:
 recurrence_enclosing.ll	three_levels	outer	candidate	scale	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:16:
+recurrence_enclosing.ll	three_levels	outer	candidates	widen	0	basic	2	3
+recurrence_enclosing.ll	three_levels	outer	candidate	widen	0	0	true	1	-	0	0	1	ptr~q~64:0:j=1;k=1~64:0:|i64~-~64:-2:~64:2:
+recurrence_enclosing.ll	three_levels	outer	candidate	widen	0	1	true	1	-	0	-2	1	ptr~q~64:0:j=1;k=1~64:0:|i64~-~64:0:~64:2:
+recurrence_enclosing.ll	three_levels	outer	candidates	widen	1	basic	2	3
+recurrence_enclosing.ll	three_levels	outer	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:16:
+recurrence_enclosing.ll	three_levels	outer	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:16:
 recurrence_enclosing.ll	three_levels	outer	processed	outer:0,outer:1,middle:1,inner:1,inner:2,inner:3,inner:4,inner:5,outer_latch:0,outer_latch:1,exit:0
 recurrence_enclosing.ll	three_levels	middle	inputs	-	-
 recurrence_enclosing.ll	three_levels	middle	candidates	initial	0	basic	1	2
@@ -1367,6 +1662,52 @@ recurrence_enclosing.ll	three_levels	middle	candidate	scale	1	1	true	1	-	0	0	1	p
 recurrence_enclosing.ll	three_levels	middle	candidate	scale	1	2	true	1	-	0	0	2	ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:16:)=1~64:0:|i64~-~64:0:~64:8:
 recurrence_enclosing.ll	three_levels	middle	candidate	scale	1	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:16:)=1~64:0:|ptr~base~64:0:~64:8:
 recurrence_enclosing.ll	three_levels	middle	candidate	scale	1	4	true	1	-	0	0	1	ptr~base~64:0:router(64:0:;64:16:)=1~64:0:|i64~-~64:0:~64:8:
+recurrence_enclosing.ll	three_levels	middle	candidates	widen	0	basic	39	31
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	0	true	1	-	0	0	1	i64~-~64:0:k=1~64:0:|ptr~base~64:0:router(64:-5:stride=-1;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	1	true	1	-	0	-5	1	i64~-~64:0:k=1~64:0:|ptr~base~64:0:router(64:0:stride=-1;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	2	true	1	-	0	-5	2	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:router(64:0:;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	3	true	1	-	0	-5	3	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	4	true	1	-	0	-5	3	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	5	true	1	-	0	-5	3	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	6	true	1	-	0	-5	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:stride=-1;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	7	true	1	-	0	-5	3	i64~-~64:0:k=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:stride=-1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	8	true	1	-	0	-5	3	i64~-~64:0:k=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:stride=-1;64:18:)=1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	9	true	1	-	0	-5	2	i64~-~64:0:k=1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:stride=-1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	10	true	1	-	0	-5	3	i64~-~64:0:k=1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:stride=-1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	11	true	1	-	0	-5	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:router(64:0:stride=-1;64:18:)=1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	12	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:router(64:-5:;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	13	true	1	-	0	0	3	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:-5:;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	14	true	1	-	0	0	4	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:-5:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	15	true	1	-	0	0	4	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:-5:;64:18:)=1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	16	true	1	-	0	0	3	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:-5:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	17	true	1	-	0	0	4	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:-5:~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	18	true	1	-	0	0	3	i64~-~64:0:k=1~64:0:|i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:router(64:-5:;64:18:)=1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	19	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:-5:stride=-1;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	20	true	1	-	0	0	3	i64~-~64:0:k=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:-5:stride=-1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	21	true	1	-	0	0	4	i64~-~64:0:k=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:-5:stride=-1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	22	true	1	-	0	0	3	i64~-~64:0:k=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:-5:stride=-1;64:18:)=1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	23	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:-5:stride=-1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	24	true	1	-	0	0	3	i64~-~64:0:k=1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:-5:stride=-1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	25	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:router(64:-5:stride=-1;64:18:)=1~64:0:|i64~-~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	26	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|i64~-~64:-5:stride=-1~64:0:|ptr~base~64:0:router(64:0:;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	27	true	1	-	0	-5	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	28	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|ptr~base~64:-5:stride=-1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	29	true	1	-	0	-5	2	i64~-~64:0:k=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:18:)=1~64:0:|ptr~base~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	30	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|i64~-~64:0:router(64:-5:stride=-1;64:18:)=1~64:0:|ptr~base~64:0:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	31	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|ptr~base~64:-5:~64:0:|i64~-~64:0:router(64:0:stride=-1;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	32	true	1	-	0	-5	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:stride=-1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	33	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:router(64:-5:;64:18:)=1~64:0:|i64~-~64:0:stride=-1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	34	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|i64~-~64:0:router(64:-5:;64:18:)=1~64:0:|ptr~base~64:0:stride=-1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	35	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:stride=-1~64:0:|i64~-~64:0:router(64:-5:;64:18:)=1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	36	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:router(64:0:stride=-1;64:18:)=1~64:0:|i64~-~64:-5:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	37	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|i64~-~64:0:router(64:0:stride=-1;64:18:)=1~64:0:|ptr~base~64:-5:~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	0	38	true	1	-	0	0	2	i64~-~64:0:k=1~64:0:|ptr~base~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:-5:stride=-1~64:8:stride=1
+recurrence_enclosing.ll	three_levels	middle	candidates	widen	1	basic	5	7
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:router(64:0:;64:16:)=1~64:8:
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:16:)=1~64:8:
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	1	2	true	1	-	0	0	2	ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:16:)=1~64:0:|i64~-~64:0:~64:8:
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	1	3	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:16:)=1~64:0:|ptr~base~64:0:~64:8:
+recurrence_enclosing.ll	three_levels	middle	candidate	widen	1	4	true	1	-	0	0	1	ptr~base~64:0:router(64:0:;64:16:)=1~64:0:|i64~-~64:0:~64:8:
 recurrence_enclosing.ll	three_levels	middle	processed	middle:0,middle:1,inner:1,inner:2,inner:3,inner:4,inner:5,middle_latch:0,middle_latch:1,exit:0
 recurrence_enclosing.ll	three_levels	inner	inputs	-	-
 recurrence_enclosing.ll	three_levels	inner	candidates	initial	0	basic	1	1
@@ -1563,6 +1904,47 @@ recurrence_enclosing.ll	three_levels	inner	candidate	scale	0	36	true	1	-	0	0	1	p
 recurrence_enclosing.ll	three_levels	inner	candidate	scale	0	37	true	1	-	0	0	1	ptr~base~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:rmiddle(64:2:;64:8:stride=1)=1~64:1:
 recurrence_enclosing.ll	three_levels	inner	candidate	scale	0	38	true	1	-	0	0	1	i64~-~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:0:|ptr~base~64:2:~64:1:
 recurrence_enclosing.ll	three_levels	inner	candidate	scale	0	39	true	1	-	0	0	1	ptr~base~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|i64~-~64:0:router(64:2:;64:18:)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidates	widen	0	basic	40	30
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:0:rmiddle(64:0:router(64:2:;64:18:)=1;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	1	true	0	-	0	2	1	ptr~base~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	2	true	1	-	0	2	1	ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	3	true	1	-	0	2	2	ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	4	true	1	-	0	2	1	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	5	true	1	-	0	2	2	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	6	true	1	-	0	2	2	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	7	true	1	-	0	2	2	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	8	true	1	-	0	2	1	i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:0:router(64:0:;64:18:)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	9	true	1	-	0	2	2	i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	10	true	1	-	0	2	2	i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	11	true	1	-	0	2	1	ptr~base~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	12	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:0:router(64:2:;64:18:)=1;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	13	true	1	-	0	0	2	ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:0:|i64~-~64:2:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	14	true	1	-	0	0	2	ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:0:router(64:2:;64:18:)=1;64:8:stride=1)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	15	true	1	-	0	0	1	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:rmiddle(64:2:;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	16	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:2:;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	17	true	1	-	0	0	3	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|i64~-~64:2:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	18	true	1	-	0	0	3	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:rmiddle(64:2:;64:8:stride=1)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	19	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:2:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	20	true	1	-	0	0	3	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:2:~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	21	true	1	-	0	0	2	i64~-~64:0:router(64:0:;64:18:)=1~64:0:|ptr~base~64:0:rmiddle(64:2:;64:8:stride=1)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	22	true	1	-	0	0	1	i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:0:router(64:2:;64:18:)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	23	true	1	-	0	0	2	i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:2:;64:18:)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	24	true	1	-	0	0	3	i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:router(64:2:;64:18:)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	25	true	1	-	0	0	2	i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|ptr~base~64:0:router(64:2:;64:18:)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	26	true	1	-	0	0	1	ptr~base~64:0:rmiddle(64:0:router(64:2:;64:18:)=1;64:8:stride=1)=1~64:0:|i64~-~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	27	true	1	-	0	0	1	ptr~base~64:2:~64:0:|i64~-~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	28	true	1	-	0	0	1	i64~-~64:0:router(64:2:;64:18:)=1~64:0:|ptr~base~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	29	true	1	-	0	2	1	ptr~base~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	30	true	1	-	0	0	1	ptr~base~64:0:router(64:2:;64:18:)=1~64:0:|i64~-~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	31	true	1	-	0	2	1	i64~-~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:0:|ptr~base~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	32	true	1	-	0	0	1	i64~-~64:0:rmiddle(64:0:router(64:2:;64:18:)=1;64:8:stride=1)=1~64:0:|ptr~base~64:0:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	33	true	1	-	0	0	1	i64~-~64:0:rmiddle(64:2:;64:8:stride=1)=1~64:0:|ptr~base~64:0:router(64:0:;64:18:)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	34	true	1	-	0	2	1	ptr~base~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	35	true	1	-	0	0	1	ptr~base~64:0:rmiddle(64:2:;64:8:stride=1)=1~64:0:|i64~-~64:0:router(64:0:;64:18:)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	36	true	1	-	0	0	1	ptr~base~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:0:|i64~-~64:2:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	37	true	1	-	0	0	1	ptr~base~64:0:router(64:0:;64:18:)=1~64:0:|i64~-~64:0:rmiddle(64:2:;64:8:stride=1)=1~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	38	true	1	-	0	0	1	i64~-~64:0:rmiddle(64:0:router(64:0:;64:18:)=1;64:8:stride=1)=1~64:0:|ptr~base~64:2:~64:1:
+recurrence_enclosing.ll	three_levels	inner	candidate	widen	0	39	true	1	-	0	0	1	ptr~base~64:0:rmiddle(64:0:;64:8:stride=1)=1~64:0:|i64~-~64:0:router(64:2:;64:18:)=1~64:1:
 recurrence_enclosing.ll	three_levels	inner	processed	inner:0,inner:3,inner:5,inner:6,exit:0
 recurrence_extensions.ll	flagged	loop	inputs	-	8,64
 recurrence_extensions.ll	flagged	loop	candidates	initial	0	basic	1	1
@@ -1629,6 +2011,18 @@ recurrence_extensions.ll	flagged	loop	candidate	scale	1	1	true	1	-	0	0	1	i64~-~6
 recurrence_extensions.ll	flagged	loop	candidate	scale	1	2	true	1	-	0	0	2	i64~-~64:0:s64(8:0:start=1)=1~64:0:|i64~-~64:0:s64(8:0:stride=1)=-1~64:0:|i64~-~64:0:~64:0:s64(8:0:stride=1)=1
 recurrence_extensions.ll	flagged	loop	candidate	scale	1	3	true	1	-	0	0	1	i64~-~64:0:s64(8:0:stride=1)=-1~64:0:|i64~-~64:0:s64(8:0:start=1)=1~64:0:s64(8:0:stride=1)=1
 recurrence_extensions.ll	flagged	loop	candidate	scale	1	4	true	1	-	0	0	1	i64~-~64:0:s64(8:0:start=1)=1;s64(8:0:stride=1)=-1~64:0:|i64~-~64:0:~64:0:s64(8:0:stride=1)=1
+recurrence_extensions.ll	flagged	loop	candidates	widen	0	basic	5	6
+recurrence_extensions.ll	flagged	loop	candidate	widen	0	0	true	0	-	0	0	1	i8~-~8:1:start=1~8:0:stride=1
+recurrence_extensions.ll	flagged	loop	candidate	widen	0	1	true	0	-	0	1	1	i8~-~8:0:start=1~8:0:stride=1
+recurrence_extensions.ll	flagged	loop	candidate	widen	0	2	true	1	-	0	1	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:0:stride=1
+recurrence_extensions.ll	flagged	loop	candidate	widen	0	3	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:1:~8:0:stride=1
+recurrence_extensions.ll	flagged	loop	candidate	widen	0	4	true	1	-	0	0	1	i8~-~8:1:start=1~8:0:|i8~-~8:0:~8:0:stride=1
+recurrence_extensions.ll	flagged	loop	candidates	widen	1	basic	5	7
+recurrence_extensions.ll	flagged	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:0:s64(8:0:start=1)=1;s64(8:0:stride=1)=-1~64:0:s64(8:0:stride=1)=1
+recurrence_extensions.ll	flagged	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:s64(8:0:start=1)=1~64:0:|i64~-~64:0:s64(8:0:stride=1)=-1~64:0:s64(8:0:stride=1)=1
+recurrence_extensions.ll	flagged	loop	candidate	widen	1	2	true	1	-	0	0	2	i64~-~64:0:s64(8:0:start=1)=1~64:0:|i64~-~64:0:s64(8:0:stride=1)=-1~64:0:|i64~-~64:0:~64:0:s64(8:0:stride=1)=1
+recurrence_extensions.ll	flagged	loop	candidate	widen	1	3	true	1	-	0	0	1	i64~-~64:0:s64(8:0:stride=1)=-1~64:0:|i64~-~64:0:s64(8:0:start=1)=1~64:0:s64(8:0:stride=1)=1
+recurrence_extensions.ll	flagged	loop	candidate	widen	1	4	true	1	-	0	0	1	i64~-~64:0:s64(8:0:start=1)=1;s64(8:0:stride=1)=-1~64:0:|i64~-~64:0:~64:0:s64(8:0:stride=1)=1
 recurrence_extensions.ll	flagged	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,loop:11,loop:12,loop:13,loop:14,loop:15,loop:16,loop:17,exit:0
 recurrence_extensions.ll	bounded	loop	inputs	1	8,64
 recurrence_extensions.ll	bounded	loop	candidates	initial	0	basic	1	1
@@ -1665,6 +2059,13 @@ recurrence_extensions.ll	bounded	loop	candidate	scale	0	1	true	0	-	0	5	1	i8~-~8:
 recurrence_extensions.ll	bounded	loop	candidates	scale	1	basic	2	2
 recurrence_extensions.ll	bounded	loop	candidate	scale	1	0	true	0	-	0	0	1	i64~-~64:1:~64:2:
 recurrence_extensions.ll	bounded	loop	candidate	scale	1	1	true	0	-	0	1	1	i64~-~64:0:~64:2:
+recurrence_extensions.ll	bounded	loop	candidates	widen	0	basic	3	3
+recurrence_extensions.ll	bounded	loop	candidate	widen	0	0	true	0	-	0	0	1	i8~-~8:5:~8:2:
+recurrence_extensions.ll	bounded	loop	candidate	widen	0	1	true	0	-	0	5	1	i8~-~8:0:~8:2:
+recurrence_extensions.ll	bounded	loop	candidate	widen	0	2	true	0	-	0	5	1	i64~-~64:0:~64:2:
+recurrence_extensions.ll	bounded	loop	candidates	widen	1	basic	2	2
+recurrence_extensions.ll	bounded	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:1:~64:2:
+recurrence_extensions.ll	bounded	loop	candidate	widen	1	1	true	0	-	0	1	1	i64~-~64:0:~64:2:
 recurrence_extensions.ll	bounded	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,exit:0
 recurrence_extensions.ll	falling_bounded	loop	inputs	1	8,64
 recurrence_extensions.ll	falling_bounded	loop	candidates	initial	0	basic	1	1
@@ -1718,6 +2119,17 @@ recurrence_extensions.ll	falling_bounded	loop	candidate	scale	1	1	true	0	-	0	100
 recurrence_extensions.ll	falling_bounded	loop	candidates	scale	2	basic	2	2
 recurrence_extensions.ll	falling_bounded	loop	candidate	scale	2	0	true	0	-	0	0	1	i64~-~64:102:~64:-2:
 recurrence_extensions.ll	falling_bounded	loop	candidate	scale	2	1	true	0	-	0	102	1	i64~-~64:0:~64:-2:
+recurrence_extensions.ll	falling_bounded	loop	candidates	widen	0	basic	3	3
+recurrence_extensions.ll	falling_bounded	loop	candidate	widen	0	0	true	0	-	0	0	1	i8~-~8:98:~8:-2:
+recurrence_extensions.ll	falling_bounded	loop	candidate	widen	0	1	true	0	-	0	98	1	i8~-~8:0:~8:-2:
+recurrence_extensions.ll	falling_bounded	loop	candidate	widen	0	2	true	0	-	0	98	1	i64~-~64:0:~64:-2:
+recurrence_extensions.ll	falling_bounded	loop	candidates	widen	1	basic	3	3
+recurrence_extensions.ll	falling_bounded	loop	candidate	widen	1	0	true	0	-	0	0	1	i8~-~8:100:~8:-2:
+recurrence_extensions.ll	falling_bounded	loop	candidate	widen	1	1	true	0	-	0	100	1	i8~-~8:0:~8:-2:
+recurrence_extensions.ll	falling_bounded	loop	candidate	widen	1	2	true	0	-	0	100	1	i64~-~64:0:~64:-2:
+recurrence_extensions.ll	falling_bounded	loop	candidates	widen	2	basic	2	2
+recurrence_extensions.ll	falling_bounded	loop	candidate	widen	2	0	true	0	-	0	0	1	i64~-~64:102:~64:-2:
+recurrence_extensions.ll	falling_bounded	loop	candidate	widen	2	1	true	0	-	0	102	1	i64~-~64:0:~64:-2:
 recurrence_extensions.ll	falling_bounded	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
 recurrence_extensions.ll	flagged_falling	loop	inputs	-	-
 recurrence_extensions.ll	flagged_falling	loop	candidates	initial	0	basic	1	1
@@ -1737,6 +2149,9 @@ recurrence_extensions.ll	flagged_falling	loop	candidate	constant_offset	0	1	true
 recurrence_extensions.ll	flagged_falling	loop	candidates	scale	0	basic	2	2
 recurrence_extensions.ll	flagged_falling	loop	candidate	scale	0	0	true	0	-	0	0	1	i64~-~64:102:~64:-2:
 recurrence_extensions.ll	flagged_falling	loop	candidate	scale	0	1	true	0	-	0	102	1	i64~-~64:0:~64:-2:
+recurrence_extensions.ll	flagged_falling	loop	candidates	widen	0	basic	2	2
+recurrence_extensions.ll	flagged_falling	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:102:~64:-2:
+recurrence_extensions.ll	flagged_falling	loop	candidate	widen	0	1	true	0	-	0	102	1	i64~-~64:0:~64:-2:
 recurrence_extensions.ll	flagged_falling	loop	processed	loop:0,loop:1,loop:2,exit:0
 recurrence_extensions.ll	sign_boundary	loop	inputs	-	-
 recurrence_extensions.ll	sign_boundary	loop	candidates	initial	0	basic	1	1
@@ -1773,6 +2188,12 @@ recurrence_extensions.ll	sign_boundary	loop	candidate	scale	0	1	true	0	-	0	121	1
 recurrence_extensions.ll	sign_boundary	loop	candidates	scale	1	basic	2	2
 recurrence_extensions.ll	sign_boundary	loop	candidate	scale	1	0	true	0	-	0	0	1	i8~-~8:120:~8:1:
 recurrence_extensions.ll	sign_boundary	loop	candidate	scale	1	1	true	0	-	0	120	1	i8~-~8:0:~8:1:
+recurrence_extensions.ll	sign_boundary	loop	candidates	widen	0	basic	2	2
+recurrence_extensions.ll	sign_boundary	loop	candidate	widen	0	0	true	0	-	0	0	1	i8~-~8:121:~8:1:
+recurrence_extensions.ll	sign_boundary	loop	candidate	widen	0	1	true	0	-	0	121	1	i8~-~8:0:~8:1:
+recurrence_extensions.ll	sign_boundary	loop	candidates	widen	1	basic	2	2
+recurrence_extensions.ll	sign_boundary	loop	candidate	widen	1	0	true	0	-	0	0	1	i8~-~8:120:~8:1:
+recurrence_extensions.ll	sign_boundary	loop	candidate	widen	1	1	true	0	-	0	120	1	i8~-~8:0:~8:1:
 recurrence_extensions.ll	sign_boundary	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4
 recurrence_extensions.ll	nested_extension	outer	inputs	1	8,64
 recurrence_extensions.ll	nested_extension	outer	candidates	initial	0	basic	1	1
@@ -1809,6 +2230,13 @@ recurrence_extensions.ll	nested_extension	outer	candidate	scale	0	1	true	0	-	0	1
 recurrence_extensions.ll	nested_extension	outer	candidates	scale	1	basic	2	2
 recurrence_extensions.ll	nested_extension	outer	candidate	scale	1	0	true	0	-	0	0	1	i64~-~64:-1:~64:1:
 recurrence_extensions.ll	nested_extension	outer	candidate	scale	1	1	true	0	-	0	-1	1	i64~-~64:0:~64:1:
+recurrence_extensions.ll	nested_extension	outer	candidates	widen	0	basic	3	3
+recurrence_extensions.ll	nested_extension	outer	candidate	widen	0	0	true	0	-	0	0	1	i8~-~8:1:~8:1:
+recurrence_extensions.ll	nested_extension	outer	candidate	widen	0	1	true	0	-	0	1	1	i8~-~8:0:~8:1:
+recurrence_extensions.ll	nested_extension	outer	candidate	widen	0	2	true	0	-	0	1	1	i64~-~64:0:~64:1:
+recurrence_extensions.ll	nested_extension	outer	candidates	widen	1	basic	2	2
+recurrence_extensions.ll	nested_extension	outer	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:-1:~64:1:
+recurrence_extensions.ll	nested_extension	outer	candidate	widen	1	1	true	0	-	0	-1	1	i64~-~64:0:~64:1:
 recurrence_extensions.ll	nested_extension	outer	processed	outer:0,inner:1,inner:2,latch:0,latch:1,exit:0
 recurrence_extensions.ll	nested_extension	inner	inputs	-	-
 recurrence_extensions.ll	nested_extension	inner	processed	inner:0,inner:3
@@ -1847,6 +2275,12 @@ recurrence_shifted.ll	scalar	loop	candidate	scale	0	1	true	1	-	0	0	1	i32~-~32:0:
 recurrence_shifted.ll	scalar	loop	candidate	scale	0	2	true	1	-	0	0	2	i32~-~32:0:stride=-1~32:0:|i32~-~32:0:start=1~32:0:|i32~-~32:0:~32:0:stride=1
 recurrence_shifted.ll	scalar	loop	candidate	scale	0	3	true	1	-	0	0	1	i32~-~32:0:start=1~32:0:|i32~-~32:0:stride=-1~32:0:stride=1
 recurrence_shifted.ll	scalar	loop	candidate	scale	0	4	true	1	-	0	0	1	i32~-~32:0:start=1;stride=-1~32:0:|i32~-~32:0:~32:0:stride=1
+recurrence_shifted.ll	scalar	loop	candidates	widen	0	basic	5	7
+recurrence_shifted.ll	scalar	loop	candidate	widen	0	0	true	0	-	0	0	1	i32~-~32:0:start=1;stride=-1~32:0:stride=1
+recurrence_shifted.ll	scalar	loop	candidate	widen	0	1	true	1	-	0	0	1	i32~-~32:0:stride=-1~32:0:|i32~-~32:0:start=1~32:0:stride=1
+recurrence_shifted.ll	scalar	loop	candidate	widen	0	2	true	1	-	0	0	2	i32~-~32:0:stride=-1~32:0:|i32~-~32:0:start=1~32:0:|i32~-~32:0:~32:0:stride=1
+recurrence_shifted.ll	scalar	loop	candidate	widen	0	3	true	1	-	0	0	1	i32~-~32:0:start=1~32:0:|i32~-~32:0:stride=-1~32:0:stride=1
+recurrence_shifted.ll	scalar	loop	candidate	widen	0	4	true	1	-	0	0	1	i32~-~32:0:start=1;stride=-1~32:0:|i32~-~32:0:~32:0:stride=1
 recurrence_shifted.ll	scalar	loop	processed	loop:0,loop:1,loop:2,exit:0
 recurrence_shifted.ll	chain	loop	inputs	-	-
 recurrence_shifted.ll	chain	loop	candidates	initial	0	basic	1	1
@@ -1881,6 +2315,12 @@ recurrence_shifted.ll	chain	loop	candidate	scale	0	1	true	1	-	0	0	1	i64~-~64:0:u
 recurrence_shifted.ll	chain	loop	candidate	scale	0	2	true	1	-	0	0	2	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:u64(8:0:stride=1)=-1~64:0:|i64~-~64:0:~64:0:u64(8:0:stride=1)=1
 recurrence_shifted.ll	chain	loop	candidate	scale	0	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:stride=1)=-1~64:0:|i64~-~64:0:u64(8:0:start=1)=1~64:0:u64(8:0:stride=1)=1
 recurrence_shifted.ll	chain	loop	candidate	scale	0	4	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1;u64(8:0:stride=1)=-1~64:0:|i64~-~64:0:~64:0:u64(8:0:stride=1)=1
+recurrence_shifted.ll	chain	loop	candidates	widen	0	basic	5	7
+recurrence_shifted.ll	chain	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1;u64(8:0:stride=1)=-1~64:0:u64(8:0:stride=1)=1
+recurrence_shifted.ll	chain	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:u64(8:0:stride=1)=-1~64:0:u64(8:0:stride=1)=1
+recurrence_shifted.ll	chain	loop	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:u64(8:0:stride=1)=-1~64:0:|i64~-~64:0:~64:0:u64(8:0:stride=1)=1
+recurrence_shifted.ll	chain	loop	candidate	widen	0	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:stride=1)=-1~64:0:|i64~-~64:0:u64(8:0:start=1)=1~64:0:u64(8:0:stride=1)=1
+recurrence_shifted.ll	chain	loop	candidate	widen	0	4	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1;u64(8:0:stride=1)=-1~64:0:|i64~-~64:0:~64:0:u64(8:0:stride=1)=1
 recurrence_shifted.ll	chain	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,exit:0
 recurrence_shifted.ll	pointer	loop	inputs	-	-
 recurrence_shifted.ll	pointer	loop	candidates	initial	0	basic	1	1
@@ -1962,6 +2402,22 @@ recurrence_shifted.ll	pointer	loop	candidate	scale	0	11	true	1	-	0	0	1	ptr~base~
 recurrence_shifted.ll	pointer	loop	candidate	scale	0	12	true	1	-	0	0	1	i64~-~64:3:stride=-1~64:0:|ptr~base~64:0:~64:0:stride=1
 recurrence_shifted.ll	pointer	loop	candidate	scale	0	13	true	1	-	0	0	1	ptr~base~64:3:~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
 recurrence_shifted.ll	pointer	loop	candidate	scale	0	14	true	1	-	0	0	1	ptr~base~64:0:stride=-1~64:0:|i64~-~64:3:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidates	widen	0	basic	15	14
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:3:stride=-1~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	1	true	0	-	0	3	1	ptr~base~64:0:stride=-1~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	2	true	1	-	0	3	1	i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	3	true	1	-	0	3	2	i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	4	true	1	-	0	3	1	ptr~base~64:0:~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	5	true	1	-	0	3	1	ptr~base~64:0:stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	6	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|ptr~base~64:3:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	7	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:3:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	8	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|ptr~base~64:3:~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	9	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:3:stride=-1~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	10	true	1	-	0	0	2	ptr~base~64:0:~64:0:|i64~-~64:3:stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	11	true	1	-	0	0	1	ptr~base~64:3:stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	12	true	1	-	0	0	1	i64~-~64:3:stride=-1~64:0:|ptr~base~64:0:~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	13	true	1	-	0	0	1	ptr~base~64:3:~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
+recurrence_shifted.ll	pointer	loop	candidate	widen	0	14	true	1	-	0	0	1	ptr~base~64:0:stride=-1~64:0:|i64~-~64:3:~64:0:stride=1
 recurrence_shifted.ll	pointer	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
 recurrence_shifted.ll	mismatch	loop	inputs	-	-
 recurrence_shifted.ll	mismatch	loop	processed	loop:0,loop:1,loop:2
@@ -2006,6 +2462,12 @@ recurrence_shifted.ll	bounded	loop	candidate	scale	0	1	true	0	-	0	255	1	i8~-~8:0
 recurrence_shifted.ll	bounded	loop	candidates	scale	1	basic	2	2
 recurrence_shifted.ll	bounded	loop	candidate	scale	1	0	true	0	-	0	0	1	i8~-~8:1:~8:1:
 recurrence_shifted.ll	bounded	loop	candidate	scale	1	1	true	0	-	0	1	1	i8~-~8:0:~8:1:
+recurrence_shifted.ll	bounded	loop	candidates	widen	0	basic	2	2
+recurrence_shifted.ll	bounded	loop	candidate	widen	0	0	true	0	-	0	0	1	i8~-~8:-1:~8:1:
+recurrence_shifted.ll	bounded	loop	candidate	widen	0	1	true	0	-	0	255	1	i8~-~8:0:~8:1:
+recurrence_shifted.ll	bounded	loop	candidates	widen	1	basic	2	2
+recurrence_shifted.ll	bounded	loop	candidate	widen	1	0	true	0	-	0	0	1	i8~-~8:1:~8:1:
+recurrence_shifted.ll	bounded	loop	candidate	widen	1	1	true	0	-	0	1	1	i8~-~8:0:~8:1:
 recurrence_shifted.ll	bounded	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5
 iv_users.ll	users	loop	inputs	4,8,2	-
 iv_users.ll	users	loop	candidates	initial	0	basic	1	1
@@ -2238,6 +2700,55 @@ iv_users.ll	users	loop	candidate	scale	5	7	true	4	-	0	0	1	ptr~base~64:0:~64:0:|i
 iv_users.ll	users	loop	candidate	scale	5	8	true	2	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:start=2~64:0:stride=2
 iv_users.ll	users	loop	candidate	scale	5	9	true	4	-	0	0	1	ptr~base~64:0:start=4~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	users	loop	candidate	scale	5	10	true	2	-	0	0	1	ptr~base~64:0:start=4~64:0:|i64~-~64:0:~64:0:stride=2
+iv_users.ll	users	loop	candidates	widen	0	basic	5	7
+iv_users.ll	users	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	0	3	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:stride=-1~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	0	4	true	1	-	0	0	1	i64~-~64:0:start=1;stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	users	loop	candidates	widen	1	basic	5	7
+iv_users.ll	users	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:0:start=1;stride=1~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:stride=1~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	1	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|i64~-~64:0:stride=1~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	1	3	true	1	-	0	0	1	i64~-~64:0:stride=1~64:0:|i64~-~64:0:start=1~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	1	4	true	1	-	0	0	1	i64~-~64:0:start=1;stride=1~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	users	loop	candidates	widen	2	basic	2	3
+iv_users.ll	users	loop	candidate	widen	2	0	true	0	-	0	0	1	i64~-~64:0:start=1~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	2	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	users	loop	candidates	widen	3	basic	15	14
+iv_users.ll	users	loop	candidate	widen	3	0	true	0	-	0	0	1	i64~-~64:17:start=4;stride=-4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	1	true	0	-	0	17	1	i64~-~64:0:start=4;stride=-4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	2	true	1	-	0	17	1	i64~-~64:0:start=4~64:0:|i64~-~64:0:stride=-4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	3	true	1	-	0	17	2	i64~-~64:0:start=4~64:0:|i64~-~64:0:stride=-4~64:0:|i64~-~64:0:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	4	true	1	-	0	17	1	i64~-~64:0:stride=-4~64:0:|i64~-~64:0:start=4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	5	true	1	-	0	17	1	i64~-~64:0:start=4;stride=-4~64:0:|i64~-~64:0:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	6	true	1	-	0	0	1	i64~-~64:0:start=4~64:0:|i64~-~64:17:stride=-4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	7	true	1	-	0	0	2	i64~-~64:0:start=4~64:0:|i64~-~64:0:stride=-4~64:0:|i64~-~64:17:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	8	true	1	-	0	0	2	i64~-~64:0:start=4~64:0:|i64~-~64:17:stride=-4~64:0:|i64~-~64:0:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	9	true	1	-	0	0	1	i64~-~64:0:stride=-4~64:0:|i64~-~64:17:start=4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	10	true	1	-	0	0	2	i64~-~64:0:stride=-4~64:0:|i64~-~64:17:start=4~64:0:|i64~-~64:0:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	11	true	1	-	0	0	1	i64~-~64:17:start=4;stride=-4~64:0:|i64~-~64:0:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	12	true	1	-	0	0	1	i64~-~64:17:start=4~64:0:|i64~-~64:0:stride=-4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	13	true	1	-	0	0	1	i64~-~64:17:stride=-4~64:0:|i64~-~64:0:start=4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	3	14	true	1	-	0	0	1	i64~-~64:0:start=4;stride=-4~64:0:|i64~-~64:17:~64:0:stride=4
+iv_users.ll	users	loop	candidates	widen	4	basic	5	8
+iv_users.ll	users	loop	candidate	widen	4	0	true	1	-	0	0	1	i64~-~64:0:load=2~64:0:|i64~-~64:0:start=8;stride=-8~64:0:stride=8
+iv_users.ll	users	loop	candidate	widen	4	1	true	1	-	0	0	2	i64~-~64:0:load=2~64:0:|i64~-~64:0:start=8~64:0:|i64~-~64:0:stride=-8~64:0:stride=8
+iv_users.ll	users	loop	candidate	widen	4	2	true	1	-	0	0	3	i64~-~64:0:load=2~64:0:|i64~-~64:0:start=8~64:0:|i64~-~64:0:stride=-8~64:0:|i64~-~64:0:~64:0:stride=8
+iv_users.ll	users	loop	candidate	widen	4	3	true	1	-	0	0	2	i64~-~64:0:load=2~64:0:|i64~-~64:0:stride=-8~64:0:|i64~-~64:0:start=8~64:0:stride=8
+iv_users.ll	users	loop	candidate	widen	4	4	true	1	-	0	0	2	i64~-~64:0:load=2~64:0:|i64~-~64:0:start=8;stride=-8~64:0:|i64~-~64:0:~64:0:stride=8
+iv_users.ll	users	loop	candidates	widen	5	address	11	11
+iv_users.ll	users	loop	candidate	widen	5	0	true	0	-	0	0	1	ptr~base~64:0:start=4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	5	1	true	1	-	0	0	1	i64~-~64:0:start=4~64:0:|ptr~base~64:0:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	5	2	true	1	-	0	0	2	i64~-~64:0:start=4~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	5	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:start=4~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	5	4	true	1	-	0	0	1	ptr~base~64:0:start=4~64:0:|i64~-~64:0:~64:0:stride=4
+iv_users.ll	users	loop	candidate	widen	5	5	true	4	-	0	0	2	i64~-~64:0:start=4~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	5	6	true	2	-	0	0	2	i64~-~64:0:start=4~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=2
+iv_users.ll	users	loop	candidate	widen	5	7	true	4	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:start=1~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	5	8	true	2	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:start=2~64:0:stride=2
+iv_users.ll	users	loop	candidate	widen	5	9	true	4	-	0	0	1	ptr~base~64:0:start=4~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	users	loop	candidate	widen	5	10	true	2	-	0	0	1	ptr~base~64:0:start=4~64:0:|i64~-~64:0:~64:0:stride=2
 iv_users.ll	users	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,exit:1,exit:2,exit:3
 iv_users.ll	pointers	loop	inputs	-	-
 iv_users.ll	pointers	loop	candidates	initial	0	address	1	1
@@ -2274,6 +2785,12 @@ iv_users.ll	pointers	loop	candidate	scale	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0
 iv_users.ll	pointers	loop	candidates	scale	1	basic	2	3
 iv_users.ll	pointers	loop	candidate	scale	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	candidate	scale	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	pointers	loop	candidates	widen	0	address	2	3
+iv_users.ll	pointers	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
+iv_users.ll	pointers	loop	candidate	widen	0	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	pointers	loop	candidates	widen	1	basic	2	3
+iv_users.ll	pointers	loop	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=1
+iv_users.ll	pointers	loop	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	pointers	loop	processed	loop:0,loop:1,loop:2,loop:3
 iv_users.ll	prepared	loop	inputs	4	-
 iv_users.ll	prepared	loop	candidates	initial	0	basic	1	1
@@ -2311,6 +2828,13 @@ iv_users.ll	prepared	loop	candidates	scale	1	address	3	4
 iv_users.ll	prepared	loop	candidate	scale	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=4
 iv_users.ll	prepared	loop	candidate	scale	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=4
 iv_users.ll	prepared	loop	candidate	scale	1	2	true	4	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	prepared	loop	candidates	widen	0	basic	2	3
+iv_users.ll	prepared	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:stride=-1~64:0:stride=1
+iv_users.ll	prepared	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:stride=-1~64:0:|i64~-~64:0:~64:0:stride=1
+iv_users.ll	prepared	loop	candidates	widen	1	address	3	4
+iv_users.ll	prepared	loop	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:stride=4
+iv_users.ll	prepared	loop	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=4
+iv_users.ll	prepared	loop	candidate	widen	1	2	true	4	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:stride=1
 iv_users.ll	prepared	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
 iv_users.ll	unsupported	loop	inputs	-	-
 iv_users.ll	unsupported	loop	processed	loop:0,loop:1,loop:2
@@ -2327,6 +2851,8 @@ iv_users.ll	debug	loop	candidates	constant_offset	0	basic	1	1
 iv_users.ll	debug	loop	candidate	constant_offset	0	0	true	0	-	0	0	1	i64~-~64:0:~64:1:
 iv_users.ll	debug	loop	candidates	scale	0	basic	1	1
 iv_users.ll	debug	loop	candidate	scale	0	0	true	0	-	0	0	1	i64~-~64:0:~64:1:
+iv_users.ll	debug	loop	candidates	widen	0	basic	1	1
+iv_users.ll	debug	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:~64:1:
 iv_users.ll	debug	loop	processed	loop:0,loop:1,loop:2
 lsr_uses.ll	edge_exit	loop	inputs	-1	-
 lsr_uses.ll	edge_exit	loop	candidates	initial	0	basic	1	1
@@ -2475,6 +3001,49 @@ lsr_uses.ll	edge_exit	loop	candidate	scale	2	5	true	-1	-	0	0	1	i64~-~64:0:start=
 lsr_uses.ll	edge_exit	loop	candidate	scale	2	6	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	edge_exit	loop	candidate	scale	2	7	true	-1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=1~64:0:step=1
 lsr_uses.ll	edge_exit	loop	candidate	scale	2	8	true	-1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidates	widen	0	basic	2	3
+lsr_uses.ll	edge_exit	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:start=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidates	widen	1	icmp_zero	29	22
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:0:limit=1;start=-1;step=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1;step=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	2	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	3	true	1	-	0	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	4	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:step=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	5	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1;step=-1~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	6	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=1;start=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	7	true	1	-	0	0	2	i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	8	true	1	-	0	0	2	i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	9	true	1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1;step=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	10	true	1	-	0	0	2	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1;step=-1~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	11	true	1	-	0	0	1	i64~-~64:0:limit=1;start=-1;step=-1~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	12	true	1	-	0	0	1	i64~-~64:0:start=-1;step=-1~64:0:|i64~-~64:0:limit=1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	13	true	1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:step=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	14	true	1	-	0	0	1	i64~-~64:0:limit=1;step=-1~64:0:|i64~-~64:0:start=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	15	true	-1	-	0	0	1	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=-1;step=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	16	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=-1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	17	true	-1	-	0	0	3	i64~-~64:0:start=-1~64:0:|i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	18	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:step=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	19	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1;step=-1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	20	true	-1	-	0	0	1	i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=-1;start=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	21	true	-1	-	0	0	2	i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	22	true	-1	-	0	0	2	i64~-~64:0:step=-1~64:0:|i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	23	true	-1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=1;step=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	24	true	-1	-	0	0	2	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1;step=-1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	25	true	-1	-	0	0	1	i64~-~64:0:limit=1;start=-1;step=-1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	26	true	-1	-	0	0	1	i64~-~64:0:start=-1;step=-1~64:0:|i64~-~64:0:limit=-1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	27	true	-1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:step=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	1	28	true	-1	-	0	0	1	i64~-~64:0:limit=1;step=-1~64:0:|i64~-~64:0:start=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidates	widen	2	icmp_zero	9	10
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	0	true	0	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	1	true	1	-	0	0	1	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	2	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	3	true	1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	4	true	1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	5	true	-1	-	0	0	1	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=-1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	6	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	7	true	-1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=1~64:0:step=1
+lsr_uses.ll	edge_exit	loop	candidate	widen	2	8	true	-1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	edge_exit	loop	processed	loop:0,loop:1,loop:2,latch:0,latch:1
 lsr_uses.ll	after_latch	loop	inputs	-	-
 lsr_uses.ll	after_latch	loop	candidates	initial	0	basic	1	1
@@ -2494,6 +3063,9 @@ lsr_uses.ll	after_latch	loop	candidate	constant_offset	0	1	true	0	-	0	5	1	i64~-~
 lsr_uses.ll	after_latch	loop	candidates	scale	0	basic	2	2
 lsr_uses.ll	after_latch	loop	candidate	scale	0	0	true	0	-	0	0	1	i64~-~64:5:~64:1:
 lsr_uses.ll	after_latch	loop	candidate	scale	0	1	true	0	-	0	5	1	i64~-~64:0:~64:1:
+lsr_uses.ll	after_latch	loop	candidates	widen	0	basic	2	2
+lsr_uses.ll	after_latch	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:5:~64:1:
+lsr_uses.ll	after_latch	loop	candidate	widen	0	1	true	0	-	0	5	1	i64~-~64:0:~64:1:
 lsr_uses.ll	after_latch	loop	processed	loop:0,latch:0,exit:0,exit:1
 lsr_uses.ll	memory	loop	inputs	-	-
 lsr_uses.ll	memory	loop	candidates	initial	0	basic	1	1
@@ -2562,6 +3134,18 @@ lsr_uses.ll	memory	loop	candidate	scale	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|
 lsr_uses.ll	memory	loop	candidates	scale	2	basic	2	3
 lsr_uses.ll	memory	loop	candidate	scale	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	candidate	scale	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	candidates	widen	0	basic	5	7
+lsr_uses.ll	memory	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
+lsr_uses.ll	memory	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	candidate	widen	0	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:step=-1~64:0:step=1
+lsr_uses.ll	memory	loop	candidate	widen	0	4	true	1	-	0	0	1	ptr~base~64:0:step=-1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	candidates	widen	1	address	2	3
+lsr_uses.ll	memory	loop	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	candidates	widen	2	basic	2	3
+lsr_uses.ll	memory	loop	candidate	widen	2	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
+lsr_uses.ll	memory	loop	candidate	widen	2	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
 lsr_uses.ll	memory	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,exit:0
 lsr_uses.ll	pointer_compare	loop	inputs	-1	-
 lsr_uses.ll	pointer_compare	loop	candidates	initial	0	basic	1	1
@@ -2631,6 +3215,22 @@ lsr_uses.ll	pointer_compare	loop	candidates	scale	2	icmp_zero	3	3
 lsr_uses.ll	pointer_compare	loop	candidate	scale	2	0	true	0	-	0	0	1	i64~-~64:64:~64:0:step=-1
 lsr_uses.ll	pointer_compare	loop	candidate	scale	2	1	true	0	-	64	0	1	i64~-~64:0:~64:0:step=-1
 lsr_uses.ll	pointer_compare	loop	candidate	scale	2	2	false	-1	-	64	0	0	i64~-~64:0:~64:0:step=1
+lsr_uses.ll	pointer_compare	loop	candidates	widen	0	special	8	9
+lsr_uses.ll	pointer_compare	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:0:step=-1~64:0:step=1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:step=1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	0	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:step=-1~64:0:step=1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	0	4	true	1	-	0	0	1	ptr~base~64:0:step=-1~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	0	5	true	-1	-	0	0	2	i64~-~64:0:step=-1~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	0	6	true	-1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:step=1~64:0:step=-1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	0	7	true	-1	-	0	0	1	ptr~base~64:0:step=-1~64:0:|i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	pointer_compare	loop	candidates	widen	1	basic	2	3
+lsr_uses.ll	pointer_compare	loop	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:0:step=1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:0:step=1
+lsr_uses.ll	pointer_compare	loop	candidates	widen	2	icmp_zero	3	3
+lsr_uses.ll	pointer_compare	loop	candidate	widen	2	0	true	0	-	0	0	1	i64~-~64:64:~64:0:step=-1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	2	1	true	0	-	64	0	1	i64~-~64:0:~64:0:step=-1
+lsr_uses.ll	pointer_compare	loop	candidate	widen	2	2	false	-1	-	64	0	0	i64~-~64:0:~64:0:step=1
 lsr_uses.ll	pointer_compare	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,exit:0
 lsr_uses.ll	mixed_phi	loop	inputs	-	-
 lsr_uses.ll	mixed_phi	loop	candidates	initial	0	basic	1	1
@@ -2682,6 +3282,15 @@ lsr_uses.ll	mixed_phi	loop	candidate	scale	1	1	true	0	-	0	-1	1	i64~-~64:0:start=
 lsr_uses.ll	mixed_phi	loop	candidate	scale	1	2	true	1	-	0	-1	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
 lsr_uses.ll	mixed_phi	loop	candidate	scale	1	3	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:-1:~64:1:
 lsr_uses.ll	mixed_phi	loop	candidate	scale	1	4	true	1	-	0	0	1	i64~-~64:-1:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_uses.ll	mixed_phi	loop	candidates	widen	0	basic	2	3
+lsr_uses.ll	mixed_phi	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:0:start=1~64:1:
+lsr_uses.ll	mixed_phi	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_uses.ll	mixed_phi	loop	candidates	widen	1	basic	5	6
+lsr_uses.ll	mixed_phi	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:-1:start=1~64:1:
+lsr_uses.ll	mixed_phi	loop	candidate	widen	1	1	true	0	-	0	-1	1	i64~-~64:0:start=1~64:1:
+lsr_uses.ll	mixed_phi	loop	candidate	widen	1	2	true	1	-	0	-1	1	i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_uses.ll	mixed_phi	loop	candidate	widen	1	3	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|i64~-~64:-1:~64:1:
+lsr_uses.ll	mixed_phi	loop	candidate	widen	1	4	true	1	-	0	0	1	i64~-~64:-1:start=1~64:0:|i64~-~64:0:~64:1:
 lsr_uses.ll	mixed_phi	loop	processed	loop:0,loop:1,latch:0,after:0
 lsr_fixups.ll	offsets	loop	inputs	-	-
 lsr_fixups.ll	offsets	loop	candidates	initial	0	address	1	1
@@ -2823,6 +3432,39 @@ lsr_fixups.ll	offsets	loop	candidate	scale	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:
 lsr_fixups.ll	offsets	loop	candidate	scale	4	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	scale	4	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
 lsr_fixups.ll	offsets	loop	candidate	scale	4	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	widen	0	address	5	7
+lsr_fixups.ll	offsets	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~base~64:2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:2147483648:~64:0:|ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	0	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	0	4	true	1	-	0	0	1	ptr~base~64:2147483648:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	widen	1	address	8	9
+lsr_fixups.ll	offsets	loop	candidate	widen	1	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	1	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	1	2	true	0	-	4	0	1	ptr~base~64:-4:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	1	3	true	0	-	-7	0	1	ptr~base~64:7:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	1	4	true	1	-	4	0	1	ptr~base~64:-4:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	1	5	true	1	-	-7	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	1	6	true	1	-	4	0	1	ptr~base~64:0:~64:0:|i64~-~64:-4:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	1	7	true	1	-	-7	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	widen	2	basic	5	6
+lsr_fixups.ll	offsets	loop	candidate	widen	2	0	true	0	-	0	0	1	ptr~base~64:7:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	2	1	true	0	-	0	7	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	2	2	true	1	-	0	7	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	2	3	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:7:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	2	4	true	1	-	0	0	1	ptr~base~64:7:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	widen	3	address	5	6
+lsr_fixups.ll	offsets	loop	candidate	widen	3	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	3	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	3	2	true	0	-	-2147483647	0	1	ptr~base~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	3	3	true	1	-	-2147483647	0	1	ptr~base~64:2147483647:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	3	4	true	1	-	-2147483647	0	1	ptr~base~64:0:~64:0:|i64~-~64:2147483647:~64:1:
+lsr_fixups.ll	offsets	loop	candidates	widen	4	address	5	6
+lsr_fixups.ll	offsets	loop	candidate	widen	4	0	true	0	-	0	0	1	ptr~base~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	4	1	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	4	2	true	0	-	2147483648	0	1	ptr~base~64:-2147483648:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	4	3	true	1	-	2147483648	0	1	ptr~base~64:-2147483648:~64:0:|i64~-~64:0:~64:1:
+lsr_fixups.ll	offsets	loop	candidate	widen	4	4	true	1	-	2147483648	0	1	ptr~base~64:0:~64:0:|i64~-~64:-2147483648:~64:1:
 lsr_fixups.ll	offsets	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,loop:11,loop:12
 lsr_formulas.ll	local_bases	loop	inputs	-	-
 lsr_formulas.ll	local_bases	loop	candidates	initial	0	address	1	2
@@ -2891,6 +3533,18 @@ lsr_formulas.ll	local_bases	loop	candidate	scale	1	4	true	1	-	0	0	2	i64~-~64:0:l
 lsr_formulas.ll	local_bases	loop	candidates	scale	2	basic	2	4
 lsr_formulas.ll	local_bases	loop	candidate	scale	2	0	true	1	-	0	0	1	i64~-~64:0:local=1~64:0:|i64~-~64:0:start=1~64:1:
 lsr_formulas.ll	local_bases	loop	candidate	scale	2	1	true	1	-	0	0	2	i64~-~64:0:local=1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_formulas.ll	local_bases	loop	candidates	widen	0	address	2	4
+lsr_formulas.ll	local_bases	loop	candidate	widen	0	0	true	1	-	0	0	1	ptr~base~64:0:~64:0:|i64~-~64:0:start=1~64:1:
+lsr_formulas.ll	local_bases	loop	candidate	widen	0	1	true	1	-	0	0	2	ptr~base~64:0:~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_formulas.ll	local_bases	loop	candidates	widen	1	basic	5	7
+lsr_formulas.ll	local_bases	loop	candidate	widen	1	0	true	1	-	0	0	1	i64~-~64:0:local=1~64:0:|i64~-~64:-1:start=1~64:1:
+lsr_formulas.ll	local_bases	loop	candidate	widen	1	1	true	1	-	0	-1	1	i64~-~64:0:local=1~64:0:|i64~-~64:0:start=1~64:1:
+lsr_formulas.ll	local_bases	loop	candidate	widen	1	2	true	1	-	0	-1	2	i64~-~64:0:local=1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_formulas.ll	local_bases	loop	candidate	widen	1	3	true	1	-	0	0	2	i64~-~64:0:local=1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:-1:~64:1:
+lsr_formulas.ll	local_bases	loop	candidate	widen	1	4	true	1	-	0	0	2	i64~-~64:0:local=1~64:0:|i64~-~64:-1:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_formulas.ll	local_bases	loop	candidates	widen	2	basic	2	4
+lsr_formulas.ll	local_bases	loop	candidate	widen	2	0	true	1	-	0	0	1	i64~-~64:0:local=1~64:0:|i64~-~64:0:start=1~64:1:
+lsr_formulas.ll	local_bases	loop	candidate	widen	2	1	true	1	-	0	0	2	i64~-~64:0:local=1~64:0:|i64~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
 lsr_formulas.ll	local_bases	loop	processed	loop:0,loop:3,loop:4,loop:5,loop:6,loop:7,exit:0
 lsr_candidates.ll	reuse	loop	inputs	3,8,-3,-8,-1	-
 lsr_candidates.ll	reuse	loop	candidates	initial	0	icmp_zero	1	1
@@ -3228,6 +3882,129 @@ lsr_candidates.ll	reuse	loop	candidate	scale	3	68	true	8	-	-12	0	2	ptr~g~64:12:~
 lsr_candidates.ll	reuse	loop	candidate	scale	3	69	true	8	-	-12	0	2	ptr~g~64:0:~64:0:|i64~-~64:12:invariant=1;start=8~64:0:|i64~-~64:0:~64:4:
 lsr_candidates.ll	reuse	loop	candidate	scale	3	70	true	8	-	-12	0	1	ptr~g~64:12:invariant=1;start=8~64:0:|i64~-~64:0:~64:4:
 lsr_candidates.ll	reuse	loop	candidate	scale	3	71	true	8	-	-12	0	1	ptr~g~64:12:invariant=1~64:0:|i64~-~64:0:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidates	widen	0	icmp_zero	29	21
+lsr_candidates.ll	reuse	loop	candidate	widen	0	0	true	0	-	0	0	1	i64~-~64:-4:limit=1;start=-1~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:start=-1~64:0:|i64~-~64:-4:limit=1~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	2	true	1	-	0	-4	1	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	3	true	1	-	0	-4	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	4	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:-4:~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	5	true	1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:-4:limit=1~64:0:|i64~-~64:0:~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	6	true	1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:-4:start=-1~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	7	true	1	-	0	-4	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=-1~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	8	true	1	-	0	0	2	i64~-~64:0:limit=1~64:0:|i64~-~64:-4:start=-1~64:0:|i64~-~64:0:~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	9	true	1	-	0	0	1	i64~-~64:-4:limit=1;start=-1~64:0:|i64~-~64:0:~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	10	true	1	-	0	-4	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	11	true	1	-	0	0	1	i64~-~64:-4:start=-1~64:0:|i64~-~64:0:limit=1~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	12	true	1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:-4:~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	13	true	1	-	0	0	1	i64~-~64:-4:limit=1~64:0:|i64~-~64:0:start=-1~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	14	true	0	-	-4	0	1	i64~-~64:0:limit=1;start=-1~64:-4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	15	true	-1	-	0	0	1	i64~-~64:0:start=-1~64:0:|i64~-~64:4:limit=-1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	16	true	-1	-	0	-4	1	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=-1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	17	true	-1	-	0	-4	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	18	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:0:limit=1~64:0:|i64~-~64:4:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	19	true	-1	-	0	0	2	i64~-~64:0:start=-1~64:0:|i64~-~64:-4:limit=1~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	20	true	-1	-	0	0	1	i64~-~64:0:limit=1~64:0:|i64~-~64:4:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	21	true	-1	-	0	-4	1	i64~-~64:0:limit=1~64:0:|i64~-~64:0:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	22	true	-1	-	0	0	2	i64~-~64:0:limit=1~64:0:|i64~-~64:-4:start=-1~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	23	true	-1	-	0	0	1	i64~-~64:-4:limit=1;start=-1~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	24	true	-1	-	0	-4	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	25	true	-1	-	0	0	1	i64~-~64:-4:start=-1~64:0:|i64~-~64:0:limit=-1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	26	true	-1	-	0	0	1	i64~-~64:0:limit=1;start=-1~64:0:|i64~-~64:4:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	27	true	-1	-	0	0	1	i64~-~64:-4:limit=1~64:0:|i64~-~64:0:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	0	28	false	-1	-	-4	0	0	i64~-~64:0:limit=-1;start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidates	widen	1	special	10	10
+lsr_candidates.ll	reuse	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:-12:start=3~64:12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	1	true	0	-	0	-12	1	i64~-~64:0:start=3~64:12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	2	true	1	-	0	-12	1	i64~-~64:0:start=3~64:0:|i64~-~64:0:~64:12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	3	true	1	-	0	0	1	i64~-~64:0:start=3~64:0:|i64~-~64:-12:~64:12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	4	true	1	-	0	0	1	i64~-~64:-12:start=3~64:0:|i64~-~64:0:~64:12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	5	false	-1	-	0	0	0	i64~-~64:12:start=-3~64:-12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	6	false	-1	-	0	-12	0	i64~-~64:0:start=-3~64:-12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	7	true	-1	-	0	-12	1	i64~-~64:0:start=3~64:0:|i64~-~64:0:~64:-12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	8	true	-1	-	0	0	1	i64~-~64:0:start=3~64:0:|i64~-~64:12:~64:-12:
+lsr_candidates.ll	reuse	loop	candidate	widen	1	9	true	-1	-	0	0	1	i64~-~64:-12:start=3~64:0:|i64~-~64:0:~64:-12:
+lsr_candidates.ll	reuse	loop	candidates	widen	2	address	8	9
+lsr_candidates.ll	reuse	loop	candidate	widen	2	0	true	0	-	0	0	1	ptr~external~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	2	1	true	1	-	0	0	1	i64~-~64:0:start=8~64:0:|ptr~external~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	2	2	true	1	-	0	0	2	i64~-~64:0:start=8~64:0:|ptr~external~64:0:~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	2	3	true	1	-	0	0	1	ptr~external~64:0:~64:0:|i64~-~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	2	4	true	1	-	0	0	1	ptr~external~64:0:start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	2	5	true	8	-	0	0	2	i64~-~64:0:start=8~64:0:|ptr~external~64:0:~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	2	6	true	8	-	0	0	1	ptr~external~64:0:~64:0:|i64~-~64:0:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	2	7	true	8	-	0	0	1	ptr~external~64:0:start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidates	widen	3	address	72	32
+lsr_candidates.ll	reuse	loop	candidate	widen	3	0	true	0	-	0	0	1	ptr~g~64:0:invariant=1;start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	1	true	1	-	0	0	1	i64~-~64:0:start=8~64:0:|ptr~g~64:0:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	2	true	1	-	0	0	2	i64~-~64:0:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	3	true	1	-	0	0	3	i64~-~64:0:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	4	true	1	-	0	0	2	i64~-~64:0:start=8~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	5	true	1	-	0	0	2	i64~-~64:0:start=8~64:0:|ptr~g~64:0:invariant=1~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	6	true	1	-	0	0	1	i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	7	true	1	-	0	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	8	true	1	-	0	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	9	true	1	-	0	0	1	ptr~g~64:0:~64:0:|i64~-~64:0:invariant=1;start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	10	true	1	-	0	0	2	ptr~g~64:0:~64:0:|i64~-~64:0:invariant=1;start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	11	true	1	-	0	0	1	ptr~g~64:0:invariant=1;start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	12	true	1	-	0	0	1	i64~-~64:0:invariant=1;start=8~64:0:|ptr~g~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	13	true	1	-	0	0	1	ptr~g~64:0:start=8~64:0:|i64~-~64:0:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	14	true	1	-	0	0	1	ptr~g~64:0:invariant=1~64:0:|i64~-~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	15	true	0	-	-12	0	1	ptr~g~64:12:invariant=1;start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	16	true	1	-	-12	0	1	i64~-~64:12:start=8~64:0:|ptr~g~64:0:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	17	true	1	-	-12	0	1	i64~-~64:0:start=8~64:0:|ptr~g~64:12:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	18	true	1	-	-12	0	2	i64~-~64:12:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	19	true	1	-	-12	0	2	i64~-~64:0:start=8~64:0:|i64~-~64:12:invariant=1~64:0:|ptr~g~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	20	true	1	-	-12	0	2	i64~-~64:0:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:12:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	21	true	1	-	-12	0	3	i64~-~64:12:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	22	true	1	-	-12	0	3	i64~-~64:0:start=8~64:0:|i64~-~64:12:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	23	true	1	-	-12	0	3	i64~-~64:0:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:12:~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	24	true	1	-	-12	0	3	i64~-~64:0:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:12:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	25	true	1	-	-12	0	2	i64~-~64:12:start=8~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	26	true	1	-	-12	0	2	i64~-~64:0:start=8~64:0:|ptr~g~64:12:~64:0:|i64~-~64:0:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	27	true	1	-	-12	0	2	i64~-~64:0:start=8~64:0:|ptr~g~64:0:~64:0:|i64~-~64:12:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	28	true	1	-	-12	0	2	i64~-~64:12:start=8~64:0:|ptr~g~64:0:invariant=1~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	29	true	1	-	-12	0	2	i64~-~64:0:start=8~64:0:|ptr~g~64:12:invariant=1~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	30	true	1	-	-12	0	2	i64~-~64:0:start=8~64:0:|ptr~g~64:0:invariant=1~64:0:|i64~-~64:12:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	31	true	1	-	-12	0	1	i64~-~64:12:invariant=1~64:0:|ptr~g~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	32	true	1	-	-12	0	1	i64~-~64:0:invariant=1~64:0:|ptr~g~64:12:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	33	true	1	-	-12	0	2	i64~-~64:12:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	34	true	1	-	-12	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:12:~64:0:|i64~-~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	35	true	1	-	-12	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:12:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	36	true	1	-	-12	0	2	i64~-~64:12:invariant=1~64:0:|ptr~g~64:0:start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	37	true	1	-	-12	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:12:start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	38	true	1	-	-12	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:start=8~64:0:|i64~-~64:12:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	39	true	1	-	-12	0	1	ptr~g~64:12:~64:0:|i64~-~64:0:invariant=1;start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	40	true	1	-	-12	0	1	ptr~g~64:0:~64:0:|i64~-~64:12:invariant=1;start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	41	true	1	-	-12	0	2	ptr~g~64:12:~64:0:|i64~-~64:0:invariant=1;start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	42	true	1	-	-12	0	2	ptr~g~64:0:~64:0:|i64~-~64:12:invariant=1;start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	43	true	1	-	-12	0	2	ptr~g~64:0:~64:0:|i64~-~64:0:invariant=1;start=8~64:0:|i64~-~64:12:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	44	true	1	-	-12	0	1	ptr~g~64:12:invariant=1;start=8~64:0:|i64~-~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	45	true	1	-	-12	0	1	ptr~g~64:0:invariant=1;start=8~64:0:|i64~-~64:12:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	46	true	1	-	-12	0	1	i64~-~64:12:invariant=1;start=8~64:0:|ptr~g~64:0:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	47	true	1	-	-12	0	1	i64~-~64:0:invariant=1;start=8~64:0:|ptr~g~64:12:~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	48	true	1	-	-12	0	1	ptr~g~64:12:start=8~64:0:|i64~-~64:0:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	49	true	1	-	-12	0	1	ptr~g~64:0:start=8~64:0:|i64~-~64:12:invariant=1~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	50	true	1	-	-12	0	1	ptr~g~64:12:invariant=1~64:0:|i64~-~64:0:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	51	true	1	-	-12	0	1	ptr~g~64:0:invariant=1~64:0:|i64~-~64:12:start=8~64:32:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	52	true	8	-	0	0	3	i64~-~64:0:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	53	true	8	-	0	0	2	i64~-~64:0:start=8~64:0:|ptr~g~64:0:invariant=1~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	54	true	8	-	0	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	55	true	8	-	0	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	56	true	8	-	0	0	2	ptr~g~64:0:~64:0:|i64~-~64:0:invariant=1;start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	57	true	8	-	0	0	1	ptr~g~64:0:invariant=1;start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	58	true	8	-	0	0	1	ptr~g~64:0:invariant=1~64:0:|i64~-~64:0:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	59	true	8	-	-12	0	3	i64~-~64:12:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	60	true	8	-	-12	0	3	i64~-~64:0:start=8~64:0:|i64~-~64:12:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	61	true	8	-	-12	0	3	i64~-~64:0:start=8~64:0:|i64~-~64:0:invariant=1~64:0:|ptr~g~64:12:~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	62	true	8	-	-12	0	2	i64~-~64:12:start=8~64:0:|ptr~g~64:0:invariant=1~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	63	true	8	-	-12	0	2	i64~-~64:0:start=8~64:0:|ptr~g~64:12:invariant=1~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	64	true	8	-	-12	0	2	i64~-~64:12:invariant=1~64:0:|ptr~g~64:0:~64:0:|i64~-~64:0:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	65	true	8	-	-12	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:12:~64:0:|i64~-~64:0:start=1~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	66	true	8	-	-12	0	2	i64~-~64:12:invariant=1~64:0:|ptr~g~64:0:start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	67	true	8	-	-12	0	2	i64~-~64:0:invariant=1~64:0:|ptr~g~64:12:start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	68	true	8	-	-12	0	2	ptr~g~64:12:~64:0:|i64~-~64:0:invariant=1;start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	69	true	8	-	-12	0	2	ptr~g~64:0:~64:0:|i64~-~64:12:invariant=1;start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	70	true	8	-	-12	0	1	ptr~g~64:12:invariant=1;start=8~64:0:|i64~-~64:0:~64:4:
+lsr_candidates.ll	reuse	loop	candidate	widen	3	71	true	8	-	-12	0	1	ptr~g~64:12:invariant=1~64:0:|i64~-~64:0:start=1~64:4:
 lsr_candidates.ll	reuse	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,exit:0
 lsr_candidates.ll	symbols	loop	inputs	-	-
 lsr_candidates.ll	symbols	loop	candidates	initial	0	address	1	1
@@ -3293,4 +4070,204 @@ lsr_candidates.ll	symbols	loop	candidate	scale	1	2	true	1	-	0	0	1	ptr~g~64:0:sta
 lsr_candidates.ll	symbols	loop	candidate	scale	1	3	true	0	g	0	0	1	ptr~-~64:0:start=1~64:1:
 lsr_candidates.ll	symbols	loop	candidate	scale	1	4	true	1	g	0	0	1	i64~-~64:0:start=1~64:0:|ptr~-~64:0:~64:1:
 lsr_candidates.ll	symbols	loop	candidate	scale	1	5	true	1	g	0	0	1	ptr~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_candidates.ll	symbols	loop	candidates	widen	0	address	5	7
+lsr_candidates.ll	symbols	loop	candidate	widen	0	0	true	0	-	0	0	1	ptr~external~64:0:start=1~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	0	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|ptr~external~64:0:~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	0	2	true	1	-	0	0	2	i64~-~64:0:start=1~64:0:|ptr~external~64:0:~64:0:|i64~-~64:0:~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	0	3	true	1	-	0	0	1	ptr~external~64:0:~64:0:|i64~-~64:0:start=1~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	0	4	true	1	-	0	0	1	ptr~external~64:0:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_candidates.ll	symbols	loop	candidates	widen	1	address	6	8
+lsr_candidates.ll	symbols	loop	candidate	widen	1	0	true	0	-	0	0	1	ptr~g~64:0:start=1~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:start=1~64:0:|ptr~g~64:0:~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	1	2	true	1	-	0	0	1	ptr~g~64:0:start=1~64:0:|i64~-~64:0:~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	1	3	true	0	g	0	0	1	ptr~-~64:0:start=1~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	1	4	true	1	g	0	0	1	i64~-~64:0:start=1~64:0:|ptr~-~64:0:~64:1:
+lsr_candidates.ll	symbols	loop	candidate	widen	1	5	true	1	g	0	0	1	ptr~-~64:0:start=1~64:0:|i64~-~64:0:~64:1:
 lsr_candidates.ll	symbols	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5
+lsr_widening.ll	shared	loop	inputs	4,1	8,64
+lsr_widening.ll	shared	loop	candidates	initial	0	basic	1	1
+lsr_widening.ll	shared	loop	candidate	initial	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:1:
+lsr_widening.ll	shared	loop	candidates	initial	1	basic	1	1
+lsr_widening.ll	shared	loop	candidate	initial	1	0	true	0	-	0	0	1	i8~-~8:0:start=4~8:4:
+lsr_widening.ll	shared	loop	candidates	initial	2	basic	1	1
+lsr_widening.ll	shared	loop	candidate	initial	2	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidates	initial	3	basic	1	1
+lsr_widening.ll	shared	loop	candidate	initial	3	0	true	0	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:1:
+lsr_widening.ll	shared	loop	candidates	initial	4	basic	1	1
+lsr_widening.ll	shared	loop	candidate	initial	4	0	true	0	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidates	initial	5	basic	1	1
+lsr_widening.ll	shared	loop	candidate	initial	5	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidates	reassociate	0	basic	2	3
+lsr_widening.ll	shared	loop	candidate	reassociate	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:1:
+lsr_widening.ll	shared	loop	candidate	reassociate	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	reassociate	1	basic	2	3
+lsr_widening.ll	shared	loop	candidate	reassociate	1	0	true	0	-	0	0	1	i8~-~8:0:start=4~8:4:
+lsr_widening.ll	shared	loop	candidate	reassociate	1	1	true	1	-	0	0	1	i8~-~8:0:start=4~8:0:|i8~-~8:0:~8:4:
+lsr_widening.ll	shared	loop	candidates	reassociate	2	basic	2	3
+lsr_widening.ll	shared	loop	candidate	reassociate	2	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidate	reassociate	2	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:~64:1:
+lsr_widening.ll	shared	loop	candidates	reassociate	3	basic	2	3
+lsr_widening.ll	shared	loop	candidate	reassociate	3	0	true	0	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:1:
+lsr_widening.ll	shared	loop	candidate	reassociate	3	1	true	1	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	reassociate	4	basic	5	6
+lsr_widening.ll	shared	loop	candidate	reassociate	4	0	true	0	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	reassociate	4	1	true	0	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	reassociate	4	2	true	1	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidate	reassociate	4	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:-4:~64:4:
+lsr_widening.ll	shared	loop	candidate	reassociate	4	4	true	1	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	reassociate	5	basic	2	3
+lsr_widening.ll	shared	loop	candidate	reassociate	5	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	reassociate	5	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	combine	0	basic	2	3
+lsr_widening.ll	shared	loop	candidate	combine	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:1:
+lsr_widening.ll	shared	loop	candidate	combine	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	combine	1	basic	2	3
+lsr_widening.ll	shared	loop	candidate	combine	1	0	true	0	-	0	0	1	i8~-~8:0:start=4~8:4:
+lsr_widening.ll	shared	loop	candidate	combine	1	1	true	1	-	0	0	1	i8~-~8:0:start=4~8:0:|i8~-~8:0:~8:4:
+lsr_widening.ll	shared	loop	candidates	combine	2	basic	2	3
+lsr_widening.ll	shared	loop	candidate	combine	2	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidate	combine	2	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:~64:1:
+lsr_widening.ll	shared	loop	candidates	combine	3	basic	2	3
+lsr_widening.ll	shared	loop	candidate	combine	3	0	true	0	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:1:
+lsr_widening.ll	shared	loop	candidate	combine	3	1	true	1	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	combine	4	basic	5	6
+lsr_widening.ll	shared	loop	candidate	combine	4	0	true	0	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	combine	4	1	true	0	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	combine	4	2	true	1	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidate	combine	4	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:-4:~64:4:
+lsr_widening.ll	shared	loop	candidate	combine	4	4	true	1	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	combine	5	basic	2	3
+lsr_widening.ll	shared	loop	candidate	combine	5	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	combine	5	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	symbolic_offset	0	basic	2	3
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:1:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	symbolic_offset	1	basic	2	3
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	1	0	true	0	-	0	0	1	i8~-~8:0:start=4~8:4:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	1	1	true	1	-	0	0	1	i8~-~8:0:start=4~8:0:|i8~-~8:0:~8:4:
+lsr_widening.ll	shared	loop	candidates	symbolic_offset	2	basic	2	3
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	2	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	2	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:~64:1:
+lsr_widening.ll	shared	loop	candidates	symbolic_offset	3	basic	2	3
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	3	0	true	0	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:1:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	3	1	true	1	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	symbolic_offset	4	basic	5	6
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	4	0	true	0	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	4	1	true	0	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	4	2	true	1	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	4	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:-4:~64:4:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	4	4	true	1	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	symbolic_offset	5	basic	2	3
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	5	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	symbolic_offset	5	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	constant_offset	0	basic	2	3
+lsr_widening.ll	shared	loop	candidate	constant_offset	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:1:
+lsr_widening.ll	shared	loop	candidate	constant_offset	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	constant_offset	1	basic	2	3
+lsr_widening.ll	shared	loop	candidate	constant_offset	1	0	true	0	-	0	0	1	i8~-~8:0:start=4~8:4:
+lsr_widening.ll	shared	loop	candidate	constant_offset	1	1	true	1	-	0	0	1	i8~-~8:0:start=4~8:0:|i8~-~8:0:~8:4:
+lsr_widening.ll	shared	loop	candidates	constant_offset	2	basic	2	3
+lsr_widening.ll	shared	loop	candidate	constant_offset	2	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidate	constant_offset	2	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:~64:1:
+lsr_widening.ll	shared	loop	candidates	constant_offset	3	basic	2	3
+lsr_widening.ll	shared	loop	candidate	constant_offset	3	0	true	0	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:1:
+lsr_widening.ll	shared	loop	candidate	constant_offset	3	1	true	1	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	constant_offset	4	basic	5	6
+lsr_widening.ll	shared	loop	candidate	constant_offset	4	0	true	0	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	constant_offset	4	1	true	0	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	constant_offset	4	2	true	1	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidate	constant_offset	4	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:-4:~64:4:
+lsr_widening.ll	shared	loop	candidate	constant_offset	4	4	true	1	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	constant_offset	5	basic	2	3
+lsr_widening.ll	shared	loop	candidate	constant_offset	5	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	constant_offset	5	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	scale	0	basic	2	3
+lsr_widening.ll	shared	loop	candidate	scale	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:1:
+lsr_widening.ll	shared	loop	candidate	scale	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	scale	1	basic	2	3
+lsr_widening.ll	shared	loop	candidate	scale	1	0	true	0	-	0	0	1	i8~-~8:0:start=4~8:4:
+lsr_widening.ll	shared	loop	candidate	scale	1	1	true	1	-	0	0	1	i8~-~8:0:start=4~8:0:|i8~-~8:0:~8:4:
+lsr_widening.ll	shared	loop	candidates	scale	2	basic	2	3
+lsr_widening.ll	shared	loop	candidate	scale	2	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidate	scale	2	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:~64:1:
+lsr_widening.ll	shared	loop	candidates	scale	3	basic	2	3
+lsr_widening.ll	shared	loop	candidate	scale	3	0	true	0	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:1:
+lsr_widening.ll	shared	loop	candidate	scale	3	1	true	1	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidates	scale	4	basic	5	6
+lsr_widening.ll	shared	loop	candidate	scale	4	0	true	0	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	scale	4	1	true	0	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	scale	4	2	true	1	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidate	scale	4	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:-4:~64:4:
+lsr_widening.ll	shared	loop	candidate	scale	4	4	true	1	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	scale	5	basic	2	3
+lsr_widening.ll	shared	loop	candidate	scale	5	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	scale	5	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	widen	0	basic	4	6
+lsr_widening.ll	shared	loop	candidate	widen	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:1:
+lsr_widening.ll	shared	loop	candidate	widen	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidate	widen	0	2	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidate	widen	0	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:~64:1:
+lsr_widening.ll	shared	loop	candidates	widen	1	basic	3	5
+lsr_widening.ll	shared	loop	candidate	widen	1	0	true	0	-	0	0	1	i8~-~8:0:start=4~8:4:
+lsr_widening.ll	shared	loop	candidate	widen	1	1	true	1	-	0	0	1	i8~-~8:0:start=4~8:0:|i8~-~8:0:~8:4:
+lsr_widening.ll	shared	loop	candidate	widen	1	2	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=4)=1~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	widen	2	basic	2	3
+lsr_widening.ll	shared	loop	candidate	widen	2	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidate	widen	2	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:~64:1:
+lsr_widening.ll	shared	loop	candidates	widen	3	basic	4	6
+lsr_widening.ll	shared	loop	candidate	widen	3	0	true	0	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:1:
+lsr_widening.ll	shared	loop	candidate	widen	3	1	true	1	-	0	0	1	i8~-~8:0:u64(8:0:start=1)=1~8:0:|i8~-~8:0:~8:1:
+lsr_widening.ll	shared	loop	candidate	widen	3	2	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:1:
+lsr_widening.ll	shared	loop	candidate	widen	3	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=1~64:0:|i64~-~64:0:~64:1:
+lsr_widening.ll	shared	loop	candidates	widen	4	basic	5	6
+lsr_widening.ll	shared	loop	candidate	widen	4	0	true	0	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	widen	4	1	true	0	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	widen	4	2	true	1	-	0	-4	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidate	widen	4	3	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:-4:~64:4:
+lsr_widening.ll	shared	loop	candidate	widen	4	4	true	1	-	0	0	1	i64~-~64:-4:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	candidates	widen	5	basic	2	3
+lsr_widening.ll	shared	loop	candidate	widen	5	0	true	0	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:4:
+lsr_widening.ll	shared	loop	candidate	widen	5	1	true	1	-	0	0	1	i64~-~64:0:u64(8:0:start=1)=4~64:0:|i64~-~64:0:~64:4:
+lsr_widening.ll	shared	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5,loop:6,loop:7,loop:8,loop:9,loop:10,loop:11,exit:0
+lsr_widening.ll	unshared	loop	inputs	-	8,64
+lsr_widening.ll	unshared	loop	candidates	initial	0	basic	1	1
+lsr_widening.ll	unshared	loop	candidate	initial	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:3:
+lsr_widening.ll	unshared	loop	candidates	initial	1	basic	1	1
+lsr_widening.ll	unshared	loop	candidate	initial	1	0	true	0	-	0	0	1	i64~-~64:0:other=1~64:7:
+lsr_widening.ll	unshared	loop	candidates	reassociate	0	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	reassociate	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:3:
+lsr_widening.ll	unshared	loop	candidate	reassociate	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:3:
+lsr_widening.ll	unshared	loop	candidates	reassociate	1	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	reassociate	1	0	true	0	-	0	0	1	i64~-~64:0:other=1~64:7:
+lsr_widening.ll	unshared	loop	candidate	reassociate	1	1	true	1	-	0	0	1	i64~-~64:0:other=1~64:0:|i64~-~64:0:~64:7:
+lsr_widening.ll	unshared	loop	candidates	combine	0	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	combine	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:3:
+lsr_widening.ll	unshared	loop	candidate	combine	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:3:
+lsr_widening.ll	unshared	loop	candidates	combine	1	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	combine	1	0	true	0	-	0	0	1	i64~-~64:0:other=1~64:7:
+lsr_widening.ll	unshared	loop	candidate	combine	1	1	true	1	-	0	0	1	i64~-~64:0:other=1~64:0:|i64~-~64:0:~64:7:
+lsr_widening.ll	unshared	loop	candidates	symbolic_offset	0	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	symbolic_offset	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:3:
+lsr_widening.ll	unshared	loop	candidate	symbolic_offset	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:3:
+lsr_widening.ll	unshared	loop	candidates	symbolic_offset	1	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	symbolic_offset	1	0	true	0	-	0	0	1	i64~-~64:0:other=1~64:7:
+lsr_widening.ll	unshared	loop	candidate	symbolic_offset	1	1	true	1	-	0	0	1	i64~-~64:0:other=1~64:0:|i64~-~64:0:~64:7:
+lsr_widening.ll	unshared	loop	candidates	constant_offset	0	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	constant_offset	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:3:
+lsr_widening.ll	unshared	loop	candidate	constant_offset	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:3:
+lsr_widening.ll	unshared	loop	candidates	constant_offset	1	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	constant_offset	1	0	true	0	-	0	0	1	i64~-~64:0:other=1~64:7:
+lsr_widening.ll	unshared	loop	candidate	constant_offset	1	1	true	1	-	0	0	1	i64~-~64:0:other=1~64:0:|i64~-~64:0:~64:7:
+lsr_widening.ll	unshared	loop	candidates	scale	0	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	scale	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:3:
+lsr_widening.ll	unshared	loop	candidate	scale	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:3:
+lsr_widening.ll	unshared	loop	candidates	scale	1	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	scale	1	0	true	0	-	0	0	1	i64~-~64:0:other=1~64:7:
+lsr_widening.ll	unshared	loop	candidate	scale	1	1	true	1	-	0	0	1	i64~-~64:0:other=1~64:0:|i64~-~64:0:~64:7:
+lsr_widening.ll	unshared	loop	candidates	widen	0	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	widen	0	0	true	0	-	0	0	1	i8~-~8:0:start=1~8:3:
+lsr_widening.ll	unshared	loop	candidate	widen	0	1	true	1	-	0	0	1	i8~-~8:0:start=1~8:0:|i8~-~8:0:~8:3:
+lsr_widening.ll	unshared	loop	candidates	widen	1	basic	2	3
+lsr_widening.ll	unshared	loop	candidate	widen	1	0	true	0	-	0	0	1	i64~-~64:0:other=1~64:7:
+lsr_widening.ll	unshared	loop	candidate	widen	1	1	true	1	-	0	0	1	i64~-~64:0:other=1~64:0:|i64~-~64:0:~64:7:
+lsr_widening.ll	unshared	loop	processed	loop:0,loop:1,loop:2,loop:3,loop:4,loop:5

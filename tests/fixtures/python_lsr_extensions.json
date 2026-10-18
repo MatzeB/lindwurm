@@ -1,0 +1,32 @@
+{
+  "python_revision": "25e56113b6db2ba06884855ef1eb7b9d163d6f68",
+  "inputs": {
+    "isel/lsr_formula.py": "6e6940a90a5e0ab39e42c35fccff413895f9cbe99668495e77a64f7e20a337d1",
+    "llvm_analysis/recurrence.py": "32b6df0fbcd87a788dc8b853d09adc79aae78b3c8580a58522e304f12fea41ea",
+    "llvm_analysis/loops.py": "97c91bce31e8a590ec2886b32e2e65c1755fe5d7ebc59c1090a4ee17edad07b7",
+    "isel/preparation.py": "d3bde8ff0ecea3e15c89bd314b892b9ccf7ff8427f03ffc818285f4ff133e41c"
+  },
+  "fixtures": {
+    "recurrence_expressions.ll": "1e0734a3ec65a37976e59bd92333a4ab515df53e819efc0fe7c77f61c0e1785b",
+    "recurrence_merges.ll": "6cc43be76facf81c1e44273473a34e2cdaf86da760d02c6db2ae6f07296edbbf",
+    "recurrence_invariants.ll": "ec3d2bfcc254f2409a03511c4be9bb48a4e5d117bf5e5a2e5b1219a07e03b3b1",
+    "recurrence_entries.ll": "f15e53133bda467f902ef801d87db7161d61a070a9c3a3f844aefbd94af94bbb",
+    "recurrence_products.ll": "92c31c958da4a1107da327687765339540457aedf877874ecedd3f8017c3a823",
+    "recurrence_quotients.ll": "190ba276ad24e13d980a6c9e88d30c64224f8c6e0c4b683f0b0cc6b5e81233e0",
+    "recurrence_minmax.ll": "2b91a13d04a0b276340b0f78d8a47f5b3f9ce14c010c62bd2318feb05df9f408",
+    "recurrence_enclosing.ll": "33c1e26f1cdecde18ee614dab50bc207d0cac0a90438cb222da0ed7d76cfc7ff",
+    "recurrence_extensions.ll": "3a91ed4572e60b8cf723a515a0704816c733f3cd84dbc68326a362fce9bd24aa",
+    "recurrence_shifted.ll": "2c150e3afb713816683e36d48f23b68522726fc8e4073a2780a8514c3c014708",
+    "lsr_registers.ll": "da1cee4c2ee177b1c770d0bd0341b95a951835ac04f0b0a26f46ca8806850007",
+    "lsr_extensions.ll": "9f97f659144cab8fec82ee97fa19d397a51a83a7e56c8f2ed6b7073c98d0d394"
+  },
+  "observations": 1467,
+  "descriptions": 489,
+  "output_sha256": "1015b994577eb6e95f119aaabe621f5cbed8a96673cfe8fd5dc71018f5f63bba",
+  "constant_extension_refinements": {
+    "count": 3,
+    "reason": "The native arena folds extensions of constant forms; alternatives are computed by constant folding in Python's algebra, without Rust output.",
+    "output_sha256": "14e13db75f634c3ade64afb8819b0b7be8897ceb7df5690d76ed59b874dadb0e"
+  },
+  "mode": "Register any-extension, including guard-independent range distribution"
+}

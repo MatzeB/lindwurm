@@ -242,6 +242,9 @@ impl<'m> RecurrenceExpressions<'m> {
     pub fn term(&self, id: TermId) -> Result<&Term, RecurrenceError> {
         self.data.term(id)
     }
+    pub fn term_bits(&self, id: TermId) -> Result<u32, RecurrenceError> {
+        self.data.term_bits(id)
+    }
     fn check(&self, value: &Linear) -> Result<(), RecurrenceError> {
         if value.owner != self.data.owner {
             return Err(RecurrenceError::ForeignExpression);

@@ -14,6 +14,8 @@ use num_traits::{ToPrimitive, Zero};
 use std::collections::{HashMap, HashSet};
 #[path = "../examples/support/local_candidates.rs"]
 mod local_candidates;
+#[path = "support/recurrence_eval.rs"]
+mod recurrence_eval;
 #[path = "../examples/support/recurrence.rs"]
 mod recurrence_format;
 fn check_candidates(analysis: &mut LoopRecurrences<'_>, plan: &CandidatePlan) {
@@ -35,19 +37,33 @@ fn check_candidates(analysis: &mut LoopRecurrences<'_>, plan: &CandidatePlan) {
                 .reconstruct(analysis, plan.header, use_.group.expression.start.bits())
                 .unwrap()
                 .unwrap();
-            assert_eq!(
-                (
-                    &reconstructed.start,
-                    &reconstructed.step,
-                    reconstructed.base
-                ),
-                (
-                    &use_.group.expression.start,
-                    &use_.group.expression.step,
-                    use_.group.expression.base
-                ),
-                "{formula:?}"
-            );
+            let original = &use_.group.expression;
+            if formula
+                .registers()
+                .any(|r| r.start.bits() > original.start.bits())
+            {
+                assert_eq!(reconstructed.base, original.base);
+                for seed in [0, 1, 17, 389] {
+                    for iteration in [0, 1, 23, u64::MAX] {
+                        let mut eval = recurrence_eval::Evaluator::new(analysis, seed, iteration);
+                        assert_eq!(
+                            eval.expression(&reconstructed),
+                            eval.expression(original),
+                            "{formula:?}"
+                        );
+                    }
+                }
+            } else {
+                assert_eq!(
+                    (
+                        &reconstructed.start,
+                        &reconstructed.step,
+                        reconstructed.base
+                    ),
+                    (&original.start, &original.step, original.base),
+                    "{formula:?}"
+                );
+            }
             let key = formula.register_counts();
             assert!(!seen.contains(&key));
             seen.push(key);
@@ -504,4 +520,116 @@ fn candidate_plans_reject_foreign_expressions_stale_slots_and_invalid_offsets() 
             RecurrenceError::ForeignExpression
         ))
     ));
+}
+
+#[derive(Default)]
+struct NoFreeTruncation(X86StrengthReductionPolicy);
+impl llparse::llvm_analysis::lsr_policy::StrengthReductionPolicy for NoFreeTruncation {
+    fn legal_addressing_mode(
+        &self,
+        m: &Module,
+        a: Option<&Type>,
+        mode: llparse::llvm_analysis::lsr_policy::AddressMode,
+    ) -> Result<bool, llparse::llvm_ir::IrError> {
+        self.0.legal_addressing_mode(m, a, mode)
+    }
+    fn scaling_factor_cost(
+        &self,
+        m: &Module,
+        a: Option<&Type>,
+        mode: llparse::llvm_analysis::lsr_policy::AddressMode,
+    ) -> Result<Option<u32>, llparse::llvm_ir::IrError> {
+        self.0.scaling_factor_cost(m, a, mode)
+    }
+    fn legal_add_immediate(&self, v: i64) -> bool {
+        self.0.legal_add_immediate(v)
+    }
+    fn legal_icmp_immediate(&self, v: i64) -> bool {
+        self.0.legal_icmp_immediate(v)
+    }
+    fn truncate_free(&self, _from: u32, _to: u32) -> bool {
+        false
+    }
+    fn number_of_registers(&self) -> u32 {
+        self.0.number_of_registers()
+    }
+    fn can_macro_fuse_compare(&self) -> bool {
+        self.0.can_macro_fuse_compare()
+    }
+    fn immediate_setup_cost(&self, v: i64, b: u32) -> u32 {
+        self.0.immediate_setup_cost(v, b)
+    }
+    fn cost_less(
+        &self,
+        a: llparse::llvm_analysis::lsr_policy::Cost,
+        b: llparse::llvm_analysis::lsr_policy::Cost,
+    ) -> bool {
+        self.0.cost_less(a, b)
+    }
+}
+#[test]
+fn widening_requires_other_use_reuse_and_free_target_truncation() {
+    let module = llvm_parse::parse_module(include_str!("fixtures/lsr_widening.ll")).unwrap();
+    for name in ["shared", "unshared"] {
+        let f = function(&module, name);
+        let mut analysis =
+            LoopRecurrences::new(&module, f, llvm_passes::x86_default_data_layout()).unwrap();
+        let header = analysis.loop_info().loops()[0].header();
+        let (groups, inputs) = collect(&mut analysis, header);
+        assert!(inputs.types.contains(&8) && inputs.types.contains(&64));
+        let policy = X86StrengthReductionPolicy::default();
+        let mut plan = CandidatePlan::new(&mut analysis, &groups, inputs, &policy).unwrap();
+        for stage in GenerationStage::ORDER
+            .into_iter()
+            .take_while(|stage| *stage != GenerationStage::Widen)
+        {
+            assert_eq!(
+                plan.generate_next(&mut analysis, &policy).unwrap(),
+                Some(stage)
+            );
+        }
+        let sizes: Vec<_> = plan.uses.iter().map(|u| u.formulas().len()).collect();
+        let mut denied = plan.clone();
+        assert_eq!(
+            denied
+                .generate_next(&mut analysis, &NoFreeTruncation::default())
+                .unwrap(),
+            Some(GenerationStage::Widen)
+        );
+        assert_eq!(
+            denied
+                .uses
+                .iter()
+                .map(|u| u.formulas().len())
+                .collect::<Vec<_>>(),
+            sizes
+        );
+        assert_eq!(
+            plan.generate_next(&mut analysis, &policy).unwrap(),
+            Some(GenerationStage::Widen)
+        );
+        check_candidates(&mut analysis, &plan);
+        let mut added = 0;
+        for (index, use_) in plan.uses.iter().enumerate() {
+            for formula in &use_.formulas()[sizes[index]..] {
+                added += 1;
+                assert!(
+                    formula
+                        .registers()
+                        .any(|r| r.start.bits() > use_.group.expression.start.bits())
+                );
+                assert!(formula.registers().any(|r| {
+                    plan.uses
+                        .iter()
+                        .enumerate()
+                        .any(|(other, u)| other != index && u.registers().contains(r))
+                }));
+            }
+        }
+        if name == "shared" {
+            assert!(added > 0);
+        } else {
+            assert_eq!(added, 0);
+        }
+    }
 }

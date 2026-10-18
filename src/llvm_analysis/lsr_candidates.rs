@@ -1,6 +1,7 @@
 //! Local formula reuse candidates. These are the reassociation, combination,
 //! symbol/constant-offset and exact-stride-scale stages of the reference pass.
-//! Compare rescaling, widening, cross-use offsets and search are not here yet.
+//! Widening reuse follows these stages. Compare rescaling, cross-use offsets
+//! and search are not here yet.
 use super::{
     lsr_fixups::{FixupGroup, FixupGroups},
     lsr_formula::{Formula, ScaledRegister, initial_formula},
@@ -127,14 +128,16 @@ pub enum GenerationStage {
     SymbolicOffset,
     ConstantOffset,
     Scale,
+    Widen,
 }
 impl GenerationStage {
-    pub const ORDER: [Self; 5] = [
+    pub const ORDER: [Self; 6] = [
         Self::Reassociate,
         Self::Combine,
         Self::SymbolicOffset,
         Self::ConstantOffset,
         Self::Scale,
+        Self::Widen,
     ];
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -143,6 +146,7 @@ impl GenerationStage {
             Self::SymbolicOffset => "symbolic_offset",
             Self::ConstantOffset => "constant_offset",
             Self::Scale => "scale",
+            Self::Widen => "widen",
         }
     }
 }
@@ -265,7 +269,20 @@ impl CandidatePlan {
         let Some(stage) = GenerationStage::ORDER.get(self.next_stage).copied() else {
             return Ok(None);
         };
-        for use_ in &mut self.uses {
+        let mut used_by: HashMap<Register, HashSet<usize>> = HashMap::new();
+        if stage == GenerationStage::Widen {
+            for (index, use_) in self.uses.iter().enumerate() {
+                for register in use_.registers() {
+                    used_by.entry(register.clone()).or_default().insert(index);
+                }
+            }
+        }
+        for (index, use_) in self.uses.iter_mut().enumerate() {
+            let shared: HashSet<_> = used_by
+                .iter()
+                .filter(|(_, indices)| indices.iter().any(|other| *other != index))
+                .map(|(r, _)| r.clone())
+                .collect();
             let count = use_.formulas.len();
             let mut generator = Generator {
                 analysis,
@@ -281,6 +298,14 @@ impl CandidatePlan {
                     GenerationStage::SymbolicOffset => generator.symbolic_offsets(&base)?,
                     GenerationStage::ConstantOffset => generator.constant_offsets(&base)?,
                     GenerationStage::Scale => generator.scales(&base, &self.inputs.factors)?,
+                    GenerationStage::Widen => {
+                        generator.widen(&base, &self.inputs.types, &shared)?
+                    }
+                }
+            }
+            if stage == GenerationStage::Widen {
+                for register in generator.use_.registers() {
+                    used_by.entry(register.clone()).or_default().insert(index);
                 }
             }
         }

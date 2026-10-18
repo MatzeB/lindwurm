@@ -156,9 +156,33 @@ impl Formula {
                     ..mode
                 })?)
     }
+    fn at_width(
+        registers: &mut Registers<'_, '_>,
+        value: &Register,
+        bits: u32,
+        explicit_symbol: bool,
+    ) -> Result<Option<Register>, RecurrenceError> {
+        if registers.is_pointer(value)? {
+            if value.start.bits() != bits {
+                return Ok(None);
+            }
+            let mut value = value.clone();
+            // An extracted symbol's unbased pointer register supplies a byte
+            // offset, without materializing a null pointer.
+            if explicit_symbol && value.base.is_none() {
+                value.ty = Type::Integer(bits);
+            }
+            return Ok(Some(value));
+        }
+        if value.start.bits() > bits {
+            registers.truncate(value, bits)
+        } else {
+            Ok((value.start.bits() == bits).then(|| value.clone()))
+        }
+    }
     /// Reconstruct the expression without editing IR. Empty/immediate-only
-    /// formulas use the caller's result width. Incompatible widths or pointer
-    /// combinations decline instead of silently changing representation.
+    /// formulas use the caller's result width. Wider integers truncate to this
+    /// width; narrower registers and pointer-width changes decline.
     pub fn reconstruct(
         &self,
         analysis: &mut LoopRecurrences<'_>,
@@ -176,13 +200,11 @@ impl Formula {
                 .expect("integer plus pointer base");
         }
         for value in &self.base_regs {
-            // ExtractSymbol retains the pointer register's type while removing
-            // its base. In a formula with an explicit symbol this register
-            // supplies a byte offset; no null pointer needs to be materialized.
-            let mut value = value.clone();
-            if self.base_global.is_some() && value.base.is_none() && registers.is_pointer(&value)? {
-                value.ty = Type::Integer(value.start.bits());
-            }
+            let Some(value) =
+                Self::at_width(&mut registers, value, bits, self.base_global.is_some())?
+            else {
+                return Ok(None);
+            };
             let Some(sum) = registers.add(&result, &value, 1)? else {
                 return Ok(None);
             };
@@ -190,19 +212,17 @@ impl Formula {
         }
         if let Some(scaled) = &self.scaled {
             let value = if scaled.scale.get() == 1 {
-                let mut value = scaled.register.clone();
-                if self.base_global.is_some()
-                    && value.base.is_none()
-                    && registers.is_pointer(&value)?
-                {
-                    value.ty = Type::Integer(value.start.bits());
-                }
-                value
+                scaled.register.clone()
             } else {
                 let Some(value) = registers.multiply(&scaled.register, scaled.scale.get())? else {
                     return Ok(None);
                 };
                 value
+            };
+            let Some(value) =
+                Self::at_width(&mut registers, &value, bits, self.base_global.is_some())?
+            else {
+                return Ok(None);
             };
             let Some(sum) = registers.add(&result, &value, 1)? else {
                 return Ok(None);

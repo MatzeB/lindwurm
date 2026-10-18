@@ -1,0 +1,3 @@
+recurrence_quotients.ll	narrow	loop	zero	extend	17	i17	-	17:0:	17:0:
+recurrence_quotients.ll	narrow	loop	zero	extend	32	i32	-	32:0:	32:0:
+recurrence_quotients.ll	narrow	loop	zero	extend	33	i33	-	33:0:	33:0:

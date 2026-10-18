@@ -8881,3 +8881,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   direction. General transformation execution/final-pass corpus numbers are
   unchanged; broad final-pass replay and a full-suite run were not repeated for
   this analysis-only chunk. The backend handoff criterion has not been met.
+
+## 2026-10-17 — Any-extension and widening reuse
+
+- Added checked Registers::any_extend and integer truncation. Any-extension
+  preserves low bits without promising specific high bits: signed constants,
+  recovered truncated values, compatible cast signedness, whole-form sums and
+  enclosing recurrence starts/steps use the reference normalization recipes.
+  Recurrence work is memoized over an explicit DAG stack. Pointers decline.
+- Added a guard-independent loop range query, retaining proven enclosing counts,
+  for reusable register normalization. Borrowed contexts now expose term widths
+  consistently with owned ExpressionData. Formula reconstruction can truncate
+  wider integer registers to the use's width while rejecting pointer-width
+  changes and narrower inputs.
+- Added the widening candidate stage and register-use tracking across groups.
+  A wider formula must have target-free truncation and share a register with
+  another use. Tracking incorporates newly accepted candidates from earlier
+  groups in this stage. Chain-only register reuse remains deferred with chains.
+- Added lsr_extensions diagnostics and actual Python any-extension observations:
+  1,467 queries over 489 descriptions. 1,464 match exactly; three explicit
+  alternatives fold an extension of zero to zero using Python's own algebra,
+  independently of Rust output. Raw reference observations remain intact. These
+  are normalization differences, not a new Python correctness bug.
+- Tests independently check modular low bits in both loop orders, all 8-bit
+  input values with selected wider inputs, recovered truncations/signed casts,
+  equal start/step roots, width/ownership errors, guard independence and an
+  8,192-node extension DAG. Staged candidate expectations now include actual
+  _generate_truncates calls: 91 groups/112 fixups across 48 loops, 731 final
+  formulas and 4,273 observations, all matching with the existing store-slot
+  refinements. Positive/unshared counters and a target denying free truncation
+  are tested. Both new fixtures pass LLVM 21.1.8 verification.
+- All 91 focused tests across twelve targets pass:
+  /tmp/llparse_widen_focused_tests.log. All-target Clippy with warnings denied
+  passes: /tmp/llparse_widen_clippy.log. Formatting/diff checks pass. Main-target
+  iv_users, lsr_extensions and lsr_registers diagnostics were rebuilt. All five
+  user/candidate modes pass live checks: /tmp/llparse_widen_live_{0,1,2,3,4}.log.
+  Register and extension checks also pass:
+  /tmp/llparse_widen_{registers,extensions}_live.log.
+- Compare rescaling, cross-use offsets, selection/native expansion and remaining
+  exit/chain/invariant preparation remain. Detailed cost tuning stays deferred.
+  General rewrite execution/final-pass corpus numbers are unchanged; full-suite
+  and broad final-pass replay were not repeated for this analysis/candidate-only
+  chunk. The backend handoff criterion has not yet been met.

@@ -216,6 +216,20 @@ impl LoopRecurrences<'_> {
             &self.range_counts,
         )
     }
+    /// Bounds without this loop's entry guards, retaining proven enclosing-loop
+    /// counts. Useful when a reusable register must not depend on a use's guard.
+    pub fn value_range_without_guards(
+        &mut self,
+        header: BlockId,
+        value: &Linear,
+        signed: bool,
+    ) -> Result<Option<ValueRange>, RecurrenceError> {
+        self.check_header(header)?;
+        self.linear_varies(header, value)?;
+        self.prepare_ranges()?;
+        self.expressions
+            .range_with(value, signed, &Guards::new(), &self.range_counts)
+    }
     pub(super) fn prepare_ranges(&mut self) -> Result<(), RecurrenceError> {
         if self.ranges_prepared || self.ranges_preparing {
             return Ok(());

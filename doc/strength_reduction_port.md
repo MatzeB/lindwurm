@@ -70,8 +70,8 @@ case. Those numbers do not establish general strength-reduction parity.
 4. **Formulas and x86 policy.**
    Basic register arithmetic and x86 address/immediate legality hooks are present.
    Register decomposition, exact division, typed Formula, initial matching and
-   target legality and five local candidate stages are available. Remaining
-   generators include compare rescaling, widening and cross-use offsets.
+   target legality and six reuse stages, including widening, are available.
+   Remaining generators include compare rescaling and cross-use offsets.
    Keep costs provisional: cost tuning and detailed target modeling are deferred until more of the x86 backend exists. Full instruction/
    register definitions are not needed for the current legality hooks.
 
@@ -424,7 +424,7 @@ unported; this classification does not yet rewrite the graph.
 cancellation, symbol extraction and iterative immediate extraction through
 recurrence starts. Constants wider than 64 bits retain the high remainder when
 an i64 immediate is extracted (Python PY-016). Register decomposition and exact division are now available as described below;
-any-extension operations still need porting for formula generation.
+any-extension operations are now available as described below.
 
 `lsr_policy` supplies typed target hooks and the reference x86 small/PIC address
 legality rules, signed32 immediates and feature flags. Cost fields and ordering
@@ -493,8 +493,7 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ```
 
 Native Formula construction/canonicalization and legality are now available as
-described below; candidate generation and expansion remain. Any-extension still needs its
-range-based normalization helper. Costs remain provisional. These register APIs
+described below; candidate generation and expansion remain. Any-extension and its range-based normalization helper are now available. Costs remain provisional. These register APIs
 are not yet wired to a general rewrite, so the final-pass parity numbers above
 remain unchanged.
 
@@ -535,8 +534,7 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 Five local candidate stages are now available as described below; remaining
 generators, selection and native expansion are still unported. Formula and
 register operations are analysis APIs; the general transformation
-still does not execute them. Any-extension and remaining exit preparation remain
-open. Cost tuning stays deferred, and this is not yet the x86 backend handoff
+still does not execute them. Remaining exit preparation is still open. Cost tuning stays deferred, and this is not yet the x86 backend handoff
 point described above.
 
 
@@ -544,9 +542,9 @@ point described above.
 
 `lsr_candidates::CandidateInputs` collects ordered stride ratios, negated
 EQ/NE factors and multiple interesting widths from validated counter snapshots.
-`CandidatePlan` seeds initial formulas and generates five local reuse stages:
+`CandidatePlan` seeds initial formulas and generates these local reuse stages:
 reassociation, invariant combination, symbolic offsets, constant offsets and
-exact stride scales. Reassociation follows the reference's bounded depth and
+exact stride scales, followed by widening reuse as described below. Reassociation follows the reference's bounded depth and
 complexity increment. Outside Basic groups may become Special for a negated
 register. Insertion requires a canonical, target-legal formula; per-use dense
 register IDs key an order-independent multiset that retains repeated registers.
@@ -560,11 +558,12 @@ registers wider than 64 bits preserves high bits instead of truncating them to a
 target immediate. These APIs still do not edit LLVM instructions.
 
 Actual Python helpers generate the inputs and each of these five stages. The
-pinned inventory has 83 groups/104 fixups across 46 loops, 701 final local
-formulas and 3,296 observations across all stage snapshots. Existing documented
+pinned inventory now has 91 groups/112 fixups across 48 loops, 731 final
+formulas and 4,273 observations across all stage snapshots. Existing documented
 store-slot refinements remain explicit. Both loop orders match. Every generated
-formula is canonical, legal, unique by register multiset and reconstructs the
-original expression. Independent concrete tests execute every candidate for the scaled-address
+formula is canonical, legal and unique by register multiset. Same-width formulas
+reconstruct the original expression; widened formulas preserve its low bits,
+checked with independent modular evaluation. Independent concrete tests execute every candidate for the scaled-address
 fixture across wrapping inputs; additional tests cover local/external
 symbols, outside negations, wide high constants, stage order/completion, stale
 slots and foreign contexts. The new fixture passes LLVM 21.1.8 verification.
@@ -575,10 +574,55 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --candidates --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
 ```
 
-This comparison invokes the individual reference generator stages on initial
-classified groups; it is not a comparison with the full Python plan(). Compare
-rescaling needs no-wrap proofs, widening reuse needs any-extension and use
-tracking, and cross-use constant offsets remain. Selection and native expansion,
+This comparison invokes individual reference generator stages on initial
+classified groups with no chain registers; it is not a comparison with the full
+Python plan(). Compare rescaling still needs no-wrap proofs, and cross-use
+constant offsets remain. Widening reuse is now implemented below. Selection and native expansion,
 remaining exit preparation and chains/invariant fixups also remain. Detailed
 cost tuning stays deferred. General transformation execution and final-pass
 parity have not changed, so the backend handoff criterion is not yet met.
+
+
+## Any-extension and widening reuse
+
+`Registers::any_extend` chooses an integer register whose truncation recovers the
+source register. It does not promise a particular sign/zero interpretation of
+its high bits. Constants retain their signed representative, truncated opaque
+values can recover their original width, compatible extensions retain their
+signedness, and enclosing recurrence starts/steps extend using an explicit DAG
+work stack. Single-term arithmetic uses the reference range-based normalization;
+other sums remain whole extensions. Pointers decline. Integer truncation is also
+available as a checked register operation.
+
+`LoopRecurrences::value_range_without_guards` retains proven enclosing counts
+without adding a particular use's entry guards. This is the range context used
+for reusable extension normalization. Borrowed recurrence contexts now expose
+term widths, just as owned ExpressionData already did.
+
+The register inventory contains 1,467 queries over 489 source descriptions.
+1,464 match Python exactly; three separately recorded alternatives fold an
+extension of zero to zero using Python's own algebra, without Rust output. The
+raw reference table remains intact. Independent modular evaluation verifies low
+bits for all supported queries in both loop orders, alongside all 8-bit input values with selected wide inputs, width/ownership errors, equal start/step roots, guard independence
+and an 8,192-node extension DAG. These representation differences are not a new
+Python correctness bug.
+
+Widening candidates require target-free truncation and a register already used
+by another group. Register-use tracking includes candidates accepted by earlier
+groups during this stage. Explicit chain-only reuse is deferred with chain
+preparation. Formula reconstruction truncates wider integer registers to the
+use's width and continues to reject pointer-width changes and narrower inputs.
+The staged Python comparison now includes the actual _generate_truncates helper;
+all 4,273 observations match. Tests cover positive shared counters, unshared
+counters and a policy that denies free truncation. Both new fixtures pass LLVM
+21.1.8 verification.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example lsr_extensions
+~/dev/llparse/.venv/bin/python scripts/generate_lsr_register_expectations.py --extend --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/lsr_extensions
+```
+
+Remaining work includes compare rescaling, cross-use offsets, selection/native
+expansion and remaining exit/chain/invariant preparation. Detailed costs remain
+deferred. These are analysis/candidate APIs; the general pass still does not
+execute them, so final-pass parity and the backend handoff status are unchanged.

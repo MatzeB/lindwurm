@@ -379,4 +379,66 @@ impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
         }
         Ok(())
     }
+    pub(super) fn widen(
+        &mut self,
+        base: &Formula,
+        types: &[u32],
+        shared: &HashSet<Register>,
+    ) -> Result<(), GenerationError> {
+        if base.base_global.is_some() {
+            return Ok(());
+        }
+        let Some(first) = base
+            .base_regs
+            .first()
+            .or_else(|| base.scaled.as_ref().map(|r| &r.register))
+        else {
+            return Ok(());
+        };
+        let destination = first.start.bits();
+        for value in base.registers() {
+            if Registers::new(self.analysis, self.header)?.is_pointer(value)? {
+                return Ok(());
+            }
+        }
+        for &source in types {
+            if source <= destination || !self.policy.truncate_free(source, destination) {
+                continue;
+            }
+            let mut formula = base.clone();
+            if let Some(scaled) = &mut formula.scaled {
+                let Some(extended) = Registers::new(self.analysis, self.header)?
+                    .any_extend(&scaled.register, source)?
+                else {
+                    continue;
+                };
+                if Registers::new(self.analysis, self.header)?.is_zero(&extended)? {
+                    continue;
+                }
+                scaled.register = extended;
+            }
+            let mut new_regs = Vec::new();
+            for value in &formula.base_regs {
+                let Some(extended) =
+                    Registers::new(self.analysis, self.header)?.any_extend(value, source)?
+                else {
+                    break;
+                };
+                if Registers::new(self.analysis, self.header)?.is_zero(&extended)? {
+                    break;
+                }
+                new_regs.push(extended);
+            }
+            if new_regs.len() != formula.base_regs.len() {
+                continue;
+            }
+            formula.base_regs = new_regs;
+            if !formula.registers().any(|r| shared.contains(r)) {
+                continue;
+            }
+            formula.canonicalize();
+            self.insert(formula)?;
+        }
+        Ok(())
+    }
 }
