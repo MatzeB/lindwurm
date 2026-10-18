@@ -196,21 +196,18 @@ func @lanes_avx2_64 {
 // 	.cfi_startproc
 // 	vmovups	(%rsi), %ymm0
 // 	vmovups	(%rdi), %ymm1
-// 	vextracti128	$0, %ymm0, %xmm2
-// 	vpextrq	$1, %xmm2, %rcx
-// 	vmovq	%xmm2, %rax
-// 	vextracti128	$0, %ymm1, %xmm2
-// 	vpextrq	$1, %xmm2, %rsi
-// 	sarq	%cl, %rsi
-// 	vmovq	%xmm2, %rdi
-// 	movq	%rax, %rcx
-// 	sarq	%cl, %rdi
 // 	vpsllvq	%ymm0, %ymm1, %ymm2
 // 	vmovups	%ymm2, (%rdx)
 // 	vpsrlvq	%ymm0, %ymm1, %ymm2
 // 	vmovups	%ymm2, 32(%rdx)
-// 	movq	%rdi, 64(%rdx)
-// 	movq	%rsi, 72(%rdx)
+// 	vmovq	%xmm0, %rcx
+// 	vmovq	%xmm1, %rax
+// 	sarq	%cl, %rax
+// 	movq	%rax, 64(%rdx)
+// 	vpextrq	$1, %xmm0, %rcx
+// 	vpextrq	$1, %xmm1, %rax
+// 	sarq	%cl, %rax
+// 	movq	%rax, 72(%rdx)
 // 	vextracti128	$1, %ymm0, %xmm0
 // 	vextracti128	$1, %ymm1, %xmm1
 // 	vmovq	%xmm0, %rcx
