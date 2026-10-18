@@ -4,6 +4,7 @@ import ast
 import fcntl
 import importlib.util
 import json
+import os
 import platform
 import resource
 import shlex
@@ -1407,6 +1408,169 @@ def test_link_is_content_deterministic_across_workspaces(tmp_path: Path) -> None
         )
         hashes.append(bench.file_hash(bench.link(benchmark, [asm])))
     assert hashes[0] == hashes[1]
+
+
+def test_self_rpath_is_dropped_from_linker_flags() -> None:
+    environment = {
+        "out": "/home/user/checkout/outputs/out",
+        "NIX_LDFLAGS": "-rpath /home/user/checkout/outputs/out/lib  -L/nix/store/x/lib",
+        "NIX_LDFLAGS_FOR_TARGET": "-rpath /nix/store/y/lib -L/nix/store/y/lib",
+        "PATH": "/bin",
+    }
+    normalized = bench.without_self_rpath(environment)
+    assert normalized["NIX_LDFLAGS"] == "-L/nix/store/x/lib"
+    # Library directories of the store stay: they choose the libraries.
+    assert normalized["NIX_LDFLAGS_FOR_TARGET"] == environment["NIX_LDFLAGS_FOR_TARGET"]
+    assert normalized["PATH"] == "/bin"
+    assert bench.without_self_rpath({"PATH": "/bin"}) == {"PATH": "/bin"}
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("clang"),
+    reason="needs native Linux clang linker",
+)
+def test_link_is_independent_of_the_nix_shell_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Nix shell opened in another checkout links the same assembly to the
+    same executable: its `-rpath $out/lib` names that checkout."""
+    source = tmp_path / "source.c"
+    source.write_text("int main(void) { return 0; }\n")
+    original = tmp_path / "original.s"
+    bench.checked_run(["clang", "-S", "-o", str(original), str(source)])
+    text = "\n".join(
+        line
+        for line in original.read_text().splitlines()
+        if not line.lstrip().startswith(".file")
+    )
+    benchmark = bench.Benchmark("input", source)
+    base = bench.CLANG_ENV
+    flags = base.get("NIX_LDFLAGS", "")
+    hashes: dict[bool, list[str]] = {True: [], False: []}
+    for normalize in (True, False):
+        for checkout in ("/home/user/one", "/home/user/other-checkout"):
+            out = f"{checkout}/outputs/out"
+            environment = {
+                **base,
+                "out": out,
+                "NIX_LDFLAGS": f"-rpath {out}/lib {flags}",
+            }
+            if normalize:
+                environment = bench.without_self_rpath(environment)
+            monkeypatch.setattr(bench, "CLANG_ENV", environment)
+            asm = tmp_path / f"{normalize}{checkout.replace('/', '_')}" / "input.s"
+            asm.parent.mkdir()
+            asm.write_text(text + "\n")
+            hashes[normalize].append(bench.file_hash(bench.link(benchmark, [asm])))
+    assert hashes[True][0] == hashes[True][1]
+    if "NIX_LDFLAGS" in os.environ:
+        # Nix's linker wrapper reads the flags: without the normalization the
+        # checkout shows in the executable.
+        assert hashes[False][0] != hashes[False][1]
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("clang") or not shutil.which("llc"),
+    reason="needs native Linux clang linker and llc",
+)
+def test_executable_identity_follows_code_not_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same IR built in two directories, from shells opened in two
+    checkouts, with different `.comment` contents, gives one key; different
+    code gives another."""
+    benchmark = bench.Benchmark("input", tmp_path / "input.ll")
+
+    def build(directory: str, returned: int) -> Path:
+        work = tmp_path / directory
+        work.mkdir()
+        ll = work / "input.ll"
+        ll.write_text(f"define i32 @main() {{\n  ret i32 {returned}\n}}\n")
+        asm = work / "input.s"
+        bench.checked_run(["llc", "-O2", "-o", str(asm), str(ll)])
+        with asm.open("a") as file:
+            file.write(f'\t.ident\t"built in {directory}"\n')
+        out = f"/home/user/{directory}/outputs/out"
+        flags = bench.CLANG_ENV.get("NIX_LDFLAGS", "")
+        environment = {**bench.CLANG_ENV, "out": out}
+        environment["NIX_LDFLAGS"] = f"-rpath {out}/lib {flags}"
+        monkeypatch.setattr(bench, "CLANG_ENV", bench.without_self_rpath(environment))
+        return bench.link(benchmark, [asm])
+
+    first, second = build("one", 0), build("another-checkout", 0)
+    assert bench.file_hash(first) != bench.file_hash(second)
+    assert bench.executable_identity(first) == bench.executable_identity(second)
+    assert bench.executable_identity(build("changed", 1)) != bench.executable_identity(
+        first
+    )
+    text = tmp_path / "text"
+    text.write_text("not an executable")
+    assert bench.executable_identity(text) == "file:" + bench.file_hash(text)
+
+
+def test_keys_ignore_the_session_and_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Shells of different checkouts and sessions share compiled assembly:
+    the keys hash only what configures the compilers."""
+    session = {
+        "PATH": "/nix/store/a/bin",
+        "NIX_CFLAGS_COMPILE": "-isystem /nix/store/b/include",
+        "NIX_LDFLAGS": "-L/nix/store/c/lib",
+        "PYTHONHASHSEED": "0",
+    }
+    tools = bench.tool_environment(
+        {**session, "TMPDIR": "/run/shell-1", "PWD": "/one", "TERM": "x"}
+    )
+    assert tools == session
+    ll = tmp_path / "input.ll"
+    ll.write_text("IR")
+    monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    keys = []
+    for shell in ("/run/shell-1", "/run/shell-2"):
+        monkeypatch.setattr(
+            bench, "CLANG_ENV", {**session, "TMPDIR": shell, "SESSION_ID": shell}
+        )
+        keys.append(bench.assembly_key(bench.Config("llc", "llc"), ll))
+    assert keys[0] == keys[1]
+    monkeypatch.setattr(bench, "CLANG_ENV", {**session, "NIX_LDFLAGS": "-L/other"})
+    assert bench.assembly_key(bench.Config("llc", "llc"), ll) != keys[0]
+
+
+def test_benchmarks_run_in_a_fixed_environment(tmp_path: Path) -> None:
+    environment = bench.benchmark_environment(
+        {"PATH": "/bin", "LANG": "C", "LC_TIME": "C", "TMPDIR": "/x", "PWD": "/y"}
+    )
+    assert environment == {"PATH": "/bin", "LANG": "C", "LC_TIME": "C"}
+    script = tmp_path / "env.sh"
+    script.write_text("#!/bin/sh\nenv | sort\n")
+    script.chmod(0o755)
+    benchmark = bench.Benchmark("input", script)
+    result = bench.run_with_input(benchmark, [str(script)], capture=True)
+    shown = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    # The shell adds its own PWD, SHLVL and _, as for any program it starts.
+    for name in ("PWD", "SHLVL", "_", "OLDPWD"):
+        shown.pop(name, None)
+    assert shown == bench.BENCHMARK_ENV
+
+
+def test_runtime_key_names_the_directory_not_its_path(tmp_path: Path) -> None:
+    """The same local program in two checkouts has one runtime key."""
+    keys = []
+    for checkout in ("one", "two"):
+        source = tmp_path / checkout / "inputs"
+        source.mkdir(parents=True)
+        ll = source / "input.ll"
+        ll.write_text("IR")
+        (source / "data").write_text("data")
+        state = tmp_path / checkout / "state"
+        state.mkdir()
+        exe = state / "exe"
+        exe.write_text("binary")
+        keys.append(bench.runtime_key(bench.Benchmark("input", ll), exe, state))
+    assert keys[0] == keys[1]
 
 
 def test_tool_output_that_is_not_utf8_is_replaced() -> None:

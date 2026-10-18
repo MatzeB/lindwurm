@@ -121,3 +121,44 @@ A source path selects all configured variants of that source. To select only
 the larger timed variant, use its displayed argument name, for example
 `bigfib@th_75000`; the `@` suffix joins arguments with underscores. Exact full
 names and final path components take precedence over substring matches.
+
+## Cache keys
+
+Measurements are keyed by what decides them, so that checkouts, state
+directories and shells share them where nothing that runs differs.
+
+- **Executables.** A Nix shell's stdenv setup puts `-rpath $out/lib` in front
+  of `NIX_LDFLAGS`, where `out` is `outputs/out` below the checkout the shell
+  was opened in. The directory does not exist, so no library comes from it,
+  but it names that checkout in every executable's RUNPATH, which is part
+  of the loaded `.dynstr`, whose length can move what follows it: the same
+  assembly linked from two checkouts gave two executables, and their
+  measurements were not shared. `without_self_rpath()` drops that one flag
+  from the environment the
+  compilers run in; the store directories that choose glibc and the GCC
+  runtime stay, and so do any flags a configuration adds.
+- **Executable identity.** Perf, callgrind, their annotations and the
+  instruction database key the executable by `executable_identity()`: its
+  entry point, every section the loader maps (code, data, `.interp`,
+  `.dynamic` with NEEDED and RUNPATH) with its address, and the symbol
+  table and its names, from which callgrind and objdump name functions. The
+  file layout, `.comment`, debug sections and a build-id note are not part
+  of it. An llc and an llpc build whose code and symbols are the same share
+  measurements; any difference in what runs, an address included, does not.
+  A file that is not an ELF executable hashes whole.
+- **Environment.** Compiler keys hash the variables that configure the
+  compilers (`tool_environment()`: Nix's wrapper flags, PATH, the
+  interpreter settings llpc runs under). The rest of a shell's environment
+  differs between sessions: the per-shell temporary directory, terminal and
+  agent identifiers, the checkout as `PWD` and `out`. Benchmarks run in a
+  fixed environment (`BENCHMARK_ENV`: PATH, HOME, user, locale, time zone),
+  as lit runs the suite's tests, and their keys hash it: a program's run,
+  where its stack starts included, depends on its environment's size.
+- **Runtime directory.** A program runs in a copy of its directory under the
+  state, named as the original; the key names the directory and hashes its
+  files, not where the original or the state is.
+
+Old entries were keyed by the whole executable and the whole environment
+under the field `exe`; the new keys name `executable`, so no old entry can
+match a new key. Old entries are never read again; delete `data/` entries
+to reclaim their space.

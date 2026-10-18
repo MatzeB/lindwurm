@@ -54,8 +54,14 @@ content, including transitive analysis/LLVM-printer dependencies and the Python
 interpreter. Docs/tests/scripts and checkout paths are excluded: identical code
 in separate checkouts or docs-only commits reuses assembly. Dirty checkouts are
 still rejected; generated-table content changes invalidate entries.
-Perf and callgrind keys include executable contents, arguments, stdin,
-runtime directory files, environment and tool version. Perf also includes
+Keys hash the environment variables that configure the compilers (Nix's
+wrapper flags, PATH, the interpreter settings), not the shell's session or
+the checkout it was opened in. Linking drops the `-rpath $out/lib` a Nix
+shell adds, so the same assembly links to the same bytes from any checkout.
+Perf and callgrind keys include the executable's identity (entry point,
+loaded sections with their addresses, symbols; not file layout, .comment or
+build-id), arguments, stdin, the runtime directory's name and files, the
+fixed environment benchmarks run in and tool version. Perf also includes
 the host, CPU, kernel, events and repetition count. --remeasure-perf collects
 new samples and preserves older measurements. Linking and output checks
 still run on every invocation. Only fresh perf measurements sharing a state
@@ -158,6 +164,7 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -193,9 +200,92 @@ SUITE_FLAGS = (
     "-fno-stack-clash-protection",
     "-fzero-call-used-regs=skip",
 )
+
+
+def without_self_rpath(environment: dict[str, str]) -> dict[str, str]:
+    """`environment` without the `-rpath $out/lib` that the stdenv setup of a
+    Nix shell puts in front of the linker flags. `out` is a directory below
+    the checkout the shell was opened in; it does not exist, so no library
+    comes from it, but it would name that checkout in the RUNPATH of every
+    executable, in the loaded `.dynstr`. Without it, the same assembly
+    links to the same bytes from any checkout or state directory
+    (doc/bench.md, "Cache keys")."""
+    out = environment.get("out")
+    if not out:
+        return dict(environment)
+    self_rpath = f"{out}/lib"
+    result = dict(environment)
+    for name, value in environment.items():
+        if not name.startswith("NIX_LDFLAGS"):
+            continue
+        words = value.split()
+        kept: list[str] = []
+        index = 0
+        while index < len(words):
+            if words[index] == "-rpath" and words[index + 1 : index + 2] == [
+                self_rpath
+            ]:
+                index += 2
+                continue
+            kept.append(words[index])
+            index += 1
+        result[name] = " ".join(kept)
+    return result
+
+
 # Nix's compiler wrapper drops -march=native unless told not to, and adds its
 # hardening flags ahead of ours.
-CLANG_ENV = {**os.environ, "NIX_ENFORCE_NO_NATIVE": "0", "NIX_HARDENING_ENABLE": ""}
+CLANG_ENV = without_self_rpath(
+    {**os.environ, "NIX_ENFORCE_NO_NATIVE": "0", "NIX_HARDENING_ENABLE": ""}
+)
+# What the compilers read from the environment: Nix's wrappers their flags,
+# tools come from PATH, llpc runs under the interpreter settings. A cache key
+# hashes these, not the shell's session, terminal and per-shell temporary
+# directory, nor the checkout it was opened in.
+TOOL_VARIABLES = ("PATH", "PYTHONHASHSEED", "PYTHONPATH", "PYTHONNOUSERSITE")
+TOOL_PREFIXES = (
+    "NIX_CFLAGS",
+    "NIX_LDFLAGS",
+    "NIX_CC",
+    "NIX_BINTOOLS",
+    "NIX_HARDENING_ENABLE",
+    "NIX_ENFORCE",
+    "NIX_DONT_SET_RPATH",
+)
+# Benchmarks run with these variables alone, which every checkout and shell
+# share, as lit runs the suite's tests in a small environment: the run
+# depends on nothing else, its environment's size included, which places the
+# stack, and its key hashes them.
+BENCHMARK_VARIABLES = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "TZ",
+    "LOCALE_ARCHIVE",
+)
+
+
+def tool_environment(environment: dict[str, str]) -> dict[str, str]:
+    """The variables of `environment` that configure the compilers."""
+    return {
+        name: value
+        for name, value in environment.items()
+        if name in TOOL_VARIABLES or name.startswith(TOOL_PREFIXES)
+    }
+
+
+def benchmark_environment(environment: dict[str, str]) -> dict[str, str]:
+    """The environment a benchmark runs in, taken from `environment`."""
+    return {
+        name: value
+        for name, value in environment.items()
+        if name in BENCHMARK_VARIABLES or name.startswith("LC_")
+    }
+
+
+BENCHMARK_ENV = benchmark_environment(dict(os.environ))
 # Attributes llc acts on that our backend ignores: IR with them is not a fair
 # comparison.
 IGNORED_ATTRIBUTES = re.compile(
@@ -327,6 +417,51 @@ def digest(value: object) -> str:
 def file_hash(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+# Section header flag and types of the ELF format.
+SHF_ALLOC = 0x2
+SHT_NOBITS = 8
+SHT_SYMTAB = 2
+SHT_STRTAB = 3
+
+
+def executable_identity(path: Path) -> str:
+    """What decides how an x86-64 ELF executable runs and how its profiles
+    name its code, as a hash: the entry point, every section the loader maps
+    (code, data, `.interp`, `.dynamic` with its NEEDED libraries and RUNPATH)
+    with its address, and the symbol table and its names, from which
+    callgrind and objdump name functions. Not the file layout, `.comment`,
+    debug sections or a build-id note, which change nothing that runs
+    (doc/bench.md, "Cache keys"). Other files hash whole."""
+    data = path.read_bytes()
+    if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        return "file:" + hashlib.sha256(data).hexdigest()
+    entry, section_offset = struct.unpack_from("<Q8xQ", data, 24)
+    entry_size, count, names_index = struct.unpack_from("<HHH", data, 58)
+    sections = [
+        struct.unpack_from("<IIQQQQIIQQ", data, section_offset + i * entry_size)
+        for i in range(count)
+    ]
+    names = sections[names_index]
+    digest = hashlib.sha256(b"elf-identity-1")
+    digest.update(struct.pack("<Q", entry))
+
+    def name_of(section: tuple[int, ...]) -> bytes:
+        start = names[4] + section[0]
+        return data[start : data.index(b"\0", start)]
+
+    for section in sections:
+        name = name_of(section)
+        kind, flags, address, offset, size = section[1:6]
+        symbols = kind == SHT_SYMTAB or (kind == SHT_STRTAB and name == b".strtab")
+        if not (flags & SHF_ALLOC or symbols) or name == b".note.gnu.build-id":
+            continue
+        digest.update(struct.pack("<IIQQQ", len(name), kind, flags, address, size))
+        digest.update(name)
+        if kind != SHT_NOBITS:
+            digest.update(data[offset : offset + size])
+    return "elf:" + digest.hexdigest()
 
 
 def checked_run(command: list[str], cwd: Path | None = None) -> str:
@@ -991,7 +1126,7 @@ def prepare_ir(
         "flags": SUITE_FLAGS,
         "march": march,
         "native_cpu": native_cpu(march),
-        "environment_sha256": digest(CLANG_ENV),
+        "environment_sha256": digest(tool_environment(CLANG_ENV)),
         "units": [
             (b.name, [(str(u.source), u.flags) for u in b.units]) for b in sources
         ],
@@ -1106,11 +1241,9 @@ def compiler_identity(root: Path) -> dict[str, object]:
 
 
 def assembly_environment(config: Config) -> dict[str, str]:
-    if config.kind != "llpc":
-        return CLANG_ENV
-    # These shell/activation labels do not configure the selected interpreter.
-    ignored = {"PWD", "OLDPWD", "SHLVL", "_", "VIRTUAL_ENV"}
-    return {key: value for key, value in CLANG_ENV.items() if key not in ignored}
+    """What of the environment the compiler of `config` reads."""
+    del config
+    return tool_environment(CLANG_ENV)
 
 
 def assembly_key(config: Config, ll: Path) -> dict[str, object]:
@@ -1385,6 +1518,7 @@ def run_with_input(
     file is stdin itself, as the suite's timeit gives it: a program may seek
     on it, which a pipe does not allow."""
     command = no_core_command(command)
+    env = BENCHMARK_ENV if env is None else env
     if benchmark.stdin and not benchmark.numbers:
         with benchmark.stdin.open("rb") as stdin:
             return subprocess.run(
@@ -1432,6 +1566,7 @@ def execute(benchmark: Benchmark, exe: Path) -> str:
                 stderr=subprocess.STDOUT,
                 timeout=RUN_TIMEOUT,
                 cwd=benchmark.run_directory,
+                env=BENCHMARK_ENV,
             )
             stdout.seek(0)
             data = stdout.read()
@@ -1644,7 +1779,7 @@ def collect_callgrind(
     if helper is not None:
         pattern += ".%q{LLPARSE_CALLGRIND_IMAGE}"
         options += [f"--dump-before={name}" for name in EXEC_FUNCTIONS]
-        env = dict(os.environ)
+        env = dict(BENCHMARK_ENV)
         env["LD_PRELOAD"] = str(helper) + (
             ":" + env["LD_PRELOAD"] if env.get("LD_PRELOAD") else ""
         )
@@ -1865,7 +2000,7 @@ def cached_callgrind_disassembly(profile: Path, exe: Path, build: Path) -> Path:
     """Derive disassembly from existing profiles without repeating execution."""
     key = {
         "profile": profile_identity(profile),
-        "exe": file_hash(exe),
+        "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
         "format": 1,
     }
@@ -1900,7 +2035,7 @@ def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, objec
             ):
                 files.append((str(path.relative_to(directory)), file_hash(path)))
     return {
-        "exe": file_hash(exe),
+        "executable": executable_identity(exe),
         "args": benchmark.args,
         "stdin": file_hash(benchmark.stdin)
         if benchmark.stdin and not benchmark.numbers
@@ -1908,11 +2043,13 @@ def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, objec
             _input_text(benchmark).encode("utf-8", errors="surrogateescape")
         ).hexdigest(),
         "stdin_kind": "file" if benchmark.stdin and not benchmark.numbers else "pipe",
-        "directory": benchmark.runtime_origin or str(directory),
+        # The program runs in a copy of the directory of the same name; its
+        # files are named here, wherever the source or the state is.
+        "directory": Path(benchmark.runtime_origin or directory).name,
         "files": benchmark.runtime_files
         if benchmark.runtime_files is not None
         else files,
-        "environment_sha256": digest(dict(os.environ)),
+        "environment_sha256": digest(BENCHMARK_ENV),
     }
 
 
@@ -2089,7 +2226,7 @@ def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
     """`instruction_rows()` as a CSV file in the store, without a header."""
     key = {
         "profile": profile_identity(profile),
-        "exe": file_hash(exe),
+        "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
         "format": 2,
     }
