@@ -1,0 +1,174 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Fold shared addresses through constant-offset descendants. Escaping
+// descendants and variable offsets retain a materialized shared address.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @offset_reads(ptr, i64)
+declare void @offset_stores(ptr, i64, i64)
+declare ptr @offset_escape(ptr, i64, ptr)
+declare i64 @variable_offset(ptr, i64, i64)
+declare void @dot_pairs(ptr, ptr, ptr, i64) #0
+declare <8 x i32> @llvm.x86.avx2.pmadd.wd(<16 x i16>, <16 x i16>)
+attributes #0 = { "target-cpu"="haswell" }
+}
+g = import generic
+x = import x86
+func @offset_reads {
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi]):
+    %1:i64 = g.iconst [16]
+    %2:i64 = g.iconst [8]
+    %3:i64 = g.iconst [8]
+    %4:i64 = g.mul %index, %3
+    %p:i64<ptr> = g.ptr_add %base, %4
+    %5:i64 = g.iconst [8]
+    %q:i64<ptr> = g.ptr_add %p, %5
+    %6:i64 = g.iconst [16]
+    %r:i64<ptr> = g.ptr_add %q, %6
+    %a:i64, %7:state = g.load [align=1] %p, %0
+    %b:i64, %8:state = g.load [align=1] %q, %0
+    %c:i64, %9:state = g.load [align=1] %r, %0
+    %x:i64 = g.add %a, %b
+    %y:i64 = g.add %x, %c
+    %10:state = g.state_join %7:state, %8:state, %9:state
+    g.return
+    > ^exit %10, %y
+  ^exit(%11:state, %12:i64[x.rax]):
+}
+// ```output
+// func @offset_reads {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.state_join %17:state, %14:state, %11:state
+//     %11:state, %12:x.gr64, %13:x.eflags = x.ADD64rm [24(#2,#3,8)] %0:state, %15:x.gr64, %1:x.gr64, %2:x.gr64
+//     %14:state, %15:x.gr64, %16:x.eflags = x.ADD64rm [8(#2,#3,8)] %0:state, %18:x.gr64, %1:x.gr64, %2:x.gr64
+//     %17:state, %18:x.gr64 = x.MOV64rm [(#1,#2,8)] %0:state, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %10, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+// }
+// ```
+func @offset_stores {
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi], %value:i64[x.rdx]):
+    %1:i64 = g.iconst [24]
+    %2:i64 = g.iconst [-8]
+    %3:i64 = g.iconst [8]
+    %4:i64 = g.mul %index, %3
+    %p:i64<ptr> = g.ptr_add %base, %4
+    %5:i64 = g.iconst [-8]
+    %q:i64<ptr> = g.ptr_add %p, %5
+    %6:i64 = g.iconst [24]
+    %r:i64<ptr> = g.ptr_add %q, %6
+    %7:state = g.store [align=1] %value, %p, %0
+    %8:state = g.store [align=1] %value, %q, %7
+    %9:state = g.store [align=1] %value, %r, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// func @offset_stores {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOV64mr [16(#2,#3,8)] %12:state, %3:x.gr64, %1:x.gr64, %2:x.gr64
+//     %12:state = x.MOV64mr [-8(#2,#3,8)] %13:state, %3:x.gr64, %1:x.gr64, %2:x.gr64
+//     %13:state = x.MOV64mr [(#2,#3,8)] %0:state, %3:x.gr64, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @offset_escape {
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [8]
+    %2:i64 = g.iconst [8]
+    %3:i64 = g.mul %index, %2
+    %p:i64<ptr> = g.ptr_add %base, %3
+    %4:i64 = g.iconst [8]
+    %q:i64<ptr> = g.ptr_add %p, %4
+    %a:i64, %5:state = g.load [align=1] %p, %0
+    %6:state = g.store [align=1] %a, %out, %5
+    g.return
+    > ^exit %6, %q
+  ^exit(%7:state, %8:i64<ptr>[x.rax]):
+}
+// ```output
+// func @offset_escape {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:x.gr64 = x.LEA64r [8(#0)] %12:x.gr64
+//     %12:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %2:x.gr64
+//     %13:state = x.MOV64mr [(#2)] %14:state, %15:x.gr64, %3:x.gr64
+//     %14:state, %15:x.gr64 = x.MOV64rm [(#1)] %0:state, %12:x.gr64
+//     x.RET64
+//     > ^exit %13, %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @variable_offset {
+  ^entry(%0:state, %base:i64<ptr>[x.rdi], %index:i64[x.rsi], %offset:i64[x.rdx]):
+    %1:i64 = g.iconst [8]
+    %2:i64 = g.mul %index, %1
+    %p:i64<ptr> = g.ptr_add %base, %2
+    %q:i64<ptr> = g.ptr_add %p, %offset
+    %a:i64, %3:state = g.load [align=1] %p, %0
+    %b:i64, %4:state = g.load [align=1] %q, %0
+    %r:i64 = g.add %a, %b
+    %5:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:i64[x.rax]):
+}
+// ```output
+// func @variable_offset {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.state_join %15:state, %12:state
+//     %12:state, %13:x.gr64, %14:x.eflags = x.ADD64rm [(#2,#3)] %0:state, %16:x.gr64, %17:x.gr64, %3:x.gr64
+//     %15:state, %16:x.gr64 = x.MOV64rm [(#1)] %0:state, %17:x.gr64
+//     %17:x.gr64 = x.LEA64r [(#0,#1,8)] %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %13, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @dot_pairs {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx], %offset:i64[x.rcx]):
+    %llvm.x86.avx2.pmadd.wd:i64<ptr> = g.global [@llvm.x86.avx2.pmadd.wd]
+    %1:i64 = g.iconst [32]
+    %a0:i64<ptr> = g.ptr_add %a, %offset
+    %2:i64 = g.iconst [32]
+    %a1:i64<ptr> = g.ptr_add %a0, %2
+    %b0:i64<ptr> = g.ptr_add %b, %offset
+    %3:i64 = g.iconst [32]
+    %b1:i64<ptr> = g.ptr_add %b0, %3
+    %x0:llvm<<16 x i16>>, %4:state = g.load [align=1] %a0, %0
+    %y0:llvm<<16 x i16>>, %5:state = g.load [align=1] %b0, %0
+    %r0:llvm<<8 x i32>>, %6:state = g.call [function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %llvm.x86.avx2.pmadd.wd, %x0, %y0, %13
+    %x1:llvm<<16 x i16>>, %7:state = g.load [align=1] %a1, %6
+    %y1:llvm<<16 x i16>>, %8:state = g.load [align=1] %b1, %6
+    %r1:llvm<<8 x i32>>, %9:state = g.call [function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %llvm.x86.avx2.pmadd.wd, %x1, %y1, %14
+    %10:i64 = g.iconst [32]
+    %o1:i64<ptr> = g.ptr_add %out, %10
+    %11:state = g.store [align=1] %r0, %out, %9
+    %12:state = g.store [align=1] %r1, %o1, %11
+    %13:state = g.state_join %4:state, %5:state
+    %14:state = g.state_join %7:state, %8:state
+    g.return
+    > ^exit %12
+  ^exit(%15:state):
+}
+// ```output
+// func @dot_pairs {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = x.VMOVUPSYmr [32(#2)] %18:state, %14:x.vr256, %3:x.gr64
+//     %13:state, %14:x.vr256 = x.VPMADDWDYrm [32(#2,#3)] %21:state, %17:x.vr256, %2:x.gr64, %4:x.gr64
+//     %15:state = g.state_join %16:state, %13:state
+//     %16:state, %17:x.vr256 = x.VMOVUPSYrm [32(#1,#2)] %21:state, %1:x.gr64, %4:x.gr64
+//     %18:state = x.VMOVUPSYmr [(#2)] %15:state, %20:x.vr256, %3:x.gr64
+//     %19:state, %20:x.vr256 = x.VPMADDWDYrm [(#2,#3)] %0:state, %23:x.vr256, %2:x.gr64, %4:x.gr64
+//     %21:state = g.state_join %22:state, %19:state
+//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [(#1,#2)] %0:state, %1:x.gr64, %4:x.gr64
+//     x.RET64
+//     > ^exit %12, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+// }
+// ```

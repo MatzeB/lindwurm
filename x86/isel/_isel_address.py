@@ -163,22 +163,40 @@ def _single_local_use(value: Value) -> bool:
 
 
 def _only_addressed(value: Value) -> bool:
-    """Whether every use of `value` is the address of a load or store,
-    masked ones included: then
-    no instruction needs it as a value, and each access can compute it in
-    its address mode, where it costs nothing. Its operands dominate it and
-    so every access, in whichever block."""
-    for use in value.uses:
-        if not isinstance(use, OpOperand):
+    """Whether a pointer and its constant-offset descendants only address memory.
+
+    A derived pointer such as p + 32 needs no register either when its only
+    uses are addresses. Follow those edges too, retaining pointers passed as
+    data or used by variable-offset computations. Bound the walk because a
+    shared address graph can otherwise be visited for every memory access.
+    """
+    pending = [value]
+    visited: set[Value] = set()
+    while pending:
+        pointer = pending.pop()
+        if pointer in visited:
+            continue
+        if len(visited) >= 64:
             return False
-        user = use.owner
-        if user.name is generic_ops.I_Load and use.number == 0:
-            continue
-        if user.name is generic_ops.I_Store and use.number == 1:
-            continue
-        if masked_address_operand(user) == use.number:
-            continue
-        return False
+        visited.add(pointer)
+        for use in pointer.uses:
+            if not isinstance(use, OpOperand):
+                return False
+            user = use.owner
+            if user.name is generic_ops.I_Load and use.number == 0:
+                continue
+            if user.name is generic_ops.I_Store and use.number == 1:
+                continue
+            if masked_address_operand(user) == use.number:
+                continue
+            if (
+                user.name is generic_ops.I_PtrAdd
+                and use.number == 0
+                and g.int_constant(user.operands[1].value) is not None
+            ):
+                pending.append(g.result_value(user))
+                continue
+            return False
     return True
 
 

@@ -2713,7 +2713,7 @@ func @loop_v8i32 {
 //     > ^loop %0, %14, %15, %16
 //   ^done(%19:state):
 //     %20:state = x.MOVUPSmr [16(#2)] %21:state, %26:x.vr128, %3:x.gr64
-//     %21:state = x.MOVUPSmr [(#2)] %19:state, %40:x.vr128, %3:x.gr64
+//     %21:state = x.MOVUPSmr [(#2)] %19:state, %39:x.vr128, %3:x.gr64
 //     x.RET64
 //     > ^exit %20, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%22:state, %23:x.gr64, %24:x.vr128, %25:x.vr128):
@@ -2725,24 +2725,23 @@ func @loop_v8i32 {
 //     %31:x.vr128 = x.PSHUFDri [136] %27:x.vr128
 //     %32:x.vr128 = x.PSHUFDri [136] %30:x.vr128
 //     %33:x.vr128 = x.PUNPCKLDQrr %31:x.vr128, %32:x.vr128
-//     %34:state, %35:x.vr128 = x.MOVUPSrm [16(#1)] %22:state, %38:x.gr64
-//     %36:x.eflags = x.CMP64ri32 [32] %39:x.gr64
-//     %37:state = g.state_join %48:state, %34:state
-//     %38:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %23:x.gr64
-//     %39:x.gr64 = x.LEA64r [8(#0)] %23:x.gr64
-//     %40:x.vr128 = x.PADDDrr %24:x.vr128, %47:x.vr128
-//     %41:x.vr128 = x.PMULUDQrr %49:x.vr128, %18:x.vr128
-//     %42:x.vr128 = x.PSRLDQri [4] %49:x.vr128
-//     %43:x.vr128 = x.PSRLDQri [4] %18:x.vr128
-//     %44:x.vr128 = x.PMULUDQrr %42:x.vr128, %43:x.vr128
-//     %45:x.vr128 = x.PSHUFDri [136] %41:x.vr128
-//     %46:x.vr128 = x.PSHUFDri [136] %44:x.vr128
-//     %47:x.vr128 = x.PUNPCKLDQrr %45:x.vr128, %46:x.vr128
-//     %48:state, %49:x.vr128 = x.MOVUPSrm [(#1)] %22:state, %38:x.gr64
+//     %34:state, %35:x.vr128 = x.MOVUPSrm [16(#1,#2,4)] %22:state, %1:x.gr64, %23:x.gr64
+//     %36:x.eflags = x.CMP64ri32 [32] %38:x.gr64
+//     %37:state = g.state_join %47:state, %34:state
+//     %38:x.gr64 = x.LEA64r [8(#0)] %23:x.gr64
+//     %39:x.vr128 = x.PADDDrr %24:x.vr128, %46:x.vr128
+//     %40:x.vr128 = x.PMULUDQrr %48:x.vr128, %18:x.vr128
+//     %41:x.vr128 = x.PSRLDQri [4] %48:x.vr128
+//     %42:x.vr128 = x.PSRLDQri [4] %18:x.vr128
+//     %43:x.vr128 = x.PMULUDQrr %41:x.vr128, %42:x.vr128
+//     %44:x.vr128 = x.PSHUFDri [136] %40:x.vr128
+//     %45:x.vr128 = x.PSHUFDri [136] %43:x.vr128
+//     %46:x.vr128 = x.PUNPCKLDQrr %44:x.vr128, %45:x.vr128
+//     %47:state, %48:x.vr128 = x.MOVUPSrm [(#1,#2,4)] %22:state, %1:x.gr64, %23:x.gr64
 //     x.JCC_1 [$x.below] %36:x.eflags
-//     > ^loop %37, %39, %40, %26
+//     > ^loop %37, %38, %39, %26
 //     > ^done %37
-//   ^exit(%50:state, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
+//   ^exit(%49:state, %50:x.rsp, %51:x.rbx, %52:x.rbp, %53:x.r12, %54:x.r13, %55:x.r14, %56:x.r15):
 // }
 // ```
 // Guard build_v4i64: insertelement <4 x i64> poison, i64 %x0, i64 0; preserve

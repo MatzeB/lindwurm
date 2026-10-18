@@ -7547,27 +7547,26 @@ func @loop_mask_v8i32 {
 //     %35:x.vr128 = x.ANDNPSrr %44:x.vr128, %15:x.vr128
 //     %36:state = x.MOVUPSmr [(#2)] %31:state, %37:x.vr128, %3:x.gr64
 //     %37:x.vr128 = x.ORPSrr %38:x.vr128, %39:x.vr128
-//     %38:x.vr128 = x.ANDPSrr %53:x.vr128, %28:x.vr128
-//     %39:x.vr128 = x.ANDNPSrr %53:x.vr128, %30:x.vr128
+//     %38:x.vr128 = x.ANDPSrr %52:x.vr128, %28:x.vr128
+//     %39:x.vr128 = x.ANDNPSrr %52:x.vr128, %30:x.vr128
 //     x.RET64
 //     > ^exit %32, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%40:state, %41:x.gr64, %42:x.vr128, %43:x.vr128):
 //     %44:x.vr128 = x.ORPSrr %43:x.vr128, %46:x.vr128
 //     %45:x.vr128 = x.XORPSrr %48:x.vr128, %17:x.vr128
 //     %46:x.vr128 = x.PCMPGTDrr %45:x.vr128, %19:x.vr128
-//     %47:state, %48:x.vr128 = x.MOVUPSrm [16(#1)] %40:state, %51:x.gr64
-//     %49:x.eflags = x.CMP64ri32 [32] %52:x.gr64
-//     %50:state = g.state_join %56:state, %47:state
-//     %51:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %41:x.gr64
-//     %52:x.gr64 = x.LEA64r [8(#0)] %41:x.gr64
-//     %53:x.vr128 = x.ORPSrr %42:x.vr128, %55:x.vr128
-//     %54:x.vr128 = x.XORPSrr %57:x.vr128, %24:x.vr128
-//     %55:x.vr128 = x.PCMPGTDrr %54:x.vr128, %26:x.vr128
-//     %56:state, %57:x.vr128 = x.MOVUPSrm [(#1)] %40:state, %51:x.gr64
+//     %47:state, %48:x.vr128 = x.MOVUPSrm [16(#1,#2,4)] %40:state, %1:x.gr64, %41:x.gr64
+//     %49:x.eflags = x.CMP64ri32 [32] %51:x.gr64
+//     %50:state = g.state_join %55:state, %47:state
+//     %51:x.gr64 = x.LEA64r [8(#0)] %41:x.gr64
+//     %52:x.vr128 = x.ORPSrr %42:x.vr128, %54:x.vr128
+//     %53:x.vr128 = x.XORPSrr %56:x.vr128, %24:x.vr128
+//     %54:x.vr128 = x.PCMPGTDrr %53:x.vr128, %26:x.vr128
+//     %55:state, %56:x.vr128 = x.MOVUPSrm [(#1,#2,4)] %40:state, %1:x.gr64, %41:x.gr64
 //     x.JCC_1 [$x.below] %49:x.eflags
-//     > ^loop %50, %52, %53, %44
+//     > ^loop %50, %51, %52, %44
 //     > ^done %50
-//   ^exit(%58:state, %59:x.rsp, %60:x.rbx, %61:x.rbp, %62:x.r12, %63:x.r13, %64:x.r14, %65:x.r15):
+//   ^exit(%57:state, %58:x.rsp, %59:x.rbx, %60:x.rbp, %61:x.r12, %62:x.r13, %63:x.r14, %64:x.r15):
 // }
 // ```
 // Guard hex_v32i8: preserve this predicate/mask operation at its lane width,

@@ -246,7 +246,12 @@ participate in address matching.
   Unprotected pointer-plus-constant calculations can become displacements.
   Pointers used only as load/store addresses also remain foldable:
   `(%rbx,%r8,4)` in both accesses needs no separate pointer value, and a LEA
-  would only cost an instruction and a register.
+  would only cost an instruction and a register. This also follows a bounded
+  graph of constant-offset pointer descendants: loading from `p` and `p + 32`
+  does not make `p` a register use. A descendant returned, passed as data, or
+  extended by a variable offset keeps the shared pointer materialized. The
+  normal address-encoding checks still reject a third register or a
+  displacement outside the signed 32-bit range.
 - It sums constants into the displacement, keeps at most two registers and a
   scale of up to 8, and puts a `dso_local` global without an index in as a
   RIP-relative displacement.
