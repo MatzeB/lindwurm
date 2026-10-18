@@ -337,7 +337,7 @@ def _previous_vector_zero(operation: Operation, entry: Block) -> Value | None:
     budget = 64
     while block not in seen and budget:
         seen.add(block)
-        for previous in reversed(block.operations[:end]):
+        for previous in reversed(block.operations[max(0, end - budget) : end]):
             if (
                 previous.name is operation.name
                 and assigned_register(previous.results[0]) is register
