@@ -35,6 +35,54 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: YMM lane inserts, vpshufb, lane splats and wide shuffles
+
+**Change:** `68d0b40d` (a float or double lane-0 insert into a 256-bit
+vector as `vblendpd`/`vblendps` of the scalar's XMM register read as YMM,
+`x.vr128<in x.vr256>`), `4aba61be` (byte and word shuffles within the
+halves as `vpshufb`), `a382bf4c` (a lane of an XMM vector splat by
+`vbroadcastss` and the like; result pieces that read more than two
+pieces planned as the two-input shuffles they are folded into; two halves
+joined by one `vinserti128`), `9a2ccaca` and `ae85c5af` (both plans only
+where they beat 128-bit halves). Measured before the rebase onto
+`cf3f5482`, as `5bab52a1` (`ae85c5af`) against main `188649cc`.
+
+Own-code callgrind Ir of 35 vectorized programs (the programs of the
+2026-10-18 YMM shuffle entry, PAQ8p, McCat/18-imp, mpeg2dec, Obsequi,
+both jpegs, syrk and syr2k), from the same IR, one run each at low
+priority on CPUs 4–15. All configurations passed the suite's output
+checks. valgrind cannot run llc's code of JM/lencod, gsm/toast,
+telecomm-gsm and consumer-jpeg. Programs not in the table changed by less
+than 0.05%.
+
+| Program | main Ir | branch Ir | Change | llc Ir |
+|---|---:|---:|---:|---:|
+| TSVC/LoopRerolling-flt | 12,459,275,709 | 9,564,171,695 | −23.24% | 9,067,733,411 |
+| TSVC/LinearDependence-dbl | 7,067,894,534 | 6,839,450,220 | −3.23% | 6,177,013,940 |
+| Adobe-C++/loop_unroll | 3,279,898,920 | 3,176,618,920 | −3.15% | 3,061,138,067 |
+| mpeg2dec/mpeg2decode | 31,993,012 | 30,372,364 | −5.07% | 20,827,409 |
+| gsm/toast | 82,199,983 | 80,403,941 | −2.18% | — |
+| MiBench/telecomm-gsm | 671,334,872 | 657,223,574 | −2.10% | — |
+| MiBench/consumer-lame | 680,405,473 | 668,394,832 | −1.77% | 621,671,350 |
+| FreeBench/pifft | 362,984,461 | 361,547,986 | −0.40% | 331,425,927 |
+| jpeg-6a/cjpeg | 11,977,144 | 11,928,651 | −0.40% | 11,521,385 |
+| syrk | 2,572,862,905 | 2,567,104,119 | −0.22% | 3,200,200,352 |
+| TSVC/LinearDependence-flt | 6,213,272,068 | 6,202,621,168 | −0.17% | 5,423,667,394 |
+| syr2k | 6,130,500,291 | 6,124,741,491 | −0.09% | 8,636,482,021 |
+| TSVC/Expansion-flt | 4,165,324,763 | 4,162,754,189 | −0.06% | 4,176,851,469 |
+| JM/lencod | 26,572,484,955 | 26,557,928,249 | −0.05% | — |
+
+The sum over the 35 programs is 575.76e9 before and 572.43e9 after. TSVC
+`s351` falls from 7,911,837,479 to 5,016,733,479 Ir (llc 4,646,679,970):
+its interleave of five vectors stays in YMM registers, and its gathers
+take four lanes each from YMM indices, 20 of them instead of 40. `s116`
+falls from 2,513,712,734 to 2,285,268,434 (llc 1,828,413,541) by the
+blend; what is left is llc folding the scalar product's load across the
+vector store, which it proves apart. Before `9a2ccaca` and `ae85c5af`,
+oourafft's `cft1st` (+27.9e6) and consumer-jpeg's `h2v2_fancy_upsample`
+(+27.6e3) took 256-bit plans dearer than the halves. No cycles were
+measured.
+
 ## 2026-10-18: PAQ8p pointer joins, word builds and narrow shifts
 
 Following the shared-address change, three independent instruction-count
