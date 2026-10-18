@@ -19,9 +19,9 @@ the value. `node_of()` builds the tree of an `Expression`.
   quotients `lshr` or `udiv`, negated summands a `sub`.
 - An expansion at one place is remembered and reused, and so are identical
   instructions among the six before the insertion point.
-- Values that a description of the loop matches are reused where they
-  dominate, as SCEVExpander reuses values with the same SCEV; not for
-  recurrences, which LSR mode expands literally.
+- Invariants consumed by a dominating branch are reused when their
+  description matches, as SCEVExpander reuses values with the same SCEV.
+  The branch proves them non-poison; recurrences still expand literally.
 """
 
 from __future__ import annotations
@@ -143,6 +143,21 @@ class UDivNode(Node):
 @dataclass(slots=True, frozen=True)
 class PtrToIntNode(Node):
     operand: Node
+
+
+def _contains_recurrence(node: Node) -> bool:
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, AddRecNode):
+            return True
+        if isinstance(current, (AddNode, ProductNode, MinMaxNode)):
+            pending.extend(current.operands)
+        elif isinstance(
+            current, (MulNode, ExtendNode, TruncNode, UDivNode, PtrToIntNode)
+        ):
+            pending.append(current.operand)
+    return False
 
 
 def _integer(bits: int) -> IntegerType:
@@ -285,6 +300,7 @@ class Expander:
             tuple[Node, Instruction, frozenset[BasicBlock]], Value
         ] = {}
         self._natural_loops: dict[BasicBlock, bool] = {}
+        self._available: dict[Node, list[tuple[Instruction, BasicBlock]]] = {}
         # Where the increments of new phis of a loop go.
         self.increment_positions: dict[BasicBlock, Instruction] = {}
         # Loops whose recurrences post-increment uses read incremented.
@@ -452,6 +468,20 @@ class Expander:
 
     # Expansion.
 
+    def remember_tested(
+        self, node: Node, value: Instruction, guard: BasicBlock
+    ) -> None:
+        """Reuse an invariant whose poison would reach `guard`'s branch.
+
+        A matching description alone is insufficient: reusing arithmetic
+        with poison-generating flags can introduce poison on a new path.
+        Only strict descendants of the consuming branch may use this value.
+        Recurrences depend on the requested pre/post-increment interpretation
+        and are deliberately excluded.
+        """
+        if not _contains_recurrence(node):
+            self._available.setdefault(node, []).append((value, guard))
+
     def _insertion_point(self, node: Node, before: Instruction) -> Instruction:
         """SCEVExpander's `expand()`: out of the loops the expression does not
         vary in; a recurrence of the loop it is in goes to that loop's header,
@@ -478,6 +508,13 @@ class Expander:
         known = self._expanded.get(key)
         if known is not None:
             return known
+        for value, guard in self._available.get(node, ()):
+            if (
+                value._parent is not None
+                and self.dominators.strictly_dominates(guard, before.parent)
+                and self.dominates(value, before)
+            ):
+                return value
         value = self._visit(node, before)
         self._expanded[key] = value
         return value

@@ -2598,6 +2598,7 @@ class _Instance:
         expander = Expander(self.recurrences.manager, self.dominators, self.fresh_name)
         expander.increment_positions[header] = self.increment_position
         self.expander = expander
+        self._remember_tested_invariants()
         dead: list[Value] = []
         for use, formula in zip(self.uses, plan.solution, strict=True):
             for fixup in use.fixups:
@@ -2612,6 +2613,35 @@ class _Instance:
         if self._rewrite_exit_values():
             _delete_dead_phis(header)
         remove_trivial_phis(self.lcssa_phis)
+
+    def _remember_tested_invariants(self) -> None:
+        """Preserve already tested trip counts instead of rebuilding their
+        arithmetic at a different width in the preheader. A branch consuming
+        an icmp of the value proves it non-poison on every following path.
+        """
+        block = self.dominators.immediate_dominator(self.loop.header)
+        while block is not None:
+            branch = block.terminator()
+            if isinstance(branch, Br) and len(branch.operands) == 3:
+                condition = branch.operands[0]
+                if isinstance(condition, ICmp):
+                    for value in condition.operands:
+                        if (
+                            not isinstance(value, Instruction)
+                            or value.parent in self.blocks
+                            or type_bits(value.type) is None
+                        ):
+                            continue
+                        expression = self.recurrences.describe(value)
+                        if expression is not None and expression.is_invariant():
+                            self.expander.remember_tested(
+                                node_of(
+                                    expression, self.loop.header, self.expander.manager
+                                ),
+                                value,
+                                block,
+                            )
+            block = self.dominators.immediate_dominator(block)
 
     # Exit values: rewriteLoopExitValues in its UnusedIndVarInLoop mode.
 

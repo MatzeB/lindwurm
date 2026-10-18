@@ -281,6 +281,14 @@ relies on CodeGenPrepare to sink address computations back to their users;
 our selector folds an address only if it is computed in its user's block, so
 expansions go right before the user.
 
+An invariant already consumed by an `icmp` and a dominating branch is
+reused by its expression, including a low-bit remainder whose expanded
+description uses narrower arithmetic. The consuming branch proves that
+the value was non-poison on the path into the loop. A match on another
+path, or before that branch, is insufficient when the original arithmetic
+has poison-generating flags. Recurrences retain their explicit expansion
+because the requested pre/post-increment interpretation can differ.
+
 Only natural loops count for hoisting, those whose header dominates all
 their blocks, which are the only loops LLVM knows. Our loop analysis also
 calls an irreducible cycle a loop; what goes in front of its header does not
