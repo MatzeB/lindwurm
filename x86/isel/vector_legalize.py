@@ -436,8 +436,11 @@ def _shuffle_plans(operation: Operation) -> list[Plan] | None:
             if plan is None:
                 return None
             plans.append(plan)
-    if folded and _halves_cost(mask, inputs, lanes) <= sum(map(shuffle_cost, plans)):
-        # 128-bit halves do better (`narrow_lanes()`).
+    if (folded or width < 32) and _halves_cost(mask, inputs, lanes) <= sum(
+        map(shuffle_cost, plans)
+    ):
+        # 128-bit halves do better (`narrow_lanes()`), as the unpacks of
+        # bytes do for an interleave of two vectors.
         return None
     return plans
 
