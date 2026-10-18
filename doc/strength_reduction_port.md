@@ -850,3 +850,37 @@ and invoke/callbr result availability need their separate edge-preparation stage
 Eq/Ne comparisons carrying samesign are currently declined before mutation.
 Detailed cost tuning remains deferred. Broad final-pass parity and the backend
 handoff status have not yet changed.
+
+## Automatic selection with provisional costs
+
+`llvm_analysis::lsr_selection::select_formulas` now searches the generated
+candidates in reference order, including shared-register reuse pruning and the
+first-root visited-register rule. Search/backtracking uses an explicit stack;
+8,192-use solutions do not require recursive frames. Costs count shared
+registers once, counter updates, local additions and nonfolded scales. Detailed
+setup, spill and x86 instruction costs remain TODOs as agreed.
+
+The default budget is 100,000 candidate attempts. A budget stop returns a whole
+solution (the best completed solution, or initial formulas if none completed)
+and explicitly reports `LimitReached`. Exhausting the reference reuse heuristic
+can return no solution; this is not a proof of global optimality. Selection does
+not mutate the source graph.
+
+The frozen oracle calls the actual pinned Python `_solve` with the same
+provisional cost callback over the recorded Python candidate inventory. All 50
+loops match in choices and costs. This establishes search parity for that
+inventory, **not** parity with Python's full target cost model.
+
+`apply_lsr_solution_in_loop` connects generation, selection, verified application
+and DCE for a prepared loop. The diagnostic also performs GEP/loop preparation:
+
+```sh
+../llparse_rusty_target/debug/examples/lsr_apply tests/fixtures/lsr_expand_dag.ll affine loop --auto
+~/dev/llparse/.venv/bin/python scripts/generate_lsr_selection_expectations.py --check --rust-binary ../llparse_rusty_target/debug/examples/lsr_select
+```
+
+The new driver is opt-in. Its automatic rewrites pass 384 LLVM execution checks,
+including a useful register-sharing choice and the zero-budget fallback.
+Remaining work: default-pipeline integration, compare rescaling, exit/chain/
+invariant preparation, critical/EH edge scheduling and broad corpus validation.
+Samesign compares remain declined. The backend handoff point has not been met.

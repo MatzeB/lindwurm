@@ -5,5 +5,6 @@ pub mod lsr_fixups;
 pub mod lsr_formula;
 pub mod lsr_policy;
 pub mod lsr_registers;
+pub mod lsr_selection;
 pub mod lsr_uses;
 pub mod recurrence;

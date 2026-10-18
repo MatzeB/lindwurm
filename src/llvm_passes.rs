@@ -4,6 +4,7 @@ mod linked_countdown;
 mod linked_gep;
 mod linked_lcssa;
 mod linked_loop_simplify;
+mod linked_lsr_solution;
 mod linked_phi_cleanup;
 mod linked_pipeline;
 mod linked_recurrence;
@@ -16,6 +17,9 @@ pub use linked_gep::lower_scalar_geps as prepare_scalar_geps_with_layout;
 pub use linked_gep::{GepPreparationError, lower_scalar_geps, lower_scalar_geps_in_module};
 pub use linked_lcssa::form_lcssa;
 pub use linked_loop_simplify::simplify_loop;
+pub use linked_lsr_solution::{
+    LsrSolutionError, LsrSolutionReport, SolutionOutcome, apply_lsr_solution_in_loop,
+};
 pub use linked_phi_cleanup::remove_trivial_phis;
 pub use linked_pipeline::{LoopStageOutcome, LoopStageReport, LsrPipelineReport, run_lsr_stages};
 pub use linked_recurrence::{AffineRecurrence, analyze_affine_recurrences};

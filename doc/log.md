@@ -9119,3 +9119,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Samesign compare promises are currently declined before mutation. Detailed
   cost tuning stays deferred; broad final-pass parity and the backend handoff
   status are unchanged.
+
+## 2026-10-17 — Automatic LSR selection and opt-in application
+
+- Added iterative reference-order formula selection with shared-register reuse
+  and root pruning. Costs are deliberately provisional; detailed x86/setup/spill
+  modeling remains deferred. The default 100,000-attempt work limit returns a
+  complete solution with an explicit LimitReached status, never partial indices.
+  Exhausted heuristic searches can report no solution; no global optimum claim.
+- Added apply_lsr_solution_in_loop for prepared loops and lsr_apply --auto. The
+  default x86 pipeline remains separate pending integration/corpus validation.
+- Recorded choices/costs from actual pinned Python _solve using the same simple
+  callback and the existing pinned Python candidate inventory. Live comparison
+  matches all 50 loops: /tmp/llparse_selection_live.log. No Python bug added.
+- Four solver unit tests pass, including 8,192-use iterative search/backtracking:
+  /tmp/llparse_selection_gate.log. All 29 integration tests across selection,
+  application, expansion and candidates pass with LLVM_OPT configured:
+  /tmp/llparse_selection_integration_gate.log. New selection tests include 384
+  LLVM execution comparisons, useful sharing, budget fallback, read-only source
+  graph checks and arena validation. Empty plans legitimately need no term arena.
+- Built both diagnostics in the main target. Automatic affine output passes
+  LLVM verification: /tmp/llparse_selection_auto.ll.
+- Remaining: default-driver wiring, compare rescaling, exit/chain/invariant and
+  critical/EH edge preparation, followed by broader final-pass comparisons.
+  Strength reduction is not yet at the x86-backend handoff point.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_selection_clippy.log. Formatting and diff checks pass.
