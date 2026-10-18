@@ -1,0 +1,597 @@
+use llparse::llvm_analysis::recurrence::{Expression, LoopRecurrences};
+use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, Opcode, Type, ValueId};
+use llparse::llvm_passes::{
+    self,
+    lsr_expand::{ExpansionError, ExpansionOptions, ExpressionExpander},
+};
+use llparse::{llvm_parse, llvm_print};
+use std::collections::HashSet;
+fn function(m: &Module, name: &str) -> FunctionId {
+    m.functions()
+        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .unwrap()
+        .0
+}
+fn value(m: &Module, f: FunctionId, name: &str) -> ValueId {
+    m.function(f)
+        .unwrap()
+        .arguments()
+        .iter()
+        .copied()
+        .chain(m.function(f).unwrap().blocks().iter().flat_map(|&b| {
+            m.block(b)
+                .unwrap()
+                .instructions()
+                .iter()
+                .filter_map(|&i| m.instruction(i).unwrap().result)
+        }))
+        .find(|&v| m.name(v).unwrap() == Some(name))
+        .unwrap()
+}
+fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
+    *m.function(f)
+        .unwrap()
+        .blocks()
+        .iter()
+        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .unwrap()
+}
+fn terminator(m: &Module, b: BlockId) -> InstructionId {
+    *m.block(b).unwrap().instructions().last().unwrap()
+}
+fn stable(m: &Module) -> String {
+    m.verify().unwrap();
+    let text = llvm_print::print_module(m).unwrap();
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
+        text
+    );
+    text
+}
+fn llvm_check(text: &str, execute: bool) {
+    let Some(opt) = std::env::var_os("LLVM_OPT") else {
+        return;
+    };
+    static NEXT_FILE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "llparse-expansion-{}-{}.ll",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::write(&path, text).unwrap();
+    let result = std::process::Command::new(&opt)
+        .args(["-passes=verify", "-disable-output"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    if execute {
+        let lli = std::path::Path::new(&opt).with_file_name("lli");
+        let result = std::process::Command::new(lli).arg(&path).output().unwrap();
+        assert!(
+            result.status.success(),
+            "exit {:?}: {}",
+            result.status.code(),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+}
+#[test]
+fn materializes_full_expressions_and_executes_like_original_loops() {
+    let source = include_str!("fixtures/lsr_expand_dag.ll");
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let layout = llvm_passes::x86_default_data_layout();
+    for (name, header) in [
+        ("affine", "loop"),
+        ("complex", "loop"),
+        ("address", "loop"),
+        ("nested", "inner"),
+        ("pointer_nested", "inner"),
+    ] {
+        let f = function(&m, name);
+        let header = block(&m, f, header);
+        let ret = terminator(&m, block(&m, f, "exit"));
+        let slot = m.instruction(ret).unwrap().operands()[0];
+        let original = value(&m, f, "answer");
+        let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+        let expression = analysis.describe_any(header, original).unwrap().unwrap();
+        let data = analysis.into_data();
+        let mut expander = ExpressionExpander::new(&mut m, f, layout, &data).unwrap();
+        let replacement = expander
+            .expand(&expression, header, ret, &ExpansionOptions::default())
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_ne!(
+            replacement, original,
+            "{name} must actually materialize its expression"
+        );
+        let count = expander.inserted().len();
+        assert!(count > 0);
+        assert_eq!(
+            expander
+                .expand(&expression, header, ret, &ExpansionOptions::default())
+                .unwrap(),
+            replacement
+        );
+        assert_eq!(expander.inserted().len(), count);
+        drop(expander);
+        m.set_operand(slot, replacement).unwrap();
+        m.verify().unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    let mut originals = source
+        .lines()
+        .filter(|line| !line.starts_with("declare "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for name in ["affine", "complex", "address", "nested", "pointer_nested"] {
+        originals = originals.replace(&format!("@{name}("), &format!("@original_{name}("));
+    }
+    let mut text = stable(&m);
+    text.push_str(&originals);
+    text.push_str("\ndefine i32 @main() {\nentry:\n");
+    let mut check = 0;
+    for seed in 0..64 {
+        let n = seed % 7 + 1;
+        let inner = seed % 5 + 1;
+        let a = seed * 191 - 712;
+        let step = seed * 13 - 97;
+        for (name, ty, args) in [
+            (
+                "affine",
+                "i64",
+                format!("i64 {a}, i64 {step}, i8 {n}, i64 {}", seed * 37 - 127),
+            ),
+            (
+                "complex",
+                "i16",
+                format!(
+                    "i8 {}, i8 {}, i8 {n}, i16 {}",
+                    a as i8,
+                    step as i8,
+                    seed * 131 - 800
+                ),
+            ),
+            (
+                "address",
+                "ptr",
+                format!("ptr inttoptr (i64 4096 to ptr), i64 {a}, i64 {step}, i8 {n}"),
+            ),
+            (
+                "nested",
+                "i64",
+                format!(
+                    "i64 {a}, i64 {step}, i8 {n}, i8 {inner}, i64 {}",
+                    seed * 37 - 127
+                ),
+            ),
+            (
+                "pointer_nested",
+                "ptr",
+                format!("ptr inttoptr (i64 4096 to ptr), i64 {a}, i8 {n}, i8 {inner}"),
+            ),
+        ] {
+            text.push_str(&format!("  %old{check} = call {ty} @original_{name}({args})\n  %new{check} = call {ty} @{name}({args})\n  %ok{check} = icmp eq {ty} %old{check}, %new{check}\n"));
+            if check > 0 {
+                text.push_str(&format!(
+                    "  %all{check} = and i1 %all{}, %ok{check}\n",
+                    check - 1
+                ));
+            } else {
+                text.push_str("  %all0 = and i1 true, %ok0\n");
+            }
+            check += 1;
+        }
+    }
+    text.push_str(&format!(
+        "  %success = select i1 %all{}, i32 0, i32 1\n  ret i32 %success\n}}\n",
+        check - 1
+    ));
+    llvm_check(&text, true);
+}
+#[test]
+fn post_increment_reads_have_separate_cache_entries_and_positions() {
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
+    let f = function(&m, "affine");
+    let header = block(&m, f, "loop");
+    let ret = terminator(&m, block(&m, f, "exit"));
+    let early = *m
+        .block(header)
+        .unwrap()
+        .instructions()
+        .iter()
+        .find(|&&i| {
+            m.instruction(i)
+                .unwrap()
+                .result
+                .is_some_and(|v| m.name(v).unwrap() == Some("next"))
+        })
+        .unwrap();
+    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let expression = analysis
+        .describe(header, value(&m, f, "iv"))
+        .unwrap()
+        .unwrap();
+    let data = analysis.into_data();
+    let mut e =
+        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &data).unwrap();
+    let pre = e
+        .expand(&expression, header, ret, &ExpansionOptions::default())
+        .unwrap();
+    let post = ExpansionOptions {
+        post_increment: HashSet::from([header]),
+        ..Default::default()
+    };
+    let after = e.expand(&expression, header, ret, &post).unwrap();
+    assert_ne!(pre, after);
+    assert_eq!(e.expand(&expression, header, ret, &post).unwrap(), after);
+    assert_eq!(
+        e.expand(&expression, header, ret, &ExpansionOptions::default())
+            .unwrap(),
+        pre
+    );
+    let alternate = ExpansionOptions {
+        increment_positions: std::collections::HashMap::from([(header, early)]),
+        ..post.clone()
+    };
+    let earlier = e.expand(&expression, header, ret, &alternate).unwrap();
+    assert_ne!(earlier, after);
+    assert_eq!(
+        e.expand(&expression, header, ret, &alternate).unwrap(),
+        earlier
+    );
+    stable(e.module());
+    drop(e);
+    let slot = m.instruction(ret).unwrap().operands()[0];
+    m.set_operand(slot, after).unwrap();
+    let mut text = stable(&m);
+    text.push_str("\ndefine i32 @main() {\nentry:\n");
+    for seed in 0..64u64 {
+        let start = seed.wrapping_mul(0x9e3779b97f4a7c15);
+        let step = seed.wrapping_mul(997).wrapping_sub(1199);
+        let n = seed % 7 + 1;
+        let expected = start.wrapping_add(step.wrapping_mul(n));
+        text.push_str(&format!("  %result{seed} = call i64 @affine(i64 {start}, i64 {step}, i8 {n}, i64 1)\n  %ok{seed} = icmp eq i64 %result{seed}, {expected}\n"));
+        if seed == 0 {
+            text.push_str("  %all0 = and i1 true, %ok0\n");
+        } else {
+            text.push_str(&format!(
+                "  %all{seed} = and i1 %all{}, %ok{seed}\n",
+                seed - 1
+            ));
+        }
+    }
+    text.push_str("  %status = select i1 %all63, i32 0, i32 1\n  ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+
+#[test]
+fn a_failed_root_removes_completed_children_and_preserves_previous_expansions() {
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
+    let f = function(&m, "nested");
+    let header = block(&m, f, "inner");
+    let ret = terminator(&m, block(&m, f, "exit"));
+    let at = m
+        .block(header)
+        .unwrap()
+        .instructions()
+        .iter()
+        .copied()
+        .find(|&i| m.instruction(i).unwrap().opcode != Opcode::Phi)
+        .unwrap();
+    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let inner = analysis
+        .describe(header, value(&m, f, "j"))
+        .unwrap()
+        .unwrap();
+    let outer = analysis
+        .describe(header, value(&m, f, "i"))
+        .unwrap()
+        .unwrap();
+    let local = analysis
+        .expressions_mut()
+        .unknown(value(&m, f, "answer"))
+        .unwrap()
+        .unwrap();
+    let start = analysis
+        .expressions_mut()
+        .add(&outer.start, &local, 1)
+        .unwrap();
+    let bad = Expression {
+        start,
+        ..outer.clone()
+    };
+    let varying_step = analysis
+        .expressions_mut()
+        .unknown(value(&m, f, "j"))
+        .unwrap()
+        .unwrap();
+    let invalid_counter = Expression {
+        step: varying_step,
+        ..inner.clone()
+    };
+    let data = analysis.into_data();
+    let mut e =
+        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &data).unwrap();
+    let kept = e
+        .expand(&inner, header, ret, &ExpansionOptions::default())
+        .unwrap();
+    assert!(
+        matches!(e.expand(&invalid_counter,header,ret,&ExpansionOptions::default()),
+        Err(ExpansionError::Recurrence(llparse::llvm_analysis::recurrence::RecurrenceError::VariantRecurrence(h))) if h==header)
+    );
+    let before = stable(e.module());
+    let count = e.inserted().len();
+    assert!(matches!(
+        e.expand(&bad, header, at, &ExpansionOptions::default()),
+        Err(ExpansionError::UnavailableValue { .. })
+    ));
+    assert_eq!(e.inserted().len(), count);
+    assert_eq!(stable(e.module()), before);
+    assert_eq!(
+        e.expand(&inner, header, ret, &ExpansionOptions::default())
+            .unwrap(),
+        kept
+    );
+    e.expand(&outer, header, ret, &ExpansionOptions::default())
+        .unwrap();
+    stable(e.module());
+}
+
+#[test]
+fn deeply_nested_expression_projection_emission_and_drop_do_not_recurse() {
+    use llparse::llvm_analysis::recurrence::RecurrenceExpressions;
+    let mut m=llvm_parse::parse_module("define i64 @f(i64 %a, i1 %again) {\nentry:\n br label %loop\nloop:\n br i1 %again, label %loop, label %exit\nexit:\n ret i64 %a\n}").unwrap();
+    let f = function(&m, "f");
+    let header = block(&m, f, "loop");
+    let ret = terminator(&m, block(&m, f, "exit"));
+    let mut context = RecurrenceExpressions::new(&m, llvm_passes::x86_default_data_layout());
+    let mut start = context.unknown(value(&m, f, "a")).unwrap().unwrap();
+    for _ in 0..8192 {
+        start = context.unsigned_divide(&start, 3).unwrap().unwrap();
+    }
+    let expression = Expression {
+        ty: Type::Integer(64),
+        start,
+        step: context.constant(64, 0).unwrap(),
+        base: None,
+    };
+    let data = context.into_data();
+    let mut e =
+        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &data).unwrap();
+    e.expand(&expression, header, ret, &ExpansionOptions::default())
+        .unwrap();
+    assert_eq!(e.inserted().len(), 8192);
+    e.module().verify().unwrap();
+}
+
+#[test]
+fn expands_strict_descriptions_across_the_candidate_fixture_inventory() {
+    let files: std::collections::BTreeSet<_> = include_str!("fixtures/python_lsr_candidates.tsv")
+        .lines()
+        .map(|l| l.split('\t').next().unwrap())
+        .collect();
+    let mut total = 0;
+    for file in files {
+        let mut m = llvm_parse::parse_module(
+            &std::fs::read_to_string(format!(
+                "{}/tests/fixtures/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
+            &m,
+            llvm_passes::x86_default_data_layout(),
+        );
+        llvm_passes::lower_scalar_geps_in_module(&mut m, &layout).unwrap();
+        let functions: Vec<_> = m
+            .functions()
+            .filter(|(_, f)| !f.declaration)
+            .map(|(f, _)| f)
+            .collect();
+        for f in functions {
+            let headers: Vec<_> = m
+                .loop_info(f)
+                .unwrap()
+                .loops()
+                .iter()
+                .map(|l| l.header())
+                .collect();
+            for header in headers {
+                assert!(
+                    llvm_passes::simplify_loop(&mut m, header)
+                        .unwrap()
+                        .is_some()
+                );
+            }
+            let points: Vec<_> = m
+                .function(f)
+                .unwrap()
+                .blocks()
+                .iter()
+                .flat_map(|&b| {
+                    let instructions = m.block(b).unwrap().instructions();
+                    let first = instructions
+                        .iter()
+                        .copied()
+                        .find(|&i| m.instruction(i).unwrap().opcode != Opcode::Phi)
+                        .unwrap();
+                    instructions
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, &i)| {
+                            let instruction = m.instruction(i).unwrap();
+                            let value = instruction.result?;
+                            let before = if instruction.opcode == Opcode::Phi {
+                                first
+                            } else {
+                                *instructions.get(index + 1)?
+                            };
+                            Some((value, before))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            let mut analysis = LoopRecurrences::new(&m, f, &layout).unwrap();
+            let headers: Vec<_> = analysis
+                .loop_info()
+                .loops()
+                .iter()
+                .map(|l| l.header())
+                .collect();
+            let mut roots = Vec::new();
+            for header in headers {
+                for &(value, before) in &points {
+                    if let Some(expression) = analysis.describe(header, value).unwrap() {
+                        roots.push((header, before, expression));
+                    }
+                }
+            }
+            let data = analysis.into_data();
+            let mut e = ExpressionExpander::new(&mut m, f, &layout, &data).unwrap();
+            for (header, before, expression) in roots {
+                e.expand(&expression,header,before,&ExpansionOptions::default()).unwrap_or_else(|error|panic!("{file}, header {header:?}, before {before:?}, expression {expression:?}: {error}"));
+                total += 1;
+            }
+            e.module()
+                .verify()
+                .unwrap_or_else(|error| panic!("{file}: {error}"));
+        }
+        llvm_check(&stable(&m), false);
+    }
+    assert_eq!(total, 312);
+    eprintln!("expanded {total} strict descriptions");
+}
+
+#[test]
+fn validates_ownership_and_pointer_widths_and_caches_unbased_pointer_casts() {
+    use llparse::llvm_analysis::recurrence::{RecurrenceError, RecurrenceExpressions};
+    let mut m=llvm_parse::parse_module("target datalayout = \"e-p:64:64-p1:64:64:64:32-p2:32:32-p3:64:64-ni:3\"\ndefine void @f(ptr addrspace(1) %index32, ptr addrspace(2) %pointer32, ptr addrspace(3) %nonintegral, i32 %offset, i1 %again) {\nentry:\n br label %loop\nloop:\n br i1 %again, label %loop, label %exit\nexit:\n ret void\n}").unwrap();
+    let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
+        &m,
+        llvm_passes::x86_default_data_layout(),
+    );
+    let f = function(&m, "f");
+    let header = block(&m, f, "loop");
+    let ret = terminator(&m, block(&m, f, "exit"));
+    let base = value(&m, f, "index32");
+    let mut context = RecurrenceExpressions::new(&m, &layout);
+    let zero = context.constant(64, 0).unwrap();
+    let one = context.constant(64, 1).unwrap();
+    let pointer = Expression {
+        ty: Type::Pointer { address_space: 1 },
+        base: Some(base),
+        start: zero.clone(),
+        step: zero.clone(),
+    };
+    let changing = Expression {
+        step: one,
+        ..pointer.clone()
+    };
+    let offset = context.unknown(value(&m, f, "offset")).unwrap().unwrap();
+    let unbased = Expression {
+        ty: Type::Pointer { address_space: 2 },
+        base: None,
+        start: offset,
+        step: context.constant(32, 0).unwrap(),
+    };
+    let nonintegral = Expression {
+        ty: Type::Pointer { address_space: 3 },
+        base: Some(value(&m, f, "nonintegral")),
+        start: context.constant(64, 3).unwrap(),
+        step: zero.clone(),
+    };
+    let null = Expression {
+        base: None,
+        start: zero.clone(),
+        step: zero.clone(),
+        ..nonintegral.clone()
+    };
+    let pointer32 = context.unknown(value(&m, f, "pointer32")).unwrap().unwrap();
+    let narrowed = Expression {
+        ty: Type::Integer(16),
+        base: None,
+        start: context.truncate(&pointer32, 16).unwrap(),
+        step: context.constant(16, 0).unwrap(),
+    };
+    let raw_nonintegral = context
+        .unknown(value(&m, f, "nonintegral"))
+        .unwrap()
+        .unwrap();
+    let bad_cast = Expression {
+        ty: Type::Integer(16),
+        base: None,
+        start: context.truncate(&raw_nonintegral, 16).unwrap(),
+        step: context.constant(16, 0).unwrap(),
+    };
+    let other = RecurrenceExpressions::new(&m, &layout);
+    let foreign = other.into_data();
+    let data = context.into_data();
+    let mut e = ExpressionExpander::new(&mut m, f, &layout, &foreign).unwrap();
+    assert!(matches!(
+        e.expand(&pointer, header, ret, &ExpansionOptions::default()),
+        Err(ExpansionError::Recurrence(
+            RecurrenceError::ForeignExpression
+        ))
+    ));
+    assert!(e.inserted().is_empty());
+    drop(e);
+    let mut e = ExpressionExpander::new(&mut m, f, &layout, &data).unwrap();
+    assert_eq!(
+        e.expand(&pointer, header, ret, &ExpansionOptions::default())
+            .unwrap(),
+        base
+    );
+    assert!(matches!(
+        e.expand(&changing, header, ret, &ExpansionOptions::default()),
+        Err(ExpansionError::PointerIndexWidth {
+            pointer_bits: 64,
+            index_bits: 32,
+            ..
+        })
+    ));
+    assert!(e.inserted().is_empty());
+    let bad_position = ExpansionOptions {
+        increment_positions: std::collections::HashMap::from([(header, ret)]),
+        ..Default::default()
+    };
+    assert!(matches!(
+        e.expand(&pointer, header, ret, &bad_position),
+        Err(ExpansionError::InvalidAnchor(_))
+    ));
+    assert!(e.inserted().is_empty());
+    let cast = e
+        .expand(&unbased, header, ret, &ExpansionOptions::default())
+        .unwrap();
+    let count = e.inserted().len();
+    assert_eq!(
+        e.expand(&unbased, header, ret, &ExpansionOptions::default())
+            .unwrap(),
+        cast
+    );
+    assert_eq!(e.inserted().len(), count);
+    e.expand(&nonintegral, header, ret, &ExpansionOptions::default())
+        .unwrap();
+    e.expand(&null, header, ret, &ExpansionOptions::default())
+        .unwrap();
+    e.expand(&narrowed, header, ret, &ExpansionOptions::default())
+        .unwrap();
+    let before = stable(e.module());
+    let count = e.inserted().len();
+    assert!(matches!(
+        e.expand(&bad_cast, header, ret, &ExpansionOptions::default()),
+        Err(ExpansionError::NonIntegralPointer(_))
+    ));
+    assert_eq!(e.inserted().len(), count);
+    assert_eq!(stable(e.module()), before);
+    let text = stable(e.module());
+    assert!(text.contains("getelementptr i8, ptr addrspace(3)"));
+    assert!(text.contains("ptrtoint ptr addrspace(2) %pointer32 to i32"));
+    assert!(text.contains("trunc i32"));
+    llvm_check(&text, false);
+}

@@ -13,6 +13,33 @@ pub(super) struct Placement {
     dominance: HashMap<BlockId, (usize, usize)>,
 }
 impl Placement {
+    pub fn loops_at(&self, block: BlockId) -> Vec<BlockId> {
+        let mut headers: Vec<_> = self
+            .loops
+            .iter()
+            .filter(|(_, loop_)| loop_.members.contains(&block))
+            .map(|(&header, loop_)| (header, loop_.depth))
+            .collect();
+        headers.sort_by_key(|&(_, depth)| std::cmp::Reverse(depth));
+        headers.into_iter().map(|(header, _)| header).collect()
+    }
+    pub fn first_insertion(
+        &self,
+        module: &Module,
+        block: BlockId,
+    ) -> Result<InstructionId, ExpansionError> {
+        module
+            .block(block)?
+            .instructions()
+            .iter()
+            .copied()
+            .find(|&id| {
+                module
+                    .instruction(id)
+                    .is_ok_and(|i| i.opcode != Opcode::Phi)
+            })
+            .ok_or_else(|| IrError::BrokenLink.into())
+    }
     pub fn new(module: &Module, function: FunctionId) -> Result<Self, ExpansionError> {
         let info = module.loop_info(function)?;
         let dominance = info

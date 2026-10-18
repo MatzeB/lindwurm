@@ -12,9 +12,13 @@ use num_traits::ToPrimitive;
 use std::collections::{HashMap, HashSet};
 mod placement;
 use placement::Placement;
+mod expressions;
+mod scheduler;
+pub use scheduler::{ExpansionOptions, ExpressionExpander};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExpansionError {
+    Recurrence(crate::llvm_analysis::recurrence::RecurrenceError),
     Ir(IrError),
     Type(TypeQueryError),
     Layout(LayoutError),
@@ -26,10 +30,20 @@ pub enum ExpansionError {
     },
     NonCanonicalLoop(BlockId),
     NonIntegralPointer(Type),
+    PointerIndexWidth {
+        address_space: u32,
+        pointer_bits: u64,
+        index_bits: u64,
+    },
     InvalidConversion {
         from: Box<Type>,
         to: Box<Type>,
     },
+}
+impl From<crate::llvm_analysis::recurrence::RecurrenceError> for ExpansionError {
+    fn from(e: crate::llvm_analysis::recurrence::RecurrenceError) -> Self {
+        Self::Recurrence(e)
+    }
 }
 impl From<IrError> for ExpansionError {
     fn from(e: IrError) -> Self {
@@ -140,14 +154,18 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         match work(self) {
             Ok(value) => Ok(value),
             Err(error) => {
-                let erased: HashSet<_> = self.inserted[mark..].iter().copied().collect();
-                self.module.erase_instructions(&self.inserted[mark..])?;
-                self.inserted.truncate(mark);
-                self.counters
-                    .retain(|_, c| !erased.contains(&c.phi) && !erased.contains(&c.increment));
+                self.rollback(mark)?;
                 Err(error)
             }
         }
+    }
+    fn rollback(&mut self, mark: usize) -> Result<(), ExpansionError> {
+        let erased: HashSet<_> = self.inserted[mark..].iter().copied().collect();
+        self.module.erase_instructions(&self.inserted[mark..])?;
+        self.inserted.truncate(mark);
+        self.counters
+            .retain(|_, c| !erased.contains(&c.phi) && !erased.contains(&c.increment));
+        Ok(())
     }
     fn bits(&self, ty: &Type) -> Result<u32, ExpansionError> {
         match self.module.resolve_type(ty)? {

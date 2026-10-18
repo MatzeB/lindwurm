@@ -693,3 +693,59 @@ connect this kernel to candidate formulas. Formula selection/fixup application,
 compare rescaling and remaining exit/chain/invariant preparation are also pending.
 General pass execution and historical final-pass parity are unchanged. Detailed
 cost modeling remains deferred; this is not yet the x86-backend handoff point.
+
+## Native expression-DAG scheduling
+
+`lsr_expand::ExpressionExpander` consumes scalar Expression roots from an owned
+ExpressionData snapshot and returns native ValueIds. Both projection and emission
+use iterative work stacks over a private flat DAG. Native arena terms remain
+shared: values, nested recurrences, min/max, quotients, products, whole-form
+extensions and low-bit truncations all have lowering paths. Negative summands
+become subtraction; powers of two become shifts. Sums place pointer bases first,
+order terms by loop depth and group same-depth offsets into byte GEPs. Invariant
+pointer bases can become the start of an enclosing pointer recurrence.
+
+Each expansion includes its post-increment header set and requested increment
+positions in the cache context. Update positions are checked even for invariant
+roots. Counter starts and steps must be invariant in their own loop; a changing
+coefficient is rejected rather than accumulated as a changing PHI update.
+New counters share the emitter's cache. A failed root rolls back every
+new instruction it created, including completed child counters, while preserving
+previous successful roots. The module remains exclusively borrowed throughout;
+source uses are replaced separately with native operand editors.
+
+The high-level affine model continues to decline pointer arithmetic when pointer
+and index widths differ. Identity reads, nulls and explicit integer/pointer casts
+retain their normal semantics; the primitive byte-GEP emitter still accepts
+mixed widths. Nonintegral pointer bases can participate in GEPs but are not
+converted to integers. This avoids silently interpreting a pointer-width sum as
+index-width arithmetic.
+
+The new `lsr_expand` diagnostic expands one named value at a function's single
+return and replaces that exact operand. It demonstrates the complete native
+analysis-to-emission path, without formula selection:
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_target cargo build --example lsr_expand
+../llparse_rusty_target/debug/examples/lsr_expand tests/fixtures/lsr_expand_dag.ll nested inner answer
+```
+
+Tests materialize all 312 strict descriptions across the candidate fixtures after
+loop preparation and verify every resulting module with LLVM 21.1.8. An 8,192-node
+quotient DAG exercises iterative construction, expansion and destruction. LLVM
+execution compares 320 expanded scalar/pointer/nested-loop calls against their
+original functions, plus 64 post-increment calls against modular arithmetic.
+The separate compare_lsr_expansion.py script invokes the actual pinned Python
+Expander and the Rust diagnostic: all 320 Python and 320 native results match the
+original loops. This is execution equivalence on those inputs, not output-shape
+or final-pass parity. The script checks the reference revision before running:
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/compare_lsr_expansion.py --rust-binary ../llparse_rusty_target/debug/examples/lsr_expand --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+Existing-PHI matching/reuse is still pending. The general pipeline still needs
+formula selection and fixup application, compare rescaling and remaining
+exit/chain/invariant preparation. Detailed costs remain deferred. The expression
+API now emits real IR, but it is not yet wired into general strength reduction;
+the historical final-pass parity and x86-backend handoff status are unchanged.

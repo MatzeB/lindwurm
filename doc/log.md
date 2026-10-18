@@ -8988,3 +8988,43 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   application, compare rescaling and remaining preparation still need work; broad
   final-pass parity was not rerun for this isolated kernel. Cost modeling remains
   deferred and the x86-backend handoff threshold has not yet been reached.
+
+## 2026-10-17 — Iterative native expression expansion
+
+- Added ExpressionExpander over owned ExpressionData with iterative projection
+  and scheduling, plus a private flat/interned expansion DAG. Every native term
+  kind has a lowering path: opaque values, enclosing/current counters, min/max,
+  products, quotients, extensions and truncations. Sum ordering, subtraction,
+  power-of-two shifts, grouped pointer offsets and invariant pointer-base
+  absorption follow the reference expansion strategy. No textual IR API is used.
+- Added whole-root rollback around the instruction emitter. A later failure
+  removes completed child counters and their use links without disturbing prior
+  successful expansions. Cache contexts distinguish post-increment sets and
+  requested update positions; invalid positions are checked before shortcuts.
+  Counter starts/steps must be invariant in their own loop; a changing affine
+  coefficient is not silently accumulated as a changing PHI increment.
+- Kept pointer-width and index-width arithmetic distinct. The affine expansion
+  domain explicitly declines mismatched widths; primitive GEP emission still
+  supports them. Tests cover pointer32-to-integer truncation, nonintegral GEPs,
+  forbidden casts, nulls, foreign expression arenas, cached unbased pointer
+  conversions and recovery after a failed root.
+- Added the lsr_expand diagnostic for native analysis, expansion and replacement
+  of a selected return operand. All 312 strict descriptions from the candidate
+  fixture inventory expand after native loop preparation; every resulting module
+  passes LLVM verification and parse/print stability. An 8,192-node quotient DAG
+  expands and drops without recursive ownership or traversal.
+- All 62 tests across six focused targets pass with LLVM_OPT set:
+  /tmp/llparse_scheduler_focused_tests.log. LLVM execution checks 320 original vs
+  expanded scalar/pointer/nested-loop calls and 64 modular post-increment cases.
+  All-target Clippy with warnings denied and formatting checks pass:
+  /tmp/llparse_scheduler_clippy.log. Rebuilt lsr_expand/lsr_emit in the main target.
+- Added compare_lsr_expansion.py, which checks the reference checkout revision
+  and invokes its actual Expander. LLVM verifies and executes a combined module;
+  all 320 Python and 320 Rust results match original loops:
+  /tmp/llparse_scheduler_python_comparison.log. This establishes equivalence for
+  the tested executions, not exact printed output or full final-pass parity.
+  No new Python correctness bug was established; its checkout is unchanged.
+- Remaining work: existing-PHI reuse, formula selection/fixup application,
+  compare rescaling and remaining preparation. General driver execution and
+  broad final-pass parity are unchanged. Cost modeling remains deferred; the
+  backend handoff threshold has not yet been reached.

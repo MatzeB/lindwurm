@@ -1,0 +1,317 @@
+//! Iterative expression scheduling with a transaction around each root.
+use super::expressions::{Kind, NodeId, Nodes};
+use super::*;
+use crate::llvm_analysis::recurrence::{Expression, ExpressionData};
+
+/// Per-expansion recurrence reads and update positions. These are part of the
+/// cache key: reading a recurrence before/after its increment is not equivalent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExpansionOptions {
+    pub post_increment: HashSet<BlockId>,
+    pub increment_positions: HashMap<BlockId, InstructionId>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Key {
+    node: NodeId,
+    before: InstructionId,
+    options: usize,
+}
+enum Work {
+    Visit(Key),
+    Finish(Key, Action),
+}
+enum Action {
+    Alias(Key),
+    Emit(Kind, Vec<Key>),
+    Counter {
+        start: Key,
+        step: Key,
+        header: BlockId,
+        direction: IncrementDirection,
+    },
+}
+/// Materializes expressions retained by LoopRecurrences::into_data. The module
+/// borrow prevents unrelated edits during expansion; ExpressionData is an owned
+/// analysis snapshot and must describe the module state at entry.
+///
+/// A failed root removes all instructions it created, including completed child
+/// counters. Previously successful roots and their users are retained. No source
+/// use is replaced here; callers select and update exact operand slots separately.
+pub struct ExpressionExpander<'m, 'd, 'l> {
+    emitter: InstructionEmitter<'m, 'l>,
+    data: &'d ExpressionData,
+    nodes: Nodes,
+    options: Vec<ExpansionOptions>,
+    expanded: HashMap<Key, ValueId>,
+}
+impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
+    pub fn new(
+        module: &'m mut Module,
+        function: FunctionId,
+        layout: &'l DataLayout,
+        data: &'d ExpressionData,
+    ) -> Result<Self, ExpansionError> {
+        Ok(Self {
+            emitter: InstructionEmitter::new(module, function, layout)?,
+            data,
+            nodes: Nodes::default(),
+            options: Vec::new(),
+            expanded: HashMap::new(),
+        })
+    }
+    pub fn module(&self) -> &Module {
+        self.emitter.module()
+    }
+    pub fn inserted(&self) -> &[InstructionId] {
+        self.emitter.inserted()
+    }
+    pub fn into_inserted(self) -> Vec<InstructionId> {
+        self.emitter.into_inserted()
+    }
+    fn key(
+        &self,
+        node: NodeId,
+        mut before: InstructionId,
+        options: usize,
+    ) -> Result<Key, ExpansionError> {
+        let e = &self.emitter;
+        e.placement.anchor(e.module, before, false)?;
+        for header in e.placement.loops_at(e.module.instruction(before)?.parent) {
+            if self.nodes.invariant(node, header) {
+                let Some(preheader) = e.placement.loops[&header].preheader else {
+                    break;
+                };
+                let target = e.placement.terminator(e.module, preheader)?;
+                match e.placement.anchor(e.module, target, false) {
+                    Ok(()) => before = target,
+                    Err(ExpansionError::InvalidAnchor(_)) => break,
+                    Err(error) => return Err(error),
+                }
+                continue;
+            }
+            if matches!(self.nodes.node(node).kind,Kind::Counter { header: own, .. } if own==header)
+                && !self.options[options].post_increment.contains(&header)
+            {
+                before = e.placement.first_insertion(e.module, header)?;
+                e.placement.anchor(e.module, before, false)?;
+            }
+            break;
+        }
+        Ok(Key {
+            node,
+            before,
+            options,
+        })
+    }
+    fn schedule(
+        &mut self,
+        root: NodeId,
+        before: InstructionId,
+        options: usize,
+    ) -> Result<ValueId, ExpansionError> {
+        let root = self.key(root, before, options)?;
+        let mut work = vec![Work::Visit(root)];
+        while let Some(task) = work.pop() {
+            match task {
+                Work::Visit(key) => {
+                    if self.expanded.contains_key(&key) {
+                        continue;
+                    }
+                    let lowered = self.nodes.lower(key.node, &self.emitter)?;
+                    if lowered != key.node {
+                        let child = self.key(lowered, key.before, key.options)?;
+                        work.push(Work::Finish(key, Action::Alias(child)));
+                        work.push(Work::Visit(child));
+                        continue;
+                    }
+                    let node = self.nodes.node(key.node).clone();
+                    let (action, children) = if let Kind::Counter {
+                        header,
+                        start,
+                        step,
+                    } = node.kind
+                    {
+                        let loop_ = &self.emitter.placement.loops[&header];
+                        let (Some(preheader), Some(_)) = (loop_.preheader, loop_.latch) else {
+                            return Err(ExpansionError::NonCanonicalLoop(header));
+                        };
+                        let entry = self
+                            .emitter
+                            .placement
+                            .terminator(self.emitter.module, preheader)?;
+                        let first = self
+                            .emitter
+                            .placement
+                            .first_insertion(self.emitter.module, header)?;
+                        let direction = if self.emitter.pointer(&node.ty)?.is_none()
+                            && self.nodes.negative(step)
+                        {
+                            IncrementDirection::Subtract
+                        } else {
+                            IncrementDirection::Add
+                        };
+                        let step = if direction == IncrementDirection::Subtract {
+                            self.nodes.negate_scale(step, &self.emitter)?
+                        } else {
+                            step
+                        };
+                        let start = self.key(start, entry, key.options)?;
+                        let step = self.key(step, first, key.options)?;
+                        (
+                            Action::Counter {
+                                start,
+                                step,
+                                header,
+                                direction,
+                            },
+                            vec![start, step],
+                        )
+                    } else {
+                        let children = node
+                            .kind
+                            .children()
+                            .into_iter()
+                            .map(|id| self.key(id, key.before, key.options))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        (Action::Emit(node.kind, children.clone()), children)
+                    };
+                    work.push(Work::Finish(key, action));
+                    work.extend(children.into_iter().rev().map(Work::Visit));
+                }
+                Work::Finish(key, action) => {
+                    let node = self.nodes.node(key.node);
+                    let value = match action {
+                        Action::Alias(child) => self.expanded[&child],
+                        Action::Counter {
+                            start,
+                            step,
+                            header,
+                            direction,
+                        } => {
+                            let request = RecurrenceRequest {
+                                header,
+                                ty: node.ty.clone(),
+                                start: self.expanded[&start],
+                                step: self.expanded[&step],
+                                direction,
+                                increment_before: self.options[key.options]
+                                    .increment_positions
+                                    .get(&header)
+                                    .copied(),
+                            };
+                            let counter = self.emitter.recurrence(request)?;
+                            self.emitter.counter_value(
+                                &counter,
+                                key.before,
+                                self.options[key.options].post_increment.contains(&header),
+                            )?
+                        }
+                        Action::Emit(kind, children) => {
+                            let values: Vec<_> =
+                                children.iter().map(|k| self.expanded[k]).collect();
+                            match kind {
+                                Kind::Constant(number) => {
+                                    if self.emitter.pointer(&node.ty)?.is_some() {
+                                        if number != BigInt::from(0) {
+                                            return Err(IrError::TypeMismatch.into());
+                                        }
+                                        self.emitter.null_pointer(node.ty.clone())?
+                                    } else {
+                                        self.emitter.integer_constant(
+                                            self.emitter.bits(&node.ty)?,
+                                            number,
+                                        )?
+                                    }
+                                }
+                                Kind::Unknown(value) => {
+                                    self.emitter.available(value, key.before)?;
+                                    value
+                                }
+                                Kind::Binary(op, _, _) => {
+                                    self.emitter.binary(op, values[0], values[1], key.before)?
+                                }
+                                Kind::ByteGep(_, _) => {
+                                    self.emitter.byte_gep(values[0], values[1], key.before)?
+                                }
+                                Kind::MinMax(kind, _, _) => self.emitter.min_max(
+                                    kind,
+                                    &[values[1], values[0]],
+                                    key.before,
+                                )?,
+                                Kind::Cast(op, _) => {
+                                    self.emitter
+                                        .cast(op, values[0], node.ty.clone(), key.before)?
+                                }
+                                Kind::Scale(..) | Kind::Sum(_) | Kind::Counter { .. } => {
+                                    unreachable!("lowered before scheduling")
+                                }
+                            }
+                        }
+                    };
+                    self.emitter.available(value, key.before)?;
+                    self.expanded.insert(key, value);
+                }
+            }
+        }
+        Ok(self.expanded[&root])
+    }
+    /// Expand a scalar expression at an ordinary instruction insertion point.
+    /// Counters require prepared loops with a preheader and a single latch.
+    /// Pointer arithmetic requires equal pointer/index widths, matching the
+    /// affine analysis domain; the lower-level emitter also accepts other GEPs.
+    /// Existing source PHIs are not yet matched to equivalent expression nodes.
+    pub fn expand(
+        &mut self,
+        expression: &Expression,
+        header: BlockId,
+        before: InstructionId,
+        options: &ExpansionOptions,
+    ) -> Result<ValueId, ExpansionError> {
+        let mark = self.emitter.inserted.len();
+        let result = (|| {
+            for &header in options
+                .post_increment
+                .iter()
+                .chain(options.increment_positions.keys())
+            {
+                if !self.emitter.placement.loops.contains_key(&header) {
+                    return Err(ExpansionError::NonCanonicalLoop(header));
+                }
+            }
+            for (&header, &position) in &options.increment_positions {
+                self.emitter
+                    .placement
+                    .anchor(self.emitter.module, position, false)?;
+                if !self.emitter.placement.loops[&header]
+                    .members
+                    .contains(&self.emitter.module.instruction(position)?.parent)
+                {
+                    return Err(ExpansionError::InvalidAnchor(position));
+                }
+            }
+            self.emitter
+                .placement
+                .anchor(self.emitter.module, before, false)?;
+            let root = self
+                .nodes
+                .project(expression, header, self.data, &self.emitter)?;
+            let option = if let Some(id) = self.options.iter().position(|known| known == options) {
+                id
+            } else {
+                let id = self.options.len();
+                self.options.push(options.clone());
+                id
+            };
+            let value = self.schedule(root, before, option)?;
+            self.emitter.convert(value, expression.ty.clone(), before)
+        })();
+        match result {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                self.emitter.rollback(mark)?;
+                self.expanded.clear();
+                Err(error)
+            }
+        }
+    }
+}
