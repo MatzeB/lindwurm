@@ -62,6 +62,9 @@ fn render_term(
             if *signed { "s" } else { "u" },
             linear(context, module, value)
         ),
+        Term::Quotient { numerator, divisor } => {
+            format!("q{}({})", divisor, linear(context, module, numerator))
+        }
         Term::Product { bits, factors } => {
             let mut factors: Vec<_> = factors
                 .iter()
@@ -106,6 +109,10 @@ fn describe(
 #[test]
 fn symbolic_pointer_and_merged_recurrences_match_python_in_forward_and_reverse_query_order() {
     let cases = [
+        (
+            "recurrence_quotients.ll",
+            include_str!("fixtures/recurrence_quotients.ll"),
+        ),
         (
             "recurrence_products.ll",
             include_str!("fixtures/recurrence_products.ll"),

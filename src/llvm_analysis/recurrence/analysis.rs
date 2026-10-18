@@ -96,6 +96,9 @@ impl<'m> LoopRecurrences<'m> {
             match self.expressions.term(term)? {
                 Term::Value(value) if self.local(header, *value)? => varies = true,
                 Term::Value(_) => {}
+                Term::Quotient { numerator, .. } => {
+                    pending.extend(numerator.terms.iter().map(|(term, _)| *term))
+                }
                 Term::Product { factors, .. } => {
                     for factor in factors {
                         match factor {
@@ -253,6 +256,33 @@ impl<'m> LoopRecurrences<'m> {
             return Ok(None);
         };
         match instruction.opcode {
+            Opcode::UDiv | Opcode::LShr | Opcode::And => {
+                if !a.has_zero_step() || a.base.is_some() || self.has_variant_terms(header, a)? {
+                    return Ok(None);
+                }
+                let operand = *instruction
+                    .operands()
+                    .get(1)
+                    .ok_or(IrError::InvalidOperandCount)?;
+                let Some(constant) = self.constant_integer(self.input(operand)?)? else {
+                    return Ok(None);
+                };
+                let result = match instruction.opcode {
+                    Opcode::UDiv => self.expressions.unsigned_divide(&a.start, constant)?,
+                    Opcode::LShr => self.expressions.logical_shift_right(&a.start, constant)?,
+                    Opcode::And => self.expressions.mask_contiguous(&a.start, constant)?,
+                    _ => unreachable!(),
+                };
+                let Some(start) = result else {
+                    return Ok(None);
+                };
+                Ok(Some(Expression {
+                    ty,
+                    step: self.expressions.constant(bits, 0)?,
+                    start,
+                    base: None,
+                }))
+            }
             Opcode::Trunc => Ok(Some(Expression {
                 ty,
                 start: self.expressions.truncate(&a.start, bits)?,
@@ -370,7 +400,10 @@ impl<'m> LoopRecurrences<'m> {
     fn dependencies(&self, id: InstructionId) -> Result<Option<Vec<ValueId>>, RecurrenceError> {
         let instruction = self.expressions.module.instruction(id)?;
         let modeled = match instruction.opcode {
-            Opcode::Add
+            Opcode::UDiv
+            | Opcode::LShr
+            | Opcode::And
+            | Opcode::Add
             | Opcode::Sub
             | Opcode::Mul
             | Opcode::Shl
@@ -653,6 +686,9 @@ impl<'m> LoopRecurrences<'m> {
             match self.expressions.term(term).expect("owned expression") {
                 Term::Value(value) if *value == wanted => return true,
                 Term::Value(_) => {}
+                Term::Quotient { numerator, .. } => {
+                    pending.extend(numerator.terms.iter().map(|(term, _)| *term))
+                }
                 Term::Product { factors, .. } => {
                     for factor in factors {
                         match factor {

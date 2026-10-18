@@ -35,6 +35,9 @@ fn render_term(
             if *signed { "s" } else { "u" },
             encode(context, module, value)
         ),
+        Term::Quotient { numerator, divisor } => {
+            format!("q{}({})", divisor, encode(context, module, numerator))
+        }
         Term::Product { bits, factors } => {
             let mut factors: Vec<_> = factors
                 .iter()
@@ -81,6 +84,11 @@ fn evaluate_term(
                 result += BigInt::from(1) << value.bits();
             }
             result
+        }
+        Term::Quotient { numerator, divisor } => {
+            let signed = evaluate(context, numerator, values);
+            let unsigned = signed & ((BigInt::from(1) << numerator.bits()) - 1);
+            unsigned / divisor
         }
         Term::Product { bits, factors } => wrap(
             factors.iter().fold(BigInt::from(1), |product, factor| {
@@ -483,4 +491,132 @@ fn a_long_product_stays_flat_and_does_not_enumerate_unused_subproducts() {
         evaluate(&context, &product, &environment),
         BigInt::from(65536)
     );
+}
+
+#[test]
+fn unsigned_quotients_shifts_and_masks_match_exhaustive_bitvector_arithmetic() {
+    let mut module = Module::new();
+    let f = module
+        .add_function_signature("unsigned", Type::Void, false, true)
+        .unwrap();
+    let x = module.add_argument(f, Type::Integer(8), None).unwrap();
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let form = context.unknown(x).unwrap().unwrap();
+    for divisor in 0..256 {
+        let quotient = context.unsigned_divide(&form, divisor).unwrap();
+        assert_eq!(quotient.is_none(), divisor == 0);
+        if let Some(quotient) = quotient {
+            for value in 0..256 {
+                assert_eq!(
+                    evaluate(&context, &quotient, &[(x, value.into())]),
+                    wrap(BigInt::from(value / divisor), 8)
+                );
+            }
+        }
+    }
+    for shift in 0..=8 {
+        let result = context.logical_shift_right(&form, shift).unwrap();
+        assert_eq!(result.is_none(), shift == 8);
+        if let Some(result) = result {
+            for value in 0..256 {
+                assert_eq!(
+                    evaluate(&context, &result, &[(x, value.into())]),
+                    wrap(BigInt::from(value >> shift), 8)
+                );
+            }
+        }
+    }
+    for mask in [0, 1, 3, 6, 15, 60, 128, 240, 255, 256, -1] {
+        let result = context.mask_contiguous(&form, mask).unwrap().unwrap();
+        for value in 0..256 {
+            assert_eq!(
+                evaluate(&context, &result, &[(x, value.into())]),
+                wrap(BigInt::from(value & (mask & 255)), 8)
+            );
+        }
+    }
+    assert_eq!(context.mask_contiguous(&form, 5).unwrap(), None);
+    assert_eq!(context.logical_shift_right(&form, -1).unwrap(), None);
+    let zero = context.constant(8, 0).unwrap();
+    assert_eq!(context.unsigned_divide(&zero, 0).unwrap(), None);
+    let negative = context.constant(8, -1).unwrap();
+    assert_eq!(
+        context
+            .unsigned_divide(&negative, 3)
+            .unwrap()
+            .unwrap()
+            .constant()
+            .to_bigint(),
+        BigInt::from(85)
+    );
+}
+
+#[test]
+fn quotient_nodes_preserve_widths_intern_identity_and_check_ownership_before_shortcuts() {
+    use llparse::llvm_analysis::recurrence::Factor;
+    let mut module = Module::new();
+    let values = arguments(&mut module);
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let numerator = context.unknown(values[0]).unwrap().unwrap();
+    let divisor: BigInt = (BigInt::from(1) << 129) + 3;
+    let quotient = context
+        .unsigned_divide(&numerator, divisor.clone())
+        .unwrap()
+        .unwrap();
+    let count = context.term_count();
+    assert_eq!(
+        context
+            .unsigned_divide(&numerator, divisor.clone())
+            .unwrap(),
+        Some(quotient.clone())
+    );
+    assert_eq!(context.term_count(), count);
+    let unsigned_max: BigInt = (BigInt::from(1) << 257) - 1;
+    assert_eq!(
+        evaluate(&context, &quotient, &[(values[0], BigInt::from(-1))]),
+        &unsigned_max / &divisor
+    );
+    let narrow = context.truncate(&quotient, 16).unwrap();
+    let Term::Quotient {
+        numerator: original,
+        ..
+    } = context.term(narrow.terms()[0].0).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(original.bits(), 257);
+    let mask: BigInt = ((BigInt::from(1) << 129) - 1) << 100;
+    let masked = context
+        .mask_contiguous(&numerator, mask.clone())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        evaluate(&context, &masked, &[(values[0], BigInt::from(-1))]),
+        unsigned_max & mask
+    );
+    let product = context.multiply(&numerator, &quotient).unwrap();
+    let Term::Product { factors, .. } = context.term(product.terms()[0].0).unwrap() else {
+        panic!()
+    };
+    assert!(
+        matches!(factors.first(), Some(Factor::Term(term)) if matches!(context.term(*term).unwrap(), Term::Quotient { .. }))
+    );
+    let mut other = RecurrenceExpressions::new(&module, &layout);
+    let foreign = other.constant(257, 0).unwrap();
+    let before = context.term_count();
+    assert_eq!(
+        context.unsigned_divide(&foreign, 0),
+        Err(E::ForeignExpression)
+    );
+    assert_eq!(
+        context.logical_shift_right(&foreign, 0),
+        Err(E::ForeignExpression)
+    );
+    assert_eq!(
+        context.mask_contiguous(&foreign, 0),
+        Err(E::ForeignExpression)
+    );
+    assert_eq!(context.term_count(), before);
 }

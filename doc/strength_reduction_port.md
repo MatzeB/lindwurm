@@ -30,8 +30,8 @@ case. Those numbers do not establish general strength-reduction parity.
    target layout. The 924 pinned Python expectations cover widths 1–257 and
    widening beyond them, signed boundaries, cancellation and quotient failures.
    Invariant products now flatten nested products, retain sums as factors and
-   extract common factors. The remaining term catalogue includes quotients,
-   min/max and enclosing recurrences. Algebra operations can intern terms during
+   extract common factors. Unsigned quotients and contiguous masks now have exact typed forms; the
+   remaining term catalogue includes min/max and enclosing recurrences. Algebra operations can intern terms during
    canonicalization and therefore take a mutable expression context.
 
 2. **Per-loop expression analysis — started.**
@@ -43,9 +43,9 @@ case. Those numbers do not establish general strength-reduction parity.
    GEPs with matching pointer/index widths. describe_any retains opaque terms;
    describe filters loop-local opaque terms. has_zero_step, has_variant_terms and
    is_loop_invariant distinguish modeled progress from unmodeled local values.
-   The 76 Python reference descriptions are checked in both query orders;
+   The 107 Python reference descriptions are checked in both query orders;
    native 8,192-instruction update evaluation is stack safe (Python PY-008).
-   Next complete quotients/masks, min/max, guarded/no-wrap
+   Next complete min/max, guarded/no-wrap
    extensions, shifted PHIs and enclosing-loop recurrence terms. General GEPs
    still belong to preparation; unmatched expressions stay opaque rather than
    becoming false affine facts. The new analysis is not wired into pass execution.
@@ -131,3 +131,27 @@ and counters multiplied by a varying load remain opaque. Products inside an
 otherwise zero-step expression retain variant terms, which the strict describe
 query filters. This supplies runtime-invariant scales and symbolic product
 strides without claiming quadratic recurrences or general solver completion.
+
+
+## Unsigned quotients and contiguous masks
+
+`unsigned_divide` and `logical_shift_right` use the source width's unsigned
+interpretation, retaining a Quotient term for a nonconstant numerator. Divisors
+and shift counts are integer bit patterns at that width. Division by zero and
+out-of-range shifts return None; divide-by-one and zero shifts reuse the form.
+The numerator's width is retained when the quotient result is later truncated.
+Constants fold using unsigned arithmetic, including negative signed encodings.
+
+`mask_contiguous` accepts one run of set bits and represents it as an unsigned
+quotient, truncation, zero extension and scaling. Zero/all-ones masks fold or
+reuse the operand; other mask shapes return None. The explicit extension shape
+is retained when masking a symbolic form causes its narrow coefficients to
+cancel, matching the reference's grouping without claiming a new constant fold.
+
+Loop description opens these instructions only for fully modeled invariant
+numerators and constant IR right operands. Noncontiguous masks, varying divisors,
+invalid shifts/division and quotients of a progressing counter remain opaque.
+Term walkers preserve scope/variant checks through quotient numerators, and
+products rank quotient factors between sums and opaque values. Independent native
+tests cover all 8-bit numerators/divisors, mask/shift boundaries, 257-bit values,
+wide divisors, interning, retained widths and foreign-context rejection.

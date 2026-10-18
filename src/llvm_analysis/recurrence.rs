@@ -70,12 +70,16 @@ pub enum Factor {
     Sum(Linear),
 }
 
-/// Interned terms needed by the first recurrence-algebra slice. Extensions
+/// Interned recurrence-analysis terms. Extensions
 /// retain the *whole* source form and its width; extending a truncated value
 /// must not accidentally recover the original wider value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Term {
     Value(ValueId),
+    Quotient {
+        numerator: Linear,
+        divisor: BigInt,
+    },
     Product {
         bits: u32,
         factors: Vec<Factor>,
@@ -396,6 +400,7 @@ impl<'m> RecurrenceExpressions<'m> {
         let mut ordered = Vec::with_capacity(factors.len());
         for factor in factors {
             let complexity = match &factor {
+                Factor::Term(term) if matches!(self.term(*term)?, Term::Quotient { .. }) => 2,
                 Factor::Sum(_) => 1,
                 Factor::Term(term) if matches!(self.term(*term)?, Term::Extended { .. }) => 0,
                 _ => 4,
@@ -512,6 +517,111 @@ impl<'m> RecurrenceExpressions<'m> {
                 }
             }
         }
+    }
+
+    fn unsigned(value: BigInt, bits: u32) -> BigInt {
+        value & ((BigInt::from(1) << bits) - 1)
+    }
+    /// Unsigned division by an integer encoded at the numerator's width.
+    /// Zero divisors return None; no value is invented for undefined division.
+    /// Division by one is a no-op; other symbolic numerators retain a quotient.
+    pub fn unsigned_divide(
+        &mut self,
+        numerator: &Linear,
+        divisor: impl Into<BigInt>,
+    ) -> Result<Option<Linear>, RecurrenceError> {
+        self.check(numerator)?;
+        let divisor = Self::unsigned(divisor.into(), numerator.bits);
+        if divisor.is_zero() {
+            return Ok(None);
+        }
+        if divisor == BigInt::from(1) {
+            return Ok(Some(numerator.clone()));
+        }
+        if numerator.is_constant() {
+            return self
+                .constant(
+                    numerator.bits,
+                    Self::unsigned(numerator.constant.to_bigint(), numerator.bits) / divisor,
+                )
+                .map(Some);
+        }
+        let term = self.intern(
+            Term::Quotient {
+                numerator: numerator.clone(),
+                divisor,
+            },
+            numerator.bits,
+        );
+        self.linear(numerator.bits, BigInt::zero(), [(term, BigInt::from(1))])
+            .map(Some)
+    }
+    /// A logical right shift with a source-width integer count. Out-of-range
+    /// counts return None; a valid shift uses the same unsigned quotient term.
+    pub fn logical_shift_right(
+        &mut self,
+        numerator: &Linear,
+        shift: impl Into<BigInt>,
+    ) -> Result<Option<Linear>, RecurrenceError> {
+        use num_traits::ToPrimitive;
+        self.check(numerator)?;
+        let Some(shift) = Self::unsigned(shift.into(), numerator.bits)
+            .to_u32()
+            .filter(|shift| *shift < numerator.bits)
+        else {
+            return Ok(None);
+        };
+        self.unsigned_divide(numerator, BigInt::from(1) << shift)
+    }
+    /// AND with one contiguous run of set bits, represented as quotient,
+    /// truncation and zero extension. Other masks return None. Zero/all-ones
+    /// masks and constant numerators fold before constructing symbolic terms.
+    pub fn mask_contiguous(
+        &mut self,
+        numerator: &Linear,
+        mask: impl Into<BigInt>,
+    ) -> Result<Option<Linear>, RecurrenceError> {
+        self.check(numerator)?;
+        let bits = numerator.bits;
+        let mask = Self::unsigned(mask.into(), bits);
+        if mask.is_zero() {
+            return self.constant(bits, 0).map(Some);
+        }
+        if mask == (BigInt::from(1) << bits) - 1 {
+            return Ok(Some(numerator.clone()));
+        }
+        let low = mask.trailing_zeros().expect("nonzero mask") as u32;
+        let high = mask.bits() as u32;
+        if mask != (BigInt::from(1) << high) - (BigInt::from(1) << low) {
+            return Ok(None);
+        }
+        if numerator.is_constant() {
+            return self
+                .constant(bits, numerator.constant.to_bigint() & mask)
+                .map(Some);
+        }
+        let mut shifted = if low == 0 {
+            numerator.clone()
+        } else {
+            self.unsigned_divide(numerator, BigInt::from(1) << low)?
+                .expect("valid power-of-two divisor")
+        };
+        let width = high - low;
+        if width < bits {
+            let narrow = self.truncate(&shifted, width)?;
+            // Preserve the reference's explicit extension of a masked form,
+            // including a symbolic numerator whose truncation became constant.
+            let term = self.intern(
+                Term::Extended {
+                    value: narrow,
+                    signed: false,
+                    bits,
+                },
+                bits,
+            );
+            shifted = self.linear(bits, BigInt::zero(), [(term, BigInt::from(1))])?;
+        }
+        self.scale(&shifted, BigInt::from(1) << low).map(Some)
     }
 
     /// Python LSR's exact signed stride quotient. This recognizes identical

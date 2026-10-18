@@ -8423,3 +8423,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   comparison matches all 76 values: /tmp/llparse_products_live.log. Full-suite
   and broad transformation-output replays were not repeated because the new
   analysis still is not connected to transformation execution.
+
+## 2026-10-17 — Invariant unsigned quotient, shift and mask terms
+
+- Added typed Quotient terms with a native Linear numerator and arbitrary-width
+  unsigned divisor. unsigned_divide/logical_shift_right preserve the source
+  width, fold unsigned constants and share exact no-op forms. Zero divisors and
+  out-of-range shifts return None without an invented numeric result. Signed
+  literal encodings are interpreted as bit patterns of the numerator's width.
+- Added mask_contiguous: one run of set bits becomes quotient/truncation/zero
+  extension/scaling. Zero/all-ones masks shortcut; noncontiguous masks decline.
+  Explicit reference grouping is retained when a symbolic form narrows to zero,
+  preserving the Python representation rather than adding unrelated folds.
+- Loop descriptions recognize UDiv/LShr/And only with a fully modeled invariant
+  numerator and constant IR right operand. Unsupported masks, variable divisors,
+  invalid shifts/division and operations on progressing counters remain opaque.
+  Walkers inspect quotient numerators for variant terms and PHI dependencies;
+  product factor complexity/rank ordering now includes quotient terms.
+- Added an LLVM-verified quotient/mask fixture with nested quotients, unsigned
+  constant boundaries, runtime strides, scaled addresses and supported/declined
+  cases. The pinned description inventory expands from 76 to 107; native tests
+  match each in both query orders (214 comparisons). The 924 existing algebra
+  expectations remain unchanged, with new quotient-aware diagnostic codecs.
+- New independent native tests cover all 8-bit numerator/divisor combinations,
+  logical shifts, contiguous mask boundaries, negative literal encodings,
+  divide-by-zero rejection, 257-bit values and divisors, quotient interning,
+  retained numerator widths, product ordering and foreign-context checks before
+  no-op shortcuts. Focused gates pass 27 tests across four targets:
+  /tmp/llparse_quotients_fixed_tests.log. No new Python bug was found or inferred.
+- This completes the unsigned quotient/mask portion of the recurrence port.
+  Min/max and enclosing recurrence terms, guarded extensions, uses/formulas,
+  cost selection and native expansion remain open. The transformation pipeline
+  is unchanged; no broader IR audit was started.
+- All-target Clippy with warnings denied passes: /tmp/llparse_quotients_clippy.log.
+  Formatting/diff checks and both expectation generators' --check pass. The
+  quotient fixture verifies with actual LLVM 21.1.8. Main/validation description
+  binaries were rebuilt; live Python comparison matches all 107 values:
+  /tmp/llparse_quotients_live.log. Full-suite and broad transformation-output
+  replay were not repeated because this new analysis is not connected to pass
+  execution. No required validation process remains pending for this chunk.

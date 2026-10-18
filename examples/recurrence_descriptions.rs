@@ -19,6 +19,9 @@ fn render_term(
             if *signed { "s" } else { "u" },
             linear(context, module, value)
         ),
+        Term::Quotient { numerator, divisor } => {
+            format!("q{}({})", divisor, linear(context, module, numerator))
+        }
         Term::Product { bits, factors } => {
             let mut factors: Vec<_> = factors
                 .iter()

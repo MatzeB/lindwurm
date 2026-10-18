@@ -12,13 +12,13 @@ from io import StringIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FIXTURES = ["recurrence_expressions.ll", "recurrence_merges.ll", "recurrence_invariants.ll", "recurrence_entries.ll", "recurrence_products.ll"]
+FIXTURES = ["recurrence_expressions.ll", "recurrence_merges.ll", "recurrence_invariants.ll", "recurrence_entries.ll", "recurrence_products.ll", "recurrence_quotients.ll"]
 
 
 def generate(python_root: Path):
     sys.path.insert(0, str(python_root))
     from llvm_analysis.loops import function_loops
-    from llvm_analysis.recurrence import Extended, Product, Linear, LoopRecurrences, type_bits
+    from llvm_analysis.recurrence import Extended, Product, Quotient, Linear, LoopRecurrences, type_bits
     from llvm_ir.values import Value
     from llvm_ir.data_layout import DataLayout
     from llvm_parse.parser import parse
@@ -44,6 +44,8 @@ def generate(python_root: Path):
                 def term(value):
                     if isinstance(value, Value):
                         return value.name
+                    if isinstance(value, Quotient):
+                        return f"q{value.divisor}({encode(value.numerator)})"
                     if isinstance(value, Product):
                         factors = sorted(f"l({encode(factor)})" if isinstance(factor, Linear) else term(factor) for factor in value.factors)
                         return f"p{value.bits}(" + ",".join(factors) + ")"
