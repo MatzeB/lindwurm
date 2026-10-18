@@ -16,7 +16,9 @@ mod expressions;
 mod reuse;
 mod scheduler;
 pub use reuse::ExpansionInputs;
-pub use scheduler::{ExpansionOptions, ExpressionExpander};
+pub use scheduler::{
+    ApplicationError, ApplicationPlan, ApplicationReport, ExpansionOptions, ExpressionExpander,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExpansionError {

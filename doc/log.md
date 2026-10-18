@@ -9072,3 +9072,50 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   target. General formula selection/fixup application, compare rescaling and
   remaining preparation still need work. Cost modeling stays deferred. General
   driver execution/final-pass parity and the backend handoff status are unchanged.
+
+## 2026-10-17 — Native selected-formula application and verified operand commits
+
+- Added Module::set_operands_and_verify: the existing operand transaction now
+  optionally runs complete module verification before committing, restoring
+  exact links/reverse-use order and active use-order hints on failure. The
+  staged set_operands path retains its behavior. Tests cover self/non-dominating
+  PHI inputs, related pointer-to-integer compare operand changes, active hints
+  and incomplete construction state.
+- Added ApplicationPlan::prepare and consuming ExpressionExpander::apply.
+  Selected groups retain exact source/partner slots, PHI incoming insertion
+  points, computation widths and target foldability. Register materialization
+  preserves the formula's sharing/decomposition, with offsets, scale, globals,
+  widened integers/final truncation and Eq/Ne compare-side adjustments. Symbolic
+  bases use integer offset counters instead of null-based pointer counters.
+- All operand replacements commit together through the verified module editor.
+  If a later expansion or final operand contract fails, source slots are restored
+  and newly materialized instructions/counter cycles are erased. Consuming the
+  expander prevents reuse of analysis snapshots after source mutation. Candidate
+  generation remains responsible for formula/source semantic equivalence.
+- Added lsr_apply for inspecting caller-selected candidates through native use
+  collection, classification/grouping, the current generation stages, application
+  and native DCE. Defaults select formula zero per group; explicit USE:FORMULA
+  pairs select alternatives. This is not a cost solver or default-driver switch.
+- Eight application tests perform 690 LLVM execution checks: 320 original vs
+  transformed loop checks, 240 pointer-compare/PHI-edge checks, 64 explicit-symbol
+  byte loads, 64 widened-register checks across i8 wrap, and two negative-scaled
+  compare inputs. Stored-pointer value/address roles stay independent. Failures
+  after completed fixups and at immarg commit leave valid original source IR.
+- Confirmed PY-019 in the actual Python legal_use/_rewrite/_expand_fixup helpers:
+  a legal -iv-5+5 formula with fixup 42 turns iv==42 into iv==32. Both truth tables
+  are LLVM-verified/executed. Recorded the helper bug and its scope in
+  doc/python_bugs.md; no default-search/full-pass miscompilation is claimed.
+  Reproducer: scripts/reproduce_python_icmp_unfolded.py.
+  Log: /tmp/llparse_application_python_bug.log. Python source remains unchanged.
+- All 179 tests across nine focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_application_focused_tests.log. The active-use-hint verified-editor
+  regression additionally passes: /tmp/llparse_verified_operands_tests.log.
+  All-target Clippy with warnings denied passes: /tmp/llparse_application_clippy.log.
+  Formatting/diff checks pass. Built lsr_apply in the main target and verified its
+  phi_edges output with LLVM: /tmp/llparse_applied_phi_edges.ll.
+- Next: automatic selection with provisional costs, general-driver connection,
+  compare rescaling and remaining preparation. This layer makes no CFG edits;
+  critical-edge/invoke/callbr scheduling and EH preparation remain separate.
+  Samesign compare promises are currently declined before mutation. Detailed
+  cost tuning stays deferred; broad final-pass parity and the backend handoff
+  status are unchanged.

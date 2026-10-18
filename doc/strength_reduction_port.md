@@ -11,8 +11,9 @@ concrete needs; a complete LLVM verifier is not a prerequisite.
 The native x86 entry point runs scalar GEP lowering, loop preparation, LCSSA,
 selected countdown/scaled-address rewrites and temporary-PHI cleanup. Those are
 working subpasses; the general rewrite path still is not connected. Native
-formula/candidate analysis APIs are available below, but are not connected to
-transformation execution. Textual API removal is complete and this port uses only
+formula/candidate APIs are available below. Selected solutions now execute
+through the application API and lsr_apply diagnostic, but automatic selection
+and connection to this default pipeline remain pending. Textual API removal is complete and this port uses only
 the module-owned LLVM value graph.
 
 The curated Python comparison last retained 18/19 exact matches after ignoring
@@ -796,3 +797,56 @@ General formula selection and fixup application are next. Compare rescaling and
 remaining exit/chain/invariant preparation still remain. Cost tuning is deferred;
 the general driver and final-pass parity have not changed, so this is not yet the
 x86-backend handoff point.
+
+## Selected-formula application
+
+`ApplicationPlan::prepare` checks a caller-selected list of groups/formulas
+against the live analysis and target legality. It retains exact source operand
+slots, comparison partners, PHI incoming insertion points and computation widths.
+`ExpressionExpander::apply` consumes the expansion session, materializes each
+register independently (retaining selected sharing), then replaces all selected
+slots together through `Module::set_operands_and_verify`. No snapshot survives
+that mutation for further expansion.
+
+The new module editor runs the full verifier inside the existing operand-update
+transaction. Failed dominance, PHI or operand-contract checks restore the exact
+operand links and reverse-use order before returning. Application also rolls
+back all instructions it materialized if a later fixup or final commit fails,
+including completed counter cycles. Interned constants/debug formatting hints
+may remain, as in the primitive emitter; source operands are restored.
+
+Application handles basic/address/special uses, repeated operand roles,
+post-increment fixups, original PHI incoming slots, folded/unfolded offsets,
+explicit symbols, scaled registers, widening with final truncation and Eq/Ne
+comparisons against zero. Pointer comparisons can change both operand types to
+integers in one verified update. Explicit symbols use integer byte-offset
+registers rather than manufacturing null-based pointer counters. Negative-scaled
+compare offsets follow the actual modular equation; PY-019 records a confirmed
+Python sign error in this helper case.
+
+`lsr_apply` runs GEP/loop preparation, native use classification, grouping and all
+currently ported candidate stages, then applies caller-selected formula indices
+and native dead-code cleanup. Defaults select candidate zero per use. This is a
+solution-application diagnostic, **not** a cost solver or a replacement for the
+default x86 pipeline:
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_target cargo build --example lsr_apply
+../llparse_rusty_target/debug/examples/lsr_apply tests/fixtures/lsr_apply.ll phi_edges loop
+# Optional trailing USE:FORMULA pairs select other candidates explicitly.
+```
+
+The application tests execute 690 checks with LLVM: 320 original/transformed
+loop comparisons, 240 pointer-compare/PHI-edge checks, 64 explicit-symbol loads,
+64 widening checks across i8 wrap, and two negative-scaled compare inputs. They
+also check independent stored-pointer roles and rollback both before and at
+operand commit. The verified module editor has separate dominance/PHI rollback
+and related-type-update tests.
+
+Still pending: automatic formula selection (with provisional costs), connection
+to the general driver, compare rescaling and remaining exit/chain/invariant
+preparation. This application layer makes no CFG edits; critical-edge scheduling
+and invoke/callbr result availability need their separate edge-preparation stage.
+Eq/Ne comparisons carrying samesign are currently declined before mutation.
+Detailed cost tuning remains deferred. Broad final-pass parity and the backend
+handoff status have not yet changed.

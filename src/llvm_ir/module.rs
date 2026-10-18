@@ -7964,6 +7964,25 @@ impl Module {
     /// CFG/dominance repair still belongs to the transformation, as with
     /// set_operand. This also supports construction with unfilled inputs.
     pub fn set_operands(&mut self, assignments: &[(OperandId, ValueId)]) -> Result<(), IrError> {
+        self.set_operands_checked(assignments, false)
+    }
+
+    /// Assign a batch against its final state and verify the complete module
+    /// before committing. Unlike set_operands, this requires a completed graph
+    /// and checks dominance, PHIs and cross-instruction contracts as well.
+    /// Failure restores exact operand links, reverse-use order and use hints.
+    pub fn set_operands_and_verify(
+        &mut self,
+        assignments: &[(OperandId, ValueId)],
+    ) -> Result<(), IrError> {
+        self.set_operands_checked(assignments, true)
+    }
+
+    fn set_operands_checked(
+        &mut self,
+        assignments: &[(OperandId, ValueId)],
+        verify: bool,
+    ) -> Result<(), IrError> {
         let mut requested = HashMap::new();
         let mut normalized = Vec::new();
         for &(slot, value) in assignments {
@@ -8030,7 +8049,11 @@ impl Module {
                     self.check_inalloca_users(result, StorageContractView::default())?;
                 }
             }
-            self.check_dependent_value_uses(dependent_roots)
+            self.check_dependent_value_uses(dependent_roots)?;
+            if verify {
+                self.verify()?;
+            }
+            Ok(())
         })();
         if let Err(error) = validation {
             for &(slot, previous, _) in &changes {

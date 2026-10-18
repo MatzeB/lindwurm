@@ -1,0 +1,622 @@
+use llparse::llvm_analysis::{
+    lsr_fixups::{Fixup, FixupGroup},
+    lsr_formula::{Formula, ScaledRegister},
+    lsr_policy::X86StrengthReductionPolicy,
+    lsr_uses::UseKind,
+    recurrence::{Expression, LoopRecurrences},
+};
+use llparse::llvm_ir::{
+    BlockId, FunctionId, InstructionId, Module, Opcode, Type, ValueId, ValueKind,
+};
+use llparse::llvm_passes::{
+    self,
+    lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander},
+};
+use llparse::{llvm_parse, llvm_print};
+use std::collections::HashMap;
+#[path = "../examples/support/apply_formulas.rs"]
+mod apply_formulas;
+fn function(m: &Module, name: &str) -> FunctionId {
+    m.functions()
+        .find(|(_, f)| m.name(f.value).unwrap() == Some(name))
+        .unwrap()
+        .0
+}
+fn block(m: &Module, f: FunctionId, name: &str) -> BlockId {
+    *m.function(f)
+        .unwrap()
+        .blocks()
+        .iter()
+        .find(|&&b| m.name(m.block(b).unwrap().value).unwrap() == Some(name))
+        .unwrap()
+}
+fn value(m: &Module, f: FunctionId, name: &str) -> ValueId {
+    m.function(f)
+        .unwrap()
+        .arguments()
+        .iter()
+        .copied()
+        .chain(m.function(f).unwrap().blocks().iter().flat_map(|&b| {
+            m.block(b)
+                .unwrap()
+                .instructions()
+                .iter()
+                .filter_map(|&i| m.instruction(i).unwrap().result)
+        }))
+        .find(|&v| m.name(v).unwrap() == Some(name))
+        .unwrap()
+}
+fn instruction(m: &Module, v: ValueId) -> InstructionId {
+    let ValueKind::Instruction(i) = m.value(v).unwrap().kind else {
+        panic!()
+    };
+    i
+}
+fn stable(m: &Module) -> String {
+    m.verify().unwrap();
+    let text = llvm_print::print_module(m).unwrap();
+    assert_eq!(
+        llvm_print::print_module(&llvm_parse::parse_module(&text).unwrap()).unwrap(),
+        text
+    );
+    text
+}
+fn llvm_check(text: &str, execute: bool) {
+    let Some(opt) = std::env::var_os("LLVM_OPT") else {
+        return;
+    };
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "llparse-application-{}-{}.ll",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::write(&path, text).unwrap();
+    let result = std::process::Command::new(&opt)
+        .args(["-passes=verify", "-disable-output"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    if execute {
+        let result = std::process::Command::new(std::path::Path::new(&opt).with_file_name("lli"))
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "exit {:?}: {}",
+            result.status.code(),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+}
+fn single_group(
+    m: &Module,
+    user: InstructionId,
+    slot: llparse::llvm_ir::OperandId,
+    expression: Expression,
+    kind: UseKind,
+    offset: i64,
+) -> FixupGroup {
+    FixupGroup {
+        expression,
+        kind,
+        access: None,
+        fixups: vec![Fixup {
+            user,
+            slot,
+            operand: m.operand(slot).unwrap().value.unwrap(),
+            post_increment: false,
+            offset,
+            fully_outside_loop: false,
+        }],
+        min_offset: offset,
+        max_offset: offset,
+        all_fixups_outside_loop: false,
+    }
+}
+#[test]
+fn applies_initial_formulas_to_complete_loops_and_executes_like_originals() {
+    let source = include_str!("fixtures/lsr_expand_dag.ll");
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let mut changed = 0;
+    for (name, header) in [
+        ("affine", "loop"),
+        ("complex", "loop"),
+        ("address", "loop"),
+        ("nested", "inner"),
+        ("pointer_nested", "inner"),
+    ] {
+        let f = function(&m, name);
+        let header = block(&m, f, header);
+        let report = apply_formulas::apply(
+            &mut m,
+            f,
+            header,
+            llvm_passes::x86_default_data_layout(),
+            &HashMap::new(),
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        changed += report.rewritten_slots;
+        m.verify().unwrap();
+    }
+    assert!(changed > 0);
+    eprintln!("changed {changed} initial-formula operand slots");
+    let mut original = source
+        .lines()
+        .filter(|line| !line.starts_with("declare "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for name in ["affine", "complex", "address", "nested", "pointer_nested"] {
+        original = original.replace(&format!("@{name}("), &format!("@original_{name}("));
+    }
+    let mut text = stable(&m);
+    text.push_str(&original);
+    text.push_str("\ndefine i32 @main() {\nentry:\n");
+    let mut check = 0;
+    for seed in 0..64 {
+        let n = seed % 7 + 1;
+        let inner = seed % 5 + 1;
+        let a = seed * 191 - 712;
+        let step = seed * 13 - 97;
+        for (name, ty, args) in [
+            (
+                "affine",
+                "i64",
+                format!("i64 {a}, i64 {step}, i8 {n}, i64 {}", seed * 37 - 127),
+            ),
+            (
+                "complex",
+                "i16",
+                format!(
+                    "i8 {}, i8 {}, i8 {n}, i16 {}",
+                    a as i8,
+                    step as i8,
+                    seed * 131 - 800
+                ),
+            ),
+            (
+                "address",
+                "ptr",
+                format!("ptr inttoptr (i64 4096 to ptr), i64 {a}, i64 {step}, i8 {n}"),
+            ),
+            (
+                "nested",
+                "i64",
+                format!(
+                    "i64 {a}, i64 {step}, i8 {n}, i8 {inner}, i64 {}",
+                    seed * 37 - 127
+                ),
+            ),
+            (
+                "pointer_nested",
+                "ptr",
+                format!("ptr inttoptr (i64 4096 to ptr), i64 {a}, i8 {n}, i8 {inner}"),
+            ),
+        ] {
+            text.push_str(&format!(" %old{check} = call {ty} @original_{name}({args})\n %new{check} = call {ty} @{name}({args})\n %ok{check} = icmp eq {ty} %old{check}, %new{check}\n"));
+            if check == 0 {
+                text.push_str(" %all0 = and i1 true, %ok0\n");
+            } else {
+                text.push_str(&format!(
+                    " %all{check} = and i1 %all{}, %ok{check}\n",
+                    check - 1
+                ));
+            }
+            check += 1;
+        }
+    }
+    text.push_str(&format!(
+        " %status = select i1 %all{}, i32 0, i32 1\n ret i32 %status\n}}\n",
+        check - 1
+    ));
+    llvm_check(&text, true);
+}
+#[test]
+fn exact_slots_keep_stored_pointer_values_and_addresses_independent() {
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_fixups.ll")).unwrap();
+    let f = function(&m, "offsets");
+    let header = block(&m, f, "loop");
+    let store = *m
+        .block(header)
+        .unwrap()
+        .instructions()
+        .iter()
+        .find(|&&i| m.instruction(i).unwrap().opcode == Opcode::Store)
+        .unwrap();
+    let slots = m.instruction(store).unwrap().operands().to_vec();
+    assert_eq!(
+        m.operand(slots[0]).unwrap().value,
+        m.operand(slots[1]).unwrap().value
+    );
+    let report = apply_formulas::apply(
+        &mut m,
+        f,
+        header,
+        llvm_passes::x86_default_data_layout(),
+        &HashMap::new(),
+    )
+    .unwrap();
+    assert!(report.rewritten_slots > 0);
+    assert_ne!(
+        m.operand(slots[0]).unwrap().value,
+        m.operand(slots[1]).unwrap().value
+    );
+    llvm_check(&stable(&m), false);
+}
+#[test]
+fn negative_scaled_compare_accounts_for_both_immediate_offsets() {
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_apply.ll")).unwrap();
+    let f = function(&m, "compare");
+    let header = block(&m, f, "loop");
+    let compare = instruction(&m, value(&m, f, "test"));
+    let slot = m.instruction(compare).unwrap().operands()[0];
+    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let iv = analysis
+        .describe(header, value(&m, f, "iv"))
+        .unwrap()
+        .unwrap();
+    let expression = llparse::llvm_analysis::lsr_registers::Registers::new(&mut analysis, header)
+        .unwrap()
+        .multiply(&iv, -1)
+        .unwrap()
+        .unwrap();
+    let group = single_group(&m, compare, slot, expression, UseKind::IcmpZero, 42);
+    let formula = Formula {
+        base_offset: -5,
+        unfolded_offset: 5,
+        scaled: Some(ScaledRegister {
+            scale: std::num::NonZeroI64::new(-1).unwrap(),
+            register: iv,
+        }),
+        ..Default::default()
+    };
+    let plan = ApplicationPlan::prepare(
+        &mut analysis,
+        header,
+        &[(group, formula)],
+        &X86StrengthReductionPolicy::default(),
+    )
+    .unwrap();
+    let inputs = ExpansionInputs::capture(analysis).unwrap();
+    ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
+        .unwrap()
+        .apply(&plan)
+        .unwrap();
+    let mut text = stable(&m);
+    text.push_str("\ndefine i32 @main() {\nentry:\n %a = call i1 @compare(i8 32)\n %b = call i1 @compare(i8 42)\n %not_a = xor i1 %a, true\n %ok = and i1 %not_a, %b\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+#[test]
+fn failure_after_a_completed_fixup_restores_source_slots_and_erases_new_cycles() {
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
+    let f = function(&m, "affine");
+    let header = block(&m, f, "loop");
+    let ret = *m
+        .block(block(&m, f, "exit"))
+        .unwrap()
+        .instructions()
+        .last()
+        .unwrap();
+    let ret_slot = m.instruction(ret).unwrap().operands()[0];
+    let first = instruction(&m, value(&m, f, "scaled"));
+    let first_slot = m.instruction(first).unwrap().operands()[0];
+    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let answer = analysis
+        .describe(header, value(&m, f, "answer"))
+        .unwrap()
+        .unwrap();
+    let good = single_group(&m, ret, ret_slot, answer.clone(), UseKind::Basic, 0);
+    let opaque = analysis
+        .expressions_mut()
+        .unknown(value(&m, f, "answer"))
+        .unwrap()
+        .unwrap();
+    let bad_register = Expression {
+        ty: Type::Integer(64),
+        start: opaque,
+        step: analysis.expressions_mut().constant(64, 0).unwrap(),
+        base: None,
+    };
+    let bad = single_group(
+        &m,
+        first,
+        first_slot,
+        bad_register.clone(),
+        UseKind::Basic,
+        0,
+    );
+    let plan = ApplicationPlan::prepare(
+        &mut analysis,
+        header,
+        &[
+            (
+                good,
+                Formula {
+                    base_regs: vec![answer],
+                    ..Default::default()
+                },
+            ),
+            (
+                bad,
+                Formula {
+                    base_regs: vec![bad_register],
+                    ..Default::default()
+                },
+            ),
+        ],
+        &X86StrengthReductionPolicy::default(),
+    )
+    .unwrap();
+    let inputs = ExpansionInputs::capture(analysis).unwrap();
+    let before = stable(&m);
+    assert!(
+        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
+            .unwrap()
+            .apply(&plan)
+            .is_err()
+    );
+    assert_eq!(stable(&m), before);
+}
+
+#[test]
+fn integerizes_pointer_compares_and_materializes_phi_values_on_incoming_edges() {
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_apply.ll")).unwrap();
+    for name in ["pointer_compare", "phi_edges"] {
+        let f = function(&m, name);
+        let header = block(&m, f, "loop");
+        apply_formulas::apply(
+            &mut m,
+            f,
+            header,
+            llvm_passes::x86_default_data_layout(),
+            &HashMap::new(),
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    let f = function(&m, "pointer_compare");
+    let compare = instruction(&m, value(&m, f, "test"));
+    let operand = m.instruction(compare).unwrap().operands()[0];
+    assert_eq!(
+        m.value(m.operand(operand).unwrap().value.unwrap())
+            .unwrap()
+            .ty,
+        Type::Integer(64)
+    );
+    let mut text = stable(&m);
+    text.push_str("\ndefine i32 @main() {\nentry:\n");
+    let mut check = 0;
+    for n in 1..=80 {
+        let expected = n == 65;
+        text.push_str(&format!(" %p{check} = call i1 @pointer_compare(ptr inttoptr (i64 4096 to ptr), i8 {n})\n %ok{check} = icmp eq i1 %p{check}, {expected}\n"));
+        if check == 0 {
+            text.push_str(" %all0 = and i1 true, %ok0\n");
+        } else {
+            text.push_str(&format!(
+                " %all{check} = and i1 %all{}, %ok{check}\n",
+                check - 1
+            ));
+        }
+        check += 1;
+        for choose in [true, false] {
+            let start = (n * 97 - 350) as i64;
+            let step = (n - 37) as i64;
+            let iv = start + step * (n as i64 - 1);
+            let expected = if choose { iv * 4 } else { iv + 7 };
+            text.push_str(&format!(" %p{check} = call i64 @phi_edges(i64 {start}, i64 {step}, i8 {n}, i1 {choose})\n %ok{check} = icmp eq i64 %p{check}, {expected}\n %all{check} = and i1 %all{}, %ok{check}\n",check-1));
+            check += 1;
+        }
+    }
+    text.push_str(&format!(
+        " %status = select i1 %all{}, i32 0, i32 1\n ret i32 %status\n}}\n",
+        check - 1
+    ));
+    llvm_check(&text, true);
+}
+
+#[test]
+fn explicit_symbols_use_integer_offset_counters_and_load_the_same_bytes() {
+    use llparse::llvm_analysis::{
+        iv_users::collect_counter_uses,
+        lsr_candidates::{CandidateInputs, CandidatePlan},
+        lsr_fixups::group_fixups,
+        lsr_uses::classify_counter_uses,
+    };
+    let bytes = (0..256).map(|n| format!("\\{n:02X}")).collect::<String>();
+    let source = format!(
+        "@data = internal global [256 x i8] c\"{bytes}\"\ndefine i8 @f(i8 %n) {{\nentry:\n br label %loop\nloop:\n %iv = phi i64 [ 0, %entry ], [ %next, %loop ]\n %index = phi i8 [ 0, %entry ], [ %index_next, %loop ]\n %scaled = mul i64 %iv, 3\n %address = getelementptr i8, ptr @data, i64 %scaled\n %loaded = load i8, ptr %address\n %next = add i64 %iv, 1\n %index_next = add i8 %index, 1\n %again = icmp ult i8 %index_next, %n\n br i1 %again, label %loop, label %exit\nexit:\n ret i8 %loaded\n}}"
+    );
+    let mut m = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&m, "f");
+    let header = block(&m, f, "loop");
+    let policy = X86StrengthReductionPolicy::default();
+    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let raw = collect_counter_uses(&mut analysis, header).unwrap();
+    let uses = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
+    let groups = group_fixups(&mut analysis, header, &uses, &policy).unwrap();
+    let inputs = CandidateInputs::collect(&mut analysis, header, &uses).unwrap();
+    let mut candidates = CandidatePlan::new(&mut analysis, &groups, inputs, &policy).unwrap();
+    while candidates
+        .generate_next(&mut analysis, &policy)
+        .unwrap()
+        .is_some()
+    {}
+    let mut symbols = 0;
+    let selected = candidates
+        .uses()
+        .iter()
+        .map(|use_| {
+            let formula = use_
+                .formulas()
+                .iter()
+                .find(|f| f.base_global.is_some())
+                .unwrap_or(&use_.formulas()[0]);
+            symbols += usize::from(formula.base_global.is_some());
+            (use_.group.clone(), formula.clone())
+        })
+        .collect::<Vec<_>>();
+    assert!(symbols > 0);
+    let plan = ApplicationPlan::prepare(&mut analysis, header, &selected, &policy).unwrap();
+    let inputs = ExpansionInputs::capture(analysis).unwrap();
+    let report =
+        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
+            .unwrap()
+            .apply(&plan)
+            .unwrap();
+    assert!(report.inserted.iter().all(|&i| {
+        m.instruction(i).unwrap().opcode != Opcode::Phi
+            || m.value(m.instruction(i).unwrap().result.unwrap())
+                .unwrap()
+                .ty
+                == Type::Integer(64)
+            || m.value(m.instruction(i).unwrap().result.unwrap())
+                .unwrap()
+                .ty
+                == Type::Integer(8)
+    }));
+    assert!(report.inserted.iter().any(|&i| {
+        m.instruction(i).unwrap().opcode == Opcode::Phi
+            && m.value(m.instruction(i).unwrap().result.unwrap())
+                .unwrap()
+                .ty
+                == Type::Integer(64)
+    }));
+    let mut text = stable(&m);
+    text.push_str("\ndefine i32 @main() {\nentry:\n");
+    for n in 1..=64 {
+        let expected = (n - 1) * 3;
+        let i = n - 1;
+        text.push_str(&format!(
+            " %r{i} = call i8 @f(i8 {n})\n %ok{i} = icmp eq i8 %r{i}, {expected}\n"
+        ));
+        if i == 0 {
+            text.push_str(" %all0 = and i1 true, %ok0\n");
+        } else {
+            text.push_str(&format!(" %all{i} = and i1 %all{}, %ok{i}\n", i - 1));
+        }
+    }
+    text.push_str(" %status = select i1 %all63, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+
+#[test]
+fn widened_register_formulas_truncate_at_the_source_operand_width() {
+    use llparse::llvm_analysis::{
+        iv_users::collect_counter_uses,
+        lsr_candidates::{CandidateInputs, CandidatePlan},
+        lsr_fixups::group_fixups,
+        lsr_uses::classify_counter_uses,
+    };
+    let source = "define i64 @f(i8 %start, i8 %n, i1 %choose) {\nentry:\n %wide_start = zext i8 %start to i64\n br label %loop\nloop:\n %narrow = phi i8 [ %start, %entry ], [ %narrow_next, %loop ]\n %wide = phi i64 [ %wide_start, %entry ], [ %wide_next, %loop ]\n %index = phi i8 [ 0, %entry ], [ %index_next, %loop ]\n %truncated = trunc i64 %wide to i8\n %picked = select i1 %choose, i8 %narrow, i8 %truncated\n %picked64 = zext i8 %picked to i64\n %large = mul i64 %wide, 4\n %answer = xor i64 %large, %picked64\n %wide_seen = xor i64 %wide, %answer\n %wrapped = icmp ult i8 %narrow, %start\n %wrapped64 = zext i1 %wrapped to i64\n %result = add i64 %wide_seen, %wrapped64\n %narrow_next = add i8 %narrow, 1\n %wide_next = add i64 %wide, 1\n %index_next = add i8 %index, 1\n %again = icmp ult i8 %index_next, %n\n br i1 %again, label %loop, label %exit\nexit:\n ret i64 %result\n}";
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let f = function(&m, "f");
+    let header = block(&m, f, "loop");
+    let policy = X86StrengthReductionPolicy::default();
+    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let raw = collect_counter_uses(&mut analysis, header).unwrap();
+    let uses = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
+    let groups = group_fixups(&mut analysis, header, &uses, &policy).unwrap();
+    let inputs = CandidateInputs::collect(&mut analysis, header, &uses).unwrap();
+    let mut candidates = CandidatePlan::new(&mut analysis, &groups, inputs, &policy).unwrap();
+    while candidates
+        .generate_next(&mut analysis, &policy)
+        .unwrap()
+        .is_some()
+    {}
+    let mut widened = 0;
+    let selected = candidates
+        .uses()
+        .iter()
+        .map(|use_| {
+            let formula = use_
+                .formulas()
+                .iter()
+                .find(|f| {
+                    f.registers()
+                        .any(|r| r.start.bits() > use_.group.expression.start.bits())
+                })
+                .unwrap_or(&use_.formulas()[0]);
+            widened += usize::from(
+                formula
+                    .registers()
+                    .any(|r| r.start.bits() > use_.group.expression.start.bits()),
+            );
+            (use_.group.clone(), formula.clone())
+        })
+        .collect::<Vec<_>>();
+    assert!(widened > 0);
+    let plan = ApplicationPlan::prepare(&mut analysis, header, &selected, &policy).unwrap();
+    let inputs = ExpansionInputs::capture(analysis).unwrap();
+    ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
+        .unwrap()
+        .apply(&plan)
+        .unwrap();
+    let mut text = stable(&m);
+    text.push_str("\ndefine i32 @main() {\nentry:\n");
+    for seed in 0..64 {
+        let start = 250 + seed % 6;
+        let n = seed % 7 + 1;
+        let wide = start + n - 1;
+        let expected = ((wide * 4) ^ (wide % 256) ^ wide) + i32::from(wide % 256 < start);
+        text.push_str(&format!(" %r{seed} = call i64 @f(i8 {start}, i8 {n}, i1 {})\n %ok{seed} = icmp eq i64 %r{seed}, {expected}\n",seed%2==0));
+        if seed == 0 {
+            text.push_str(" %all0 = and i1 true, %ok0\n");
+        } else {
+            text.push_str(&format!(
+                " %all{seed} = and i1 %all{}, %ok{seed}\n",
+                seed - 1
+            ));
+        }
+    }
+    text.push_str(" %status = select i1 %all63, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+
+#[test]
+fn rejected_operand_contract_at_commit_removes_all_materialized_instructions() {
+    let mut m=llvm_parse::parse_module("declare i32 @llvm.abs.i32(i32, i1 immarg)\ndefine i32 @f(i1 %again) {\nentry:\n br label %loop\nloop:\n %result = call i32 @llvm.abs.i32(i32 -5, i1 false)\n br i1 %again, label %loop, label %exit\nexit:\n ret i32 %result\n}").unwrap();
+    let f = function(&m, "f");
+    let header = block(&m, f, "loop");
+    let call = instruction(&m, value(&m, f, "result"));
+    let slot = m
+        .instruction(call)
+        .unwrap()
+        .call_operands()
+        .unwrap()
+        .arguments[1];
+    let mut analysis = LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+    let register = Expression {
+        ty: Type::Integer(1),
+        start: analysis.expressions_mut().constant(1, 0).unwrap(),
+        step: analysis.expressions_mut().constant(1, 1).unwrap(),
+        base: None,
+    };
+    let group = single_group(&m, call, slot, register.clone(), UseKind::Basic, 0);
+    let formula = Formula {
+        base_regs: vec![register],
+        ..Default::default()
+    };
+    let plan = ApplicationPlan::prepare(
+        &mut analysis,
+        header,
+        &[(group, formula)],
+        &X86StrengthReductionPolicy::default(),
+    )
+    .unwrap();
+    let inputs = ExpansionInputs::capture(analysis).unwrap();
+    let before = stable(&m);
+    assert!(
+        ExpressionExpander::new(&mut m, f, llvm_passes::x86_default_data_layout(), &inputs)
+            .unwrap()
+            .apply(&plan)
+            .is_err()
+    );
+    assert_eq!(stable(&m), before);
+    llvm_check(&before, false);
+}

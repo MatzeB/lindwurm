@@ -3,6 +3,8 @@ use super::expressions::{Kind, NodeId, Nodes};
 use super::reuse::ExistingCounter;
 use super::*;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData};
+mod application;
+pub use application::{ApplicationError, ApplicationPlan, ApplicationReport};
 
 /// Per-expansion recurrence reads and update positions. These are part of the
 /// cache key: reading a recurrence before/after its increment is not equivalent.

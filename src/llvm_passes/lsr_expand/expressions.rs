@@ -172,7 +172,7 @@ impl Nodes {
         });
         Ok(id)
     }
-    fn make(
+    pub(super) fn make(
         &mut self,
         ty: Type,
         kind: Kind,

@@ -1,0 +1,468 @@
+//! Selected-formula materialization and verified exact-slot replacement.
+use super::*;
+use crate::llvm_analysis::lsr_registers::Register;
+use crate::llvm_analysis::{
+    lsr_fixups::{Fixup, FixupGroup},
+    lsr_formula::Formula,
+    lsr_policy::{AddressMode, StrengthReductionPolicy, am_completely_folded_range},
+    lsr_uses::UseKind,
+    recurrence::{LoopRecurrences, RecurrenceError},
+};
+use crate::llvm_ir::{IcmpPredicate, OperandId, OperandOwner};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApplicationError {
+    Expansion(ExpansionError),
+    IllegalFormula,
+    InvalidFixup,
+    ConflictingFixups,
+    UnsupportedComparePromise,
+}
+impl From<ExpansionError> for ApplicationError {
+    fn from(e: ExpansionError) -> Self {
+        Self::Expansion(e)
+    }
+}
+impl From<IrError> for ApplicationError {
+    fn from(e: IrError) -> Self {
+        ExpansionError::from(e).into()
+    }
+}
+impl From<RecurrenceError> for ApplicationError {
+    fn from(e: RecurrenceError) -> Self {
+        ExpansionError::from(e).into()
+    }
+}
+impl std::fmt::Display for ApplicationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for ApplicationError {}
+struct PreparedFixup {
+    source: Fixup,
+    before: InstructionId,
+    other: Option<OperandId>,
+    computation_type: Type,
+    operand_type: Type,
+}
+struct SelectedGroup {
+    kind: UseKind,
+    formula: Formula,
+    fold_address: bool,
+    fixups: Vec<PreparedFixup>,
+}
+/// A caller-selected solution, checked while its recurrence analysis is live.
+/// Candidate generation is responsible for equivalence to the grouped source
+/// expression; preparation checks representation, legality and native slots.
+/// Capture ExpansionInputs from that same analysis after preparing this plan.
+/// Source operands/CFG must remain unchanged before application.
+pub struct ApplicationPlan {
+    function: FunctionId,
+    header: BlockId,
+    selected: Vec<SelectedGroup>,
+    expected: Vec<(OperandId, ValueId)>,
+}
+impl ApplicationPlan {
+    pub fn prepare(
+        analysis: &mut LoopRecurrences<'_>,
+        header: BlockId,
+        selected: &[(FixupGroup, Formula)],
+        policy: &impl StrengthReductionPolicy,
+    ) -> Result<Self, ApplicationError> {
+        let module = analysis.module();
+        if analysis.loop_info().loop_for_header(header)?.is_none() {
+            return Err(RecurrenceError::InvalidLoop(header).into());
+        }
+        let mut prepared = Vec::new();
+        let mut claimed = HashSet::new();
+        let mut expected = Vec::new();
+        for (group, formula) in selected {
+            if !formula.is_canonical() || !formula.legal_for(analysis, header, group, policy)? {
+                return Err(ApplicationError::IllegalFormula);
+            }
+            for reg in formula.registers() {
+                if !reg.has_zero_step() && analysis.has_variant_terms(header, reg)? {
+                    return Err(RecurrenceError::VariantRecurrence(header).into());
+                }
+            }
+            let natural_type = formula
+                .base_regs
+                .first()
+                .map(|r| r.ty.clone())
+                .or_else(|| formula.scaled.as_ref().map(|r| r.register.ty.clone()))
+                .or(formula
+                    .base_global
+                    .map(|v| module.value(v).map(|v| v.ty.clone()))
+                    .transpose()?);
+            let mut fixups = Vec::new();
+            for fixup in &group.fixups {
+                let slot = module.operand(fixup.slot)?;
+                if slot.owner != OperandOwner::Instruction(fixup.user)
+                    || slot.value != Some(fixup.operand)
+                    || fixup.offset < group.min_offset
+                    || fixup.offset > group.max_offset
+                {
+                    return Err(ApplicationError::InvalidFixup);
+                }
+                let user = module.instruction(fixup.user)?;
+                if module.block(user.parent)?.parent != analysis.function() {
+                    return Err(IrError::CrossFunction.into());
+                }
+                let original_type = module.value(fixup.operand)?.ty.clone();
+                let mut computation_type = natural_type
+                    .clone()
+                    .unwrap_or_else(|| original_type.clone());
+                if analysis.expressions().type_bits(&computation_type)?
+                    == analysis.expressions().type_bits(&original_type)?
+                {
+                    computation_type = original_type.clone();
+                }
+                let bits = analysis
+                    .expressions()
+                    .type_bits(&computation_type)?
+                    .ok_or(IrError::TypeMismatch)?;
+                let mut operand_type = original_type;
+                let other = if group.kind == UseKind::IcmpZero {
+                    if !matches!(
+                        user.icmp_predicate(),
+                        Some(IcmpPredicate::Eq | IcmpPredicate::Ne)
+                    ) || user.operands().len() != 2
+                    {
+                        return Err(ApplicationError::InvalidFixup);
+                    }
+                    if user.icmp_properties().is_some_and(|p| p.samesign) {
+                        return Err(ApplicationError::UnsupportedComparePromise);
+                    }
+                    let other = *user
+                        .operands()
+                        .iter()
+                        .find(|&&slot| slot != fixup.slot)
+                        .ok_or(ApplicationError::InvalidFixup)?;
+                    if matches!(
+                        module
+                            .resolve_type(&operand_type)
+                            .map_err(ExpansionError::from)?,
+                        Type::Pointer { .. } | Type::TypedPointer { .. }
+                    ) {
+                        operand_type = Type::Integer(bits);
+                        computation_type = operand_type.clone();
+                    }
+                    Some(other)
+                } else {
+                    None
+                };
+                let before = if user.opcode == Opcode::Phi {
+                    let incoming = user
+                        .phi_incomings()
+                        .ok_or(IrError::InvalidPhi)?
+                        .find(|i| i.value == fixup.slot)
+                        .ok_or(ApplicationError::InvalidFixup)?;
+                    let ValueKind::Block(block) = module
+                        .value(
+                            module
+                                .operand(incoming.predecessor)?
+                                .value
+                                .ok_or(IrError::InvalidPhi)?,
+                        )?
+                        .kind
+                    else {
+                        return Err(IrError::InvalidPhi.into());
+                    };
+                    *module
+                        .block(block)?
+                        .instructions()
+                        .last()
+                        .ok_or(IrError::BrokenLink)?
+                } else {
+                    fixup.user
+                };
+                for slot in std::iter::once(fixup.slot).chain(other) {
+                    if !claimed.insert(slot) {
+                        return Err(ApplicationError::ConflictingFixups);
+                    }
+                    expected.push((
+                        slot,
+                        module.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
+                    ));
+                }
+                fixups.push(PreparedFixup {
+                    source: fixup.clone(),
+                    before,
+                    other,
+                    computation_type,
+                    operand_type,
+                });
+            }
+            let fold_address = am_completely_folded_range(
+                policy,
+                module,
+                group.min_offset..=group.max_offset,
+                group.kind,
+                group.access.as_ref(),
+                AddressMode {
+                    base_global: formula.base_global,
+                    offset: formula.base_offset,
+                    has_base_reg: formula.has_base_reg(),
+                    scale: formula.scale(),
+                },
+            )?;
+            prepared.push(SelectedGroup {
+                kind: group.kind,
+                formula: formula.clone(),
+                fold_address,
+                fixups,
+            });
+        }
+        Ok(Self {
+            function: analysis.function(),
+            header,
+            selected: prepared,
+            expected,
+        })
+    }
+}
+#[derive(Debug)]
+pub struct ApplicationReport {
+    pub rewritten_slots: usize,
+    pub inserted: Vec<InstructionId>,
+}
+impl ExpressionExpander<'_, '_, '_> {
+    fn unknown_node(&mut self, value: ValueId) -> Result<NodeId, ExpansionError> {
+        self.nodes.make(
+            self.emitter.module.value(value)?.ty.clone(),
+            Kind::Unknown(value),
+            &self.emitter,
+        )
+    }
+    fn constant_node(&mut self, bits: u32, n: impl Into<BigInt>) -> Result<NodeId, ExpansionError> {
+        self.nodes
+            .make(Type::Integer(bits), Kind::Constant(n.into()), &self.emitter)
+    }
+    fn sum_nodes(&mut self, operands: &[NodeId], ty: &Type) -> Result<NodeId, ExpansionError> {
+        if operands.len() == 1 {
+            return Ok(operands[0]);
+        }
+        if operands.is_empty() {
+            return Err(IrError::InvalidOperandCount.into());
+        }
+        let mut ty = ty.clone();
+        for &node in operands {
+            if self.emitter.pointer(&self.nodes.node(node).ty)?.is_some() {
+                ty = self.nodes.node(node).ty.clone();
+                break;
+            }
+        }
+        self.nodes
+            .make(ty, Kind::Sum(operands.to_vec()), &self.emitter)
+    }
+    fn compose(
+        &mut self,
+        operands: &[NodeId],
+        ty: &Type,
+        before: InstructionId,
+        options: usize,
+    ) -> Result<ValueId, ExpansionError> {
+        let node = self.sum_nodes(operands, ty)?;
+        self.schedule(node, before, options)
+    }
+    fn formula_register(
+        &mut self,
+        register: &Register,
+        global: bool,
+        header: BlockId,
+        before: InstructionId,
+        options: &ExpansionOptions,
+    ) -> Result<ValueId, ExpansionError> {
+        let mut register = register.clone();
+        if global && register.base.is_none() && self.emitter.pointer(&register.ty)?.is_some() {
+            register.ty = Type::Integer(register.start.bits());
+        }
+        self.expand(&register, header, before, options)
+    }
+    fn materialize(
+        &mut self,
+        group: &SelectedGroup,
+        fixup: &PreparedFixup,
+        header: BlockId,
+    ) -> Result<(ValueId, Option<ValueId>), ExpansionError> {
+        let formula = &group.formula;
+        let before = fixup.before;
+        let ty = &fixup.computation_type;
+        let bits = self.emitter.bits(ty)?;
+        let integer = Type::Integer(bits);
+        let options = ExpansionOptions {
+            post_increment: if fixup.source.post_increment {
+                HashSet::from([header])
+            } else {
+                HashSet::new()
+            },
+            ..Default::default()
+        };
+        let option = self
+            .options
+            .iter()
+            .position(|known| known == &options)
+            .unwrap_or_else(|| {
+                let id = self.options.len();
+                self.options.push(options.clone());
+                id
+            });
+        let mut operands = Vec::new();
+        for register in &formula.base_regs {
+            let value = self.formula_register(
+                register,
+                formula.base_global.is_some(),
+                header,
+                before,
+                &options,
+            )?;
+            operands.push(self.unknown_node(value)?);
+        }
+        let mut compare_scaled = None;
+        if let Some(scaled) = &formula.scaled {
+            let value = self.formula_register(
+                &scaled.register,
+                formula.base_global.is_some(),
+                header,
+                before,
+                &options,
+            )?;
+            if group.kind == UseKind::IcmpZero && scaled.scale.get() == -1 {
+                compare_scaled = Some(value);
+            } else {
+                if !operands.is_empty() && group.kind == UseKind::Address && group.fold_address {
+                    let value = self.compose(&operands, ty, before, option)?;
+                    operands = vec![self.unknown_node(value)?];
+                }
+                let mut node = self.unknown_node(value)?;
+                if scaled.scale.get() != 1 {
+                    node = self.nodes.make(
+                        self.nodes.node(node).ty.clone(),
+                        Kind::Scale(BigInt::from(scaled.scale.get()), node),
+                        &self.emitter,
+                    )?;
+                }
+                operands.push(node);
+            }
+        }
+        if let Some(global) = formula.base_global {
+            if !operands.is_empty() {
+                let value = self.compose(&operands, &integer, before, option)?;
+                let value = self.emitter.convert(value, integer.clone(), before)?;
+                operands = vec![self.unknown_node(value)?];
+            }
+            operands.push(self.unknown_node(global)?);
+        }
+        if !operands.is_empty() {
+            let value = self.compose(&operands, ty, before, option)?;
+            operands = vec![self.unknown_node(value)?];
+        }
+        let offset = formula.base_offset.wrapping_add(fixup.source.offset);
+        let mut other = None;
+        if group.kind == UseKind::IcmpZero {
+            if let Some(scaled) = compare_scaled {
+                if offset != 0 && operands.is_empty() {
+                    // -scaled + offset + unfolded == 0  <=> scaled - unfolded == offset.
+                    operands.push(self.unknown_node(scaled)?);
+                    if formula.unfolded_offset != 0 {
+                        operands.push(
+                            self.constant_node(bits, -BigInt::from(formula.unfolded_offset))?,
+                        );
+                    }
+                    let constant = self.emitter.integer_constant(bits, offset)?;
+                    other = Some(self.emitter.convert(
+                        constant,
+                        fixup.operand_type.clone(),
+                        before,
+                    )?);
+                } else {
+                    if offset != 0 {
+                        operands.push(self.constant_node(bits, offset)?);
+                    }
+                    if formula.unfolded_offset != 0 {
+                        operands.push(self.constant_node(bits, formula.unfolded_offset)?);
+                    }
+                    other = Some(self.emitter.convert(
+                        scaled,
+                        fixup.operand_type.clone(),
+                        before,
+                    )?);
+                }
+            } else {
+                if formula.unfolded_offset != 0 {
+                    operands.push(self.constant_node(bits, formula.unfolded_offset)?);
+                }
+                let constant = self.emitter.integer_constant(bits, -BigInt::from(offset))?;
+                other = Some(
+                    self.emitter
+                        .convert(constant, fixup.operand_type.clone(), before)?,
+                );
+            }
+        } else {
+            if offset != 0 {
+                operands.push(self.constant_node(bits, offset)?);
+            }
+            if formula.unfolded_offset != 0 {
+                operands.push(self.constant_node(bits, formula.unfolded_offset)?);
+            }
+        }
+        if operands.is_empty() {
+            operands.push(self.constant_node(bits, 0)?);
+        }
+        let full = self.compose(&operands, ty, before, option)?;
+        let full = self.emitter.convert(full, ty.clone(), before)?;
+        let full = self
+            .emitter
+            .convert(full, fixup.operand_type.clone(), before)?;
+        Ok((full, other))
+    }
+    /// Consume the expansion session so snapshots cannot be reused after source
+    /// operands change. No CFG edits or dead-code cleanup occur here. PHI values
+    /// are emitted in their incoming predecessor; edge preparation is separate.
+    /// Failure restores the original operands and removes this call's new IR.
+    pub fn apply(mut self, plan: &ApplicationPlan) -> Result<ApplicationReport, ApplicationError> {
+        let mark = self.emitter.inserted.len();
+        let result = (|| {
+            if plan.function != self.emitter.function() {
+                return Err(IrError::CrossFunction.into());
+            }
+            for &(slot, expected) in &plan.expected {
+                if self.emitter.module.operand(slot)?.value != Some(expected) {
+                    return Err(ApplicationError::InvalidFixup);
+                }
+            }
+            let mut assignments = Vec::new();
+            for group in &plan.selected {
+                for fixup in &group.fixups {
+                    let (value, other) = self.materialize(group, fixup, plan.header)?;
+                    assignments.push((fixup.source.slot, value));
+                    if let Some(slot) = fixup.other {
+                        assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
+                    }
+                }
+            }
+            let rewritten_slots = assignments
+                .iter()
+                .filter(|&&(slot, value)| {
+                    self.emitter
+                        .module
+                        .operand(slot)
+                        .is_ok_and(|old| old.value != Some(value))
+                })
+                .count();
+            self.emitter.module.set_operands_and_verify(&assignments)?;
+            Ok(rewritten_slots)
+        })();
+        match result {
+            Ok(rewritten_slots) => Ok(ApplicationReport {
+                rewritten_slots,
+                inserted: self.emitter.into_inserted(),
+            }),
+            Err(error) => {
+                self.emitter.rollback(mark)?;
+                Err(error)
+            }
+        }
+    }
+}

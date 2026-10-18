@@ -630,3 +630,33 @@ read post-increment. It checks both pre/post reads of the inner counter, includi
 64 LLVM executions across varying outer/inner trip counts. A default read still
 reuses the original PHI without emitting instructions. The dependency walk is
 iterative. The Python checkout has not been modified.
+
+## PY-019: Negative-scaled compare expansion gives an unfolded offset the wrong sign
+
+**Affected:** `isel/strength_reduction.py::_Instance._expand_fixup`, reproduced
+2026-10-17 at the pinned Python revision.
+
+For an ICMP_ZERO formula with scale -1, a nonzero folded offset and a nonzero
+unfolded offset, the helper moves the scaled register to the comparison's left
+side but leaves the unfolded offset positive. Its sign must also change.
+
+The reproducer's formula is `-iv - 5 + 5`, with fixup offset 42. It reconstructs
+`42 - iv`, so equality with zero means `iv == 42`. Python accepts the formula
+through its actual `legal_use` helper, then rewrites the comparison as
+`iv + 5 == 37`, meaning `iv == 32`. The correct folded form is
+`iv - 5 == 37`. This uses plain modular i8 arithmetic, with no poison promises.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_icmp_unfolded.py --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+The script checks the reference revision, invokes the actual `_rewrite` and
+`_expand_fixup` helpers, verifies both modules and executes the original and
+rewritten functions with LLVM at inputs 32 and 42. The truth values are reversed.
+It does not change the Python checkout. This is a legal-formula expansion bug;
+it has not been shown that the default candidate search selects this formula,
+and no full-pass miscompilation is claimed.
+
+Rust regression: `negative_scaled_compare_accounts_for_both_immediate_offsets`
+in `tests/llvm_lsr_application.rs`, using the same `lsr_apply.ll` fixture and
+checking both inputs with LLVM execution.
