@@ -8,7 +8,7 @@ use llparse::llvm_analysis::{
 fn snapshot(analysis: &LoopRecurrences<'_>, plan: &CandidatePlan, stage: &str) -> Vec<String> {
     let module = analysis.module();
     let mut rows = Vec::new();
-    for (index, use_) in plan.uses.iter().enumerate() {
+    for (index, use_) in plan.uses().iter().enumerate() {
         rows.push(format!(
             "candidates\t{stage}\t{index}\t{}\t{}\t{}",
             use_.group.kind.as_str(),
@@ -45,6 +45,28 @@ fn snapshot(analysis: &LoopRecurrences<'_>, plan: &CandidatePlan, stage: &str) -
                 } else {
                     &registers
                 }
+            ));
+        }
+    }
+    if stage == "cross_use_offset" {
+        for (index, register) in plan.register_uses().registers().iter().enumerate() {
+            let users = plan
+                .register_uses()
+                .indices(register)
+                .unwrap()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            rows.push(format!(
+                "register_use\t{index}\t{users}\t{}~{}~{}~{}",
+                llparse::llvm_print::display_type(module, &register.ty).unwrap(),
+                register
+                    .base
+                    .and_then(|v| module.name(v).unwrap())
+                    .unwrap_or("-"),
+                recurrence_format::linear(analysis.expressions(), module, &register.start),
+                recurrence_format::linear(analysis.expressions(), module, &register.step)
             ));
         }
     }

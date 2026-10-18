@@ -10,8 +10,10 @@ concrete needs; a complete LLVM verifier is not a prerequisite.
 
 The native x86 entry point runs scalar GEP lowering, loop preparation, LCSSA,
 selected countdown/scaled-address rewrites and temporary-PHI cleanup. Those are
-working subpasses; the general formula/cost solver is still unported. Textual API
-removal is complete and this port uses only the module-owned LLVM value graph.
+working subpasses; general selection and expansion are still unported. Native
+formula/candidate analysis APIs are available below, but are not connected to
+transformation execution. Textual API removal is complete and this port uses only
+the module-owned LLVM value graph.
 
 The curated Python comparison last retained 18/19 exact matches after ignoring
 local names, with only equivalent data-layout spelling remaining. The historical
@@ -70,8 +72,8 @@ case. Those numbers do not establish general strength-reduction parity.
 4. **Formulas and x86 policy.**
    Basic register arithmetic and x86 address/immediate legality hooks are present.
    Register decomposition, exact division, typed Formula, initial matching and
-   target legality and six reuse stages, including widening, are available.
-   Remaining generators include compare rescaling and cross-use offsets.
+   target legality and seven reuse stages, including widening and cross-use
+   offsets, are available. Compare rescaling remains.
    Keep costs provisional: cost tuning and detailed target modeling are deferred until more of the x86 backend exists. Full instruction/
    register definitions are not needed for the current legality hooks.
 
@@ -558,8 +560,8 @@ registers wider than 64 bits preserves high bits instead of truncating them to a
 target immediate. These APIs still do not edit LLVM instructions.
 
 Actual Python helpers generate the inputs and each of these five stages. The
-pinned inventory now has 91 groups/112 fixups across 48 loops, 731 final
-formulas and 4,273 observations across all stage snapshots. Existing documented
+pinned inventory now has 101 groups/123 fixups across 50 loops, 959 final
+formulas and 6,535 observations, including 632 ordered register-use entries. Existing documented
 store-slot refinements remain explicit. Both loop orders match. Every generated
 formula is canonical, legal and unique by register multiset. Same-width formulas
 reconstruct the original expression; widened formulas preserve its low bits,
@@ -576,8 +578,8 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 
 This comparison invokes individual reference generator stages on initial
 classified groups with no chain registers; it is not a comparison with the full
-Python plan(). Compare rescaling still needs no-wrap proofs, and cross-use
-constant offsets remain. Widening reuse is now implemented below. Selection and native expansion,
+Python plan(). Compare rescaling still needs no-wrap proofs. Widening and
+cross-use constant offsets are now implemented below. Selection and native expansion,
 remaining exit preparation and chains/invariant fixups also remain. Detailed
 cost tuning stays deferred. General transformation execution and final-pass
 parity have not changed, so the backend handoff criterion is not yet met.
@@ -613,7 +615,7 @@ groups during this stage. Explicit chain-only reuse is deferred with chain
 preparation. Formula reconstruction truncates wider integer registers to the
 use's width and continues to reject pointer-width changes and narrower inputs.
 The staged Python comparison now includes the actual _generate_truncates helper;
-all 4,273 observations match. Tests cover positive shared counters, unshared
+the widening-stage observations match. Tests cover positive shared counters, unshared
 counters and a policy that denies free truncation. Both new fixtures pass LLVM
 21.1.8 verification.
 
@@ -622,7 +624,39 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ~/dev/llparse/.venv/bin/python scripts/generate_lsr_register_expectations.py --extend --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/lsr_extensions
 ```
 
-Remaining work includes compare rescaling, cross-use offsets, selection/native
+Remaining work includes compare rescaling, selection/native
 expansion and remaining exit/chain/invariant preparation. Detailed costs remain
 deferred. These are analysis/candidate APIs; the general pass still does not
 execute them, so final-pass parity and the backend handoff status are unchanged.
+
+
+## Cross-use constant offsets and ordered register uses
+
+`RegisterUses` records first-seen register order and sorted use indices. Every
+accepted formula updates this one tracker, which now serves widening and
+cross-use reuse. CandidatePlan exposes immutable uses, header, inputs and tracker
+accessors so callers cannot invalidate its indexes by editing those lists.
+
+The cross-use stage groups registers by their expression without an immediate,
+then considers the first, last and nearest-above-midpoint offsets in signed order.
+It moves differences into foldable base offsets or explicit add offsets, including
+scaled-register compensation and the reference constant-cancellation filters.
+Midpoints use i128 to round toward zero without i64 overflow. Narrow uses retain
+reference i64 wrapping; uses wider than 64 bits decline offset moves that would
+lose high bits. The work list is formed before candidate insertion, preserving
+the reference's ordering and deduplication.
+
+The comparison now invokes actual _generate_cross_use_constant_offsets and
+includes the final ordered Python register-use tracker. All 6,535 observations
+match, including 632 tracker entries and 959 final candidates across 101 groups
+and 50 loops. Both loop orders are checked. Every tracker membership is also
+recomputed independently from accepted formulas. Tests demonstrate folded scaled
+addresses, explicit add offsets that share an existing counter, and reuse across
+MIN/MAX signed64 boundaries with concrete wrapping execution. A separate BigInt
+oracle checks midpoint endpoints; the added fixture passes LLVM 21.1.8 verification.
+No additional Python correctness bug was established.
+
+These candidates still need selection and native expansion. Compare rescaling
+and remaining exit/chain/invariant preparation also remain. Detailed costs stay
+deferred; transformation execution/final-pass parity and the backend handoff
+status are unchanged.

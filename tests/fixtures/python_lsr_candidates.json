@@ -24,12 +24,13 @@
     "lsr_fixups.ll": "96f060debaa8c2894ee8ae9b6995a98e508abea2287d0d699baa5ce02a97e57e",
     "lsr_formulas.ll": "fe54a1c3be855841b621f20a043807643ac60d01d8592146bb344ac9ecce5c7c",
     "lsr_candidates.ll": "66e0e057b01a4f821378ad9aa5e253123c547ab606d16c3b97270b8b795dfb19",
-    "lsr_widening.ll": "59fba9b67fbbd7714f7df44e5b104d6c42dd72e318d859ee802cb7dffd2c8472"
+    "lsr_widening.ll": "59fba9b67fbbd7714f7df44e5b104d6c42dd72e318d859ee802cb7dffd2c8472",
+    "lsr_cross_use.ll": "40032d66af68df46099626397d4142b0f91b2b37a923b91fd98663822ee71745"
   },
-  "observations": 4273,
+  "observations": 6535,
   "uses": 0,
-  "loops": 48,
-  "output_sha256": "b7c532128913c195cdda9e67592018a4d7d53a735930c15a9140a535aab7a5af",
+  "loops": 50,
+  "output_sha256": "cca749590542b0eb72e019976520f83443f08aef9bb7b1787991732d6c6e7755",
   "slot_role_refinements": [
     {
       "key": [
@@ -68,9 +69,9 @@
       "reason": "This slot stores the pointer value; only the other slot is a memory address."
     }
   ],
-  "phase": "six staged reuse generators with compare rescaling, cross-use offsets, search and expansion omitted; chain-register input is empty",
-  "groups": 91,
-  "fixups": 112,
+  "phase": "seven staged reuse generators with compare rescaling, search and expansion omitted; chain-register input is empty",
+  "groups": 101,
+  "fixups": 123,
   "slot_semantics": "Invoke actual _get_use/_reconcile_new_offset once per exact operand role; repeated operands remain separate fixups.",
   "stage_order": [
     "initial",
@@ -79,9 +80,11 @@
     "symbolic_offset",
     "constant_offset",
     "scale",
-    "widen"
+    "widen",
+    "cross_use_offset"
   ],
-  "final_formulas": 731,
-  "candidate_observations": 3540,
+  "final_formulas": 959,
+  "candidate_observations": 4995,
+  "tracker_observations": 632,
   "factor_inputs": "Actual _collect_interesting_types_and_factors plus EQ/NE negated factors from initial use classification."
 }

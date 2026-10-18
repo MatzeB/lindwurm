@@ -36,7 +36,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
     hashes = {}
     role_refinements = []
     candidate_fixups = 0
-    for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if groups else []), *(["lsr_formulas.ll"] if formulas or candidates else []), *(["lsr_candidates.ll", "lsr_widening.ll"] if candidates else [])]:
+    for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if groups else []), *(["lsr_formulas.ll"] if formulas or candidates else []), *(["lsr_candidates.ll", "lsr_widening.ll", "lsr_cross_use.ll"] if candidates else [])]:
         source = (ROOT / "tests/fixtures" / fixture).read_text()
         hashes[fixture] = hashlib.sha256(source.encode()).hexdigest()
         module = parse(StringIO(source))
@@ -90,7 +90,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                 grouped = []
                 if candidates:
                     scope.counter_uses, scope.factors, scope.types = uses, {}, {}
-                    for method in ["_normalized", "_legal", "_always_foldable_register", "_add_immediate_value", "_insert_formula", "_count_registers", "_generate_reassociations", "_generate_reassociations_impl", "_generate_combinations", "_generate_symbolic_offsets", "_generate_symbolic_offsets_impl", "_generate_constant_offsets", "_generate_constant_offsets_impl", "_generate_scales", "_generate_truncates"]:
+                    for method in ["_normalized", "_legal", "_always_foldable_register", "_add_immediate_value", "_insert_formula", "_count_registers", "_generate_reassociations", "_generate_reassociations_impl", "_generate_combinations", "_generate_symbolic_offsets", "_generate_symbolic_offsets_impl", "_generate_constant_offsets", "_generate_constant_offsets_impl", "_generate_scales", "_generate_truncates", "_worse_constant"]:
                         setattr(scope, method, MethodType(getattr(_Instance, method), scope))
                     scope.chain_registers = set()
                     scope.reg_uses = _RegUses()
@@ -182,6 +182,10 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                             for position in range(len(group.formulae)):
                                 getattr(scope, method)(group, index, group.formulae[position])
                         snapshot(stage)
+                    _Instance._generate_cross_use_constant_offsets(scope)
+                    snapshot("cross_use_offset")
+                    for index, (register_value, indices) in enumerate(scope.reg_uses.used_by.items()):
+                        lines.append("\t".join([*prefix,"register_use",str(index),",".join(map(str,sorted(indices))),"~".join([type_text(register_value.type),register_value.base.name if register_value.base is not None else "-",encode(register_value.start),encode(register_value.step)])]))
                 visited = ",".join(labels[value][1] for value in sorted(processed, key=lambda value: labels[value][0])) or "-"
                 lines.append("\t".join([*prefix, "processed", visited]))
     text = "\n".join(lines) + "\n"
@@ -208,12 +212,13 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
         manifest["phase"] = "initial formulas before candidate generation, search or expansion"
         manifest["formulas"] = sum(row.split("\t")[3] == "formula" for row in lines)
     if candidates:
-        manifest["phase"] = "six staged reuse generators with compare rescaling, cross-use offsets, search and expansion omitted; chain-register input is empty"
-        manifest["stage_order"] = ["initial", "reassociate", "combine", "symbolic_offset", "constant_offset", "scale", "widen"]
+        manifest["phase"] = "seven staged reuse generators with compare rescaling, search and expansion omitted; chain-register input is empty"
+        manifest["stage_order"] = ["initial", "reassociate", "combine", "symbolic_offset", "constant_offset", "scale", "widen", "cross_use_offset"]
         manifest["groups"] = sum(row.split("\t")[3:5] == ["candidates", "initial"] for row in lines)
         manifest["fixups"] = candidate_fixups
-        manifest["final_formulas"] = sum(row.split("\t")[3:5] == ["candidate", "widen"] for row in lines)
+        manifest["final_formulas"] = sum(row.split("\t")[3:5] == ["candidate", "cross_use_offset"] for row in lines)
         manifest["candidate_observations"] = sum(row.split("\t")[3] == "candidate" for row in lines)
+        manifest["tracker_observations"] = sum(row.split("\t")[3] == "register_use" for row in lines)
         manifest["factor_inputs"] = "Actual _collect_interesting_types_and_factors plus EQ/NE negated factors from initial use classification."
     return text, json.dumps(manifest, indent=2) + "\n"
 
@@ -239,7 +244,7 @@ def main():
         else:
             path.write_text(content)
     if args.rust_binary:
-        for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if args.groups else []), *(["lsr_formulas.ll"] if args.formulas or args.candidates else []), *(["lsr_candidates.ll", "lsr_widening.ll"] if args.candidates else [])]:
+        for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if args.groups else []), *(["lsr_formulas.ll"] if args.formulas or args.candidates else []), *(["lsr_candidates.ll", "lsr_widening.ll", "lsr_cross_use.ll"] if args.candidates else [])]:
             expected = "\n".join("\t".join(row.split("\t")[1:]) for row in text.splitlines() if row.split("\t")[0] == fixture) + "\n"
             result = subprocess.run([str(args.rust_binary.resolve(strict=True)), str(ROOT / "tests/fixtures" / fixture), *(["--candidates"] if args.candidates else ["--formulas"] if args.formulas else ["--groups"] if args.groups else ["--classify"] if args.classify else [])], capture_output=True, text=True, timeout=30)
             if result.returncode or result.stderr or result.stdout != expected:

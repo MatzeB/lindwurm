@@ -36,16 +36,22 @@ fn slots(formula: &Formula) -> impl Iterator<Item = Slot> {
         .chain((formula.scale() == 1).then_some(Slot::Scaled))
 }
 impl<P: StrengthReductionPolicy> Generator<'_, '_, P> {
-    fn insert(&mut self, formula: Formula) -> Result<bool, GenerationError> {
+    pub(super) fn insert(&mut self, formula: Formula) -> Result<bool, GenerationError> {
         if !formula.is_canonical() {
             return Err(GenerationError::NonCanonicalFormula);
         }
         if !formula.legal_for(self.analysis, self.header, &self.use_.group, self.policy)? {
             return Err(GenerationError::IllegalFormula);
         }
-        Ok(self.use_.remember(formula))
+        if !self.use_.remember(formula) {
+            return Ok(false);
+        }
+        for register in self.use_.formulas.last().unwrap().registers() {
+            self.register_uses.count(register, self.use_index);
+        }
+        Ok(true)
     }
-    fn legal(&mut self, formula: &Formula) -> Result<bool, GenerationError> {
+    pub(super) fn legal(&mut self, formula: &Formula) -> Result<bool, GenerationError> {
         Ok(formula.legal_for(self.analysis, self.header, &self.use_.group, self.policy)?)
     }
     fn foldable_register(

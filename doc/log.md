@@ -8923,3 +8923,38 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   General rewrite execution/final-pass corpus numbers are unchanged; full-suite
   and broad final-pass replay were not repeated for this analysis/candidate-only
   chunk. The backend handoff criterion has not yet been met.
+
+## 2026-10-17 — Cross-use offsets and ordered register-use tracking
+
+- Added one ordered RegisterUses tracker, updated on every accepted formula.
+  Widening now uses it as well. CandidatePlan exposes immutable header/input/use/
+  tracker accessors so external consumers cannot invalidate use indexes by
+  editing the lists. Per-use register multisets and source fixups are retained.
+- Added cross-use constant-offset generation: first/last/nearest-above-midpoint
+  choices, stable signed ordering and work deduplication, folded scaled offsets,
+  explicit-add fallback and reference constant-cancellation filters. Midpoints
+  use i128 without i64 overflow; signed64 differences wrap as in Python. Uses
+  wider than 64 bits decline moves whose offset arithmetic would lose high bits.
+  The complete work list is collected before candidate insertion.
+- Extended the actual Python generator with _generate_cross_use_constant_offsets
+  and final ordered _RegUses observations. All 6,535 observations match, including
+  632 tracker entries and 959 final candidates across 101 groups/123 fixups and
+  50 loops. Both loop orders are checked. Tracker membership is independently
+  recomputed from accepted formulas; each candidate reconstructs the original
+  expression or preserves its low bits for widened registers.
+- Added concrete tests for scaled address offsets, explicit adds that reuse a
+  neighboring counter, and signed64 MIN/MAX reuse with wrapping execution. A
+  separate BigInt oracle covers midpoint endpoints and rounding toward zero.
+  The fixture passes LLVM 21.1.8 verification. No new Python correctness bug was
+  established, and the reference checkout remains unchanged.
+- All 92 focused integration tests across twelve targets pass:
+  /tmp/llparse_cross_use_focused_tests.log. The focused midpoint unit test also
+  passes: /tmp/llparse_cross_use_initial_tests.log (93 tests total). All-target
+  Clippy with warnings denied passes: /tmp/llparse_cross_use_clippy.log. Formatting
+  and diff checks pass. The diagnostic was rebuilt in the main target; all five
+  live comparison modes pass: /tmp/llparse_cross_use_live_{0,1,2,3,4}.log.
+- Compare rescaling, selection/native expansion and remaining exit/chain/
+  invariant preparation remain. Detailed costs stay deferred. Candidate APIs
+  still are not connected to general rewrite execution, so final-pass parity
+  and the backend handoff status have not changed. Full-suite/broad final-pass
+  replay was not repeated for this analysis-only chunk.

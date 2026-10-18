@@ -1,6 +1,6 @@
 //! Local formula reuse candidates. These are the reassociation, combination,
 //! symbol/constant-offset and exact-stride-scale stages of the reference pass.
-//! Widening reuse follows these stages. Compare rescaling, cross-use offsets
+//! Widening and cross-use offset reuse follow these stages. Compare rescaling
 //! and search are not here yet.
 use super::{
     lsr_fixups::{FixupGroup, FixupGroups},
@@ -14,9 +14,10 @@ use crate::llvm_ir::{BlockId, IcmpPredicate, IrError, OperandOwner};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     num::NonZeroI64,
 };
+mod cross_use;
 mod generation;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,15 +130,17 @@ pub enum GenerationStage {
     ConstantOffset,
     Scale,
     Widen,
+    CrossUseOffset,
 }
 impl GenerationStage {
-    pub const ORDER: [Self; 6] = [
+    pub const ORDER: [Self; 7] = [
         Self::Reassociate,
         Self::Combine,
         Self::SymbolicOffset,
         Self::ConstantOffset,
         Self::Scale,
         Self::Widen,
+        Self::CrossUseOffset,
     ];
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -147,6 +150,7 @@ impl GenerationStage {
             Self::ConstantOffset => "constant_offset",
             Self::Scale => "scale",
             Self::Widen => "widen",
+            Self::CrossUseOffset => "cross_use_offset",
         }
     }
 }
@@ -187,14 +191,56 @@ impl UseCandidates {
         true
     }
 }
+/// First-seen register order and the candidate uses that refer to each one.
+/// Use indices stay stable because plans expose their use lists immutably.
+#[derive(Clone, Debug, Default)]
+pub struct RegisterUses {
+    ordered: Vec<Register>,
+    indices: HashMap<Register, BTreeSet<usize>>,
+}
+impl RegisterUses {
+    pub fn registers(&self) -> &[Register] {
+        &self.ordered
+    }
+    pub fn indices(&self, register: &Register) -> Option<&BTreeSet<usize>> {
+        self.indices.get(register)
+    }
+    pub fn used_by_others(&self, register: &Register, index: usize) -> bool {
+        self.indices
+            .get(register)
+            .is_some_and(|indices| indices.iter().any(|other| *other != index))
+    }
+    fn count(&mut self, register: &Register, index: usize) {
+        self.indices
+            .entry(register.clone())
+            .or_insert_with(|| {
+                self.ordered.push(register.clone());
+                BTreeSet::new()
+            })
+            .insert(index);
+    }
+}
 #[derive(Clone, Debug)]
 pub struct CandidatePlan {
-    pub header: BlockId,
-    pub inputs: CandidateInputs,
-    pub uses: Vec<UseCandidates>,
+    header: BlockId,
+    inputs: CandidateInputs,
+    uses: Vec<UseCandidates>,
+    register_uses: RegisterUses,
     next_stage: usize,
 }
 impl CandidatePlan {
+    pub fn header(&self) -> BlockId {
+        self.header
+    }
+    pub fn inputs(&self) -> &CandidateInputs {
+        &self.inputs
+    }
+    pub fn uses(&self) -> &[UseCandidates] {
+        &self.uses
+    }
+    pub fn register_uses(&self) -> &RegisterUses {
+        &self.register_uses
+    }
     pub fn new(
         analysis: &mut LoopRecurrences<'_>,
         groups: &FixupGroups,
@@ -203,6 +249,7 @@ impl CandidatePlan {
     ) -> Result<Self, GenerationError> {
         Registers::new(analysis, groups.header)?;
         let mut uses = Vec::new();
+        let mut register_uses = RegisterUses::default();
         for group in &groups.groups {
             Registers::new(analysis, groups.header)?.check(&group.expression)?;
             if group.min_offset > group.max_offset {
@@ -245,12 +292,16 @@ impl CandidatePlan {
                 seen: HashSet::new(),
             };
             use_.remember(formula);
+            for register in use_.formulas[0].registers() {
+                register_uses.count(register, uses.len());
+            }
             uses.push(use_);
         }
         Ok(Self {
             header: groups.header,
             inputs,
             uses,
+            register_uses,
             next_stage: 0,
         })
     }
@@ -269,26 +320,30 @@ impl CandidatePlan {
         let Some(stage) = GenerationStage::ORDER.get(self.next_stage).copied() else {
             return Ok(None);
         };
-        let mut used_by: HashMap<Register, HashSet<usize>> = HashMap::new();
-        if stage == GenerationStage::Widen {
-            for (index, use_) in self.uses.iter().enumerate() {
-                for register in use_.registers() {
-                    used_by.entry(register.clone()).or_default().insert(index);
-                }
-            }
+        if stage == GenerationStage::CrossUseOffset {
+            self.cross_use_offsets(analysis, policy)?;
+            self.next_stage += 1;
+            return Ok(Some(stage));
         }
         for (index, use_) in self.uses.iter_mut().enumerate() {
-            let shared: HashSet<_> = used_by
-                .iter()
-                .filter(|(_, indices)| indices.iter().any(|other| *other != index))
-                .map(|(r, _)| r.clone())
-                .collect();
+            let shared: HashSet<_> = if stage == GenerationStage::Widen {
+                self.register_uses
+                    .registers()
+                    .iter()
+                    .filter(|r| self.register_uses.used_by_others(r, index))
+                    .cloned()
+                    .collect()
+            } else {
+                HashSet::new()
+            };
             let count = use_.formulas.len();
             let mut generator = Generator {
                 analysis,
                 header: self.header,
                 policy,
                 use_,
+                use_index: index,
+                register_uses: &mut self.register_uses,
             };
             for position in 0..count {
                 let base = generator.use_.formulas[position].clone();
@@ -299,13 +354,11 @@ impl CandidatePlan {
                     GenerationStage::ConstantOffset => generator.constant_offsets(&base)?,
                     GenerationStage::Scale => generator.scales(&base, &self.inputs.factors)?,
                     GenerationStage::Widen => {
-                        generator.widen(&base, &self.inputs.types, &shared)?
+                        generator.widen(&base, &self.inputs.types, &shared)?;
                     }
-                }
-            }
-            if stage == GenerationStage::Widen {
-                for register in generator.use_.registers() {
-                    used_by.entry(register.clone()).or_default().insert(index);
+                    GenerationStage::CrossUseOffset => {
+                        unreachable!("cross-use stage is handled above")
+                    }
                 }
             }
         }
@@ -318,4 +371,6 @@ struct Generator<'a, 'm, P> {
     header: BlockId,
     policy: &'a P,
     use_: &'a mut UseCandidates,
+    use_index: usize,
+    register_uses: &'a mut RegisterUses,
 }

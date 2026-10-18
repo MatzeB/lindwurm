@@ -19,7 +19,20 @@ mod recurrence_eval;
 #[path = "../examples/support/recurrence.rs"]
 mod recurrence_format;
 fn check_candidates(analysis: &mut LoopRecurrences<'_>, plan: &CandidatePlan) {
-    for use_ in &plan.uses {
+    let mut expected: HashMap<_, std::collections::BTreeSet<usize>> = HashMap::new();
+    for (index, use_) in plan.uses().iter().enumerate() {
+        for register in use_.formulas().iter().flat_map(Formula::registers) {
+            expected.entry(register).or_default().insert(index);
+        }
+    }
+    assert_eq!(expected.len(), plan.register_uses().registers().len());
+    for register in plan.register_uses().registers() {
+        assert_eq!(
+            plan.register_uses().indices(register).unwrap(),
+            &expected[register]
+        );
+    }
+    for use_ in plan.uses() {
         let mut seen = Vec::new();
         for formula in use_.formulas() {
             assert!(formula.is_canonical());
@@ -27,14 +40,14 @@ fn check_candidates(analysis: &mut LoopRecurrences<'_>, plan: &CandidatePlan) {
                 formula
                     .legal_for(
                         analysis,
-                        plan.header,
+                        plan.header(),
                         &use_.group,
                         &X86StrengthReductionPolicy::default()
                     )
                     .unwrap()
             );
             let reconstructed = formula
-                .reconstruct(analysis, plan.header, use_.group.expression.start.bits())
+                .reconstruct(analysis, plan.header(), use_.group.expression.start.bits())
                 .unwrap()
                 .unwrap();
             let original = &use_.group.expression;
@@ -260,14 +273,14 @@ fn candidate_reuse_discovers_scales_outside_negations_and_only_legal_symbols() {
     }
     assert_eq!(groups, original);
     assert!(
-        plan.uses
+        plan.uses()
             .iter()
             .any(|u| u.formulas().iter().any(|f| f.scale() == 8))
     );
-    assert!(plan.uses.iter().any(|u| u.group.kind == UseKind::Special
+    assert!(plan.uses().iter().any(|u| u.group.kind == UseKind::Special
         && u.group.all_fixups_outside_loop
         && u.formulas().iter().any(|f| f.scale() == -1)));
-    for use_ in &plan.uses {
+    for use_ in plan.uses() {
         let union: HashSet<_> = use_
             .formulas()
             .iter()
@@ -276,11 +289,11 @@ fn candidate_reuse_discovers_scales_outside_negations_and_only_legal_symbols() {
         assert_eq!(union, use_.registers().iter().collect());
         assert_eq!(union.len(), use_.registers().len());
     }
-    let sizes: Vec<_> = plan.uses.iter().map(|u| u.formulas().len()).collect();
+    let sizes: Vec<_> = plan.uses().iter().map(|u| u.formulas().len()).collect();
     assert_eq!(plan.generate_next(&mut analysis, &policy).unwrap(), None);
     assert_eq!(
         sizes,
-        plan.uses
+        plan.uses()
             .iter()
             .map(|u| u.formulas().len())
             .collect::<Vec<_>>()
@@ -300,7 +313,7 @@ fn candidate_reuse_discovers_scales_outside_negations_and_only_legal_symbols() {
         check_candidates(&mut analysis, &plan);
     }
     let globals: Vec<_> = plan
-        .uses
+        .uses()
         .iter()
         .flat_map(|u| u.formulas())
         .filter_map(|f| f.base_global)
@@ -381,7 +394,7 @@ fn every_address_candidate_matches_concrete_wrapping_llvm_arithmetic() {
     {}
     let source = named(&module, f, "address");
     let use_ = plan
-        .uses
+        .uses()
         .iter()
         .find(|u| u.group.fixups.iter().any(|f| f.operand == source))
         .unwrap();
@@ -465,9 +478,9 @@ fn wide_candidates_retain_high_constants_when_moving_immediates_would_lose_bits(
     {
         check_candidates(&mut analysis, &plan);
     }
-    assert!(plan.uses[0].formulas().len() > 1);
+    assert!(plan.uses()[0].formulas().len() > 1);
     assert!(
-        plan.uses[0]
+        plan.uses()[0]
             .formulas()
             .iter()
             .flat_map(Formula::registers)
@@ -588,7 +601,7 @@ fn widening_requires_other_use_reuse_and_free_target_truncation() {
                 Some(stage)
             );
         }
-        let sizes: Vec<_> = plan.uses.iter().map(|u| u.formulas().len()).collect();
+        let sizes: Vec<_> = plan.uses().iter().map(|u| u.formulas().len()).collect();
         let mut denied = plan.clone();
         assert_eq!(
             denied
@@ -598,7 +611,7 @@ fn widening_requires_other_use_reuse_and_free_target_truncation() {
         );
         assert_eq!(
             denied
-                .uses
+                .uses()
                 .iter()
                 .map(|u| u.formulas().len())
                 .collect::<Vec<_>>(),
@@ -610,7 +623,7 @@ fn widening_requires_other_use_reuse_and_free_target_truncation() {
         );
         check_candidates(&mut analysis, &plan);
         let mut added = 0;
-        for (index, use_) in plan.uses.iter().enumerate() {
+        for (index, use_) in plan.uses().iter().enumerate() {
             for formula in &use_.formulas()[sizes[index]..] {
                 added += 1;
                 assert!(
@@ -619,7 +632,7 @@ fn widening_requires_other_use_reuse_and_free_target_truncation() {
                         .any(|r| r.start.bits() > use_.group.expression.start.bits())
                 );
                 assert!(formula.registers().any(|r| {
-                    plan.uses
+                    plan.uses()
                         .iter()
                         .enumerate()
                         .any(|(other, u)| other != index && u.registers().contains(r))
@@ -630,6 +643,97 @@ fn widening_requires_other_use_reuse_and_free_target_truncation() {
             assert!(added > 0);
         } else {
             assert_eq!(added, 0);
+        }
+    }
+}
+
+#[test]
+fn cross_use_offsets_share_counters_through_folded_and_unfolded_offsets() {
+    let mut module = llvm_parse::parse_module(include_str!("fixtures/lsr_cross_use.ll")).unwrap();
+    let layout =
+        DataLayout::for_module_with_default(&module, llvm_passes::x86_default_data_layout());
+    llvm_passes::lower_scalar_geps_in_module(&mut module, &layout).unwrap();
+    for name in ["offsets", "extremes"] {
+        let f = function(&module, name);
+        let mut analysis = LoopRecurrences::new(&module, f, &layout).unwrap();
+        let header = analysis.loop_info().loops()[0].header();
+        let (groups, inputs) = collect(&mut analysis, header);
+        let policy = X86StrengthReductionPolicy::default();
+        let mut plan = CandidatePlan::new(&mut analysis, &groups, inputs, &policy).unwrap();
+        assert_eq!(plan.header(), header);
+        assert_eq!(plan.inputs().types, Vec::<u32>::new());
+        for stage in GenerationStage::ORDER
+            .into_iter()
+            .take_while(|stage| *stage != GenerationStage::CrossUseOffset)
+        {
+            assert_eq!(
+                plan.generate_next(&mut analysis, &policy).unwrap(),
+                Some(stage)
+            );
+        }
+        let sizes: Vec<_> = plan.uses().iter().map(|u| u.formulas().len()).collect();
+        let before_registers = plan.register_uses().registers().to_vec();
+        assert_eq!(
+            plan.generate_next(&mut analysis, &policy).unwrap(),
+            Some(GenerationStage::CrossUseOffset)
+        );
+        check_candidates(&mut analysis, &plan);
+        assert!(
+            plan.register_uses()
+                .registers()
+                .starts_with(&before_registers)
+        );
+        assert!(
+            plan.uses()
+                .iter()
+                .enumerate()
+                .any(|(i, u)| u.formulas().len() > sizes[i])
+        );
+        if name == "offsets" {
+            assert!(plan.uses().iter().enumerate().any(|(i, u)| {
+                u.group.kind == UseKind::Address
+                    && u.formulas()[sizes[i]..]
+                        .iter()
+                        .any(|f| f.scale() == 4 && f.base_offset != 0)
+            }));
+            assert!(plan.uses().iter().enumerate().any(|(i, u)| {
+                u.group.kind == UseKind::Basic
+                    && u.formulas()[sizes[i]..]
+                        .iter()
+                        .any(|f| f.unfolded_offset != 0)
+            }));
+        } else {
+            let a = named(&module, f, "a");
+            let b = named(&module, f, "b");
+            let use_a = plan
+                .uses()
+                .iter()
+                .find(|u| u.group.fixups.iter().any(|f| f.operand == a))
+                .unwrap();
+            let use_b = plan
+                .uses()
+                .iter()
+                .find(|u| u.group.fixups.iter().any(|f| f.operand == b))
+                .unwrap();
+            assert!(
+                use_a
+                    .formulas()
+                    .iter()
+                    .any(|f| f.base_regs == vec![use_b.group.expression.clone()]
+                        && f.unfolded_offset == 1)
+            );
+            for start in [0u64, 1, 1 << 63, u64::MAX] {
+                for iteration in [0u64, 1, 23, u64::MAX] {
+                    let values = [(named(&module, f, "start"), start)];
+                    let expected = start.wrapping_add(iteration).wrapping_add(1 << 63);
+                    for formula in use_a.formulas() {
+                        assert_eq!(
+                            execute_formula(&analysis, formula, iteration, &values, 0),
+                            expected
+                        );
+                    }
+                }
+            }
         }
     }
 }
