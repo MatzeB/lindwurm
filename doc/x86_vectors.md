@@ -524,8 +524,12 @@ undefined, only need the lower half, which 128-bit pieces give), and
   `vpermpd $0xd8`, where LLVM takes three instructions);
 - two permutes and a blend, which take any shuffle of 32- or 64-bit lanes.
 
-Byte and word lanes take the plans of the qword or half lanes their mask
-moves together. The cheapest plan counts in the graph's cost, one per
+Byte and word lanes take the plans of the half, qword, dword or word lanes
+their mask moves together, or `vpshufb` by a vector of byte indices where
+every lane stays in its half: of one input, or of each with the bytes of
+the other zeroed (index bit 7) and `vpor`, as LLVM's `lowerShuffleWithPSHUFB()`.
+The two-step plans take it too: after `vperm2i128`, or before `vpermq`. The
+cheapest plan counts in the graph's cost, one per
 instruction. Selection emits the plan, each step once (`_emit_plan()`), in
 the floating-point domain for float lanes. `test/unit/test_ymm_shuffle.py`
 runs the plans on labelled bytes against their masks, and

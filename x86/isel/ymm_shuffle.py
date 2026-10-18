@@ -12,14 +12,16 @@ plan it finds out of these steps, or `None`:
   input.
 - `InLane`: one instruction (or two shuffles and a blend) that keeps every
   lane in its 128-bit half: `vshufpd`, `vpshufd`, `vshufps`, the unpacks,
-  `vpalignr` and `vpblendd`.
+  `vpalignr` and `vpblendd`, and for byte and word lanes `vpshufb` (of
+  each input and `vpor` for two).
 
 Two steps cover the shuffles that move lanes across halves, as in LLVM's
 x86 lowering (`lowerShuffleAsLanePermuteAndShuffle()`, `lowerV4F64Shuffle()`
 and the rest): first put the right halves together and then shuffle within
 the halves, or shuffle within the halves and then move qwords across them.
 Two permutes and a blend take any shuffle of 32- or 64-bit lanes. Byte and
-word lanes take the plans of the coarsest lanes their mask moves together.
+word lanes take the plans of the coarsest lanes their mask moves together,
+or `vpshufb` within the halves, after a `vperm2i128` or before a `vpermq`.
 Vector legalization asks for a plan to decide whether a shuffle stays in
 YMM registers and what it costs (x86/isel/vector_legalize.py); selection
 emits it (`_ymm_shuffle()` in x86/isel/_isel_vectors.py).
@@ -68,7 +70,10 @@ class InLane:
     alone), "shufps", "punpckldq", "punpckhdq", "palignr" (`first` the
     upper, `second` the lower part of the bytes it shifts), "blend" (dword
     lanes of `second` where `immediate` has a bit), or "shuffled_blend":
-    `pshufd` of each by `extra` and the blend."""
+    `pshufd` of each by `extra` and the blend. Byte and word lanes:
+    "pshufb" of `first` by the 32 control bytes in `immediate`, or
+    "pshufb_or": `pshufb` of `first` by `immediate` and of `second` by
+    `extra[0]`, then `por`."""
 
     op: str
     first: Plan
@@ -91,7 +96,11 @@ def _steps(plan: Plan, seen: set[Plan]) -> list[Plan]:
     seen.add(plan)
     if isinstance(plan, Permute):
         return [*_steps(plan.source, seen), plan]
-    own = 3 if isinstance(plan, InLane) and plan.op == "shuffled_blend" else 1
+    own = (
+        3
+        if isinstance(plan, InLane) and plan.op in ("shuffled_blend", "pshufb_or")
+        else 1
+    )
     return [*_steps(plan.first, seen), *_steps(plan.second, seen), *[plan] * own]
 
 
@@ -102,7 +111,7 @@ def plan_shuffle(mask: Sequence[int | None], width: int) -> Plan | None:
     lanes = 256 // width
     assert len(mask) == lanes
     candidates: list[Plan] = []
-    for coarse_width in (128, 64):
+    for coarse_width in (128, 64, 32, 16):
         if coarse_width <= width:
             continue
         coarse = _coarsen(mask, width, coarse_width)
@@ -110,10 +119,9 @@ def plan_shuffle(mask: Sequence[int | None], width: int) -> Plan | None:
             plan = _plan(coarse, coarse_width)
             if plan is not None:
                 candidates.append(plan)
-    if width in (32, 64):
-        plan = _plan(mask, width)
-        if plan is not None:
-            candidates.append(plan)
+    plan = _plan(mask, width)
+    if plan is not None:
+        candidates.append(plan)
     if not candidates:
         return None
     return min(candidates, key=cost)
@@ -154,7 +162,7 @@ def _plan(mask: Mask, width: int) -> Plan | None:
     if step is not None:
         candidates.append(step)
     sources = {lane // lanes for lane in mask if lane is not None}
-    if len(sources) == 1:
+    if len(sources) == 1 and width >= 32:
         # One input: a permute of its lanes.
         (index,) = sources
         candidates.append(
@@ -166,7 +174,7 @@ def _plan(mask: Mask, width: int) -> Plan | None:
         )
     candidates.extend(_halves_then_in_lane(mask, width))
     candidates.extend(_in_lane_then_qwords(mask, width))
-    if len(sources) == 2:
+    if len(sources) == 2 and width >= 32:
         candidates.append(_permutes_and_blend(mask, width))
     if not candidates:
         return None
@@ -324,7 +332,30 @@ def _in_lane(mask: Mask, width: int, x: Plan, y: Plan) -> Plan | None:
         return _in_lane_qwords(mask, x, y)
     if width == 32:
         return _in_lane_dwords(mask, x, y)
-    return None
+    return _in_lane_bytes(mask, width, x, y)
+
+
+def _in_lane_bytes(mask: Mask, width: int, x: Plan, y: Plan) -> Plan:
+    """`vpshufb` by a vector of byte indices into the same half, of one
+    input, or of each and an or of the two, where an index with bit 7
+    zeroes the byte the other input supplies."""
+    group = width // 8
+    lanes = len(mask)
+    controls = [0, 0]
+    for i, lane in enumerate(mask):
+        for byte in range(group):
+            position = i * group + byte
+            for index in (0, 1):
+                if lane is None or lane // lanes != index:
+                    selector = 0x80
+                else:
+                    selector = (lane % (lanes // 2)) * group + byte
+                controls[index] |= selector << (8 * position)
+    sources = {lane // lanes for lane in mask if lane is not None}
+    if len(sources) == 1:
+        (index,) = sources
+        return InLane("pshufb", (x, y)[index], (x, y)[index], controls[index])
+    return InLane("pshufb_or", x, y, controls[0], (controls[1], 0))
 
 
 def _in_lane_qwords(mask: Mask, x: Plan, y: Plan) -> Plan | None:

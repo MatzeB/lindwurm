@@ -37,6 +37,15 @@ def _pshufd(value: Bytes, immediate: int) -> Bytes:
     )
 
 
+def _pshufb(value: Bytes, control: int) -> Bytes:
+    result: Bytes = []
+    for position in range(32):
+        selector = control >> (8 * position) & 0xFF
+        half = position // 16 * 16
+        result.append(ZERO if selector & 0x80 else value[half + (selector & 15)])
+    return result
+
+
 def _run(plan: Plan, a: Bytes, b: Bytes) -> Bytes:
     if isinstance(plan, Source):
         return (a, b)[plan.index]
@@ -57,6 +66,13 @@ def _run(plan: Plan, a: Bytes, b: Bytes) -> Bytes:
         return result
     assert isinstance(plan, InLane)
     first, second = _run(plan.first, a, b), _run(plan.second, a, b)
+    if plan.op == "pshufb":
+        return _pshufb(first, plan.immediate)
+    if plan.op == "pshufb_or":
+        # An or: each byte is a zero in one of the two.
+        x_bytes = _pshufb(first, plan.immediate)
+        y_bytes = _pshufb(second, plan.extra[0])
+        return [y if x == ZERO else x for x, y in zip(x_bytes, y_bytes, strict=True)]
     x, y = _dwords(first), _dwords(second)
     immediate = plan.immediate
     if plan.op == "shufpd":
@@ -142,6 +158,28 @@ def test_narrow_lanes_take_coarse_plans() -> None:
             _check(scattered, width)
 
 
+def test_narrow_lanes_within_halves() -> None:
+    """Byte and word lanes that stay in their half are one `vpshufb` from
+    one input, three instructions from two."""
+    generator = random.Random(3)  # noqa: S311
+    for width in (8, 16):
+        lanes = 256 // width
+        half = lanes // 2
+        for _ in range(500):
+            sources = generator.sample((0, 1), generator.randrange(1, 3))
+            mask = tuple(
+                None
+                if generator.random() < 0.1
+                else generator.choice(sources) * lanes
+                + i // half * half
+                + generator.randrange(half)
+                for i in range(lanes)
+            )
+            plan = _check(mask, width)
+            used = {lane // lanes for lane in mask if lane is not None}
+            assert plan is not None and cost(plan) <= len(used) * 2 - 1, mask
+
+
 def test_known_plans() -> None:
     """The shapes of the loops this was written for, and what they cost."""
     cases = {
@@ -161,6 +199,12 @@ def test_known_plans() -> None:
         ((1, 0, 3, 2, 5, 4, 7, 6), 32): 1,
         # vperm2i128.
         ((0, 1, 4, 5), 64): 1,
+        # Bytes reversed in each half: vpshufb.
+        (tuple(h * 16 + 15 - i for h in (0, 1) for i in range(16)), 8): 1,
+        # Bytes reversed as a whole: vperm2i128 + vpshufb.
+        (tuple(range(31, -1, -1)), 8): 2,
+        # The words of each dword swapped: vpshufb.
+        (tuple(i ^ 1 for i in range(16)), 16): 1,
     }
     for (mask, width), expected in cases.items():
         plan = _check(mask, width)

@@ -951,6 +951,21 @@ def _emit_plan(
             result = _ymm_instruction(
                 ctx, block, ins.I_VPSHUFDYri, [first], plan.immediate
             )
+        elif plan.op in ("pshufb", "pshufb_or"):
+            result = _ymm_instruction(
+                ctx,
+                block,
+                ins.I_VPSHUFBYrr,
+                [first, constant_bits(ctx, plan.immediate, 256)],
+            )
+            if plan.op == "pshufb_or":
+                other = _ymm_instruction(
+                    ctx,
+                    block,
+                    ins.I_VPSHUFBYrr,
+                    [second, constant_bits(ctx, plan.extra[0], 256)],
+                )
+                result = _ymm_instruction(ctx, block, ins.I_VPORYrr, [result, other])
         elif plan.op == "shuffled_blend":
             shuffled = [
                 _ymm_instruction(ctx, block, ins.I_VPSHUFDYri, [value], immediate)

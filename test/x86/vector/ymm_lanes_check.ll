@@ -11,6 +11,10 @@ declare void @carried_lane(ptr, i64)
 declare void @float_lane(ptr, ptr, float)
 declare void @loaded_lane(ptr, ptr, ptr)
 declare void @two_lanes(ptr, ptr, double, double)
+declare void @bytes_in_lane(ptr, ptr)
+declare void @words_in_lane(ptr, ptr)
+declare void @bytes_of_two(ptr, ptr)
+declare void @bytes_reversed(ptr, ptr)
 
 @format = private constant [11 x i8] c"failed %d\0A\00"
 @out = internal global [8 x double] zeroinitializer, align 32
@@ -26,6 +30,12 @@ declare void @two_lanes(ptr, ptr, double, double)
 @scalar = private constant double 7.25
 @loaded.expected = private constant [4 x double] [double 7.25, double 2.0, double 3.0, double 4.0]
 @two.expected = private constant [4 x double] [double 5.0, double 2.0, double 3.0, double 6.0]
+
+@bytes = private constant [64 x i8] [i8 0, i8 1, i8 2, i8 3, i8 4, i8 5, i8 6, i8 7, i8 8, i8 9, i8 10, i8 11, i8 12, i8 13, i8 14, i8 15, i8 16, i8 17, i8 18, i8 19, i8 20, i8 21, i8 22, i8 23, i8 24, i8 25, i8 26, i8 27, i8 28, i8 29, i8 30, i8 31, i8 32, i8 33, i8 34, i8 35, i8 36, i8 37, i8 38, i8 39, i8 40, i8 41, i8 42, i8 43, i8 44, i8 45, i8 46, i8 47, i8 48, i8 49, i8 50, i8 51, i8 52, i8 53, i8 54, i8 55, i8 56, i8 57, i8 58, i8 59, i8 60, i8 61, i8 62, i8 63], align 32
+@bytes_in_lane.expected = private constant [32 x i8] [i8 15, i8 14, i8 13, i8 12, i8 11, i8 10, i8 9, i8 8, i8 7, i8 6, i8 5, i8 4, i8 3, i8 2, i8 1, i8 0, i8 31, i8 30, i8 29, i8 28, i8 27, i8 26, i8 25, i8 24, i8 23, i8 22, i8 21, i8 20, i8 19, i8 18, i8 17, i8 16]
+@words_in_lane.expected = private constant [32 x i8] [i8 2, i8 3, i8 0, i8 1, i8 6, i8 7, i8 4, i8 5, i8 10, i8 11, i8 8, i8 9, i8 14, i8 15, i8 12, i8 13, i8 18, i8 19, i8 16, i8 17, i8 22, i8 23, i8 20, i8 21, i8 26, i8 27, i8 24, i8 25, i8 30, i8 31, i8 28, i8 29]
+@bytes_of_two.expected = private constant [32 x i8] [i8 0, i8 2, i8 4, i8 6, i8 8, i8 10, i8 12, i8 14, i8 32, i8 34, i8 36, i8 38, i8 40, i8 42, i8 44, i8 46, i8 16, i8 18, i8 20, i8 22, i8 24, i8 26, i8 28, i8 30, i8 48, i8 50, i8 52, i8 54, i8 56, i8 58, i8 60, i8 62]
+@bytes_reversed.expected = private constant [32 x i8] [i8 31, i8 30, i8 29, i8 28, i8 27, i8 26, i8 25, i8 24, i8 23, i8 22, i8 21, i8 20, i8 19, i8 18, i8 17, i8 16, i8 15, i8 14, i8 13, i8 12, i8 11, i8 10, i8 9, i8 8, i8 7, i8 6, i8 5, i8 4, i8 3, i8 2, i8 1, i8 0]
 
 define internal i32 @check(i32 %number, ptr %actual, ptr %expected, i64 %size) {
   %c = call i32 @memcmp(ptr %actual, ptr %expected, i64 %size)
@@ -50,5 +60,17 @@ define i32 @main() {
   %s1 = add i32 %r0, %r1
   %s2 = add i32 %s1, %r2
   %s3 = add i32 %s2, %r3
-  ret i32 %s3
+  call void @bytes_in_lane(ptr @out, ptr @bytes)
+  %r4 = call i32 @check(i32 4, ptr @out, ptr @bytes_in_lane.expected, i64 32)
+  call void @words_in_lane(ptr @out, ptr @bytes)
+  %r5 = call i32 @check(i32 5, ptr @out, ptr @words_in_lane.expected, i64 32)
+  call void @bytes_of_two(ptr @out, ptr @bytes)
+  %r6 = call i32 @check(i32 6, ptr @out, ptr @bytes_of_two.expected, i64 32)
+  call void @bytes_reversed(ptr @out, ptr @bytes)
+  %r7 = call i32 @check(i32 7, ptr @out, ptr @bytes_reversed.expected, i64 32)
+  %s4 = add i32 %s3, %r4
+  %s5 = add i32 %s4, %r5
+  %s6 = add i32 %s5, %r6
+  %s7 = add i32 %s6, %r7
+  ret i32 %s7
 }
