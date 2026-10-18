@@ -1,4 +1,4 @@
-//! Opt-in general formula selection/application for a prepared native loop.
+//! General formula selection/application for a prepared native loop.
 use super::{
     eliminate_dead_code,
     lsr_expand::{ApplicationError, ApplicationPlan, ExpansionInputs, ExpressionExpander},
@@ -63,7 +63,7 @@ pub enum SolutionOutcome {
     NoSolution,
     Applied,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LsrSolutionReport {
     pub outcome: SolutionOutcome,
     pub selection_status: SelectionStatus,
@@ -76,10 +76,28 @@ pub struct LsrSolutionReport {
 }
 /// Generate candidates, select using provisional costs, apply one whole solution
 /// and remove dead instructions. Input loops must already have the required GEP,
-/// preheader/latch and edge preparation. The default x86 driver is separate.
+/// preheader/latch and edge preparation. The x86 pipeline shares materialization
+/// but defers DCE until its temporary LCSSA handles have been cleaned up.
 /// No-use/no-solution outcomes leave the graph untouched. Application verifies
 /// its operand transaction; subsequent DCE is a separate verified transformation.
 pub fn apply_lsr_solution_in_loop(
+    module: &mut Module,
+    header: BlockId,
+    layout: &DataLayout,
+    policy: &impl StrengthReductionPolicy,
+    options: SelectionOptions,
+) -> Result<LsrSolutionReport, LsrSolutionError> {
+    let mut report = materialize_lsr_solution_in_loop(module, header, layout, policy, options)?;
+    if report.outcome == SolutionOutcome::Applied {
+        let function = module.block(header)?.parent;
+        report.removed_instructions = eliminate_dead_code(module, function)?;
+    }
+    Ok(report)
+}
+
+/// Materialize without DCE so the pipeline can first dispose of its temporary
+/// LCSSA handles. Application itself never deletes existing instructions.
+pub(super) fn materialize_lsr_solution_in_loop(
     module: &mut Module,
     header: BlockId,
     layout: &DataLayout,
@@ -129,6 +147,5 @@ pub fn apply_lsr_solution_in_loop(
     let applied = ExpressionExpander::new(module, function, layout, &inputs)?.apply(&plan)?;
     report.rewritten_slots = applied.rewritten_slots;
     report.emitted_instructions = applied.inserted.len();
-    report.removed_instructions = eliminate_dead_code(module, function)?;
     Ok(report)
 }

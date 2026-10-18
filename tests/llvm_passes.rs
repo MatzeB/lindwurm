@@ -3,8 +3,8 @@ use llparse::llvm_ir::{
     ValueId, ValueKind,
 };
 use llparse::llvm_passes::{
-    LoopStageOutcome, analyze_affine_recurrences, form_lcssa, lower_scalar_geps, simplify_loop,
-    x86_default_data_layout, x86_strength_reduce,
+    LoopStageOutcome, analyze_affine_recurrences, form_lcssa, lower_scalar_geps, run_lsr_stages,
+    simplify_loop, x86_default_data_layout,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -64,9 +64,12 @@ fn normalized(mut module: Module) -> String {
     }
     stable(&module)
 }
-fn reduce(module: &mut Module) -> llparse::llvm_passes::LsrPipelineReport {
+// These fixtures exercise the counter/address pattern subpipeline. The default
+// general driver has separate entry-point and execution coverage.
+fn reduce_patterns(module: &mut Module) -> llparse::llvm_passes::LsrPipelineReport {
     let f = function(module);
-    x86_strength_reduce(module, f).unwrap()
+    let layout = DataLayout::for_module_with_default(module, x86_default_data_layout());
+    run_lsr_stages(module, f, &layout).unwrap()
 }
 fn lower(module: &mut Module) -> bool {
     let layout = DataLayout::for_module_with_default(module, x86_default_data_layout());
@@ -81,10 +84,10 @@ fn golden(module: Module, expected: &str) {
 }
 fn countdown(source: &str, expected: &str) {
     let mut module = llvm_parse::parse(source).unwrap();
-    let report = reduce(&mut module);
+    let report = reduce_patterns(&mut module);
     assert!(report.changed());
     assert!(report.loops.iter().any(|l| l.countdown_reduced));
-    assert!(!reduce(&mut module).changed());
+    assert!(!reduce_patterns(&mut module).changed());
     golden(module, expected);
 }
 
@@ -93,7 +96,7 @@ fn loop_free_first_stage_matches_python_no_change() {
     let source = "define i32 @choose(i1 %c, i32 %x) {\nentry:\n  br i1 %c, label %yes, label %no\nyes:\n  br label %exit\nno:\n  br label %exit\nexit:\n  %r = phi i32 [%x, %yes], [0, %no]\n  ret i32 %r\n}\n";
     let mut module = llvm_parse::parse(source).unwrap();
     let before = stable(&module);
-    let report = reduce(&mut module);
+    let report = reduce_patterns(&mut module);
     assert!(!report.changed());
     assert!(report.loops.is_empty());
     assert_eq!(stable(&module), before);
@@ -104,7 +107,7 @@ fn reachable_loop_is_reported_instead_of_silently_skipped() {
     let source = "define void @f() {\nentry:\n  br label %loop\nloop:\n  br label %loop\n}\n";
     let mut module = llvm_parse::parse(source).unwrap();
     let before = stable(&module);
-    let report = reduce(&mut module);
+    let report = reduce_patterns(&mut module);
     assert!(!report.changed());
     assert_eq!(report.loops.len(), 1);
     assert_eq!(report.loops[0].outcome, LoopStageOutcome::PreparedOnly);
@@ -116,7 +119,7 @@ fn unreachable_cycle_does_not_block_first_stage() {
     let source = "define void @f() {\nentry:\n  ret void\ndead:\n  br label %dead\n}\n";
     let mut module = llvm_parse::parse(source).unwrap();
     let before = stable(&module);
-    let report = reduce(&mut module);
+    let report = reduce_patterns(&mut module);
     assert!(!report.changed());
     assert!(report.loops.is_empty());
     assert_eq!(stable(&module), before);
@@ -299,9 +302,9 @@ fn self_loop_with_shared_exit_gets_dedicated_exit() {
     let body = block(&module, "body");
     let exit = block(&module, "exit");
     let f = function(&module);
-    let report = reduce(&mut module);
+    let report = reduce_patterns(&mut module);
     assert!(report.changed());
-    assert!(!reduce(&mut module).changed());
+    assert!(!reduce_patterns(&mut module).changed());
     let info = module.loop_info(f).unwrap();
     let natural = info.loops().iter().find(|l| l.header() == body).unwrap();
     assert!(natural.has_dedicated_exits());
@@ -398,7 +401,7 @@ fn recognizes_integer_affine_recurrences() {
 fn scaled_store_address_uses_a_shift() {
     let source = include_str!("fixtures/strength_reduce_scaled_address.ll");
     let mut module = llvm_parse::parse(source).unwrap();
-    let report = reduce(&mut module);
+    let report = reduce_patterns(&mut module);
     assert!(report.loops.iter().any(|l| l.scaled_address_reduced));
     let instructions: Vec<_> = module
         .function(function(&module))
@@ -432,7 +435,7 @@ fn scaled_load_address_uses_a_shift_without_add_flags() {
         .replace("store i32 0, ptr %a", "%x = load i32, ptr %a")
         .replace("add nuw nsw", "add");
     let mut module = llvm_parse::parse(&source).unwrap();
-    let report = reduce(&mut module);
+    let report = reduce_patterns(&mut module);
     assert!(report.loops.iter().any(|l| l.scaled_address_reduced));
     let instructions: Vec<_> = module
         .function(function(&module))

@@ -66,8 +66,9 @@ The standalone `llvm_ir`/`llvm_parse`/`llvm_print` path reads and round-trips
 - [ ] Port the loop transformations in the first `cg_test.py` stage,
   `x86_strength_reduce`. The native pipeline includes loop preparation, LCSSA,
   recurrence analysis, countdown and scaled-address transformations, scalar GEP
-  lowering, DCE and a Python comparison driver. General formula/cost solver
-  parity remains incomplete. See [the prioritized plan](doc/textual_removal_plan.md).
+  lowering, general formula generation/selection/application, DCE and a Python
+  comparison driver. Detailed costs, remaining preparation and final-pass
+  parity remain incomplete. See [the prioritized plan](doc/textual_removal_plan.md).
 
 - [x] Replace retained instruction text in the primary LLVM model with typed
   opcodes/properties, linked operands, reciprocal use lists, and graph printing.

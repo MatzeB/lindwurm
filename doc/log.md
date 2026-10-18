@@ -9244,3 +9244,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   default-driver integration and remaining loop/edge preparation are next.
 - Focused Clippy with warnings denied passes for the changed comparison target:
   /tmp/llparse_fixed_oracle_clippy.log. Formatting and diff checks pass.
+
+## 2026-10-17 — Connect general selection/application to the default pipeline
+
+- Added run_lsr_pipeline with target policy and SelectionOptions. The default
+  x86 entry points now run its general formula phase after native preparation,
+  LCSSA and the existing countdown/address rewrites. run_lsr_stages remains the
+  independently callable pattern subpipeline; both share orchestration code.
+- Split internal materialization from DCE. The full pipeline cleans up its
+  explicit temporary LCSSA handles before DCE can erase instructions. The
+  standalone per-loop application API retains materialize-and-DCE behavior.
+- Per-loop reports carry formula_solution, including complete choices, cost,
+  examined work and explicit LimitReached status. Formula edits/cleanup count
+  toward changed/reduced reports. Both x86 entry points now retain typed
+  StrengthReduceError preparation or solution causes. A samesign comparison
+  regression checks the exact application error, intact source operands/flags
+  and verified earlier preparation.
+- Pattern-shape tests use the pattern subpipeline explicitly; general choices
+  can legitimately replace next==0 with iv==1 or remove a shift via a recurrence.
+  Default entry-point tests cover reports, repeated noops, ownership, matching
+  explicit policy/layout execution and typed 32-bit GEP index operands.
+- All 64 tests across six focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_pipeline_integration_gate.log. New default-path executions cover
+  320 original/transformed scalar/pointer/nested cases plus 64 actual byte loads
+  through useful sharing and zero-budget fallback. Those memory tests also
+  check temporary PHIs are constructed/removed before DCE.
+- Default x86 execution succeeds and LLVM-verifies for all 46 distinct functions
+  in the pinned 50-loop inventory: /tmp/llparse_default_pipeline_replay.json.
+  The Python unit-source probe now exports complete literal assignments/call
+  arguments, excluding fragments in joined lists/f-strings. It accepts an
+  explicit Rust binary and name normalization. Current fixed-Python comparison:
+  23 cases, 3 exact matches, 20 mismatches, zero Rust/Python failures:
+  /tmp/llparse_pipeline_python_unit_comparison.log. This is structural output
+  comparison, not an execution-equivalence claim for those 23 cases.
+- All-target Clippy with warnings denied passes:
+  /tmp/llparse_pipeline_clippy.log. Remaining exit/chain/invariant and critical/EH
+  edge preparation, even-scale flag-only proofs and broader corpus parity still
+  need work. Costs remain provisional; backend handoff is not yet reached.
+- Formatting/diff checks pass. Rebuilt x86_strength_reduce, native_lsr and
+  lsr_apply in the main target: /tmp/llparse_pipeline_build.log.

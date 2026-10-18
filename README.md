@@ -177,11 +177,13 @@ native stages using the module data layout (or the x86 default). Its explicit
 layout variant is `x86_strength_reduce_with_layout`. Both return an
 `LsrPipelineReport`: per-loop outcomes distinguish reductions, preparation-only
 results and declined preparation/LCSSA. Earlier successful edits remain if a
-later stage declines. The stages include GEP lowering, loop preparation, LCSSA,
-countdown/scaled-address reduction and temporary-PHI cleanup. General Python
-recurrence/formula selection and x86 cost solving remain unported; a report is
-not a claim that the full Python pass ran. Generated x86 instruction/register
-definitions are not needed for these stages.
+later stage fails. The stages include GEP lowering, loop preparation, LCSSA,
+countdown/address rewrites, general formula generation/selection/application,
+temporary-PHI cleanup and DCE. Per-loop `formula_solution` reports choices,
+provisional cost and search-limit status. Detailed x86 costs and remaining
+exit/chain/edge preparation are incomplete; this does not establish Python
+final-pass parity. Both entry points return typed `StrengthReduceError` causes.
+Generated x86 instruction/register definitions are not needed for these stages.
 
 Both `x86_strength_reduce` and `native_lsr` examples use this native API;
 `--report` prints the per-loop outcomes. The `loop_preheader` and `loop_lcssa`

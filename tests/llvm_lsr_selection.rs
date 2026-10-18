@@ -212,6 +212,13 @@ fn llvm_check(text: &str) {
 }
 #[test]
 fn automatically_selected_solutions_execute_like_original_loops() {
+    execute_selected_solutions(false);
+}
+#[test]
+fn default_pipeline_solutions_execute_like_original_loops() {
+    execute_selected_solutions(true);
+}
+fn execute_selected_solutions(pipeline: bool) {
     let source = include_str!("fixtures/lsr_expand_dag.ll");
     let mut m = llvm_parse::parse_module(source).unwrap();
     let mut changed = 0;
@@ -224,14 +231,28 @@ fn automatically_selected_solutions_execute_like_original_loops() {
     ] {
         let f = function(&m, name);
         let header = block(&m, f, header);
-        let report = llvm_passes::apply_lsr_solution_in_loop(
-            &mut m,
-            header,
-            llvm_passes::x86_default_data_layout(),
-            &X86StrengthReductionPolicy::default(),
-            SelectionOptions::default(),
-        )
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let report = if pipeline {
+            let report = llvm_passes::x86_strength_reduce(&mut m, f)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(report.loops.len(), 1);
+            assert_eq!(report.loops[0].header, header);
+            report
+                .loops
+                .into_iter()
+                .next()
+                .unwrap()
+                .formula_solution
+                .unwrap()
+        } else {
+            llvm_passes::apply_lsr_solution_in_loop(
+                &mut m,
+                header,
+                llvm_passes::x86_default_data_layout(),
+                &X86StrengthReductionPolicy::default(),
+                SelectionOptions::default(),
+            )
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+        };
         assert_eq!(report.selection_status, SelectionStatus::Complete);
         changed += report.rewritten_slots;
     }
@@ -317,18 +338,38 @@ fn automatic_sharing_and_budget_fallback_both_materialize_complete_correct_solut
     let source = format!(
         "@data = internal constant [256 x i8] c\"{bytes}\"\ndefine i64 @f(ptr %base, i64 %n) {{\nentry:\n br label %loop\nloop:\n %iv = phi i64 [ 0, %entry ], [ %next, %loop ]\n %scaled = shl i64 %iv, 2\n %address = getelementptr i8, ptr %base, i64 %scaled\n %loaded = load i8, ptr %address\n %loaded64 = zext i8 %loaded to i64\n %is_three = icmp eq i64 %iv, 3\n %flag = zext i1 %is_three to i64\n %answer = add i64 %loaded64, %flag\n %next = add i64 %iv, 1\n %again = icmp ult i64 %next, %n\n br i1 %again, label %loop, label %exit\nexit:\n ret i64 %answer\n}}"
     );
-    for limit in [0, 100_000] {
+    for (pipeline, limit) in [(false, 0), (false, 100_000), (true, 0), (true, 100_000)] {
         let mut m = llvm_parse::parse_module(&source).unwrap();
         let f = function(&m, "f");
         let header = block(&m, f, "loop");
-        let report = llvm_passes::apply_lsr_solution_in_loop(
-            &mut m,
-            header,
-            llvm_passes::x86_default_data_layout(),
-            &X86StrengthReductionPolicy::default(),
-            SelectionOptions { max_states: limit },
-        )
-        .unwrap();
+        let report = if pipeline {
+            let report = llvm_passes::run_lsr_pipeline(
+                &mut m,
+                f,
+                llvm_passes::x86_default_data_layout(),
+                &X86StrengthReductionPolicy::default(),
+                SelectionOptions { max_states: limit },
+            )
+            .unwrap();
+            assert_eq!(report.loops[0].temporary_phis, 1);
+            assert_eq!(report.loops[0].removed_phis, 1);
+            report
+                .loops
+                .into_iter()
+                .next()
+                .unwrap()
+                .formula_solution
+                .unwrap()
+        } else {
+            llvm_passes::apply_lsr_solution_in_loop(
+                &mut m,
+                header,
+                llvm_passes::x86_default_data_layout(),
+                &X86StrengthReductionPolicy::default(),
+                SelectionOptions { max_states: limit },
+            )
+            .unwrap()
+        };
         assert_eq!(report.outcome, llvm_passes::SolutionOutcome::Applied);
         if limit == 0 {
             assert_eq!(report.selection_status, SelectionStatus::LimitReached);

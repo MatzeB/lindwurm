@@ -14,18 +14,21 @@ from pathlib import Path
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--rust-binary", type=Path)
+    parser.add_argument("--ignore-local-names", action="store_true")
     args = parser.parse_args()
     source = args.python_root / "test/unit/test_strength_reduction.py"
     tree = ast.parse(source.read_text())
     fixtures: dict[str, str] = {}
     for function in (node for node in tree.body if isinstance(node, ast.FunctionDef)):
-        programs = [
-            node.value
-            for node in ast.walk(function)
-            if isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and "define " in node.value
-        ]
+        # Export direct literal assignments/call arguments. Strings inside
+        # joins, f-strings or concatenations are only program fragments.
+        programs = []
+        for node in ast.walk(function):
+            values = node.args if isinstance(node, ast.Call) else [node.value] if isinstance(node, (ast.Assign, ast.AnnAssign)) else []
+            for value in values:
+                if isinstance(value, ast.Constant) and isinstance(value.value, str) and "define " in value.value:
+                    programs.append(value.value)
         if len(programs) == 1:
             fixtures[function.name] = programs[0]
     with tempfile.TemporaryDirectory(prefix="llparse-strength-sources-") as directory:
@@ -39,6 +42,8 @@ def main() -> int:
                 str(Path(__file__).with_name("compare_x86_strength_reduce.py")),
                 "--python-root",
                 str(args.python_root),
+                *(["--rust-binary", str(args.rust_binary)] if args.rust_binary else []),
+                *(["--ignore-local-names"] if args.ignore_local_names else []),
                 str(root),
             ],
             check=False,

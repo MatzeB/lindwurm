@@ -21,7 +21,9 @@ pub use linked_lsr_solution::{
     LsrSolutionError, LsrSolutionReport, SolutionOutcome, apply_lsr_solution_in_loop,
 };
 pub use linked_phi_cleanup::remove_trivial_phis;
-pub use linked_pipeline::{LoopStageOutcome, LoopStageReport, LsrPipelineReport, run_lsr_stages};
+pub use linked_pipeline::{
+    LoopStageOutcome, LoopStageReport, LsrPipelineReport, run_lsr_pipeline, run_lsr_stages,
+};
 pub use linked_recurrence::{AffineRecurrence, analyze_affine_recurrences};
 pub use linked_scaled_address::{reduce_scaled_address_in_loop, reduce_scaled_address_loop};
 
@@ -66,11 +68,28 @@ pub fn x86_default_data_layout() -> &'static DataLayout {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StrengthReduceError {
     Pipeline(GepPreparationError),
+    Solution(LsrSolutionError),
+}
+impl From<GepPreparationError> for StrengthReduceError {
+    fn from(error: GepPreparationError) -> Self {
+        Self::Pipeline(error)
+    }
+}
+impl From<crate::llvm_ir::IrError> for StrengthReduceError {
+    fn from(error: crate::llvm_ir::IrError) -> Self {
+        Self::Pipeline(error.into())
+    }
+}
+impl From<LsrSolutionError> for StrengthReduceError {
+    fn from(error: LsrSolutionError) -> Self {
+        Self::Solution(error)
+    }
 }
 impl std::fmt::Display for StrengthReduceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Pipeline(error) => error.fmt(f),
+            Self::Solution(error) => error.fmt(f),
         }
     }
 }
@@ -78,14 +97,15 @@ impl std::error::Error for StrengthReduceError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {
             Self::Pipeline(error) => error,
+            Self::Solution(error) => error,
         })
     }
 }
 
-/// Run the migrated native stages with the module layout or the x86 default.
-/// Reports every considered innermost loop, including prepared-only/unsupported
-/// stages. This is not yet the general Python x86 formula/cost solver. Earlier
-/// successful edits survive a later reported decline; see [`run_lsr_stages`].
+/// Run the native pipeline, including general formula selection/application,
+/// with the module layout or the x86 default. Costs are provisional. Reports
+/// every considered innermost loop, including unsupported preparation and
+/// selection limits. See [`run_lsr_pipeline`] for stage/error boundaries.
 pub fn x86_strength_reduce(
     module: &mut Module,
     function: FunctionId,
@@ -95,7 +115,6 @@ pub fn x86_strength_reduce(
         .map_err(|e| StrengthReduceError::Pipeline(e.into()))?;
     let layout = DataLayout::for_module_with_default(module, x86_default_data_layout());
     x86_strength_reduce_with_layout(module, function, &layout)
-        .map_err(StrengthReduceError::Pipeline)
 }
 
 /// Run the migrated native stages with an explicit target layout.
@@ -103,6 +122,12 @@ pub fn x86_strength_reduce_with_layout(
     module: &mut Module,
     function: FunctionId,
     layout: &DataLayout,
-) -> Result<LsrPipelineReport, GepPreparationError> {
-    run_lsr_stages(module, function, layout)
+) -> Result<LsrPipelineReport, StrengthReduceError> {
+    run_lsr_pipeline(
+        module,
+        function,
+        layout,
+        &crate::llvm_analysis::lsr_policy::X86StrengthReductionPolicy::default(),
+        crate::llvm_analysis::lsr_selection::SelectionOptions::default(),
+    )
 }

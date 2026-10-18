@@ -14,12 +14,13 @@ See [Python fix status](python_bugs.md#fix-status-2026-10-17).
 ## What currently runs
 
 The native x86 entry point runs scalar GEP lowering, loop preparation, LCSSA,
-selected countdown/scaled-address rewrites and temporary-PHI cleanup. Those are
-working subpasses; the general rewrite path still is not connected. Native
-formula/candidate APIs are available below. Automatic selection and native
-application run through `apply_lsr_solution_in_loop` and `lsr_apply --auto`,
-including compare rescaling. Connection to the default pipeline remains pending.
-Textual API removal is complete; this port uses the module-owned LLVM value graph.
+countdown/scaled-address rewrites, all eight candidate stages, provisional
+selection, verified formula application, temporary-PHI cleanup and DCE.
+`run_lsr_pipeline` exposes policy and selection-budget arguments; the x86
+wrappers use default policy/options. `run_lsr_stages` retains the independently
+callable pattern subpipeline. Textual API removal is complete; both paths use
+the module-owned LLVM value graph. Remaining exit/chain/invariant and critical/
+EH edge preparation still prevent full Python pass parity.
 
 The curated Python comparison last retained 18/19 exact matches after ignoring
 local names, with only equivalent data-layout spelling remaining. The historical
@@ -944,3 +945,35 @@ The candidate/solver inventory still excludes the additional CompareScale stage;
 that stage has separate native zero-equivalence and LLVM execution coverage.
 Default-driver integration, remaining preparation and broader final-pass parity
 are still pending.
+
+
+## Default pipeline integration
+
+`x86_strength_reduce` and its explicit-layout variant now use the general native
+pipeline. `run_lsr_pipeline` accepts a policy and `SelectionOptions`. Existing
+countdown/address subpasses run before formula analysis; each analysis is rebuilt
+from the resulting graph. Formula materialization does not run DCE until the
+pipeline has disposed of its temporary LCSSA handles. The standalone application
+API keeps its existing materialize-and-DCE behavior.
+
+Per-loop reports carry `formula_solution` (selection status, indices, cost,
+work examined and graph-edit counts). A budget stop remains `LimitReached` with
+a complete solution. Unsupported preparation stays explicit. Typed
+`StrengthReduceError::Solution` propagates application errors; earlier verified
+preparation remains, and transactional application restores its own source slots
+on failure. Samesign compare promises are still declined rather than dropped.
+
+Pattern-specific structural/golden tests call `run_lsr_stages`. Default entry
+points have separate layout, ownership, error/report and execution coverage.
+The general driver performs 384 new LLVM execution comparisons (320 scalar/
+pointer/nested cases plus 64 memory-load/sharing/budget checks). It also succeeds
+and LLVM-verifies on all 46 functions in the 50-loop pinned corpus.
+
+The updated Python unit-source probe excludes fragments inside f-strings and joined line lists instead
+of misreporting them as Rust parser failures. With local names ignored, the
+23 complete current inputs yield 3 exact matches and 20 output mismatches,
+with no Rust or Python failures. These differences still need intermediate-stage
+comparison; provisional costs and missing preparation prevent a parity claim.
+Remaining work includes exit/chain/invariant preparation, critical/EH edges,
+flag-only even-scale proofs and broad LLVM/benchmark corpus validation. Detailed
+x86 costs remain deferred. The backend handoff point is still pending.

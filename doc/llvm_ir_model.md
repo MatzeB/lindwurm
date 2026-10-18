@@ -2702,7 +2702,13 @@ stage edits, including temporary PHIs that cleanup removes; it does not promise
 a net textual difference. The `native_lsr` example accepts `--function NAME`
 and emits these reports to stderr with `--report`. An empty function selector
 matches unnamed definitions for compatibility with the Python comparison driver.
-General x86 formula selection and cost modeling remain unported.
+The smaller `run_lsr_stages` subpipeline remains independently callable. The
+primary x86 entry point now uses `run_lsr_pipeline`, adding native formula
+generation, selection and application before temporary-PHI cleanup and DCE.
+Its policy and `SelectionOptions` arguments control legality/ranking and search
+budget; costs remain provisional. `formula_solution` reports the complete
+selection or no-use/no-solution outcome. Application errors retain typed causes
+and leave earlier verified preparation intact.
 
 The generic `ir::Context` already implements stable IDs, operand slots, and
 reverse uses. LLVM needs its own module ownership and value producers for
@@ -2713,9 +2719,8 @@ pattern without tying LLVM to Machine IR properties.
 
 `x86_strength_reduce(&mut Module, FunctionId)` resolves the module target layout,
 falling back to the x86 default when no layout is present. It returns a typed
-`StrengthReduceError` with a layout or pipeline cause. The explicit-layout
-`x86_strength_reduce_with_layout` returns `LsrPipelineReport` and the pipeline's
-typed preparation errors. Reports expose per-loop partial coverage and change
+`StrengthReduceError` with a preparation or formula-solution cause. The explicit-
+layout `x86_strength_reduce_with_layout` returns the same report and error types. Reports expose per-loop partial coverage and change
 information; successful earlier edits remain when a later stage declines.
 `prepare_scalar_geps_with_layout` now names the native `lower_scalar_geps`
 operation and takes module/function handles too. Native recurrence results use
