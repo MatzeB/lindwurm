@@ -4,14 +4,21 @@
 the one block outside the loop that enters it and branches nowhere else; a
 single latch; and exit blocks that only the loop reaches. It adds blocks as
 `SplitBlockPredecessors()` does, with phis taking the values that arrive
-along the edges moved. It declines where a predecessor ends in something
-other than `br` or `switch`, whose edges it cannot move.
+along the edges moved. It counts edges, not blocks: a predecessor that
+branches to the header twice still needs a preheader or latch of its own. It
+declines where a predecessor ends in something other than `br` or `switch`,
+whose edges it cannot move, and checks that before it changes anything.
 
 `form_lcssa()` gives each value of a loop that is used after it a phi in the
 exit block, as LLVM's LCSSA pass does: every use outside the loop then reads
 the phi, and a pass that changes how the loop computes the value has one
 place to rewrite. Where several exits would have to merge the value, which
-needs SSA reconstruction, it declines and changes nothing.
+needs SSA reconstruction, it declines and changes nothing. It also declines
+where the exit block is entered from outside the loop too, since the phi's
+input on such an edge would itself be a use outside the loop, and where a
+value is `swifterror` storage, which no phi may take. Tokens cannot go
+through a phi either; their uses stay as they are, as LLVM's LCSSA leaves
+them (`isLCSSAForm()` with `IgnoreTokens`).
 `remove_trivial_phis()` folds such phis back afterwards: their block has a
 single predecessor, or all its predecessors pass the same value.
 """
@@ -23,9 +30,9 @@ from collections.abc import Callable, Iterable
 from graph.dominance import DominatorTree
 from llvm_analysis.loops import LoopBlocks
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.instructions import Br, DbgRecord, Phi, Switch
+from llvm_ir.instructions import Alloca, Br, DbgRecord, Phi, Switch
 from llvm_ir.transform import erase_instruction, replace_all_uses_with, set_operand
-from llvm_ir.types import typ_void
+from llvm_ir.types import typ_token, typ_void
 from llvm_ir.values import Value
 
 
@@ -58,7 +65,7 @@ def form_lcssa(
     plan: list[tuple[Instruction, list[tuple[Instruction, int, BasicBlock]]]] = []
     for block in ordered:
         for instruction in block.instructions:
-            if instruction.type is typ_void:
+            if instruction.type is typ_void or instruction.type is typ_token:
                 continue
             rewrites: list[tuple[Instruction, int, BasicBlock]] = []
             for use in instruction.uses:
@@ -80,6 +87,10 @@ def form_lcssa(
                     None,
                 )
                 if exit_block is None:
+                    return None
+                if any(p not in blocks for p in exit_block.predecessors()):
+                    return None
+                if isinstance(instruction, Alloca) and instruction.swifterror:
                     return None
                 rewrites.append((user, use.index, exit_block))
             if rewrites:
@@ -146,7 +157,10 @@ def _split_predecessors(
             else:
                 kept += [operands[index], operands[index + 1]]
         values = {value: value for value in incoming[0::2]}
-        if len(values) == 1:
+        if len(set(incoming[1::2])) == 1:
+            # Parallel edges from one block carry the same value.
+            value = incoming[0]
+        elif len(values) == 1:
             (value,) = values.values()
         else:
             merged = Phi(None, phi.type, incoming)
@@ -176,42 +190,55 @@ def _movable(predecessors: Iterable[BasicBlock]) -> bool:
 
 def simplify_loop(loop: LoopBlocks, fresh_name: Callable[[str], str]) -> bool:
     """Give `loop` a preheader, one latch and dedicated exits; return whether
-    it has them. New blocks inside the loop join `loop.blocks`."""
+    it has them. New blocks inside the loop join `loop.blocks`. Where it
+    declines, the function is unchanged."""
     header = loop.header
     blocks = loop.blocks
     function = header.parent
-    outside = list(dict.fromkeys(p for p in header.predecessors() if p not in blocks))
-    inside = list(dict.fromkeys(p for p in header.predecessors() if p in blocks))
+    # One entry per edge, so that parallel edges count.
+    outside = [p for p in header.predecessors() if p not in blocks]
+    inside = [p for p in header.predecessors() if p in blocks]
     if not outside or not inside:
         return False
-    if not (len(outside) == 1 and len(set(outside[0].successors())) == 1):
-        if not _movable(outside):
-            return False
-        position = function.basic_blocks.index(header)
-        _split_predecessors(
-            header, outside, f"{header.name or ''}.preheader", position, fresh_name
-        )
-    if len(inside) > 1:
-        if not _movable(inside):
-            return False
-        position = max(function.basic_blocks.index(p) for p in inside) + 1
-        backedge = _split_predecessors(
-            header, inside, f"{header.name or ''}.backedge", position, fresh_name
-        )
-        blocks.add(backedge)
+    needs_preheader = not (len(outside) == 1 and len(outside[0].successors()) == 1)
+    needs_latch = len(inside) > 1
+    # The backedge block branches only to the header, so it changes neither
+    # the exits nor their predecessors in the loop: plan them all now.
     ordered = [block for block in function.basic_blocks if block in blocks]
     exits: list[BasicBlock] = []
     for block in ordered:
         for successor in block.successors():
             if successor not in blocks and successor not in exits:
                 exits.append(successor)
+    split_exits: list[tuple[BasicBlock, list[BasicBlock]]] = []
     for exit_block in exits:
         predecessors = list(dict.fromkeys(exit_block.predecessors()))
         if all(p in blocks for p in predecessors):
             continue
-        from_loop = [p for p in predecessors if p in blocks]
-        if not _movable(from_loop):
-            return False
+        split_exits.append((exit_block, [p for p in predecessors if p in blocks]))
+    if needs_preheader and not _movable(outside):
+        return False
+    if needs_latch and not _movable(inside):
+        return False
+    if not all(_movable(from_loop) for _, from_loop in split_exits):
+        return False
+    if needs_preheader:
+        position = function.basic_blocks.index(header)
+        _split_predecessors(
+            header,
+            list(dict.fromkeys(outside)),
+            f"{header.name or ''}.preheader",
+            position,
+            fresh_name,
+        )
+    if needs_latch:
+        latches = list(dict.fromkeys(inside))
+        position = max(function.basic_blocks.index(p) for p in latches) + 1
+        backedge = _split_predecessors(
+            header, latches, f"{header.name or ''}.backedge", position, fresh_name
+        )
+        blocks.add(backedge)
+    for exit_block, from_loop in split_exits:
         position = function.basic_blocks.index(exit_block)
         _split_predecessors(
             exit_block, from_loop, f"{header.name or ''}.loopexit", position, fresh_name

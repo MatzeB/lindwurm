@@ -426,10 +426,10 @@ def _loop_simplified(
     """The preheader and the only latch of a loop in LoopSimplify form."""
     outside = [b for b in loop.header.predecessors() if b not in loop.blocks]
     inside = [b for b in loop.header.predecessors() if b in loop.blocks]
-    if len(set(outside)) != 1 or len(set(inside)) != 1:
+    if len(outside) != 1 or len(inside) != 1:
         return None
     preheader = outside[0]
-    if len(set(preheader.successors())) != 1:
+    if len(preheader.successors()) != 1:
         return None
     for block in loop.blocks:
         for successor in block.successors():
