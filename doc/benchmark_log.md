@@ -693,11 +693,6 @@ instruction savings are repeatable; these timings alone do not establish
 a cycle improvement. All output checks pass. The successful syrk run uses
 the suite's compile settings, including its PolyBench include path.
 
-||||||| parent of 4e5181cd (Keep hot loop invariants resident without speculative spill traffic)
-
-||||||| parent of 0709951c (Preserve rotating loop values before defining their successors)
-||||||| parent of 6540e684 (Coalesce disjoint loop carries and fold shared local addresses)
-||||||| parent of d49e3286 (Fold spilled left comparison operands through safe commutation)
 ## 2026-10-18: mafft spilled-left comparison folding
 
 Implementation: the commit adding this entry, following `6540e684`.
