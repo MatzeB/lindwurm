@@ -35,6 +35,39 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-17: AVX2 gathers and per-lane address arithmetic
+
+**Change:** gathers kept on CPUs with fast AVX2 gathers and selected as
+`vgather*` (`cd7334e`), with the generic address rewrites and the qword
+multiplication by a constant before it (`b34cc1f`, `6bef70d`); baseline
+`8969cb8` (the code of `a8ffea8` and the legality hook, which changed no
+output). `scripts/bench.py --callgrind -c base=llpc:... -c after=llpc:...
+-c llc`, with `timed = false` lifted as in "where llc executes fewer
+instructions" below. Ir of the executable's own code. llc's lencod stops
+valgrind (GFNI); its row gives `perf stat` user-space instructions,
+libraries included, for all three.
+
+| Program | base | after | after ÷ base | llc |
+|---|---:|---:|---:|---:|
+| `Polybench/.../lu` | 119.08G | 50.57G | 0.42 | 54.49G |
+| `Polybench/.../ludcmp` | 111.03G | 42.52G | 0.38 | 46.49G |
+| `Polybench/.../cholesky` | 58.97G | 24.72G | 0.42 | 26.65G |
+| `Polybench/.../syrk` | 8.99G | 2.85G | 0.32 | 3.20G |
+| `Polybench/.../syr2k` | 15.17G | 6.14G | 0.40 | 8.64G |
+| `Adobe-C++/loop_unroll` | 4.61G | 3.30G | 0.72 | 3.06G |
+| `TSVC/LoopRerolling-flt` | 20.17G | 15.99G | 0.79 | 9.07G |
+| `TSVC/LinearDependence-dbl` | 9.25G | 8.85G | 0.96 | 6.18G |
+| `Misc/ReedSolomon` | 34.07G | 33.96G | 1.00 | 20.16G |
+| `JM/lencod` (perf instructions) | 33.46G | 23.54G | 0.70 | 20.87G |
+
+The five Polybench programs now execute fewer instructions than llc's
+code: the gathers are llc's, and the index of a column walk steps by one
+`vpaddq` where llc multiplies qwords in every iteration. ReedSolomon's
+`rsenc_204` gathers under a variable mask, which is still expanded; its
+`rsdec_204` has other gaps. No cycle counts yet: a gather is one
+instruction of several micro-operations, so these ratios overstate the
+gain in time.
+
 ## 2026-10-17: complete PAQ8p process instruction profiles
 
 **Harness:** `7eeec6c` (process profiles), with backend

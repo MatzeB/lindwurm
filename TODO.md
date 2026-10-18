@@ -544,14 +544,17 @@ instructions") orders the work below by extra callgrind instructions of
 llpc over llc. Ir overstates the cycle cost of gathers and masked moves, so
 time a change before keeping it.
 
-1. **AVX2 gathers** (~1.9e11; lu, ludcmp, cholesky, syrk, syr2k, TSVC
-   s351/s1115, ReedSolomon, loop_unroll). `isel/masked_memory.py` expands
-   gathers unconditionally from `lower_to_x86()`; add a target legality hook
-   (LLVM's `isLegalMaskedGather`) and select `VGATHERQPD`/`VPGATHERDD`/`QPS`
-   and the rest. Pair it with a generic rule `mul(add X, C1), C2` ->
-   `add(mul X, C2), C1*C2` (displacements fold, CSE shares the `imul`; about
-   half of Polybench's extra is per-lane address arithmetic) and merging
-   vector induction lanes that differ by a constant.
+1. **AVX2 gathers**: kept and selected with a constant mask, with the
+   per-lane address rewrites (doc/x86_vectors.md, "Gathers"; the numbers
+   in doc/benchmark_log.md, "AVX2 gathers and per-lane address
+   arithmetic"). Left: gathers under a variable mask (ReedSolomon's
+   `rsenc_204`, 7.6e9 Ir over llc) need the mask at the lane width of the
+   data, the promotion item 2 needs for masked loads; then
+   `form_gather()` takes them too. lencod's gather loops
+   (`SetupFastFullPelSearch`, `computeBiPredSAD1`) still clamp and shift
+   lane by lane (item 3, and `ashr` by a variable splat count, which
+   `_unroll()` packs only for constant counts). Time the winners in a
+   quiet window.
 2. **AVX masked loads and stores** (~6e10; TSVC ControlFlow, HACCKernels,
    ReedSolomon, srad). The same hook in `expand_masked_memory`: promote the
    mask to lane width (`isel/vector_masks.py`), teach `_ymm_operation()` and
