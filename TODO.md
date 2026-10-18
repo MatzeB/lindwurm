@@ -541,12 +541,19 @@ and the two UnitTests that do not compile yet are in the table under
 program of the inventory, JM, sim, ALAC, lambda and 7zip included, builds
 and passes its check with llc.
 
+ClamAV stopped compiling between `330b077` and `07b56296`: unwind emission
+raises "`@nsis_BZ2_bzDecompress`: the caller's RBX is lost at a call"
+(`x86/unwind.py`) on `33_libclamav_nsis_bzlib.ll`. codex_3 is bisecting it.
+
 ## Where llc executes fewer instructions
 
 The ranking in doc/benchmark_log.md ("2026-10-17: where llc executes fewer
 instructions") orders the work below by extra callgrind instructions of
-llpc over llc. Ir overstates the cycle cost of gathers and masked moves, so
-time a change before keeping it.
+llpc over llc. Its re-measurement ("2026-10-18: where llc executes fewer
+instructions, re-measured") found the rest of the gap, 6.4e10 extra Ir over
+the 187 programs then still slower, mostly in the items from 13 on. Ir
+overstates the cycle cost of gathers and masked moves, so time a change
+before keeping it.
 
 1. **AVX2 gathers**: kept and selected under constant or variable masks,
    with per-lane address rewrites (doc/x86_vectors.md, "Gathers"). AVX-512
@@ -603,6 +610,10 @@ time a change before keeping it.
    `vmovq`+`vpblendd`; s116's `vmulsd` could fold the load that only it
    reads, but that load comes before the vector store, which llc's alias
    analysis proves to be elsewhere and our state chain does not.
+   VersaBench/beamformer `begin` (+0.6e9) and Bullet move float lanes by
+   `vpshufb` with separate `vmovss` loads where llc has neither; that
+   was measured at `07b56296`, before the half/YMM plan choice
+   (`9a2ccaca`, `ae85c5af`).
 9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
    in XMM registers (doc/x86_isel.md). Signed `cvtsi2ss`/`cvtsi2sd` loads
    now fold, and VEX memory forms share the untouched-register policy for
@@ -645,10 +656,61 @@ time a change before keeping it.
     `l1d_pend_miss` counters. Check what llc and gcc emit there, then
     consider a scheduler or isel heuristic that spaces such loads out.
 
+13. **Back-edge copies** (~1.5e10, the largest item left): loop-carried
+    values that do not get the register of their incoming value are
+    copied on the back edge. Often the copy lands in a block of its own
+    that ends in a `jmp`, where llc branches back directly. PAQ8p
+    `ContextMap::mix1` (3 copies, 4 reloads, 2 constants per iteration),
+    salsa20 (the 16 words rotate through registers), both nussinov loops,
+    netbench-url `find_destination`, scimark2 `SOR_execute` and
+    `SparseCompRow_matmult`, TSVC `s332`, mafft. See "Moves on
+    control-flow edges cost a jump each" for the allocator bias this needs.
+14. **YMM compare masks from XMM halves** (~6e9; TSVC Searching `s332`):
+    a `<4 x double>` or `<8 x float>` compare that only feeds
+    `movmsk`/`cttz` becomes two XMM compares, two `vmovmskp*` and
+    `shl`/`or`/`and`; llc has one YMM compare and one `vmovmskp*`. The
+    search loop takes 17 instructions per iteration against llc's 9.
+15. **Reloads at every use, and values across calls** (~3e9): a spilled
+    value is reloaded for each use even when the uses are adjacent
+    (IRSmk `rmatmult3` reloads a base pointer for each of three FMAs).
+    Small functions with calls reload their values after every call where
+    llc keeps them in callee-saved registers (life `living::sums`, Perm,
+    CrystalMk, anagram, dijkstra, g721).
+16. **Per-row loop setup** (~3e9): guards built with `setb`/`and`,
+    sign extensions, copies and `jp` tests before each inner loop (AMGmk
+    `hypre_BoomerAMGSeqRelax` and `hypre_CSRMatrixMatvec`, IRSmk, miniGMG
+    `smooth`, the row prologue of scimark2's `SparseCompRow_matmult`).
+17. **Bit-packing loops** (~2.6e9; huffbench `compdecomp`): `setne` into a
+    zeroed register and `add` where llc ORs the `setne` byte into the
+    byte being built; the decoder takes one compare more per bit.
+18. **Zeroing before each conversion in a loop** (~1.6e9): mafft's
+    unrolled loop still has a `vxorps` before every `vcvtsi2ss`, and so
+    do neural, pi, mandel and CrystalMk. llc zeroes one register outside
+    the loop that the loop never writes and converts into it every time
+    (doc/false_dependencies.md).
+19. **Address arithmetic per iteration** (~1.6e9): enc-3des recomputes the
+    S-box table addresses by `lea` in each round (llc keeps them in
+    registers); PAQ8p `Mixer::p` takes a `lea` per iteration for its second
+    address; TSVC `s452`, miniFE.
+20. **Call arguments computed elsewhere** (~0.8e9; 8b10b `runTestbench`): a
+    shifted argument is computed in `rax` and then copied into `rsi`,
+    instead of being computed in the argument register.
+21. **Splats of a memory double** (~0.7e9; matmul_f64_4x4, McCat 08-main):
+    `vmovddup` from memory then `vbroadcastsd` from the register, where one
+    `vbroadcastsd` from memory does; still so after the lane-splat plans.
+22. **Store-to-load forwarding between statements** (~0.5e9; TSVC
+    `s235`, `s233`): the next statement reloads the value just stored to
+    the same address; llc reuses the register (and counts to zero).
+23. **Growth since `330b077`**: llpc's own Ir rose with llc's unchanged in
+    Ptrdist/anagram (+4.2%), Misc/whetstone (+3.7%), nussinov (+3.7%),
+    Stanford/Treesort (+2.5%), cdecl, spiff and five11. Bisect.
+
 Follow-up profiling maps JM/lencod to gathers, TSVC Expansion-dbl and
 InductionVariable-dbl to masked memory (done) and cross-half shuffles, and
 SmallPT to `sqrt` libcall expansion. See doc/benchmark_log.md, "2026-10-17: shared
-search masks and the remaining profile gaps".
+search masks and the remaining profile gaps". All four had caught up on
+2026-10-18: Expansion-dbl 1.03, InductionVariable-dbl 0.99, SmallPT 0.95,
+lencod 1.05 (perf).
 
 ## Smaller items
 

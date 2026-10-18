@@ -35,6 +35,154 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: where llc executes fewer instructions, re-measured
+
+Backend: `07b56296`, main of that morning; the renames up to `188649cc`
+change no code. The later commits on main are not in these numbers: the
+YMM shuffle plans (`68d0b40d` to `ae85c5af`, the entry above) and the
+PAQ8p entries above them. Their effect is noted at the programs they
+touch.
+
+The subset is the 189 programs that executed at least 2% more instructions
+than llc in "2026-10-17: where llc executes fewer instructions" below, with
+the same set-up: `scripts/bench.py --callgrind -e '' --core any -j 4
+-c llpc=llpc:PATH -c llc`, `timed = false` lifted, the same IR, inputs and
+arguments, one run each at low priority on CPUs 4–15. The ratio is llpc ÷ llc
+of callgrind's Ir in the executable's own code. valgrind still stops on llc's
+GFNI and AVX-VNNI code, and now also on llpc's GFNI `bitreverse` in
+revertBits. The eight such programs marked "(perf)" give `perf stat`
+user-space instructions, libraries included, as before; they were counted
+on an E-core (`--core e -e instructions`). Those are instruction counts;
+no cycles were measured. llc's counts are those of the earlier run, with
+two exceptions:
+
+- **PAQ8p**: callgrind now counts the compressing child process
+  too (`7eeec6c`), and llc's count went from 43.8e9 to 87.7e9. The old
+  ratio 2.84 set llpc's two processes against llc's one; compared like
+  with like it was 1.42.
+- **Misc/flops**: llc's count went from 8.94e9 to 10.41e9, while llpc's
+  stayed the same. That is not explained, so its old ratio of 1.19 is
+  suspect.
+
+Two programs were not measured. `Prolangs-C/unix-smail` (11e3 Ir) forks
+past `pthread_atfork`, and bench.py now refuses that profile for both
+compilers. ClamAV no longer compiles with llpc: "`@nsis_BZ2_bzDecompress`:
+the caller's RBX is lost at a call" from `x86/unwind.py`, at `07b56296` and
+`188649cc`, and it passed at `330b077`. The 146 programs that were within
+2% of llc or faster were not run again.
+
+Over the 187 measured programs, the geometric mean of the ratio falls from
+1.236 to 1.070. llpc now executes at least 2% fewer instructions than llc
+in 12 of them, within 2% in 35 and at least 2% more in 140. Of those 140,
+47 are 10% or more over llc and 16 are 20% or more. The extra instructions
+of the programs where llpc executes more add up to 6.4e10, against 5.3e11
+before. The 15 largest gaps hold 4.0e10 of that. Where llpc executes
+fewer instructions, the total saved is 1.6e10.
+
+The programs left unexamined in the earlier entry have caught up.
+Expansion-dbl is at 1.03 (1.61 before), InductionVariable-dbl at 0.99
+(1.31) and SmallPT at 0.95 (1.30). JM/lencod is at 1.05 (perf, 1.60). Its
+own code went from 33.2e9 to 21.8e9 Ir. `SetupFastFullPelSearch` went from
+14.5e9 to 5.7e9 and `computeBiPredSAD1` from 4.8e9 to 3.1e9. llc's
+lencod can still not be profiled, so the remaining gap of 1.1e9
+instructions (perf) has no per-function split.
+
+The causes come from comparing the hottest blocks and the instruction mix
+of the functions with the most extra Ir. They are first diagnoses, and
+the Ir ratio still overstates the cycle cost of gathers and masked moves.
+
+| Program | Ir ratio | 10-17 | Extra Ir, 10⁹ | First diagnosis |
+|---|---:|---:|---:|---|
+| `TSVC/Searching-dbl` | 1.58 | 2.82 | +5.76 | `s332`: `<4 x double>` compare as two XMM `vcmpltpd`, two `vmovmskpd`, `shl`/`or`/`and`; exit test `cmp`/`je` and a `mov`/`jmp` back edge; 17 instructions per iteration against llc's 9 |
+| `mediabench/mpeg2/mpeg2dec/mpeg2decode` | 1.54 | 1.91 | +0.01 | `Reference_IDCT`: XMM spills (`vmovups`), `vpunpcklqdq` lane packing; 1.46 on later main |
+| `TSVC/Searching-flt` | 1.52 | 4.96 | +2.24 | `s332` as in Searching-dbl, with `<8 x float>` |
+| `TSVC/LoopRerolling-flt` | 1.37 | 2.22 | +3.39 | `s351`: interleave of five vectors by `vpshufb`/`vorps` per piece, masks reloaded in the loop, lane-0 `vinserti128`; later main: 5.02e9 Ir against llc's 4.65e9 |
+| `mediabench/gsm/toast` | 1.37 (perf) | 2.39 | +0.02 | llc not profiled; `.text` 15.8e3 against 8.9e3 instructions |
+| `MiBench/telecomm-gsm` | 1.34 (perf) | 2.37 | +0.17 | as toast |
+| `MiBench/automotive-basicmath` | 1.30 | 1.34 | +0.01 | `SolveCubic`: x87 `long double` spilled by 16-byte `movups` and `fldt`/`fstpt`; own code is 2% of the run |
+| `Trimaran/netbench-url` | 1.30 | 1.60 | +2.23 | `find_destination`: the loop leaves by `jg` and returns through `mov`, `mov`, `jmp`; llc has one `jle` back edge |
+| `Misc/matmul_f64_4x4` | 1.29 | 1.29 | +0.70 | 14 of 16 splats as `vmovddup` from memory then `vbroadcastsd` from the register; llc `vbroadcastsd` from memory. Same code on later main |
+| `FreeBench/neural` | 1.26 | 1.55 | +0.07 | `runcont`: a `vxorps` before each `vcvtsi2ss`; llc zeroes `xmm15` once and converts into it |
+| `TSVC/LoopRestructuring-dbl` | 1.25 | 1.26 | +0.87 | `s235`, `s233`: each row reloads the value the previous statement stored; one base register per row and a compare with the end, where llc counts to zero |
+| `FreeBench/fourinarow` | 1.25 | 1.25 | +0.41 | `value`: board tests as `cmp` from memory, `cmove`, `and` (not examined further) |
+| `Misc/mandel` | 1.25 | 1.25 | +0.23 | doubles live across `hypot` spilled as 16-byte vectors; pool constants loaded, not folded; zeroing at each entry |
+| `TSVC/LoopRestructuring-flt` | 1.25 | 1.25 | +0.85 | as LoopRestructuring-dbl |
+| `Stanford/Perm` | 1.21 | 1.21 | +0.02 | `Permute`: values in memory around the recursion (`addl`/`cmpl` on memory, reloads) |
+| `ASC_Sequoia/IRSmk` | 1.20 | 1.20 | +0.77 | `rmatmult3`: 27 spilled base pointers, one shared by three FMAs reloaded for each; `setb`/`and` loop guards |
+| `BenchmarkGame/Large/fasta` | 1.19 | 1.21 | +0.19 | search loops count an index beside the pointer (`inc` per iteration) |
+| `Stanford/Treesort` | 1.18 | 1.15 | +0.01 | `Trees`: compares and loads (not examined further) |
+| `Olden/power` | 1.18 | 1.34 | +0.20 | `optimize_node`: SLP pairs of doubles, lane 1 by `vpsrldq`, `vandps` masks and copies |
+| `DOE-ProxyApps-C/miniAMR` | 1.17 | 1.26 | +0.11 | `stencil_calc`: copies, jumps and pool constants in the loop |
+| `DOE-ProxyApps-C++/HACCKernels` | 1.16 | 2.42 | +0.22 | `GravityForceKernel*`: `vpblendvb` selects and `vdivps`, no `rsqrt` or fast-math contraction |
+| `Misc/pi` | 1.16 | 1.16 | +0.12 | a `vxorps` per conversion; copies |
+| `McCat/08-main/main` | 1.15 | 1.15 | +0.01 | `MultMatrixHPoint` lane shuffles (`vpunpcklqdq`, `vshufpd`); x87 `InsertPoint` through memory |
+| `TSVC/LinearDependence-flt` | 1.15 | 1.25 | +0.79 | `s116`: `vpshufb`/`vorps` lane moves and a `vmulss` that cannot fold its load (TODO item 8) |
+| `CoyoteBench/almabench` | 1.15 | 1.17 | +0.63 | `planetpv`: more XMM copies around the libm calls, multiplies not fused |
+| `TSVC/LinearDependence-dbl` | 1.14 | 1.50 | +0.89 | `s116` (since blended, the entry above), `s118` |
+| `MiBench/automotive-susan` | 1.14 | 1.23 | +0.03 | `susan_smoothing`: spills, `vpmovzx` widening chains |
+| `Prolangs-C/allroots` | 1.14 | 1.19 | +0.00 | `fabs` select as `vcmpltsd`/`vblendvpd` where llc uses `vmaxsd`; 228 Ir |
+| `Misc/flops-7` | 1.14 | 1.14 | +0.31 | high lane by `vpsrldq` and copies, where llc uses `vshufpd` |
+| `VersaBench/beamformer` | 1.14 | 1.14 | +0.61 | `begin`: complex float lanes by `vpshufb` and separate `vmovss` loads |
+| `MiBench/office-ispell` | 1.13 | 1.14 | +0.00 | 229 against 184 Ir |
+| `Linpack/linpack-pc` | 1.13 (perf) | 1.19 | +0.83 | llc not profiled |
+| `Misc/fbench` | 1.13 | 1.15 | +0.13 | `trace_line`: XMM spills around calls |
+| `Prolangs-C++/garage` | 1.13 | 1.18 | +0.00 | 287 against 248 Ir |
+| `Polybench/.../bicg` | 1.13 | 1.15 | +0.01 | qword index multiply by `vpmuludq`, shifts and adds |
+| `MiBench/network-dijkstra` | 1.12 | 1.18 | +0.02 | `dijkstra`: more loads, an extra `jg` |
+| `Prolangs-C++/life` | 1.12 | 1.12 | +0.28 | `living::sums`: values live across virtual calls reloaded after every call; llc keeps them in callee-saved registers |
+| `Polybench/.../gemver` | 1.12 | 1.14 | +0.01 | as bicg |
+| `mediabench/g721/g721encode/encode` | 1.12 | 1.12 | +0.02 | `update`: spills |
+| `DOE-ProxyApps-C/miniGMG` | 1.11 | 1.13 | +0.17 | `smooth`: spills, `setb`/`and` guards, pool constants |
+
+The largest absolute gaps:
+
+| Program | Ir ratio | Extra Ir, 10⁹ | 10-17, 10⁹ | First diagnosis |
+|---|---:|---:|---:|---|
+| `PAQ8p/paq8p` | 1.07 | +5.85 | (+80.46) | `ContextMap::mix1` +4.5e9: the back edge's block copies three registers, reloads four values and rematerializes two constants, 9 instructions in 335e6 iterations; `Mixer::p` +1.3e9: one `lea` per iteration for the second address. Later main: 90.3e9 against llc's 87.7e9 |
+| `TSVC/Searching-dbl` | 1.58 | +5.76 | +17.92 | see above |
+| `SciMark2-C/scimark2` | 1.02 | +3.46 | +21.72 | `SparseCompRow_matmult` +2.1e9: two copies and the accumulator copy per row before the unrolled loop; `SOR_execute` +1.5e9: two loop-carried copies per iteration; `LU_factor`, `FFT` +1e9 each |
+| `TSVC/LoopRerolling-flt` | 1.37 | +3.39 | +11.10 | see above |
+| `Polybench/medley/nussinov` | 1.08 | +2.68 | +1.45 | both hot loops end in `cmp`/`jle` with a `mov` and a `jmp` on the other path; llc branches back directly |
+| `CoyoteBench/huffbench` | 1.03 | +2.58 | +3.07 | bit loops: `setne` into a zeroed register plus `add` where llc ORs the byte; one more compare per decoded bit |
+| `Misc/salsa20` | 1.06 | +2.45 | +2.45 | the 16 words rotate through registers at the back edge: eight copies, two spills and three reloads per round |
+| `TSVC/Searching-flt` | 1.52 | +2.24 | +16.97 | see above |
+| `Trimaran/netbench-url` | 1.30 | +2.23 | +4.45 | see above |
+| `ASC_Sequoia/AMGmk` | 1.05 | +2.06 | +8.31 | `hypre_BoomerAMGSeqRelax` +1.3e9 and `hypre_CSRMatrixMatvec` +0.75e9: per-row `lea`/`movslq`, a copy and a `jp` test |
+| `VersaBench/8b10b` | 1.10 | +1.80 | +1.80 | `calc` +1.0e9: an extra `cmp`/`je`/`add` chain and `cmovne`; `runTestbench` +0.8e9: the call's argument computed in `rax` and copied into `rsi` |
+| `mafft/pairlocalalign` | 1.03 | +1.75 | +12.02 | `G__align11_noalign`: a `vxorps` before each of the unrolled `vcvtsi2ss` (0.9e9); FP selects as `vucomiss`/`jb` branches; a back-edge copy |
+| `ASC_Sequoia/CrystalMk` | 1.08 | +1.48 | +3.09 | `Crystal_Cholesky`: reloads (+0.75e9), `vxorps` zeroing, `xchg` |
+| `Bullet/bullet` | 1.08 | +1.15 | +2.08 | spread over solver functions: spills, `vpshufb` lane moves |
+| `JM/lencod` | 1.05 (perf) | +1.13 | +12.59 | see above |
+
+By cause, from the functions they explain (estimates; they overlap):
+
+| Cause | Extra Ir | Programs |
+|---|---:|---|
+| Loop-carried values copied on the back edge, often in a block of its own ending in `jmp` | 1.5e10 | PAQ8p `mix1`, salsa20, nussinov, netbench-url, scimark2, Searching, mafft |
+| `<N x i1>` compare masks of YMM vectors built from two XMM halves | 6e9 | TSVC Searching `s332` |
+| Shuffles by `vpshufb`/`vorps` per piece (`s351` fixed on later main) | 5e9 | LoopRerolling, LinearDependence `s116`, beamformer, Bullet, Oscar |
+| Spilled values reloaded at each use; values across calls not in callee-saved registers | 3e9 | IRSmk, CrystalMk, life, anagram, Perm, dijkstra, g721 |
+| Per-row loop setup: guards (`setb`/`and`), copies, sign extensions | 3e9 | AMGmk, IRSmk, miniGMG, scimark2 |
+| Bit loops: `setcc` into a zeroed register and `add` | 2.6e9 | huffbench |
+| A zeroing `vxorps` before each `vcvtsi2ss`/`sd` in a loop | 1.6e9 | mafft, CrystalMk, mandel, pi, neural |
+| Address arithmetic not folded or kept: table `lea`s per round, a second-address `lea` | 1.6e9 | enc-3des, PAQ8p `Mixer::p`, s452, miniFE |
+| Call arguments computed in another register and copied | 0.8e9 | 8b10b |
+| Splat of a memory double as `vmovddup` + `vbroadcastsd` | 0.7e9 | matmul_f64_4x4, 08-main |
+| A stored value reloaded by the next statement | 0.5e9 | LoopRestructuring `s235`, `s233` |
+
+The largest improvements since `330b077`, ratios before and after:
+ControlFlow-flt 5.44 → 1.05, revertBits 4.41 → 1.01 (perf), syrk 2.81 →
+0.80, Searching-flt 4.96 → 1.52, ControlFlow-dbl 3.32 → 1.05, ludcmp
+2.39 → 0.91, syr2k 1.76 → 0.71, cholesky 2.21 → 0.93, lu 2.19 → 0.93,
+HACCKernels 2.42 → 1.16, Expansion-flt 2.03 → 1.00, ReedSolomon 1.79 →
+0.95, puzzle 1.91 → 1.02, telecomm-gsm 2.37 → 1.34 (perf), toast 2.39 →
+1.37 (perf), Shootout-C++/matrix 1.60 → 1.02 (perf).
+
+Grown since `330b077`, llpc's own Ir with llc's unchanged: Ptrdist/anagram
++4.2% (ratio 1.06 → 1.10), Misc/whetstone +3.7% (1.04 → 1.08), nussinov
++3.7% (1.05 → 1.08), Stanford/Treesort +2.5% (1.15 → 1.18),
+Prolangs-C/cdecl +2.2%, spiff +2.0%, BitBench/five11 +1.4%; not bisected.
+
 ## 2026-10-18: YMM lane inserts, vpshufb, lane splats and wide shuffles
 
 **Change:** `68d0b40d` (a float or double lane-0 insert into a 256-bit
