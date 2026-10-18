@@ -247,8 +247,13 @@ See `doc/mir_tests.md`.
 | `test/x86/vector/` | Single-pass `.mi` SSE/AVX legalization, selection, spills and `vzeroupper`; `.t` feature diagnostics and approved guarded division oracle |
 | `test/x86/emit/` | Assembly directives/relocations, pools, global data and whole programs as `*_asm.mi`; driver options as `.t`; TLS pass captures |
 
-A `.t` keeps its inputs, `_check` runtime checkers, `_sse4`/`_avx` variants
-and `.c` sources in its own directory; an input that tests of different areas
+A `.t` keeps its inputs, `_check` runtime checkers and `_sse4`/`_avx`
+variants in its own directory. New tests and runtime checkers are LLVM IR
+modules, never C: a checker is an `.ll` module with a `main` (see
+`test/global_data_check.ll`: loads, `icmp`, a `@check` helper that `puts` the
+failed check's name, exit status = number of failures), compiled by
+`cg_test.py` like the module under test; existing `.c` sources stay but no
+new ones are added. An input that tests of different areas
 read goes to `test/inputs/`, and one shared within `test/x86/` goes with the
 majority, referenced as `${TESTDIR}/../isel/foo.ll`. Tests that cover every
 LLVM module (`print_roundtrip.t`, `llvm_uses.t`, `test_mir_roundtrip.py`,
