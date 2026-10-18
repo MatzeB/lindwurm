@@ -238,6 +238,15 @@ VEX_MOVES: dict[MIOperationName, MIOperationName] = {
 # The same operands in both forms, besides the moves; the VEX destination is
 # untied.
 VEX_SAME_INPUTS: dict[MIOperationName, MIOperationName] = {
+    ins.I_MOV64toPQIrm: ins.I_VMOV64toPQIrm,
+    ins.I_MOVDI2PDIrm: ins.I_VMOVDI2PDIrm,
+    ins.I_MOVHPDrm: ins.I_VMOVHPDrm,
+    ins.I_MOVLPDrm: ins.I_VMOVLPDrm,
+    ins.I_INSERTPSrmi: ins.I_VINSERTPSrmi,
+    ins.I_PINSRBrmi: ins.I_VPINSRBrmi,
+    ins.I_PINSRWrmi: ins.I_VPINSRWrmi,
+    ins.I_PINSRDrmi: ins.I_VPINSRDrmi,
+    ins.I_PINSRQrmi: ins.I_VPINSRQrmi,
     ins.I_CMPSSrri: ins.I_VCMPSSrri,
     ins.I_CMPSDrri: ins.I_VCMPSDrri,
     ins.I_MINSSrr: ins.I_VMINSSrr,

@@ -301,6 +301,20 @@ def adjust(data: dict[str, Instance]) -> None:
         "VPBROADCASTQYrm",
     ):
         data[name]["mayLoad"] = 1
+    # Scalar reads inserted into vectors also load, even when LLVM's
+    # intrinsic patterns omit the memory trait. They read exactly one lane.
+    for name in (
+        "MOVDI2PDIrm",
+        "MOVHPDrm",
+        "MOVLPDrm",
+        "INSERTPSrmi",
+        "PINSRBrmi",
+        "PINSRWrmi",
+        "PINSRDrmi",
+        "PINSRQrmi",
+    ):
+        for spelling in (name, "V" + name):
+            data[spelling]["mayLoad"] = 1
     # Packed integer arithmetic with a folded load.
     for stem in [f"P{op}{lanes}" for op in ("ADD", "SUB") for lanes in "BWDQ"] + [
         "PMULLW"

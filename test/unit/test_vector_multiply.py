@@ -27,7 +27,11 @@ def multiply_library(
         pytest.skip("execution cases include AVX2")
     directory = tmp_path_factory.mktemp("vector-multiply")
     assemblies = []
-    for source in (INPUT, INPUT.with_name("multiply_narrow.ll")):
+    for source in (
+        INPUT,
+        INPUT.with_name("multiply_narrow.ll"),
+        INPUT.with_name("insert_memory.ll"),
+    ):
         assembly = directory / (source.stem + ".s")
         assemblies.append(str(assembly))
         if request.param == "llvm":
@@ -215,3 +219,58 @@ def test_dword_memory_products(
             output.raw[:1] == b"!"
             and output.raw[4 * lanes + 1 : 4 * lanes + 3] == b"!!"
         )
+
+
+@pytest.mark.parametrize(
+    "name,width,index,undefined",
+    [
+        ("i8", 8, 5, False),
+        ("i16", 16, 3, False),
+        ("i32", 32, 2, False),
+        ("i64lo", 64, 0, False),
+        ("i64hi", 64, 1, False),
+        ("f32", 32, 2, False),
+        ("f64lo", 64, 0, False),
+        ("f64hi", 64, 1, False),
+        ("sse2_f64hi", 64, 1, False),
+        ("undef32", 32, 0, True),
+        ("undef32hi", 32, 2, True),
+        ("undef64hi", 64, 1, True),
+        ("undef8", 8, 0, True),
+        ("undef16", 16, 0, True),
+        ("volatile", 32, 1, False),
+        ("barrier", 32, 1, False),
+        ("shared", 32, 0, False),
+        ("i32wide", 32, 6, False),
+        ("f64wide", 64, 3, False),
+    ],
+)
+def test_memory_inserts(
+    multiply_library: ctypes.CDLL, name: str, width: int, index: int, undefined: bool
+) -> None:
+    function = getattr(multiply_library, "insert_" + name)
+    function.argtypes = [ctypes.c_void_p] * 3
+    function.restype = None
+    rng = random.Random(41)  # noqa: S311 - deterministic test data
+    size = 32 if name.endswith("wide") else 16
+    for _ in range(40):
+        original = rng.randbytes(size)
+        scalar = rng.randbytes(width // 8)
+        first = ctypes.create_string_buffer(b"!" + original)
+        second = ctypes.create_string_buffer(b"!" + scalar)
+        output = ctypes.create_string_buffer(b"!" * (size + 3))
+        function(
+            ctypes.byref(first, 1), ctypes.byref(second, 1), ctypes.byref(output, 1)
+        )
+        expected = bytearray(original)
+        start, end = index * width // 8, (index + 1) * width // 8
+        expected[start:end] = scalar
+        if name == "shared":
+            expected[12:16] = scalar
+        if undefined:
+            assert output.raw[1 + start : 1 + end] == scalar
+        else:
+            assert output.raw[1 : size + 1] == expected
+        assert output.raw[:1] == b"!" and output.raw[size + 1 : size + 3] == b"!!"
+        if name == "barrier":
+            assert second.raw[1:5] == struct.pack("<I", 99)

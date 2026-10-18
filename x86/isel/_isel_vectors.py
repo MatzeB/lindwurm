@@ -399,6 +399,9 @@ def _insert_lane(
     typ: VectorType,
     index: int,
 ) -> Value | Forward:
+    folded = _insert_memory_lane(ctx, block, source, scalar, typ, index)
+    if folded is not None:
+        return folded
     width = element_bits(typ)
     integer = isinstance(typ.element_type, (IntegerType, PointerType))
     sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
@@ -456,6 +459,56 @@ def _insert_lane(
         _bits(ctx, ((1 << 128) - 1) ^ (mask << (index * width))),
     )
     return _binary(ctx, block, ins.I_ORPSrr, kept, inserted)
+
+
+def _insert_memory_lane(
+    ctx: X86ISel,
+    block: Block,
+    source: Value,
+    scalar: Value,
+    typ: VectorType,
+    index: int,
+) -> Value | None:
+    """Read exactly one scalar lane into an XMM vector without a GPR copy."""
+    width = element_bits(typ)
+    integer = isinstance(typ.element_type, (IntegerType, PointerType))
+    undefined = g.is_undef_or_poison(source)
+    sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
+    immediate = None
+    if not undefined and width == 64:
+        op = ins.I_MOVHPDrm if index else ins.I_MOVLPDrm
+    elif not undefined and integer and (width == 16 or sse41):
+        op = {
+            8: ins.I_PINSRBrmi,
+            16: ins.I_PINSRWrmi,
+            32: ins.I_PINSRDrmi,
+            64: ins.I_PINSRQrmi,
+        }[width]
+        immediate = index
+    elif not undefined and typ.element_type is typ_float and sse41:
+        op, immediate = ins.I_INSERTPSrmi, index << 4
+    elif undefined and integer and width in (32, 64):
+        op = ins.I_MOVDI2PDIrm if width == 32 else ins.I_MOV64toPQIrm
+    else:
+        return None
+    match = isel._match_load_address_operand(ctx, scalar)
+    if match is None:
+        return None
+    load, address = match
+    properties = None if immediate is None else op.properties_type(src3=immediate)
+    operation = new_mi_operation(op, block, properties)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+    if not undefined:
+        _reg_op(ctx, operation, op.OP_src1, source)
+    memory = op.OP_src if undefined else op.OP_src2
+    isel._isel_address_op(ctx, operation, memory, address)
+    isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    result = add_reg_res(operation, op.RES_dst)
+    if not undefined or index == 0:
+        return result
+    if width == 64:
+        return _binary(ctx, block, ins.I_SHUFPDrri, result, result, 0)
+    return _shift(ctx, block, result, index * width // 8, left=True)
 
 
 def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:

@@ -191,6 +191,14 @@ Implemented operations:
   multiplication. Native dword multiplication tries its memory form before
   returning the PMULLD register form; short vectors cannot read a whole
   register from memory, and legacy SSE memory operands require alignment.
+- Scalar loads inserted into vectors fold into PINSRB/W/D, INSERTPS or
+  MOVLPD/MOVHPD memory forms where available. An integer load building an
+  otherwise undefined vector uses MOVD/MOVQ directly, with a shift for a
+  higher lane. These read exactly the scalar width; byte/word loads into
+  undef retain their narrow scalar loads instead of overreading with MOVD.
+  Shared or volatile reads and reads separated by an intervening effect
+  retain ordinary selection. Folded reads keep their original state edge;
+  AVX functions use VEX forms, including the scalar memory moves.
 - Exact-size unaligned loads/stores; 128-bit accesses use MOVUPS, shorter
   accesses use MOVSS/MOVSD. Atomic vector accesses are rejected.
 - Constant vectors, splats and zero/undef/poison constants. Zero is `xorps`
