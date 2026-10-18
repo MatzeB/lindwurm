@@ -114,6 +114,100 @@ s116 stays 0.76e9 above llc: llc loads the shifted vector and the scalar
 in its first lane with one load and puts the loop-carried lane in with
 `vblendpd`. No cycles were measured.
 
+## 2026-10-18: lencod runtime shifts and bounded gather indices
+
+**Change:** packed runtime shared-count shifts on SSE2, independent dword
+and logical-qword shifts on AVX2, and the additional word/arithmetic-qword
+forms on AVX-512VL/BW. Gather formation keeps bounded word differences in
+dword indices and compacts sparse masked-load permutations. AVX-512 CPUs
+without fast-gather tuning use our AVX2 gathers only for at least a YMM of
+data; explicit gather avoidance still wins. Source snapshot `933d4b5b`
+contains the implementation and its LLVM IR execution checkers.
+
+This is AMD EPYC Genoa with native features, clang/LLVM 23.1.0 and
+Valgrind 3.27.1, using llvm-test-suite
+`95569a773206d4ea96522bec400817478efa1511`. The same native IR is used
+before and after (aggregate SHA-256
+`e00fbce27bcd3443943deb28ddf023bfe5f544c26cc1b6f4ee9160ae8c3131b8`).
+Baseline `9a954498` is `884ac641` plus the fixed-vector last-active
+intrinsic expansion required by this LLVM version's `rc_quadratic` IR;
+`884ac641` alone cannot compile it. The suite's standard lencod input and
+arguments are unchanged. A one-entry benchmark set marks lencod timed;
+the sparse suite build sets `TEST_SUITE_SUBDIRS` to its lencod directory.
+Both compilers pass the suite's reference-output comparison.
+
+| Counter | Before | After | Change | llc |
+|---|---:|---:|---:|---:|
+| Whole-process Ir | 30,397,356,605 | 29,922,757,050 | -1.56% | unavailable |
+| Hardware instructions | 26,029,474,774 | 25,554,798,286 | -1.82% | 17,958,105,556 |
+| Hardware cycles | 8.918G | 8.695G | -2.50% | 8.756G |
+
+Callgrind counts the whole process, including libraries; hardware
+instructions are reported separately. LLVM's native executable still
+fails Valgrind with an unrecognized instruction, so there is no llc Ir
+comparison. Hardware timing uses CPU 30, three repetitions at each of four
+code offsets, taking each median and averaging the positions.
+
+No SMT sibling disturbance was recorded in any configuration of this
+four-offset timing run (`timing-policy.json`). The single-offset build and
+profiling report is `policy-native.json`; its timing is superseded by the
+four-offset report.
+
+The default input executes no scalar variable-count shifts in
+`SetupFastFullPelSearch`: weighted-prediction paths are cold. The shift
+improvement is covered separately: an eight-dword shared arithmetic shift
+changes from eight scalar shifts, loads/stores and saved registers to
+`vmovd` of the count, one vector load, `vpsrad`, and one vector store.
+Independent counts use `vpsravd`, folding a legal single-use count load.
+
+The measured hot issue is table-lookup packing. Initially admitting all
+AVX-512 gathers with our AVX2 forms regressed whole-process Ir to
+44,604,981,313. Bounded dword indices and compact sparse loads reduced that
+to 30,681,359,307, still above baseline. Four-lane gathers of sparse words
+caused the remaining regression: their packing, extensions and vector-mask
+setup outweighed scalar accesses on this CPU. Keeping these short untuned
+gathers scalar while admitting longer vectors gives the final result.
+
+`SetupFastFullPelSearch` stays at 7,985,012,221 own Ir: its short sparse
+lookups still scalarize. Its complete static body, including cold weighted
+paths, shrinks from 7,658 to 4,021 instructions (llc: 2,492), but that is not
+a dynamic improvement. Most of the whole-program saving is elsewhere:
+`HadamardSAD4x4` drops from 886,837,965 to 450,240,813 own Ir with packed
+table lookups. Its old lane assembly executes 204,654,915 `vextracti128`
+and 181,915,480 `vinserti128` instructions; the new profile has neither and
+executes 18,191,548 `vpgatherdd` instructions instead.
+
+Reduced shared-count assembly comparison (`<8 x i32>` arithmetic shift):
+
+```asm
+# Before: scalar load, count move, shift and store for each of eight lanes,
+# plus saved-register setup and restoration.
+movl    (%rsi), %eax
+movq    %rdx, %rcx
+sarl    %cl, %eax
+movl    %eax, (%rdi)
+# ... repeated for the remaining lanes ...
+
+# After: one packed shift; count load uses only the defined scalar bits.
+vmovd   %edx, %xmm0
+vmovups (%rsi), %ymm1
+vpsrad  %xmm0, %ymm1, %ymm1
+vmovups %ymm1, (%rdi)
+vzeroupper
+retq
+```
+
+Remaining work is the dominant search function's sparse lookup packing,
+EVEX gathers with mask-register operands rather than AVX2 pieces, and
+byte/other independent variable shifts without native forms. The native
+instruction gap to llc remains; the default input does not measure the
+weighted search shift improvement.
+
+Artifacts are in `/tmp/codex12-lencod-state`; JSON reports and the reduced
+before/after shift assembly are in `/tmp/codex12-lencod`. The final source
+passes lint, the full pytest suite, and the prysk runtime tests; every new
+checker is LLVM IR compiled by `cg_test.py` and linked from assembly.
+
 ## 2026-10-17: packed multiply idioms and scalar lane loads
 
 **Change:** adjacent signed word products as PMADDWD, bounded qword

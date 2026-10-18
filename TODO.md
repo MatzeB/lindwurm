@@ -556,7 +556,10 @@ time a change before keeping it.
    weighted search paths now use packed shifts. The remaining byte and
    independent shift-count cases are under "Vector legalization: what is
    left". Gathers on AVX-512 CPUs still use AVX2 register pieces. Keep
-   whole-program timing alongside Ir when tuning these choices.
+   whole-program timing alongside Ir when tuning these choices. Lencod's
+   default input leaves the weighted shifts cold; the remaining hot
+   `SetupFastFullPelSearch` work is sparse lookup packing and EVEX gathers.
+   See the 2026-10-18 benchmark-log entry for the native comparison.
 
 2. **Masked memory leftovers**: AVX masked loads and stores of whole XMM or
    YMM registers are `vmaskmov*` now. Still expanded: those wider than 256
