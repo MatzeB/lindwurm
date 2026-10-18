@@ -175,6 +175,7 @@ from llvm_ir.module import Module, default_address_spaces
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.transform import replace_all_uses_with
 from llvm_ir.types import (
+    TARGET_HAS_ZERO_INIT,
     ArrayType,
     ByteType,
     FunctionType,
@@ -185,12 +186,14 @@ from llvm_ir.types import (
     TargetExtType,
     Type,
     VectorType,
+    contains_non_global_target_type,
     is_first_class_type,
     is_floating_point_type,
     is_sized_type,
     is_valid_element_type,
     make_basic_type,
     supports_fast_math_flags,
+    target_type_properties,
     typ_bfloat,
     typ_double,
     typ_float,
@@ -1989,6 +1992,9 @@ class Parser:
         if is_floating_point_type(expected_type):
             return ConstantFP(type=expected_type, bits=0)
         if isinstance(expected_type, TargetExtType):
+            if not target_type_properties(expected_type) & TARGET_HAS_ZERO_INIT:
+                self._error("Invalid type for null constant")
+                return invalid_value
             return ConstantTargetNone(type=expected_type)
         if isinstance(expected_type, (ArrayType, VectorType, StructType)):
             if not is_first_class_type(expected_type):
@@ -3781,6 +3787,8 @@ class Parser:
                 self._error("Invalid type for global variable")
             elif initializer is not None and not is_sized_type(global_type):
                 self._error("Global variable definition must have a sized type")
+            elif contains_non_global_target_type(global_type):
+                self._error("Global variable has illegal target extension type")
 
         global_var = GlobalVariable(
             type=global_type,
@@ -4188,7 +4196,9 @@ class Parser:
         The assembler does the same. Called with several signatures, one name
         stands for several overloads; each gets a declaration of its own, named
         after its first overloaded type the way `llvm.umax.i32` is. LLVM
-        corrects such a name where its own rules say otherwise.
+        corrects such a name where its own rules say otherwise. Signatures
+        whose first overloaded types agree would get the same name; that is
+        an error rather than one declaration that only fits one of them.
         """
         call_sites: dict[FunctionType, list[Use]] = {}
         for use in placeholder.uses:
@@ -4208,6 +4218,16 @@ class Parser:
                     f"{name}.{_mangled_type(_overloaded_type(function_type))}"
                 )
             function = self._module.symbols.get(overload_name)
+            if function is not None and (
+                not isinstance(function, Function)
+                or function.value_type != function_type
+            ):
+                self._error(
+                    f"Calls of '{name}' with different types need different"
+                    f" declarations, but both would be '{overload_name}'",
+                    at_token=False,
+                )
+                continue
             if function is None:
                 function = Function(
                     type=PointerType(self._program_address_space),

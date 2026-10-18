@@ -64,3 +64,13 @@
   attributes #0 = { nounwind }
   !0 = !{}
   !1 = !{!0}
+
+Two signatures of an undeclared intrinsic whose first overloaded types agree
+would share one declaration, which fits only one of them.
+
+  $ printf '%s\n' 'define void @f(i32 %a, i64 %b) {' \
+  >   '  %x = call i32 @llvm.test.overload(i32 %a)' \
+  >   '  %y = call i32 @llvm.test.overload(i64 %b)' \
+  >   '  ret void' '}' | parser_test.py
+  Calls of 'llvm.test.overload' with different types need different declarations, but both would be 'llvm.test.overload.i32'
+  [1]

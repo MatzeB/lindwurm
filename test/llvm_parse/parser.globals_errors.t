@@ -185,6 +185,21 @@ Types
   line 2: Global variable definition must have a sized type
   [1]
 
+Target extension types have a zero value or may be the type of a global only
+where LLVM's table of them says so; an unknown one has neither.
+
+  $ check '@g = global target("spirv.Image") zeroinitializer'
+  line 1: Invalid type for null constant
+  [1]
+
+  $ check '@g = external global target("unknown")'
+  line 1: Global variable has illegal target extension type
+  [1]
+
+  $ check '@g = external global [2 x { i32, target("aarch64.svcount") }]'
+  line 1: Global variable has illegal target extension type
+  [1]
+
   $ check '%T = type { i32 }' '%T = type { i64 }'
   line 2: Redefinition of type '%T'
   [1]

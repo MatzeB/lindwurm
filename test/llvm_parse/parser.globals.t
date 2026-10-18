@@ -86,7 +86,7 @@ to itself, which print_roundtrip.t checks.
   @v_splat = global <2 x float> <float 1.000000e+00, float 1.000000e+00>
   @v_zero = global <8 x i8> zeroinitializer
   @v_ptrs = global <2 x ptr> <ptr @i_dec, ptr null>
-  @t_ext = global target("spirv.Image", i32, 1, 2) zeroinitializer
+  @t_ext = global target("spirv.Event", i32, 1, 2) zeroinitializer
   @e_gep = global ptr getelementptr inbounds ([3 x i32], ptr @a_ints, i64 0, i64 1)
   @e_gep_struct = global ptr getelementptr inbounds nuw (%node, ptr @s_nested, i32 0, i32 2, i32 1)
   @e_gep_vector = global <2 x ptr> getelementptr ({ i8, i8 }, <2 x ptr> zeroinitializer, <2 x i64> zeroinitializer, <2 x i32> <i32 1, i32 1>)

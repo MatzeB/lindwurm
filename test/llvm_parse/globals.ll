@@ -91,7 +91,7 @@ $"quoted comdat" = comdat nodeduplicate
 @v_zero = global <8 x i8> zeroinitializer
 @v_ptrs = global <2 x ptr> <ptr @i_dec, ptr null>
 
-@t_ext = global target("spirv.Image", i32, 1, 2) zeroinitializer
+@t_ext = global target("spirv.Event", i32, 1, 2) zeroinitializer
 
 ; Constant expressions
 @e_gep = global ptr getelementptr inbounds ([3 x i32], ptr @a_ints, i64 0, i64 1)

@@ -186,6 +186,54 @@ class TargetExtType(Type):
         return self.contained_types
 
 
+# Properties of target extension types, from LLVM's `getTargetTypeInfo()`
+# in lib/IR/Type.cpp; an unknown name has none of them.
+TARGET_HAS_ZERO_INIT = 1
+TARGET_CAN_BE_GLOBAL = 2
+TARGET_CAN_BE_LOCAL = 4
+TARGET_IS_TOKEN_LIKE = 16
+_TARGET_PROPERTIES: dict[str, int] = {
+    "spirv.Image": TARGET_CAN_BE_GLOBAL | TARGET_CAN_BE_LOCAL,
+    "spirv.SignedImage": TARGET_CAN_BE_GLOBAL | TARGET_CAN_BE_LOCAL,
+    "spirv.Type": TARGET_CAN_BE_GLOBAL | TARGET_CAN_BE_LOCAL,
+    "spirv.IntegralConstant": 0,
+    "spirv.Literal": 0,
+    "spirv.Padding": TARGET_CAN_BE_GLOBAL,
+    "aarch64.svcount": TARGET_HAS_ZERO_INIT | TARGET_CAN_BE_LOCAL,
+    "riscv.vector.tuple": TARGET_HAS_ZERO_INIT | TARGET_CAN_BE_LOCAL,
+    "dx.Padding": TARGET_CAN_BE_GLOBAL,
+    "amdgcn.named.barrier": TARGET_CAN_BE_GLOBAL,
+    "amdgpu.stridemark": TARGET_IS_TOKEN_LIKE,
+    "wasm.funcref": TARGET_HAS_ZERO_INIT | TARGET_CAN_BE_GLOBAL | TARGET_CAN_BE_LOCAL,
+    "wasm.externref": TARGET_HAS_ZERO_INIT | TARGET_CAN_BE_GLOBAL | TARGET_CAN_BE_LOCAL,
+}
+_TARGET_PREFIX_PROPERTIES: tuple[tuple[str, int], ...] = (
+    ("spirv.", TARGET_HAS_ZERO_INIT | TARGET_CAN_BE_GLOBAL | TARGET_CAN_BE_LOCAL),
+    ("dx.", TARGET_CAN_BE_GLOBAL | TARGET_CAN_BE_LOCAL | TARGET_IS_TOKEN_LIKE),
+)
+
+
+def target_type_properties(type: TargetExtType) -> int:
+    """The `TARGET_*` properties of a target extension type."""
+    properties = _TARGET_PROPERTIES.get(type.name)
+    if properties is not None:
+        return properties
+    for prefix, properties in _TARGET_PREFIX_PROPERTIES:
+        if type.name.startswith(prefix):
+            return properties
+    return 0
+
+
+def contains_non_global_target_type(type: Type) -> bool:
+    """Whether `type` is, or holds in an array or struct, a target extension
+    type that cannot be the type of a global variable."""
+    if isinstance(type, TargetExtType):
+        return not target_type_properties(type) & TARGET_CAN_BE_GLOBAL
+    if isinstance(type, (ArrayType, StructType)):
+        return any(contains_non_global_target_type(t) for t in type.contained_types)
+    return False
+
+
 def make_basic_type(name: str, _size_bytes: int | None) -> Type:
     def size_bytes(_self: object) -> int | None:
         return _size_bytes
