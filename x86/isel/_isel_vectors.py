@@ -629,8 +629,9 @@ def _ymm_shuffle(
     mask: tuple[int | None, ...],
 ) -> Value:
     """The shuffles of 256-bit vectors that vector legalization lets
-    through: broadcasts of a scalar, and the halves that piece mode takes
-    apart and puts together around conversions between 128 and 256 bits."""
+    through: broadcasts of a scalar, the halves that piece mode takes
+    apart and puts together around conversions between 128 and 256 bits,
+    and the quarters and eighths it takes out for wider extensions."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     lanes = typ.num_elements
@@ -650,6 +651,15 @@ def _ymm_shuffle(
     ):
         # vextracti128: the upper half, or a copy of the lower one.
         return _extract_half(ctx, block, a, start != 0)
+    if (
+        source_bits == 256
+        and result_bits in (32, 64)
+        and defined
+        and (start := defined[0][1] - defined[0][0]) >= 0
+        and all(lane == start + i for i, lane in defined)
+        and start // (lanes // 2) == (start + len(mask) - 1) // (lanes // 2)
+    ):
+        return _quarter(ctx, block, a, start * element_bits(typ) // 8)
     if (
         source_bits == 128
         and result_bits == 256
@@ -683,6 +693,30 @@ def _ymm_shuffle(
         isel._isel_reg_op(ctx, both, insert.OP_src2, b)
         return add_reg_res(both, insert.RES_dst)
     raise ValueError(f"Unsupported 256-bit shuffle {mask} in {instruction.name.name}")
+
+
+def _quarter(ctx: X86ISel, block: Block, value: Value, offset: int) -> Value:
+    """The bytes of the 256-bit `value` from `offset` on, within one half, at
+    the bottom of an XMM register, as piece mode takes a quarter or an
+    eighth of a YMM register apart for the extensions that widen it four
+    or eight times (LLVM: `vextracti128`, then `vpshufd`). The lower half
+    is shifted in place."""
+    if offset == 0:
+        return _extract_half(ctx, block, value, False)
+    upper = offset >= 16
+    if upper:
+        value = _extract_half(ctx, block, value, True)
+        offset -= 16
+        if offset == 0:
+            return value
+    # The VEX form, untied, as reading part of a YMM register needs: piece
+    # mode keeps 256-bit vectors to AVX2.
+    op = ins.I_VPSRLDQri
+    shift = new_mi_operation(op, block, op.properties_type(src2=offset))
+    _reg_op(ctx, shift, op.OP_src1, value)
+    if not upper:
+        _low_half(shift, 0)
+    return add_reg_res(shift, op.RES_dst)
 
 
 def _extract_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Value:
@@ -1019,7 +1053,13 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         # pmovsx/pmovzx extend the low lanes to any wider size at once.
         stem = "PMOVSX" if instruction.name is generic_ops.I_SExt else "PMOVZX"
         letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
-        op = getattr(ins, f"I_{stem}{letter[width]}{letter[target_width]}rr")
+        pair = f"{letter[width]}{letter[target_width]}"
+        folded = _extend_load(
+            ctx, instruction, block, getattr(ins, f"I_{stem}{pair}rm")
+        )
+        if folded is not None:
+            return folded
+        op = getattr(ins, f"I_{stem}{pair}rr")
         return _unary(ctx, block, op, result)
     while width < target_width:
         zero = _bits(ctx, 0)
@@ -1031,6 +1071,25 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         result = _binary(ctx, block, unpack[width], result, high)
         width *= 2
     return result if g.is_selected(result, ctx.function) else Forward(result)
+
+
+def _extend_load(
+    ctx: X86ISel, instruction: Operation, block: Block, op: MIOperationName
+) -> Value | None:
+    """`pmovsx`/`pmovzx` reading the lanes it extends from memory, where they
+    are a load only it reads, as LLVM folds them. The memory operand is as
+    wide as those lanes, without an alignment requirement."""
+    (source,) = g.data_inputs(instruction)
+    match = isel._match_load_address_operand(ctx, source, hoist_consumer=instruction)
+    if match is None:
+        return None
+    load, address = match
+    op = _form(ctx, op)
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+    isel._isel_address_op(ctx, operation, op.OP_src, address)
+    isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _halve_lanes(

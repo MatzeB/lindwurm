@@ -373,6 +373,8 @@ class Context:
         default_factory=dict, repr=False
     )
     states: dict[Operation, list[Value]] = field(default_factory=dict, repr=False)
+    # Loads whose chunks extensions load on their own (`_subvector()`).
+    narrowed: list[Operation] = field(default_factory=list, repr=False)
 
 
 def _piece_types(ctx: Context, typ: VectorType) -> tuple[Type, ...]:
@@ -1147,6 +1149,32 @@ def _subvector(
     if _lanes(ctx, value):
         return _reassemble(ctx, value, start, lanes)
     owner = value.owner
+    if (
+        isinstance(owner, Operation)
+        and owner.name is ops.I_Load
+        and not g.attr(owner, "volatile")
+        and g.attr(owner, "ordering") is None
+        and _only_extended(value)
+    ):
+        # A load that only extensions widen loads each chunk they take on
+        # its own, as LLVM narrows a load feeding an extension: one
+        # `pmovsx`/`pmovzx` from memory each instead of a vector load and
+        # a shift per chunk.
+        key = (value, start, lanes, owner)
+        if owner not in ctx.narrowed:
+            ctx.narrowed.append(owner)
+        if key not in ctx.chunks:
+            offset = start * ctx.layout.store_size(typ.element_type)
+            ctx.chunks[key] = _emit(
+                ctx,
+                owner,
+                ops.I_Load,
+                part,
+                [_address(ctx, owner, g.data_inputs(owner)[0], offset)],
+                state=_load_state(ctx, owner),
+                align=_alignment(ctx, owner, offset),
+            ).results[0]
+        return ctx.chunks[key]
     if isinstance(owner, Operation) and _mask_compare(owner):
         # A compare's mask, made chunk by chunk where its extension reads it.
         key = (value, -1 - start * 1024 - lanes, False)
@@ -1489,6 +1517,14 @@ def _lane(
             return _get_piece(ctx, value, index), number
         number -= part_type.num_elements
     raise AssertionError("Invalid vector lane")
+
+
+def _only_extended(value: Value) -> bool:
+    """Whether every use of `value` is an integer extension of it."""
+    return bool(value.uses) and all(
+        isinstance(use, OpOperand) and use.owner.name in (ops.I_SExt, ops.I_ZExt)
+        for use in value.uses
+    )
 
 
 def _only_extracted(value: Value) -> bool:
@@ -2125,7 +2161,30 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
     assert all(not argument.uses for argument in arguments)
     for operation in affected:
         invalidate_operation(operation)
+    _finish_narrowed(ctx, set(affected))
     return True
+
+
+def _finish_narrowed(ctx: Context, rewritten: set[Operation]) -> None:
+    """Order what came after a whole load whose chunks were loaded on their
+    own after those loads too, and drop the load once nothing reads it. A
+    split load is rewritten, and its state replaced, like any other."""
+    for load in ctx.narrowed:
+        if load in rewritten:
+            continue
+        chunks = ctx.states.get(load, [])
+        (state,) = (r for r in load.results if r.type is type_state)
+        uses = list(state.uses)
+        if load.results[0].uses:
+            replacement = join_states(load.block, [state, *chunks])
+        else:
+            replacement = join_states(load.block, chunks, fallback=_state_input(load))
+        for use in uses:
+            use.set(replacement)
+        if not load.results[0].uses:
+            remove_operands(load, 0, len(load.operands))
+            invalidate_operation(load)
+    ctx.narrowed.clear()
 
 
 def _check_target_intrinsics(ctx: Context, component: list[Operation]) -> None:

@@ -387,6 +387,15 @@ code shows in the existing captures and is checked there.
    LLVM's per-type legality cannot see. Without AVX2 LLVM makes the 256-bit
    types legal as well and splits the integer operations; that can follow
    once selection has those AVX forms.
+
+   Loads that extensions narrow: a plain load whose only readers are
+   integer extensions gives each chunk they take a load of its own
+   (`_subvector()`), from the load's state, as LLVM's DAG combiner narrows a
+   load feeding an extension. The chunk loads become `pmovsx`/`pmovzx` from
+   memory, where a shuffle per chunk out of the loaded register was needed
+   before. A split load is rewritten as any other; a whole one goes once
+   nothing reads it, and what followed it is ordered after the chunk loads
+   (`_finish_narrowed()`). Volatile and atomic loads stay.
 10. **Expansions on legal types** (done for reductions).
     `OperationAction.EXPAND` and `_expand()`: a reduction the policy
     expands becomes a tree of halves before the graphs are formed (LLVM's

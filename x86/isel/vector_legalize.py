@@ -294,13 +294,6 @@ def _ymm_conversion(operation: Operation) -> bool:
             and integer.element_type == IntegerType(32)
             and floating.element_type is typ_float
         )
-    if (
-        element_bits(source) < element_bits(result)
-        and element_bits(source) * source.num_elements >= 256
-        and element_bits(result) != 2 * element_bits(source)
-    ):
-        # Piece mode would take quarters out of a YMM register.
-        return False
     s, r = source.element_type, result.element_type
     if name in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc):
         return isinstance(s, IntegerType) and isinstance(r, IntegerType)
@@ -773,14 +766,18 @@ def _cost(
     """An estimate of the instructions `policy` gives the packed operations
     of `component`: one per piece of its widest vector, and for one the
     policy narrows (`narrow_lanes()`) one per 128-bit chunk and one for
-    each 256-bit piece it takes apart or puts together. Operations that
-    unroll cost the same with either policy."""
+    each 256-bit piece it takes apart or puts together. A shuffle costs
+    by its result and the pieces its mask reads (`_shuffle_cost()`).
+    Operations that unroll cost the same with either policy."""
     total = 0
     for operation in component:
         if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
             continue
         types = _vector_types(operation)
         if not types or rejects(policy, operation, layout):
+            continue
+        if operation.name is ops.I_ShuffleVector:
+            total += _shuffle_cost(policy, operation, layout)
             continue
         pieces = [len(policy.pieces(t, layout)) for t in types]
         if policy.narrow_lanes(operation, layout) is None:
@@ -794,6 +791,41 @@ def _cost(
         )
         total += chunks + wide
     return total
+
+
+def _shuffle_cost(
+    policy: X86VectorLegalization, operation: Operation, layout: DataLayout
+) -> int:
+    """A shuffle builds each result piece from the source pieces its lanes
+    come from: one instruction per piece. Narrowed, it works on 128-bit
+    chunks, takes each 256-bit source piece its mask reads apart, and puts
+    each 256-bit result piece together; a splat of one lane of a wide
+    vector reads one piece of it, not all."""
+    result = g.value_type(operation.results[0])
+    source = g.value_type(operation.operands[0].value)
+    assert isinstance(result, VectorType) and isinstance(source, VectorType)
+    result_pieces = len(policy.pieces(result, layout))
+    if policy.narrow_lanes(operation, layout) is None:
+        return result_pieces
+    mask = g.vector_mask(operation.results[0]) or ()
+    bits = element_bits(source)
+    piece_lanes = max(
+        (
+            t.num_elements
+            for t in policy.pieces(source, layout)
+            if isinstance(t, VectorType)
+        ),
+        default=1,
+    )
+    read = {
+        (lane // source.num_elements, lane % source.num_elements // piece_lanes)
+        for lane in mask
+        if lane is not None
+    }
+    wide_source = len(read) if bits * piece_lanes >= 256 else 0
+    result_bits = element_bits(result) * result.num_elements
+    chunks = -(-result_bits // 128)
+    return chunks + wide_source + (result_pieces if result_bits >= 256 else 0)
 
 
 def legalize_x86_vectors(

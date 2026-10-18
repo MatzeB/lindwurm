@@ -577,9 +577,9 @@ time a change before keeping it.
    inserts and `movd`/`movq` builds with exact access widths. See
    doc/x86_vectors.md and the benchmark log. Left: other multiply-add
    arrangements and shapes, and folding widening loads into `pmovsx`/
-   `pmovzx` rather than keeping separate loads and casts. Direct wide
-   i16-to-i64 extensions still block YMM component selection; staging
-   them through i32 or folding the widening loads could remove that gap.
+   `pmovzx` rather than keeping separate loads and casts. GSM's factor-four
+   `sext <32 x i16>` to `<32 x i64>` now stays in YMM registers, with the
+   widening loads folded into `vpmovsxwq` from memory.
 8. **YMM cross-half shuffles and lane-0 extract/insert** (~1e10; TSVC
    s116/s128/s254, PAQ8p, ReedSolomon, puzzle, loop_unroll): select
    `vpermpd`/`vpermps`/`vperm2f128`/`vpermd`/`vpblendd`/`vpalignr`, use the

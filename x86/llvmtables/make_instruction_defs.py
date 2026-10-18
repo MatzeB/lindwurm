@@ -324,6 +324,12 @@ def adjust(data: dict[str, Instance]) -> None:
     ]:
         for name in (f"{stem}rm", f"V{stem}rm", f"V{stem}Yrm"):
             data[name]["mayLoad"] = 1
+    # Extensions from memory, which reads only as much as the lanes take.
+    for kind in ("SX", "ZX"):
+        for pair in ("BW", "BD", "BQ", "WD", "WQ", "DQ"):
+            stem = f"PMOV{kind}{pair}"
+            for name in (f"{stem}rm", f"V{stem}rm", f"V{stem}Yrm"):
+                data[name]["mayLoad"] = 1
     for name in ("VMOVSSmr", "VMOVSDmr", "VMOVUPSmr", "VMOVUPSYmr"):
         data[name]["mayStore"] = 1
     # Masked stores: their patterns are intrinsics, which do not say so.

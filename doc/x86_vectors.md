@@ -226,7 +226,12 @@ Implemented operations:
   vector shapes. Truncation first sign-extends each lane's retained low bits,
   making signed saturation packs exact. Qword-to-dword truncation gathers the
   low halves with PSHUFD. Extensions unpack with zero or replicated sign
-  bits, or with SSE4.1 are one PMOVSX/PMOVZX to any wider lane.
+  bits, or with SSE4.1 are one PMOVSX/PMOVZX to any wider lane. Where the
+  lanes are a load only the extension reads, PMOVSX/PMOVZX reads them from
+  memory (`_extend_load()`), as LLVM folds it; the memory operand is as wide
+  as the lanes and needs no alignment. Vector legalization gives such a
+  load's chunks loads of their own (doc/vector_legalization.md, step 9,
+  "Loads that extensions narrow").
 - A signed i32 clamp to `[-32768, 32767]` followed by i16 truncation
   becomes PACKSSDW, in either clamp order and with commuted splat bounds.
   A tighter clamp keeps its min/max but needs no truncation shifts before
@@ -416,7 +421,19 @@ of 256 bits, which piece mode puts together from or takes apart into halves:
 `vextracti128` takes a half out (`$0` copies the lower one, where LLVM reads
 it in place), and two halves join by `vinserti128` into a zeroed register
 (`_ymm_shuffle()`), as no instruction reads an XMM value as the low half of
-a YMM operand in our register model.
+a YMM operand in our register model. An extension that widens four or eight
+times takes quarters or eighths of a 256-bit source: `vpsrldq` of the low
+half read in place, or of the upper half after `vextracti128`, then one
+`vpmovsx`/`vpmovzx` to a YMM register (`_quarter()`), as LLVM's
+`vextracti128` and `vpshufd`. A source that is a load loads each of them on
+its own instead. So GSM's words multiplied as longs stay in YMM registers.
+
+The choice between YMM and 128-bit pieces estimates each shuffle by what
+it builds rather than by its widest operand (`_shuffle_cost()`): one
+instruction per result piece, and narrowed, one per 128-bit chunk, one per
+256-bit source piece its mask reads and one per 256-bit result piece put
+together. A splat of one lane of a wide vector, which the SLP vectorizer
+makes for GSM's products, reads a single piece of it.
 
 An extract takes the lane out of the 128-bit half that holds it
 (`vextracti128`, then as for 128 bits). A chain of inserts, each read only

@@ -54,22 +54,21 @@ func @sext8_32 {
 //     %17:x.eflags = x.CMP32ri [127] %27:x.gr64<sub_32bit>
 //     %18:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %17:x.eflags
 //     %19:x.gr64<sub_32bit> = x.MOVZX32rr8 %18:x.gr64<sub_8bit>
-//     %20:x.gr64<sub_32bit> = x.VPEXTRDrri [3] %28:x.vr128
-//     %21:x.eflags = x.CMP32ri [4294967295] %29:x.gr64<sub_32bit>
+//     %20:x.gr64<sub_32bit> = x.VPEXTRDrri [3] %29:x.vr128
+//     %21:x.eflags = x.CMP32ri [4294967295] %31:x.gr64<sub_32bit>
 //     %22:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %21:x.eflags
 //     %23:x.gr64<sub_32bit> = x.MOVZX32rr8 %22:x.gr64<sub_8bit>
-//     %24:x.eflags = x.CMP32ri [4294967168] %30:x.gr64<sub_32bit>
+//     %24:x.eflags = x.CMP32ri [4294967168] %32:x.gr64<sub_32bit>
 //     %25:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %24:x.eflags
 //     %26:x.gr64<sub_32bit> = x.MOVZX32rr8 %25:x.gr64<sub_8bit>
-//     %27:x.gr64<sub_32bit> = x.VPEXTRDrri [2] %28:x.vr128
-//     %28:x.vr128 = x.VPMOVSXBDrr %32:x.vr128
-//     %29:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %28:x.vr128
-//     %30:x.gr64<sub_32bit> = x.VPEXTRDrri [1] %28:x.vr128
-//     %31:state, %32:x.vr128 = x.VMOVSSrm [@sext8_32.in@RIPREL] %33:state
-//     %33:state = g.arbitrary [state]
+//     %27:x.gr64<sub_32bit> = x.VPEXTRDrri [2] %29:x.vr128
+//     %28:state, %29:x.vr128 = x.VPMOVSXBDrm [@sext8_32.in@RIPREL] %30:state
+//     %30:state = g.arbitrary [state]
+//     %31:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %29:x.vr128
+//     %32:x.gr64<sub_32bit> = x.VPEXTRDrri [1] %29:x.vr128
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%34:state, %35:x.rax, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):
+//   ^exit(%33:state, %34:x.rax, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
 // }
 // ```
 // Guard mul4: mul <4 x i32> %v, <i32 17, i32 4275878552, i32 65537, i32
