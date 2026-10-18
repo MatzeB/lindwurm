@@ -8740,3 +8740,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   and the general solver. Full-suite/final-pass corpus replay was not repeated
   for this analysis-only chunk; transformation execution/output coverage is
   unchanged.
+
+## 2026-10-17 — Target-aware fixup grouping and register arithmetic
+
+- Added native lsr_registers arithmetic, pointer-base cancellation, symbol/unknown
+  extraction and iterative immediate extraction through recurrence starts.
+  Register operations validate arena, loop scope, native scalar widths and bases.
+  Shared expressions are hashable for grouping and expose type-layout widths.
+- Added typed target policy hooks with the reference x86 small/PIC address rules,
+  signed32 immediates and feature options. Cost fields/order remain provisional;
+  detailed cost modeling is explicitly deferred until more of x86 is modeled,
+  per user direction. Further decomposition/division/extension register helpers,
+  formulas, general selection/expansion and exit preparation remain open.
+- Added target-aware exact-slot fixup groups: foldable offsets, reconciled spans,
+  mixed access types, latest-group lookup, retained post flags and PHI placement.
+  Classified snapshots now retain their loop header to reject cross-loop inputs.
+  Neither inputs nor IR are changed by grouping.
+- Extended iv_users with --groups. Pinned actual Python _get_use and
+  _reconcile_new_offset observations cover 74 groups, 95 exact-slot fixups and
+  43 processed sets (212 observations), with three documented stored-pointer
+  slot-role refinements. Tests compare both loop orders and independently
+  reconstruct modular address reads. New offset fixture is LLVM 21.1.8 verified;
+  checks cover signed32 span splits, wide constants, symbols, scale constraints,
+  overflow, preserved pointer bases and foreign-expression rejection.
+- Confirmed PY-016: Python drops high bits when extracting an i64 immediate
+  from an i128 constant with nonzero low bits. The committed read-only reproducer
+  checks reconstruction and two passing controls. Rust retains the high remainder
+  and tests widths 1–257. This is a helper-level bug, not a demonstrated final-pass
+  miscompilation. Python source was not modified.
+- Gates pass: 69 focused tests across eight targets
+  (/tmp/llparse_fixup_groups_focused_tests.log), all-target Clippy with warnings
+  denied (/tmp/llparse_fixup_groups_clippy.log), formatting and diff checks.
+  The affected diagnostic was rebuilt in the main target. Raw/classified live
+  comparisons retain all 122 observations each; the grouped comparison passes
+  all 212. Logs: /tmp/llparse_fixup_groups_{raw_live,classified_live,live}.log.
+- General transformation execution and final-pass parity remain unchanged;
+  this is an analysis/grouping chunk, so full-suite and broad corpus replay were
+  not repeated. The roadmap now states the backend handoff criterion: general
+  rewrites and native expansion must work end to end with understood corpus
+  differences; target selection/cost limitations should then drive x86 work.

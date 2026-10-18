@@ -62,19 +62,20 @@ case. Those numbers do not establish general strength-reduction parity.
    ordered by reverse function layout, with precise OperandIds and processed
    instruction sets. Repeated operands retain separate slots in one user/value
    record. lsr_uses now classifies post-increment reads, exact memory roles,
-   compare-to-zero expressions and PHI-edge placement. Next port register/
-   immediate operations and target offset legality for fixup grouping, followed
-   by exit-condition, maximum and shadow-IV preparation. Compare expression,
+   compare-to-zero expressions and PHI-edge placement. Native register arithmetic,
+   immediate extraction and target-aware fixup grouping are now available.
+   Exit-condition, maximum and shadow-IV preparation remain. Compare expression,
    offset and post-inc decisions as well as use order and final functions.
 
 4. **Formulas and x86 policy.**
-   Port register operations, Formula, legality and Cost, followed by all candidate
-   generators and filtering/narrowing heuristics. The x86 policy needs address
-   legality, immediates, cost ordering, APX register-count and fusion options;
-   full instruction/register definitions are not needed for these hooks.
+   Basic register arithmetic and x86 address/immediate legality hooks are present.
+   Port the remaining decomposition/division/extension helpers, Formula and
+   candidate generation. Keep costs provisional: cost tuning and detailed target
+   modeling are deferred until more of the x86 backend exists. Full instruction/
+   register definitions are not needed for the current legality hooks.
 
 5. **Search and native expansion.**
-   Port baseline costing and pruned selection, then materialize selected formulas
+   Use a minimal baseline ranking and selection, then materialize selected formulas
    through owned expression plans and native graph editors. Preserve pointer
    bases, integer widths, PHI edge semantics and native use identities. Expansion
    must place invariants/recurrences correctly, reuse computations and handle
@@ -411,7 +412,51 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --classify --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
 ```
 
-Offset extraction, foldability and grouping depend on register-expression
-operations and target policy, which are next. Exit preparation and the general
-formula/cost/search/expansion solver remain unported; this classification does
-not yet rewrite the graph.
+Target-aware offset extraction and grouping are now available as described
+below. Exit preparation and the general formula/search/expansion solver remain
+unported; this classification does not yet rewrite the graph.
+
+
+## Target-aware initial fixup groups
+
+`lsr_registers` provides checked native register arithmetic, pointer-base
+cancellation, symbol extraction and iterative immediate extraction through
+recurrence starts. Constants wider than 64 bits retain the high remainder when
+an i64 immediate is extracted (Python PY-016). Further register decomposition,
+exact division and extension operations still need porting for formula generation.
+
+`lsr_policy` supplies typed target hooks and the reference x86 small/PIC address
+legality rules, signed32 immediates and feature flags. Cost fields and ordering
+are provisional reference scaffolding; detailed cost modeling is a TODO, deferred
+by agreement until more of the x86 backend is modeled.
+
+`lsr_fixups::group_fixups` groups classified exact operand occurrences by
+expression and kind, extracts only foldable immediates and reconciles offset
+ranges. Mixed address access types become unspecified; incompatible spans split
+groups. It retains precise OperandIds, post-increment reads and PHI placement,
+checks source snapshots and loop/arena ownership, and leaves the IR untouched.
+
+The pinned inventory has 74 groups, 95 exact-slot fixups and 43 loop processed
+sets (212 observations), generated with the actual Python `_get_use` and
+`_reconcile_new_offset` helpers. Documented slot-role refinements preserve stored
+pointer values as Basic. These are initial groups before exit preparation,
+formula generation or search, not parity with the full reference `plan()`.
+Tests compare both loop orders and independently reconstruct modular address
+reads; boundary checks cover x86 scales, symbols, offset ranges and overflow.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example iv_users
+~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --groups --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
+```
+
+## When to move on to the x86 backend
+
+Prioritize a usable general rewrite path: basic formula construction/selection,
+native expansion, remaining exit preparation and end-to-end corpus comparisons.
+Keep cost heuristics minimal while doing that. The handoff point is when general
+recurrences are being rewritten correctly, remaining corpus failures are understood,
+and the largest limitations concern target instruction selection or target costs.
+At that point, completing the x86 backend should take priority over tuning LSR.
+We have not reached this point: the analysis/grouping APIs above are not yet
+connected to the general transformation, and final-pass parity remains as reported
+at the top of this document.

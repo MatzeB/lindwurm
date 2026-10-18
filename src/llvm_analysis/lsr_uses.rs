@@ -53,6 +53,7 @@ pub struct ClassifiedOperand {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassifiedCounterUse {
+    pub header: BlockId,
     /// Original expression and native operand identities; the post flag is
     /// updated on this owned copy. The caller's records remain unchanged.
     pub counter_use: CounterUse,
@@ -132,6 +133,7 @@ pub fn classify_counter_uses(
         let mut counter_use = use_.clone();
         counter_use.post_increment = decision.is_post_increment();
         result.push(ClassifiedCounterUse {
+            header,
             counter_use,
             decision,
             expression,
@@ -140,7 +142,7 @@ pub fn classify_counter_uses(
     }
     Ok(result)
 }
-fn validate_snapshot(
+pub(super) fn validate_snapshot(
     analysis: &LoopRecurrences<'_>,
     header: BlockId,
     use_: &CounterUse,

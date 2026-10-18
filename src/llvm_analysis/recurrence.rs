@@ -276,7 +276,11 @@ impl<'m> RecurrenceExpressions<'m> {
     /// Scalar integer and pointer widths use native types and the supplied
     /// target layout. Other types are outside this expression domain.
     pub fn value_bits(&self, value: ValueId) -> Result<Option<u32>, RecurrenceError> {
-        let ty = self.module.resolve_type(&self.module.value(value)?.ty)?;
+        self.type_bits(&self.module.value(value)?.ty)
+    }
+    /// Scalar widths of a native type in this context's target layout.
+    pub fn type_bits(&self, ty: &Type) -> Result<Option<u32>, RecurrenceError> {
+        let ty = self.module.resolve_type(ty)?;
         let bits = match ty {
             Type::Integer(bits) | Type::Byte(bits) => *bits,
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {

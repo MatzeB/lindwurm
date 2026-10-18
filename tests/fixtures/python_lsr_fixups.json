@@ -1,0 +1,72 @@
+{
+  "python_revision": "25e56113b6db2ba06884855ef1eb7b9d163d6f68",
+  "inputs": {
+    "llvm_analysis/recurrence.py": "32b6df0fbcd87a788dc8b853d09adc79aae78b3c8580a58522e304f12fea41ea",
+    "llvm_analysis/loops.py": "97c91bce31e8a590ec2886b32e2e65c1755fe5d7ebc59c1090a4ee17edad07b7",
+    "isel/preparation.py": "d3bde8ff0ecea3e15c89bd314b892b9ccf7ff8427f03ffc818285f4ff133e41c",
+    "isel/strength_reduction.py": "0e0dfe3df5294bfad79d80505e9b1c2bebcce6e8f1611eabcd9d7e806b2c5785",
+    "isel/lsr_formula.py": "6e6940a90a5e0ab39e42c35fccff413895f9cbe99668495e77a64f7e20a337d1",
+    "x86/strength_reduction.py": "3cdf809b17f5565d4f3dfc6fff93c55539ccfd482d0f74031a69f3b6a049c7c8"
+  },
+  "fixtures": {
+    "recurrence_expressions.ll": "1e0734a3ec65a37976e59bd92333a4ab515df53e819efc0fe7c77f61c0e1785b",
+    "recurrence_merges.ll": "6cc43be76facf81c1e44273473a34e2cdaf86da760d02c6db2ae6f07296edbbf",
+    "recurrence_invariants.ll": "ec3d2bfcc254f2409a03511c4be9bb48a4e5d117bf5e5a2e5b1219a07e03b3b1",
+    "recurrence_entries.ll": "f15e53133bda467f902ef801d87db7161d61a070a9c3a3f844aefbd94af94bbb",
+    "recurrence_products.ll": "92c31c958da4a1107da327687765339540457aedf877874ecedd3f8017c3a823",
+    "recurrence_quotients.ll": "190ba276ad24e13d980a6c9e88d30c64224f8c6e0c4b683f0b0cc6b5e81233e0",
+    "recurrence_minmax.ll": "2b91a13d04a0b276340b0f78d8a47f5b3f9ce14c010c62bd2318feb05df9f408",
+    "recurrence_enclosing.ll": "33c1e26f1cdecde18ee614dab50bc207d0cac0a90438cb222da0ed7d76cfc7ff",
+    "recurrence_extensions.ll": "3a91ed4572e60b8cf723a515a0704816c733f3cd84dbc68326a362fce9bd24aa",
+    "recurrence_shifted.ll": "2c150e3afb713816683e36d48f23b68522726fc8e4073a2780a8514c3c014708",
+    "iv_users.ll": "7cd1549c4e49ff7cfde8ce2c3017407c2e6fcc215e1cab124a346682a4dfb454",
+    "lsr_uses.ll": "64266e682fda089f0dd9544925764398dd7d9be52f3d81315961bb7a12f95c93",
+    "lsr_fixups.ll": "96f060debaa8c2894ee8ae9b6995a98e508abea2287d0d699baa5ce02a97e57e"
+  },
+  "observations": 212,
+  "uses": 0,
+  "loops": 43,
+  "output_sha256": "2a6558b24c5c0f53f76fccf707157e7df4ee4795ee2e6e325ffc1dba90490116",
+  "slot_role_refinements": [
+    {
+      "key": [
+        "iv_users.ll",
+        "pointers",
+        "loop",
+        "1",
+        "0"
+      ],
+      "python_group_kind": "address",
+      "native_slot_kind": "basic",
+      "reason": "This slot stores the pointer value; only the other slot is a memory address."
+    },
+    {
+      "key": [
+        "lsr_uses.ll",
+        "memory",
+        "loop",
+        "3",
+        "0"
+      ],
+      "python_group_kind": "address",
+      "native_slot_kind": "basic",
+      "reason": "This slot stores the pointer value; only the other slot is a memory address."
+    },
+    {
+      "key": [
+        "lsr_fixups.ll",
+        "offsets",
+        "loop",
+        "2",
+        "0"
+      ],
+      "python_group_kind": "address",
+      "native_slot_kind": "basic",
+      "reason": "This slot stores the pointer value; only the other slot is a memory address."
+    }
+  ],
+  "phase": "initial target-aware fixup grouping before exit preparation, formulas or search",
+  "groups": 74,
+  "fixups": 95,
+  "slot_semantics": "Invoke actual _get_use/_reconcile_new_offset once per exact operand role; repeated operands remain separate fixups."
+}

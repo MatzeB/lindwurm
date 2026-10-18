@@ -535,3 +535,22 @@ Expected observations on the recorded Python revision:
 
 When an upstream fix lands, retain its reproducer and record the fixing revision
 and the changed observation here.
+
+## PY-016: ExtractImmediate loses the high bits of a wide integer
+
+**Affected:** `isel/lsr_formula.py::Registers._extract_immediate`, reproduced
+2026-10-17 at the pinned Python revision above.
+
+For an i128 register with constant `2^80 + 7`, `extract_immediate` returns an
+immediate of 7 and a zero remainder. Adding them reconstructs 7, losing `2^80`.
+The inner helper converts the constant to i64 and clears the entire constant
+rather than subtracting the extracted immediate. The outer helper preserves the
+original when the low 64 bits are zero, so `2^80` alone is a passing control;
+the ordinary i128 constant 7 also passes.
+
+Reproduce with `~/dev/llparse/.venv/bin/python scripts/reproduce_python_wide_immediate.py`.
+The script calls the actual register helper and checks reconstruction independently
+with Python integer arithmetic; it does not change the reference checkout.
+This is a helper-level correctness bug; no end-to-end miscompilation is claimed.
+The native `llvm_lsr_fixups` regression reconstructs constants modulo widths
+1, 8, 32, 64, 128 and 257, retaining wide high bits in the remainder.

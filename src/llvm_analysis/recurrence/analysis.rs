@@ -13,7 +13,7 @@ mod ranges;
 /// base is separate from its integer offset. No termination/no-wrap is implied.
 /// describe_any may retain opaque current-iteration terms in the start/step;
 /// describe filters those out using has_variant_terms.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Expression {
     pub ty: Type,
     pub start: Linear,

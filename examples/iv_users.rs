@@ -1,16 +1,20 @@
 //! Inspect native counter-user order, operand slots and processed instructions.
 use llparse::llvm_analysis::{
-    iv_users::collect_counter_uses, lsr_uses::classify_counter_uses, recurrence::LoopRecurrences,
+    iv_users::collect_counter_uses, lsr_fixups::group_fixups,
+    lsr_policy::X86StrengthReductionPolicy, lsr_uses::classify_counter_uses,
+    recurrence::LoopRecurrences,
 };
 use llparse::llvm_ir::{DataLayout, InstructionId, Module};
 use llparse::{llvm_parse, llvm_passes};
 use std::collections::HashMap;
-#[path = "support/recurrence.rs"]
-mod recurrence_format;
+#[path = "support/fixups.rs"]
+mod fixup_format;
+use fixup_format::recurrence_format;
 fn main() -> Result<(), String> {
     let path = std::env::args()
         .nth(1)
-        .ok_or("usage: iv_users FILE.ll [--classify]")?;
+        .ok_or("usage: iv_users FILE.ll [--classify|--groups]")?;
+    let groups = std::env::args().nth(2).as_deref() == Some("--groups");
     let classify = std::env::args().nth(2).as_deref() == Some("--classify");
     let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut module = llvm_parse::parse_module(&source).map_err(|e| e.to_string())?;
@@ -30,7 +34,20 @@ fn main() -> Result<(), String> {
                 .unwrap()
                 .unwrap_or("?");
             let report = collect_counter_uses(&mut analysis, header).map_err(|e| e.to_string())?;
-            if classify {
+            if groups {
+                let classified = classify_counter_uses(&mut analysis, header, &report.uses)
+                    .map_err(|e| e.to_string())?;
+                let grouped = group_fixups(
+                    &mut analysis,
+                    header,
+                    &classified,
+                    &X86StrengthReductionPolicy::default(),
+                )
+                .map_err(|e| e.to_string())?;
+                for row in fixup_format::rows(&analysis, &grouped, &labels) {
+                    println!("{function_name}\t{name}\t{row}");
+                }
+            } else if classify {
                 let classified = classify_counter_uses(&mut analysis, header, &report.uses)
                     .map_err(|e| e.to_string())?;
                 for (index, use_) in classified.iter().enumerate() {
