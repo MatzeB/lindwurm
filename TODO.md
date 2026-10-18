@@ -593,9 +593,10 @@ time a change before keeping it.
    emitted as `je exit` + `jmp header` (`_emit_conditional`, block layout;
    em3d 3.5e9). Loop-carried copies and the shared LEA of seidel-2d are
    under "Smaller items".
-10. **Small items with large ratios**: `bitreverse` through GFNI or `pshufb`
-    nibble tables (`_bitreverse` in `x86/isel/_isel_intrinsics.py`;
-    revertBits 4.4 times), `floor` as `vroundpd`/`roundsd` instead of libm
+10. **Small items with large ratios**: `bitreverse` now uses GFNI or SSSE3
+    nibble tables for scalar and packed integers, retaining packed vectors
+    through legalization (doc/x86_vectors.md). Left: `floor` as
+    `vroundpd`/`roundsd` instead of libm
     (mpeg2 IDCT), fast-math FMA contraction and `rsqrt` (HACC).
 
 11. **`sqrt` with errno: hardware path plus cold libcall** (SmallPT

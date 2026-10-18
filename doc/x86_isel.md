@@ -746,7 +746,8 @@ for one variable, which it does, where llc calls again.
   Byte-tree recognition happens earlier in generic MIR (see
   [Combining byte accesses](isel.md#combining-byte-accesses)), enabled for
   unaligned accesses up to eight bytes in both x86 pipeline drivers.
-  `llvm.bitreverse` is
+  `llvm.bitreverse` uses GFNI or SSSE3 when available (doc/x86_vectors.md).
+  Its baseline expansion is
   `bswap`, then nibbles, pairs of bits and single bits swapped with masks,
   shifts and `or`, as LLVM expands it without GFNI. Scalar `llvm.ctpop` at
   8/16/32/64 bits expands into masked pairwise sums in `isel/expand.py`, without

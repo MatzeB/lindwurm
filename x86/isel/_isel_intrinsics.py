@@ -11,8 +11,9 @@ Byte swaps delegate to the feature-aware selector. The forms follow LLVM's:
 - `cttz` is BSF with the width as fallback. For i8 and i16, a bit set just
   above the width ends the search there instead.
 - `bswap` is BSWAP, or for i16 a rotation by eight.
-- `bitreverse` is `bswap`, then nibbles, pairs of bits and bits swapped with
-  masks, shifts and OR, as LLVM expands it without GFNI.
+- `bitreverse` uses a GFNI byte matrix or SSSE3 nibble lookups, with BSWAP
+  for wider scalars. Without those features it swaps nibbles, pairs and
+  individual bits with masks, shifts and OR.
 - `{s,u}{add,sub,mul}.with.overflow` is the arithmetic instruction with SETO,
   or SETB for an unsigned sum or difference. The `{iN, i1}` result goes to
   `ISelContext.aggregate_parts` like any struct (`x86/isel/_isel_eh.py`).
@@ -39,8 +40,10 @@ from mir.mioperation import MIOperationName, new_mi_operation
 
 from .. import isel
 from ..gen import instructions as insn
+from ..gen.features import X86Feature
 from ..gen.registers import CLS_GR64
 from ..operands import CCODE, add_reg_op, add_reg_res
+from . import _isel_vectors
 from ._isel_bswap import byte_swap
 from .isel_context import X86ISel
 
@@ -180,6 +183,17 @@ def _bitreverse(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
     block = isel_parent(ctx, llvm_call)
     (source_value,) = g.call_arguments(llvm_call)
+    if ctx.policy.features & (X86Feature.FeatureGFNI | X86Feature.FeatureSSSE3):
+        # Move only the logical scalar bits; the rest of the XMM carrier
+        # does not contribute to any observed byte.
+        source = (
+            byte_swap(ctx, llvm_call, source_value, bits) if bits > 8 else source_value
+        )
+        move = insn.I_MOV64toPQIrr if bits == 64 else insn.I_MOVDI2PDIrr
+        value = isel._register_move(ctx, block, move, source)
+        value = _isel_vectors.reverse_bits(ctx, block, value, 8)
+        move = insn.I_MOVPQIto64rr if bits == 64 else insn.I_MOVPDI2DIrr
+        return isel._register_move(ctx, block, move, value)
     if bits == 8:
         value = isel._isel_value_now(ctx, source_value)
         assert value is not None

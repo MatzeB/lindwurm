@@ -35,6 +35,29 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: packed and scalar bitreverse
+
+Implementation: the commit adding this entry, based on `885a9674`.
+A small `test/x86/vector/bitreverse.ll` reproducer compares the baseline
+checkout, this change, and LLVM 23.1.0 `llc -O2`, all with
+`+ssse3,+avx2,+gfni`. Static instruction counts include `ret` and
+`vzeroupper`, exclude directives, and do not estimate executed benchmark Ir.
+
+| Function | Baseline | GFNI | llc |
+|---|---:|---:|---:|
+| scalar i8 | 19 | 4 | 4 |
+| scalar i32 | 21 | 5 | 5 |
+| scalar i64 | 24 | 5 | 5 |
+| v16i8 | 341 | 4 | 4 |
+| v4i32 | 85 | 5 | 5 |
+| v4i64 | 88 | 6 | 6 |
+
+The reference-loop checker covers scalars i8 through i64 and every lane
+shape of 128- and 256-bit vectors with baseline SSE2, SSSE3, SSSE3/AVX2,
+GFNI without SSSE3, GFNI/AVX, and GFNI/SSSE3/AVX2. It checks every byte
+and pseudo-random wider values. Full revertBits timing and instruction
+measurements remain for the benchmark host.
+
 ## 2026-10-17: AVX masked loads and stores
 
 **Change:** masked loads and stores as `vmaskmov*` (`e33b58c`, with the

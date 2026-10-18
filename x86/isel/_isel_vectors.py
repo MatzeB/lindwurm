@@ -1515,6 +1515,69 @@ _MOVMSK = {
 }
 
 
+def reverse_bits(ctx: X86ISel, block: Block, source: Value, width: int) -> Value:
+    """Reverse bits in each integer lane, with a byte-wise GFNI matrix or
+    two PSHUFB nibble lookups. Wider lanes also reverse their byte order.
+    The same routine handles scalar values carried in the low XMM bits.
+    """
+    if width > 8:
+        if X86Feature.FeatureSSSE3 in ctx.policy.features:
+            size = width // 8
+            indices = bytes(i // size * size + size - 1 - i % size for i in range(16))
+            source = _binary(
+                ctx,
+                block,
+                ins.I_PSHUFBrr,
+                source,
+                _bits(ctx, int.from_bytes(indices, "little")),
+            )
+        else:
+            # GFNI is independently selectable from SSSE3. Reverse bytes
+            # with SSE2 swaps of adjacent groups inside each lane.
+            for shift in (8, 16, 32):
+                if shift >= width:
+                    break
+                mask = sum(((1 << shift) - 1) << i for i in range(0, 128, 2 * shift))
+                lo = _binary(ctx, block, ins.I_PANDrr, source, _bits(ctx, mask))
+                lo = _unary(ctx, block, ins.I_PSLLQri, lo, shift)
+                hi = _unary(ctx, block, ins.I_PSRLQri, source, shift)
+                hi = _binary(ctx, block, ins.I_PANDrr, hi, _bits(ctx, mask))
+                source = _binary(ctx, block, ins.I_PORrr, lo, hi)
+    if X86Feature.FeatureGFNI in ctx.policy.features:
+        size = 256 if ctx.ymm else 128
+        matrix = int.from_bytes(
+            bytes((1, 2, 4, 8, 16, 32, 64, 128)) * (size // 64), "little"
+        )
+        entry = vector_pool_entry(ctx.source, matrix, size)
+        op = ins.I_GF2P8AFFINEQBrmi
+        if ctx.ymm or X86Feature.FeatureAVX in ctx.policy.features:
+            op = ins.I_VGF2P8AFFINEQBrmi
+        op = _form(ctx, op)
+        operation = new_mi_operation(op, block, op.properties_type(src3=0))
+        add_state_op(operation, op.OP_state, isel.isel_arbitrary_state(ctx))
+        _reg_op(ctx, operation, op.OP_src1, source)
+        add_address_op(
+            operation,
+            op.OP_src2,
+            ConstantAddress(0, RelocationType.RIPREL, entry.name),
+            None,
+            None,
+            0,
+        )
+        add_state_res(operation, op.RES_state)
+        return add_reg_res(operation, op.RES_dst)
+    mask = _bits(ctx, int.from_bytes(b"\x0f" * 16, "little"))
+    lo = _binary(ctx, block, ins.I_PANDrr, source, mask)
+    hi = _unary(ctx, block, ins.I_PSRLWri, source, 4)
+    hi = _binary(ctx, block, ins.I_PANDrr, hi, mask)
+    table = bytes((0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15))
+    low_table = _bits(ctx, int.from_bytes(table, "little"))
+    high_table = _bits(ctx, int.from_bytes(bytes(i << 4 for i in table), "little"))
+    lo = _binary(ctx, block, ins.I_PSHUFBrr, high_table, lo)
+    hi = _binary(ctx, block, ins.I_PSHUFBrr, low_table, hi)
+    return _binary(ctx, block, ins.I_PORrr, lo, hi)
+
+
 def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     if name in _MOVMSK:
         # The sign bits of the lanes, in a 32-bit register.
@@ -1533,6 +1596,11 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         return None
     vector_bits(typ)
     width = element_bits(typ)
+    if isinstance(typ.element_type, IntegerType) and name.startswith(
+        "llvm.bitreverse."
+    ):
+        (source,) = g.call_arguments(call)
+        return reverse_bits(ctx, isel_parent(ctx, call), source, width)
     if typ.element_type not in (typ_float, typ_double):
         return None
     suffix = f"v{typ.num_elements}f{width}"

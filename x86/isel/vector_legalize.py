@@ -70,11 +70,19 @@ def _call_target(operation: Operation) -> str:
     return g.attr(operation.operands[0].value, "name", "") or ""
 
 
-def _native_intrinsic(operation: Operation, name: str) -> bool:
+def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> bool:
     """Whether vector selection has a packed form of element-wise intrinsic
     `name` (`select_intrinsic()`): `sqrt`, `fabs` and `fmuladd` of float and
-    double lanes. Selection checks the rest."""
+    double lanes, plus integer `bitreverse` with GFNI or SSSE3. Selection
+    checks the rest."""
     typ = g.attr(operation, "function_type").return_type
+    if (
+        isinstance(typ, VectorType)
+        and isinstance(typ.element_type, IntegerType)
+        and typ.element_type.bits in (8, 16, 32, 64)
+        and name.startswith("llvm.bitreverse.")
+    ):
+        return bool(features & (X86Feature.FeatureGFNI | X86Feature.FeatureSSSE3))
     return (
         isinstance(typ, VectorType)
         and typ.element_type in (typ_float, typ_double)
@@ -333,7 +341,7 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
                 for v in g.call_arguments(operation)
             )
         return lane_intrinsic(target) is not None and _native_intrinsic(
-            operation, target
+            operation, target, features
         )
     if name is ops.I_ShuffleVector:
         return _broadcast(operation)
@@ -508,7 +516,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                     and isinstance(vectors[0].element_type, IntegerType)
                 )
             if lane_intrinsic(name) is not None and not _native_intrinsic(
-                operation, name
+                operation, name, self.features
             ):
                 return True
         if not operation.results or operation.results[0].type is type_state:
@@ -605,7 +613,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             or (
                 name is ops.I_Call
                 and lane_intrinsic(target := _call_target(operation)) is not None
-                and _native_intrinsic(operation, target)
+                and _native_intrinsic(operation, target, self.features)
             )
         ):
             return None

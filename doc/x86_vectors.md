@@ -68,15 +68,16 @@ shuffle and a move.
 
 Element-wise intrinsics (`lane_intrinsic()` in `isel/vector_legalize.py`,
 LangRef's "element-wise" ones such as `fmuladd`, `sqrt`, the integer
-min/max, `abs`, `bitreverse` or the saturating arithmetic) become one call
+min/max, `abs` or the saturating arithmetic) become one call
 of the scalar intrinsic per lane: each vector type in the name becomes its
 element type, `llvm.fmuladd.v4f64` four calls of `llvm.fmuladd.f64`, and a
 scalar operand such as `abs`'s poison flag goes to every lane. Scalar
 lowering after the pass then handles them as it would the source's own
 scalar calls: `fmuladd` as `vfmadd` or `mulsd`/`addsd`, min/max as `cmp`
-and `cmov`. The policy unrolls any element-wise call vector selection cannot select
-packed, which is all but `sqrt`, `fabs`
-and `fmuladd` of float and double lanes; 256-bit vectors scalarize anyway.
+and `cmov`. The policy keeps `sqrt`, `fabs` and `fmuladd` of float and
+double lanes packed, and `bitreverse` with GFNI or SSSE3. It unrolls other
+element-wise calls that vector selection cannot select packed. Supported
+256-bit calls use YMM pieces with AVX2.
 The rewrites that run later read such calls through their MIR attributes
 rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a lane's `llvm.fmuladd` is `vfmadd213sd`/`ss`, and
 a 128-bit one the policy leaves packed `vfmadd213pd`/`ps`; without FMA,
@@ -716,3 +717,19 @@ construction.
   legalization and operation legalization as distinct concerns.
 - [Intel instruction reference](https://cdrdv2-public.intel.com/774492/325383-sdm-vol-2abcd.pdf):
   SSE2 move, shuffle, packed arithmetic and logical instruction semantics.
+
+## Bit reversal
+
+With GFNI or SSSE3, `llvm.bitreverse` stays packed through legalization,
+including AVX2 YMM pieces. GFNI applies the byte-wise affine matrix
+`0x8040201008040201` with zero immediate. SSSE3 instead masks and shifts
+nibbles, looks them up in two PSHUFB tables, and ORs the results. The low
+nibble's table produces the high output nibble, and vice versa. Word shifts
+must mask the high indices to remove bits carried from the neighboring byte.
+
+Lanes wider than a byte first reverse their bytes with PSHUFB. GFNI can be
+selected without SSSE3; that combination uses SSE2 shifts and masks for byte
+swaps. Scalars move through the low XMM bits and use the ordinary scalar
+byte swap for widths above eight bits. Without either feature, legalization
+continues to scalarize vector calls, using the baseline shift/mask expansion.
+This follows LLVM's `LowerBITREVERSE`; XOP's VPPERM path is not implemented.
