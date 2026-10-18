@@ -4692,14 +4692,21 @@ def _sign_extended_by_users(llvm_load: Operation) -> bool:
     it, as LLVM's DAGCombiner makes the load extending for all its users
     (ExtendUsesToFormExtLoad): a comparison that legalization extends in a
     loop then reads the register as it is, every iteration. The other users
-    read the low bits, which either extension leaves alone."""
+    read the low bits, which either extension leaves alone. Promoted narrow
+    right shifts need the same extensions implicitly; their count operands
+    do not demand an extension of the loaded value.
+    """
     signed = 0
     for use in llvm_load.results[0].uses:
         if not isinstance(use, OpOperand):
             continue
-        if use.owner.name is generic_ops.I_SExt:
+        if use.owner.name is generic_ops.I_SExt or (
+            use.owner.name is generic_ops.I_AShr and use.number == 0
+        ):
             signed += 1
-        elif use.owner.name is generic_ops.I_ZExt:
+        elif use.owner.name is generic_ops.I_ZExt or (
+            use.owner.name is generic_ops.I_LShr and use.number == 0
+        ):
             signed -= 1
     return signed > 0
 

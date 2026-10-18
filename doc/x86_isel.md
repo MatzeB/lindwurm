@@ -122,7 +122,10 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
   5. a narrow load that its users sign-extend more often than they
      zero-extend loads with `movsx` (`_sign_extended_by_users()`, after
      LLVM's ExtendUsesToFormExtLoad), so a comparison in a loop reads it
-     as it is instead of extending it every iteration;
+     as it is instead of extending it every iteration. Promoted arithmetic
+     and logical right shifts vote for sign and zero extension too; their
+     count operands do not vote. Ties retain zero extension, and mixed users
+     still receive whichever explicit extension they require;
   6. a comparison result read as more than a byte goes into a register
      zeroed in front of the comparison before allocation
      (doc/x86_flags.md), instead of `setcc` and `movzbl`.

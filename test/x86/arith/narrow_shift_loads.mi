@@ -1,0 +1,210 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @ashr_word(ptr)
+declare i32 @ashr_byte(ptr)
+declare i32 @lshr_word(ptr)
+declare i32 @lshr_byte(ptr)
+declare i64 @mixed_word(ptr)
+declare i32 @signed_majority(ptr)
+declare i32 @shift_count(ptr, i16)
+declare i32 @volatile_ashr_word(ptr)
+}
+g = import generic
+x = import x86
+func @ashr_word {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i16> = g.iconst [2]
+    %x:i32<i16>, %2:state = g.load [align=1] %p, %0
+    %s:i32<i16> = g.ashr %x, %1
+    %r:i32 = g.sext %s
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @ashr_word {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVSX32rm16 [(#1)] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SAR32ri [2] %10:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.MOVSX32rr16 %11:x.gr64<sub_16bit>
+//     x.RET64
+//     > ^exit %9, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @ashr_byte {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i8> = g.iconst [3]
+    %x:i32<i8>, %2:state = g.load [align=1] %p, %0
+    %s:i32<i8> = g.ashr %x, %1
+    %r:i32 = g.sext %s
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @ashr_byte {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVSX32rm8 [(#1)] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SAR32ri [3] %10:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.MOVSX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %9, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @lshr_word {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i16> = g.iconst [2]
+    %x:i32<i16>, %2:state = g.load [align=1] %p, %0
+    %s:i32<i16> = g.lshr %x, %1
+    %r:i32 = g.zext %s
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @lshr_word {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SHR32ri [2] %10:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr16 %11:x.gr64<sub_16bit>
+//     x.RET64
+//     > ^exit %9, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @lshr_byte {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i8> = g.iconst [3]
+    %x:i32<i8>, %2:state = g.load [align=1] %p, %0
+    %s:i32<i8> = g.lshr %x, %1
+    %r:i32 = g.zext %s
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @lshr_byte {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SHR32ri [3] %10:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %9, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @mixed_word {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i64 = g.iconst [32]
+    %2:i32<i16> = g.iconst [3]
+    %3:i32<i16> = g.iconst [2]
+    %x:i32<i16>, %4:state = g.load [align=1] %p, %0
+    %a:i32<i16> = g.ashr %x, %3
+    %b:i32<i16> = g.lshr %x, %2
+    %aw:i32 = g.sext %a
+    %lo:i64 = g.zext %aw
+    %hi:i64 = g.zext %b
+    %shift:i64 = g.shl %hi, %1
+    %r:i64 = g.or %lo, %shift
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @mixed_word {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64, %10:x.eflags = x.OR64rr %16:x.gr64, %17:x.gr64
+//     %11:state, %12:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     %13:x.gr64<sub_32bit> = x.MOVSX32rr16 %12:x.gr64<sub_16bit>
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SAR32ri [2] %13:x.gr64<sub_32bit>
+//     %16:x.gr64<sub_32bit> = x.MOVSX32rr16 %14:x.gr64<sub_16bit>
+//     %17:x.gr64, %18:x.eflags = x.SHL64ri [32] %21:x.gr64
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.SHR32ri [3] %12:x.gr64<sub_32bit>
+//     %21:x.gr64<sub_32bit> = x.MOVZX32rr16 %19:x.gr64<sub_16bit>
+//     x.RET64
+//     > ^exit %11, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+// }
+// ```
+func @signed_majority {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i16> = g.iconst [2]
+    %2:i32<i16> = g.iconst [3]
+    %3:i32<i16> = g.iconst [1]
+    %x:i32<i16>, %4:state = g.load [align=1] %p, %0
+    %a:i32<i16> = g.ashr %x, %3
+    %b:i32<i16> = g.ashr %x, %2
+    %c:i32<i16> = g.lshr %x, %1
+    %aw:i32 = g.sext %a
+    %bw:i32 = g.sext %b
+    %cw:i32 = g.zext %c
+    %ab:i32 = g.xor %aw, %bw
+    %r:i32 = g.xor %ab, %cw
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:i32[x.rax]):
+}
+// ```output
+// func @signed_majority {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit>, %10:x.eflags = x.XOR32rr %11:x.gr64<sub_32bit>, %18:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.XOR32rr %21:x.gr64<sub_32bit>, %24:x.gr64<sub_32bit>
+//     %13:state, %14:x.gr64<sub_32bit> = x.MOVSX32rm16 [(#1)] %0:state, %1:x.gr64
+//     %15:x.gr64<sub_32bit> = x.MOVZX32rr16 %14:x.gr64<sub_16bit>
+//     %16:x.gr64<sub_32bit>, %17:x.eflags = x.SHR32ri [2] %15:x.gr64<sub_32bit>
+//     %18:x.gr64<sub_32bit> = x.MOVZX32rr16 %16:x.gr64<sub_16bit>
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.SAR32ri [1] %14:x.gr64<sub_32bit>
+//     %21:x.gr64<sub_32bit> = x.MOVSX32rr16 %19:x.gr64<sub_16bit>
+//     %22:x.gr64<sub_32bit>, %23:x.eflags = x.SAR32ri [3] %14:x.gr64<sub_32bit>
+//     %24:x.gr64<sub_32bit> = x.MOVSX32rr16 %22:x.gr64<sub_16bit>
+//     x.RET64
+//     > ^exit %13, %9, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
+// }
+// ```
+func @shift_count {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %x:i32<i16>[x.rsi]):
+    %count:i32<i16>, %1:state = g.load [align=1] %p, %0
+    %s:i32<i16> = g.ashr %x, %count
+    %r:i32 = g.zext %s
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @shift_count {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit> = x.MOVSX32rr16 %2:x.gr64<sub_16bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SAR32rCL %15:x.rcx<sub_8bit>, %10:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr16 %11:x.gr64<sub_16bit>
+//     %14:state, %15:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %14, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @volatile_ashr_word {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i16> = g.iconst [2]
+    %x:i32<i16>, %2:state = g.load [align=1, volatile=true] %p, %0
+    %s:i32<i16> = g.ashr %x, %1
+    %r:i32 = g.sext %s
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @volatile_ashr_word {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVSX32rm16 [(#1)] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SAR32ri [2] %10:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit> = x.MOVSX32rr16 %11:x.gr64<sub_16bit>
+//     x.RET64
+//     > ^exit %9, %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
