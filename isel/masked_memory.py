@@ -18,6 +18,9 @@ Lanes a mask turns off are not accessed: they may lie outside the object. A
 load's result takes the pass-through operand there. The lanes keep the
 call's order in the state chain. Effects the rest of the block orders
 independently of the call come before the first lane once the block splits.
+Poison pass-through lanes need no insert. A constant-mask load read only
+by a shuffle builds the requested permutation directly, without first
+constructing the sparse vector; its scalar accesses keep their order.
 
 A target keeps the calls it has instructions for through its legality hook,
 LLVM's `isLegalMaskedLoad`/`isLegalMaskedStore`/`isLegalMaskedGather`/
@@ -379,16 +382,23 @@ class _Lanes:
         return self.lane(block, self.passthru, number, before)
 
     def vector(
-        self, block: Block, lanes: list[Value], before: Operation | None
+        self,
+        block: Block,
+        lanes: list[Value],
+        before: Operation | None,
+        typ: VectorType | None = None,
     ) -> Value:
-        result = _constant(block, PoisonValue(self.typ), before)
+        typ = typ or self.typ
+        result = _constant(block, PoisonValue(typ), before)
         for number, lane in enumerate(lanes):
+            if g.matches(lane, ops.I_PoisonValue):
+                continue
             index = _constant(block, ConstantInt(IntegerType(32), number), before)
             result = _emit(
                 block,
                 self.call,
                 ops.I_InsertElement,
-                self.typ,
+                typ,
                 [result, lane, index],
                 before=before,
             ).results[0]
@@ -419,6 +429,30 @@ def _constant_mask(mask: Value) -> list[bool] | None:
     ):
         return [bool(v.value) for v in payload.operands]  # ty: ignore[unresolved-attribute]
     return None
+
+
+def _compact_load(call: Operation, lanes: _Lanes, values: list[Value]) -> bool:
+    """Build a sole consumer's lane permutation directly, rather than a
+    sparse vector followed by a shuffle. Scalar loads keep their order."""
+    result = call.results[0]
+    if len(result.uses) != 1:
+        return False
+    use = result.uses[0]
+    if not isinstance(use, OpOperand) or use.number != 0:
+        return False
+    shuffle = use.owner
+    if shuffle.name is not ops.I_ShuffleVector:
+        return False
+    mask = g.vector_mask(shuffle.results[0])
+    if mask is None or any(i is None or i >= len(values) for i in mask):
+        return False
+    typ = g.value_type(shuffle.results[0])
+    assert isinstance(typ, VectorType)
+    selected = [values[i] for i in mask if i is not None]
+    vector = lanes.vector(call.block, selected, call, typ)
+    replace_uses_with(shuffle.results[0], vector)
+    invalidate_operation(shuffle)
+    return True
 
 
 def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
@@ -469,10 +503,13 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
             )
         if value is not None:
             values.append(value)
+    compact = lanes.stored is None and _compact_load(call, lanes, values)
     _finish(
         call,
         state,
-        None if lanes.stored is not None else lanes.vector(block, values, call),
+        None
+        if lanes.stored is not None or compact
+        else lanes.vector(block, values, call),
     )
 
 

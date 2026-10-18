@@ -620,6 +620,9 @@ vector of absolute row addresses.
   itself, and its stride the scale. Where the index is `sext <N x i32>`,
   the dword vector is used instead: the dword forms carry eight lanes in
   one YMM register (`vpgatherdd`), where qword indices need two.
+  A difference of two zero-extended integers narrower than i32 also fits
+  a signed dword index. Its extensions and subtraction stay in i32;
+  arbitrary unsigned i32 differences still require qword indices.
 - Other vector indices are summed as i64 byte offsets, with scale 1.
   Polybench's column walks are like this: lu's `[2000 x double]` rows give
   `%v * 16000`.

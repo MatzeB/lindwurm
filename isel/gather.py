@@ -22,7 +22,8 @@ so a table-row vector never needs a vector of absolute addresses:
   indices, constant offsets;
 - a single vector index with a stride of 1, 2, 4 or 8 becomes the index,
   its stride the scale; an index sign-extended from i32 lanes keeps those,
-  whose gathers hold twice the lanes in a register;
+  whose gathers hold twice the lanes in a register. Differences of two
+  zero-extended integer lanes narrower than i32 also use i32 indices;
 - other vector indices are summed as byte offsets of i64 lanes, scale 1;
 - pointers that are no GEP of a scalar base become the index as integers,
   with no base.
@@ -278,6 +279,10 @@ def _index(
         typ = g.value_type(value)
         assert isinstance(typ, VectorType)
         element = typ.element_type
+        if isinstance(element, IntegerType) and element.bits > 32:
+            narrowed = _narrow_difference(emitter, value)
+            if narrowed is not None:
+                return narrowed, stride
         if g.matches(value, ops.I_SExt):
             source = g.input_value(value, 0)
             source_type = g.value_type(source)
@@ -303,6 +308,32 @@ def _index(
     return index, 1
 
 
+def _narrow_difference(emitter: _Emitter, value: Value) -> Value | None:
+    """Subtract zero-extended narrow lanes in i32, where the difference
+    fits a signed gather index. Two unsigned values of at most 31 bits
+    differ by at most 2**31 - 1, including negative differences."""
+    if not g.matches(value, ops.I_Sub):
+        return None
+    sources = []
+    for operand in g.data_inputs(g.operation(value)):
+        if not g.matches(operand, ops.I_ZExt):
+            return None
+        source = g.input_value(operand, 0)
+        typ = g.value_type(source)
+        if (
+            not isinstance(typ, VectorType)
+            or not isinstance(typ.element_type, IntegerType)
+            or typ.element_type.bits >= 32
+        ):
+            return None
+        sources.append(source)
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    narrow_type = VectorType(IntegerType(32), typ.num_elements)
+    inputs = [emitter.emit(ops.I_ZExt, narrow_type, [v]) for v in sources]
+    return emitter.emit(ops.I_Sub, narrow_type, inputs)
+
+
 def _remove_unread(value: Value) -> None:
     """Remove the pure vector arithmetic a gather's pointers leave unread."""
     pending = [value]
@@ -316,6 +347,7 @@ def _remove_unread(value: Value) -> None:
             not in (
                 ops.I_GetElementPtr,
                 ops.I_Add,
+                ops.I_Sub,
                 ops.I_Mul,
                 ops.I_Shl,
                 ops.I_SExt,

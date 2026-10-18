@@ -251,6 +251,9 @@ vector operations before types are legalized, independent of them:
   stores, gathers and scatters, all-active gathers included (step 6): one
   scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin
   does, except for the calls the target keeps through its legality hook.
+  Poison pass-through lanes need no insertion. When a constant-mask
+  load's sole consumer is a lane permutation, the expansion builds that
+  permutation directly while preserving the scalar loads' order.
   A kept call reads its mask as integer lanes after the mask pass, splits
   into calls on the pieces of its data and mask, each in the state chain
   after the one before (`_masked_part()`), and has no lane form: it never
