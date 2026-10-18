@@ -87,7 +87,7 @@ commit they measure. Other notes: `analysis/README.md`,
 ## Compilation pipeline
 
 The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM IR) → `llvm2mir` →
-`end_infinite_loops` → `lower_memory_intrinsics` → `expand_masked_memory` → `legalize_x86_vectors` →
+`end_infinite_loops` → `partially_inline_libcalls` → `lower_memory_intrinsics` → `expand_masked_memory` → `legalize_x86_vectors` →
 `cse_constants` → `lower_x86_switches` → `lower_x86_mir` →
 `rewrite_generic_mir` → `lower_x86_selects` → `plan_x86_abi` →
 `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`, then:

@@ -920,6 +920,53 @@ The code is plain: x86 tests each lane's bit of the mask separately where
 the mask comes from a comparison it can repeat per lane, and otherwise from
 a `setcc` per lane computed up front. LLVM moves the mask into an integer
 with `movmsk` and tests its bits; with AVX it also selects `vmaskmov`.
+
+## Square roots that set errno
+
+C's `sqrt` and `sqrtf` set `errno` to `EDOM` for a negative argument, so
+unless clang was told `-fno-math-errno` the call reaches the backend as a
+call, `memory(errnomem: write)`, and not as `llvm.sqrt`. Compiled as a call
+it costs the call and, worse, the spills and reloads of every value live
+across it. `isel/partial_libcalls.py:partially_inline_libcalls()` runs right
+after the transfer and does what LLVM's PartiallyInlineLibCalls IR pass does
+in its codegen pipeline:
+
+    %r = call llvm.sqrt(%x)              // the instruction
+    br (fcmp oge %x, 0.0), ^bb.split(%r), ^call.sqrt
+  ^call.sqrt:
+    %r2 = call sqrt(%x)                  // sets errno; its result is NaN
+    br ^bb.split(%r2)
+
+The instruction's result is right for every argument, a NaN for a negative
+or NaN one; only `errno` needs the call. `fcmp oge %x, 0.0` is the check
+LLVM's x86 cost model picks (`isFCmpOrdCheaperThanFCmpZero` is false), one
+`ucomisd` against zero and a `jb`; -0.0 passes as it should, its root is
+-0.0. The block splits behind the call as for masked memory
+(`isel/split_block.py:split_after()`): what reads its results, transitively,
+and the terminator with its edges move into the join, which takes the
+state and the root as arguments; the other operations of the block stay in
+front of the branch. The instruction takes the ARBITRARY state, ordered
+after nothing like the pure intrinsic calls of the transfer, and the call
+keeps its place in the chain.
+
+A call that writes no memory at all (`memory(none)` or `memory(read)`, or
+`readnone`/`readonly`, on the call or the callee) becomes `llvm.sqrt`
+alone, as SelectionDAGBuilder selects `FSQRT` for one. A call qualifies as
+TargetLibraryInfo would recognize it: a callee of external linkage named
+`sqrt` or `sqrtf` with the C prototype, a call that is neither `nobuiltin`
+(on the call, or on the callee without `builtin` on the call) nor
+`strictfp` nor `musttail` and has no operand bundles, and a type the target
+has a fast square root for (`fast_sqrt`, LLVM's `haveFastSqrt`; on x86
+`x86_fast_sqrt()` in x86/isel/lower_generic.py, float and double). `sqrtl`
+stays a call, as in LLVM.
+
+One difference: LLVM leaves the new branch without weights, and its
+branch probabilities give it 50/50. Here the branch carries the weights of
+an unordered comparison, 2^20-1 : 1 (`FPH_ORD_WEIGHT`, `FPH_UNO_WEIGHT`), as
+the argument is negative only in programs that already go wrong. Block
+layout then puts the call after the return, and the register allocator
+keeps its spills and reloads there; LLVM's block placement reaches the same
+layout through its own rules.
 ## Store merging
 
 Generic MIR rewriting optionally merges stores of integer constants to

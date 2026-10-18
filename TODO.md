@@ -604,11 +604,12 @@ time a change before keeping it.
 
 11. **`sqrt` with errno: hardware path plus cold libcall** (SmallPT
     `radiance`, +4.4e9 own Ir, 18.8e9 against 14.4e9; stack-reference
-    instructions 4.9e9 against 1.8e9). llpc calls `sqrt@PLT` and spills the
-    live registers around it; llc emits `vucomisd`/`jb` and then `vsqrtsd`,
-    calling `sqrt@PLT` only for negative input, which never happens at run
-    time. Expand a call to `sqrt` (not `llvm.sqrt`) the same way, so the
-    libcall sits on a cold path and the registers stay live on the hot one.
+    instructions 4.9e9 against 1.8e9): done, `partially_inline_libcalls()`
+    (doc/isel.md, "Square roots that set errno"); SmallPT not yet
+    measured. Left: the library call in a block that returns right after
+    it is not a tail call (`sqrt_float` in
+    test/x86/calls/sqrt_errno_asm.mi pushes and calls where llc jumps to
+    `sqrtf@PLT`).
 
 Follow-up profiling maps JM/lencod to gathers, TSVC Expansion-dbl and
 InductionVariable-dbl to masked memory (done) and cross-half shuffles, and

@@ -42,12 +42,13 @@ from enum import Enum
 from math import gcd
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
-from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.gather import form_gather
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import as_value, declare_function
+from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -69,8 +70,7 @@ from llvm_ir.types import (
     typ_i1,
     typ_void,
 )
-from mir.jump_table import block_jump_table, set_block_jump_table
-from mir.mifunction import MIFunction, set_value_name
+from mir.mifunction import MIFunction
 from mir.mistate import StateType, type_state
 from mir.state_join import join_states
 
@@ -476,82 +476,9 @@ def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     )
 
 
-def _dependents(call: Operation) -> set[Operation]:
-    """The operations of the call's block that read its results, transitively,
-    and the terminator: they move behind the last lane."""
+def _expand_variable(call: Operation, lanes: _Lanes, blocks: BlockNames) -> None:
     block = call.block
-    assert block is not INVALID_BLOCK
-    selected = {block.terminator()}
-    pending = [call]
-    while pending:
-        operation = pending.pop()
-        for result in operation.results:
-            for use in result.uses:
-                if (
-                    isinstance(use, OpOperand)
-                    and use.owner.block is block
-                    and use.owner not in selected
-                ):
-                    selected.add(use.owner)
-                    pending.append(use.owner)
-    return selected
-
-
-class _Blocks:
-    def __init__(self, function: MIFunction) -> None:
-        self.function = function
-        self.names = set(function.value_names.values())
-
-    def new(self, stem: str) -> Block:
-        name = stem
-        index = 0
-        while name in self.names:
-            index += 1
-            name = f"{stem}.{index}"
-        self.names.add(name)
-        block = Block(parent=self.function)
-        set_value_name(block, name)
-        block.add_argument(type_state)
-        return block
-
-
-def _expand_variable(call: Operation, lanes: _Lanes, blocks: _Blocks) -> None:
-    block = call.block
-    assert block is not INVALID_BLOCK
-    moved = _dependents(call)
-    final = blocks.new("masked.end")
-    for operation in tuple(block.operations):
-        if operation in moved:
-            block.operations.remove(operation)
-            operation.block = final
-            final.operations.append(operation)
-    for edge in tuple(block.outs):
-        set_edge_source(edge, final)
-    if (table := block_jump_table(block)) is not None:
-        set_block_jump_table(block, None)
-        set_block_jump_table(final, table)
-    # States the moved operations read that the call does not produce come
-    # from effects the block orders independently of it: they go first.
-    own_state = _state_result(call)
-    boundary = [
-        operand
-        for operand in [
-            *(operand for operation in final for operand in operation.operands),
-            *(operand for edge in final.outs for operand in edge.operands),
-        ]
-        if isinstance(operand.value.type, StateType)
-        and not (
-            isinstance(operand.value.owner, Operation) and operand.value.owner in moved
-        )
-    ]
-    others = [o.value for o in boundary if o.value is not own_state]
-    state = join_states(
-        block,
-        [_state_operand(call).value, *others],
-        fallback=_state_operand(call).value,
-    )
-    for operand in boundary:
-        operand.set(final.arguments[0])
+    final, state = split_after(call, blocks, "masked.end")
     current = block
     values: list[Value] = []
     new_blocks: list[Block] = []
@@ -593,7 +520,7 @@ def _expand_variable(call: Operation, lanes: _Lanes, blocks: _Blocks) -> None:
     )
     _finish(call, final.arguments[0], result)
     position = blocks.function.blocks.index(block) + 1
-    blocks.function.blocks[position:position] = [*new_blocks, final]
+    blocks.function.blocks[position:position] = new_blocks
 
 
 def _never(_access: MaskedAccess) -> bool:
@@ -608,7 +535,7 @@ def expand_masked_memory(
     calls = [
         (op, kind) for block in function for op in block if (kind := masked_kind(op))
     ]
-    blocks = _Blocks(function)
+    blocks = BlockNames(function)
     expanded = False
     for call, kind in calls:
         lanes = _Lanes(call, layout)
@@ -651,7 +578,7 @@ def lower_masked_memory_masks(function: MIFunction, layout: DataLayout) -> bool:
     expand those whose variable mask stayed `<N x i1>`, as the mask pass
     leaves a group whose other readers go lane by lane."""
     changed = False
-    blocks = _Blocks(function)
+    blocks = BlockNames(function)
     calls = [op for block in function for op in block if masked_kind(op)]
     for call in calls:
         *_, mask, _, typ = masked_parts(call)

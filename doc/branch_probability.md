@@ -194,6 +194,11 @@ prices every rotation. (There is no `CompleteLoopWeight` in LLVM.)
   - a lowered select gets its `!prof` weights or, as CodeGenPrepare's
     branch is then seen by BranchProbabilityInfo, the comparison
     heuristics of its condition.
+  - the branch around a `sqrt` library call that may set `errno`
+    (`isel/partial_libcalls.py`) gets the weights of an unordered
+    comparison, 2^20-1 : 1 against the call, where LLVM's
+    PartiallyInlineLibCalls sets none (doc/isel.md, "Square roots that set
+    errno").
   Cmov conversion and the masked-memory expansion add branches without
   probabilities, as LLVM's do.
 - **Blocks without probabilities** — branches made after the transfer that

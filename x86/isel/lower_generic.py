@@ -612,6 +612,12 @@ def _split_struct_select(operation: Operation) -> bool:
     return True
 
 
+def x86_fast_sqrt(typ: Type) -> bool:
+    """Whether `sqrtss`/`sqrtsd` compute the square root of `typ`: SSE2,
+    always present on x86-64 (`X86TTIImpl::haveFastSqrt`)."""
+    return typ is typ_float or typ is typ_double
+
+
 def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
     changed = lower_dynamic_allocas(function, layout)

@@ -41,6 +41,7 @@ from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
 from isel.masked_memory import expand_masked_memory
+from isel.partial_libcalls import partially_inline_libcalls
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
@@ -103,7 +104,7 @@ from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION, prune_constant_pool
-from x86.isel.lower_generic import lower_x86_mir
+from x86.isel.lower_generic import lower_x86_mir, x86_fast_sqrt
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.memops import masked_memory_legality, memory_lowering_policy
@@ -423,6 +424,15 @@ def _stage_end_infinite_loops(state: StageContext) -> None:
     run_pass(state.codegen.pass_context, end_infinite_loops, state.mir())
 
 
+def _stage_partially_inline_libcalls(state: StageContext) -> None:
+    run_pass(
+        state.codegen.pass_context,
+        partially_inline_libcalls,
+        state.mir(),
+        x86_fast_sqrt,
+    )
+
+
 def _stage_lower_memory_intrinsics(state: StageContext) -> None:
     run_pass(
         state.codegen.pass_context,
@@ -668,6 +678,7 @@ def pipeline_stages() -> tuple[Stage, ...]:
         Stage(pass_name(x86_strength_reduce), _stage_x86_strength_reduce),
         Stage(pass_name(llvm2mir), _stage_llvm2mir),
         Stage(pass_name(end_infinite_loops), _stage_end_infinite_loops),
+        Stage(pass_name(partially_inline_libcalls), _stage_partially_inline_libcalls),
         Stage(pass_name(lower_memory_intrinsics), _stage_lower_memory_intrinsics),
         Stage(pass_name(expand_masked_memory), _stage_expand_masked_memory),
         Stage(pass_name(legalize_x86_vectors), _stage_legalize_x86_vectors),

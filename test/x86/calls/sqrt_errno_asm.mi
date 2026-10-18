@@ -1,0 +1,190 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Keep: sqrt and sqrtf as sqrtsd/sqrtss behind a ucomisd/jb against zero,
+// the library call out of line after the return, which alone saves the
+// values live across it (sqrt_live, sqrt_loop). sqrt_errno.ll is the input,
+// cg.sqrt_errno.t runs it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @sqrt_double(double)
+declare float @sqrt_float(float)
+declare double @sqrt_live(double, double, double)
+declare double @sqrt_loop(ptr, i64)
+declare double @sqrt(double) #0
+declare float @sqrtf(float) #0
+attributes #0 = { mustprogress nocallback nofree nosync nounwind willreturn memory(errnomem: write) }
+}
+g = import generic
+func @sqrt_double {
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %r:llvm<double>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// sqrt_double:
+// 	.cfi_startproc
+// 	xorps	%xmm1, %xmm1
+// 	ucomisd	%xmm1, %xmm0
+// 	jb	.LBB0_2
+// 	sqrtsd	%xmm0, %xmm0
+// 	retq
+// .LBB0_2:
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	sqrt@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sqrt_float {
+  ^entry(%0:state, %x:llvm<float>):
+    %sqrtf:llvm<ptr> = g.global [@sqrtf]
+    %r:llvm<float>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"float (float)">, tail_kind=$g.tail_call.tail] %sqrtf, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// sqrt_float:
+// 	.cfi_startproc
+// 	xorps	%xmm1, %xmm1
+// 	ucomiss	%xmm1, %xmm0
+// 	jb	.LBB1_2
+// 	sqrtss	%xmm0, %xmm0
+// 	retq
+// .LBB1_2:
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	sqrtf@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sqrt_live {
+  ^entry(%0:state, %x:llvm<double>, %a:llvm<double>, %b:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %s:llvm<double>, %1:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %x, %0
+    %m:llvm<double> = g.fmul %s, %a
+    %r:llvm<double> = g.fadd %m, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// sqrt_live:
+// 	.cfi_startproc
+// 	xorps	%xmm3, %xmm3
+// 	ucomisd	%xmm3, %xmm0
+// 	jb	.LBB2_2
+// 	sqrtsd	%xmm0, %xmm0
+// 	mulsd	%xmm1, %xmm0
+// 	addsd	%xmm2, %xmm0
+// 	retq
+// .LBB2_2:
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movups	%xmm1, (%rsp)
+// 	movups	%xmm2, 16(%rsp)
+// 	callq	sqrt@PLT
+// 	mulsd	(%rsp), %xmm0
+// 	addsd	16(%rsp), %xmm0
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sqrt_loop {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<double> = g.constant [constant="double 0.000000e+00"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %4:llvm<i64> = g.constant [constant="i64 3"]
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%5:state, %i:llvm<i64>, %sum:llvm<double>):
+    %lsr.shl:llvm<i64> = g.shl %i, %4
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<double>, %6:state = g.load [align=8] %scevgep, %5
+    %s:llvm<double>, %7:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %v, %6
+    %t:llvm<double>, %8:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"double (double)">] %sqrt, %s, %7
+    %add:llvm<double> = g.fadd %sum, %t
+    %next:llvm<i64> = g.add %i, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^loop %8, %next, %add
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9, %add
+  ^abi_exit(%10:state, %11:llvm<double>):
+}
+// ```output
+// sqrt_loop:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	xorps	%xmm0, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	xorl	%r15d, %r15d
+// 	movq	%rdi, %r14
+// 	movq	%rsi, %r13
+// 	jmp	.LBB3_3
+// .LBB3_1:
+// 	movups	%xmm0, (%rsp)
+// 	movaps	%xmm2, %xmm0
+// 	callq	sqrt@PLT
+// 	movaps	%xmm0, %xmm2
+// 	xorps	%xmm1, %xmm1
+// 	movups	(%rsp), %xmm0
+// 	jmp	.LBB3_5
+// .LBB3_2:
+// 	movups	%xmm0, (%rsp)
+// 	movaps	%xmm2, %xmm0
+// 	callq	sqrt@PLT
+// 	movaps	%xmm0, %xmm2
+// 	xorps	%xmm1, %xmm1
+// 	movups	(%rsp), %xmm0
+// 	jmp	.LBB3_7
+// 	.p2align	4
+// .LBB3_3:
+// 	movsd	(%r14,%r15,8), %xmm2
+// 	ucomisd	%xmm1, %xmm2
+// 	jb	.LBB3_1
+// 	sqrtsd	%xmm2, %xmm2
+// .LBB3_5:
+// 	ucomisd	%xmm1, %xmm2
+// 	jb	.LBB3_2
+// 	sqrtsd	%xmm2, %xmm2
+// .LBB3_7:
+// 	movaps	%xmm0, %xmm3
+// 	addsd	%xmm2, %xmm3
+// 	incq	%r15
+// 	movaps	%xmm3, %xmm0
+// 	cmpq	%r15, %r13
+// 	jne	.LBB3_3
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

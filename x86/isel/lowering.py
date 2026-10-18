@@ -11,6 +11,7 @@ from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
 from isel.masked_memory import expand_masked_memory
+from isel.partial_libcalls import partially_inline_libcalls
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
@@ -18,7 +19,7 @@ from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
-from x86.isel.lower_generic import lower_x86_mir
+from x86.isel.lower_generic import lower_x86_mir, x86_fast_sqrt
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.memops import masked_memory_legality, memory_lowering_policy
@@ -36,6 +37,7 @@ def lower_to_x86(
     )
     x86_strength_reduce(source, layout, policy)
     function = llvm2mir(source, parallel_loads=parallel_loads)
+    partially_inline_libcalls(function, x86_fast_sqrt)
     lower_memory_intrinsics(
         function, layout, memory_lowering_policy(policy), parallel_loads=parallel_loads
     )
