@@ -35,6 +35,28 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: nsieve join-register cycle check
+
+Compare `2f991995` with `f5f17843`, adding only the preference for an
+already allocated loop-header register at the join. This uses
+`test/inputs/nsieve.ll`, with arguments 10000000 and 50000000, on nix76's
+Core i5-1340P, clang 21.1.8. Each build passes its output check. Four code
+offsets and three repetitions use CPU 4; the controller excludes that CPU
+and its SMT sibling. Cycles and instructions include user-space libraries.
+
+| Input | Before Mcycles | After Mcycles | After / before | Before Minst | After Minst | Disturbed before / after |
+|---|---:|---:|---:|---:|---:|---|
+| 10M | 559.309 | 568.341 | 1.0161 | 261.963 | 242.502 | 0.0% / 10.0% |
+| 50M | 3,357.869 | 3,356.878 | 0.9997 | 1,327.981 | 1,230.642 | 7.1% / 8.2% |
+
+The instruction reductions agree with the earlier Callgrind result. Cycle
+results are provisional: the harness flags sibling activity above 5%.
+A second CPU 4 comparison gives after/before ratios 0.9923 and 0.9976;
+a CPU 6 comparison gives 1.0018 and 0.9986, but both comparisons also flag
+sibling activity (up to 19%). These data do not demonstrate a cycle gain
+or regression. Assembly shrinks from 61 to 56 instructions and three to
+two jumps. No llc timing was taken for this check.
+
 ## 2026-10-18: reuse remainder setup and live induction exits
 
 Implementations: `7d4c7b0a` (live induction exits), `214128ea` (tested
