@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from sys import stderr
+from types import TracebackType
 
 from ir.ir import (
     BLOCK,
@@ -60,11 +61,37 @@ def describe_operation(operation: ValueProducer) -> str:
     return format_operation_name(operation.name)
 
 
-@contextmanager
-def context_func(ctx: VerifyContext, format: Callable[[], str]) -> Iterator[None]:
-    ctx.push_context(format)
-    yield
-    ctx.pop_context()
+class _Context(AbstractContextManager[None]):
+    """`ctx` with `format` describing where in the IR the checks inside are.
+
+    A class rather than a `@contextmanager` generator: the verifier enters
+    one for every operation, operand and result, and a generator costs
+    several times as much. As with one, an exception leaves the context
+    pushed."""
+
+    __slots__ = ("ctx", "format")
+
+    def __init__(self, ctx: VerifyContext, format: Callable[[], str]) -> None:
+        self.ctx = ctx
+        self.format = format
+
+    def __enter__(self) -> None:
+        self.ctx.push_context(self.format)
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if exc_type is None:
+            self.ctx.pop_context()
+
+
+def context_func(
+    ctx: VerifyContext, format: Callable[[], str]
+) -> AbstractContextManager[None]:
+    return _Context(ctx, format)
 
 
 def context_str(ctx: VerifyContext, string: str) -> AbstractContextManager[None]:

@@ -36,6 +36,7 @@ from ir.verify import (
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.function import Argument
+from mir.protocols import implements
 from target.registers import (
     Register,
     RegisterClass,
@@ -411,7 +412,7 @@ def _check_referenced_operands(
         if spec.name is None:
             continue
         value = getattr(properties, spec.name, None)
-        if isinstance(value, ReferencesFrame):
+        if implements(value, ReferencesFrame):
             for slot in value.frame_objects():
                 if function.has_property(FRAME_LOWERED):
                     ctx.error(
@@ -429,7 +430,7 @@ def _check_referenced_operands(
                         and slot.offset + slot.size_bytes > function.frame_size
                     ):
                         ctx.error(f"{spec.name}: stack object lies outside the frame")
-        if not isinstance(value, ReferencesOperands):
+        if not implements(value, ReferencesOperands):
             continue
         for index in value.operand_indices():
             if index < 0:
@@ -507,7 +508,7 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
                 ctx.error(f"{what} must be a state")
         elif spec.name is not None:
             value = getattr(operation.properties, spec.name, None)
-            if not isinstance(value, ReferencesOperands):
+            if not implements(value, ReferencesOperands):
                 continue
             for index, register_class in value.operand_classes():
                 if not 0 <= index < len(constraints):

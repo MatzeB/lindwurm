@@ -18,6 +18,7 @@ from ir.ir import (
 )
 from ir.mutate import remove_operands
 from ir.print import format_operation_name
+from mir.protocols import implements
 from target.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 
 from .mistate import StateType
@@ -312,7 +313,7 @@ def remap_mi_operands(operation: MIOperation, mapping: Sequence[int | None]) -> 
             if spec.name is None:
                 continue
             value = getattr(properties, spec.name, None)
-            if isinstance(value, ReferencesOperands):
+            if implements(value, ReferencesOperands):
                 value.remap_operands(mapping)
 
     constraints = operand_constraints(operation)

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from ir.ir import Block, Operation, Trait
+from mir.protocols import implements
 
 from .mifunction import MIBlockProperties
 from .mioperation import MIOperationName
@@ -55,7 +56,7 @@ def jump_table_users(function: MIFunction) -> dict[MIJumpTable, list[Operation]]
                     if spec.name
                     else None
                 )
-                if isinstance(value, ReferencesJumpTables):
+                if implements(value, ReferencesJumpTables):
                     referenced.update(value.jump_table_references())
             for table in referenced:
                 users.setdefault(table, []).append(operation)

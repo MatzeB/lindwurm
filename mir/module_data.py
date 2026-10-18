@@ -23,6 +23,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.module import Module
 from llvm_print.print import DataPrinter, data_closure
+from mir.protocols import implements
 
 from .mifunction import MIBlockProperties, MIFunction
 from .mimodule import MIModule
@@ -52,12 +53,12 @@ def constant_globals(value: object) -> Iterator[GlobalValue]:
 
 def _operation_references(operation: Operation) -> Iterator[GlobalValue | str]:
     properties = operation.properties
-    if isinstance(properties, ReferencesSymbols):
+    if implements(properties, ReferencesSymbols):
         yield from properties.symbol_references(operation.name)
     elif is_dataclass(properties):
         for field in fields(properties):
             value = getattr(properties, field.name)
-            if isinstance(value, ReferencesSymbols):
+            if implements(value, ReferencesSymbols):
                 yield from value.symbol_references(operation.name)
 
 
