@@ -463,10 +463,10 @@ places to measure first.
   memory state the return then reloads. Compare summed edge weights, but
   mind the rotations the per-value vote created (doc/benchmark_log.md,
   "Join admission").
-- nsieve's sieve loop: the zero heuristic makes the prime path likely, and
-  the count then changes register between the join and the header, two
-  copies a round. A join argument should prefer the register its loop
-  header gives the same variable.
+- Join arguments now weigh their known loop-header destination on backedges
+  among existing incoming registers (doc/regalloc.md). This fixes nsieve's
+  count changing register between its join and header under the zero
+  heuristic. The live-through join-state vote above remains separate.
 - Passes that replace a terminator (late combine, tail duplication after
   the epilogue) drop the probabilities to the local estimate; carry them
   where the edges stay the same.

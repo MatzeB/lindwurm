@@ -247,12 +247,12 @@ mislead on such loops; that needs measuring first.
 Static model only; nothing here was timed. What to watch:
 
 - **nsieve (sieve loops).** `flags[i] == 0` is predicted false, so the
-  prime path counts as likely. The allocator gives the join after it the
-  prime path's register while the header keeps the count in another, and
-  each round now pays two register copies, one on the back edge and one
-  hoisted in front of the branch. In a real sieve composites are the
-  common case; this is the clearest likely slowdown. The weakness is the
-  allocator's join rule (TODO.md).
+  prime path counts as likely, although composites are common in a real
+  sieve. Join arguments now weigh the known loop-header destination as
+  well as their incoming locations (doc/regalloc.md), preventing the count
+  from changing register between the join and header. The probability
+  heuristic itself is unchanged; its other placement decisions still need
+  measurement.
 - **binarytrees.** `depth > 0` and `left != null` are predicted likely, but
   half the calls are leaves: `bottom_up_tree` pushes rbx on every call,
   `delete_tree` takes a branch on its recursive path.

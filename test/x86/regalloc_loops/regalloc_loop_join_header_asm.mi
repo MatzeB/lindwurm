@@ -1,0 +1,125 @@
+// RUN: --start-before=x86_allocate_registers --emit --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @sieve_count(ptr, i64, ptr)
+declare void @observe()
+}
+g = import generic
+x = import x86
+func @sieve_count scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state = g.frame_setup %0:state
+    %12:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %13:x.eflags = x.CMP64ri32 [2] %2:x.gr64
+    x.JCC_1 [$x.above, probabilities=(0x40000000, 0x40000000)] %13:x.eflags
+    > ^entry_header
+    > ^entry_exit.0
+  ^entry_exit.0:
+    x.JMP_1
+    > ^exit.0 %0, %12
+  ^entry_header:
+    %14:x.gr64<sub_32bit> = x.MOV32ri [2]
+    x.JMP_1
+    > ^header %0, %14, %12
+  ^exit.0(%15:state, %16:x.gr64):
+    %17:state = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
+    %18:state = x.MOV32mr [(#2)] %17:state, %16:x.gr64<sub_32bit>, %3:x.gr64
+    x.RET64
+    > ^exit %18, %4, %5, %6, %7, %8, %9, %10
+  ^header(%19:state, %20:x.gr64, %21:x.gr64):
+    %22:state, %23:x.eflags = x.CMP32mi [(#1,#2,4), 0] %19:state, %1:x.gr64, %20:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %23:x.eflags
+    > ^header_join
+    > ^prime %22
+  ^header_join:
+    x.JMP_1
+    > ^join %22, %21
+  ^join(%24:state, %25:x.gr64):
+    %26:x.gr64 = x.LEA64r [1(#0)] %20:x.gr64
+    %27:x.eflags = x.CMP64rr %26:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %27:x.eflags
+    > ^join_exit.0
+    > ^join_header
+  ^join_header:
+    x.JMP_1
+    > ^header %24, %26, %25
+  ^join_exit.0:
+    x.JMP_1
+    > ^exit.0 %24, %25
+  ^prime(%28:state):
+    %29:x.gr64 = x.LEA64r [(#0,#1)] %20:x.gr64, %20:x.gr64
+    %30:x.eflags = x.CMP64rr %29:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x40000000, 0x40000000)] %30:x.eflags
+    > ^inner.preheader %28
+    > ^prime_increment
+  ^prime_increment:
+    x.JMP_1
+    > ^increment %28
+  ^increment(%31:state):
+    %32:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %21:x.gr64
+    x.JMP_1
+    > ^join %31, %32
+  ^inner.preheader(%33:state):
+    x.JMP_1
+    > ^inner %33, %29
+  ^inner.loopexit(%34:state):
+    x.JMP_1
+    > ^increment %34
+  ^inner(%35:state, %36:x.gr64):
+    %37:x.gr64 = x.LEA64r [(#0,#1)] %36:x.gr64, %20:x.gr64
+    %38:x.eflags = x.CMP64rr %37:x.gr64, %2:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %38:x.eflags
+    > ^inner_inner
+    > ^inner.loopexit %35
+  ^inner_inner:
+    x.JMP_1
+    > ^inner %35, %37
+  ^exit(%39:state, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+}
+// ```output
+// sieve_count:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	xorl	%eax, %eax
+// 	cmpq	$2, %rsi
+// 	jbe	.LBB0_8
+// 	movq	%rbx, (%rsp)
+// 	.cfi_offset %rbx, -32
+// 	movl	$2, %ecx
+// 	jmp	.LBB0_5
+// 	.p2align	4
+// .LBB0_2:
+// 	addq	%rcx, %r8
+// 	cmpq	%rsi, %r8
+// 	jb	.LBB0_2
+// .LBB0_3:
+// 	leal	1(%rax), %ebx
+// 	movq	%rbx, %rax
+// .LBB0_4:
+// 	incq	%rcx
+// 	cmpq	%rsi, %rcx
+// 	je	.LBB0_7
+// .LBB0_5:
+// 	cmpl	$0, (%rdi,%rcx,4)
+// 	je	.LBB0_4
+// 	leaq	(%rcx,%rcx), %r8
+// 	cmpq	%rsi, %r8
+// 	jb	.LBB0_2
+// 	jmp	.LBB0_3
+// .LBB0_7:
+// 	movq	(%rsp), %rbx
+// .LBB0_8:
+// 	.cfi_restore %rbx
+// 	movq	%rax, (%rsp)
+// 	movq	%rdx, 8(%rsp)
+// 	callq	observe@PLT
+// 	movq	(%rsp), %rax
+// 	movq	8(%rsp), %rcx
+// 	movl	%eax, (%rcx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

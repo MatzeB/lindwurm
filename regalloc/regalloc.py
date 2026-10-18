@@ -5,7 +5,8 @@ Target hooks create copies and stack operations. An optional copy-register
 class hook enables preservation before spilling; boundary arguments and
 edge reconciliation make every register transfer explicit in SSA. Small if-hammock
 joins share soft register homes from the first allocated incoming path, including
-empty bypasses. See doc/regalloc.md.
+empty bypasses. Join arguments also prefer known loop-header locations on
+backedges among their available incoming registers. See doc/regalloc.md.
 """
 
 from __future__ import annotations
@@ -3243,6 +3244,66 @@ def _defined_registers(
     return found
 
 
+def _join_register_conflicts(
+    ctx: RegAllocContext, argument: Value, register: Register
+) -> bool:
+    """Whether another argument arrives in this register on any incoming edge.
+
+    Moving several join arguments independently to their header homes can
+    turn their existing incoming placement into a register permutation.
+    Leave competing incoming homes alone rather than claiming one for a
+    backedge hint.
+    """
+    block = argument.owner
+    assert isinstance(block, Block)
+    for edge in block.ins:
+        boundary = ctx.exit_states.get(edge.source)
+        if boundary is None:
+            continue
+        for incoming, other in zip(edge.operands, block.arguments, strict=True):
+            if other is argument:
+                continue
+            home = boundary.register.get(incoming.value)
+            if home is not None and _clobbered(home.register_units, register):
+                return True
+    return False
+
+
+def _allocated_header_preferences(
+    ctx: RegAllocContext, argument: Value
+) -> tuple[Hint, ...]:
+    """The known registers a join's value feeds on loop backedges.
+
+    This complements `_carried_preferences()`: the header has already
+    chosen a location, and the join should keep the same variable there.
+    An edge may read the argument in a later split block, without another
+    SSA definition between the join and the header.
+    """
+    assert ctx.flow is not None
+    hints: list[Hint] = []
+    for use in argument.uses:
+        if not isinstance(use, BlockEdgeOperand):
+            continue
+        edge = use.owner
+        boundary = ctx.entry_states.get(edge.dest)
+        if boundary is None:
+            continue
+        loop = ctx.flow.loops.node2loop[edge.dest]
+        if (
+            loop.depth == 0
+            or loop.members[0] is not edge.dest
+            or edge.source not in ctx.loop_members[loop]
+        ):
+            continue
+        target = edge.dest.arguments[use.number]
+        register = boundary.register.get(target)
+        if register is not None and not _join_register_conflicts(
+            ctx, argument, register
+        ):
+            hints.append(Hint(register, 0, _edge_weight(ctx, edge)))
+    return tuple(hints)
+
+
 def _argument_register(
     ctx: RegAllocContext,
     block: Block,
@@ -3255,8 +3316,9 @@ def _argument_register(
     """The register a block argument gets, or None to put it in memory.
 
     Ordinary joins choose among existing incoming locations, weighted by edge
-    frequency. With an unknown backedge, body preferences decide first and
-    already allocated predecessors only break otherwise unpreferred choices.
+    frequency and known loop-header destinations. With an unknown backedge,
+    body preferences decide first; already allocated predecessors only
+    break otherwise unpreferred choices.
     """
     assert ctx.flow is not None
     incoming: dict[Register, float] = {}
@@ -3304,6 +3366,17 @@ def _argument_register(
         if register in incoming and _available(assigned_units, register)
     ]
     if candidates:
+        hints = _allocated_header_preferences(ctx, argument)
+        if hints:
+            # Retain ordinary join admission: only an existing incoming
+            # register may win, and inherited live-ins have priority. A
+            # header location lost before the backedge saves no copy.
+            ahead = ctx.flow.cursor(block).lookahead(argument)
+            for hint in hints:
+                if not _clobbered(ahead.may_clobber, hint.register):
+                    incoming[hint.register] = (
+                        incoming.get(hint.register, 0.0) + hint.weight
+                    )
         return max(candidates, key=lambda register: incoming[register])
     # Two distinct destination identities may share one incoming value, or
     # different predecessors may use the same register for different values.

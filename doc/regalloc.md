@@ -190,9 +190,24 @@ incoming-edge frequency. A value held only in memory on every predecessor
 stays in memory until an instruction needs it. Live-ins inherit the hottest
 incoming edge's locations. Before committing these choices, joins reject
 rarely used values that would create likely spill/reload work, as described
-below. At a block with an
-unallocated predecessor, body preferences take priority and incoming registers
-are only a fallback (below, "Choosing loop-entry values"). Results can also
+below.
+
+A join argument also votes for a loop header's already allocated register
+when an outgoing backedge passes it to that header argument
+(`_allocated_header_preferences()`). The edge's frequency supplies the vote.
+The edge may originate in a later split block: a direct SSA edge use still
+identifies which header variable the join feeds. This complements the
+unallocated-backedge preferences below. A location clobbered during the
+argument's lifetime is ignored, as is a register that carries another
+argument on an incoming edge: independently moving several arguments into
+those homes can create a register permutation. Candidates remain free
+registers already present on incoming edges; the vote cannot evict a live-in, restore a
+memory-only argument, or bypass the rare-use admission check. Live-through
+values still take one predecessor's complete placement rather than separate
+per-value votes, preserving the join-admission rules.
+
+At a block with an unallocated predecessor, body preferences take priority
+and incoming registers are only a fallback (below, "Choosing loop-entry values"). Results can also
 prefer an already allocated phi's register. Edges not allocated yet, the back
 edges of a loop header, cannot vote; instead the value each will carry lends
 the argument its lookahead

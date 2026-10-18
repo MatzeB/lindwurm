@@ -35,6 +35,73 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: nsieve join follows the allocated loop header
+
+Implementation: the commit adding this entry, based on `3d1d9953`.
+On vultr-1 (AMD EPYC Genoa), LLVM/clang 23.1.0 assembles the output of
+`cg_test.py test/inputs/nsieve.ll -o nsieve.s`. Valgrind 3.27.1 callgrind
+runs the resulting executable with argument `10000000`; these are
+whole-process Ir totals, including shared libraries, without cycle timings.
+Both versions print `Primes up to 10000000: 664579`.
+
+| Version | Ir |
+|---|---:|
+| `3d1d9953` | 260,476,694 |
+| Join-header preference | 241,141,275 |
+
+The reduction is 19,335,419 instructions (7.42%). The zero heuristic still
+predicts the prime path likely. The allocator now keeps the join argument
+in the header's R8 instead of the prime path's RBX. Before, the composite
+path executes both copies on every outer iteration:
+
+```asm
+.LBB0_8:
+    leal 1(%r8), %ebx
+.LBB0_9:
+    incq %rax
+    movq %rbx, %r8
+    cmpq %rsi, %rax
+    je .LBB0_12
+.LBB0_10:
+    movq %r8, %rbx
+    cmpl $0, (%rdi,%rax,4)
+    je .LBB0_9
+```
+
+After, only the prime path copies the updated count to R8:
+
+```asm
+.LBB0_7:
+    leal 1(%r8), %ebx
+    movq %rbx, %r8
+.LBB0_8:
+    incq %rax
+    cmpq %rsi, %rax
+    je .LBB0_11
+.LBB0_9:
+    cmpl $0, (%rdi,%rax,4)
+    je .LBB0_8
+```
+
+`regalloc_loop_join_header.mi` reduces this to a header, a conditional
+increment reached through a nested loop, and their join. A call after the
+outer loop makes the increment prefer a callee-saved register. A split
+backedge still connects the join argument directly to its allocated header
+argument. The assembly companion guards the final copy placement; the
+original sieve executes under `--check-regalloc` for bounds 0, 1, 2, 3, 10,
+100, 20000 and 10M.
+
+This adds backedge-weighted preferences only among a block argument's free
+incoming registers. A competing argument's incoming register cannot supply
+such a hint; the high-pressure `@loop_exit_restore` capture stays unchanged.
+The change retains join admission and the hottest-edge model
+for live-through values (see "Join admission" below). In `@best_pair` of
+`regalloc_loop_dormant_exchange.mi`, static MOV64rr count falls from 33 to
+30 with no XCHG, while the 56 stores and 72 loads are unchanged. The first
+branch-probability TODO bullet, summing agreeing live-through edge states,
+therefore remains open; it requires a separate bundle decision to avoid the
+per-value rotations already measured below.
+
 ## 2026-10-18: multi-exit latch branch direction
 
 Implementation: the commit adding this entry, following `e1524b1e`.
