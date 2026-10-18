@@ -35,6 +35,82 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: YMM shuffles across the halves, the low half in place
+
+**Change:** `7d16c8c4` (reading the low half of a YMM register in place
+instead of `vextracti128 $0`, and an XMM result as the YMM value instead of
+`vinserti128 $0` into a zeroed register), `ba116966` (shuffles of 256-bit
+vectors by plan: `vperm2f128`/`vperm2i128`, `vpermpd`/`vpermq`,
+`vpermps`/`vpermd` and the in-lane shuffles, alone or two in a row),
+`8f5f116c` (`trunc(add C)` narrowed to the truncated width, the truncation
+of qwords to dwords as a shuffle, `vmovhps` for qword lane 1), `133cf87c`,
+`a16b624f` and `b0425ae9` (fixes); baseline `4366789b`.
+
+Own-code callgrind Ir of 67 vectorized programs, from the same
+`clang -O3 -march=native` IR and llc 21.1.8 as the entry for AVX masked
+loads and stores, one run each at low priority on CPUs 4–15. All
+configurations passed the suite's output checks. JM/ldecod, JM/lencod,
+MiBench/telecomm-gsm and mediabench/gsm/toast were measured at `b0425ae9`,
+the rest at `a16b624f`; `b0425ae9` only changes reload folds that would
+have failed the build. valgrind cannot run llc's GFNI and AVX-VNNI code in
+JM/lencod, consumer-jpeg, telecomm-gsm and gsm/toast. Programs not in the
+table changed by less than 0.01%.
+
+| Program | Before Ir | After Ir | Change | llc Ir |
+|---|---:|---:|---:|---:|
+| PAQ8p/paq8p | 124,635,683,667 | 120,458,091,361 | −3.35% | 87,669,260,216 |
+| TSVC/LoopRerolling-flt | 15,825,238,987 | 12,492,749,266 | −21.06% | 9,067,543,906 |
+| TSVC/InductionVariable-dbl | 12,920,757,499 | 11,319,376,698 | −12.39% | 11,397,107,675 |
+| TSVC/LinearDependence-dbl | 8,758,227,979 | 7,216,077,765 | −17.61% | 6,176,776,184 |
+| Misc/ReedSolomon | 26,933,575,755 | 25,753,560,932 | −4.38% | 17,503,078,325 |
+| Misc/oourafft | 21,469,227,940 | 20,360,569,409 | −5.16% | 19,757,706,250 |
+| TSVC/Expansion-flt | 5,239,463,843 | 4,219,036,838 | −19.48% | 4,175,474,796 |
+| TSVC/Expansion-dbl | 7,138,376,561 | 6,135,805,923 | −14.04% | 5,900,893,059 |
+| TSVC/InductionVariable-flt | 10,461,499,873 | 9,697,285,066 | −7.31% | 9,067,598,259 |
+| BenchmarkGame/puzzle | 644,554,315 | 344,553,340 | −46.54% | 336,934,433 |
+| TSVC/GlobalDataFlow-flt | 2,923,064,769 | 2,702,185,964 | −7.56% | 2,438,972,112 |
+| JM/lencod | 23,208,689,097 | 23,053,047,587 | −0.67% | — |
+| TSVC/LinearDependence-flt | 6,371,505,186 | 6,299,812,452 | −1.13% | 5,423,445,778 |
+| TSVC/GlobalDataFlow-dbl | 4,404,541,676 | 4,335,531,276 | −1.57% | 3,989,699,467 |
+| floyd-warshall/floyd-warshall | 290,453,472,546 | 290,398,570,146 | −0.02% | 290,246,885,772 |
+| DOE-ProxyApps-C/miniAMR | 786,824,530 | 735,624,107 | −6.51% | 630,050,812 |
+| Benchmarks/nbench | 5,301,570,517 | 5,251,072,636 | −0.95% | 5,113,527,970 |
+| NPB-serial/is | 9,337,529,811 | 9,301,878,258 | −0.38% | 8,715,199,902 |
+| Adobe-C++/loop_unroll | 3,294,549,950 | 3,282,177,688 | −0.38% | 3,058,186,867 |
+| MiBench/consumer-lame | 666,317,739 | 653,976,619 | −1.85% | 588,754,609 |
+| FreeBench/pifft | 356,732,975 | 355,097,452 | −0.46% | 316,331,250 |
+| obsequi/Obsequi | 7,919,088,543 | 7,917,828,157 | −0.02% | 7,824,896,714 |
+| MiBench/telecomm-gsm | 1,139,247,579 | 1,138,013,579 | −0.11% | — |
+| DOE-ProxyApps-C++/CLAMR | 7,467,037,360 | 7,465,911,589 | −0.02% | 6,936,604,813 |
+| VersaBench/beamformer | 5,104,653,312 | 5,103,705,313 | −0.02% | 4,470,479,506 |
+| 18-imp/imp | 347,330,047 | 346,829,266 | −0.14% | 384,508,736 |
+| jpeg-6a/cjpeg | 12,179,612 | 11,826,539 | −2.90% | 11,258,078 |
+| mpeg2dec/mpeg2decode | 36,238,912 | 35,922,688 | −0.87% | 20,606,661 |
+| gsm/toast | 144,038,455 | 143,802,875 | −0.16% | — |
+| MallocBench/espresso | 1,493,785,096 | 1,493,600,552 | −0.01% | 1,480,773,660 |
+| TSVC/Equivalencing-flt | 999,363,724 | 999,240,716 | −0.01% | 999,066,704 |
+| JM/ldecod | 195,866,002 | 195,824,566 | −0.02% | 181,727,175 |
+
+The sum over all 67 programs is 992.4e9 before and 975.7e9 after
+(−16.8e9). The functions behind the largest changes:
+
+| Function | Before Ir | After Ir | llc Ir |
+|---|---:|---:|---:|
+| InductionVariable-dbl `s128` | 3,057,710,035 | 1,893,183,034 | 2,002,328,444 |
+| InductionVariable-flt `s128` | 2,220,564,637 | 1,674,783,036 | 1,274,634,648 |
+| InductionVariable-dbl `s127` | 1,456,404,034 | 1,019,585,834 | 1,147,038,441 |
+| Expansion-dbl `s254` | 1,398,216,035 | 865,736,035 | 832,404,123 |
+| Expansion-flt `s254` | 973,929,316 | 433,096,036 | 482,964,124 |
+| LinearDependence-dbl `s116` | 3,960,526,635 | 2,589,825,135 | 1,828,413,541 |
+| LoopRerolling-flt `s351` | 11,277,984,997 | 7,945,501,479 | 4,646,679,970 |
+| puzzle `main` | 644,554,273 | 344,553,298 | 336,934,391 |
+| ReedSolomon `rsenc_204` | 8,869,727,795 | 8,225,302,187 | 2,455,820,603 |
+| ReedSolomon `rsdec_204` | 17,720,627,474 | 17,185,038,912 | 14,713,271,464 |
+
+s116 stays 0.76e9 above llc: llc loads the shifted vector and the scalar
+in its first lane with one load and puts the loop-carried lane in with
+`vblendpd`. No cycles were measured.
+
 ## 2026-10-17: packed multiply idioms and scalar lane loads
 
 **Change:** adjacent signed word products as PMADDWD, bounded qword

@@ -580,12 +580,16 @@ time a change before keeping it.
    `pmovzx` rather than keeping separate loads and casts. GSM's factor-four
    `sext <32 x i16>` to `<32 x i64>` now stays in YMM registers, with the
    widening loads folded into `vpmovsxwq` from memory.
-8. **YMM cross-half shuffles and lane-0 extract/insert** (~1e10; TSVC
-   s116/s128/s254, PAQ8p, ReedSolomon, puzzle, loop_unroll): select
-   `vpermpd`/`vpermps`/`vperm2f128`/`vpermd`/`vpblendd`/`vpalignr`, use the
-   XMM register as the low half (no `vextracti128 $0`, no `vinserti128 $0`
-   into a zero register), merge shuffle(load) + insert(load) into one load,
-   and narrow `trunc(add C)` (puzzle).
+8. **YMM shuffle leftovers**: cross-half shuffles have plans
+   (x86/isel/ymm_shuffle.py), the low half is read in place, `trunc(add C)`
+   narrows and qword lane 1 stores by `vmovhps`. Left: s116's
+   `insertelement(shufflevector(load p+8, <u,0,1,2>), load p, 0)` as one
+   load from `p`, which needs the scalar's bytes unchanged by the stores
+   between the two loads (base and offset of each address along the state
+   chain); a lane-0 insert into a YMM register as `vblendpd` of the
+   scalar's register read as YMM (an operand of the YMM class around an XMM
+   value, which the register model lacks); in-lane byte and word shuffles
+   as one `vpshufb` (they work on halves now).
 9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
    in XMM registers (doc/x86_isel.md). Signed `cvtsi2ss`/`cvtsi2sd` loads
    now fold, and VEX memory forms share the untouched-register policy for
