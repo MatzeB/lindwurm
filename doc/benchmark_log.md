@@ -35,6 +35,19 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: shared floating-point select conditions
+
+Implementation: the commit adding this entry, following `f0a7b81e`.
+The `shared_fp_select.ll` reproducer has three double selects and an integer
+observer of one comparison, with input bits passed through integer registers.
+Static counts, including the return, change from 23 instructions and three
+CMOVs to 18 instructions with SSE4.1, or 16 with AVX; both have no CMOVs.
+Baseline SSE2 uses 24 instructions, replacing the transfers with mask logic.
+Placement shares the mask used by the two selects with independent arms.
+Exact-minimum selection handles the third select. The reference checker
+covers unordered inputs, infinities and both signed zeros for float/double.
+The mafft benchmark is left for measurement on the benchmark host.
+
 ## 2026-10-18: packed and scalar bitreverse
 
 Implementation: the commit adding this entry, based on `885a9674`.

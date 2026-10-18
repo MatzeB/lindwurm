@@ -585,9 +585,9 @@ time a change before keeping it.
    XMM register as the low half (no `vextracti128 $0`, no `vinserti128 $0`
    into a zero register), merge shuffle(load) + insert(load) into one load,
    and narrow `trunc(add C)` (puzzle).
-9. **Scalar items** (~1.9e10): an FP select through a GPR cmov when the
-   `fcmp` has several users (`select_fp` in `_isel_fp_select.py` requires
-   one use; mafft 6e9); hot-loop spill placement (netbench, LU, mafft);
+9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
+   in XMM registers (doc/x86_isel.md). Left: hot-loop spill placement
+   (netbench, LU, mafft);
    the `cvtsi2ss` memory form and one undefined register not written in the
    loop (`x86/false_dependencies.py`; neural, mafft); a multi-exit latch
    emitted as `je exit` + `jmp header` (`_emit_conditional`, block layout;

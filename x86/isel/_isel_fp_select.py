@@ -1,6 +1,6 @@
 """Scalar floating-point selects that can stay in XMM registers.
 
-Match single-use, same-width comparisons before the generic flags/CMOV path.
+Match same-width comparisons before the generic flags/CMOV path.
 Only the low scalar lane is significant. Ordinary LLVM FP environment rules
 apply, as for arithmetic; constrained comparisons are not handled here.
 See doc/x86_isel.md for predicate, min/max and subtarget choices.
@@ -99,12 +99,9 @@ def select_fp(ctx: X86ISel, select: Operation) -> Value | None:
     if g.value_type(select.results[0]) not in (typ_float, typ_double):
         return None
     compare, true, false = g.data_inputs(select)
-    if (
-        not g.matches(compare, generic_ops.I_FCmp)
-        or len(g.data_uses(compare)) != 1
-        or g.value_type(g.input_value(compare, 0))
-        is not g.value_type(select.results[0])
-    ):
+    if not g.matches(compare, generic_ops.I_FCmp) or g.value_type(
+        g.input_value(compare, 0)
+    ) is not g.value_type(select.results[0]):
         return None
     if g.attr(compare, "pred") in (Predicate.FCMP_TRUE, Predicate.FCMP_FALSE):
         return _value(

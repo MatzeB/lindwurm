@@ -781,7 +781,7 @@ for one variable, which it does, where llc calls again.
   (`expand_byte_funnel_shift()`): both bytes side by side in 32 bits,
   shifted by the count modulo 8, as llc does.
 - **`select`** is `cmov` on the flags of its condition (see below).
-  Scalar floating-point selects driven by a single-use, same-width `fcmp`
+  Scalar floating-point selects driven by a same-width `fcmp`
   stay in XMM registers through masks, blends, or exact min/max patterns;
   preparation turns profitable integer-conditioned FP computations into
   diamonds. Remaining floating-point selects transfer their bits through
@@ -846,6 +846,12 @@ conversions and the other extended-precision intrinsics remain unsupported.
 SQLite's formatting and numeric parsing use the supported internal subset.
 
 ## Scalar floating-point selects
+
+A scalar `fcmp` may feed multiple FP selects and other boolean users. Each
+same-width select can still use an XMM compare mask or an exact min/max
+pattern. Placement CSE shares identical compare masks among the selects;
+boolean users retain their ordinary flags/SETcc lowering. This avoids
+moving each selected arm through a GPR just because the condition is shared.
 
 Before selection, `x86/isel/lower_selects.py` supplies the generic MIR select-diamond
 policy described in `doc/isel.md`. It considers `float` and `double` results
