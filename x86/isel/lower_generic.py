@@ -111,6 +111,7 @@ def _emit_runtime_call(
         function_type=function_type,
         num_arguments=len(arguments),
         tail_kind=TailCallKind.NONE,
+        runtime_call=True,
         argument_attributes=(),
         return_attributes=(),
         attributes=(),

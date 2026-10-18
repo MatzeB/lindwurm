@@ -118,6 +118,44 @@ consistent with the improvement coming from the shorter vector sequence.
 The complete run took less than ten minutes. Results and all offset samples
 are in `perf-final.json` and `work/run-946w950l` under the state directory.
 
+## 2026-10-18: bypassing the PLT for nonlazybind and generated calls
+
+Implementation: the commit adding this entry, based on `87720ab9`.
+Claude's `f2fddbdd` already duplicates returns into cold sqrt-libcall
+predecessors; the conversion memory forms and untouched undefined-lane
+register were covered earlier. This takes the remaining `-fno-plt` item
+under "Smaller items" instead.
+
+`test/x86/calls/no_plt.ll` now selects memory calls and memory tail jumps
+through the GOT for ELF `nonlazybind` declarations. Lowered memory intrinsics
+and floating-point helpers follow `RtLibUseGOT` through a per-call marker,
+including when an explicit call of the same symbol still uses the PLT.
+For example, `normal` changes `callq sink@PLT` to
+`callq *sink@GOTPCREL(%rip)`, and `tail` changes `jmp sink@PLT` to
+`jmpq *sink@GOTPCREL(%rip)`. `copy` and `sine` make the corresponding
+changes for `memcpy` and `sin`. Wrapper instruction counts are unchanged;
+each executed GOT call or jump bypasses the PLT stub's indirect jump.
+These call targets match llc 23.1.0. Local callees still branch directly,
+and ordinary unmarked source calls still use the PLT.
+
+The execution checker links the wrappers to an independent shared library,
+checking integer edge values, varargs, frame teardown before a tail jump,
+byte-exact copy/move/fill, and `sin` results. On vultr-1's AMD EPYC Genoa,
+clang 23.1.0 builds the checker and shared library with `-O2` (`-fPIC` for
+the library), with Nix hardening disabled. One million iterations of a
+normal and a tail call, plus the correctness checks, execute 31,208,052 Ir
+before and 29,211,651 after under valgrind 3.27.1 callgrind: -6.40%.
+Both executables pass the checker. Most of the reduction is the two million
+PLT jumps; eager binding adds some process-startup work.
+
+A longer version with 100 million iterations uses `perf stat` for seven
+alternating before/after runs, pinned to CPU 0 with `nice -n 10`. Median
+cycles fall from 2,298,546,783 to 2,069,700,236 (-9.96%). Before cycle
+counts range from 2,241,686,207 to 2,352,162,255, after from 2,022,414,105
+to 2,168,307,189. These are single-code-position shared-library probes,
+including startup, on a machine also running compiler tests; they are not
+whole-suite benchmark timings or averages across code positions.
+
 ## 2026-10-18: nsieve join-register cycle check
 
 Compare `2f991995` with `f5f17843`, adding only the preference for an

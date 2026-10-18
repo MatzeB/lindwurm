@@ -591,12 +591,25 @@ Clang's `-fno-plt` sets the module flag "RtLibUseGOT"
 (`X86Policy.rtlib_use_got`). The emitter then writes `callq
 *__tls_get_addr@GOTPCREL(%rip)` in both `__tls_get_addr` sequences, as llc
 does. That call is two bytes longer than the one through the PLT, so the
-general dynamic sequence drops one `data16` and stays at 16 bytes. The rest
-of `-fno-plt` is not done: llc also calls the runtime functions that
-lowering introduces (`memcpy` and the like) through the GOT, and any callee
-declared `nonlazybind`, with `jmpq *f@GOTPCREL(%rip)` for a tail call. We
-call and jump to those through the PLT, which behaves the same, only with
-the PLT stub's extra jump.
+general dynamic sequence drops one `data16` and stays at 16 bytes.
+
+For ELF, selection also uses `CALL64m` with a RIP-relative GOT address for
+preemptible callees declared `nonlazybind`, including attributes in a group.
+`TAILJMPm64` carries the same address for an eligible tail call, emitting
+`jmpq *f@GOTPCREL(%rip)`. Invokes use `CALL64m_INVOKE` and retain their normal
+and exceptional edges. These are real memory operations in MIR, with the
+call's state, ABI arguments and frame dependency; a tail jump has the same
+exit edge and epilogue requirements as its direct form. A `dso_local`
+callee keeps a direct branch. Other object formats keep their existing call
+sequences.
+
+Calls introduced by memory-intrinsic or floating-point lowering carry
+`runtime_call=true` on the generic call. With `RtLibUseGOT`, this selects
+the same GOT forms without changing the callee declaration. An explicit
+source call of the same symbol still follows its own declaration: the module
+flag alone does not bypass its PLT. The marker survives standalone MIR
+captures and parsing. Both forms preserve interposition; bypassing the PLT
+also avoids its stub jump.
 
 ### Not done
 
@@ -1183,16 +1196,18 @@ this hook.
   general-purpose registers, EFLAGS and all XMM registers; callee-saved
   registers are preserved.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
-  `call *mem` for a folded load, `call *reg` otherwise. Stack arguments are
-  stored into the outgoing area before the call, on the state chain. Folding
+  `call *mem` for a folded load or a GOT call under `-fno-plt`, `call *reg`
+  otherwise. Stack arguments are stored into the outgoing area before the
+  call, on the state chain. Folding
   the callee load contracts its state dependencies: sibling loads precede both
   those stores and the call, and the consumed load output is excluded from the
   incoming join. See [state DAG integration](x86_state_dag.md). A variadic call sets `al` to the number of vector registers used by all
   arguments.
 - **Tail calls** (`_match_tail_call()`): a `ret` of a direct call's result
   with at most six arguments, no allocas in the function, no byval-like
-  attributes and a non-variadic caller becomes `jmp sym`. The LLVM `tail`
-  marker is not consulted here. The call has to be in the returning block;
+  attributes and a non-variadic caller becomes `jmp sym`, or a memory jump
+  through the GOT under `-fno-plt`. The LLVM `tail` marker is not consulted
+  here. The call has to be in the returning block;
   `duplicate_returns_for_tail_calls()` (isel/tail_returns.py), CodeGenPrepare's
   `dupRetToEnableTailCallOpts`, copies a block that only returns its
   arguments into the predecessors that end in a `tail` call passing it the

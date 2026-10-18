@@ -71,6 +71,7 @@ from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT, FLAG_EXACT, FLAG_NNEG
 from llvm_ir.instructions import Predicate as LLVMPredicate
+from llvm_ir.target import ObjectFormat
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
@@ -324,6 +325,7 @@ from ..gen.instructions import (
     I_SUBSSrm,
     I_SUBSSrr,
     I_TAILJMPd64,
+    I_TAILJMPm64,
     I_TEST8mi,
     I_TEST8mr,
     I_TEST8ri,
@@ -1538,6 +1540,22 @@ def _constant_call_address(llvm_target: LLVMGlobalValue) -> ConstantAddress:
     )
 
 
+def _call_uses_got(ctx: X86ISel, call: Operation, target: LLVMGlobalValue) -> bool:
+    """ELF preemptible calls marked nonlazybind, or generated runtime calls
+    under RtLibUseGOT, bypass the PLT. Local callees keep direct branches."""
+    if target.dso_local or ctx.policy.object_format is not ObjectFormat.ELF:
+        return False
+    if ctx.policy.rtlib_use_got and g.attr(call, "runtime_call"):
+        return True
+    return isinstance(target, LLVMFunction) and any(
+        not attribute.is_string and attribute.name == "nonlazybind"
+        for attribute in (
+            *target.attributes,
+            *(a for group in target.attribute_groups for a in group.attributes),
+        )
+    )
+
+
 def _isel_call(
     ctx: X86ISel,
     llvm_call: Operation,
@@ -1619,7 +1637,22 @@ def _isel_call(
         )
         stack_access.store(op, slot, 0, argument)
 
-    if isinstance(target := g.payload(llvm_target), LLVMGlobalValue):
+    got_target = None
+    if isinstance(target := g.payload(llvm_target), LLVMGlobalValue) and _call_uses_got(
+        ctx, llvm_call, target
+    ):
+        got_target = ConstantAddress(
+            offset=0,
+            relocation=RelocationType.GOTPCREL,
+            symbol_or_stackaddress=target.name,
+        )
+        op = I_TAILJMPm64 if tail else I_CALL64m_INVOKE if invoke else I_CALL64m
+        properties = (
+            op.properties_type()
+            if tail
+            else op.properties_type(clobbers=calling_convention.clobbers)
+        )
+    elif isinstance(target, LLVMGlobalValue):
         address = _constant_call_address(target)
         if tail:
             op = I_TAILJMPd64
@@ -1652,7 +1685,9 @@ def _isel_call(
         add_state_op(operation, op.OP_state, stack_access.state)
     else:
         _isel_state_op(ctx, operation, op.OP_state, state_input)
-    if memory_target is not None:
+    if got_target is not None:
+        add_address_op(operation, op.OP_dst, got_target, base=None, index=None, scale=0)
+    elif memory_target is not None:
         llvm_load, address = memory_target
         _isel_address_op(ctx, operation, op.OP_dst, address)
     elif not isinstance(g.payload(llvm_target), LLVMGlobalValue):

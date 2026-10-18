@@ -1119,8 +1119,12 @@ A target chooses expansions in a MIR pass before ABI planning and scalar
 legalization. Pure expansions bypass the old state; libcalls replace its state
 output and participate in the normal state walk. Their argument conversions
 and result types are legalized normally, and ABI planning sees the actual MIR
-call signature and attributes. Global declarations used by generated calls are
-detached payloads; the input LLVM module is unchanged.
+call signature and attributes. Generated library calls carry
+`runtime_call=true`, independently of their callee declaration, so a target
+can apply its runtime linkage policy without affecting explicit source calls
+of the same symbol. The marker is retained in textual MIR. Global declarations
+used by generated calls are detached payloads; the input LLVM module is
+unchanged.
 
 Expansions must preserve integer overflow and poison semantics. Duplicating
 potentially undefined operands may require `freeze`. Logical widths remain

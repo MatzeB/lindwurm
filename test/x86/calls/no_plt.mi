@@ -1,0 +1,331 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @sink(i64) nonlazybind
+declare i64 @group_sink(i64) #0
+declare dso_local i64 @local_sink(i64) nonlazybind
+declare i64 @plain(i64)
+declare i64 @string_sink(i64) "nonlazybind"
+declare double @variadic_sink(i32, ...) nonlazybind
+declare i32 @__gxx_personality_v0(...)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare double @llvm.sin.f64(double)
+declare double @sin(double)
+declare i64 @normal(i64)
+declare i64 @tail(i64)
+declare i64 @group_tail(i64)
+declare i64 @local(i64)
+declare i64 @ordinary(i64)
+declare i64 @string_attribute(i64)
+declare i64 @tail_frame(i64)
+declare double @variadic(i32, double)
+declare i64 @invoked(i64)
+declare void @copy(ptr, ptr, i64)
+declare void @move(ptr, ptr, i64)
+declare void @fill(ptr, i8, i64)
+declare double @sine(double)
+declare double @explicit_sine(double)
+attributes #0 = { nonlazybind }
+!llvm.module.flags = !{!0}
+!0 = !{i32 1, !"RtLibUseGOT", i32 1}
+}
+g = import generic
+x = import x86
+func @normal {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %1:i64 = g.iconst [1]
+    %sink:i64<ptr> = g.global [@sink]
+    %r:i64[x.rax], %2:state = g.call [function_type=llvm<"i64 (i64)">] %sink, %x:x.rdi, %0
+    %s:i64 = g.add %r, %1
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @normal {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64 = x.LEA64r [1(#0)] %12:x.gr64
+//     %11:state, %12:x.rax = x.CALL64m [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     x.RET64
+//     > ^exit %11, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @tail {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %sink:i64<ptr> = g.global [@sink]
+    %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %sink, %x:x.rdi, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @tail {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %0:state, %1:x.rdi, %9:state
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @group_tail {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %group_sink:i64<ptr> = g.global [@group_sink]
+    %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %group_sink, %x:x.rdi, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @group_tail {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.rax = x.TAILJMPm64 [@group_sink@GOTPCREL] %0:state, %1:x.rdi, %9:state
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @local {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %local_sink:i64<ptr> = g.global [@local_sink]
+    %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %local_sink, %x:x.rdi, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @local {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.rax = x.TAILJMPd64 [@local_sink@RIPREL] %0:state, %1:x.rdi, %9:state
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @ordinary {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %plain:i64<ptr> = g.global [@plain]
+    %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %plain, %x:x.rdi, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @ordinary {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.rax = x.TAILJMPd64 [@plain@PLT] %0:state, %1:x.rdi, %9:state
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @string_attribute {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %string_sink:i64<ptr> = g.global [@string_sink]
+    %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %string_sink, %x:x.rdi, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:i64[x.rax]):
+}
+// ```output
+// func @string_attribute {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.rax = x.TAILJMPd64 [@string_sink@PLT] %0:state, %1:x.rdi, %9:state
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @tail_frame {
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %sink:i64<ptr> = g.global [@sink]
+    %plain:i64<ptr> = g.global [@plain]
+    %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %plain, %x:x.rdi, %0
+    %s:i64 = g.add %r, %x
+    %t:i64[x.rax], %2:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %sink, %s:x.rdi, %1
+    g.return
+    > ^exit %2, %t
+  ^exit(%3:state, %4:i64[x.rax]):
+}
+// ```output
+// func @tail_frame {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64 = x.LEA64r [(#0,#1)] %12:x.gr64, %1:x.gr64
+//     %11:state, %12:x.rax = x.CALL64pcrel32 [@plain@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %13:state, %14:x.rax = x.TAILJMPm64 [@sink@GOTPCREL] %11:state, %10:x.rdi, %9:state
+//     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @variadic {
+  ^entry(%0:state, %n:i32[x.rdi], %x:llvm<double>[x.xmm0]):
+    %variadic_sink:i64<ptr> = g.global [@variadic_sink]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (i32, ...)">, tail_kind=$g.tail_call.tail] %variadic_sink, %n, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @variadic {
+//   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
+//     %12:state, %13:x.xmm0 = x.TAILJMPm64 [@variadic_sink@GOTPCREL] %0:state, %1:x.rdi, %2:x.xmm0, %11:x.rax<sub_8bit>, %10:state
+//     > ^exit %12, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.xmm0, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+data {
+declare void @_Unwind_Resume(ptr)
+}
+func @invoked {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %x:i64[x.rdi]):
+    %sink:i64<ptr> = g.global [@sink]
+    %r:i64, %1:state = g.invoke [function_type=llvm<"i64 (i64)">, probabilities=(0x7ffff800, 0x00000800)] %sink, %x, %0
+    > ^done %1
+    > ^unwind %1
+  ^done(%2:state):
+    g.return
+    > ^exit %2, %r
+  ^unwind(%3:state):
+    %exception:llvm<{ ptr, i32 }> = g.landing_pad [clauses=(), cleanup=true]
+    %4:i64<ptr> = g.extract_value [indices=(0)] %exception
+    %5:i64<ptr> = g.global [@_Unwind_Resume]
+    %6:state = g.call [function_type=llvm<"void (ptr)">, runtime_call=true] %5, %4:x.rdi, %3
+    g.unreachable %6
+  ^exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @invoked {
+//   personality ptr @__gxx_personality_v0
+//   type_infos []
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64 = g.arbitrary [x.gr64]
+//     %11:state, %12:x.rax = x.CALL64m_INVOKE [@sink@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3, probabilities=(0x7ffff800, 0x00000800)] %0:state, %1:x.rdi, %9:state
+//     > ^done %11, %12
+//     > ^unwind.pad %11, %10
+//   ^done(%13:state, %14:x.rax):
+//     x.RET64
+//     > ^exit %13, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^unwind(%15:state, %16:x.gr64):
+//     %17:state = x.CALL64m [@_Unwind_Resume@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %16:x.rdi, %9:state
+//     %18:state = x.TRAP_KEEP %17:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
+//   ^unwind.pad(%19:state, %20:x.rax) landing_pad(cleanup):
+//     x.JMP_1
+//     > ^unwind %19, %20
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+// }
+// ```
+data {
+declare ptr @memcpy(ptr, ptr, i64)
+}
+func @copy {
+  ^entry(%0:state, %dst:i64<ptr>[x.rdi], %src:i64<ptr>[x.rsi], %n:i64[x.rdx]):
+    %1:i32<i1> = g.iconst [0]
+    %llvm.memcpy.p0.p0.i64:i64<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
+    %2:i64<ptr>[x.rax], %3:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">, runtime_call=true] %4, %dst:x.rdi, %src:x.rsi, %n:x.rdx, %0
+    %4:i64<ptr> = g.global [@memcpy]
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// func @copy {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:state, %13:x.rax = x.CALL64m [@memcpy@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %11:state
+//     x.RET64
+//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+data {
+declare ptr @memmove(ptr, ptr, i64)
+}
+func @move {
+  ^entry(%0:state, %dst:i64<ptr>[x.rdi], %src:i64<ptr>[x.rsi], %n:i64[x.rdx]):
+    %1:i32<i1> = g.iconst [0]
+    %llvm.memmove.p0.p0.i64:i64<ptr> = g.global [@llvm.memmove.p0.p0.i64]
+    %2:i64<ptr>[x.rax], %3:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">, runtime_call=true] %4, %dst:x.rdi, %src:x.rsi, %n:x.rdx, %0
+    %4:i64<ptr> = g.global [@memmove]
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// func @move {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:state, %13:x.rax = x.CALL64m [@memmove@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %11:state
+//     x.RET64
+//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+data {
+declare ptr @memset(ptr, i32, i64)
+}
+func @fill {
+  ^entry(%0:state, %dst:i64<ptr>[x.rdi], %c:i32<i8>[x.rsi], %n:i64[x.rdx]):
+    %1:i32<i1> = g.iconst [0]
+    %llvm.memset.p0.i64:i64<ptr> = g.global [@llvm.memset.p0.i64]
+    %2:i32 = g.zext %c
+    %3:i64<ptr>[x.rax], %4:state = g.call [function_type=llvm<"ptr (ptr, i32, i64)">, runtime_call=true] %5, %dst:x.rdi, %2:x.rsi, %n:x.rdx, %0
+    %5:i64<ptr> = g.global [@memset]
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// func @fill {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = g.frame_setup %0:state
+//     %12:state, %13:x.rax = x.CALL64m [@memset@GOTPCREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %14:x.rsi, %3:x.rdx, %11:state
+//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %2:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %12, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%15:state, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @sine {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %llvm.sin.f64:i64<ptr> = g.global [@llvm.sin.f64]
+    %1:llvm<double>[x.xmm0], %2:state = g.call [function_type=llvm<"double (double)">, runtime_call=true] %3, %x:x.xmm0, %0
+    %3:i64<ptr> = g.global [@sin]
+    g.return
+    > ^exit %2, %1
+  ^exit(%4:state, %5:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @sine {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.xmm0 = x.TAILJMPm64 [@sin@GOTPCREL] %0:state, %1:x.xmm0, %9:state
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @explicit_sine {
+  ^entry(%0:state, %x:llvm<double>[x.xmm0]):
+    %sin:i64<ptr> = g.global [@sin]
+    %r:llvm<double>[x.xmm0], %1:state = g.call [function_type=llvm<"double (double)">, tail_kind=$g.tail_call.tail] %sin, %x:x.xmm0, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @explicit_sine {
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.xmm0 = x.TAILJMPd64 [@sin@PLT] %0:state, %1:x.xmm0, %9:state
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.xmm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```

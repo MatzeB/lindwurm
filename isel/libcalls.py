@@ -59,6 +59,7 @@ def expand_memory_intrinsic(
         function_type=function_type,
         num_arguments=3,
         tail_kind=TailCallKind.NONE,
+        runtime_call=True,
         argument_attributes=(),
         return_attributes=(),
         attributes=(),

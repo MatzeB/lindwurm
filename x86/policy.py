@@ -116,8 +116,7 @@ class X86Policy:
     # Fuchsia only, as LLVM's Triple::hasDefaultTLSDESC().
     tls_descriptors: bool = False
     # The module flag "RtLibUseGOT" (clang's -fno-plt): calls of runtime
-    # functions go through the GOT, not the PLT. Only __tls_get_addr follows
-    # it so far.
+    # functions introduced by lowering go through the GOT, not the PLT.
     rtlib_use_got: bool = False
 
     @property

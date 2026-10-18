@@ -81,6 +81,9 @@ OPERAND_TYPES = {
     "i64mem": OperandType(
         "AddressOperand", "64", "AddressProperties", variable_operands=True
     ),
+    "i64mem_TC": OperandType(
+        "AddressOperand", "64", "AddressProperties", variable_operands=True
+    ),
     "i128mem": OperandType(
         "AddressOperand", "128", "AddressProperties", variable_operands=True
     ),
@@ -370,13 +373,16 @@ def adjust(data: dict[str, Instance]) -> None:
     desc["clobbers"] = 1
     desc["AsmString"] = ""
 
-    # Imported direct tail calls already have their stack/epilogue in place.
-    # Keep a real terminal jump with an explicit memory-state dependency; ABI
-    # register operands are supplied by the importer just as for ordinary calls.
-    tail = data["TAILJMPd64"]
-    tail["AsmString"] = "jmp\t$dst"
-    tail["Uses"] = []
-    tail["hasSideEffects"] = 1
+    # Tail calls are real terminal jumps with an explicit state dependency.
+    # Selection supplies the ABI register operands and exit edge, as for a
+    # return; frame lowering restores the stack before the jump. The indirect
+    # form reads its target from memory, including a RIP-relative GOT entry.
+    for name, asm in (("TAILJMPd64", "jmp\t$dst"), ("TAILJMPm64", "jmpq\t*$dst")):
+        tail = data[name]
+        tail["AsmString"] = asm
+        tail["Uses"] = []
+        tail["hasSideEffects"] = 1
+    data["TAILJMPm64"]["mayLoad"] = 1
 
     # LLVM leaves `ud2` an ordinary instruction and ends the block without a
     # terminator. Here it is what ends a block control never leaves.

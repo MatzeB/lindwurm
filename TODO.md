@@ -639,11 +639,9 @@ search masks and the remaining profile gaps".
   through a target reference on each `MIFunction` or a future `MIModule`.
   Functions for different targets should coexist and print correctly without
   replacing the global hooks installed by `setup_dunder_str()`.
-- The rest of `-fno-plt` (doc/x86_isel.md): calls of `nonlazybind`
-  declarations as `callq *f@GOTPCREL(%rip)` (`jmpq *` for tail calls), and
-  with "RtLibUseGOT" those of the runtime functions lowering introduces.
-  Only `__tls_get_addr` goes through the GOT so far; the PLT behaves the
-  same, one jump slower.
+- ELF `-fno-plt` now covers `nonlazybind` declarations and, with
+  "RtLibUseGOT", library calls introduced by lowering, including tail jumps
+  and invokes. Local callees keep direct branches (doc/x86_isel.md).
 - Consider moving `split_edge()` from `ir/critical_edges.py` to `ir/mutate.py`.
 - Associate `subregister_index: SubRegIndex | None` with each `BlockEdgeOperand`.
   Decide where to store this metadata while keeping MIR layered on top of IR.

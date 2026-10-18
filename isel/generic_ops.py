@@ -246,6 +246,8 @@ DEFAULT_ATTRIBUTES = {
     "bundles": (),
     "calling_convention": 0,
     "tail_kind": TailCallKind.NONE,
+    # A library call introduced by lowering rather than by the source program.
+    "runtime_call": False,
 }
 
 CALL_OPERATIONS = frozenset((I_Call, I_Invoke, I_CallBr))

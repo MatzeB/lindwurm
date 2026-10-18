@@ -24,7 +24,7 @@ func @call_floor {
 // func @call_floor {
 //   ^entry(%0:state, %x:llvm<double>):
 //     %llvm.floor.f64:llvm<ptr> = g.global [@llvm.floor.f64]
-//     %1:llvm<double>, %2:state = g.call [function_type=llvm<"double (double)">] %3, %x, %0
+//     %1:llvm<double>, %2:state = g.call [function_type=llvm<"double (double)">, runtime_call=true] %3, %x, %0
 //     %3:llvm<ptr> = g.global [@floor]
 //     g.return
 //     > ^exit %2, %1
@@ -46,7 +46,7 @@ func @call_floorf {
 // func @call_floorf {
 //   ^entry(%0:state, %x:llvm<float>):
 //     %llvm.floor.f32:llvm<ptr> = g.global [@llvm.floor.f32]
-//     %1:llvm<float>, %2:state = g.call [function_type=llvm<"float (float)">] %3, %x, %0
+//     %1:llvm<float>, %2:state = g.call [function_type=llvm<"float (float)">, runtime_call=true] %3, %x, %0
 //     %3:llvm<ptr> = g.global [@floorf]
 //     g.return
 //     > ^exit %2, %1
@@ -68,7 +68,7 @@ func @call_pow {
 // func @call_pow {
 //   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
 //     %llvm.pow.f64:llvm<ptr> = g.global [@llvm.pow.f64]
-//     %1:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double)">] %3, %x, %y, %0
+//     %1:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double)">, runtime_call=true] %3, %x, %y, %0
 //     %3:llvm<ptr> = g.global [@pow]
 //     g.return
 //     > ^exit %2, %1
