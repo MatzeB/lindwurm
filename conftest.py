@@ -21,9 +21,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Keep each module on one worker, which shares its module-scoped compiled
-    libraries, except for the modules that spread."""
+    libraries, except for the modules that spread.
+
+    This runs before xdist's own hook in the workers, which reads the groups
+    into the node ids that the scheduler distributes by; marks added after it
+    group nothing."""
     for item in items:
         module = item.path.name
         if module not in SPREAD_MODULES:
