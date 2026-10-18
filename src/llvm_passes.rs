@@ -8,6 +8,7 @@ mod linked_phi_cleanup;
 mod linked_pipeline;
 mod linked_recurrence;
 mod linked_scaled_address;
+pub mod lsr_expand;
 use crate::llvm_ir::{Alignment, DataLayout, FunctionId, ManglingMode, Module, PointerLayout};
 pub use dce::{eliminate_dead_code, eliminate_dead_code_in_module};
 pub use linked_countdown::{reduce_simple_countdown, reduce_simple_countdown_in_loop};

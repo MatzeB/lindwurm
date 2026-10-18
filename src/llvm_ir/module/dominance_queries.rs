@@ -244,6 +244,52 @@ impl DominanceInfo<'_> {
         Ok(tree.dominates(producer.parent, source))
     }
 
+    /// Availability at the ordinary insertion point immediately before an
+    /// instruction, including instructions without operand slots. Unlike a
+    /// PHI operand query, this denotes the PHI block rather than an incoming edge.
+    pub fn value_available_before(
+        &self,
+        value: ValueId,
+        before: InstructionId,
+    ) -> Result<bool, IrError> {
+        let candidate = self.module.value(value)?;
+        let user = self.module.instruction(before)?;
+        if self.module.block(user.parent)?.parent != self.function
+            || self
+                .module
+                .value_function(value)?
+                .is_some_and(|f| f != self.function)
+        {
+            return Err(IrError::CrossFunction);
+        }
+        let tree = self.tree.as_ref().ok_or(IrError::InvalidDominanceUse)?;
+        if !tree.is_reachable(user.parent) {
+            return Ok(true);
+        }
+        let ValueKind::Instruction(producer_id) = candidate.kind else {
+            return Ok(true);
+        };
+        let producer = self.module.instruction(producer_id)?;
+        if !tree.is_reachable(producer.parent) {
+            return Ok(false);
+        }
+        if producer.opcode == Opcode::Invoke {
+            let &(normal, edge_dominates) = self
+                .invoke_edges
+                .get(&producer_id)
+                .ok_or(IrError::InvalidCall)?;
+            return Ok(edge_dominates && tree.dominates(normal, user.parent));
+        }
+        if producer.parent != user.parent {
+            return Ok(tree.dominates(producer.parent, user.parent));
+        }
+        Ok(self
+            .positions
+            .get(&producer_id)
+            .ok_or(IrError::BrokenLink)?
+            < self.positions.get(&before).ok_or(IrError::BrokenLink)?)
+    }
+
     /// Check whether a candidate value is available at an instruction operand.
     /// The slot need not be filled; this query does not check type compatibility.
     /// PHI operands use the end of their incoming predecessor (including label

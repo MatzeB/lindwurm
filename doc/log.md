@@ -8958,3 +8958,33 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   still are not connected to general rewrite execution, so final-pass parity
   and the backend handoff status have not changed. Full-suite/broad final-pass
   replay was not repeated for this analysis-only chunk.
+
+## 2026-10-17 — Native strength-reduction instruction emitter
+
+- Added the native LSR instruction-emission kernel: scalar folding/arithmetic,
+  plain-operation reuse, availability-bounded hoisting, casts, byte GEPs,
+  signed/unsigned min/max, counter PHIs and pre/post-increment reads. All operands
+  use native ValueIds with reciprocal uses and typed instruction properties.
+- Added an owned placement snapshot under the exclusive module borrow, and a
+  native dominance query for insertion points including operand-free instructions.
+  Invoke results and EH-pad anchors retain their placement restrictions. Counter
+  updates must dominate the latch; failed operations erase newly inserted cycles
+  and clear corresponding cache entries so emission can continue. Possibly-zero
+  udiv operations are not hoisted. Interned constants can remain after rollback.
+- Preserved LLVM pointer/index-width semantics for byte offsets and declined
+  nonintegral-pointer casts. Literal folding uses BigInt directly rather than
+  inventing unsupported LLVM constant-expression opcodes. Tests cover i1 sign
+  extension, wide shifts, wrapping arithmetic and poison for invalid operations.
+- Added ten emitter tests, including exhaustive 8-bit evaluation of all four
+  min/max kinds, rollback after incomplete PHIs, unavailable conditional updates,
+  and external LLVM verification when LLVM_OPT is configured. All 40 tests across
+  six relevant integration targets pass with LLVM_OPT set:
+  /tmp/llparse_emitter_focused_tests.log. The main-target lsr_emit diagnostic was
+  built and its artifact /tmp/llparse_native_emitter.ll independently accepted by
+  LLVM 21.1.8 opt -passes=verify. All-target Clippy with warnings denied and fmt
+  checks pass: /tmp/llparse_emitter_clippy.log.
+- No new Python correctness bug was established. This is the instruction kernel,
+  not the full expression scheduler or general rewrite driver. Selection, formula
+  application, compare rescaling and remaining preparation still need work; broad
+  final-pass parity was not rerun for this isolated kernel. Cost modeling remains
+  deferred and the x86-backend handoff threshold has not yet been reached.

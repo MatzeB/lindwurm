@@ -660,3 +660,36 @@ These candidates still need selection and native expansion. Compare rescaling
 and remaining exit/chain/invariant preparation also remain. Detailed costs stay
 deferred; transformation execution/final-pass parity and the backend handoff
 status are unchanged.
+
+## Native instruction emission
+
+`lsr_expand::InstructionEmitter` now emits typed LLVM instructions through the
+module's native editors. It supports wrapping scalar arithmetic and literal
+folding, six-instruction local reuse of plain operations, operand-availability
+bounded hoisting, casts, byte GEPs, all four integer min/max kinds, and real
+counter PHIs with linked start/backedge operands. Pre/post increment reads reuse
+available updates or emit a local update. Canonical-loop and dominance checks
+reject update points that cannot supply the latch. Possibly-zero unsigned
+division stays at its requested placement rather than being speculated outward.
+
+The emitter exclusively borrows the module and owns a CFG/loop/dominance snapshot;
+its operations change instructions, not CFG edges. Failed operations erase all
+new instructions together, including cyclic PHI/update pairs, and remove their
+counter-cache entries. Interned constants may remain. Native dominance queries
+also expose availability immediately before an instruction with no operands.
+Invoke edges and mandatory EH-pad placement are respected. Pointer conversions
+use data-layout pointer widths; byte GEP offsets retain their own integer width
+so LLVM applies the address space's index-width semantics. Nonintegral-pointer
+casts are declined.
+
+`lsr_emit` is explicitly a smoke-fixture diagnostic, not a general transformation
+driver. Its generated arithmetic and local-step counters pass module verification,
+parse/print stability and LLVM 21.1.8 verification. Tests cover rollback/recovery,
+constant wrapping/poison, placement, pointer layouts, and exhaustive 8-bit min/max
+semantics. The local SSA-step fixture exercises emission, not new affine analysis.
+
+The full expression-DAG scheduler and existing-counter matching still need to
+connect this kernel to candidate formulas. Formula selection/fixup application,
+compare rescaling and remaining exit/chain/invariant preparation are also pending.
+General pass execution and historical final-pass parity are unchanged. Detailed
+cost modeling remains deferred; this is not yet the x86-backend handoff point.
