@@ -48,8 +48,10 @@ case. Those numbers do not establish general strength-reduction parity.
    native 8,192-instruction update evaluation is stack safe (Python PY-008).
    Invariant min/max intrinsics and ordered compare/select forms are modeled.
    Enclosing header PHIs now become explicit recurrence terms, with outside-in
-   iterative analysis and pointer bases preserved. Next complete guarded/no-wrap
-   extensions, ranges and shifted PHIs. General GEPs
+   iterative analysis and pointer bases preserved. Range queries now provide
+   entry guards, conservative maximum backedge counts and mathematical bounds
+   for all current term kinds. Next use these proofs in guarded/no-wrap extension
+   descriptions, then complete shifted PHIs. General GEPs
    still belong to preparation; unmatched expressions stay opaque rather than
    becoming false affine facts. The new analysis is not wired into pass execution.
 
@@ -205,3 +207,43 @@ checked in both query orders and through the live diagnostic. Independent native
 arithmetic checks use separate iteration counts, widths 1–257, unrelated loops
 and local factors. This remains analysis groundwork; general pass execution and
 its output parity numbers are unchanged.
+
+
+## Range proofs and entry guards
+
+ValueRange is an inclusive mathematical interval in a requested signed/unsigned
+interpretation. RecurrenceExpressions::value_range queries the shared algebra;
+LoopRecurrences::value_range adds entry guards and proven maximum backedge counts.
+None means that a nonwrapping interval was not established. Expression DAGs are
+walked iteratively, including long extension chains. Native instruction bounds
+cover masks, shifts, quotients, extensions, or and bounded PHI input unions.
+Products, min/max and enclosing recurrences combine operand bounds at their
+recorded widths. This is deliberately not a complete LLVM known-bits analysis;
+range metadata/attributes are not yet used as additional bounds.
+
+entry_guards follows up to 32 single-predecessor blocks before the unique loop
+entry, translating ordered/equality comparisons, branch direction and constant
+add offsets into unsigned intervals. PHI inputs from prior iterations do not
+inherit entry guards. max_backedge_count examines header/latch exit tests with
+fully modeled constant-step counters and invariant bounds. The exit test must
+dominate every backedge source, and the actual final counter, including possible
+overshoot, must fit. Python misses these conditions (PY-012/PY-013); the native
+regressions remain separate from ordinary parity expectations.
+
+The new recurrence_ranges diagnostic and pinned generator expose guards, counts,
+start ranges and full modeled-counter ranges. There are 418 reference
+observations: 417 exact matches plus one explicit native precision improvement.
+For the guarded masked sign extension, native analysis retains the guard-refined
+expression and proves [0, 96] in both interpretations. Python conservatively
+reports signed [-128, 120] and no unsigned bound. The manifest records both, and
+an exhaustive input check validates the native result; this is not a Python bug.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example recurrence_ranges
+~/dev/llparse/.venv/bin/python scripts/generate_recurrence_range_expectations.py --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/recurrence_ranges
+```
+
+These range APIs are available to analyses and future expansion. Widened
+counter/flag-aware arithmetic descriptions still need to be wired through
+separate extension queries and caches. The existing ordinary descriptions and
+transformation execution remain unchanged.

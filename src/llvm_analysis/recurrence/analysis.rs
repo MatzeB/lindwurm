@@ -6,6 +6,7 @@ use crate::llvm_ir::{
 };
 use num_traits::ToPrimitive;
 use std::collections::HashSet;
+mod ranges;
 
 /// `base + start + iteration * step`, modulo the scalar width. A pointer
 /// base is separate from its integer offset. No termination/no-wrap is implied.
@@ -38,6 +39,9 @@ pub struct LoopRecurrences<'m> {
     loops: LoopInfo<'m>,
     cache: HashMap<(BlockId, ValueId), Option<Expression>>,
     prepared_headers: HashSet<BlockId>,
+    range_guards: HashMap<BlockId, super::ranges::Guards>,
+    range_counts: super::ranges::Counts,
+    ranges_prepared: bool,
 }
 impl<'m> LoopRecurrences<'m> {
     pub fn new(
@@ -50,6 +54,9 @@ impl<'m> LoopRecurrences<'m> {
             loops: module.loop_info(function)?,
             cache: HashMap::new(),
             prepared_headers: HashSet::new(),
+            range_guards: HashMap::new(),
+            range_counts: HashMap::new(),
+            ranges_prepared: false,
         })
     }
     /// Extend the shared algebra without changing cached descriptions or IR.

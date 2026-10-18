@@ -360,6 +360,57 @@ algebra and loop-description regressions retain the i16 maximum behind its i8
 truncation and preserve the outer i8 result. This intentional difference is kept
 separate from ordinary Python parity fixtures. No Python source was modified.
 
+## PY-012: A non-unit counter can wrap before its reported backedge bound
+
+**Reproduced:** 2026-10-17 against the reference revision above.
+**Affected:** llvm_analysis/recurrence.py, _exit_count.
+
+In tests/fixtures/recurrence_range_bugs.ll, `overshoot` starts an i8 counter at
+zero, adds 100 after each successful header test and continues while the counter
+is unsigned-less-than 250. Python reports a maximum of 3 backedges, computing the
+ceiling of (250 - 0) / 100. It checks whether the comparison limit fits, but not
+whether the actual final counter for that count fits. The third update wraps
+300 to 44, so it does not reach the exit. Independent modular execution takes
+23 backedges and exits with counter 252.
+
+**Rust status:** count proofs check the actual endpoint start + step * count,
+including overshoot. Native analysis declines this case and still proves the
+nonwrapping control with bound 200 (two backedges). The error demonstrated here
+is the reported count; an end-to-end machine-code miscompile was not tested.
+
+## PY-013: A bypassable latch exit does not bound all loop backedges
+
+**Reproduced:** 2026-10-17 against the reference revision above.
+**Affected:** llvm_analysis/recurrence.py, LoopRecurrences.max_backedge_count.
+
+The `bypass` function in tests/fixtures/recurrence_range_bugs.ll has two latches.
+Both increment the counter by one, but only `fast` tests whether its next value
+is less than 3. `slow` returns to the header unconditionally. Python takes the
+minimum of candidate exit counts and reports at most 2 backedges without proving
+that each iteration executes the chosen exit test. With choose=false, every
+iteration takes slow and the loop can run forever. The counter cycles through
+all 256 values; Python also reports the incorrect unsigned recurrence range
+[0, 2] rather than a conservative range containing those values.
+
+**Rust status:** a candidate exit test must dominate every backedge source.
+Native count and recurrence-range queries decline this case. An end-to-end
+machine-code miscompile was not tested.
+
+### Reproduce PY-012 and PY-013
+
+From the Rust root, using the Python checkout's interpreter:
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_recurrence_range_bugs.py --opt /path/to/opt
+```
+
+The committed script only reads Python source and changes in-memory parsed IR.
+It checks the reference counts, independently executes the wrapping counter,
+checks the erroneous bypass recurrence range and optionally verifies the input
+with opt. The recorded LLVM 21.1.8 run is
+/tmp/llparse_recurrence_range_python_bugs.json. Native regressions are in
+llvm_recurrence_ranges.rs. No Python source was modified.
+
 ## Reproduce PY-001 through PY-004
 
 Run from the Rust repository root using `~/dev/llparse/.venv/bin/python`.

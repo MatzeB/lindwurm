@@ -8528,3 +8528,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - This new analysis still is not connected to transformation execution. No
   full-suite or broad pass-output replay was repeated for this chunk; the general
   strength-reduction solver and its use/formula/cost/expansion port remain open.
+
+
+## 2026-10-17 — Recurrence range proofs, entry guards and backedge bounds
+
+- Added inclusive signed/unsigned ValueRange queries over every current algebra
+  term kind, with iterative DAG evaluation and width checks. Native opaque-value
+  bounds cover masks, extensions, shifts/quotients, or and bounded PHI unions.
+  Products and min/max combine interval corners; enclosing recurrences use
+  proven nonwrapping backedge bounds. None denotes an unavailable proof.
+- Added typed entry-guard extraction through single-predecessor chains (up to
+  32 blocks), including native predicate inversion/swapping, constant offsets,
+  intersection and endpoint inequality refinement. Prior-iteration PHI inputs
+  do not inherit entry guards. Added cached outside-in loop count preparation.
+- Count proofs use header/latch tests that dominate all backedge sources, exact
+  modeled constant strides and invariant bounds. They check the actual final
+  counter, including non-unit-step overshoot, and decline possible wrap/bypass.
+  Confirmed Python defects PY-012 (3 reported backedges versus 23 actual) and
+  PY-013 (2 reported versus unbounded, plus an incorrect [0, 2] counter range).
+  LLVM 21.1.8 verifies both reproducers; the committed read-only reproduction
+  script records /tmp/llparse_recurrence_range_python_bugs.json.
+- Added recurrence_ranges diagnostic, native fixtures and pinned expectations:
+  418 observations checked in both query orders (836 checks), with 417 exact
+  Python matches and one explicitly recorded native precision improvement.
+  The guarded masked extension retains [0, 96] natively; Python's broader
+  signed [-128, 120]/unknown unsigned result is conservative, not a bug.
+- Independent tests enumerate every 8-bit input for 500 guard shapes, simulate
+  720 counter loops, exhaust quotient/contiguous-mask result bounds, cover opaque
+  instruction/PHI bounds and retain a stack-safe 8,192-extension DAG. Wide
+  257-bit constants, vector/pointer declines, ownership errors, a nonwrapping
+  overshoot control and both Python bug cases are covered.
+- Focused verification passes 43 tests across five targets:
+  /tmp/llparse_ranges_verified_tests.log. All-target Clippy with warnings denied
+  passes: /tmp/llparse_ranges_verified_clippy.log. Formatting/diff checks pass.
+  Main/validation analysis examples were rebuilt. Live range checks are recorded
+  in /tmp/llparse_ranges_frozen_live.log; all existing 254 ordinary descriptions
+  also match: /tmp/llparse_ranges_descriptions_live.log. The 924 algebra
+  expectations remain current. No Python checkout sources were modified.
+- Range proofs are not yet wired into guarded/no-wrap extension descriptions
+  or transformation execution. That integration and shifted PHIs are next;
+  uses, formulas, cost selection and native expansion still remain for the
+  general strength-reduction solver. Full-suite/broad pass-output replay was
+  not repeated for this analysis-only chunk; pass-output coverage is unchanged.

@@ -14,7 +14,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 mod analysis;
 mod enclosing;
+mod ranges;
 pub use analysis::{Expression, LoopRecurrences};
+pub use ranges::ValueRange;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecurrenceError {
